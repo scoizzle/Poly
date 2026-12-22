@@ -1,4 +1,10 @@
 # G-26b: heads the outline and the resolver disagree on, per document. H doc<TAB>side<TAB>kind|path. Classes: OutlineParityTests.DifferenceClasses.
+H	demo/invoicing/invoicing.poly	resolver-only	navigation|Invoice.customer
+H	demo/invoicing/invoicing.poly	resolver-only	navigation|InvoiceLine.invoice
+H	demo/invoicing/invoicing.poly	resolver-only	navigation|Payment.invoice
+H	demo/invoicing/invoicing.poly	outline-only	property|Invoice.customer
+H	demo/invoicing/invoicing.poly	outline-only	property|InvoiceLine.invoice
+H	demo/invoicing/invoicing.poly	outline-only	property|Payment.invoice
 H	docs/missions/evolve-2026-10-13/ambig-backref.poly	resolver-only	navigation|Task.assignedTo
 H	docs/missions/evolve-2026-10-13/ambig-backref.poly	resolver-only	navigation|Task.reviewedBy
 H	docs/missions/evolve-2026-10-13/ambig-backref.poly	outline-only	property|Task.assignedTo

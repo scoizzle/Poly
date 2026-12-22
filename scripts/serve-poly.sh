@@ -26,10 +26,14 @@ rm -rf "$OUT"
 mkdir -p "$OUT"
 
 echo "== compile $POLY → $OUT =="
-dotnet run --project src/Poly.DslCompiler/Poly.DslCompiler.csproj -c Release -- \
-  --mode all --http --dbms sqlite "$POLY" "$OUT"
+dotnet run --project src/Poly/Poly.csproj -c Release -- build "$POLY" --out "$OUT"
 
-cat > "$OUT/Demo.csproj" <<'EOF'
+# A host is written only when the document declares 'uses http' and 'uses sqlite'.
+PROGRAM="$(find "$OUT" -name Program.cs -print -quit)"
+[ -n "$PROGRAM" ] || { echo "no host written: $POLY must declare 'uses http' and 'uses sqlite'" >&2; exit 1; }
+HOST="$(dirname "$PROGRAM")"
+
+cat > "$HOST/Demo.csproj" <<'EOF'
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
@@ -47,10 +51,10 @@ cat > "$OUT/Demo.csproj" <<'EOF'
 EOF
 
 echo "== build =="
-dotnet build "$OUT/Demo.csproj" --nologo -v q
+dotnet build "$HOST/Demo.csproj" --nologo -v q
 
 URL="http://127.0.0.1:${PORT}"
 echo "== listen $URL =="
-echo "    generated: $OUT"
-echo "    demo.http: $OUT/demo.http  (sample bodies may violate constraints — use valid values)"
-exec dotnet run --project "$OUT/Demo.csproj" --no-build --urls "$URL"
+echo "    generated: $HOST"
+echo "    demo.http: $HOST/demo.http  (sample bodies may violate constraints — use valid values)"
+exec dotnet run --project "$HOST/Demo.csproj" --no-build --urls "$URL"

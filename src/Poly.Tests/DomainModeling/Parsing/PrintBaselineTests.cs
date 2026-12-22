@@ -50,7 +50,7 @@ public sealed class PrintBaselineTests {
     private const string HeaderPrefix = "##### ";
 
     /// <summary>The number of shipped <c>*.poly</c> files (git ls-files, 2026-11-13). Pinned: a new document is a visible edit.</summary>
-    internal const int ShippedPolyFiles = 43;
+    internal const int ShippedPolyFiles = 44;
 
     /// <summary>
     /// The documents that do not print today, by key, with the exact recorded status (the failure under each catalog tried).

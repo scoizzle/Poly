@@ -1,6 +1,89 @@
 # PrintBaseline.txt: the exact text DomainDslPrinter prints, one section per key.
 # Header: ##### key <TAB> pipeline <TAB> session <TAB> status <TAB> sha8 of the text. See PrintBaselineTests.
 # Regenerate only on an unchanged printer (POLY_REGEN_PRINT_BASELINE=1); comments in the sources are dropped by design.
+##### poly/demo/invoicing/invoicing.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,sqlite,http]+implicit	printed	B05A5644
+domain Invoicing
+uses sqlite
+uses http
+
+Currency: enum {
+  USD,
+  EUR,
+  GBP,
+}
+
+
+Customer: entity {
+  Code: Text unique length(3, 12) pattern("^[A-Z0-9-]+$")
+  Name: Text length(1, 80)
+  Email: Text pattern("^[^@]+@[^@]+$")
+  CreditLimit: Decimal range(0, 1000000)
+  invoices: many Invoice via customer
+  DraftInvoice: action (number: Text, currency: Currency) -> Invoice {
+    create in invoices { Number: number Currency: currency }
+  }
+}
+
+Invoice: entity {
+  Number: Text unique pattern("^INV-[0-9]{4}$")
+  Currency: Currency
+  Total: Decimal range(0, 1000000) default(0)
+  Balance: Decimal range(0, 1000000) default(0)
+  IssuedAt: DateTime optional
+  customer: one Customer via invoices
+  lines: many owned InvoiceLine via invoice
+  payments: many owned Payment via invoice
+  HasLines: policy { count lines > 0 }
+  WithinCreditLimit: policy { Total <= customer CreditLimit }
+  Settled: policy { Balance is 0 }
+  Untouched: policy { Balance is Total }
+  Draft: stage {
+    AddLine: action (description: Text, quantity: Number, unitPrice: Decimal) {
+      create in lines { Description: description Quantity: quantity UnitPrice: unitPrice }
+      assign Total to (Total + (quantity * unitPrice))
+      assign Balance to (Balance + (quantity * unitPrice))
+    }
+    Issue: action
+      require HasLines, WithinCreditLimit {
+      assign IssuedAt to Now
+      transition to Issued
+    }
+    Cancel: action {
+      transition to Void
+    }
+  }
+  Issued: stage {
+    RecordPayment: action (reference: Text, amount: Decimal) {
+      create in payments { Reference: reference Amount: amount }
+      assign Balance to (Balance - amount)
+    }
+    Close: action
+      require Settled {
+      transition to Paid
+    }
+    Cancel: action
+      require Untouched {
+      transition to Void
+    }
+  }
+  Paid: stage {
+  }
+  Void: stage {
+  }
+}
+
+InvoiceLine: entity {
+  Description: Text length(1, 200)
+  Quantity: Number range(1, 1000)
+  UnitPrice: Decimal range(0, 100000)
+  invoice: one Invoice
+}
+
+Payment: entity {
+  Reference: Text length(1, 40)
+  Amount: Decimal range(0.01, 1000000)
+  invoice: one Invoice
+}
 ##### poly/demo/live/checkout.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[]+implicit	printed	BD26229A
 domain Checkout
 

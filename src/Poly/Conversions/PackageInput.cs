@@ -123,11 +123,14 @@ internal sealed record PackageInput(string Path) {
         string full, bool isDirectory, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options, string kind) {
         var root = isDirectory ? full : System.IO.Path.GetDirectoryName(full)!;
         var name = System.IO.Path.GetFileName(full);
-        return Request(name.Length > 0 ? name : full, root,
-            documents.Select(file => System.IO.Path.GetRelativePath(root, Allowed(file))), references, options, kind);
+        var paths = documents.Select(file => System.IO.Path.GetRelativePath(root, file)).ToList();
+        // A package path takes a backslash for a separator everywhere, so such a name would open another file.
+        if (System.IO.Path.DirectorySeparatorChar != '\\' && paths.Find(static path => path.Contains('\\')) is { } misread)
+            throw new PackageInputException($"a file name that holds a backslash cannot be read: {misread}");
+        return Request(name.Length > 0 ? name : full, root, paths, references, options, kind);
     }
 
-    /// <summary>A listed file, whose link may lead out of <see cref="Within"/>.</summary>
+    /// <summary>A file that was found, not asked for: its link may lead out of <see cref="Within"/>.</summary>
     private string Allowed(string file) {
         Within?.Resolve(file);
         return file;
@@ -142,6 +145,9 @@ internal sealed record PackageInput(string Path) {
         string id, string root, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options, string kind) {
         options["IncludeExplicit"] = "true";
         var request = new SourcePackageRequest(id, root, documents, references: references, options: options);
+        // As the front end opens them.
+        foreach (var document in request.Documents)
+            Allowed(System.IO.Path.Combine(root, document));
         return request.Documents.Count > 0 ? request : throw new PackageInputException($"no {kind} files found: {Path}");
     }
 

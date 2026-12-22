@@ -24,15 +24,24 @@ internal sealed class CodeRoot {
     internal string Resolve(string path) {
         if (string.IsNullOrWhiteSpace(path) || path.Contains('\0'))
             throw new PackageInputException("a path is empty or holds a NUL character.");
-        var real = Follow(Path.Combine(FullPath, path));
-        // Refused before anything says whether it exists.
-        return Contains(real) ? real : throw new PathRefusedException($"outside the code root: {path}");
+        // One answer for every path that is not shown to be inside: which it was would tell what is outside.
+        return TryFollow(Path.Combine(FullPath, path)) is { } real && Contains(real) ? real
+            : throw new PathRefusedException($"outside the code root, or a link that cannot be followed: {path}");
     }
 
     /// <summary>Whether <paramref name="real"/>, a path without links, is the root or below it.</summary>
     internal bool Contains(string real) {
         var relative = Path.GetRelativePath(FullPath, real);
         return !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+    }
+
+    private static string? TryFollow(string path) {
+        try {
+            return Follow(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            return null;
+        }
     }
 
     /// <summary>Walks <paramref name="path"/> as the operating system does: a <c>..</c> after a link leaves the link's target.</summary>
@@ -54,7 +63,7 @@ internal sealed class CodeRoot {
                 continue;
             }
             if (++links > MaxLinks)
-                throw new PackageInputException("too many levels of symbolic links.");
+                throw new IOException("too many levels of symbolic links.");
             if (Path.GetPathRoot(target) is { Length: > 0 } root) {
                 current = Path.GetFullPath(root);
                 target = target[root.Length..];

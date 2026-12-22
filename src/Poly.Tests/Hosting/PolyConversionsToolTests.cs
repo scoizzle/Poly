@@ -128,7 +128,9 @@ public class PolyConversionsToolTests {
     public async Task Path_OutsideTheRoot_IsRefusedWhetherItExistsOrNot() {
         var outer = Tree(("secret.pkb", PlSqlFixtures.Demo), ("s.sql", PlSqlSchemaFixture.Ddl), ("root/a.pkb", PlSqlFixtures.Demo), ("root-2/a.pkb", PlSqlFixtures.Demo));
         var root = Path.Combine(outer, "root");
-        foreach (var path in (string[])["..", "../secret.pkb", "../none.pkb", "../root-2/a.pkb", "x/../../secret.pkb", outer, Path.Combine(outer, "secret.pkb"), "/"])
+        if (!OperatingSystem.IsWindows())
+            File.CreateSymbolicLink(Path.Combine(outer, "loop.pkb"), "loop.pkb");
+        foreach (var path in (string[])["..", "../secret.pkb", "../none.pkb", "../root-2/a.pkb", "x/../../secret.pkb", outer, Path.Combine(outer, "secret.pkb"), "/", "../loop.pkb"])
             await Assert.That(await RefusalOf(root, Request(path))).IsEqualTo("PATH_REFUSED").Because(path);
         await Assert.That(await RefusalOf(root, Request("a.pkb", "../s.sql"))).IsEqualTo("PATH_REFUSED");
         await Assert.That(await RefusalOf(root, Request("a.pkb", "../none.sql"))).IsEqualTo("PATH_REFUSED");
@@ -156,9 +158,27 @@ public class PolyConversionsToolTests {
         foreach (var path in (string[])["file.pkb", "absolute.pkb", "directory", "directory/secret.pkb", "again/secret.pkb", "directory/none", "deep/../secret.pkb", "directory/../root-2/a.pkb", "files", "cs", "."])
             await Assert.That(await RefusalOf(root, Request(path) with { Language = path == "." ? "plsql" : null })).IsEqualTo("PATH_REFUSED").Because(path);
         await Assert.That(await RefusalOf(root, Request("a.pkb", "s.sql"))).IsEqualTo("PATH_REFUSED");
-        await Assert.That(await RefusalOf(root, Request("loop.pkb"))).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(await RefusalOf(root, Request("loop.pkb"))).IsEqualTo("PATH_REFUSED");
         await Assert.That(await RefusalOf(root, Request("inside.pkb"))).IsNull();
         await Assert.That(await RefusalOf(root, Request("directory/../a.pkb"))).IsEqualTo("PATH_REFUSED").Because("the operating system goes up from the link's target");
+    }
+
+    // A package path has one separator, so the reader would take the backslash of such a name for one.
+    [Test]
+    [Arguments("..\\secret.pkb")]
+    [Arguments("a\\..\\..\\secret.pkb")]
+    [Arguments("link\\secret.pkb")]
+    [Arguments("..\\secret.cs")]
+    public async Task Name_ThatHoldsABackslash_LeadsNowhereElse(string name) {
+        if (OperatingSystem.IsWindows())
+            return; // no name there holds one
+        var outer = Tree(("secret.pkb", PlSqlFixtures.Demo), ("secret.cs", "class C { long F = 1; }"), ("root/keep.txt", ""));
+        var root = Path.Combine(outer, "root");
+        await File.WriteAllTextAsync(Path.Combine(root, name), "");
+        Directory.CreateSymbolicLink(Path.Combine(root, "link"), "..");
+
+        await Assert.That(await RefusalOf(root, Request("."))).IsEqualTo("INVALID_ARGUMENT");
+        await Assert.That(await RefusalOf(root, Request(name))).IsEqualTo("INVALID_ARGUMENT");
     }
 
     [Test]

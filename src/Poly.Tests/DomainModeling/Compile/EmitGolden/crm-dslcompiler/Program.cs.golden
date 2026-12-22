@@ -1866,7 +1866,8 @@ static async System.Threading.Tasks.Task RestoreSubscribersAsync(CrmDbContext db
         }
         foreach (var account in accounts)
         {
-            if (!seen.Add($"Account {db.Entry(account).Property<int>("Id").CurrentValue}"))
+            var accountKey = db.Entry(account).Property<int>("Id").CurrentValue;
+            if (!seen.Add($"Account {accountKey}"))
             {
                 continue;
             }

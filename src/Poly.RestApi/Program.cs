@@ -577,7 +577,8 @@ static async System.Threading.Tasks.Task RestoreSubscribersAsync(LibraryDbContex
         }
         foreach (var patron in patrons)
         {
-            if (!seen.Add($"Patron {db.Entry(patron).Property<int>("Id").CurrentValue}"))
+            var patronKey = db.Entry(patron).Property<int>("Id").CurrentValue;
+            if (!seen.Add($"Patron {patronKey}"))
             {
                 continue;
             }

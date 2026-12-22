@@ -181,7 +181,7 @@ public sealed partial class MinimalApiGenerator {
         Node Round(string method, params Node[] arguments) => new Invoke(new Member(new Variable("rounds"), method), arguments);
         Node SeenCount() => new Member(new Variable("seen"), "Count");
         Node Watching(string token) => new Invoke(new Member(watching, "Contains"), new Constant(token));
-        Node FirstSeen(string token, Expression key) =>
+        Node FirstSeen(string token, Variable key) =>
             new Invoke(new Member(new Variable("seen"), "Add"), new InterpolatedString([token + " ", ""], [key]));
         Node Tracked(Entity entity) => new Invoke(new Member(new Member(new Variable("db"), "ChangeTracker"), "Entries")) {
             TypeArguments = [new TypeReference(VisibleType(entity.Name))]
@@ -227,10 +227,11 @@ public sealed partial class MinimalApiGenerator {
                     new Block(new Invoke(new Member(new Variable(rows), "AddRange"),
                         new Await(new Invoke(new Member(stored, "ToListAsync")))))));
             }
+            var rowKey = FreshLocal(locals, row + "Key");
             var loads = new List<Node> {
+                Init(rowKey, KeyOfEntry(new Invoke(new Member(new Variable("db"), "Entry"), new Variable(row)), watcher)),
                 new IfStatement(
-                    new Poly.AbstractSyntax.Nodes.Not(FirstSeen(watcher.Name,
-                        KeyOfEntry(new Invoke(new Member(new Variable("db"), "Entry"), new Variable(row)), watcher))),
+                    new Poly.AbstractSyntax.Nodes.Not(FirstSeen(watcher.Name, new Variable(rowKey))),
                     new Block(new ContinueStatement())),
             };
             AppendReadLoads(loads, row, StructuralChildren(watcher.Name, MaxNavigationDepth(), referencedOnly: true), new HashSet<string>(), locals);

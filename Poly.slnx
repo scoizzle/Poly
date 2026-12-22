@@ -29,6 +29,7 @@
     <Project Path="src/Poly.Extensions.Posix/Poly.Extensions.Posix.csproj" />
     <Project Path="src/Poly.Extensions.Product/Poly.Extensions.Product.csproj" />
     <Project Path="src/Poly.RestApi/Poly.RestApi.csproj" />
+    <Project Path="src/Poly.Samples.Fulfillment/Poly.Samples.Fulfillment.csproj" />
     <Project Path="src/Poly.Tests/Poly.Tests.csproj" />
     <Project Path="src/Poly/Poly.csproj" />
   </Folder>

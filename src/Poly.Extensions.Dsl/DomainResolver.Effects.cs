@@ -1,21 +1,21 @@
 using Poly.AbstractSyntax;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.Grammar;
 
 using TokenKind = Poly.Extensions.Dsl.DslTokenKind;
-using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.Extensions.Dsl;
 
 // DomainResolver (Effects) — action effect bodies (transition, assign, create, invoke, for, if) and property initializers.
 
 public sealed partial class DomainResolver {
-    /// <summary>An effect, with the location of its first token.</summary>
+    /// <summary>An effect, with the span of its tokens.</summary>
     private Effect ParseLocatedEffect() {
         var head = Current;
         var effect = ParseEffect();
-        return effect.Location is null && head.Line > 0
-            ? effect with { Location = new SourceLocation(head.Line, head.Col) }
+        return effect.Location is null
+            ? effect with { Location = DslExpressionParser.SpanOf(head, LastConsumed) }
             : effect;
     }
 
@@ -157,10 +157,10 @@ public sealed partial class DomainResolver {
     /// </summary>
     private Effect ParseIfEffectCore() {
         // Rungs before the last; a lone `if` (the common case) never allocates the list.
-        List<(DomainExpression Condition, List<Effect> Then, SourceLocation? Location)>? outer = null;
+        List<(DomainExpression Condition, List<Effect> Then, DslToken? Head)>? outer = null;
         List<Effect>? elseEffects = null;
-        // The first rung's location is its caller's (ParseLocatedEffect); each else-if rung keeps its own 'if'.
-        SourceLocation? rungLocation = null;
+        // The first rung's location is its caller's (ParseLocatedEffect); each else-if rung spans its own 'if' to the end.
+        DslToken? rungHead = null;
         DomainExpression condition;
         List<Effect> thenEffects;
         while (true) {
@@ -178,7 +178,7 @@ public sealed partial class DomainResolver {
             if (Current.Kind == TokenKind.If) {
                 // else if → another ConditionalEffect as the sole else branch, one level deeper.
                 // A malformed head is ParseEffect's error, reported where it always was.
-                var rungHead = Current;
+                var head = Current;
                 var rung = MatchRule("effect");
                 if (rung is not { PatternName: "if" }) {
                     elseEffects = [ParseLocatedEffect()];
@@ -186,8 +186,8 @@ public sealed partial class DomainResolver {
                 }
                 EnterStatement(Current);
                 Consume(rung);
-                (outer ??= []).Add((condition, thenEffects, rungLocation));
-                rungLocation = new SourceLocation(rungHead.Line, rungHead.Col);
+                (outer ??= []).Add((condition, thenEffects, rungHead));
+                rungHead = head;
                 continue;
             }
 
@@ -199,12 +199,15 @@ public sealed partial class DomainResolver {
             break;
         }
 
-        var folded = new ConditionalEffect(condition, thenEffects, elseEffects) { Location = rungLocation };
+        var folded = new ConditionalEffect(condition, thenEffects, elseEffects) { Location = RungSpan(rungHead) };
         for (var i = (outer?.Count ?? 0) - 1; i >= 0; i--)
             folded = new ConditionalEffect(outer![i].Condition, outer[i].Then, new List<Effect> { folded }) {
-                Location = outer[i].Location,
+                Location = RungSpan(outer[i].Head),
             };
         return folded;
+
+        SourceLocation? RungSpan(DslToken? head) =>
+            head is { } first ? DslExpressionParser.SpanOf(first, LastConsumed) : null;
     }
 
     /// <summary>

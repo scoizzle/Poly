@@ -1,8 +1,8 @@
 using Poly.AbstractSyntax;
 using Poly.DomainModeling.Libraries.Temporal;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Grammar;
-using Poly.DomainModeling.Meaning;
 
 namespace Poly.Extensions.Dsl;
 
@@ -14,9 +14,15 @@ namespace Poly.Extensions.Dsl;
 /// a time (<c>expr-primary</c>) and the driver supplies every sub-expression.
 /// </summary>
 public sealed class DslExpressionParser {
-    /// <summary>The token's source location, or null for an unplaced token.</summary>
-    internal static SourceLocation? LocationOf(DslToken token) =>
-        token.Line > 0 ? new SourceLocation(token.Line, token.Col) : null;
+    /// <summary>The token's source span.</summary>
+    internal static SourceLocation LocationOf(DslToken token) => SpanOf(token, token);
+
+    /// <summary>The source span from the start of <paramref name="first"/> to the end of <paramref name="last"/>.</summary>
+    internal static SourceLocation SpanOf(DslToken first, DslToken last) {
+        var (line, col) = first.Source.GetLineColumn(first.Start);
+        var (endLine, endCol) = last.Source.GetLineColumn(last.Start + last.Length);
+        return new SourceLocation(line, col, endLine, endCol);
+    }
 
     private readonly IDslParseCursor _c;
     private readonly ExpressionFormRegistry _forms;
@@ -570,13 +576,13 @@ public sealed class DslExpressionParser {
         }
 
         private void FinishCall(Frame f) {
-            Take();
+            var close = Take();
             Pop();
             _hard--;
             _inWhere = f.SavedInWhere;
             var height = f.MaxHeight + 1;
             CheckNode(f.Token, height);
-            Return(DomainExpression.Call(f.Name, f.Args!) with { Location = LocationOf(f.Token) }, height);
+            Return(DomainExpression.Call(f.Name, f.Args!) with { Location = SpanOf(f.Token, close) }, height);
         }
 
         // ── match ─────────────────────────────────────────────────────────────────────
@@ -646,13 +652,13 @@ public sealed class DslExpressionParser {
             if (f.Index == segments.Count) {
                 if (f.ElseValue is null)
                     throw ErrorAt(f.Token, $"'match' requires a final 'else' arm (else -> value){At(f.Token)}");
-                Take();
+                var close = Take();
                 Pop();
                 _hard--;
                 _inWhere = f.SavedInWhere;
                 var height = f.MaxHeight + 1;
                 CheckNode(f.Token, height);
-                Return(DomainExpression.Match(f.Arms!, f.ElseValue) with { Location = LocationOf(f.Token) }, height);
+                Return(DomainExpression.Match(f.Arms!, f.ElseValue) with { Location = SpanOf(f.Token, close) }, height);
                 return;
             }
 

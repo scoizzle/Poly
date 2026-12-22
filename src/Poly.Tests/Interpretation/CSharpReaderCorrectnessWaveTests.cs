@@ -266,13 +266,13 @@ public class CSharpReaderCorrectnessWaveTests {
         var unit = CSharpLanguage.Read(text);
         var invoke = Walk(unit).OfType<Invoke>().Single();
         // The invocation span starts at `new` (1-based column 29), not at the statement.
-        await Assert.That(invoke.Location).IsEqualTo(new SourceLocation(1, 29));
+        await Assert.That(invoke.Location).IsEqualTo(new SourceLocation(1, 29, 1, 45));
         var member = (Member)invoke.Delegate;
-        await Assert.That(member.Location).IsEqualTo(new SourceLocation(1, 29));
+        await Assert.That(member.Location).IsEqualTo(new SourceLocation(1, 29, 1, 42));
         var @new = (New)member.Value;
-        await Assert.That(@new.Location).IsEqualTo(new SourceLocation(1, 29));
+        await Assert.That(@new.Location).IsEqualTo(new SourceLocation(1, 29, 1, 36));
         var argument = invoke.Arguments.Single();
-        await Assert.That(argument.Location).IsEqualTo(new SourceLocation(1, 43));
+        await Assert.That(argument.Location).IsEqualTo(new SourceLocation(1, 43, 1, 44));
     }
 
     [Test]

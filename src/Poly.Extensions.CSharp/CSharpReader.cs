@@ -1,11 +1,10 @@
 using System.Globalization;
 
-using Poly.Grammar;
-using Poly.Introspection.CommonLanguageRuntime;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
-
+using Poly.Grammar;
 using Poly.Interpretation;
+using Poly.Introspection.CommonLanguageRuntime;
 namespace Poly.Extensions.CSharp;
 
 /// <summary>
@@ -37,8 +36,8 @@ public static class CSharpReader {
         private readonly IReadOnlyList<CSharpComment> _comments;
         private int _nextComment;
 
-        public Parser(string text) {
-            _reader = new CSharpTokenizer(text);
+        public Parser(string text, int line = 1, int col = 1) {
+            _reader = new CSharpTokenizer(text, line, col);
             // Every comment must be known before folding: blocks are built while matching, and a
             // comment after the current token would otherwise be invisible to them.
             _reader.Prime();
@@ -762,7 +761,7 @@ public static class CSharpReader {
         private Node FoldStatement(MatchResult<CSharpToken, CSharpTokenKind> match) =>
             Located(FoldStatementCore(match), match);
 
-        /// <summary>The statement with the location of the match's first token. A binding node
+        /// <summary>The statement with the span of the match's tokens. A binding node
         /// (<see cref="Variable"/>, <see cref="Parameter"/>) is its own identity, so it is never copied.</summary>
         private static Node Located(Node statement, MatchResult<CSharpToken, CSharpTokenKind> match) =>
             LocatedNode(statement, LocationOf(match));
@@ -770,7 +769,15 @@ public static class CSharpReader {
         private static SourceLocation? LocationOf(MatchResult<CSharpToken, CSharpTokenKind> match) =>
             match.Tokens.Count == 0
                 ? null
-                : new SourceLocation(match.Tokens[0].Line, match.Tokens[0].Col);
+                : SpanOf(match.Tokens[0], match.Tokens[^1]);
+
+        private static SourceLocation SpanOf(CSharpToken first, CSharpToken last) =>
+            new(first.Line, first.Col, last.EndLine, last.EndCol);
+
+        /// <summary>The span from the start of <paramref name="receiver"/> to the end of the
+        /// <paramref name="tail"/> applied to it.</summary>
+        private static SourceLocation? SpanThrough(Node receiver, MatchResult<CSharpToken, CSharpTokenKind> tail) =>
+            receiver.Location is { } start && LocationOf(tail) is { } end ? start.SpanTo(end) : LocationOf(tail);
 
         private static Node LocatedNode(Node node, SourceLocation? location) =>
             location is not { } at || node.Location is not null || node is Variable or Parameter
@@ -778,7 +785,7 @@ public static class CSharpReader {
                 : node with { Location = at };
 
         private static SourceLocation? LocationOfToken(CSharpToken token) =>
-            token.Line > 0 ? new SourceLocation(token.Line, token.Col) : null;
+            token.Line > 0 ? SpanOf(token, token) : null;
 
         private Node FoldStatementCore(MatchResult<CSharpToken, CSharpTokenKind> match) {
             switch (match.PatternName) {
@@ -1103,7 +1110,7 @@ public static class CSharpReader {
                             var right = FoldExpr(tail.Children[0]);
                             acc = LocatedNode(tail.PatternName == "right"
                                 ? new ShiftRight(acc, right)
-                                : new ShiftLeft(acc, right), LocationOf(match));
+                                : new ShiftLeft(acc, right), SpanOf(match.Tokens[0], tail.Tokens[^1]));
                         }
                         return acc;
                     }
@@ -1132,7 +1139,6 @@ public static class CSharpReader {
 
         private Node FoldLeftAssoc(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var acc = FoldExpr(match.Children[0]);
-            var anchor = LocationOf(match);
             for (var i = 1; i < match.Children.Count; i++) {
                 var right = FoldExpr(match.Children[i]);
                 acc = LocatedNode(match.Operators[i - 1].Kind switch {
@@ -1154,7 +1160,7 @@ public static class CSharpReader {
                     CSharpTokenKind.Slash => new Divide(acc, right),
                     CSharpTokenKind.Percent => new Modulo(acc, right),
                     var op => throw Error($"Cannot fold binary operator '{op}'."),
-                }, anchor);
+                }, SpanOf(match.Tokens[0], match.Children[i].Tokens[^1]));
             }
             return acc;
         }
@@ -1218,7 +1224,7 @@ public static class CSharpReader {
                 throw GrammarError.Error(
                     "An out argument must be a local variable or parameter; fields and array elements are not supported.",
                     tail.Tokens[0].Line, tail.Tokens[0].Col);
-            var anchor = acc.Location ?? LocationOf(tail);
+            var anchor = SpanThrough(acc, tail);
             switch (tail.PatternName) {
                 case "member":
                     return FoldPostfixTails(
@@ -1342,8 +1348,9 @@ public static class CSharpReader {
                 throw GrammarError.Error(
                     $"Conditional access ('{form}') requires a side-effect-free receiver in the exported subset.",
                     tail.Tokens[0].Line, tail.Tokens[0].Col);
-            var anchor = acc.Location ?? LocationOf(tail);
-            var locatedAccess = LocatedNode(access, anchor);
+            var locatedAccess = LocatedNode(access, SpanThrough(acc, tail));
+            // The nodes the desugaring adds stand for the whole chain.
+            var anchor = SpanThrough(acc, tails[^1]);
             var inner = FoldPostfixTails(locatedAccess, tails, index + 1);
             var comparedNull = LocatedNode(new Constant(null), anchor);
             var resultNull = LocatedNode(new Constant(null), anchor);
@@ -1564,18 +1571,18 @@ public static class CSharpReader {
         }
 
         private Poly.AbstractSyntax.Nodes.Expression ReadInterpolationHole(string holeText, CSharpToken token, int offsetInRaw) {
-            var absoluteCol = token.Col + 2 + offsetInRaw;
+            var hole = CSharpTokenizer.PositionAt(token.Text, offsetInRaw, token.Line, token.Col + 2);
             if (holeText.Trim().Length == 0)
-                throw GrammarError.Error("Empty interpolation hole '{}'.", token.Line, absoluteCol);
-            var sub = new Parser(holeText);
+                throw GrammarError.Error("Empty interpolation hole '{}'.", hole.Line, hole.Column);
+            var sub = new Parser(holeText, hole.Line, hole.Column);
             var folded = sub.FoldExpr(sub.Take("expr", "interpolation hole expression"));
             if (sub.Current.Kind != CSharpTokenKind.EndOfFile)
                 throw GrammarError.Error(
                     $"Unsupported interpolation hole '{{{holeText}}}'; format specifiers and alignment are not part of the exported subset.",
-                    token.Line, absoluteCol + sub.Current.Col - 1);
+                    sub.Current.Line, sub.Current.Col);
             return folded as Poly.AbstractSyntax.Nodes.Expression
                 ?? throw GrammarError.Error(
-                    $"Interpolation hole '{{{holeText}}}' is not a value expression.", token.Line, absoluteCol);
+                    $"Interpolation hole '{{{holeText}}}' is not a value expression.", hole.Line, hole.Column);
         }
 
         private union NumberFoldResult(FoldedNumber, NumberOutOfRange);

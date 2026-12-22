@@ -74,22 +74,8 @@ public sealed class ClrTypeSystem : ITypeSystem {
         var arity = OperatorShape.ArityOf(kind);
         if (arity == 2 && right is null)
             return null;
-        ITypeOperator? match = null;
-        foreach (var candidate in left.Operators.Concat(right?.Operators ?? [])) {
-            if (candidate.Kind != kind)
-                continue;
-            var parameters = candidate.Parameters.ToArray();
-            if (parameters.Length != arity)
-                continue;
-            if (!TypeDefinitionExtensions.IsSameType(parameters[0].ParameterTypeDefinition, left))
-                continue;
-            if (arity == 2 && !TypeDefinitionExtensions.IsSameType(parameters[1].ParameterTypeDefinition, right!))
-                continue;
-            if (match is not null)
-                return null;
-            match = candidate;
-        }
-        return match;
+        return ClrOperatorResolution.Resolve(left, kind, right, static (_, _) => null,
+            static (operand, operatorKind, _) => operand.Operators.Where(candidate => candidate.Kind == operatorKind));
     }
 
     public TRule? Rule<TRule>() where TRule : class, ITypeSystemRule => null;

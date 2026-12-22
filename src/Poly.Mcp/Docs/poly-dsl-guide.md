@@ -243,7 +243,7 @@ uses storage
 ## 2. Enum Types
 
 Enum types are declared at the top level. Declaration order does not matter: an entity may use an enum
-(or a contract value type) that the file declares after it.
+that the file declares after it.
 Members are bare identifiers separated by optional commas (trailing comma allowed).
 
 <!-- poly-verify: fragment:top wrapper:top-default -->

@@ -106,6 +106,48 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
+    public async Task ActionLoadPlan_DeeperRepeatVisit_LoadsTheBackEdgeTargetsLinks() {
+        var compile = CompileForHost("""
+            domain Shop
+            uses http
+            uses sqlite
+            Customer: entity { Code: Text unique  Name: Text  lastOrder: Order optional }
+            Order: entity {
+              Code: Text unique
+              customer: Customer
+              Check: policy { customer lastOrder customer Name is "bob" }
+              Go: action require Check { }
+            }
+            """);
+        await Assert.That(HostGenerator(compile).ReadsOf("Order", "Go").Render())
+            .Contains("Customer{LastOrder{Customer");
+    }
+
+    [Test]
+    public async Task ActionLoadPlan_ActionCallChainRepeatVisit_LoadsTheBackEdgeTargetsLinks() {
+        var compile = CompileForHost("""
+            domain Support
+            uses http
+            uses sqlite
+            Employee: entity {
+              Code: Text unique
+              N: Number default(0)
+              tickets: many Ticket
+              Hit: action { for t in tickets { invoke t.Mark } }
+              Ping: action { assign N to 1 }
+            }
+            Ticket: entity {
+              Code: Text unique
+              team: many Employee
+              Go: action { for e in team { invoke e.Hit } }
+              Mark: action { for e in team { invoke e.Ping } }
+            }
+            """);
+        await Assert.That(HostGenerator(compile).ReadsOf("Ticket", "Go").Render())
+            .Contains("Tickets[items]{Team");
+    }
+
+    [Test]
     public async Task ActionLoadPlan_SameTypeReentryThroughAnotherLinkTarget_LoadsTheLeaf() {
         var compile = CompileForHost("""
             domain Shop

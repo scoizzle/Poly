@@ -308,13 +308,32 @@ public class PlSqlBinderTests {
     }
 
     [Test]
-    public async Task Ingest_NameAfterAnUnreadDeclaration_IsNotLookedUpOutside() {
+    // The unread text does not hold G, NUMBER or LENGTH, so it cannot declare them.
+    [Arguments("bad DATE !! 3;", "g := '1';", 1, 1)]
+    [Arguments("bad DATE !! 3;", "DECLARE z NUMBER := '1'; BEGIN g := LENGTH(5); END;", 2, 1)]
+    [Arguments("bad DATE !! g;", "g := '1';", 0, 2)]
+    [Arguments("bad DATE !! \"G\";", "g := '1';", 0, 2)]
+    [Arguments("bad DATE !! \"g\";", "g := '1';", 1, 1)]
+    // SQL*Plus may put any text for the variable.
+    [Arguments("bad DATE !! &x;", "g := '1';", 0, null)]
+    [Arguments("PROCEDURE bad(g !! 3) IS BEGIN g := '1'; END;", "g := '1';", 1, null)]
+    [Arguments("", "FOR 3 g IN 1..2 LOOP g := '1'; END LOOP;", 0, null)]
+    [Arguments("", "FOR 3 x IN 1..2 LOOP g := '1'; END LOOP;", 1, null)]
+    public async Task Ingest_NameTheUnreadTextDoesNotHold_IsFoundOutside(string declarations, string statements, int conversions, int? entries) {
+        var result = Read($"CREATE PACKAGE BODY u IS\n g NUMBER;\n PROCEDURE p IS {declarations}\n BEGIN {statements} END;\nEND;\n/\n");
+        await Assert.That(result.Conversions.Count).IsEqualTo(conversions);
+        if (entries is { } count)
+            await Assert.That(result.Coverage.Entries.Count).IsEqualTo(count);
+    }
+
+    [Test]
+    public async Task Ingest_NameInAnUnreadDeclaration_IsNotLookedUpOutside() {
         var result = Read("""
             CREATE PACKAGE BODY u IS
               g NUMBER;
               PROCEDURE p IS
                 a NUMBER;
-                bad NUMBER !! 3;
+                bad NUMBER !! g;
               BEGIN
                 a := '1';
                 bad := '2';

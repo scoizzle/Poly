@@ -13,8 +13,8 @@ internal sealed record PlSqlName(TokenRange Range, string Written, string Folded
 /// <summary>
 /// What the reader understood of a document, for the binder to lower to Poly nodes. It is not a program: nothing executes
 /// it or generates from it, and it never leaves the module (docs/decisions/2026-12-22-plsql-tree-is-analysis-only.md).
-/// An <c>Unread</c> form stands where a ledger entry covers the source; a name after one may mean what the unread form
-/// declared, so a scope that holds one cannot resolve a name outwards.
+/// An <c>Unread</c> form stands where a ledger entry covers the source; a name that its text holds may mean what the
+/// unread form declared, so such a name cannot be resolved outwards past it.
 /// </summary>
 internal closed record PlSqlSyntax(TokenRange Range);
 

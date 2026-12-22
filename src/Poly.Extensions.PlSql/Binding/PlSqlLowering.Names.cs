@@ -5,8 +5,8 @@ namespace Poly.Extensions.PlSql.Binding;
 /// <summary>Which declaration a dotted name means.</summary>
 internal sealed partial class PlSqlLowering {
     /// <summary>
-    /// From the innermost scope outwards. A scope's own name can qualify what it declares. A scope with an unread declaration
-    /// ends the search, because that may declare the name.
+    /// From the innermost scope outwards. A scope's own name can qualify what it declares. A scope whose
+    /// unread text may declare the name ends the search.
     /// </summary>
     private static PlSqlReference FindInScopes(IReadOnlyList<PlSqlName> parts, PlSqlScope scope) {
         var position = parts[0].Range.Start;
@@ -15,7 +15,8 @@ internal sealed partial class PlSqlLowering {
                 return new(found, 1);
             if (parts.Count > 1 && at.Name == parts[0].Folded && at.Find(parts[1].Folded, scope, position) is { Count: > 0 } qualified)
                 return new(qualified, 2);
-            if (at.HidesOuterNames(scope, position))
+            if (at.MayDeclareUnread(parts[0].Folded, scope, position)
+                || parts.Count > 1 && at.Name == parts[0].Folded && at.MayDeclareUnread(parts[1].Folded, scope, position))
                 return new([], 1, IsHidden: true);
         }
         return new([], 0);

@@ -101,7 +101,7 @@ internal sealed partial class PlSqlLowering {
             scope.Add(formal.Variable);
         }
         if (!subprogram.Header.IsRead)
-            scope.AddUnread(subprogram.Range.Start);
+            scope.AddUnread(subprogram.Header.Range);
         var returned = symbol is null ? subprogram.Header.IsFunction ? PlSqlUnresolved.Type : null : ReturnTypeOf(symbol);
         Block? body = null;
         if (subprogram.Body is { } code) {
@@ -239,7 +239,7 @@ internal sealed partial class PlSqlLowering {
         if (loop.Index is { } index)
             scope.Add(LoopIndex(index.Folded, scope, (loop.High ?? loop.Low).Range.End));
         else
-            scope.AddUnread(loop.Low.Range.Start);
+            scope.AddUnread(loop.Low.Range);
         var (first, last) = (new Variable(loop.Index?.Folded ?? "index"), new Variable("last"));
         _types.AddRange([(first, Integer), (last, Integer)]);
         var begin = new Assignment(first, low.Node);

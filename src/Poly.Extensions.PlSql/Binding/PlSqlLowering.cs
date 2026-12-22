@@ -141,7 +141,7 @@ internal sealed partial class PlSqlLowering {
                 PlSqlPragma or PlSqlSubprogram or PlSqlUnreadDeclaration => null,
             };
             if (declaration is PlSqlUnreadDeclaration or PlSqlSubprogram { Header.Name: null })
-                scope.AddUnread(declaration.Range.Start);
+                scope.AddUnread(declaration is PlSqlSubprogram { Header: var header } ? header.Range : declaration.Range);
             if (symbol is not null) {
                 scope.Add(symbol);
                 _declared.Add(declaration, symbol);

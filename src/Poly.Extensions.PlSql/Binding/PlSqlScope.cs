@@ -8,7 +8,7 @@ namespace Poly.Extensions.PlSql.Binding;
 /// </summary>
 internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, string? name, string? member, PlSqlScope? parent) {
     private readonly Dictionary<string, List<PlSqlSymbol>> _symbols = new(StringComparer.Ordinal);
-    private int _unreadFrom = int.MaxValue;
+    private readonly List<TokenRange> _unread = [];
 
     public PlSqlDocument Document { get; } = document;
     /// <summary>What can qualify a name declared here: a package, subprogram or label.</summary>
@@ -25,8 +25,8 @@ internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, strin
         symbols.Add(symbol);
     }
 
-    /// <summary>Says that something declared here is in the ledger, so a name after it may mean that.</summary>
-    public void AddUnread(int start) => _unreadFrom = Math.Min(_unreadFrom, start);
+    /// <summary>Says that something declared here is in the ledger, so a name in its text may be what it declares.</summary>
+    public void AddUnread(TokenRange text) => _unread.Add(text);
 
     /// <summary>Whether a use at <paramref name="position"/> stands before <paramref name="start"/> of this scope. A use in
     /// another scope or document sees all of this one.</summary>
@@ -34,10 +34,11 @@ internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, strin
         ReferenceEquals(from.Document, Document) && position >= range.Start && position < range.End && position < start;
 
     /// <summary>
-    /// Whether a declaration in the ledger may be what a name means that this scope does not declare. It is the one place
-    /// that decides it, and it does not look at what the unread text holds.
+    /// Whether an unread declaration before the use may be what <paramref name="name"/> means. It is the one place that
+    /// decides it. A declaration can only declare a name its text holds, unless that text is not what Oracle compiles.
     /// </summary>
-    public bool HidesOuterNames(PlSqlScope from, int position) => _unreadFrom != int.MaxValue && !IsBefore(from, position, _unreadFrom);
+    public bool MayDeclareUnread(string name, PlSqlScope from, int position) =>
+        _unread.Exists(text => !IsBefore(from, position, text.Start) && Document.Tokens.AsSpan(text.Start..text.End).ContainsNameOrOpaque(name));
 
     /// <summary>What a name means in this scope: every overload of a routine, or the other symbols.</summary>
     public IReadOnlyList<PlSqlSymbol> Find(string name, PlSqlScope from, int position) {
@@ -49,6 +50,22 @@ internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, strin
             return [.. inherited, .. found];
         return found;
     }
+}
+
+file static class UnreadText {
+    public static bool ContainsNameOrOpaque(this ReadOnlySpan<PlSqlToken> tokens, string name) {
+        foreach (var token in tokens) {
+            if (token.IsName && token.Folded() == name || IsOpaque(token.Kind))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>Text that Oracle sees differently, or that the tokenizer did not split into names. A stray mark (Unknown) is not one:
+    /// no name holds it.</summary>
+    private static bool IsOpaque(PlSqlTokenKind kind) => kind is PlSqlTokenKind.Substitution or PlSqlTokenKind.DirectiveIf
+        or PlSqlTokenKind.DirectiveError or PlSqlTokenKind.DirectiveEnd or PlSqlTokenKind.Directive or PlSqlTokenKind.SqlPlusLine
+        or PlSqlTokenKind.ForeignText or PlSqlTokenKind.Unterminated;
 }
 
 /// <summary>What a dotted name means, and how many of its parts say so; the rest are fields. No symbol means that nothing

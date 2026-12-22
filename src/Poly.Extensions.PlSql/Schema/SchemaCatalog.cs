@@ -64,8 +64,8 @@ internal sealed class SchemaCatalog {
         return _objects.GetValueOrDefault((owner, name));
     }
 
-    /// <summary>Whether a file names an object so, even when it leaves open what it is.</summary>
-    public bool Names(string name) => _owners.Contains(name);
+    /// <summary>Whether a file names an object so without an owner, even when it leaves open what it is.</summary>
+    public bool NamesWithoutOwner(string name) => _objects.ContainsKey((null, name));
 
     public static bool IsSchemaFile(string path) => FormatOf(path) is ".SQL" or ".CSV" or ".JSON";
 

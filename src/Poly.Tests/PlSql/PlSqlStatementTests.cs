@@ -305,6 +305,9 @@ public class PlSqlStatementTests {
         await Assert.That(Show(Statement, "CREATE TABLE dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
         // Another owner's table is not SYS's.
         await Assert.That(Show("SELECT dummy INTO d FROM sys.dual;", "CREATE TABLE hr.dual (dummy NUMBER);")).IsEqualTo("8-13 VARCHAR2(1 BYTE) -> DATE sql-into");
+        await Assert.That(Show(Statement, "CREATE TABLE hr.dual (dummy NUMBER);")).IsEqualTo("8-13 VARCHAR2(1 BYTE) -> DATE sql-into");
+        await Assert.That(Show("SELECT dummy INTO d FROM hr.dual;", "CREATE TABLE hr.dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
+        await Assert.That(Show(Statement, "CREATE TABLE sys.dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
         await Assert.That(Show("SELECT dummy INTO d FROM sys.dual;", "CREATE TABLE sys.dual (dummy NUMBER);")).IsEqualTo("8-13 PLSQL0304");
     }
 

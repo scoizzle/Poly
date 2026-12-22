@@ -92,7 +92,7 @@ internal sealed partial class PlSqlReader {
                 case Identifier:
                     var isPrefix = expected == Expected.Continuation ? token.IsWord("ESCAPE")
                         // FOR i IN REVERSE loop..3, but FOR r IN reverse LOOP.
-                        : token.IsWord("REVERSE") && At(i - 1).Kind == In && At(i + 1).IsWord("LOOP") && ContinuesOperand(At(i + 2).Kind);
+                        : i > 0 && token.IsWord("REVERSE") && At(i - 1).Kind == In && At(i + 1).IsWord("LOOP") && ContinuesOperand(At(i + 2).Kind);
                     expected = isPrefix ? Expected.Operand : Expected.Continuation;
                     break;
                 default: expected = Expected.Operand; break;

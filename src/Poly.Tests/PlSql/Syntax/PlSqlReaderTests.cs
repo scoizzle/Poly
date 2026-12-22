@@ -444,6 +444,17 @@ public class PlSqlReaderTests {
     }
 
     [Test]
+    public async Task Read_AnySuffix_KeepsTheAccountAndNeverThrows() {
+        foreach (var fixture in Fixtures) {
+            var errors = Read(fixture).Tokens.Select(static token => token.Start).Distinct().AsParallel()
+                .Select(start => (start, Errors: AccountErrors(Read(fixture[start..]))))
+                .Where(static result => result.Errors.Length > 0)
+                .Select(static result => $"from character {result.start}: {result.Errors}").ToList();
+            await Assert.That(string.Join("\n", errors)).IsEmpty();
+        }
+    }
+
+    [Test]
     public async Task Read_TokensInAnyOrder_KeepTheAccountAndNeverThrow() {
         var words = Fixtures.SelectMany(static fixture => Read(fixture).Tokens.SkipLast(1)).Select(static token => token.Text.ToString()).ToArray();
         var errors = Enumerable.Range(0, 400).AsParallel().Select(seed => {

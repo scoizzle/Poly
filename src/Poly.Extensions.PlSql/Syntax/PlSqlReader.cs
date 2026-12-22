@@ -258,7 +258,8 @@ internal sealed partial class PlSqlReader {
 
     private void ReadDeclarations(ImmutableArray<PlSqlDeclaration>.Builder declarations) {
         while (true) {
-            if (At(Current.IsName ? _pos : _pos + 1) is { IsName: true } declared && declared.Folded() == "REVERSE")
+            // After BEGIN or END the next name is used, not declared.
+            if (Current.Kind is not (Begin or End) && At(Current.IsName ? _pos : _pos + 1) is { IsName: true } declared && declared.Folded() == "REVERSE")
                 _open[^1].DeclaresReverse = true;
             switch (Current.Kind) {
                 case Begin: return;

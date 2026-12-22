@@ -204,6 +204,25 @@ public sealed class ModuleInstanceExecutorTests {
     }
 
     [Test]
+    [Arguments(9223372036854775808d, 9223372036854774784d, 9223372036854774784L)]
+    [Arguments(9223372036854775808f, 9223370937343148032f, 9223370937343148032L)]
+    public async Task Create_IntegralFloatingPointAtTwoToThe63_IsRefused_AndLargestRepresentableCoerces(
+        object tooLarge, object representable, long expected) {
+        var executor = ExecutorFor(Typed);
+        Dictionary<string, object?> Booking(object seats) => Values(
+            ("title", "x"), ("seats", seats), ("fee", 1m), ("confirmed", true),
+            ("token", "6f9619ff-8b86-d011-b42d-00c04fc964ff"));
+
+        await Assert.That(() => executor.Create("Booking", Booking(tooLarge)))
+            .Throws<OverflowException>();
+        await Assert.That(executor.Instances.Count).IsEqualTo(0);
+
+        var outcome = executor.Create("Booking", Booking(representable));
+        await Assert.That(outcome.Succeeded).IsTrue().Because(outcome.Error ?? "");
+        await Assert.That(outcome.Instance!.Bag["Seats"]).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task Create_NonIntegralNumber_AndUnknownProperty_FailWithoutRegistering() {
         var executor = ExecutorFor(Typed);
 

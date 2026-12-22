@@ -878,8 +878,6 @@ Poly.AbstractSyntax.Nodes.TypeAs.TypeAs(Poly.AbstractSyntax.Node! operand, Poly.
 Poly.AbstractSyntax.Nodes.TypeCast
 Poly.AbstractSyntax.Nodes.TypeCast.Equals(Poly.AbstractSyntax.Nodes.TypeCast? other) -> bool
 Poly.AbstractSyntax.Nodes.TypeCast.IsChecked.get -> bool
-Poly.AbstractSyntax.Nodes.TypeCast.IsImplicit.get -> bool
-Poly.AbstractSyntax.Nodes.TypeCast.IsImplicit.init -> void
 Poly.AbstractSyntax.Nodes.TypeCast.Operand.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.Nodes.TypeCast.TargetTypeReference.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.Nodes.TypeCast.TypeCast(Poly.AbstractSyntax.Node! operand, Poly.AbstractSyntax.Node! targetTypeReference, bool isChecked = false) -> void

@@ -28,13 +28,20 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         if (node is null)
             return;
         ExecutionStack.Ensure();
+        var effective = context.GetEffectiveNode(node);
+        if (!ReferenceEquals(effective, node)) {
+            Visit(context, effective, node.Location ?? span, returnTarget, yieldTarget);
+            return;
+        }
         span = node.Location ?? span;
         switch (node) {
             case TypeCast cast: {
                     var source = TypeOf(context, cast.Operand);
                     var target = TypeOf(context, cast.TargetTypeReference) ?? TypeOf(context, cast);
                     Visit(context, cast.Operand, span, returnTarget, yieldTarget);
-                    Record(context, cast, source, target, isImplicit: cast.IsImplicit,
+                    Record(context, cast, source, target,
+                        isImplicit: context.GetMetadata<InsertedImplicitCastMetadata>(cast) is not null
+                            || context.GetMetadata<InsertedImplicitCastMetadata>(context.GetEffectiveNode(cast)) is not null,
                         cast.Operand, span);
                     return;
                 }

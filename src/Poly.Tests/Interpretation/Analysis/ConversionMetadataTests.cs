@@ -23,7 +23,8 @@ public class ConversionMetadataTests {
             public Ops() { }
             public long Run() {
                 int x = 1;
-                double d = x;
+                double d = 0;
+                d = x;
                 this.D = x;
                 var h = new Host();
                 double r = h.Take(x);
@@ -56,16 +57,16 @@ public class ConversionMetadataTests {
         var run = Method(unit, "Run");
         var body = (Block)run.Body!;
 
-        var declaration = body.Nodes.OfType<Assignment>()
-            .Single(a => a.Destination is Variable v && v.Name == "d");
-        var declarationCast = (TypeCast)declaration.Value;
-        var declarationMeta = analysis.GetConversionMetadata(declarationCast);
-        await Assert.That(declarationMeta).IsNotNull();
-        await Assert.That(declarationMeta!.IsImplicit).IsTrue();
-        await Assert.That(declarationMeta.Kind).IsEqualTo(ConversionKind.Numeric);
-        await Assert.That(declarationMeta.SourceType.FullName).IsEqualTo("System.Int32");
-        await Assert.That(declarationMeta.TargetType.FullName).IsEqualTo("System.Double");
-        await Assert.That(declarationMeta.Span).IsNotNull();
+        var localAssignment = body.Nodes.OfType<Assignment>()
+            .Single(a => a.Destination is Variable v && v.Name == "d"
+                && a.Value is Variable source && source.Name == "x");
+        var localMeta = analysis.GetConversionMetadata(localAssignment);
+        await Assert.That(localMeta).IsNotNull();
+        await Assert.That(localMeta!.IsImplicit).IsTrue();
+        await Assert.That(localMeta.Kind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(localMeta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(localMeta.TargetType.FullName).IsEqualTo("System.Double");
+        await Assert.That(localMeta.Span).IsNotNull();
 
         var memberAssignment = body.Nodes.OfType<Assignment>()
             .Single(a => a.Destination is Member m && m.MemberName == "D");
@@ -170,7 +171,6 @@ public class ConversionMetadataTests {
         await Assert.That(meta.TargetType.FullName).Contains("Nullable");
     }
 
-
     [Test]
     [Arguments("public long M(long l) { var x = (int)l; return x; }", "System.Int64", "System.Int32")]
     [Arguments("public long M(int i) { var y = (long)i; return y; }", "System.Int32", "System.Int64")]
@@ -188,7 +188,7 @@ public class ConversionMetadataTests {
     }
 
     [Test]
-    public async Task TypedDeclaration_UserExplicitCast_RecordsOnlyTheExplicitInnerConversion() {
+    public async Task TypedDeclaration_SyntheticReaderCast_RecordsExplicit() {
         const string source = """
             public class P {
                 public P() { }
@@ -199,14 +199,37 @@ public class ConversionMetadataTests {
         var method = unit.Types.Single(t => t.Name == "P").Methods!.Single(m => m.Name == "M");
         var body = (Block)method.Body!;
         var declaration = body.Nodes.OfType<Assignment>().First();
+        // Until #1288's reader change stops emitting a synthetic typed-declaration cast,
+        // it is an AST TypeCast and records as explicit identity.
         var outer = (TypeCast)declaration.Value;
-        await Assert.That(analysis.GetConversionMetadata(outer)).IsNull();
+        var outerMeta = analysis.GetConversionMetadata(outer);
+        await Assert.That(outerMeta).IsNotNull();
+        await Assert.That(outerMeta!.IsExplicit).IsTrue();
+        await Assert.That(outerMeta.Kind).IsEqualTo(ConversionKind.Identity);
         var inner = (TypeCast)outer.Operand;
         var meta = analysis.GetConversionMetadata(inner);
         await Assert.That(meta).IsNotNull();
         await Assert.That(meta!.IsExplicit).IsTrue();
         await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int64");
         await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int32");
+    }
+
+    [Test]
+    public async Task NativeIntegerAssignment_InsertedCast_RecordsImplicit() {
+        var x = new Variable("x");
+        var first = new Assignment(x, new Constant((nint)0));
+        var second = new Assignment(x, new Constant(1));
+        var root = new Block([first, second, x], [x]);
+        var analysis = CSharpInterpreter.Analyze(root);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var effective = (Assignment)analysis.GetEffectiveNode(second);
+        var cast = (TypeCast)effective.Value;
+        var meta = analysis.GetConversionMetadata(cast);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.IsImplicit).IsTrue();
+        await Assert.That(meta.Kind).IsEqualTo(ConversionKind.NativeInteger);
+        await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(meta.TargetType.FullName).IsEqualTo(typeof(nint).FullName);
     }
 
     [Test]
@@ -228,7 +251,7 @@ public class ConversionMetadataTests {
         await Assert.That(leftMeta.TargetType.FullName).IsEqualTo("System.Int64");
 
         var shift = Method(unit, "Shift");
-        var shiftNode = Walk(shift).OfType<ShiftLeft>().Single();
+        var shiftNode = (ShiftLeft)analysis.GetEffectiveNode(Walk(shift).OfType<ShiftLeft>().Single());
         var countMeta = analysis.GetConversionMetadata(shiftNode.RightHandValue);
         await Assert.That(countMeta).IsNotNull();
         await Assert.That(countMeta!.IsImplicit).IsTrue();
@@ -325,7 +348,6 @@ public class ConversionMetadataTests {
         await Assert.That(withMeta.SourceType.FullName).IsEqualTo("System.Int32");
         await Assert.That(withMeta.TargetType.FullName).IsEqualTo("System.Int64");
     }
-
 
     [Test]
     public async Task SwitchArm_RecordsImplicitCommonTypeConversion() {

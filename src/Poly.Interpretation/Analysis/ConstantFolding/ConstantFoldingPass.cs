@@ -317,8 +317,9 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
 
         // Type mismatch — wrap in a cast to preserve the original type,
         // and propagate the resolved type so backends can lower it.
-        var cast = new TypeCast(replacement, new TypeReference(resolvedType.FullName)) { IsImplicit = true };
+        var cast = new TypeCast(replacement, new TypeReference(resolvedType.FullName));
         context.SetResolvedType(cast, resolvedType);
+        context.SetMetadata(cast, InsertedImplicitCastMetadata.Instance);
         return cast;
     }
 

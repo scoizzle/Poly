@@ -39,6 +39,12 @@ public sealed record ConversionMetadata(
 /// <summary>The conversion catalog for one analyzed tree, in traversal order.</summary>
 public sealed record ConversionCatalogMetadata(IReadOnlyList<ConversionMetadata> Conversions) : IAnalysisMetadata;
 
+/// <summary>Marks a <see cref="Poly.AbstractSyntax.Nodes.TypeCast"/> inserted by analysis to
+/// state an implicit conversion; source casts never carry it.</summary>
+internal sealed record InsertedImplicitCastMetadata : IAnalysisMetadata {
+    public static readonly InsertedImplicitCastMetadata Instance = new();
+}
+
 internal sealed class ConversionCatalogState : IAnalysisMetadata {
     public List<ConversionMetadata> Conversions { get; } = [];
     public HashSet<(NodeId Node, bool Implicit, ConversionKind Kind, string Source, string Target)> Seen { get; } = [];
@@ -47,11 +53,13 @@ internal sealed class ConversionCatalogState : IAnalysisMetadata {
 /// <summary>Public queries over recorded conversion metadata.</summary>
 public static class ConversionMetadataExtensions {
     extension(INodeMetadataProvider provider) {
-        /// <summary>The first conversion metadata recorded for <paramref name="node"/>, when one was
-        /// recorded there. A node can carry more than one conversion (for example a conditional arm
-        /// used as a call argument); <see cref="GetConversions"/> lists every recorded conversion.</summary>
+        /// <summary>The first conversion metadata recorded for <paramref name="node"/> or its effective
+        /// replacement, when one was recorded there. A node can carry more than one conversion (for
+        /// example a conditional arm used as a call argument); <see cref="GetConversions"/> lists every
+        /// recorded conversion.</summary>
         public ConversionMetadata? GetConversionMetadata(Node node) =>
-            provider.GetMetadata<ConversionMetadata>(node);
+            provider.GetMetadata<ConversionMetadata>(node)
+            ?? provider.GetMetadata<ConversionMetadata>(provider.GetEffectiveNode(node));
 
         /// <summary>Every conversion recorded for the analyzed tree, in traversal order.</summary>
         public IReadOnlyList<ConversionMetadata> GetConversions() =>

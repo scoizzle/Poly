@@ -153,4 +153,41 @@ public class DslOutlineTests {
         await Assert.That(tokens.Select(t => (t.Line, t.Col)).ToArray())
             .IsEquivalentTo(new[] { (1, 1), (1, 2), (1, 4), (2, 3), (2, 5), (2, 8) });
     }
+
+    /// <summary>A <c>bind</c> has no block, so the next declaration ends it even when that starts with a keyword.</summary>
+    [Test]
+    public async Task Outline_BindEndsBeforeAFunctionOrMarkedEntity() {
+        const string text = """
+            domain Shop
+            ChargeOrder: bind Billing Charge to Pay request
+            function Fee(amount: Number): Number = amount * 2
+            Refund: bind Billing Refund to Undo request
+            public entity Order { Total: Number }
+            """;
+        var outline = DslOutline.Build(text);
+
+        await Assert.That(string.Join("|", outline.Roots.Select(n => $"{n.Kind} {n.Name} {n.StartLine}-{n.EndLine}")))
+            .IsEqualTo("domain Shop 1-1|bind ChargeOrder 2-2|bind Refund 4-4|entity Order 5-5");
+        await Assert.That(outline.Declarations.Single().Name).IsEqualTo("Fee");
+    }
+
+    /// <summary><c>function</c> is a contextual word: as a contract source or a bound action's name it ends nothing.</summary>
+    [Test]
+    public async Task Outline_FunctionAsAHeaderName_StaysInsideItsDeclaration() {
+        const string text = """
+            domain Shop
+            C: contract external function v1 {
+              E: inbound operation Text
+            }
+            B: bind C E to function function
+            function Fee(amount: Number): Number = amount * 2
+            X: entity { N: Text }
+            """;
+        var outline = DslOutline.Build(text);
+
+        await Assert.That(string.Join("|", outline.Roots.Select(n => $"{n.Kind} {n.Name} {n.StartLine}-{n.EndLine}")))
+            .IsEqualTo("domain Shop 1-1|contract C 2-4|bind B 5-5|entity X 7-7");
+        var bind = outline.Roots.Single(n => n.Name == "B");
+        await Assert.That(text[bind.StartOffset..bind.EndOffset]).IsEqualTo("B: bind C E to function function");
+    }
 }

@@ -228,9 +228,10 @@ public sealed class DslOutline {
 
                 if (TryTopLevelStart(i, out var topKind, out _) && topKind == "function" && i + 1 < tokens.Count) {
                     // A function has an expression body, not a block, so it is no edit target; its keyword is
-                    // recorded instead. The scan continues at the keyword, so every other node is unchanged.
+                    // recorded instead. The scan continues after the parameter list, whose `name: Type` pairs
+                    // would otherwise read as top-level declarations.
                     Declarations.Add(Make("function", Label(tokens[i + 1]), Label(tokens[i + 1]), i, i, false, -1, -1, []));
-                    i++;
+                    i = AfterParameterList(i + 1);
                     continue;
                 }
 
@@ -239,6 +240,17 @@ public sealed class DslOutline {
 
             MarkSharedLines(nodes);
             return nodes;
+        }
+
+        /// <summary>
+        /// The token after the parameter list of the function named at <paramref name="name"/>, or the name itself
+        /// when the list is missing or never closed, so a broken signature hides none of what follows it.
+        /// </summary>
+        private int AfterParameterList(int name) {
+            if (name + 1 >= tokens.Count || tokens[name + 1].Kind != DslTokenKind.LParen)
+                return name;
+            var close = tokens.FindIndex(name + 2, t => t.Kind == DslTokenKind.RParen);
+            return close < 0 ? name : close + 1;
         }
 
         /// <summary>
@@ -419,7 +431,7 @@ public sealed class DslOutline {
                     j = close + 1;
                     break;
                 }
-                else if (paren == 0 && IsNameColon(j))
+                else if (paren == 0 && EndsHeader(j))
                     break;
                 end = j;
             }
@@ -428,6 +440,17 @@ public sealed class DslOutline {
             nodes.Add(Make(kind, name, name, start, end, true, open, close, children));
             return j;
         }
+
+        /// <summary>
+        /// Whether the token starts the next declaration. <c>function</c> is also a legal name inside a header (a
+        /// contract's source, a bound action), so it counts only as <c>function Name(</c>.
+        /// </summary>
+        private bool EndsHeader(int i) =>
+            TryTopLevelStart(i, out var kind, out _)
+            && (kind != "function"
+                || (i + 2 < tokens.Count
+                    && tokens[i + 1].Kind == DslTokenKind.Identifier
+                    && tokens[i + 2].Kind == DslTokenKind.LParen));
 
         private int MarkedTop(int start, List<OutlineNode> nodes) {
             var kind = tokens[start + 1].Name();

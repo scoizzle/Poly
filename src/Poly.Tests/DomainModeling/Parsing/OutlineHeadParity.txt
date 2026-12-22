@@ -189,13 +189,4 @@ H	src/Poly.Samples.Fulfillment/fulfillment.poly	outline-only	property|OrderLine.
 H	src/Poly.Samples.Fulfillment/fulfillment.poly	outline-only	property|OrderLine.order
 H	sweep:entities	resolver-only	navigation|Y.parent
 H	sweep:entities	outline-only	property|Y.parent
-H	sweep:toplevel	resolver-only	action|X.Go
-H	sweep:toplevel	resolver-only	action|X.Run
-H	sweep:toplevel	resolver-only	bind|B
-H	sweep:toplevel	resolver-only	contract|C
-H	sweep:toplevel	resolver-only	entity|X
 H	sweep:toplevel	resolver-only	function|Twice
-H	sweep:toplevel	resolver-only	value|V
-H	sweep:toplevel	resolver-only	value|W
-H	sweep:toplevel	outline-only	unknown|a
-H	sweep:toplevel	outline-only	unknown|p

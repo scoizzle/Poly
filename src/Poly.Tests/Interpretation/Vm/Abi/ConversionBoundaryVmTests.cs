@@ -542,7 +542,7 @@ public class ConversionBoundaryVmTests {
     [Test]
     [Arguments("const int k = 3; k = 300; return new Q().TakeB(k);")]
     public async Task AssignmentToConstLocal_IsRefused(string body) =>
-        await AssertRefusalAtEnclosingStatement(ReviewTypes + "\n" + With(body));
+        await AssertRefusalAtOwnPosition(ReviewTypes + "\n" + With(body));
 
     [Test]
     [Arguments("var q = new Q(); q.B = 250; q.B += 10; return q.B;", 4L)]
@@ -628,20 +628,21 @@ public class ConversionBoundaryVmTests {
     }
 
     private static async Task AssertNoMatchingMemberRefusal(string source) =>
-        await AssertRefusalAtEnclosingStatement(source);
+        await AssertRefusalAtOwnPosition(source);
 
-    /// <summary>Nested expressions carry no reader Location; resolve the enclosing statement's position.</summary>
-    private static async Task AssertRefusalAtEnclosingStatement(string source) {
+    /// <summary>Nested expressions carry their own reader Location, not just the enclosing statement's.</summary>
+    private static async Task AssertRefusalAtOwnPosition(string source) {
         var unit = CSharpScript.ReadUnit(source);
         var analysis = CSharpInterpreter.Analyze(unit);
         var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         await Assert.That(errors.Any(d => d.Code == SyntaxTypeCompatibilityAnalyzer.DiagnosticCode)).IsTrue();
+        await Assert.That(errors.First(d => d.Code == SyntaxTypeCompatibilityAnalyzer.DiagnosticCode).Node.Location).IsNotNull();
         var run = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Run");
         var rejected = Assert.Throws<VmCompileRejectedException>(
             () => CSharpInterpreter.Compile(run.Body!, analysis, CompilationMode.Normal));
         await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
         await Assert.That(rejected.At).IsNotNull();
-        await Assert.That(PositionOf(run.Body!, rejected.At!)).IsNotNull();
+        await Assert.That(rejected.At!.Location).IsNotNull();
     }
 
     [Test]
@@ -977,18 +978,4 @@ public class ConversionBoundaryVmTests {
         await Assert.That(rejected.At!.Location).IsNotNull();
     }
 
-    private static SourceLocation? PositionOf(Node root, Node target) =>
-        FindPosition(root, target, inherited: null);
-
-    private static SourceLocation? FindPosition(Node current, Node target, SourceLocation? inherited) {
-        if (current.Location is { } own)
-            inherited = own;
-        if (ReferenceEquals(current, target))
-            return inherited;
-        foreach (var child in current.Children) {
-            if (FindPosition(child, target, inherited) is { } found)
-                return found;
-        }
-        return null;
-    }
 }

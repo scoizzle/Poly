@@ -99,11 +99,36 @@ public static class CSharpReader {
         }
 
         private MatchResult<CSharpToken, CSharpTokenKind> Take(string rule, string context) {
-            var match = _matcher.TryMatch(rule)
-                ?? throw Error($"Expected {context}, got '{Current.Text}'");
+            var outcome = _matcher.Match(rule);
+            if (outcome.Result is not { } match) {
+                var failure = outcome.Failure!;
+                var token = failure.Token;
+                // A trailing binary operator with no operand (`A +;`) is a malformed span
+                // that starts at the operator; report that start rather than the delimiter.
+                if (token.Line > 0 && failure.Offset > 0 && IsExpressionTerminator(token.Kind)) {
+                    var previous = _reader.Peek(failure.Offset - 1);
+                    if (previous.Line > 0 && IsMissingOperandOperator(previous.Kind))
+                        token = previous;
+                }
+                if (token.Line > 0)
+                    throw GrammarError.Error($"Expected {context}, got '{token.Text}'", token.Line, token.Col);
+                throw Error($"Expected {context}, got '{Current.Text}'");
+            }
             _reader.Consume(match.Consumed);
             return match;
         }
+
+        private static bool IsExpressionTerminator(CSharpTokenKind kind) => kind is
+            CSharpTokenKind.Semicolon or CSharpTokenKind.Comma or CSharpTokenKind.RParen
+            or CSharpTokenKind.RBracket or CSharpTokenKind.RBrace or CSharpTokenKind.Colon;
+
+        private static bool IsMissingOperandOperator(CSharpTokenKind kind) => kind is
+            CSharpTokenKind.Plus or CSharpTokenKind.Minus or CSharpTokenKind.Star or CSharpTokenKind.Slash
+            or CSharpTokenKind.Percent or CSharpTokenKind.Amp or CSharpTokenKind.Pipe or CSharpTokenKind.Caret
+            or CSharpTokenKind.AmpAmp or CSharpTokenKind.PipePipe or CSharpTokenKind.QuestionQuestion
+            or CSharpTokenKind.EqEq or CSharpTokenKind.NotEq or CSharpTokenKind.Lt or CSharpTokenKind.Gt
+            or CSharpTokenKind.LtEq or CSharpTokenKind.GtEq or CSharpTokenKind.Assign
+            or CSharpTokenKind.Arrow;
 
         private FormatException Error(string message) => GrammarError.Error(message, Current.Line, Current.Col);
 
@@ -152,38 +177,81 @@ public static class CSharpReader {
         private IReadOnlyList<AttributeNode> FoldAttributes(MatchResult<CSharpToken, CSharpTokenKind> match) =>
             [.. Children(match, "attribute").Select(FoldAttribute)];
 
-        private sealed record ModifierSet(
-            AccessModifier Access = AccessModifier.Public,
-            bool Static = false,
-            bool Const = false,
-            bool Readonly = false,
-            bool Volatile = false,
-            bool Override = false,
-            bool Async = false,
-            bool Sealed = false);
+        private sealed record AppliedModifier(string Kind, CSharpToken Token);
 
-        private static ModifierSet FoldModifiers(MatchResult<CSharpToken, CSharpTokenKind>? match) {
+        private sealed record ModifierSet(
+            AccessModifier? Access,
+            bool Static,
+            bool Const,
+            bool Readonly,
+            bool Volatile,
+            bool Override,
+            bool Async,
+            bool Sealed,
+            IReadOnlyList<AppliedModifier> Applied) {
+            public static readonly ModifierSet Empty =
+                new(null, false, false, false, false, false, false, false, []);
+        }
+
+        private ModifierSet FoldModifiers(MatchResult<CSharpToken, CSharpTokenKind>? match) {
             if (match is null)
-                return new ModifierSet();
-            var set = new ModifierSet();
+                return ModifierSet.Empty;
+            AccessModifier? access = null;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var applied = new List<AppliedModifier>();
             foreach (var modifier in match.Children) {
-                set = modifier.PatternName switch {
-                    "public" => set with { Access = AccessModifier.Public },
-                    "private" => set with { Access = AccessModifier.Private },
-                    "protected" => set with { Access = AccessModifier.Protected },
-                    "internal" => set with { Access = AccessModifier.Internal },
-                    "static" => set with { Static = true },
-                    "const" => set with { Const = true },
-                    "readonly" => set with { Readonly = true },
-                    "volatile" => set with { Volatile = true },
-                    "override" => set with { Override = true },
-                    "async" => set with { Async = true },
-                    "sealed" => set with { Sealed = true },
-                    _ => throw new InvalidOperationException($"Cannot fold modifier '{modifier.PatternName}'."),
+                var kind = modifier.PatternName;
+                var token = modifier.Tokens.Count > 0 ? modifier.Tokens[0] : Current;
+                if (kind is "public" or "private" or "protected" or "internal") {
+                    if (access is not null)
+                        throw GrammarError.Error(
+                            "Compound or duplicate access modifiers are not supported by the exported C# subset.",
+                            token.Line, token.Col);
+                }
+                if (!seen.Add(kind))
+                    throw GrammarError.Error($"Duplicate modifier '{kind}'.", token.Line, token.Col);
+                applied.Add(new AppliedModifier(kind, token));
+                access = kind switch {
+                    "public" => AccessModifier.Public,
+                    "private" => AccessModifier.Private,
+                    "protected" => AccessModifier.Protected,
+                    "internal" => AccessModifier.Internal,
+                    _ => access,
                 };
             }
-            return set;
+            return new ModifierSet(
+                access,
+                seen.Contains("static"),
+                seen.Contains("const"),
+                seen.Contains("readonly"),
+                seen.Contains("volatile"),
+                seen.Contains("override"),
+                seen.Contains("async"),
+                seen.Contains("sealed"),
+                applied);
         }
+
+        private static void ValidateModifiers(ModifierSet modifiers, string subject, params string[] allowed) {
+            foreach (var modifier in modifiers.Applied) {
+                if (!allowed.Contains(modifier.Kind, StringComparer.Ordinal))
+                    throw GrammarError.Error(
+                        $"Modifier '{modifier.Kind}' is not valid on a {subject} (CS0106).",
+                        modifier.Token.Line, modifier.Token.Col);
+            }
+        }
+
+        private static void RefuseModifierCombination(
+            ModifierSet modifiers, bool invalid, string kind, string message) {
+            if (!invalid)
+                return;
+            var token = modifiers.Applied.FirstOrDefault(m => m.Kind == kind)?.Token;
+            if (token is not { } found)
+                throw GrammarError.Error(message);
+            throw GrammarError.Error(message, found.Line, found.Col);
+        }
+
+        private static readonly string[] AccessModifierKinds =
+            ["public", "private", "protected", "internal"];
 
         // ── type declarations ────────────────────────────────────────────────
 
@@ -195,24 +263,43 @@ public static class CSharpReader {
             var primaryParameters = MaybeChild(match, "params") is { } primary ? FoldParams(primary) : null;
             var (baseType, interfaces) = FoldLineage(MaybeChild(match, "lineage"));
             var body = MaybeChild(match, "type-body");
-            if (match.PatternName == "interface" && modifiers.Sealed) {
-                var sealedToken = match.Tokens.First(t => t.Kind == CSharpTokenKind.KwSealed);
+            var isInterface = match.PatternName == "interface";
+            var isEnum = match.PatternName == "enum";
+            if (isInterface && modifiers.Sealed) {
+                var sealedToken = modifiers.Applied.First(m => m.Kind == "sealed").Token;
                 throw GrammarError.Error("interface cannot be sealed (CS0106).", sealedToken.Line, sealedToken.Col);
             }
+            if (isEnum)
+                ValidateModifiers(modifiers, "enum declaration", [.. AccessModifierKinds]);
+            else if (isInterface)
+                ValidateModifiers(modifiers, "interface declaration", [.. AccessModifierKinds]);
+            else
+                ValidateModifiers(modifiers, "type declaration", [.. AccessModifierKinds, "static", "sealed"]);
+            if (isInterface && body is not null) {
+                foreach (var member in Children(body, "member")) {
+                    if (member.PatternName is "field" or "ctor") {
+                        var token = member.Tokens.Count > 0 ? member.Tokens[0] : Current;
+                        throw GrammarError.Error(
+                            $"Interface {member.PatternName}s are not supported by the exported C# subset (CS0525).",
+                            token.Line, token.Col);
+                    }
+                }
+            }
+            var access = modifiers.Access ?? AccessModifier.Internal;
 
             var typeDef = match.PatternName switch {
                 "enum" => new TypeDefinitionNode(name,
                     Fields: FoldEnumFields(Child(match, "enum-body")),
                     Form: TypeDeclarationForm.Enum,
-                    AccessModifier: modifiers.Access),
+                    AccessModifier: access),
                 "interface" => new TypeDefinitionNode(name,
-                    Properties: FoldProperties(body),
-                    Methods: FoldMethods(body),
+                    Properties: FoldProperties(body, isInterface: true),
+                    Methods: FoldMethods(body, isInterface: true),
                     BaseType: baseType,
                     Interfaces: interfaces,
                     GenericParameters: genericParameters,
                     Form: TypeDeclarationForm.Interface,
-                    AccessModifier: modifiers.Access),
+                    AccessModifier: access),
                 "record-semi" or "record" => BuildRecordOrClassBody(body, name, baseType, interfaces, genericParameters, primaryParameters, TypeDeclarationForm.Record, Semantics: TypeDefinitionSemantics.ImmutableValue, modifiers),
                 "record-struct" or "record-struct-semi" => throw Error(
                     "record struct is not supported; only a record class is part of the exported subset."),
@@ -242,7 +329,7 @@ public static class CSharpReader {
                                 break;
                             }
                         case "ctor": {
-                                var folded = FoldConstructor(member);
+                                var folded = FoldConstructor(member, name);
                                 constructors.Add(folded);
                                 order.Add(folded);
                                 break;
@@ -283,7 +370,7 @@ public static class CSharpReader {
                 PrimaryConstructorParameters: primaryParameters,
                 Form: form,
                 Semantics: Semantics,
-                AccessModifier: modifiers.Access) {
+                AccessModifier: modifiers.Access ?? AccessModifier.Internal) {
                 IsSealed = modifiers.Sealed,
                 IsStatic = modifiers.Static,
                 DeclarationOrder = order.Count > 0 ? order : null,
@@ -326,7 +413,9 @@ public static class CSharpReader {
                 fields.Add(new FieldDefinitionNode(
                     Capture(target, "name"),
                     TypeReference.To(typeof(int)),
-                    new Constant(FoldEnumValue(target)),
+                    new Constant(FoldEnumValue(target)) {
+                        Location = LocationOfToken(CapturedToken(target, "value")),
+                    },
                     IsStatic: true,
                     IsConst: true));
             }
@@ -361,17 +450,25 @@ public static class CSharpReader {
         private IReadOnlyList<FieldDefinitionNode> FoldFields(MatchResult<CSharpToken, CSharpTokenKind>? body) =>
             body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "field").Select(FoldField)];
 
-        private IReadOnlyList<PropertyDefinitionNode> FoldProperties(MatchResult<CSharpToken, CSharpTokenKind>? body) =>
-            body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "property").Select(FoldProperty)];
+        private IReadOnlyList<PropertyDefinitionNode> FoldProperties(
+            MatchResult<CSharpToken, CSharpTokenKind>? body, bool isInterface = false) =>
+            body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "property").Select(m => FoldProperty(m, isInterface))];
 
-        private IReadOnlyList<MethodDefinitionNode> FoldMethods(MatchResult<CSharpToken, CSharpTokenKind>? body) =>
-            body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "method").Select(FoldMethod)];
+        private IReadOnlyList<MethodDefinitionNode> FoldMethods(
+            MatchResult<CSharpToken, CSharpTokenKind>? body, bool isInterface = false) =>
+            body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "method").Select(m => FoldMethod(m, isInterface))];
 
-        private IReadOnlyList<ConstructorDefinitionNode> FoldConstructors(MatchResult<CSharpToken, CSharpTokenKind>? body) =>
-            body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "ctor").Select(FoldConstructor)];
+        private IReadOnlyList<ConstructorDefinitionNode> FoldConstructors(
+            MatchResult<CSharpToken, CSharpTokenKind>? body, string typeName) =>
+            body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "ctor").Select(m => FoldConstructor(m, typeName))];
 
         private FieldDefinitionNode FoldField(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
+            ValidateModifiers(modifiers, "field", [.. AccessModifierKinds, "static", "const", "readonly", "volatile"]);
+            RefuseModifierCombination(modifiers, modifiers.Const && (modifiers.Static || modifiers.Readonly || modifiers.Volatile),
+                "const", "The 'const' modifier cannot be combined with 'static', 'readonly' or 'volatile' (CS0106).");
+            RefuseModifierCombination(modifiers, modifiers.Readonly && modifiers.Volatile,
+                "volatile", "The 'volatile' modifier cannot be combined with 'readonly' (CS0677).");
             var field = new FieldDefinitionNode(
                 Capture(match, "name"),
                 FoldType(Child(match, "type")),
@@ -380,14 +477,16 @@ public static class CSharpReader {
                 IsReadOnly: modifiers.Readonly,
                 IsVolatile: modifiers.Volatile,
                 IsConst: modifiers.Const,
-                AccessModifier: modifiers.Access);
+                AccessModifier: modifiers.Access ?? AccessModifier.Private);
             return MaybeChild(match, "attributes") is { } attrs
                 ? field with { Attributes = FoldAttributes(attrs) }
                 : field;
         }
 
-        private PropertyDefinitionNode FoldProperty(MatchResult<CSharpToken, CSharpTokenKind> match) {
+        private PropertyDefinitionNode FoldProperty(MatchResult<CSharpToken, CSharpTokenKind> match, bool isInterface = false) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
+            ValidateModifiers(modifiers, "property",
+                isInterface ? [.. AccessModifierKinds, "static", "sealed"] : [.. AccessModifierKinds, "static"]);
             PropertyGetterDefinitionNode? getter = null;
             PropertySetterDefinitionNode? setter = null;
             var sawInit = false;
@@ -435,23 +534,38 @@ public static class CSharpReader {
                 IsVolatile: modifiers.Volatile,
                 IsReadOnly: modifiers.Readonly,
                 IsConst: modifiers.Const,
-                AccessModifier: modifiers.Access) { IsSealed = modifiers.Sealed };
+                AccessModifier: modifiers.Access ?? (isInterface ? AccessModifier.Public : AccessModifier.Private)) { IsSealed = modifiers.Sealed };
             return MaybeChild(match, "attributes") is { } attrs
                 ? property with { Attributes = FoldAttributes(attrs) }
                 : property;
         }
 
-        private static AccessModifier? FoldAccessorModifier(MatchResult<CSharpToken, CSharpTokenKind> accessor) =>
-            accessor.Children[0].PatternName switch {
-                "public" => AccessModifier.Public,
-                "private" => AccessModifier.Private,
-                "protected" => AccessModifier.Protected,
-                "internal" => AccessModifier.Internal,
-                _ => throw new InvalidOperationException($"Cannot fold accessor modifier '{accessor.Children[0].PatternName}'."),
-            };
+        private static AccessModifier FoldAccessorModifier(MatchResult<CSharpToken, CSharpTokenKind> accessor) {
+            var modifier = accessor.Children[0];
+            switch (modifier.PatternName) {
+                case "public": return AccessModifier.Public;
+                case "private": return AccessModifier.Private;
+                case "protected": return AccessModifier.Protected;
+                case "internal": return AccessModifier.Internal;
+                default:
+                    var token = modifier.Tokens.Count > 0 ? modifier.Tokens[0] : accessor.Tokens[0];
+                    throw GrammarError.Error(
+                        $"Accessor modifier '{modifier.PatternName}' is not supported by the exported C# subset.",
+                        token.Line, token.Col);
+            }
+        }
 
-        private MethodDefinitionNode FoldMethod(MatchResult<CSharpToken, CSharpTokenKind> match) {
+        private MethodDefinitionNode FoldMethod(
+            MatchResult<CSharpToken, CSharpTokenKind> match, bool isInterface = false, bool isLocalFunction = false) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
+            if (isLocalFunction)
+                ValidateModifiers(modifiers, "local function", "static", "async");
+            else if (isInterface)
+                ValidateModifiers(modifiers, "interface method", [.. AccessModifierKinds, "static", "async"]);
+            else
+                ValidateModifiers(modifiers, "method", [.. AccessModifierKinds, "static", "override", "async", "sealed"]);
+            RefuseModifierCombination(modifiers, modifiers.Override && modifiers.Static,
+                "override", "A method cannot be both 'static' and 'override' (CS0112).");
             var body = MaybeChild(match, "method-body");
             Node? methodBody = body?.PatternName switch {
                 "block" => FoldStatement(body.Children[0]),
@@ -468,7 +582,9 @@ public static class CSharpReader {
                 IsAsync: modifiers.Async,
                 IsOverride: modifiers.Override,
                 GenericParameters: MaybeChild(match, "generic-params") is { } generics ? FoldGenericParams(generics) : null,
-                AccessModifier: modifiers.Access) {
+                AccessModifier: isLocalFunction
+                    ? modifiers.Access ?? AccessModifier.Public
+                    : modifiers.Access ?? (isInterface ? AccessModifier.Public : AccessModifier.Private)) {
                 // The C# surface has no operator declaration form yet; a static op_* member is how C# encodes one.
                 Operator = modifiers.Static ? ClrSpecialNames.OperatorKindOf(Capture(match, "name")) : null,
                 // Likewise a conversion: a static op_Implicit/op_Explicit member until the surface reads `implicit operator`.
@@ -480,8 +596,15 @@ public static class CSharpReader {
                 : method;
         }
 
-        private ConstructorDefinitionNode FoldConstructor(MatchResult<CSharpToken, CSharpTokenKind> match) {
+        private ConstructorDefinitionNode FoldConstructor(
+            MatchResult<CSharpToken, CSharpTokenKind> match, string typeName) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
+            ValidateModifiers(modifiers, "constructor", [.. AccessModifierKinds]);
+            var nameToken = CapturedToken(match, "name");
+            if (!string.Equals(nameToken.Text, typeName, StringComparison.Ordinal))
+                throw GrammarError.Error(
+                    $"Constructor name '{nameToken.Text}' does not match its enclosing type '{typeName}' (CS1520).",
+                    nameToken.Line, nameToken.Col);
             var body = MaybeChild(match, "ctor-body");
             Node? ctorBody = body?.PatternName switch {
                 "block" => FoldStatement(body.Children[0]),
@@ -491,7 +614,7 @@ public static class CSharpReader {
             var ctor = new ConstructorDefinitionNode(
                 MaybeChild(match, "params") is { } parameters ? FoldParams(parameters) : null,
                 ctorBody,
-                AccessModifier: modifiers.Access);
+                AccessModifier: modifiers.Access ?? AccessModifier.Private);
             if (MaybeChild(match, "ctor-base") is { } baseMatch) {
                 ctor = ctor with {
                     BaseConstructorInvocation = new BaseConstructorInvocationNode(
@@ -641,12 +764,21 @@ public static class CSharpReader {
 
         /// <summary>The statement with the location of the match's first token. A binding node
         /// (<see cref="Variable"/>, <see cref="Parameter"/>) is its own identity, so it is never copied.</summary>
-        private static Node Located(Node statement, MatchResult<CSharpToken, CSharpTokenKind> match) {
-            if (statement.Location is not null || statement is Variable or Parameter || match.Tokens.Count == 0)
-                return statement;
-            var first = match.Tokens[0];
-            return statement with { Location = new SourceLocation(first.Line, first.Col) };
-        }
+        private static Node Located(Node statement, MatchResult<CSharpToken, CSharpTokenKind> match) =>
+            LocatedNode(statement, LocationOf(match));
+
+        private static SourceLocation? LocationOf(MatchResult<CSharpToken, CSharpTokenKind> match) =>
+            match.Tokens.Count == 0
+                ? null
+                : new SourceLocation(match.Tokens[0].Line, match.Tokens[0].Col);
+
+        private static Node LocatedNode(Node node, SourceLocation? location) =>
+            location is not { } at || node.Location is not null || node is Variable or Parameter
+                ? node
+                : node with { Location = at };
+
+        private static SourceLocation? LocationOfToken(CSharpToken token) =>
+            token.Line > 0 ? new SourceLocation(token.Line, token.Col) : null;
 
         private Node FoldStatementCore(MatchResult<CSharpToken, CSharpTokenKind> match) {
             switch (match.PatternName) {
@@ -673,7 +805,9 @@ public static class CSharpReader {
                         return new ForLoop(init, condition, increment, body, DeclaredVariables: declared);
                     }
                 case "foreach": {
-                        var loopVariable = new Variable(Capture(match, "name"));
+                        var loopVariable = new Variable(Capture(match, "name")) {
+                            Location = LocationOfToken(CapturedToken(match, "name")),
+                        };
                         var collection = FoldExpr(match.Children[1]);
                         var body = FoldStatement(match.Children[2]);
                         var decl = match.Children[0];
@@ -715,7 +849,7 @@ public static class CSharpReader {
                         return new UsingStatement(resource, body);
                     }
                 case "local-function":
-                    return FoldMethod(Child(match, "local-function"));
+                    return FoldMethod(Child(match, "local-function"), isLocalFunction: true);
                 case "return":
                     return new Return(match.Children.Count > 0 && match.Children[0].RuleName == "expr"
                         ? FoldExpr(match.Children[0])
@@ -762,10 +896,13 @@ public static class CSharpReader {
             MatchResult<CSharpToken, CSharpTokenKind> statement) {
             var variable = new Variable(Capture(statement, "name")) {
                 IsConst = statement.PatternName == "const-decl",
+                Location = LocationOfToken(CapturedToken(statement, "name")),
             };
             // var-decl children = [expr]; typed-decl / const-decl children = [type, expr].
             var value = statement.PatternName is "typed-decl" or "const-decl"
-                ? (Node)new TypeCast(FoldExpr(statement.Children[^1]), FoldType(statement.Children[0]))
+                ? (Node)LocatedNode(
+                    new TypeCast(FoldExpr(statement.Children[^1]), FoldType(statement.Children[0])),
+                    LocationOf(statement))
                 : FoldExpr(statement.Children[^1]);
             return (variable, value);
         }
@@ -779,7 +916,9 @@ public static class CSharpReader {
         /// </summary>
         private static (Variable Variable, Node Value) FoldBareDeclaration(
             MatchResult<CSharpToken, CSharpTokenKind> statement) =>
-            (new Variable(Capture(statement, "name")), new Default(FoldType(statement.Children[0])));
+            (new Variable(Capture(statement, "name")) {
+                Location = LocationOfToken(CapturedToken(statement, "name")),
+            }, new Default(FoldType(statement.Children[0])) { Location = LocationOf(statement) });
 
         /// <summary>
         /// Folds a for-loop initializer. A <c>var</c> or typed declaration declares a
@@ -792,10 +931,14 @@ public static class CSharpReader {
             MatchResult<CSharpToken, CSharpTokenKind> match) {
             if (match.PatternName == "init")
                 return (FoldExpr(match.Children[0]), null);
-            var variable = new Variable(Capture(match, "name"));
+            var variable = new Variable(Capture(match, "name")) {
+                Location = LocationOfToken(CapturedToken(match, "name")),
+            };
             // var-decl children = [expr]; typed-decl children = [type, expr].
             var value = match.PatternName == "typed-decl"
-                ? (Node)new TypeCast(FoldExpr(match.Children[^1]), FoldType(match.Children[0]))
+                ? (Node)LocatedNode(
+                    new TypeCast(FoldExpr(match.Children[^1]), FoldType(match.Children[0])),
+                    LocationOf(match))
                 : FoldExpr(match.Children[^1]);
             return (Located(new Assignment(variable, value), match), [variable]);
         }
@@ -827,7 +970,7 @@ public static class CSharpReader {
             // A comment after the last statement belongs to this block, before its close brace.
             if (match.Tokens.Count > 0)
                 EmitCommentsBefore(nodes, match.Tokens[^1]);
-            return new Block(nodes, variables);
+            return new Block(nodes, variables) { Location = LocationOf(match) };
         }
 
         /// <summary>
@@ -905,12 +1048,17 @@ public static class CSharpReader {
 
         private Node FoldUsingResource(MatchResult<CSharpToken, CSharpTokenKind> match) =>
             match.PatternName == "declare"
-                ? new Assignment(new Variable(Capture(match, "name")), FoldExpr(match.Children[0]))
+                ? LocatedNode(new Assignment(
+                    new Variable(Capture(match, "name")) { Location = LocationOfToken(CapturedToken(match, "name")) },
+                    FoldExpr(match.Children[0])), LocationOf(match))
                 : FoldExpr(match.Children[0]);
 
         // ── expressions ──────────────────────────────────────────────────────
 
-        private Node FoldExpr(MatchResult<CSharpToken, CSharpTokenKind> match) {
+        private Node FoldExpr(MatchResult<CSharpToken, CSharpTokenKind> match) =>
+            LocatedNode(FoldExprCore(match), LocationOf(match));
+
+        private Node FoldExprCore(MatchResult<CSharpToken, CSharpTokenKind> match) {
             switch (match.RuleName) {
                 case "expr":
                     return FoldExpr(match.Children[0]);
@@ -953,9 +1101,9 @@ public static class CSharpReader {
                         var acc = FoldExpr(match.Children[0]);
                         foreach (var tail in match.Children.Skip(1)) {
                             var right = FoldExpr(tail.Children[0]);
-                            acc = tail.PatternName == "right"
+                            acc = LocatedNode(tail.PatternName == "right"
                                 ? new ShiftRight(acc, right)
-                                : new ShiftLeft(acc, right);
+                                : new ShiftLeft(acc, right), LocationOf(match));
                         }
                         return acc;
                     }
@@ -984,9 +1132,10 @@ public static class CSharpReader {
 
         private Node FoldLeftAssoc(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var acc = FoldExpr(match.Children[0]);
+            var anchor = LocationOf(match);
             for (var i = 1; i < match.Children.Count; i++) {
                 var right = FoldExpr(match.Children[i]);
-                acc = match.Operators[i - 1].Kind switch {
+                acc = LocatedNode(match.Operators[i - 1].Kind switch {
                     CSharpTokenKind.QuestionQuestion => new Coalesce(acc, right),
                     CSharpTokenKind.PipePipe => new Or(acc, right),
                     CSharpTokenKind.AmpAmp => new And(acc, right),
@@ -1005,7 +1154,7 @@ public static class CSharpReader {
                     CSharpTokenKind.Slash => new Divide(acc, right),
                     CSharpTokenKind.Percent => new Modulo(acc, right),
                     var op => throw Error($"Cannot fold binary operator '{op}'."),
-                };
+                }, anchor);
             }
             return acc;
         }
@@ -1013,6 +1162,17 @@ public static class CSharpReader {
         private Node FoldUnary(MatchResult<CSharpToken, CSharpTokenKind> match) {
             if (match.PatternName == "postfix")
                 return FoldExpr(match.Children[0]);
+            // C# §6.4.5.3: a unary minus directly before the decimal integer literal
+            // 2147483648 or 9223372036854775808 makes int.MinValue / long.MinValue,
+            // rather than the positive literal's uint/long type negated afterwards.
+            if (match.PatternName == "unary-minus"
+                && DirectDecimalIntegerLiteral(match.Children[0]) is { } literal
+                && literal.Text.Replace("_", "", StringComparison.Ordinal) is "2147483648" or "9223372036854775808") {
+                var digits = literal.Text.Replace("_", "", StringComparison.Ordinal);
+                if (digits == "2147483648")
+                    return new Constant(int.MinValue);
+                return new Constant(long.MinValue);
+            }
             var operand = FoldExpr(match.Children[0]);
             return match.PatternName switch {
                 "unary-minus" => new UnaryMinus(operand),
@@ -1021,6 +1181,19 @@ public static class CSharpReader {
                 "await" => new Await(operand),
                 _ => throw new InvalidOperationException($"Cannot fold unary '{match.PatternName}'."),
             };
+        }
+
+        /// <summary>The number token when the unary operand is directly a decimal integer
+        /// literal (no parentheses, postfix operator or suffix), else null.</summary>
+        private static CSharpToken? DirectDecimalIntegerLiteral(MatchResult<CSharpToken, CSharpTokenKind> operand) {
+            if (operand.PatternName != "postfix"
+                || operand.Children.Count != 1
+                || operand.Children[0] is not { PatternName: "postfix", Children.Count: 1 } postfix
+                || postfix.Children[0] is not { PatternName: "number" } primary)
+                return null;
+            var token = CapturedToken(primary, "value");
+            var body = token.Text.Replace("_", "", StringComparison.Ordinal);
+            return body.Length > 0 && body.All(char.IsAsciiDigit) ? token : null;
         }
 
         private Node FoldPostfix(MatchResult<CSharpToken, CSharpTokenKind> match) {
@@ -1045,23 +1218,26 @@ public static class CSharpReader {
                 throw GrammarError.Error(
                     "An out argument must be a local variable or parameter; fields and array elements are not supported.",
                     tail.Tokens[0].Line, tail.Tokens[0].Col);
+            var anchor = acc.Location ?? LocationOf(tail);
             switch (tail.PatternName) {
                 case "member":
-                    return FoldPostfixTails(QualifiedConstant(acc, Capture(tail, "name")), tails, index + 1);
+                    return FoldPostfixTails(
+                        LocatedNode(QualifiedConstant(acc, Capture(tail, "name")), anchor), tails, index + 1);
                 case "invoke":
                     return FoldPostfixTails(
-                        new Invoke(ChainNameof(acc), [.. FoldArgList(tail.Children[0])]), tails, index + 1);
+                        LocatedNode(new Invoke(ChainNameof(acc), [.. FoldArgList(tail.Children[0])]), anchor),
+                        tails, index + 1);
                 case "generic-invoke":
                     return FoldPostfixTails(
-                        new Invoke(ChainNameof(acc), [.. FoldArgList(tail.Children[1])]) {
+                        LocatedNode(new Invoke(ChainNameof(acc), [.. FoldArgList(tail.Children[1])]) {
                             TypeArguments = FoldTypeArgs(tail.Children[0]),
-                        }, tails, index + 1);
+                        }, anchor), tails, index + 1);
                 case "index":
                     return FoldPostfixTails(
-                        new IndexAccess(acc, tail.Children.Count > 0 ? [.. FoldArgList(tail.Children[0])] : []),
+                        LocatedNode(new IndexAccess(acc, tail.Children.Count > 0 ? [.. FoldArgList(tail.Children[0])] : []), anchor),
                         tails, index + 1);
                 case "forgiving":
-                    return FoldPostfixTails(new NullForgiving(acc), tails, index + 1);
+                    return FoldPostfixTails(LocatedNode(new NullForgiving(acc), anchor), tails, index + 1);
                 case "conditional-member":
                     return FoldConditionalMember(acc, tails, index, tail);
                 case "conditional-index":
@@ -1075,7 +1251,7 @@ public static class CSharpReader {
                                 token.Line, token.Col);
                         }
                         return FoldPostfixTails(
-                            new WithExpression(acc, FoldWithAssignments(MaybeChild(tail, "with-list"))),
+                            LocatedNode(new WithExpression(acc, FoldWithAssignments(MaybeChild(tail, "with-list"))), anchor),
                             tails, index + 1);
                     }
                 default:
@@ -1166,12 +1342,19 @@ public static class CSharpReader {
                 throw GrammarError.Error(
                     $"Conditional access ('{form}') requires a side-effect-free receiver in the exported subset.",
                     tail.Tokens[0].Line, tail.Tokens[0].Col);
-            var inner = FoldPostfixTails(access, tails, index + 1);
+            var anchor = acc.Location ?? LocationOf(tail);
+            var locatedAccess = LocatedNode(access, anchor);
+            var inner = FoldPostfixTails(locatedAccess, tails, index + 1);
+            var comparedNull = LocatedNode(new Constant(null), anchor);
+            var resultNull = LocatedNode(new Constant(null), anchor);
             // `recv != null ? member : null` rather than `recv == null ? null : member`:
             // the analysis classifies a Conditional from its *true* branch, so the null
             // constant must be the false branch or the result types (and root-extracts)
             // as the null branch instead of the member.
-            return new Conditional(new Not(new Equal(acc, new Constant(null))), inner, new Constant(null));
+            return LocatedNode(new Conditional(
+                LocatedNode(new Not(LocatedNode(new Equal(acc, comparedNull), anchor)), anchor),
+                inner,
+                resultNull), anchor);
         }
 
         /// <summary>True when evaluating <paramref name="node"/> twice cannot change
@@ -1192,14 +1375,27 @@ public static class CSharpReader {
 
         private Node FoldPrimary(MatchResult<CSharpToken, CSharpTokenKind> match) {
             switch (match.PatternName) {
-                case "number":
-                    return new Constant(FoldNumber(Capture(match, "value")));
+                case "number": {
+                        var token = CapturedToken(match, "value");
+                        return new Constant(TryFoldNumber(token.Text) switch {
+                            FoldedNumber folded => folded.Value,
+                            NumberOutOfRange => throw GrammarError.Error(
+                                $"Numeric literal '{token.Text}' is outside the supported range or malformed.",
+                                token.Line, token.Col),
+                        });
+                    }
                 case "string":
                     return new Constant(Capture(match, "value"));
                 case "interpolated":
                     return FoldInterpolatedString(CapturedToken(match, "value"));
-                case "char":
-                    return new Constant(Capture(match, "value").Length == 1 ? Capture(match, "value")[0] : '\0');
+                case "char": {
+                        var value = Capture(match, "value");
+                        if (value.Length != 1) {
+                            var token = CapturedToken(match, "value");
+                            throw GrammarError.Error("Char literal must contain exactly one UTF-16 code unit.", token.Line, token.Col);
+                        }
+                        return new Constant(value[0]);
+                    }
                 case "true":
                     return new Constant(true);
                 case "false":
@@ -1207,7 +1403,7 @@ public static class CSharpReader {
                 case "null":
                     return new Constant(null);
                 case "ident":
-                    return new Variable(Capture(match, "name"));
+                    return new Variable(Capture(match, "name")) { Location = LocationOf(match) };
                 case "this":
                     return new ThisReference();
                 case "base":
@@ -1247,19 +1443,24 @@ public static class CSharpReader {
                         return new NamedTypeReference(name, TypeArguments: arguments);
                     }
                 case "out-var": {
-                        var variable = new Variable(Capture(match, "name")) { IsOut = true, OutVar = true };
+                        var variable = new Variable(Capture(match, "name")) {
+                            IsOut = true,
+                            OutVar = true,
+                            Location = LocationOf(match),
+                        };
                         if (_outScopes.Count == 0)
                             throw Error("An 'out var' declaration is only supported inside a block in the exported subset.");
                         _outScopes.Peek().Add(variable);
                         return variable;
                     }
                 case "out-ident":
-                    return new Variable(Capture(match, "name")) { IsOut = true };
+                    return new Variable(Capture(match, "name")) { IsOut = true, Location = LocationOf(match) };
                 case "out-typed": {
                         var variable = new Variable(Capture(match, "name")) {
                             IsOut = true,
                             OutVar = false,
                             OutType = FoldType(match.Children[0]),
+                            Location = LocationOf(match),
                         };
                         if (_outScopes.Count == 0)
                             throw Error("An 'out' declaration is only supported inside a block in the exported subset.");
@@ -1304,7 +1505,7 @@ public static class CSharpReader {
                         i += 2;
                         continue;
                     }
-                    literals.Add(CSharpTokenizer.DecodeStringBody(literal.ToString()));
+                    literals.Add(literal.ToString());
                     literal.Clear();
                     var holeStart = i + 1;
                     var holeEnd = FindInterpolationHoleEnd(raw, holeStart);
@@ -1324,10 +1525,17 @@ public static class CSharpReader {
                         "Unmatched '}' in interpolated string; a literal brace is written '}}'.",
                         token.Line, token.Col);
                 }
+                if (ch == '\\') {
+                    var position = CSharpTokenizer.PositionAt(raw, i, token.Line, token.Col + 2);
+                    var escaped = CSharpTokenizer.DecodeEscapeAt(raw, i, position.Line, position.Column);
+                    literal.Append(escaped.Value);
+                    i = escaped.Next;
+                    continue;
+                }
                 literal.Append(ch);
                 i++;
             }
-            literals.Add(CSharpTokenizer.DecodeStringBody(literal.ToString()));
+            literals.Add(literal.ToString());
             return new InterpolatedString(literals, holes);
         }
 
@@ -1382,8 +1590,8 @@ public static class CSharpReader {
             try {
                 return new FoldedNumber(FoldNumber(text));
             }
-            // LOCAL: the literal fold reports an out-of-range spelling by throwing; this entry turns it into a result.
-            catch (OverflowException) {
+            // LOCAL: the literal fold reports an out-of-range or malformed spelling by throwing; this entry turns it into a result.
+            catch (Exception ex) when (ex is OverflowException or FormatException) {
                 return new NumberOutOfRange();
             }
         }
@@ -1395,27 +1603,51 @@ public static class CSharpReader {
             if (clean.StartsWith("0x", StringComparison.OrdinalIgnoreCase)
                 || clean.StartsWith("0b", StringComparison.OrdinalIgnoreCase))
                 return FoldRadixNumber(clean[2..], clean[1] is 'x' or 'X' ? 16 : 2);
-            if (clean.EndsWith('f') || clean.EndsWith('F'))
-                return float.Parse(clean[..^1], NumberStyles.Float, CultureInfo.InvariantCulture);
+            if (clean.EndsWith('f') || clean.EndsWith('F')) {
+                var value = float.Parse(clean[..^1], NumberStyles.Float, CultureInfo.InvariantCulture);
+                if (float.IsInfinity(value))
+                    throw new OverflowException();
+                return value;
+            }
             if (clean.EndsWith('m') || clean.EndsWith('M'))
                 return decimal.Parse(clean[..^1], NumberStyles.Float, CultureInfo.InvariantCulture);
-            if (clean.EndsWith('d') || clean.EndsWith('D'))
-                return double.Parse(clean[..^1], NumberStyles.Float, CultureInfo.InvariantCulture);
+            if (clean.EndsWith('d') || clean.EndsWith('D')) {
+                var value = double.Parse(clean[..^1], NumberStyles.Float, CultureInfo.InvariantCulture);
+                if (double.IsInfinity(value))
+                    throw new OverflowException();
+                return value;
+            }
             if (clean.EndsWith("UL", StringComparison.OrdinalIgnoreCase) || clean.EndsWith("LU", StringComparison.OrdinalIgnoreCase))
                 return ulong.Parse(clean[..^2], NumberStyles.Integer, CultureInfo.InvariantCulture);
-            if (clean.EndsWith('l') || clean.EndsWith('L'))
-                return long.Parse(clean[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture);
-            if (clean.EndsWith('u') || clean.EndsWith('U'))
-                return uint.Parse(clean[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture);
-            if (clean.Contains('.') || clean.Contains('e') || clean.Contains('E'))
-                return double.Parse(clean, NumberStyles.Float, CultureInfo.InvariantCulture);
+            if (clean.EndsWith('l') || clean.EndsWith('L')) {
+                // C# §6.4.5.3: the L suffix picks long when the value fits, otherwise ulong.
+                var magnitude = ulong.Parse(clean[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture);
+                if (magnitude <= long.MaxValue)
+                    return (long)magnitude;
+                return magnitude;
+            }
+            if (clean.EndsWith('u') || clean.EndsWith('U')) {
+                // C# §6.4.5.3: the U suffix picks uint when the value fits, otherwise ulong.
+                var magnitude = ulong.Parse(clean[..^1], NumberStyles.Integer, CultureInfo.InvariantCulture);
+                if (magnitude <= uint.MaxValue)
+                    return (uint)magnitude;
+                return magnitude;
+            }
+            if (clean.Contains('.') || clean.Contains('e') || clean.Contains('E')) {
+                var value = double.Parse(clean, NumberStyles.Float, CultureInfo.InvariantCulture);
+                if (double.IsInfinity(value))
+                    throw new OverflowException();
+                return value;
+            }
             // An unsuffixed integer literal takes the first type that holds it (C# §6.4.5.3):
             // int, uint, long, ulong — the same ladder as the radix path.
             if (int.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var intValue))
                 return intValue;
-            if (long.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var longValue)
-                && longValue < 0)
-                return longValue;
+            if (clean.StartsWith('-')) {
+                if (long.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var negativeValue))
+                    return negativeValue;
+                throw new OverflowException();
+            }
             if (ulong.TryParse(clean, NumberStyles.Integer, CultureInfo.InvariantCulture, out var unsignedValue))
                 return SmallestIntegerType(unsignedValue);
             throw new OverflowException();
@@ -1453,8 +1685,8 @@ public static class CSharpReader {
             var value = Convert.ToUInt64(body, radix);
             return suffix switch {
                 "ul" => value,
-                "u" => value <= uint.MaxValue ? (uint)value : value,
-                "l" => value <= long.MaxValue ? (long)value : value,
+                "u" => value <= uint.MaxValue ? (object)(uint)value : value,
+                "l" => value <= long.MaxValue ? (object)(long)value : value,
                 _ => SmallestIntegerType(value),
             };
         }

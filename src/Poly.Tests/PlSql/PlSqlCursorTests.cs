@@ -110,6 +110,19 @@ public class PlSqlCursorTests {
         await Assert.That(result).IsEqualTo("?");
     }
 
+    // No semicolon stands inside SQL, and no LOOP inside the parentheses of its query.
+    [Test]
+    [Arguments("CURSOR c IS SELECT CASE WHEN 1 = 1 THEN 2 FROM dual; q VARCHAR2(9) := SYSDATE;", "n := '1';", "?")]
+    [Arguments("", "FOR r IN (SELECT CASE WHEN 1 = 1 THEN 2 FROM dual) LOOP n := '1'; END LOOP; n := '1';", "?")]
+    [Arguments("", "FORALL k IN 1..2 DELETE FROM tags WHERE code = CASE WHEN 1 = 1 THEN 2; n := '1';", "?")]
+    [Arguments("", "FORALL k IN 1..CASE WHEN 1 = 1 THEN 2 DELETE FROM tags; n := '1';", "?")]
+    [Arguments("", "FORALL k IN 1..2 EXECUTE IMMEDIATE CASE WHEN 1 = 1 THEN 'x'; n := '1';", "?")]
+    [Arguments("", "OPEN rc FOR SELECT CASE WHEN 1 = 1 THEN 2 FROM dual; n := '1';", "?")]
+    [Arguments("", "FETCH rc BULK COLLECT INTO ns LIMIT CASE WHEN 1 = 1 THEN 2; n := '1';", "?")]
+    [Arguments("", "DELETE FROM tags WHERE code = (SELECT CASE WHEN 1 = 1 THEN 2 FROM dual) AND code = 1; n := '1';", "?")]
+    public async Task Ingest_CaseWithoutItsEnd_LosesNothingAfterIt(string declarations, string statements, string expected) =>
+        await Assert.That(Show(declarations, statements)).IsEqualTo(expected);
+
     private static string Show(string declarations, string statements) =>
         Text(ReadWith($"CREATE PROCEDURE p IS\n{Variables}\n{declarations}\nBEGIN\n{statements}\nEND;\n/\n", [("s.sql", Tables)]));
 

@@ -700,7 +700,7 @@ internal sealed partial class PlSqlReader {
 
     private PlSqlStatement ReadDynamic<T>(string rule, Func<Match, T> fold) where T : PlSqlStatement {
         var match = TryMatch(rule, ItemLimit);
-        var range = Skip(match is null ? EndOfItem() : _pos + match.Consumed, PlSqlReason.DynamicSql);
+        var range = Skip(match is null ? EndOfItem(isSql: true) : _pos + match.Consumed, PlSqlReason.DynamicSql);
         return match is null ? new PlSqlUnreadStatement(range) : fold(match);
     }
 

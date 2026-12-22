@@ -2,6 +2,7 @@ using Poly.Extensions.Storage;
 using Poly.AbstractSyntax;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.Introspection;
 using Poly.Introspection.CommonLanguageRuntime;
 
@@ -69,9 +70,55 @@ public sealed partial class MinimalApiGenerator {
         if (_referencedNames is not null)
             return _referencedNames;
         var names = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string? name) {
+            if (!string.IsNullOrEmpty(name))
+                names.Add(DomainTypeMapping.ToPascalCase(name));
+        }
         void Walk(Node node) {
-            if (node is RelationshipNavigation navigation)
-                names.Add(DomainTypeMapping.ToPascalCase(navigation.RelationshipName));
+            switch (node) {
+                case RelationshipNavigation navigation:
+                    Add(navigation.RelationshipName);
+                    break;
+                case AnyExpr any:
+                    Add(any.RelationshipName);
+                    break;
+                case AllExpr all:
+                    Add(all.RelationshipName);
+                    break;
+                case NoneExpr none:
+                    Add(none.RelationshipName);
+                    break;
+                case CountExpr count:
+                    Add(count.RelationshipName);
+                    break;
+                case SumExpr sum:
+                    Add(sum.RelationshipName);
+                    break;
+                case StageSubscription subscription:
+                    Add(subscription.RelationshipName);
+                    break;
+                case ForEachEffect forEach:
+                    Add(forEach.RelationshipName);
+                    break;
+                case ForEachInvokeEffect forEachInvoke:
+                    Add(forEachInvoke.RelationshipName);
+                    break;
+                case InvokeActionEffect invoke:
+                    Add(invoke.TargetRelationship);
+                    break;
+                case LinkEffect link:
+                    Add(link.RelationshipName);
+                    break;
+                case UnlinkEffect unlink:
+                    Add(unlink.RelationshipName);
+                    break;
+                case CreateEntityInstance create:
+                    Add(create.RelationshipName);
+                    break;
+                case CreateEntityInRelationshipEffect createInRelationship:
+                    Add(createInRelationship.RelationshipName);
+                    break;
+            }
             foreach (var child in node.Children)
                 Walk(child);
         }

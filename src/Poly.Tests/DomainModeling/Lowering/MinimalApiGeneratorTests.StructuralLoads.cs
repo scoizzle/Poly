@@ -88,6 +88,24 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
+    public async Task ActionLoadPlan_SelfLinkReadOnlyByQuantifier_LoadsTheSelfLink() {
+        var compile = CompileForHost("""
+            domain Org
+            uses http
+            uses sqlite
+            Employee: entity { Code: Text unique  Name: Text  reports: many Employee }
+            Ticket: entity {
+              Code: Text unique
+              team: many Employee
+              HasPat: policy { any team where count reports > 0 }
+              Go: action require HasPat { }
+            }
+            """);
+        await Assert.That(HostGenerator(compile).ReadsOf("Ticket", "Go").Render())
+            .Contains("Team[items]{Reports");
+    }
+
+    [Test]
     public async Task ActionLoadPlan_SameTypeReentryThroughAnotherLinkTarget_LoadsTheLeaf() {
         var compile = CompileForHost("""
             domain Shop

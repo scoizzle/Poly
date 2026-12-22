@@ -89,10 +89,12 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
 
     public TRule? Rule<TRule>() where TRule : class, ITypeSystemRule => _rules.Find<TRule>() ?? this as TRule;
 
-    /// <summary>The shape that makes a pair of types numeric. It says nothing about precision.</summary>
+    /// <summary>The shape that makes a pair of types numeric. It says nothing about precision. A PL/SQL integer is a
+    /// decimal number here, not an Int32: PL/SQL rounds into it and divides it exactly, where an integral shape would
+    /// fold a constant by truncation.</summary>
     public PrimitiveShape? ShapeOf(ITypeDefinition definition) => definition switch {
-        OracleNumberType => PrimitiveShape.Decimal,
-        OracleSimpleType { Kind: OracleSimpleKind.PlsInteger or OracleSimpleKind.SimpleInteger } => PrimitiveShape.Int32,
+        OracleNumberType
+            or OracleSimpleType { Kind: OracleSimpleKind.PlsInteger or OracleSimpleKind.SimpleInteger } => PrimitiveShape.Decimal,
         OracleSimpleType { Kind: OracleSimpleKind.BinaryFloat } => PrimitiveShape.Float32,
         OracleSimpleType { Kind: OracleSimpleKind.BinaryDouble } => PrimitiveShape.Float64,
         OracleSimpleType { Kind: OracleSimpleKind.Boolean } => PrimitiveShape.Boolean,

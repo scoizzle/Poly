@@ -13,8 +13,10 @@ internal readonly record struct OracleConversion(string Category, ConversionTrai
 /// <summary>
 /// The one owner of PL/SQL's implicit conversions between two different types. The pairs are the union of "Implicit Type
 /// Conversion Matrix" (Oracle Database SQL Language Reference 19c, Table 2-8) and "Possible Implicit PL/SQL Data Type
-/// Conversions" (PL/SQL Language Reference 11.1, Table 3-10). A pair neither states is null, and so is any pair with a
-/// BOOLEAN, an unresolved anchor or another system's type. The traits hold for every value the source type admits.
+/// Conversions" (PL/SQL Language Reference 11.1, Table 3-10), with two differences: the pairs PL/SQL assigns although
+/// neither table lists them (between DATE and the timestamps, between ROWID and UROWID, a binary float to LONG) are here,
+/// and CHAR to BLOB, which only the SQL table lists, is not. Every other pair is null, as is any pair with a BOOLEAN, an
+/// unresolved anchor or another system's type. The traits hold for every value the source type admits.
 /// </summary>
 internal static class OracleConversions {
     /// <summary>A LONG variable holds 32760 bytes in the database character set.</summary>

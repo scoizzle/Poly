@@ -214,7 +214,7 @@ public class OracleConversionTests {
     private const string Text = "VARCHAR2 CHAR NVARCHAR2 NCHAR";
     private const string Numbers = "NUMBER PLS_INTEGER SIMPLE_INTEGER BINARY_FLOAT BINARY_DOUBLE";
 
-    // Oracle's two published matrices, with the multi-word types abbreviated.
+    // Oracle's two published matrices, with the differences OracleConversions states; multi-word types are abbreviated.
     private static readonly Dictionary<string, string> Convertible = new() {
         ["VARCHAR2"] = $"{Text} {Numbers} CLOB NCLOB LONG DATE TS TSTZ TSLTZ YM DS RAW ROWID UROWID",
         ["CHAR"] = $"{Text} {Numbers} CLOB NCLOB LONG DATE TS TSTZ TSLTZ YM DS RAW ROWID UROWID",
@@ -350,10 +350,16 @@ public class OracleConversionTests {
     }
 
     [Test]
-    public async Task ConstantCast_ToAConstrainedNumber_IsNotFolded() {
-        await Assert.That(ConstLocalValue(123.456m, "NUMBER(2)")).IsNull();
-        await Assert.That(ConstLocalValue(123, "NUMBER(2)")).IsNull();
-        await Assert.That(ConstLocalValue(1.55m, "NUMBER(2,1)")).IsNull();
+    [Arguments(123.456, "NUMBER(2)")]
+    [Arguments(123, "NUMBER(2)")]
+    [Arguments(1.55, "NUMBER(2,1)")]
+    [Arguments(2.5, "PLS_INTEGER")]
+    [Arguments(2.5, "SIMPLE_INTEGER")]
+    [Arguments(0.1, "BINARY_FLOAT")]
+    public async Task ConstantCast_ToAnOracleNumber_IsNotFoldedByAnotherLanguagesRules(object literal, string target) {
+        await Assert.That(ConstLocalValue(literal, target)).IsNull();
+        if (literal is double number)
+            await Assert.That(ConstLocalValue((decimal)number, target)).IsNull();
     }
 
     [Test]

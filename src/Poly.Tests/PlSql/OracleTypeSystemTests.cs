@@ -145,8 +145,8 @@ public class OracleTypeSystemTests {
             .Where(static pair => pair.Shape is not null).ToDictionary(static pair => pair.Name, static pair => pair.Shape!.Value);
         await Assert.That(shapes).IsEquivalentTo(new Dictionary<string, PrimitiveShape> {
             ["NUMBER"] = PrimitiveShape.Decimal,
-            ["PLS_INTEGER"] = PrimitiveShape.Int32,
-            ["SIMPLE_INTEGER"] = PrimitiveShape.Int32,
+            ["PLS_INTEGER"] = PrimitiveShape.Decimal,
+            ["SIMPLE_INTEGER"] = PrimitiveShape.Decimal,
             ["BINARY_FLOAT"] = PrimitiveShape.Float32,
             ["BINARY_DOUBLE"] = PrimitiveShape.Float64,
             ["BOOLEAN"] = PrimitiveShape.Boolean,

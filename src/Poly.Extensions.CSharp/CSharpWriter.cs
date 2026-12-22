@@ -984,12 +984,14 @@ public sealed class CSharpWriter {
     }
 
     private void WriteLocalFunction(StringBuilder sb, MethodDefinitionNode method, int indent) {
+        var attrs = AttributesText(method.Attributes, indent);
         var mods = ((method.IsStatic ? "static " : "") + (method.IsAsync ? "async " : "")).Trim();
         var body = method.Body switch {
             Block block => "\n" + BlockText(block, indent),
             null => Render("method-body", "semi"),
             _ => "\n" + BodyText(method.Body, indent),
         };
+        sb.Append(attrs);
         sb.Append(Pad(indent));
         sb.Append(Render("member", "method", Fills.Of(("name", EscapeIdent(method.Name))),
             null, mods, TypeText(method.ReturnType), GenericParamsText(method.GenericParameters),

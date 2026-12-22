@@ -153,4 +153,21 @@ public class DslOutlineTests {
         await Assert.That(tokens.Select(t => (t.Line, t.Col)).ToArray())
             .IsEquivalentTo(new[] { (1, 1), (1, 2), (1, 4), (2, 3), (2, 5), (2, 8) });
     }
+
+    /// <summary>A <c>bind</c> has no block, so the next declaration ends it even when that starts with a keyword.</summary>
+    [Test]
+    public async Task Outline_BindEndsBeforeAFunctionOrMarkedEntity() {
+        const string text = """
+            domain Shop
+            ChargeOrder: bind Billing Charge to Pay request
+            function Fee(amount: Number): Number = amount * 2
+            Refund: bind Billing Refund to Undo request
+            public entity Order { Total: Number }
+            """;
+        var outline = DslOutline.Build(text);
+
+        await Assert.That(string.Join("|", outline.Roots.Select(n => $"{n.Kind} {n.Name} {n.StartLine}-{n.EndLine}")))
+            .IsEqualTo("domain Shop 1-1|bind ChargeOrder 2-2|bind Refund 4-4|entity Order 5-5");
+        await Assert.That(outline.Declarations.Single().Name).IsEqualTo("Fee");
+    }
 }

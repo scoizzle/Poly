@@ -80,4 +80,32 @@ public class PolyCheckFindingsTests {
             await Assert.That(hint!["severity"]!.GetValue<string>()).IsEqualTo("Hint");
         await Assert.That(hints[0]!["message"]!.GetValue<string>()).IsNotEmpty();
     }
+
+    /// <summary>
+    /// A finding on an effect inside a member body is placed at that effect by poly_define. poly_check used to
+    /// place it at the enclosing member instead, so an agent read two positions for one finding.
+    /// </summary>
+    [Test]
+    public async Task Check_PlacesAnEffectFinding_WhereDefinePlacesIt() {
+        const string source = """
+            domain Shop
+            Order: entity {
+              Total: Number range(0, 100)
+              Pay: action (amount: Number) {
+                assign Total to amount
+              }
+            }
+            """;
+        var surface = Surface();
+        var workspace = surface.Workspace(name: "EffectPositions").State!.Workspace;
+        var fromDefine = surface.Define(workspace, source, apply: false).Findings.Single(f => f.Code == "DMCS003");
+        await Assert.That((fromDefine.Line, fromDefine.Column)).IsEqualTo((5, 5));
+
+        await Assert.That(surface.Define(workspace, source).Ok).IsTrue();
+        var fromCheck = surface.Check(workspace).Findings.Single(f => f.Code == "DMCS003");
+
+        await Assert.That((fromCheck.Line, fromCheck.Column)).IsEqualTo((fromDefine.Line, fromDefine.Column));
+        await Assert.That(fromCheck.Path).IsEqualTo(fromDefine.Path);
+        await Assert.That(fromCheck.Message).IsEqualTo(fromDefine.Message);
+    }
 }

@@ -228,9 +228,10 @@ public sealed class DslOutline {
 
                 if (TryTopLevelStart(i, out var topKind, out _) && topKind == "function" && i + 1 < tokens.Count) {
                     // A function has an expression body, not a block, so it is no edit target; its keyword is
-                    // recorded instead. The scan continues at the keyword, so every other node is unchanged.
+                    // recorded instead. The scan continues after the parameter list, whose `name: Type` pairs
+                    // would otherwise read as top-level declarations.
                     Declarations.Add(Make("function", Label(tokens[i + 1]), Label(tokens[i + 1]), i, i, false, -1, -1, []));
-                    i++;
+                    i = AfterParameterList(i + 1);
                     continue;
                 }
 
@@ -239,6 +240,17 @@ public sealed class DslOutline {
 
             MarkSharedLines(nodes);
             return nodes;
+        }
+
+        /// <summary>
+        /// The token after the parameter list of the function named at <paramref name="name"/>, or the name itself
+        /// when the list is missing or never closed, so a broken signature hides none of what follows it.
+        /// </summary>
+        private int AfterParameterList(int name) {
+            if (name + 1 >= tokens.Count || tokens[name + 1].Kind != DslTokenKind.LParen)
+                return name;
+            var close = tokens.FindIndex(name + 2, t => t.Kind == DslTokenKind.RParen);
+            return close < 0 ? name : close + 1;
         }
 
         /// <summary>
@@ -419,7 +431,7 @@ public sealed class DslOutline {
                     j = close + 1;
                     break;
                 }
-                else if (paren == 0 && IsNameColon(j))
+                else if (paren == 0 && TryTopLevelStart(j, out _, out _))
                     break;
                 end = j;
             }

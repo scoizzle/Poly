@@ -1,4 +1,3 @@
-using Poly.Extensions.Storage;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
@@ -13,6 +12,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.Compilation;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Queries;
+using Poly.Extensions.Storage;
 using Poly.Mcp.Sessions;
 
 namespace Poly.Mcp.Tools;
@@ -738,7 +738,8 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         // ── 2. Atomically replace the session domain ─────────────
         var applied = compile.Core;
         var replaced = store.Replace(
-            sessionId, applied.Domain!, applied.Analysis!, applied.Session!, polyText, expectedRevision);
+            sessionId, applied.Domain!, applied.Analysis!, applied.Session!, polyText, expectedRevision,
+            applied.Diagnostics);
         if (!replaced) {
             if (expectedRevision is not null && store.TryGet(sessionId, out _))
                 return new DomainToolResponse(
@@ -1004,6 +1005,11 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
         }));
     }
 
+    /// <summary>A compile diagnostic as the finding every authoring tool reports, with its position when it has one.</summary>
+    internal static DslFinding FindingOf(Poly.Compilation.CompileDiagnostic d) => new(
+        CapitalSeverity(d.Severity), d.Code, d.Path, d.Message,
+        d.Placed ? d.Line : null, d.Placed ? d.Column : null);
+
     private static string CapitalSeverity(string severity) => severity switch {
         Severities.Error => "Error",
         Severities.Warning => "Warning",
@@ -1035,15 +1041,11 @@ internal sealed class DslTool(ISessionStore store, ILogger<DslTool> logger) {
     /// </summary>
     private static DslValidationData BuildValidationData(DslCompileResult compile) {
         var core = compile.Core;
-        static DslFinding Finding(Poly.Compilation.CompileDiagnostic d) => new(
-            CapitalSeverity(d.Severity), d.Code, d.Path, d.Message,
-            d.Placed ? d.Line : null, d.Placed ? d.Column : null);
-
         var errors = core.Diagnostics.Where(d => d.IsError).ToList();
         var warnings = core.Diagnostics.Where(d => d.IsWarning).ToList();
         var information = core.Diagnostics.Where(d => d.Severity == Severities.Information).ToList();
         var hints = core.Diagnostics.Where(d => d.Severity == Severities.Hint).ToList();
-        var findings = errors.Concat(warnings).Concat(information).Concat(hints).Select(Finding).ToList();
+        var findings = errors.Concat(warnings).Concat(information).Concat(hints).Select(FindingOf).ToList();
 
         // Fail closed: a rejected document must never read as "invalid with 0 errors".
         var rejectedWithoutError = !core.Succeeded && errors.Count == 0;

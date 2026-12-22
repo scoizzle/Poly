@@ -431,4 +431,30 @@ public class PolyDefineEditTests {
         await Assert.That(Exported(edited)).IsEqualTo(Exported(handWritten));
         await Assert.That(State(edited).SourceText).IsEqualTo(State(handWritten).SourceText);
     }
+
+    /// <summary>
+    /// A function's parameter list is not a top-level declaration. Its <c>amount:</c> used to read as one that ran
+    /// to the end of the document, so no member after a function could be edited and no finding there had a position.
+    /// </summary>
+    [Test]
+    public async Task Edit_MemberAfterAFunction_IsReplaced() {
+        const string doc = """
+            domain Shop
+
+            function Fee(amount: Number, rate: Number): Number = amount * rate
+
+            Order: entity {
+              Total: Number
+              Small: policy { Total <= 500 }
+              Pay: action require Small { assign Total to Fee(Total, 2) }
+            }
+            """;
+        var surface = Surface();
+        var workspace = Defined(surface, doc);
+
+        var response = surface.Define(workspace, edit: Edit(Replace("Order.Small", "Small: policy { Total <= 900 }")));
+
+        await Assert.That(response.Ok).IsTrue().Because(response.Summary);
+        await Assert.That(State(workspace).SourceText).IsEqualTo(doc.Replace("<= 500", "<= 900", StringComparison.Ordinal));
+    }
 }

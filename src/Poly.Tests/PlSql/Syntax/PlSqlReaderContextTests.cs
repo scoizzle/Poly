@@ -125,6 +125,29 @@ public class PlSqlReaderContextTests {
     }
 
     [Test]
+    [Arguments("CREATE PROCEDURE p IS BEGIN reverse := 1; FOR i IN REVERSE +1..10 LOOP NULL; END LOOP; END;\n/\n")]
+    [Arguments("CREATE PROCEDURE p IS BEGIN BEGIN reverse; END; FOR i IN REVERSE +1..10 LOOP NULL; END LOOP; END;\n/\n")]
+    [Arguments("CREATE PROCEDURE p IS x NUMBER; BEGIN reverse.y := 1; FOR i IN REVERSE +1..10 LOOP NULL; END LOOP; END;\n/\n")]
+    public async Task Read_ReverseUsedButNotDeclared_DoesNotMakeTheWordAVariable(string text) {
+        var document = Read(text);
+        await Assert.That(Entries(document)).IsEmpty();
+        await Assert.That(Forms(document).OfType<PlSqlNumericFor>().Single().IsReverse).IsTrue();
+    }
+
+    [Test]
+    [Arguments("reverse := 1;")]
+    [Arguments("reverse;")]
+    [Arguments("reverse.x := 1;")]
+    [Arguments("reverse%x;")]
+    [Arguments("loop;")]
+    [Arguments("elsif;")]
+    public async Task Read_ContextWordFirstInADocument_IsLedgered(string text) {
+        var document = Read(text);
+        await Assert.That(document.Entries.Length).IsGreaterThan(0);
+        await Assert.That(document.Uses.All(static use => use == PlSqlTokenUse.Ledger)).IsTrue();
+    }
+
+    [Test]
     public async Task Read_LabelsBeforeATopLevelBlock_AreInTheTree() {
         var document = Read("<<one>> <<two>>\nBEGIN NULL; END two;\n/\n");
         await Assert.That(Entries(document)).IsEmpty();

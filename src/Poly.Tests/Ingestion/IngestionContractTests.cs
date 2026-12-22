@@ -62,6 +62,12 @@ public class IngestionContractTests {
         await Assert.That(new SourceSpan("..\\Shared\\X.cs", 1, 1, 1, 1).Document).IsEqualTo("../Shared/X.cs");
 
     [Test]
+    public async Task SourceSpan_FromLocation_KeepsTheEndOrIsEmpty() {
+        await Assert.That(SourceSpan.From("A.cs", new SourceLocation(2, 3, 4, 5))).IsEqualTo(new SourceSpan("A.cs", 2, 3, 4, 5));
+        await Assert.That(SourceSpan.From("A.cs", new SourceLocation(2, 3))).IsEqualTo(new SourceSpan("A.cs", 2, 3, 2, 3));
+    }
+
+    [Test]
     [Arguments(0, 1, 1, 1)]
     [Arguments(1, 0, 1, 1)]
     [Arguments(2, 1, 1, 9)]
@@ -142,7 +148,7 @@ public class IngestionContractTests {
         var analysis = CSharpInterpreter.Analyze(CSharpScript.ReadUnit(Source));
         return [.. analysis.GetConversions().Select(conversion => ConversionFactAdapter.From(
             conversion, analysis.TypeSystem, "csharp",
-            new SourceSpan("P.cs", conversion.Span!.Value.Line, conversion.Span.Value.Column, conversion.Span.Value.Line, conversion.Span.Value.Column),
+            SourceSpan.From("P.cs", conversion.Span!.Value),
             ConversionSites.Return, "P"))];
     }
 

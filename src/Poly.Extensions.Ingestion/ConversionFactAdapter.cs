@@ -14,7 +14,8 @@ public static partial class ConversionFactAdapter {
     /// <param name="conversion">The recorded conversion, with the category its type system gave it.</param>
     /// <param name="system">The analysis' type system, which spells the types.</param>
     /// <param name="language">The language of the source.</param>
-    /// <param name="span">The conversion's range. The front end states it: a node's own location has no document or end.</param>
+    /// <param name="span">The conversion's range, usually <see cref="SourceSpan.From"/> its <see cref="ConversionMetadata.Span"/>.
+    /// The front end states it, because a location holds a document index and not a path.</param>
     /// <param name="site">What the conversion happens at.</param>
     /// <param name="member">The enclosing member, qualified.</param>
     public static ConversionFact From(

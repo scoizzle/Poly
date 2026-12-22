@@ -113,3 +113,4 @@ static Poly.Extensions.Ingestion.SourceDocument.operator !=(Poly.Extensions.Inge
 static Poly.Extensions.Ingestion.SourceDocument.operator ==(Poly.Extensions.Ingestion.SourceDocument? left, Poly.Extensions.Ingestion.SourceDocument? right) -> bool
 static Poly.Extensions.Ingestion.SourceSpan.operator !=(Poly.Extensions.Ingestion.SourceSpan? left, Poly.Extensions.Ingestion.SourceSpan? right) -> bool
 static Poly.Extensions.Ingestion.SourceSpan.operator ==(Poly.Extensions.Ingestion.SourceSpan? left, Poly.Extensions.Ingestion.SourceSpan? right) -> bool
+static Poly.Extensions.Ingestion.SourceSpan.From(string! document, Poly.AbstractSyntax.SourceLocation location) -> Poly.Extensions.Ingestion.SourceSpan!

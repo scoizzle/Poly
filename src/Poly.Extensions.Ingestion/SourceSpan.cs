@@ -1,3 +1,5 @@
+using Poly.AbstractSyntax;
+
 namespace Poly.Extensions.Ingestion;
 
 /// <summary>
@@ -17,6 +19,12 @@ public sealed record SourceSpan(string Document, int Line, int Column, int EndLi
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value, name);
         return value;
     }
+
+    /// <summary>A node's location in <paramref name="document"/>, the path the caller's document table holds at its index;
+    /// an empty range when the location has no end.</summary>
+    public static SourceSpan From(string document, SourceLocation location) => location.HasEndPosition
+        ? new(document, location.Line, location.Column, location.EndLine, location.EndColumn)
+        : new(document, location.Line, location.Column, location.Line, location.Column);
 
     /// <summary>Document order, then position: the order every result lists its records in.</summary>
     internal static int Compare(SourceSpan left, SourceSpan right) {

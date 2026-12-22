@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Threading;
 
 using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
@@ -991,6 +992,75 @@ public static partial class AbiEmitter {
     // depth: a fan-out compiles one callee at a time, so its siblings do not add to it.
     [ThreadStatic] private static int _astInlineDepth;
 
+    // Structural compile-depth guard (#1115): how many callable body compiles are active at once.
+    // Deferred compilation keeps this constant however long the invoke chain is. The holder is
+    // shared through the execution context because the simulator compiles on its parse-stack thread
+    // while the test reads the peak from its own thread.
+    private sealed class CallableCompileDepthCounter {
+        public int Active;
+        public int Peak;
+    }
+
+    private static readonly AsyncLocal<CallableCompileDepthCounter?> CallableCompileDepth = new();
+
+    private static CallableCompileDepthCounter CurrentCallableCompileDepth {
+        get {
+            var counter = CallableCompileDepth.Value;
+            if (counter is null) {
+                counter = new CallableCompileDepthCounter();
+                CallableCompileDepth.Value = counter;
+            }
+            return counter;
+        }
+    }
+
+    internal static int PeakCallableCompileDepth =>
+        CallableCompileDepth.Value is { } counter ? Volatile.Read(ref counter.Peak) : 0;
+
+    internal static void ResetCallableCompileDepth() =>
+        CallableCompileDepth.Value = new CallableCompileDepthCounter();
+
+    /// <summary>One callee whose body compile is deferred to the outermost compile's work queue
+    /// (#1115). It carries everything the body compile reads from the caller context so the drain
+    /// runs at constant stack depth.</summary>
+    internal sealed record DeferredCallable(
+        Node Key,
+        Node Body,
+        IReadOnlyList<Parameter> Parameters,
+        bool InstanceSlot,
+        Type? AsyncReturn,
+        Type? IteratorElement,
+        AstTypeDefinition? ClosedOwner,
+        AstTypeDefinition? ClosedKey,
+        ConstructorDefinitionNode? ConstructorDefinition,
+        AstTypeDefinition? ConstructorOwner,
+        CompilationMode Mode,
+        StaticState State,
+        AnalysisResult? Analysis,
+        Dictionary<Lambda, int> LambdaIndexMap,
+        Action<VmState>[] Slot,
+        int Depth);
+
+    /// <summary>Identity of a rejected callable within one outermost compile: definition node by
+    /// reference, compile mode, and closed generic owner identity.</summary>
+    internal sealed class CallableKeyComparer
+        : IEqualityComparer<(Node Key, CompilationMode Mode, string? Owner)> {
+        internal static CallableKeyComparer Instance { get; } = new();
+
+        public bool Equals(
+            (Node Key, CompilationMode Mode, string? Owner) x,
+            (Node Key, CompilationMode Mode, string? Owner) y) =>
+            ReferenceEquals(x.Key, y.Key)
+            && x.Mode == y.Mode
+            && string.Equals(x.Owner, y.Owner, StringComparison.Ordinal);
+
+        public int GetHashCode((Node Key, CompilationMode Mode, string? Owner) obj) =>
+            HashCode.Combine(
+                RuntimeHelpers.GetHashCode(obj.Key),
+                (int)obj.Mode,
+                obj.Owner is null ? 0 : StringComparer.Ordinal.GetHashCode(obj.Owner));
+    }
+
     private static readonly MethodInfo InvokeAstFunctionInfo =
         typeof(AbiEmitter).GetMethod(nameof(InvokeAstFunction),
             BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -1383,7 +1453,7 @@ public static partial class AbiEmitter {
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static AnalysisResult ValidateCallableBody(Node body, Node key, Context caller) {
+    private static AnalysisResult ValidateCallableBody(Node body, Node key, AnalysisResult? unitAnalysis) {
         var lambdas = CollectBodyLambdas(body);
         if (lambdas.Count > 0) {
             if (!lambdas.All(lambda => IsStoredTypedParameterlessLambda(body, lambda)))
@@ -1391,14 +1461,14 @@ public static partial class AbiEmitter {
                     "a lambda inside an AST constructor or method is not yet compiled as its own frame.");
             foreach (var lambda in lambdas) {
                 if (UsesReceiver(lambda.Body)
-                    || (caller.Analysis is { } captureAnalysis && FindBodyCaptures(lambda, captureAnalysis).Count > 0))
+                    || (unitAnalysis is { } captureAnalysis && FindBodyCaptures(lambda, captureAnalysis).Count > 0))
                     throw new VmCompileRejectedException(
                         "a stored lambda inside an AST method cannot capture state.");
             }
         }
-        var unitAnalysis = caller.Analysis ?? throw new VmCompileRejectedException(
+        var analysis = unitAnalysis ?? throw new VmCompileRejectedException(
             "emit requires the analysis of the compilation unit.");
-        var bodyAnalysis = AnalysisForAstBody(unitAnalysis, key);
+        var bodyAnalysis = AnalysisForAstBody(analysis, key);
         if (bodyAnalysis.HasErrors) {
             var text = string.Join("; ", bodyAnalysis.Diagnostics
                 .Where(d => d.Severity == DiagnosticSeverity.Error)
@@ -1407,7 +1477,7 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException(
                 "AST member body analysis reported errors: " + text);
         }
-        return unitAnalysis;
+        return analysis;
     }
 
     /// <summary>An expression-bodied callable returns through a synthetic return so its
@@ -1590,14 +1660,14 @@ public static partial class AbiEmitter {
 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void RegisterTracedCallable(
-        Action<VmState> function, Node key, IReadOnlyList<Parameter> parameters, bool instanceSlot, Context caller) =>
-        VmTracer.RegisterCallable(function, key, parameters, instanceSlot, CallableProducesValue(key, caller));
+        Action<VmState> function, Node key, IReadOnlyList<Parameter> parameters, bool instanceSlot, AnalysisResult analysis) =>
+        VmTracer.RegisterCallable(function, key, parameters, instanceSlot, CallableProducesValue(key, analysis));
 
     /// <summary>True when a call to the AST member leaves a value for the tracer's <c>return</c> tag:
     /// a non-void method or a getter; never a constructor.</summary>
-    private static bool CallableProducesValue(Node key, Context caller) => key switch {
+    private static bool CallableProducesValue(Node key, AnalysisResult analysis) => key switch {
         MethodDefinitionNode method => method.ReturnType is not TypeReference { TypeName: "void" }
-            && caller.TryClrType(method.ReturnType) != typeof(void),
+            && analysis.GetResolvedType(method.ReturnType)?.GetRuntimeType() != typeof(void),
         PropertyGetterDefinitionNode => true,
         _ => false,
     };
@@ -1625,7 +1695,13 @@ public static partial class AbiEmitter {
         var mode = caller.Mode;
         var state = caller.StaticState ?? throw new VmCompileRejectedException(
             "AST member compile requires the program's static state.");
+        var analysis = caller.Analysis;
         var closedKey = closedOwner is { IsClosedGeneric: true } ? closedOwner : null;
+        var identity = (key, mode, closedKey?.TypeIdentity);
+        if (state.Rejected.TryGetValue(identity, out var storedRejection)) {
+            rejection = storedRejection;
+            return null;
+        }
         if (closedKey is not null) {
             foreach (var entry in state.ClosedCallables) {
                 if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && string.Equals(entry.Owner?.TypeIdentity, closedKey?.TypeIdentity, StringComparison.Ordinal))
@@ -1649,90 +1725,157 @@ public static partial class AbiEmitter {
                 "the invoke chain is too deep — the simulator inlines invoked bodies and stops at "
                 + $"{MaxInvokeChainActions} actions{CallableName(key)}. Shorten the chain.");
 
-        var start = pending.Count;
-        var outermost = start == 0;
-        var slot = new Action<VmState>[1];
-        pending.Add((key, mode, closedKey, slot));
-        _astInlineDepth = depth;
-        var pushed = false;
+        if (pending.Count > 0) {
+            // An outer compile is in progress: register the slot and defer the body to the
+            // outermost call's work queue. Call sites capture the slot array, so filling it
+            // later is the same indirection recursion already used through pending (#1115).
+            var deferredSlot = new Action<VmState>[1];
+            pending.Add((key, mode, closedKey, deferredSlot));
+            state.DeferredWork.Add(new DeferredCallable(
+                key, body, parameters, instanceSlot, asyncReturn, iteratorElement,
+                closedOwner, closedKey, constructorDefinition, constructorOwner,
+                mode, state, analysis, caller.LambdaIndexMap, deferredSlot, depth));
+            return deferredSlot;
+        }
+
+        // Outermost compile: compile this callable, then drain every callee it discovered in one
+        // iterative worklist at constant CLR stack depth. A local rejection of a deferred callee
+        // is recorded and the outermost body is recompiled so the caller takes its CLR fallback,
+        // exactly as recursive compilation returned null (#1115).
+        var outerSlot = new Action<VmState>[1];
+        var previousDepth = _astInlineDepth;
         try {
-            var unitAnalysis = ValidateCallableBody(body, key, caller);
-            // Keep the full unit analysis on the frame. A nested callable must see
-            // its own callee's diagnostics; handing it the narrowed copy would
-            // make a dirty callee look clean.
-            var returnSyntax = CallableDeclaredReturnSyntax(key, unitAnalysis);
-            var declaredReturn = ResolveCallableDeclaredReturn(returnSyntax, key, closedOwner, unitAnalysis);
-            state.PushDeclaredReturn(declaredReturn);
-            pushed = true;
-            slot[0] = CompileFunctionBody(
-                WrapExpressionBody(body, declaredReturn),
-                parameters,
-                [],
-                [],
-                mode,
-                unitAnalysis,
-                new HashSet<object>(ReferenceEqualityComparer.Instance),
-                instanceSlot,
-                asyncReturn,
-                iteratorElement,
-                staticState: state,
-                closedOwner: closedKey,
-                constructorDefinition: constructorDefinition,
-                constructorOwner: constructorOwner,
-                declaredReturnSyntax: returnSyntax,
-                lambdaIndices: caller.LambdaIndexMap);
-            if (mode != CompilationMode.NoDebug)
-                RegisterTracedCallable(slot[0], key, parameters, instanceSlot, caller);
+            while (true) {
+                pending.Clear();
+                state.DeferredWork.Clear();
+                pending.Add((key, mode, closedKey, outerSlot));
+                var ownWork = new DeferredCallable(
+                    key, body, parameters, instanceSlot, asyncReturn, iteratorElement,
+                    closedOwner, closedKey, constructorDefinition, constructorOwner,
+                    mode, state, analysis, caller.LambdaIndexMap, outerSlot, depth);
+                try {
+                    CompileCallableBody(ownWork);
+                }
+                catch (Exception ex) when (IsLocalCallableRejection(ex)) {
+                    if (EscalateLocalCallableRejection(ex, ownWork))
+                        throw;
+                    rejection = ex;
+                    pending.Clear();
+                    state.DeferredWork.Clear();
+                    state.Rejected.Clear();
+                    return null;
+                }
+
+                var restart = false;
+                for (var i = 0; i < state.DeferredWork.Count; i++) {
+                    var item = state.DeferredWork[i];
+                    try {
+                        CompileCallableBody(item);
+                    }
+                    catch (Exception ex) when (IsLocalCallableRejection(ex)) {
+                        if (EscalateLocalCallableRejection(ex, item))
+                            throw;
+                        state.Rejected[(item.Key, item.Mode, item.ClosedKey?.TypeIdentity)] = ex;
+                        pending.Clear();
+                        state.DeferredWork.Clear();
+                        restart = true;
+                        break;
+                    }
+                }
+                if (restart)
+                    continue;
+
+                if (closedKey is not null)
+                    state.ClosedCallables.Add((key, mode, closedKey, outerSlot));
+                else
+                    foreach (var (k, m, owner, s) in pending) {
+                        if (owner is null)
+                            state.Callables.GetOrCreateValue(k)[m] = s;
+                    }
+                pending.Clear();
+                state.DeferredWork.Clear();
+                state.Rejected.Clear();
+                return outerSlot;
+            }
         }
-        catch (Exception ex) when (
-            ex is (InvalidOperationException or NotSupportedException)
-            and not (UnresumableBodyRejection or InvokeChainTooDeepException)) {
-            // LOCAL: this callee's compile refusal unwinds to this emitter entry, which falls back to a CLR lookup
-            // (or rethrows for an async/iterator body); it never crosses the compile door as a caught-and-branched outcome.
-            // Drop this slot and everything compiled under it: those bodies may
-            // call this slot, which stays empty.
-            pending.RemoveRange(start, pending.Count - start);
-            // An IsAsync method's body must compile: falling back to a CLR lookup of the same
-            // name would run a different method. Surface the body's compile reject instead.
-            if (asyncReturn is not null || iteratorElement is not null)
-                throw;
-            // A body that only forwards to a CLR static method (host jobs are built
-            // this way) must not fall through to a CLR method of the same name.
-            if (key is MethodDefinitionNode forwarder && ForwardsToClrStatic(body))
-                throw new VmCompileRejectedException(
-                    $"AST method '{forwarder.Name}' forwards to a CLR static method and could not be compiled. {VmCompileRejectedException.ReasonOf(ex)}",
-                    ex);
-            rejection = ex;
-            return null;
-        }
-        catch (Exception) when (outermost) {
-            // LOCAL: a refusal or out-of-stack stop at depth unwinds to the outermost link, which drops the pending set.
-            // An exception thrown at depth (a compile refusal or an out-of-stack stop) unwinds through every
-            // enclosing call. No handler runs below the outermost one: the stack is nearly spent, and a
-            // per-level catch/rethrow would need stack to run exactly where there is none (#1115). The
-            // outermost call drops the whole pending set, whose slots stay empty.
+        catch (Exception) {
+            // A refusal or out-of-stack stop unwinds to the outermost call, which drops the
+            // work in progress; nothing is cached from a failed compile (#1115).
             pending.Clear();
+            state.DeferredWork.Clear();
+            state.Rejected.Clear();
             throw;
         }
         finally {
-            // Pop this link on every path, including the unwinding refusal. The stack budget leaves a
-            // quarter of the parse stack for this unwind (#1115).
-            _astInlineDepth = depth - 1;
+            _astInlineDepth = previousDepth;
+        }
+    }
+
+    private static bool IsLocalCallableRejection(Exception ex) =>
+        ex is (InvalidOperationException or NotSupportedException)
+        and not (UnresumableBodyRejection or InvokeChainTooDeepException);
+
+    /// <summary>True when a local body rejection must rethrow instead of becoming a CLR-lookup
+    /// fallback: an async or iterator body has no equivalent host fallback, and a forwarder to a CLR
+    /// static must not fall through to a CLR method of the same name. Otherwise records the
+    /// rejection on the item for the outermost compile's retry.</summary>
+    private static bool EscalateLocalCallableRejection(Exception ex, DeferredCallable item) {
+        if (item.AsyncReturn is not null || item.IteratorElement is not null)
+            return true;
+        if (item.Key is MethodDefinitionNode forwarder && ForwardsToClrStatic(item.Body))
+            throw new VmCompileRejectedException(
+                $"AST method '{forwarder.Name}' forwards to a CLR static method and could not be compiled. {VmCompileRejectedException.ReasonOf(ex)}",
+                ex);
+        return false;
+    }
+
+    private static void CompileCallableBody(DeferredCallable item) {
+        var state = item.State;
+        var previousDepth = _astInlineDepth;
+        _astInlineDepth = item.Depth;
+        var counter = CurrentCallableCompileDepth;
+        var active = Interlocked.Increment(ref counter.Active);
+        while (active > Volatile.Read(ref counter.Peak)) {
+            var observed = Volatile.Read(ref counter.Peak);
+            if (Interlocked.CompareExchange(ref counter.Peak, active, observed) == observed)
+                break;
+        }
+        var pushed = false;
+        try {
+            var unitAnalysis = ValidateCallableBody(item.Body, item.Key, item.Analysis);
+            // Keep the full unit analysis on the frame. A nested callable must see
+            // its own callee's diagnostics; handing it the narrowed copy would
+            // make a dirty callee look clean.
+            var returnSyntax = CallableDeclaredReturnSyntax(item.Key, unitAnalysis);
+            var declaredReturn = ResolveCallableDeclaredReturn(returnSyntax, item.Key, item.ClosedOwner, unitAnalysis);
+            state.PushDeclaredReturn(declaredReturn);
+            pushed = true;
+            item.Slot[0] = CompileFunctionBody(
+                WrapExpressionBody(item.Body, declaredReturn),
+                item.Parameters,
+                [],
+                [],
+                item.Mode,
+                unitAnalysis,
+                new HashSet<object>(ReferenceEqualityComparer.Instance),
+                item.InstanceSlot,
+                item.AsyncReturn,
+                item.IteratorElement,
+                staticState: state,
+                closedOwner: item.ClosedKey,
+                constructorDefinition: item.ConstructorDefinition,
+                constructorOwner: item.ConstructorOwner,
+                declaredReturnSyntax: returnSyntax,
+                lambdaIndices: item.LambdaIndexMap);
+            if (item.Mode != CompilationMode.NoDebug)
+                RegisterTracedCallable(item.Slot[0], item.Key, item.Parameters, item.InstanceSlot, unitAnalysis);
+        }
+        finally {
             if (pushed)
                 state.PopDeclaredReturn();
+            _astInlineDepth = previousDepth;
+            Interlocked.Decrement(ref counter.Active);
         }
-
-        if (outermost) {
-            if (closedKey is not null)
-                state.ClosedCallables.Add((key, mode, closedKey, slot));
-            else
-                foreach (var (k, m, owner, s) in pending) {
-                    if (owner is null)
-                        state.Callables.GetOrCreateValue(k)[m] = s;
-                }
-            pending.Clear();
-        }
-        return slot;
     }
 
     /// <summary>The refusal's site: the name of the callable the emitter stopped at, when it has one.</summary>

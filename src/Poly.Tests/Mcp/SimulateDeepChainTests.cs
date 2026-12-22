@@ -59,19 +59,17 @@ public class SimulateDeepChainTests {
         await Assert.That(created.Ok).IsTrue().Because(created.Summary);
     }
 
-    /// <summary>The chain creates, then the simulator refuses the invoke with the typed, positioned-to-action
-    /// refusal; nothing runs. The generated C# runs a chain the simulator refuses (#1126).</summary>
+    /// <summary>The chain creates and invokes: deferred ABI compilation keeps the compile stack
+    /// constant, so nesting no longer spends the parse stack's byte budget (#1115).</summary>
     [Test]
     [Arguments(200, 20)]
-    public async Task Simulate_DefineAcceptedNestedChain_InvokeIsRefusedTyped(int links, int nest) {
+    public async Task Simulate_DefineAcceptedNestedChain_InvokeSucceeds(int links, int nest) {
         var fixture = Fixture(links, nest);
         await Assert.That(fixture.Defined.Success).IsTrue().Because(fixture.Defined.Summary);
         await Assert.That(fixture.Created.Ok).IsTrue().Because(fixture.Created.Summary);
 
         var invoked = fixture.Harness.Invoke(fixture.Workspace, fixture.Created.InstanceId, "A1");
 
-        await Assert.That(invoked.Ok).IsFalse();
-        await Assert.That(invoked.Summary).IsEqualTo(
-            "Action 'A1' has an invoke chain too deep for the simulator to compile or run. Nothing ran; shorten the chain.");
+        await Assert.That(invoked.Ok).IsTrue().Because(invoked.Summary);
     }
 }

@@ -1853,6 +1853,183 @@ public class PackOracleTests {
              new DepthRead("Line", "l2", "/api/orders/o1/lines/l2", "Seen", "n2")]);
     }
 
+    // ── #560: a `when` handler fires on every route that can transition what it watches ──
+
+    private static DepthStep Coded(string entity, string key, string action, string path, string makes, string extraHttp = "", string extraSim = "") =>
+        Act(entity, key, action, path, makes: makes,
+            http: $$"""{"Code":"{{makes.Split(':')[1]}}"{{extraHttp}}}""", sim: $$"""{"code":"{{makes.Split(':')[1]}}"{{extraSim}}}""");
+
+    private static DepthStep Hold560(string shipment, string hold, int qty) =>
+        Coded("Shipment", shipment, "Hold", $"/api/shipments/{shipment}/hold", $"CustomsHold:{hold}", $",\"Qty\":{qty}", $",\"qty\":{qty}");
+
+    private static DepthStep Audit560(string audit, string hold) =>
+        Row("Audit", audit, "/api/audits", $$"""{"Code":"{{audit}}","HoldId":"@CustomsHold:{{hold}}"}""", $$"""{"Code":"{{audit}}","hold":"@CustomsHold:{{hold}}"}""");
+
+    private static DepthStep Clear560(string hold) =>
+        Act("CustomsHold", hold, "Clear", $"/api/customsholds/{hold}/clear");
+
+    private static DepthRead Read560(string entity, string key, string property, string? expected) =>
+        new(entity, key, $"/api/{Pluralizer.Pluralize(entity).ToLowerInvariant()}/{key}", property, expected);
+
+    private static readonly DepthStep[] FleetSetup = [
+        Make("Company", "co", "/api/companies"),
+        Coded("Company", "co", "AddFleet", "/api/companies/co/addfleet", "Fleet:f1"),
+        Coded("Fleet", "f1", "AddShipment", "/api/fleets/f1/addshipment", "Shipment:s1"),
+        Coded("Fleet", "f1", "AddShipment", "/api/fleets/f1/addshipment", "Shipment:s2"),
+        Coded("Shipment", "s1", "SetCarrier", "/api/shipments/s1/setcarrier", "Carrier:k1"),
+        Hold560("s1", "h1", 3),
+        Hold560("s1", "h2", 4),
+        Hold560("s2", "h3", 5),
+        Audit560("a1", "h1"),
+        Audit560("a2", "h1"),
+        Audit560("a3", "h1"),
+        Audit560("a4", "h2"),
+        Act("Audit", "a3", "Disarm", "/api/audits/a3/disarm"),
+    ];
+
+    /// <summary>The issue's own shape: <c>POST /api/customsholds/{id}/clear</c>, where nothing on the hold names its shipment. The shipment next to it stays untouched.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task When_WatchedChildIsARootWithoutABackNavigation_FiresAsTheSimulatorDoes_Issue560(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await RunDepthRowAsync(PackOracleDomains.RootChild560,
+            [Make("Shipment", "s1", "/api/shipments"), Make("Shipment", "s2", "/api/shipments"),
+             Act("Shipment", "s1", "Hold", "/api/shipments/s1/hold", makes: "CustomsHold:1"),
+             Act("Shipment", "s2", "Hold", "/api/shipments/s2/hold", makes: "CustomsHold:2"),
+             Act("CustomsHold", "2", "Clear", "/api/customsholds/2/clear")],
+            [Read560("Shipment", "s2", "Note", "hold cleared"),
+             Read560("Shipment", "s1", "Note", null)]);
+    }
+
+    /// <summary>The nested route already registered its parent: loading watchers must not make the handler run twice.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task When_WatchedChildIsOwnedAndNested_FiresExactlyOnce_Issue560(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await RunDepthRowAsync(PackOracleDomains.OwnedChild560,
+            [Make("Owner", "o1", "/api/owners"),
+             Coded("Owner", "o1", "Open", "/api/owners/o1/open", "Ticket:t1"),
+             Coded("Owner", "o1", "Open", "/api/owners/o1/open", "Ticket:t2"),
+             Act("Ticket", "t1", "Close", "/api/owners/o1/tickets/t1/close")],
+            [Read560("Owner", "o1", "Closed", "1")]);
+    }
+
+    /// <summary>A top-level child route with a back-navigation: the handler counts and sums every stored hold and reads its carrier. Two audits watch the same hold through a to-one; the third has left the stage its <c>when</c> is scoped to, and the fourth watches another hold.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task When_WatchedChildHasANonOwnedBackNavigation_HandlerReadsItsWholeStoredState_Issue560(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await RunDepthRowAsync(PackOracleDomains.Fleet560,
+            [.. FleetSetup, Clear560("h1")],
+            [Read560("Shipment", "s1", "Fired", "1"),
+             Read560("Shipment", "s1", "Held", "2"),
+             Read560("Shipment", "s1", "Weight", "7"),
+             Read560("Shipment", "s1", "By", "acme"),
+             Read560("Shipment", "s2", "Fired", "0"),
+             Read560("Audit", "a1", "Seen", "3"),
+             Read560("Audit", "a2", "Seen", "3"),
+             Read560("Audit", "a3", "Seen", "0"),
+             Read560("Audit", "a4", "Seen", "0"),
+             Read560("Fleet", "f1", "Released", "0")]);
+    }
+
+    /// <summary>Clearing the last hold moves the shipment, the shipment moves the fleet, and the company watches the fleet: each is loaded from the watcher before it. The second shipment then finds the fleet in its other stage.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task When_AHandlerTransitionsAWatchedEntity_TheNextWatchersFire_Issue560(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await RunDepthRowAsync(PackOracleDomains.Fleet560,
+            [.. FleetSetup, Clear560("h1"), Clear560("h2"), Clear560("h3")],
+            [Read560("Shipment", "s1", "Fired", "2"),
+             Read560("Shipment", "s2", "Fired", "1"),
+             Read560("Audit", "a4", "Seen", "4"),
+             Read560("Fleet", "f1", "Released", "21"),
+             Read560("Company", "co", "Busy", "1")]);
+    }
+
+    /// <summary>The route entity is neither publisher nor watcher: a to-one invoke (<c>Audit.Force</c>) and a fan-out into a fan-out (<c>Fleet.ClearAll</c>).</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task When_AnActionTransitionsOtherEntitiesThroughItsNavigations_TheirWatchersFire_Issue560(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await RunDepthRowAsync(PackOracleDomains.Fleet560,
+            [.. FleetSetup, Act("Audit", "a4", "Force", "/api/audits/a4/force"), Act("Fleet", "f1", "ClearAll", "/api/fleets/f1/clearall")],
+            [Read560("Shipment", "s1", "Fired", "2"),
+             Read560("Shipment", "s1", "Weight", "7"),
+             Read560("Shipment", "s2", "Fired", "1"),
+             Read560("Audit", "a1", "Seen", "3"),
+             Read560("Audit", "a2", "Seen", "3"),
+             Read560("Audit", "a3", "Seen", "0"),
+             Read560("Audit", "a4", "Seen", "4"),
+             Read560("Fleet", "f1", "Released", "21"),
+             Read560("Company", "co", "Busy", "1")]);
+    }
+
+    /// <summary>The root <c>POST</c> of a section and a <c>create in</c> on a planner both fill a stored course from the new row's entry; the department watches the course.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task When_ACreateTransitionsAStoredEntity_ItsWatchersFire_Issue560(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await RunDepthRowAsync(PackOracleDomains.CreateWatch560,
+            [Make("Dept", "d1", "/api/depts"),
+             Coded("Dept", "d1", "AddCourse", "/api/depts/d1/addcourse", "Course:c1"),
+             Coded("Dept", "d1", "AddCourse", "/api/depts/d1/addcourse", "Course:c2"),
+             Coded("Dept", "d1", "AddCourse", "/api/depts/d1/addcourse", "Course:c3"),
+             Make("Dept", "d2", "/api/depts"),
+             Coded("Dept", "d2", "AddCourse", "/api/depts/d2/addcourse", "Course:c4"),
+             Make("Planner", "p1", "/api/planners"),
+             Row("Section", "x1", "/api/sections", """{"Code":"x1","CourseId":"@Course:c1"}""", """{"Code":"x1","course":"@Course:c1"}"""),
+             Coded("Planner", "p1", "Plan", "/api/planners/p1/plan", "Seat:x2", ",\"TargetId\":\"@Course:c4\"", ",\"target\":\"@Course:c4\"")],
+            [Read560("Dept", "d1", "Full", "1"),
+             Read560("Dept", "d1", "Size", "3"),
+             Read560("Dept", "d2", "Full", "1"),
+             Read560("Dept", "d2", "Size", "1")]);
+    }
+
+    /// <summary>A leaf's parent, grandparent and great-grandparent are each found only from the one below, and each keeps the row its
+    /// handler created. The root also waits for a branch that is still open.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task When_AnEntityWatchesItsOwnKind_TheCascadeClimbsUntilItStops_Issue560(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        DepthStep Add(string parent, string child) =>
+            Coded("Job", parent, "AddJob", $"/api/jobs/{parent}/addjob", $"Job:{child}");
+        DepthStep Count(string job) => Act("Job", job, "CountMarks", $"/api/jobs/{job}/countmarks");
+        await RunDepthRowAsync(PackOracleDomains.Tree560,
+            [Make("Job", "root", "/api/jobs"), Add("root", "a"), Add("root", "b"), Add("a", "a1"), Add("a1", "a2"), Add("a2", "leaf"),
+             Act("Job", "leaf", "Finish", "/api/jobs/leaf/finish"),
+             Count("a2"), Count("a1"), Count("a"), Count("root"),
+             Act("Job", "a", "Finish", "/api/jobs/a/finish")],
+            [Read560("Job", "a2", "Fired", "1"),
+             Read560("Job", "a1", "Fired", "1"),
+             Read560("Job", "a", "Fired", "1"),
+             Read560("Job", "root", "Fired", "0")]);
+    }
+
+    /// <summary>The watcher is reached through a join table, and counts its own students; the other course does not fire.</summary>
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task When_TheWatchedNavigationIsManyToMany_FiresAsTheSimulatorDoes_Issue560(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        await RunDepthRowAsync(PackOracleDomains.ManyWatch560,
+            [Make("Course", "c1", "/api/courses"), Make("Course", "c2", "/api/courses"),
+             Coded("Course", "c1", "AddStudent", "/api/courses/c1/addstudent", "Student:s1"),
+             Coded("Course", "c1", "AddStudent", "/api/courses/c1/addstudent", "Student:s2"),
+             Coded("Course", "c2", "AddStudent", "/api/courses/c2/addstudent", "Student:s3"),
+             Act("Student", "s1", "Leave", "/api/students/s1/leave")],
+            [Read560("Course", "c1", "Gone", "1"),
+             Read560("Course", "c1", "Size", "2"),
+             Read560("Course", "c2", "Gone", "0")]);
+    }
+
     private static async Task<HttpResponseMessage> PostJsonAsync(PackOracle oracle, string path, string member, JsonNode? value) {
         var body = new JsonObject { [member] = value }.ToJsonString();
         return await oracle.Client.PostAsync(path, new StringContent(body, Encoding.UTF8, "application/json"));

@@ -545,7 +545,6 @@ app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbCo
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
-    entity.InitializeSubscriptions();
     try
     {
         var result = entity.PlaceHq(dto.City, dto.Region);
@@ -588,7 +587,6 @@ app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, C
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
-    entity.InitializeSubscriptions();
     try
     {
         var result = entity.AddContact(dto.Name, dto.Email, db);
@@ -631,7 +629,6 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
-    entity.InitializeSubscriptions();
     try
     {
         var lead = (dto.LeadId == null ? null : await db.Leads.FirstOrDefaultAsync(e => e.Email == dto.LeadId));
@@ -679,7 +676,6 @@ app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDb
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
-    entity.InitializeSubscriptions();
     try
     {
         var result = entity.OpenDeal(dto.Title, dto.Amount);
@@ -722,7 +718,6 @@ app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db) => {
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
-    entity.InitializeSubscriptions();
     try
     {
         var result = entity.Archive();
@@ -765,7 +760,6 @@ app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, C
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
-    entity.InitializeSubscriptions();
     try
     {
         var result = entity.OpenTicket(dto.Subject);
@@ -808,7 +802,6 @@ app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db) => {
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
         await db.Entry(entityOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
     }
-    entity.InitializeSubscriptions();
     try
     {
         var result = entity.Restore();
@@ -853,7 +846,6 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string 
         return StatusProblem(404, "Not Found", "Contact not found for this Account");
     }
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    parentEntity.InitializeSubscriptions();
     try
     {
         var result = entity.Retire();
@@ -898,7 +890,6 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, str
         return StatusProblem(404, "Not Found", "Contact not found for this Account");
     }
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    parentEntity.InitializeSubscriptions();
     try
     {
         var result = entity.Reactivate();
@@ -951,7 +942,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
     {
         await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
-    parentEntity.InitializeSubscriptions();
     try
     {
         var result = entity.CompleteOpenWork();
@@ -1004,9 +994,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
     {
         await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
-    parentEntity.InitializeSubscriptions();
     try
     {
+        await RestoreSubscribersAsync(db, "Account.Opportunities", "");
         var result = entity.Propose();
         if (result.IsSuccess)
         {
@@ -1057,9 +1047,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
     {
         await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
-    parentEntity.InitializeSubscriptions();
     try
     {
+        await RestoreSubscribersAsync(db, "Account.Opportunities", "");
         var result = entity.Lose();
         if (result.IsSuccess)
         {
@@ -1110,7 +1100,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
     {
         await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
-    parentEntity.InitializeSubscriptions();
     try
     {
         var result = entity.Log(dto.Subject);
@@ -1163,7 +1152,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
     {
         await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
-    parentEntity.InitializeSubscriptions();
     try
     {
         var product = (dto.SkuId == null ? null : await db.Products.FirstOrDefaultAsync(e => e.Sku == dto.SkuId));
@@ -1221,7 +1209,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
     {
         await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
-    parentEntity.InitializeSubscriptions();
     try
     {
         var result = entity.QuoteDeal();
@@ -1274,7 +1261,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
     {
         await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
-    parentEntity.InitializeSubscriptions();
     try
     {
         var result = entity.Commit();
@@ -1327,9 +1313,9 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
     {
         await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
-    parentEntity.InitializeSubscriptions();
     try
     {
+        await RestoreSubscribersAsync(db, "Account.Opportunities", "");
         var result = entity.Win();
         if (result.IsSuccess)
         {
@@ -1380,7 +1366,6 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
     {
         await db.Entry(entityQuotesItem).Collection(e => e.Lines).LoadAsync();
     }
-    parentEntity.InitializeSubscriptions();
     try
     {
         var result = entity.Capture(dto.Request);
@@ -1767,7 +1752,6 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int tic
         return StatusProblem(404, "Not Found", "Ticket not found for this Account");
     }
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    parentEntity.InitializeSubscriptions();
     try
     {
         var result = entity.Work();
@@ -1812,9 +1796,9 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
         return StatusProblem(404, "Not Found", "Ticket not found for this Account");
     }
     await db.Entry(entity).Reference(e => e.Account).LoadAsync();
-    parentEntity.InitializeSubscriptions();
     try
     {
+        await RestoreSubscribersAsync(db, "Account.Tickets", "");
         var result = entity.Close();
         if (result.IsSuccess)
         {
@@ -1856,6 +1840,56 @@ static IResult Problem(Poly.Runtime.DomainFailure failure)
 static IResult StatusProblem(int status, string title, string? detail = null)
 {
     return Results.Problem(detail, null, status, title);
+}
+
+
+static async System.Threading.Tasks.Task RestoreSubscribersAsync(CrmDbContext db, string moved, string cascaded)
+{
+    var seen = new System.Collections.Generic.HashSet<string>();
+    var rounds = new System.Collections.Generic.Queue<string>();
+    rounds.Enqueue(moved);
+    rounds.Enqueue(cascaded);
+    while (rounds.Count > 0)
+    {
+        var watching = rounds.Dequeue().Split(',');
+        var before = seen.Count;
+        var accountOpportunitiesKeys = db.ChangeTracker.Entries<Crm.Opportunity>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Account.Opportunities") && seen.Add($"Account.Opportunities {key}")).ToList();
+        var accountTicketsKeys = db.ChangeTracker.Entries<Crm.Ticket>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Account.Tickets") && seen.Add($"Account.Tickets {key}")).ToList();
+        var accounts = db.ChangeTracker.Entries<Crm.Account>().Where(e => watching.Contains("Account")).Select(e => e.Entity).ToList();
+        if (accountOpportunitiesKeys.Count > 0)
+        {
+            accounts.AddRange(await db.Accounts.Where(e => e.Opportunities.Any(t => accountOpportunitiesKeys.Contains(EF.Property<int>(t, "Id")))).ToListAsync());
+        }
+        if (accountTicketsKeys.Count > 0)
+        {
+            accounts.AddRange(await db.Accounts.Where(e => e.Tickets.Any(t => accountTicketsKeys.Contains(EF.Property<int>(t, "Id")))).ToListAsync());
+        }
+        foreach (var account in accounts)
+        {
+            if (!seen.Add($"Account {db.Entry(account).Property<int>("Id").CurrentValue}"))
+            {
+                continue;
+            }
+            await db.Entry(account).Collection(e => e.Contacts).LoadAsync();
+            await db.Entry(account).Collection(e => e.Opportunities).LoadAsync();
+            foreach (var accountOpportunitiesItem in account.Opportunities.ToList())
+            {
+                await db.Entry(accountOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
+                await db.Entry(accountOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
+                await db.Entry(accountOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
+            }
+            await db.Entry(account).Collection(e => e.Tickets).LoadAsync();
+            await db.Entry(account).Reference(e => e.Hq).LoadAsync();
+        }
+        if (seen.Count > before)
+        {
+            rounds.Enqueue(cascaded);
+        }
+    }
+    foreach (var accountEntry in db.ChangeTracker.Entries<Crm.Account>().OrderBy(e => e.Property<int>("Id").CurrentValue))
+    {
+        accountEntry.Entity.InitializeSubscriptions();
+    }
 }
 
 

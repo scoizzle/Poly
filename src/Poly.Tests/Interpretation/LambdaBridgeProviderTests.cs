@@ -1342,15 +1342,21 @@ public class LambdaBridgeProviderTests {
         await Assert.That(policy.All(static c => !BridgeGrid.Expectation(c).Defined && BridgeGrid.Agrees(c))).IsTrue();
         var disagreeing = BridgeGrid.Cases.Where(static c => !BridgeGrid.IsPolicyCell(c) && BridgeGrid.BridgeDecides(c)
             && !BridgeGrid.Matches(BridgeGrid.Outcome(c).Observed, BridgeGrid.Expectation(c))).ToArray();
-        await Assert.That(disagreeing.All(static c => c.Grid is "uint32-constant" or "constant-parameter"
-            || (c.Grid == "coalesce" && c.Key.EndsWith("?? Int32(0)", StringComparison.Ordinal)))).IsTrue();
+        var uint32Constant = disagreeing.Where(static c => c.Grid == "uint32-constant").ToArray();
+        var constantParameter = disagreeing.Where(static c => c.Grid == "constant-parameter").ToArray();
+        var coalesce = disagreeing.Where(static c => c.Grid == "coalesce"
+            && c.Key.EndsWith("?? Int32(0)", StringComparison.Ordinal)).ToArray();
+        await Assert.That(uint32Constant.Length).IsEqualTo(12);
+        await Assert.That(constantParameter.Length).IsEqualTo(10);
+        await Assert.That(coalesce.Length).IsEqualTo(6);
+        await Assert.That(disagreeing.Length).IsEqualTo(uint32Constant.Length + constantParameter.Length + coalesce.Length);
         // 28 cells, each where only C#'s constant conversion makes the answer:
         // - 12 uint32-constant cells run typed Int64 where C# says UInt32 (constant folding replaces uint x * 1, 1 * x, x / 1
         //   and x % 1 first, typed uint as C# types them: T-26, above);
-        // - 4 coalesce cells, Int8?, Int16?, UInt8? and UInt16? ?? 0, run typed Int32 where C# says the narrow type
-        //   (T-19b: the function-table compile refused them before the bridge decided them);
-        // - 12 are the bridge's refusal where C# converts the constant: 10 constant-parameter cells now accepted by
-        //   analysis, and uint? ?? 0 and ulong? ?? 0 (the provider states no type for int beside uint or ulong).
+        // - 6 coalesce cells, Int8?, Int16?, UInt8?, UInt16?, UInt32? and UInt64? ?? 0, run typed Int32 where C# says the
+        //   narrow type (T-19b: the function-table compile refused them before the bridge decided them); 4 run and 2 refuse;
+        // - 10 are the bridge's refusal where C# converts the constant: the 10 constant-parameter cells now accepted by
+        //   analysis (uint? ?? 0 and ulong? ?? 0 are among the coalesce cells above).
         await Assert.That(ConstantFoldGrid.Pin([.. disagreeing.Select(static c => c.Line)])).IsEqualTo("28 0edcef2284fd3b30");
         var runs = disagreeing.Where(static c => BridgeGrid.Outcome(c).Stage == "ran").ToArray();
         await Assert.That(runs.Length).IsEqualTo(16);

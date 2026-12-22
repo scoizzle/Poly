@@ -240,10 +240,11 @@ public class CSharpLanguageTests {
         void Collect(Node node) {
             if (node is SwitchStatement sw) {
                 found.Add(sw);
-                return;
             }
-            foreach (var child in node.Children.OfType<Node>())
-                Collect(child);
+            else {
+                foreach (var child in node.Children.OfType<Node>())
+                    Collect(child);
+            }
         }
     }
 

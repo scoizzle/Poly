@@ -507,10 +507,11 @@ public class AnalysisGateParityTests {
         if (refusal.Length == 0) {
             await Assert.That(result.Analysis).IsTrue().Because($"{row}: {result}");
             await Assert.That(result.Holds).IsTrue().Because($"{row}: {result}");
-            return;
         }
-        await Assert.That(result.Analysis).IsFalse().Because($"{row}: {result}");
-        await Assert.That(result.AnalysisSummary).Contains(refusal).Because($"{row}: {result}");
+        else {
+            await Assert.That(result.Analysis).IsFalse().Because($"{row}: {result}");
+            await Assert.That(result.AnalysisSummary).Contains(refusal).Because($"{row}: {result}");
+        }
     }
 
     private static bool HasParameters(string members) => members.StartsWith("Go: action (", StringComparison.Ordinal);
@@ -603,10 +604,11 @@ public class AnalysisGateParityTests {
             await Assert.That(surface.Define(workspace, dsl).Success).IsTrue();
             var run = surface.Simulate(workspace, steps);
             await Assert.That(Evaluated(run.Step(3))).IsEqualTo(expected).Because(row);
-            return;
         }
-        await Assert.That(result.Analysis).IsFalse().Because($"{row}: {result}");
-        await Assert.That(result.AnalysisSummary).Contains(refusal).Because($"{row}: {result}");
+        else {
+            await Assert.That(result.Analysis).IsFalse().Because($"{row}: {result}");
+            await Assert.That(result.AnalysisSummary).Contains(refusal).Because($"{row}: {result}");
+        }
     }
 
     /// <summary>
@@ -1022,10 +1024,11 @@ public class AnalysisGateParityTests {
         if (refusal.Length == 0) {
             await Assert.That(result.Holds).IsTrue().Because(result.ToString());
             await Assert.That(result.Analysis).IsTrue().Because(result.ToString());
-            return;
         }
-        await Assert.That(result.Analysis).IsFalse().Because(result.ToString());
-        await Assert.That(result.AnalysisSummary).Contains(refusal).Because(result.ToString());
+        else {
+            await Assert.That(result.Analysis).IsFalse().Because(result.ToString());
+            await Assert.That(result.AnalysisSummary).Contains(refusal).Because(result.ToString());
+        }
     }
 
     /// <summary>

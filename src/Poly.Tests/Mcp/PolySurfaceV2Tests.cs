@@ -314,10 +314,12 @@ public class PolySurfaceV2Tests {
         var csharp = surface.Export(workspace, "csharp");
         var csharpData = JsonSerializer.SerializeToNode(csharp.Data)!;
         await Assert.That(csharp.Ok).IsTrue();
-        await Assert.That(csharpData["content"] is not null || csharpData["path"] is not null).IsTrue();
-        if (csharpData["path"] is JsonValue path) {
+        var hasContent = csharpData["content"] is JsonValue content && !string.IsNullOrWhiteSpace(content.GetValue<string>());
+        var hasPath = csharpData["path"] is JsonValue filePath && !string.IsNullOrWhiteSpace(filePath.GetValue<string>());
+        await Assert.That(hasContent ^ hasPath).IsTrue()
+            .Because("an export is either inline content or a file path, never neither and never both");
+        if (csharpData["path"] is JsonValue path)
             await Assert.That(File.Exists(path.GetValue<string>())).IsTrue();
-        }
     }
 
     [Test]
@@ -416,7 +418,12 @@ public class PolySurfaceV2Tests {
             await Assert.That(response.Ok).IsTrue();
             var content = data["content"]?.GetValue<string>();
             var path = data["path"]?.GetValue<string>();
-            await Assert.That(!string.IsNullOrWhiteSpace(content) || !string.IsNullOrWhiteSpace(path)).IsTrue();
+            var hasContent = !string.IsNullOrWhiteSpace(content);
+            var hasPath = !string.IsNullOrWhiteSpace(path);
+            await Assert.That(hasContent ^ hasPath).IsTrue()
+                .Because($"{format}: an export is either inline content or a file path, never neither and never both");
+            if (hasPath)
+                await Assert.That(File.Exists(path!)).IsTrue();
         }
     }
 

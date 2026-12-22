@@ -123,7 +123,7 @@ public class CatalogArtifactOracleTests {
             return 0;
         }
         var executor = ModuleExec.For(domain);
-        Exercise(executor, domain);
+        Exercise(executor, domain, mismatches);
 
         var count = 0;
         foreach (var entity in domain.Types.OfType<Entity>()) {
@@ -182,10 +182,10 @@ public class CatalogArtifactOracleTests {
             .SelectMany(t => t.Methods ?? []);
 
     // Creates one instance per entity (repeated passes, so entity-typed values and required
-    // to-one links find a target) and invokes every action on it. Failures are expected and
-    // ignored: the executor compiles the method before it runs it, and the compiled body is
-    // what is read.
-    static void Exercise(ModuleInstanceExecutor executor, Domain domain) {
+    // to-one links find a target) and invokes every action on it. A failed outcome is expected:
+    // the executor compiles the method before it runs it, and the compiled body is what is read.
+    // An exception escaping the executor is not a domain outcome and is recorded as a mismatch.
+    static void Exercise(ModuleInstanceExecutor executor, Domain domain, List<string> mismatches) {
         var entities = domain.Types.OfType<Entity>().ToList();
         var made = new Dictionary<string, ModuleInstance>(StringComparer.Ordinal);
         for (var pass = 0; pass < Math.Max(2, entities.Count); pass++) {
@@ -204,7 +204,9 @@ public class CatalogArtifactOracleTests {
                     if (executor.Create(entity.Name, values) is { Succeeded: true, Instance: { } instance })
                         made[entity.Name] = instance;
                 }
-                catch (Exception) { }
+                catch (Exception ex) {
+                    mismatches.Add($"{entity.Name}: create threw {ex.GetType().Name}: {ex.Message}");
+                }
             }
         }
         foreach (var entity in entities) {
@@ -214,7 +216,9 @@ public class CatalogArtifactOracleTests {
                 var args = ArgsOf(domain, made, action);
                 for (var i = 0; i < 2; i++) {
                     try { _ = executor.Invoke(instance, action.Name, args); }
-                    catch (Exception) { }
+                    catch (Exception ex) {
+                        mismatches.Add($"{entity.Name}.{action.Name}: invoke threw {ex.GetType().Name}: {ex.Message}");
+                    }
                 }
             }
         }

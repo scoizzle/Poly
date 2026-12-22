@@ -268,6 +268,8 @@ Host-neutral types/members in the BCL-only module project `src/Poly.Introspectio
 | Tools / sessions | `src/Poly.Mcp/` — `PolySurfaceTools` is the only `[McpServerToolType]`; the v1 tool classes in `src/Poly.Mcp/Tools/` are internal adapters it delegates to, not registered as MCP tools |
 | Compile session | `DomainSession` in `src/Poly.DomainModeling/` (MCP holds it) |
 | Libraries | `IDomainLibrary` — `uses` loads analyzers/maps/contributors |
+| Project requirements | A library that emits C# registers what compiling it needs as session extensions: `PackageRequirement` and `HostProjectRequirement` (`src/Poly.DomainModeling/Compile/ProjectRequirement.cs`). `CSharpHostDependencies` reads them for both the project file and the text advice; no file name or library id is interpreted |
+| Build output on disk | `ProjectOutput` (`src/Poly.Compilation/ProjectOutput.cs`) — plans, then writes, `<out>/<Domain>/`: the files, `<Domain>.csproj` when any is C#, and `poly-build.manifest`, which is the only authority for removing a stale file. `poly build` is its caller |
 
 Simulate = Interpreter on lowered module bodies with caller-supplied context — not Domain/Effect IR. Libraries: one `.poly` language; session loads `uses` ids (unknown/duplicate fail closed). Persistence/HTTP emit doors only when listed. Core seed does not emit `Program.cs`.
 

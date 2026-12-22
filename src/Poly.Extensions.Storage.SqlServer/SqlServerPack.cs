@@ -25,8 +25,11 @@ public sealed class SqlServerLibrary : IDomainLibrary, ILibrarySelectionRuleProv
         builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
-        if (_contributor is not null)
+        if (_contributor is not null) {
             builder.AddArtifactContributor(_contributor);
+            builder.SessionExtensions.Add(new PackageRequirement(
+                "Microsoft.EntityFrameworkCore.SqlServer", PersistenceEmitLibrary.EntityFrameworkCoreVersion));
+        }
     }
 
     /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>

@@ -1106,26 +1106,9 @@ public partial class MinimalApiGeneratorTests {
     }
 
     private static string[] CompileHost(IReadOnlyList<(string FileName, string Source)> files, bool warningsAsErrors = false) {
-        var implicitUsings = CSharpSyntaxTree.ParseText("""
-            global using System;
-            global using System.Linq;
-            global using System.Threading.Tasks;
-            global using System.Collections.Generic;
-            global using System.IO;
-            global using System.Net.Http;
-            global using Microsoft.AspNetCore.Builder;
-            global using Microsoft.AspNetCore.Hosting;
-            global using Microsoft.AspNetCore.Http;
-            global using Microsoft.AspNetCore.Routing;
-            global using Microsoft.Extensions.Configuration;
-            global using Microsoft.Extensions.DependencyInjection;
-            global using Microsoft.Extensions.Hosting;
-            global using Microsoft.Extensions.Logging;
-            """, path: "ImplicitUsings.cs");
         var trees = files
             .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal))
-            .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName))
-            .Append(implicitUsings);
+            .Select(f => CSharpSyntaxTree.ParseText(f.Source, path: f.FileName));
         var options = new CSharpCompilationOptions(OutputKind.ConsoleApplication);
         if (warningsAsErrors)
             options = options.WithGeneralDiagnosticOption(ReportDiagnostic.Error);

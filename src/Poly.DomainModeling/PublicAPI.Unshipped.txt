@@ -5004,3 +5004,31 @@ Poly.DomainModeling.Dispatch.OperandPosition.NotOperand = 6 -> Poly.DomainModeli
 Poly.DomainModeling.Dispatch.OperandPosition.PathComparisonRight = 3 -> Poly.DomainModeling.Dispatch.OperandPosition
 Poly.DomainModeling.Dispatch.OperandPosition.WhereBody = 8 -> Poly.DomainModeling.Dispatch.OperandPosition
 static Poly.DomainModeling.Dispatch.ExpressionGrouping.NeedsGroup(Poly.DomainModeling.Ontology.DomainExpression! operand, Poly.DomainModeling.Dispatch.OperandPosition position) -> bool
+Poly.DomainModeling.Compile.HostProjectRequirement
+Poly.DomainModeling.Compile.HostProjectRequirement.<Clone>$() -> Poly.DomainModeling.Compile.HostProjectRequirement!
+Poly.DomainModeling.Compile.HostProjectRequirement.Deconstruct(out string! Sdk) -> void
+Poly.DomainModeling.Compile.HostProjectRequirement.Equals(Poly.DomainModeling.Compile.HostProjectRequirement? other) -> bool
+override Poly.DomainModeling.Compile.HostProjectRequirement.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.HostProjectRequirement.GetHashCode() -> int
+Poly.DomainModeling.Compile.HostProjectRequirement.HostProjectRequirement(string! Sdk) -> void
+Poly.DomainModeling.Compile.HostProjectRequirement.Sdk.get -> string!
+Poly.DomainModeling.Compile.HostProjectRequirement.Sdk.init -> void
+override Poly.DomainModeling.Compile.HostProjectRequirement.ToString() -> string!
+static Poly.DomainModeling.Compile.HostProjectRequirement.operator !=(Poly.DomainModeling.Compile.HostProjectRequirement? left, Poly.DomainModeling.Compile.HostProjectRequirement? right) -> bool
+static Poly.DomainModeling.Compile.HostProjectRequirement.operator ==(Poly.DomainModeling.Compile.HostProjectRequirement? left, Poly.DomainModeling.Compile.HostProjectRequirement? right) -> bool
+Poly.DomainModeling.Compile.PackageRequirement
+Poly.DomainModeling.Compile.PackageRequirement.<Clone>$() -> Poly.DomainModeling.Compile.PackageRequirement!
+Poly.DomainModeling.Compile.PackageRequirement.Deconstruct(out string! Id, out string! Version, out bool HostOnly) -> void
+Poly.DomainModeling.Compile.PackageRequirement.Equals(Poly.DomainModeling.Compile.PackageRequirement? other) -> bool
+override Poly.DomainModeling.Compile.PackageRequirement.Equals(object? obj) -> bool
+override Poly.DomainModeling.Compile.PackageRequirement.GetHashCode() -> int
+Poly.DomainModeling.Compile.PackageRequirement.HostOnly.get -> bool
+Poly.DomainModeling.Compile.PackageRequirement.HostOnly.init -> void
+Poly.DomainModeling.Compile.PackageRequirement.Id.get -> string!
+Poly.DomainModeling.Compile.PackageRequirement.Id.init -> void
+Poly.DomainModeling.Compile.PackageRequirement.PackageRequirement(string! Id, string! Version, bool HostOnly = false) -> void
+override Poly.DomainModeling.Compile.PackageRequirement.ToString() -> string!
+Poly.DomainModeling.Compile.PackageRequirement.Version.get -> string!
+Poly.DomainModeling.Compile.PackageRequirement.Version.init -> void
+static Poly.DomainModeling.Compile.PackageRequirement.operator !=(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool
+static Poly.DomainModeling.Compile.PackageRequirement.operator ==(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool

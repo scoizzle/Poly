@@ -1,0 +1,164 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+
+using Poly.DomainModeling.Compile;
+
+namespace Poly.Compilation;
+
+/// <summary>One text file to write: the artifact type that owns it, its plain file name, and its text.</summary>
+public sealed record OutputFile(string ArtifactType, string Name, string Text);
+
+/// <summary>Why a compiled document cannot be written to its directory. Nothing was touched.</summary>
+public sealed record ProjectOutputRefusal(string Message);
+
+/// <summary>A write planned in full, or the reason there is none.</summary>
+public union ProjectOutputPlan(ProjectOutput, ProjectOutputRefusal);
+
+/// <summary>
+/// One compiled document's directory on disk, <c>&lt;out&gt;/&lt;Domain&gt;/</c>: its files, the project that
+/// compiles them when any is C#, and the manifest that says which files the build owns. Planning reads the
+/// disk and changes nothing; <see cref="Write"/> removes what an earlier build wrote and this one does not,
+/// then writes.
+/// <para>
+/// Ownership is per artifact type. A build replaces the files of the types it writes and leaves the others,
+/// so a documents-only build after a full one keeps the C#. A file the manifest does not list is never
+/// removed. Another domain name is another directory, so a renamed domain leaves the old one as it was.
+/// </para>
+/// </summary>
+public sealed class ProjectOutput {
+    /// <summary>The manifest's file name. Not <c>.json</c>: the web SDK would publish that with the app.</summary>
+    public const string ManifestFileName = "poly-build.manifest";
+
+    private const int ManifestVersion = 1;
+
+    private static readonly JsonSerializerOptions _manifestJson = new() {
+        WriteIndented = true,
+        NewLine = "\n",
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private readonly IReadOnlyList<(string Path, string Text)> _writes;
+
+    private ProjectOutput(
+        string directory, string? projectFile, DomainSession session,
+        IReadOnlyList<(string, string)> writes, IReadOnlyList<string> removed) {
+        Directory = directory;
+        ProjectFile = projectFile;
+        Session = session;
+        _writes = writes;
+        RemovedFiles = removed;
+    }
+
+    /// <summary>The document's own directory under the output directory.</summary>
+    public string Directory { get; }
+
+    /// <summary>The path of the project file, or null when the build writes no C#.</summary>
+    public string? ProjectFile { get; }
+
+    /// <summary>The session whose libraries say what <see cref="ProjectFile"/> needs.</summary>
+    public DomainSession Session { get; }
+
+    /// <summary>Every path <see cref="Write"/> writes, the project file and the manifest included.</summary>
+    public IEnumerable<string> WrittenFiles => _writes.Select(write => write.Path);
+
+    /// <summary>The paths an earlier build wrote that <see cref="Write"/> removes.</summary>
+    public IReadOnlyList<string> RemovedFiles { get; }
+
+    /// <summary>
+    /// Plans the write of <paramref name="unit"/> under <paramref name="outDirectory"/>: every file the
+    /// compile emitted, or only <paramref name="files"/> when a caller picked artifacts.
+    /// </summary>
+    public static ProjectOutputPlan Plan(
+        CompileResult unit, string outDirectory, IReadOnlyList<OutputFile>? files = null) {
+        ArgumentNullException.ThrowIfNull(unit);
+        ArgumentException.ThrowIfNullOrWhiteSpace(outDirectory);
+        if (!unit.Succeeded || unit.Session is not { } session)
+            throw new ArgumentException("Only a successful compile can be written.", nameof(unit));
+
+        var name = unit.DomainName ?? "PolyDomain";
+        var directory = Path.Combine(outDirectory, name);
+        var manifestPath = Path.Combine(directory, ManifestFileName);
+        SortedDictionary<string, List<string>> owned;
+        try {
+            owned = ReadManifest(manifestPath);
+        }
+        catch (JsonException ex) {
+            return new ProjectOutputRefusal(
+                $"'{manifestPath}' is not a manifest poly build wrote ({ex.Message}), so the files it owns are unknown. "
+                + "Delete it and build again; files left by earlier builds are then yours to remove.");
+        }
+
+        var outputs = (files ?? [.. unit.Files.Select(file => new OutputFile(ContributedFile.Type, file.FileName, file.Source))]).ToList();
+        string? projectFile = null;
+        if (outputs.Any(output => output.Name.EndsWith(".cs", StringComparison.Ordinal))) {
+            var project = new OutputFile(ContributedFile.Type, $"{name}.csproj", CSharpHostDependencies.ProjectFile(session));
+            outputs.Add(project);
+            projectFile = Path.Combine(directory, project.Name);
+        }
+
+        var before = owned.Values.SelectMany(names => names).ToHashSet(StringComparer.Ordinal);
+        var written = outputs.Select(output => output.Name).ToHashSet(StringComparer.Ordinal);
+        foreach (var names in owned.Values)
+            names.RemoveAll(written.Contains);
+        foreach (var group in outputs.GroupBy(output => output.ArtifactType, StringComparer.Ordinal))
+            owned[group.Key] = [.. group.Select(output => output.Name).Order(StringComparer.Ordinal)];
+        var kept = owned.Values.SelectMany(names => names).ToHashSet(StringComparer.Ordinal);
+
+        // A build writes regular files, so a link under an owned name is somebody else's.
+        var removed = before.Except(kept, StringComparer.Ordinal)
+            .Order(StringComparer.Ordinal)
+            .Select(stale => Path.Combine(directory, stale))
+            .Where(path => new FileInfo(path) is { Exists: true, LinkTarget: null })
+            .ToList();
+        var writes = outputs.Select(output => (Path.Combine(directory, output.Name), output.Text)).ToList();
+        writes.Add((manifestPath, JsonSerializer.Serialize(new { version = ManifestVersion, files = owned }, _manifestJson) + "\n"));
+        return new ProjectOutput(directory, projectFile, session, writes, removed);
+    }
+
+    /// <summary>
+    /// Removes <see cref="RemovedFiles"/>, then writes every file. In that order, because on a
+    /// case-insensitive file system <c>line.cs</c> and the <c>Line.cs</c> that replaces it are one file.
+    /// </summary>
+    public void Write() {
+        System.IO.Directory.CreateDirectory(Directory);
+        foreach (var path in RemovedFiles)
+            File.Delete(path);
+        foreach (var (path, text) in _writes)
+            File.WriteAllText(path, text);
+    }
+
+    /// <summary>
+    /// The files each artifact type owns, empty when there is no manifest. Anything a build could not have
+    /// written, a name that is not a plain file name included, throws <see cref="JsonException"/>: a
+    /// manifest decides what is deleted, so it is trusted whole or not at all.
+    /// </summary>
+    private static SortedDictionary<string, List<string>> ReadManifest(string path) {
+        var owned = new SortedDictionary<string, List<string>>(StringComparer.Ordinal);
+        if (!File.Exists(path))
+            return owned;
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty("version", out var version)
+            || version.ValueKind != JsonValueKind.Number || !version.TryGetInt32(out var number) || number != ManifestVersion)
+            throw new JsonException($"it has no version {ManifestVersion}");
+        if (!root.TryGetProperty("files", out var types) || types.ValueKind != JsonValueKind.Object)
+            throw new JsonException("it has no 'files' object");
+        foreach (var type in types.EnumerateObject()) {
+            if (type.Value.ValueKind != JsonValueKind.Array)
+                throw new JsonException($"'{type.Name}' is not a list");
+            var names = new List<string>();
+            foreach (var entry in type.Value.EnumerateArray()) {
+                if (entry.ValueKind != JsonValueKind.String || !IsPlainFileName(entry.GetString()!))
+                    throw new JsonException($"'{entry}' is not a file name");
+                names.Add(entry.GetString()!);
+            }
+            owned[type.Name] = names;
+        }
+        return owned;
+    }
+
+    /// <summary>No separator or drive on any platform, so the name cannot leave the directory.</summary>
+    private static bool IsPlainFileName(string name) =>
+        name is not ("" or "." or "..") && name.IndexOfAny(['/', '\\', ':', '\0']) < 0;
+}

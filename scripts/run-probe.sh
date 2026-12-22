@@ -3,20 +3,16 @@
 #   parse/analyze -> export C# -> Roslyn compile-check
 # Usage: scripts/run-probe.sh docs/probes/<name>.poly
 # Exits 0 when the export compiles with 0 errors and 0 warnings: a generated
-# warning is an export bug, so it fails the gate. A domain that `uses http` is
-# compiled and every emitted file is built as a host.
-# The non-http path compiles the export as a library referencing EF Core only; the printed
-# Poly.Runtime support unit is one of the exported files (#1011). Both paths are a dotnet
-# build with TreatWarningsAsErrors.
+# warning is an export bug, so it fails the gate. What is built is the project
+# `poly build` writes, so the gate checks that project too.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-REPO="$(pwd -P)"
 
 PROBE="${1:?usage: scripts/run-probe.sh docs/probes/<name>.poly}"
 [ -f "$PROBE" ] || { echo "probe not found: $PROBE" >&2; exit 1; }
 
-# Resolved like REPO: on macOS mktemp gives /var/..., a symlink to /private/var, and MSBuild
-# then computes project-to-project paths that do not exist.
+# On macOS mktemp gives /var/..., a symlink to /private/var; MSBuild wants
+# the resolved path.
 TMP="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
 
@@ -46,72 +42,18 @@ prepare_http_probe() {
     }' "$src" > "$dst"
 }
 
+SOURCE="$PROBE"
 if grep -Eq '^[[:space:]]*uses[[:space:]]+http([[:space:]]|$)' "$PROBE"; then
-  echo "== Exporting $PROBE (http host) =="
-  prepare_http_probe "$PROBE" "$TMP/probe.poly"
-  dotnet run --project src/Poly/Poly.csproj -c Release -- build "$TMP/probe.poly" --out "$TMP/out"
-
-  OUTDIR="$(find "$TMP/out" -mindepth 1 -maxdepth 1 -type d -print -quit)"
-  [ -n "$OUTDIR" ] || { echo "no export directory produced" >&2; exit 1; }
-
-  # The emitted host carries its own Poly.Runtime support unit (including the HTTP status
-  # table) and needs no Poly project reference. The provider follows the probe: SQL Server
-  # uses its own provider package; everything else (including seeded sqlite) uses SQLite.
-  if grep -Eq '^[[:space:]]*uses[[:space:]]+sqlserver([[:space:]]|$)' "$TMP/probe.poly"; then
-    PACKAGES='    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />'
-  else
-    PACKAGES='    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
-    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />'
-  fi
-  cat > "$OUTDIR/ProbeHost.csproj" <<EOF
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NuGetAudit>false</NuGetAudit>
-  </PropertyGroup>
-  <ItemGroup>
-$PACKAGES
-  </ItemGroup>
-</Project>
-EOF
-
-  echo "== Compile-check (every emitted file) =="
-  dotnet build "$OUTDIR/ProbeHost.csproj" --nologo -v q
-  echo "errors: 0, warnings: 0"
-else
-  echo "== Exporting $PROBE =="
-  dotnet run --project src/Poly/Poly.csproj -c Release -- build "$PROBE" --out "$TMP/out"
-
-  OUTDIR="$(find "$TMP/out" -mindepth 1 -maxdepth 1 -type d -print -quit)"
-  [ -n "$OUTDIR" ] || { echo "no export directory produced" >&2; exit 1; }
-  [ -n "$(find "$OUTDIR" -name '*.cs' -print -quit)" ] || { echo "no .cs files produced" >&2; exit 1; }
-
-  # The printed module carries its own Poly.Runtime support unit and the domain's EF
-  # DbContext, so the export is compiled as a library that references only the provider
-  # package, the way a consumer of the export would (#1011).
-  if grep -Eq '^[[:space:]]*uses[[:space:]]+sqlserver([[:space:]]|$)' "$PROBE"; then
-    PACKAGES='    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.0" />'
-  else
-    PACKAGES='    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />'
-  fi
-  cat > "$OUTDIR/ProbeModule.csproj" <<EOF
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NuGetAudit>false</NuGetAudit>
-  </PropertyGroup>
-  <ItemGroup>
-$PACKAGES
-  </ItemGroup>
-</Project>
-EOF
-
-  echo "== Compile-check (every emitted file) =="
-  dotnet build "$OUTDIR/ProbeModule.csproj" --nologo -v q
-  echo "errors: 0, warnings: 0"
+  SOURCE="$TMP/probe.poly"
+  prepare_http_probe "$PROBE" "$SOURCE"
 fi
+
+echo "== Exporting $PROBE =="
+dotnet run --project src/Poly/Poly.csproj -c Release -- build "$SOURCE" --out "$TMP/out"
+
+PROJECT="$(find "$TMP/out" -mindepth 2 -maxdepth 2 -name '*.csproj' -print -quit)"
+[ -n "$PROJECT" ] || { echo "no project produced" >&2; exit 1; }
+
+echo "== Compile-check (every emitted file) =="
+dotnet build "$PROJECT" --nologo -v q -p:TreatWarningsAsErrors=true -p:NuGetAudit=false
+echo "errors: 0, warnings: 0"

@@ -19,7 +19,9 @@ public sealed class HttpLibrary : IDomainLibrary {
     public void Register(SessionBuilder builder) {
         ArgumentNullException.ThrowIfNull(builder);
         builder.AddAnalyzer(new HttpSurfacePass());
-        if (_contributor is not null)
+        if (_contributor is not null) {
             builder.AddArtifactContributor(_contributor);
+            builder.SessionExtensions.Add(new HostProjectRequirement("Microsoft.NET.Sdk.Web"));
+        }
     }
 }

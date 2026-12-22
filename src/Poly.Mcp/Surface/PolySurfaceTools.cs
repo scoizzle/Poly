@@ -517,7 +517,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         return new PolyResponse(
             Ok: true,
             Summary: normalized == "csharp"
-                ? $"Exported csharp ({bytes} bytes); compile it against {CSharpHostDependencies.Requirement(ExportFileNames(response), workspaceState.Domain.Extensions)}."
+                ? $"Exported csharp ({bytes} bytes); compile it against {CSharpHostDependencies.Requirement(workspaceState.Execution.Session)}."
                 : $"Exported {normalized} ({bytes} bytes).",
             Findings: [],
             Data: data,
@@ -811,15 +811,6 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             return null;
         var node = JsonSerializer.SerializeToNode(response.Data);
         return node?[property]?.GetValue<string>();
-    }
-
-    /// <summary>
-    /// The file names a producing tool reported in <c>Data.files</c>, so a success summary can
-    /// name what the artifact needs to compile.
-    /// </summary>
-    private static IReadOnlyList<string> ExportFileNames(DomainToolResponse response) {
-        var files = JsonSerializer.SerializeToNode(response.Data)?["files"] as JsonArray;
-        return files?.Select(file => file?.GetValue<string>()).OfType<string>().ToList() ?? [];
     }
 
     private static string Required(JsonElement step, string name) =>

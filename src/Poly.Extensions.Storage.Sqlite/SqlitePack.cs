@@ -27,8 +27,13 @@ public sealed class SqliteLibrary : IDomainLibrary, ILibrarySelectionRuleProvide
         builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
-        if (_contributor is not null)
+        if (_contributor is not null) {
             builder.AddArtifactContributor(_contributor);
+            builder.SessionExtensions.Add(new PackageRequirement(
+                "Microsoft.EntityFrameworkCore.Sqlite", PersistenceEmitLibrary.EntityFrameworkCoreVersion));
+            // NU1903 GHSA-2m69-gcr7-jv3q: the provider's transitive 2.1.11 is vulnerable; pin past audit.
+            builder.SessionExtensions.Add(new PackageRequirement("SQLitePCLRaw.lib.e_sqlite3", "2.1.13"));
+        }
     }
 
     /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>

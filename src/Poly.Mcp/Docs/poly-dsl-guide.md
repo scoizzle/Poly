@@ -1964,13 +1964,14 @@ Board: entity {
 `json-ld`, or `shacl`. `csharp` prints the compiled module as one or more source files. The
 emitted support source is part of the output, so it needs no `Poly.Runtime` package or project
 reference. The success summary names what the project that compiles them needs: the project
-targets `net11.0`; a generated `<Domain>DbContext.cs` needs `Microsoft.EntityFrameworkCore.Relational`
-for its model APIs; and an HTTP host (`Program.cs`) needs the EF provider package matching the
-domain's storage vendor — `Microsoft.EntityFrameworkCore.Sqlite` for `sqlite`,
-`Microsoft.EntityFrameworkCore.SqlServer` for `sqlserver`, or both
-`Microsoft.EntityFrameworkCore.InMemory` and `Microsoft.EntityFrameworkCore.Relational` when the
-domain names no vendor (the in-memory provider does not bring Relational). `poly build` prints
-the same requirement after its file count in text output. An export over 4 KB is written to a
+targets `net11.0`, is a web project when the domain has an HTTP host (`Program.cs`), and
+references the packages the loaded libraries declare — `Microsoft.EntityFrameworkCore.Sqlite` and
+`SQLitePCLRaw.lib.e_sqlite3` for `sqlite`, `Microsoft.EntityFrameworkCore.SqlServer` for
+`sqlserver`, and `Microsoft.EntityFrameworkCore.Relational` when the domain names no vendor, plus
+`Microsoft.EntityFrameworkCore.InMemory` when that domain has an HTTP host. `poly build` writes
+that project as `<Domain>.csproj` beside the C#, replaces it on every build, and records its files
+in `poly-build.manifest` so a later build can remove the ones it no longer writes; your own code
+belongs in a separate project that references it. An export over 4 KB is written to a
 temp file and returned as `{path, bytes, sha256}`; `inline: true` returns the text.
 
 ### `uses` Contract Contributions

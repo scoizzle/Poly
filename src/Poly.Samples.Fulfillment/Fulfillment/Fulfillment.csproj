@@ -1,0 +1,15 @@
+<!-- Written by poly build and replaced on every build. Put your own code in a separate project that references this one. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Remove="@(PackageReference->WithMetadataValue('Version', ''))" />
+  </ItemGroup>
+
+</Project>

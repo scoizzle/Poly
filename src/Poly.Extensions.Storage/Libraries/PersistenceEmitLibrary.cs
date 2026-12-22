@@ -19,6 +19,9 @@ public sealed class PersistenceEmitLibrary : IDomainLibrary, ILibrarySelectionRu
     /// <summary>The catalog id of the generic storage library, the one a vendor library replaces.</summary>
     public const string LibraryId = "persistence";
 
+    /// <summary>The EF Core release the generated DbContext compiles against, whichever provider is used.</summary>
+    public const string EntityFrameworkCoreVersion = "11.0.0";
+
     public string Id => LibraryId;
 
     public void Register(SessionBuilder builder) {
@@ -27,8 +30,11 @@ public sealed class PersistenceEmitLibrary : IDomainLibrary, ILibrarySelectionRu
         builder.AddAnalyzer(new StoragePass());
         builder.AddAnalyzer(new PersistenceSurfacePass());
         builder.AddConstraintCompiler(new UniqueConstraintCompiler(Id));
-        if (_contributor is not null)
+        if (_contributor is not null) {
             builder.AddArtifactContributor(_contributor);
+            builder.SessionExtensions.Add(new PackageRequirement("Microsoft.EntityFrameworkCore.Relational", EntityFrameworkCoreVersion));
+            builder.SessionExtensions.Add(new PackageRequirement("Microsoft.EntityFrameworkCore.InMemory", EntityFrameworkCoreVersion, HostOnly: true));
+        }
     }
 
     /// <summary>Storage's vendor replacement and authoring-facet rule.</summary>

@@ -6,80 +6,95 @@ using Poly.Extensions.PlSql.Syntax;
 
 namespace Poly.Extensions.PlSql.Binding;
 
+/// <summary>The exact value <c>Mantissa / 10^Scale</c>. The mantissa does not end in zero, so a whole number can have a negative
+/// scale.</summary>
+internal readonly record struct PlSqlNumber(BigInteger Mantissa, int Scale) {
+    private static readonly BigInteger DecimalLimit = BigInteger.One << 96;
+
+    /// <summary>How many digits the mantissa has.</summary>
+    public int Digits => BigInteger.Abs(Mantissa).ToString(CultureInfo.InvariantCulture).Length;
+
+    /// <summary>The value when it has no fraction.</summary>
+    public BigInteger? Whole => Scale > 0 ? null : Mantissa * BigInteger.Pow(10, -Scale);
+
+    /// <summary>Whether a PLS_INTEGER holds it.</summary>
+    public bool IsInteger => Whole is { } whole && whole >= int.MinValue && whole <= int.MaxValue;
+
+    public static PlSqlNumber operator -(PlSqlNumber value) => value with { Mantissa = -value.Mantissa };
+
+    /// <summary>Null when a decimal does not hold it exactly.</summary>
+    public decimal? ToDecimal() {
+        var digits = BigInteger.Abs(Whole ?? Mantissa);
+        if (digits >= DecimalLimit || Scale > 28)
+            return null;
+        var parts = decimal.GetBits((decimal)digits);
+        return new(parts[0], parts[1], parts[2], Mantissa.Sign < 0, (byte)Math.Max(Scale, 0));
+    }
+}
+
 /// <summary>What a literal's value fits in. A literal that fits its target is no conversion; one that does not has the
 /// smallest type that holds it.</summary>
 internal static class PlSqlLiterals {
-    /// <summary>The value of a number literal without a type suffix; null when a decimal does not hold it exactly.</summary>
-    public static decimal? NumberOf(string text) {
-        var digits = text.TakeWhile(static ch => ch is not ('e' or 'E')).Where(char.IsAsciiDigit).ToArray();
-        return digits.AsSpan().TrimStart('0').Length <= 28
-            && decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
-            && (value != 0) == digits.Any(static digit => digit != '0') ? value : null;
+    /// <summary>The value of a number literal without a type suffix. Null when Oracle does not hold it as written: it cuts more
+    /// than 38 digits, and refuses an exponent outside -130 to 125.</summary>
+    public static PlSqlNumber? NumberOf(string text) {
+        var end = text.IndexOfAny(['e', 'E']);
+        var exponent = 0;
+        if (end >= 0 && (!int.TryParse(text.AsSpan(end + 1), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out exponent) || exponent is < -130 or > 125))
+            return null;
+        var written = end < 0 ? text : text[..end];
+        var digits = written.Replace(".", "", StringComparison.Ordinal);
+        var significant = digits.TrimEnd('0');
+        var scale = (written.IndexOf('.') is var point and >= 0 ? written.Length - point - 1 : 0) - (digits.Length - significant.Length) - exponent;
+        significant = significant.TrimStart('0');
+        if (significant.Length == 0)
+            return default(PlSqlNumber);
+        return significant.Length > OracleNumberType.MaxPrecision || scale > 130 || significant.Length - scale > 126 ? null
+            : new(BigInteger.Parse(significant, NumberStyles.None, CultureInfo.InvariantCulture), scale);
     }
 
-    public static bool IsInteger(decimal value) => value == decimal.Truncate(value) && value is >= int.MinValue and <= int.MaxValue;
-
-    /// <summary>The mantissa without trailing zeros of a fraction, and its scale.</summary>
-    private static (BigInteger Mantissa, int Scale) PartsOf(decimal value) {
-        Span<int> bits = stackalloc int[4];
-        decimal.GetBits(value, bits);
-        var mantissa = ((BigInteger)(uint)bits[2] << 64) + ((BigInteger)(uint)bits[1] << 32) + (uint)bits[0];
-        int scale = value.Scale;
-        while (scale > 0 && mantissa % 10 == 0) {
-            mantissa /= 10;
-            scale--;
-        }
-        return (mantissa, scale);
+    /// <summary>NUMBER(p,s) for exactly this value's digits; NUMBER when no precision and scale are.</summary>
+    private static OracleNumberType ExactType(PlSqlNumber value) {
+        // Zeros that end a whole number are digits of it, unless there are too many.
+        var scale = value.Scale >= 0 || value.Digits - value.Scale <= OracleNumberType.MaxPrecision ? Math.Max(value.Scale, 0) : Math.Max(value.Scale, -84);
+        var precision = value.Digits + scale - value.Scale;
+        return precision <= OracleNumberType.MaxPrecision && scale <= 127 ? new(precision, scale) : OracleNumerics.Number;
     }
 
-    /// <summary>NUMBER(p,s) for exactly this value's digits.</summary>
-    private static OracleNumberType ExactType(decimal value) {
-        var (mantissa, scale) = PartsOf(value);
-        return new(mantissa.ToString(CultureInfo.InvariantCulture).Length, scale);
-    }
-
-    public static bool Fits(decimal value, OracleType type) => type switch {
+    public static bool Fits(PlSqlNumber value, OracleType type) => type switch {
         OracleNumberType { Precision: null } => true,
-        OracleNumberType { Precision: { } precision, Scale: { } scale } => FitsNumber(value, precision, scale),
-        OracleSimpleType { Kind: OracleSimpleKind.BinaryFloat } => IsExactBinary(value, bits: 24),
-        OracleSimpleType { Kind: OracleSimpleKind.BinaryDouble } => IsExactBinary(value, bits: 53),
-        _ => OracleNumerics.IntegerRange(type) is var (low, high) && value == decimal.Truncate(value) && value >= low && value <= high,
+        // The digits in units of the target's last one.
+        OracleNumberType { Precision: { } precision, Scale: { } scale } =>
+            value.Mantissa.IsZero || (value.Scale <= scale && value.Digits + scale - value.Scale <= precision),
+        OracleSimpleType { Kind: OracleSimpleKind.BinaryFloat } => IsExactBinary(value, bits: 24, maxBits: 128),
+        OracleSimpleType { Kind: OracleSimpleKind.BinaryDouble } => IsExactBinary(value, bits: 53, maxBits: 1024),
+        _ => OracleNumerics.IntegerRange(type) is var (low, high) && value.Whole is { } whole && whole >= low && whole <= high,
     };
 
-    private static bool FitsNumber(decimal value, int precision, int scale) {
-        var (mantissa, own) = PartsOf(value);
-        // In units of the target's last digit.
-        if (own > scale) {
-            var unit = BigInteger.Pow(10, own - scale);
-            if (mantissa % unit != 0)
+    private static bool IsExactBinary(PlSqlNumber value, int bits, int maxBits) {
+        var mantissa = BigInteger.Abs(value.Whole ?? value.Mantissa);
+        if (value.Scale > 0) {
+            // A tenth is a half of a fifth, and only fifths are not binary fractions.
+            var fifths = BigInteger.Pow(5, value.Scale);
+            if (mantissa % fifths != 0)
                 return false;
-            mantissa /= unit;
+            mantissa /= fifths;
         }
-        else
-            mantissa *= BigInteger.Pow(10, scale - own);
-        return mantissa < BigInteger.Pow(10, precision);
-    }
-
-    private static bool IsExactBinary(decimal value, int bits) {
-        var (mantissa, scale) = PartsOf(value);
-        // A tenth is a half of a fifth, and only fifths are not binary fractions.
-        var fifths = BigInteger.Pow(5, scale);
-        if (mantissa % fifths != 0)
+        if (mantissa.GetBitLength() > maxBits)
             return false;
-        mantissa /= fifths;
         while (!mantissa.IsZero && mantissa.IsEven)
             mantissa >>= 1;
         return mantissa.GetBitLength() <= bits;
     }
 
     /// <summary>What the literal is for a target that is a number: the target when the value fits, else its own type.</summary>
-    public static OracleType TypeFor(decimal value, OracleType target) =>
+    public static OracleType TypeFor(PlSqlNumber value, OracleType target) =>
         Fits(value, target) ? target
-        : OracleNumerics.IntegerRange(target) is not null && IsInteger(value) ? OracleNumerics.OfRank(OracleNumerics.Integer)
+        : OracleNumerics.IntegerRange(target) is not null && value.IsInteger ? OracleNumerics.OfRank(OracleNumerics.Integer)
         : ExactType(value);
 
     /// <summary>What a number literal is before anything decides its type.</summary>
-    public static OracleType TypeOf(decimal? value) => OracleNumerics.OfRank(value is { } known && IsInteger(known) ? OracleNumerics.Integer : OracleNumerics.Decimal);
+    public static OracleType TypeOf(PlSqlNumber? value) => OracleNumerics.OfRank(value is { IsInteger: true } ? OracleNumerics.Integer : OracleNumerics.Decimal);
 
     /// <summary>DATE, or a TIMESTAMP with as many fractional digits as are written and a zone when one is.</summary>
     public static OracleType TypeOf(PlSqlDatetimeLiteral literal) {

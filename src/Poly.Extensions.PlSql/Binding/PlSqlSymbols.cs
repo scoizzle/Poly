@@ -55,10 +55,10 @@ internal sealed class PlSqlTypeSymbol(string name, PlSqlScope scope, PlSqlDeclar
 
 internal sealed record PlSqlFormal(PlSqlParameterMode Mode, PlSqlVariableSymbol Variable);
 
-/// <summary>One declaration of a procedure or function; overloads are several. It can be called anywhere in its scope,
-/// because a forward declaration may stand before it.</summary>
+/// <summary>One declaration of a procedure or function; overloads are several. It is visible from its header on, so in its
+/// own body too; a forward declaration or the specification makes it visible earlier.</summary>
 internal sealed class PlSqlRoutineSymbol(string name, PlSqlScope scope, PlSqlSubprogram subprogram, IReadOnlyList<PlSqlFormal> formals)
-    : PlSqlSymbol(name, scope, visibleFrom: 0) {
+    : PlSqlSymbol(name, scope, subprogram.Header.Range.End) {
     public PlSqlSubprogram Subprogram { get; } = subprogram;
     public IReadOnlyList<PlSqlFormal> Formals { get; } = formals;
     public PlSqlLazyType ReturnType { get; } = new();
@@ -69,6 +69,9 @@ internal sealed class PlSqlCursorSymbol(string name, PlSqlScope scope, PlSqlCurs
     public PlSqlCursor Cursor { get; } = cursor;
     public IReadOnlyList<PlSqlFormal> Formals { get; } = formals;
     public PlSqlLazyType RowType { get; } = new();
+    /// <summary>The declaration without a query that this one defines.</summary>
+    public PlSqlCursorSymbol? Forward { get; set; }
+    public bool IsDefined { get; set; } = cursor.Query is not null;
 }
 
 internal sealed class PlSqlExceptionSymbol(string name, PlSqlScope scope, int visibleFrom) : PlSqlSymbol(name, scope, visibleFrom);

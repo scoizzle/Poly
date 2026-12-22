@@ -35,6 +35,8 @@ internal sealed class PlSqlRecord(string name, IReadOnlyList<PlSqlRecordField> f
 internal sealed class PlSqlCollection(string name, ITypeDefinition element, ITypeDefinition index) : PlSqlDefinition(name) {
     public ITypeDefinition Element { get; } = element;
     public ITypeDefinition Index { get; } = index;
+    /// <summary>It has an INDEX BY, and so no constructor that takes elements alone.</summary>
+    public bool IsAssociative { get; init; }
     public PlSqlElement Item => new(this);
 }
 

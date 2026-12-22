@@ -148,6 +148,55 @@ public class PlSqlSchemaTests {
         await Assert.That(Describe(result)).IsEqualTo("11:8-11:11 VARCHAR2(7) -> VARCHAR2(1) assignment plsql.char.narrowing MayFail P\n4:5-4:24 PLSQL0301 P\n7:5-7:14 PLSQL0301 P");
     }
 
+    private const string Routine = "FUNCTION t RETURN NUMBER IS BEGIN RETURN 1; END;";
+
+    [Test]
+    // A subprogram hides the table from its declaration on, and so does what may be one.
+    [Arguments("CREATE PACKAGE k IS END;\n/\n", "a t.c%TYPE; " + Routine, "VARCHAR2(7) -> VARCHAR2(1) assignment", "")]
+    [Arguments("CREATE PACKAGE k IS END;\n/\n", Routine + " a t.c%TYPE;", "", "PLSQL0301")]
+    [Arguments("CREATE PACKAGE k IS FUNCTION t RETURN NUMBER; END;\n/\n", "a t.c%TYPE; " + Routine, "", "PLSQL0301")]
+    // The specification is not here, and could declare it.
+    [Arguments("", "a t.c%TYPE; " + Routine, "", "PLSQL0301")]
+    [Arguments("CREATE PACKAGE k IS END;\n/\n", "a t.c%TYPE; CURSOR t RETURN t%ROWTYPE;", "VARCHAR2(7) -> VARCHAR2(1) assignment", "")]
+    [Arguments("CREATE PACKAGE k IS END;\n/\n", "a t.c%TYPE; bad NUMBER !! t;", "VARCHAR2(7) -> VARCHAR2(1) assignment", "PLSQL0101")]
+    [Arguments("CREATE PACKAGE k IS END;\n/\n", "bad NUMBER !! t; a t.c%TYPE;", "", "PLSQL0101;PLSQL0301")]
+    public async Task Ingest_TableAnchorBeforeADeclarationOfItsName_IsTheTable(string specification, string declarations, string conversions, string codes) {
+        var result = ReadWith($"{specification}CREATE PACKAGE BODY k IS {declarations} PROCEDURE p IS s VARCHAR2(1); BEGIN s := a; END; END;\n/\n", Script("CREATE TABLE t (c VARCHAR2(7));"));
+        await Assert.That(string.Join(";", result.Conversions.Select(Brief))).IsEqualTo(conversions);
+        await Assert.That(string.Join(";", result.Coverage.Entries.Select(static entry => entry.Code).Order(StringComparer.Ordinal))).IsEqualTo(codes);
+    }
+
+    [Test]
+    [Arguments("VARCHAR2(n)", "")]
+    [Arguments("NUMBER(k.n, -2)", "")]
+    [Arguments("PLS_INTEGER RANGE -n..+n", "")]
+    [Arguments("TIMESTAMP(3) WITH TIME ZONE", "")]
+    [Arguments("INTERVAL DAY(n) TO SECOND(2)", "")]
+    [Arguments("t.c%TYPE", "")]
+    // A constraint that is refused is one entry, whichever of its expressions was read last.
+    [Arguments("VARCHAR2(n + 1)", "PLSQL0301")]
+    [Arguments("NUMBER(nope(1), n - 1)", "PLSQL0301")]
+    [Arguments("PLS_INTEGER RANGE nope..n + 1", "PLSQL0301")]
+    [Arguments("TIMESTAMP(n + 1) WITH TIME ZONE", "PLSQL0301")]
+    [Arguments("INTERVAL DAY(nope) TO SECOND(n + 1)", "PLSQL0301")]
+    [Arguments("DATE(1 + 2)", "PLSQL0301")]
+    public async Task Ingest_ConstraintOfADeclaration_IsReadInFullOrOneEntry(string type, string codes) {
+        var result = ReadWith($"CREATE PACKAGE k IS n CONSTANT PLS_INTEGER := 5; v {type}; END;\n/\n", Script("CREATE TABLE t (c NUMBER(3) DEFAULT 1 + 2);"));
+        await Assert.That(string.Join(";", result.Coverage.Entries.Select(static entry => entry.Code))).IsEqualTo(codes);
+        await Assert.That(result.Conversions).IsEmpty();
+    }
+
+    // Oracle takes the first part for an object of the current schema before it takes it for a schema.
+    [Test]
+    public async Task Ingest_PackageWithTheNameOfTheOwner_HidesItsTables() {
+        const string Procedure = "CREATE PROCEDURE p IS a hr.customers.code%TYPE; s VARCHAR2(1); BEGIN s := a; END;\n/\n";
+        var schema = Script("CREATE TABLE hr.customers (code VARCHAR2(4));");
+        await Assert.That(ReadWith(Procedure, schema).Conversions.Select(Brief)).IsEquivalentTo(["VARCHAR2(4) -> VARCHAR2(1) assignment"]);
+        var hidden = ReadWith("CREATE PACKAGE hr IS x NUMBER; END;\n/\n" + Procedure, schema);
+        await Assert.That(hidden.Conversions).IsEmpty();
+        await Assert.That(hidden.Coverage.Entries.Select(static entry => entry.Code)).IsEquivalentTo(["PLSQL0301"]);
+    }
+
     [Test]
     public async Task Ingest_CursorWithoutAReturnType_StaysUnresolvedAndOneWithATableRowHasIt() {
         var result = ReadWith("CREATE PROCEDURE p IS\nCURSOR c IS SELECT * FROM customers;\nCURSOR d RETURN customers%ROWTYPE;\nr c%ROWTYPE; q d%ROWTYPE; s VARCHAR2(1);\nBEGIN\ns := r.code;\ns := q.code;\nEND;\n/\n", Script(Ddl));

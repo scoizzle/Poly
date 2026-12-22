@@ -57,6 +57,13 @@ internal sealed partial class PlSqlLowering {
     /// <summary>Resolved even when nothing uses it, so that a type it cannot have is in the ledger.</summary>
     private Block? LowerType(PlSqlTypeSymbol type) {
         TypeOf(type);
+        if (type.Declaration is PlSqlCollectionType { Limit: { } limit and not PlSqlUnreadExpression }) {
+            // "size_limit must be an integer literal in the range from 1 through 2147483647."
+            if (limit is PlSqlNumberLiteral { Text: var text } && text.All(char.IsAsciiDigit) && PlSqlLiterals.NumberOf(text) is { IsInteger: true, Mantissa.IsZero: false })
+                MarkVisited(limit);
+            else
+                Report(type.Scope, limit.Range, PlSqlReason.NotUnderstood("varray limit"));
+        }
         return null;
     }
 
@@ -67,7 +74,17 @@ internal sealed partial class PlSqlLowering {
 
     private Block LowerCursor(PlSqlCursorSymbol cursor) {
         RowTypeOf(cursor);
-        return new(cursor.Formals.Select(formal => LowerVariable(formal.Variable)));
+        return new(cursor.Formals.Select((formal, i) =>
+            Initialize(formal.Variable.Name, TypeOf(formal.Variable), FirstDefault(formal, cursor.Forward?.Formals[i]), formal.Variable.Scope)));
+    }
+
+    /// <summary>A parameter's default. A definition repeats its declaration's, which has reported it.</summary>
+    private PlSqlExpression? FirstDefault(PlSqlFormal formal, PlSqlFormal? earlier) {
+        if (earlier?.Variable.Initializer is null)
+            return formal.Variable.Initializer;
+        if (formal.Variable.Initializer is { } repeated)
+            MarkVisited(repeated);
+        return null;
     }
 
     private Block Initialize(string name, ITypeDefinition type, PlSqlExpression? initializer, PlSqlScope scope) {
@@ -89,8 +106,7 @@ internal sealed partial class PlSqlLowering {
         var parameters = new List<Parameter>();
         foreach (var (i, formal) in (symbol?.Formals ?? []).Index()) {
             var type = TypeOf(formal.Variable);
-            // A default is repeated with the body; the first declaration has reported it.
-            var initializer = earlier?.Formals[i].Variable.Initializer is null ? formal.Variable.Initializer : null;
+            var initializer = FirstDefault(formal, earlier?.Formals[i]);
             var value = initializer is null ? null : Lower(initializer, header);
             var parameter = new Parameter(formal.Variable.Name, TypeNode(type), value?.Node);
             if (type is not PlSqlUnresolved)
@@ -119,7 +135,7 @@ internal sealed partial class PlSqlLowering {
         if (!routine.Formals.Any(static formal => formal.Variable.Initializer is not null))
             return null;
         // Every declaration of the name that a body or a forward declaration's scope holds, the specification's first.
-        foreach (var other in routine.Scope.Find(routine.Name, routine.Scope, routine.Subprogram.Range.Start).OfType<PlSqlRoutineSymbol>()) {
+        foreach (var other in routine.Scope.Find(routine.Name, routine.Scope, routine.VisibleFrom).OfType<PlSqlRoutineSymbol>()) {
             if (ReferenceEquals(other, routine))
                 return null;
             if (HasSameSignature(other, routine))
@@ -137,21 +153,21 @@ internal sealed partial class PlSqlLowering {
 
     private Block LowerStatements(ImmutableArray<PlSqlStatement> statements, PlSqlScope scope) {
         var nodes = new List<Node>();
-        string? label = null;
+        var labels = ImmutableArray<string>.Empty;
         foreach (var statement in statements) {
-            nodes.AddRange(Following(() => LowerStatement(statement, scope, label)));
-            label = statement is PlSqlLabel named ? named.Name.Folded : null;
+            nodes.AddRange(Following(() => LowerStatement(statement, scope, labels)));
+            labels = statement is PlSqlLabel label ? labels.Add(label.Name.Folded) : [];
         }
         return new(nodes);
     }
 
-    private Block LowerBlock(PlSqlBlock block, PlSqlScope outer, string? label) {
-        var scope = new PlSqlScope(outer.Document, block.Range, label, outer.Member, outer);
+    private Block LowerBlock(PlSqlBlock block, PlSqlScope outer, ImmutableArray<string> labels) {
+        var scope = new PlSqlScope(outer.Document, block.Range, name: null, outer.Member, outer) { Labels = labels };
         Populate(scope, block.Body.Declarations);
         return new(LowerDeclarations(block.Body.Declarations, scope), LowerCode(block.Body, scope));
     }
 
-    private Node LowerStatement(PlSqlStatement statement, PlSqlScope scope, string? label) => statement switch {
+    private Node LowerStatement(PlSqlStatement statement, PlSqlScope scope, ImmutableArray<string> labels) => statement switch {
         PlSqlAssignment assignment => LowerAssignment(assignment, scope),
         PlSqlCall call => Lower(call.Callee, scope).Node,
         PlSqlReturn { Value: null } => new Return(),
@@ -165,11 +181,11 @@ internal sealed partial class PlSqlLowering {
             LowerStatements(choice.Else, scope),
         ]),
         PlSqlCaseStatement choice => LowerCaseStatement(choice, scope),
-        PlSqlLoop loop => new WhileLoop(new Constant(true), LowerStatements(loop.Statements, scope), label),
-        PlSqlWhile loop => new WhileLoop(LowerCondition(loop.Condition, scope), LowerStatements(loop.Statements, scope), label),
-        PlSqlNumericFor loop => LowerNumericFor(loop, scope, label),
-        PlSqlCursorFor loop => LowerCursorFor(loop, scope, label),
-        PlSqlBlock block => LowerBlock(block, scope, label),
+        PlSqlLoop loop => new WhileLoop(new Constant(true), LowerStatements(loop.Statements, scope), labels.LastOrDefault()),
+        PlSqlWhile loop => new WhileLoop(LowerCondition(loop.Condition, scope), LowerStatements(loop.Statements, scope), labels.LastOrDefault()),
+        PlSqlNumericFor loop => LowerNumericFor(loop, scope, labels),
+        PlSqlCursorFor loop => LowerCursorFor(loop, scope, labels),
+        PlSqlBlock block => LowerBlock(block, scope, labels),
         PlSqlExecuteImmediate execute => LowerExecute(execute, scope),
         PlSqlForAllDynamic all => LowerForAll(all, scope),
         PlSqlOpenDynamic open => Walk([open.Cursor, open.Text, .. open.Using.Select(static argument => argument.Value)], scope),
@@ -199,10 +215,10 @@ internal sealed partial class PlSqlLowering {
     }
 
     /// <summary>The query is in the ledger, and with it the record's type.</summary>
-    private WhileLoop LowerCursorFor(PlSqlCursorFor loop, PlSqlScope outer, string? label) {
-        var scope = new PlSqlScope(outer.Document, loop.Range, label, outer.Member, outer);
+    private WhileLoop LowerCursorFor(PlSqlCursorFor loop, PlSqlScope outer, ImmutableArray<string> labels) {
+        var scope = new PlSqlScope(outer.Document, loop.Range, name: null, outer.Member, outer) { Labels = labels };
         scope.Add(new PlSqlVariableSymbol(loop.Record.Folded, scope, loop.Source.Range.End, type: null) { LazyType = new() { Value = PlSqlUnresolved.Type } });
-        return new(new Constant(true), LowerStatements(loop.Statements, scope), label);
+        return new(new Constant(true), LowerStatements(loop.Statements, scope), labels.LastOrDefault());
     }
 
     private Block LowerForAll(PlSqlForAllDynamic all, PlSqlScope outer) {
@@ -232,8 +248,8 @@ internal sealed partial class PlSqlLowering {
         new(name, scope, visibleFrom, type: null) { LazyType = new() { Value = Integer }, IsConstant = true, IsNeverNull = true };
 
     /// <summary>"The bounds are converted to PLS_INTEGER", and the index is one.</summary>
-    private Block LowerNumericFor(PlSqlNumericFor loop, PlSqlScope outer, string? label) {
-        var scope = new PlSqlScope(outer.Document, loop.Range, label, outer.Member, outer);
+    private Block LowerNumericFor(PlSqlNumericFor loop, PlSqlScope outer, ImmutableArray<string> labels) {
+        var scope = new PlSqlScope(outer.Document, loop.Range, name: null, outer.Member, outer) { Labels = labels };
         var low = AmbiguousReverse(loop, outer) is { } start ? RefuseLow(start) : Lower(loop.Low, outer);
         var high = loop.High is null ? null : Lower(loop.High, outer);
         if (loop.Index is { } index)
@@ -250,7 +266,7 @@ internal sealed partial class PlSqlLowering {
             Convert(high, Integer, ConversionSites.Operand, end);
             nodes.Add(end);
         }
-        nodes.Add(new ForLoop(begin, new LessThanOrEqual(first, last), Increment: null, LowerStatements(loop.Statements, scope), label));
+        nodes.Add(new ForLoop(begin, new LessThanOrEqual(first, last), Increment: null, LowerStatements(loop.Statements, scope), labels.LastOrDefault()));
         return new(nodes);
 
         PlSqlOperand RefuseLow(int reverse) {
@@ -260,7 +276,7 @@ internal sealed partial class PlSqlLowering {
         }
     }
 
-    /// <summary>Where <c>REVERSE -1..n</c> or <c>REVERSE (a)..n</c> starts when something named REVERSE is in scope, so that it
+    /// <summary>Where <c>REVERSE -1..n</c> or <c>REVERSE (a)..n</c> starts when something named REVERSE is or may be in scope, so that it
     /// can also be a subtraction or a call. The reader saw only its own unit, and read the keyword.</summary>
     private int? AmbiguousReverse(PlSqlNumericFor loop, PlSqlScope scope) {
         // FOR index IN REVERSE
@@ -271,7 +287,7 @@ internal sealed partial class PlSqlLowering {
         var found = FindInScopes(name, scope);
         if (found is { Symbols: [], IsHidden: false })
             found = FindOutside(name, scope);
-        return found.Symbols.Any(static symbol => symbol is PlSqlVariableSymbol or PlSqlRoutineSymbol) ? at : null;
+        return found.IsHidden || found.Symbols.Any(static symbol => symbol is PlSqlVariableSymbol or PlSqlRoutineSymbol) ? at : null;
     }
 
     /// <summary>Dynamic SQL is in the ledger as a whole. The expressions around it are read, but what they convert to is not

@@ -13,8 +13,7 @@ internal static class PlSqlSafetyNet {
     /// <summary>The entries for the expressions that are not under <paramref name="root"/>, and for those without a type that
     /// neither <paramref name="entries"/> nor their own declaration explains.</summary>
     public static IReadOnlyList<CoverageLedgerEntry> Check(Node root, IEnumerable<PlSqlOperand> operands, IEnumerable<CoverageLedgerEntry> entries) {
-        var explained = entries.Where(static entry => entry.Span is not null).GroupBy(static entry => entry.Document!, StringComparer.Ordinal)
-            .ToDictionary(static group => group.Key, static group => new Explained(group), StringComparer.Ordinal);
+        var explained = ByDocument(entries);
         var missing = new HashSet<CoverageLedgerEntry>();
         var reached = NodesUnder(root);
         foreach (var operand in operands) {
@@ -27,6 +26,30 @@ internal static class PlSqlSafetyNet {
         }
         return [.. missing];
     }
+
+    /// <summary>The entries for the expressions that the lowering did not take, unless one of <paramref name="entries"/> covers them.</summary>
+    public static IReadOnlyList<CoverageLedgerEntry> CheckVisited(
+        IEnumerable<PlSqlDocument> documents, IReadOnlySet<PlSqlSyntax> visited, IEnumerable<CoverageLedgerEntry> entries) {
+        var explained = ByDocument(entries);
+        var missing = new List<CoverageLedgerEntry>();
+        foreach (var document in documents) {
+            var pending = new Stack<PlSqlSyntax>(document.Units);
+            while (pending.TryPop(out var form)) {
+                foreach (var child in PlSqlTokenAccount.ChildrenOf(form))
+                    pending.Push(child);
+                if (form is not PlSqlExpression || visited.Contains(form))
+                    continue;
+                var span = document.SpanOf(form.Range);
+                if (!explained.TryGetValue(span.Document, out var found) || !found.Covers(span))
+                    missing.Add(new(PlSqlReason.Untyped.Kind, PlSqlReason.Untyped.Construct, PlSqlReason.Untyped.Code, span.Document, span, Member: null));
+            }
+        }
+        return missing;
+    }
+
+    private static Dictionary<string, Explained> ByDocument(IEnumerable<CoverageLedgerEntry> entries) =>
+        entries.Where(static entry => entry.Span is not null).GroupBy(static entry => entry.Document!, StringComparer.Ordinal)
+            .ToDictionary(static group => group.Key, static group => new Explained(group), StringComparer.Ordinal);
 
     private static HashSet<NodeId> NodesUnder(Node root) {
         var reached = new HashSet<NodeId>();
@@ -53,13 +76,18 @@ internal static class PlSqlSafetyNet {
             }
         }
 
-        public bool Touches(SourceSpan span) {
-            var at = _starts.BinarySearch((span.EndLine, span.EndColumn));
-            // The last entry that starts at or before the end; several can start at one place.
+        public bool Touches(SourceSpan span) => Reaches((span.EndLine, span.EndColumn), (span.Line, span.Column));
+
+        public bool Covers(SourceSpan span) => Reaches((span.Line, span.Column), (span.EndLine, span.EndColumn));
+
+        /// <summary>Whether one entry starts at or before <paramref name="start"/> and ends at or after <paramref name="end"/>.</summary>
+        private bool Reaches((int Line, int Column) start, (int Line, int Column) end) {
+            var at = _starts.BinarySearch(start);
+            // The last of them; several can start at one place.
             at = at < 0 ? ~at - 1 : at;
-            while (at + 1 < _starts.Count && _starts[at + 1] == (span.EndLine, span.EndColumn))
+            while (at + 1 < _starts.Count && _starts[at + 1] == start)
                 at++;
-            return at >= 0 && _reach[at].CompareTo((span.Line, span.Column)) >= 0;
+            return at >= 0 && _reach[at].CompareTo(end) >= 0;
         }
     }
 }

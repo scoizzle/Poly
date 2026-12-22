@@ -19,7 +19,7 @@ internal sealed class PlSqlOperand(Node node, ITypeDefinition? type, PlSqlScope 
     public TokenRange Range { get; } = range;
 
     public bool IsNull { get; init; }
-    /// <summary>The value of a number (decimal) or text (string) literal whose type its target can still decide.</summary>
+    /// <summary>The value of a number (<see cref="PlSqlNumber"/>) or text (string) literal whose type its target can still decide.</summary>
     public object? Literal { get; init; }
     /// <summary>Its value or its type says that it is never NULL.</summary>
     public bool IsNeverNull { get => field || Type is OracleType { NotNull: true }; init; }

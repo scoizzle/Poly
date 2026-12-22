@@ -46,6 +46,8 @@ internal sealed partial class PlSqlLowering {
     private readonly Dictionary<(NodeId, bool), PlSqlSite> _sites = [];
     private readonly List<CoverageLedgerEntry> _entries = [];
     private readonly HashSet<(PlSqlDocument, TokenRange, string)> _reported = [];
+    /// <summary>The expressions that are lowered, or that a type or literal took as its own.</summary>
+    private readonly HashSet<PlSqlSyntax> _visited = new(ReferenceEqualityComparer.Instance);
 
     /// <summary>The methods of the unit that is lowered; a nested subprogram is one of them.</summary>
     private List<MethodDefinitionNode> _methods = [];
@@ -70,7 +72,7 @@ internal sealed partial class PlSqlLowering {
                 if (unit is PlSqlStandaloneSubprogram { Subprogram: { Header.Name: not null } subprogram }) {
                     var outside = new PlSqlScope(document, unit.Range, name: null, member: null, parent: null);
                     Populate(outside, [subprogram]);
-                    _standalone.AddRange(outside.Find(subprogram.Header.Name.Parts[^1].Folded, outside, unit.Range.Start).OfType<PlSqlRoutineSymbol>());
+                    _standalone.AddRange(outside.Find(subprogram.Header.Name.Parts[^1].Folded, outside, unit.Range.End).OfType<PlSqlRoutineSymbol>());
                 }
             }
         }
@@ -96,6 +98,7 @@ internal sealed partial class PlSqlLowering {
         }
         var root = new CompilationUnitNode([], null, types, statements);
         _entries.AddRange(PlSqlSafetyNet.Check(root, _operands, [.. _set.Coverage.Entries, .. _entries]));
+        _entries.AddRange(PlSqlSafetyNet.CheckVisited(_set.Documents, _visited, [.. _set.Coverage.Entries, .. _entries]));
         return new(root, _types, _members, _sites, _entries);
     }
 
@@ -105,7 +108,7 @@ internal sealed partial class PlSqlLowering {
         return unit switch {
             PlSqlStandaloneSubprogram { Subprogram: var subprogram } =>
                 LowerSubprogram(subprogram, _declared.TryGetValue(subprogram, out var symbol) ? symbol.Scope : outside),
-            PlSqlAnonymousBlock { Block: var block, Labels: var labels } => LowerBlock(block, outside, labels.LastOrDefault()?.Name.Folded),
+            PlSqlAnonymousBlock { Block: var block, Labels: var labels } => LowerBlock(block, outside, [.. labels.Select(static label => label.Name.Folded)]),
             PlSqlPackage or PlSqlUnreadUnit => null,
         };
     }
@@ -121,7 +124,9 @@ internal sealed partial class PlSqlLowering {
     private PlSqlScope? Declare(PlSqlDocument? document, PlSqlPackage? package, PlSqlScope? parent) {
         if (document is null || package is null)
             return null;
-        var scope = new PlSqlScope(document, package.Range, package.Name?.Parts[^1].Folded, package.Name?.Folded, parent) { ExtendsParent = parent is not null };
+        var scope = new PlSqlScope(document, package.Range, package.Name?.Parts[^1].Folded, package.Name?.Folded, parent) {
+            ExtendsParent = parent is not null, LacksSpecification = package.IsBody && parent is null,
+        };
         Populate(scope, package.Body.Declarations);
         return scope;
     }
@@ -158,6 +163,16 @@ internal sealed partial class PlSqlLowering {
             IsFormal = true, IsConstant = parameter.Mode is PlSqlParameterMode.In, Initializer = parameter.Default,
         })),
     ];
+
+    /// <summary>Says that a form's expressions are not lowered because the form as a whole is what they mean.</summary>
+    private void MarkVisited(PlSqlSyntax form) {
+        var pending = new Stack<PlSqlSyntax>([form]);
+        while (pending.TryPop(out var next)) {
+            _visited.Add(next);
+            foreach (var child in PlSqlTokenAccount.ChildrenOf(next))
+                pending.Push(child);
+        }
+    }
 
     // What the nodes carry.
 

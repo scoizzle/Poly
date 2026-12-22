@@ -52,7 +52,7 @@ internal static class SchemaColumnTypes {
     }
 
     private static long? IntegerOf(PlSqlExpression expression) => expression switch {
-        PlSqlNumberLiteral literal => PlSqlLiterals.NumberOf(literal.Text) is { } value && PlSqlLiterals.IsInteger(value) ? (long)value : null,
+        PlSqlNumberLiteral literal => PlSqlLiterals.NumberOf(literal.Text) is { IsInteger: true } value ? (long)value.Whole!.Value : null,
         PlSqlUnary { Operator: PlSqlUnaryOperator.Minus, Operand: PlSqlNumberLiteral literal } => -IntegerOf(literal),
         _ => null,
     };

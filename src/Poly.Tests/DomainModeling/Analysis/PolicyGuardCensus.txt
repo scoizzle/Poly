@@ -3,11 +3,20 @@
 # every tracked *.poly, every non-illustration guide fence, the demo IDE samples and the poly_guide quickstart.
 # PolicyGuardFactsTests.Census_MatchesGolden compares the measured block; POLY_UPDATE_GOLDEN=1 rewrites it.
 # measured
-documents scanned = 85
+documents scanned = 86
 documents with require not (source text) = 7
 documents with a create under require (analysed domain) = 6
 documents with no analysed domain = 21
-range findings = 72
+range findings = 81
+demo/invoicing/invoicing.poly | 16:5 | DMCS003? | Cannot verify 'create Invoice { Number: number }' against constraint pattern(^INV-[0-9]{4}$) on property 'Number': the assigned value has no bound analysis can use.
+demo/invoicing/invoicing.poly | 37:7 | DMCS003? | Cannot verify 'create InvoiceLine { Description: description }' against constraint length(1, 200) on property 'Description': the assigned value has no bound analysis can use.
+demo/invoicing/invoicing.poly | 37:7 | DMCS003? | Cannot verify 'create InvoiceLine { Quantity: quantity }' against constraint range(1, 1000) on property 'Quantity': the assigned value has no bound analysis can use.
+demo/invoicing/invoicing.poly | 37:7 | DMCS003? | Cannot verify 'create InvoiceLine { UnitPrice: unitPrice }' against constraint range(0, 100000) on property 'UnitPrice': the assigned value has no bound analysis can use.
+demo/invoicing/invoicing.poly | 38:7 | DMCS003? | Cannot verify 'assign Total to (Total + (quantity * unitPrice))' against constraint range(0, 1000000) on property 'Total': the assigned value has no bound analysis can use.
+demo/invoicing/invoicing.poly | 39:7 | DMCS003? | Cannot verify 'assign Balance to (Balance + (quantity * unitPrice))' against constraint range(0, 1000000) on property 'Balance': the assigned value has no bound analysis can use.
+demo/invoicing/invoicing.poly | 52:7 | DMCS003? | Cannot verify 'create Payment { Reference: reference }' against constraint length(1, 40) on property 'Reference': the assigned value has no bound analysis can use.
+demo/invoicing/invoicing.poly | 52:7 | DMCS003? | Cannot verify 'create Payment { Amount: amount }' against constraint range(0.01, 1000000) on property 'Amount': the assigned value has no bound analysis can use.
+demo/invoicing/invoicing.poly | 53:7 | DMCS003? | Cannot verify 'assign Balance to (Balance - amount)' against constraint range(0, 1000000) on property 'Balance': the assigned value has no bound analysis can use.
 docs/missions/evolve-2026-10-13/billing.poly | 12:5 | DMCS003? | Cannot verify 'create Reading { Usage: usage }' against constraint range(0, +∞) on property 'Usage': the assigned value has no bound analysis can use.
 docs/missions/evolve-2026-10-13/claims.poly | 9:5 | DMCS003? | Cannot verify 'create Claim { Amount: amount }' against constraint range(0, +∞) on property 'Amount': the assigned value has no bound analysis can use.
 docs/missions/evolve-2026-10-13/smarthome.poly | 42:7 | DMCS003? | Cannot verify 'assign MaxLevel to level' against constraint range(0, 100) on property 'MaxLevel': the assigned value has no bound analysis can use.

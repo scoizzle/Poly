@@ -1,4 +1,28 @@
 # G-26b: PolyEdit results for the first node of each kind per valid document. P doc|kind|path|op<TAB>result. See EditSpliceBaselineTests.
+P	demo/invoicing/invoicing.poly|uses|uses:temporal|replace	ok identical=Y delta=0 sha=AF1B6C77152E
+P	demo/invoicing/invoicing.poly|uses|uses:temporal|remove	ok identical=- delta=-14 sha=6233312AE4BB
+P	demo/invoicing/invoicing.poly|uses|uses:temporal|add	err EDIT_NAME_COLLISION
+P	demo/invoicing/invoicing.poly|enum|Currency|replace	ok identical=Y delta=0 sha=AF1B6C77152E
+P	demo/invoicing/invoicing.poly|enum|Currency|remove	ok identical=- delta=-34 sha=9058A4F6783A
+P	demo/invoicing/invoicing.poly|enum|Currency|add	err EDIT_NAME_COLLISION
+P	demo/invoicing/invoicing.poly|entity|Customer|replace	ok identical=Y delta=0 sha=AF1B6C77152E
+P	demo/invoicing/invoicing.poly|entity|Customer|remove	ok identical=- delta=-362 sha=FEBFBFDF7D40
+P	demo/invoicing/invoicing.poly|entity|Customer|add	err EDIT_NAME_COLLISION
+P	demo/invoicing/invoicing.poly|property|Customer.Code|replace	ok identical=Y delta=0 sha=AF1B6C77152E
+P	demo/invoicing/invoicing.poly|property|Customer.Code|remove	ok identical=- delta=-58 sha=6FBC0C3A5A0C
+P	demo/invoicing/invoicing.poly|property|Customer.Code|add	err EDIT_NAME_COLLISION
+P	demo/invoicing/invoicing.poly|navigation|Customer.invoices|replace	ok identical=Y delta=0 sha=AF1B6C77152E
+P	demo/invoicing/invoicing.poly|navigation|Customer.invoices|remove	ok identical=- delta=-38 sha=ACF6A45132C9
+P	demo/invoicing/invoicing.poly|navigation|Customer.invoices|add	err EDIT_NAME_COLLISION
+P	demo/invoicing/invoicing.poly|action|Customer.DraftInvoice|replace	ok identical=Y delta=0 sha=AF1B6C77152E
+P	demo/invoicing/invoicing.poly|action|Customer.DraftInvoice|remove	ok identical=- delta=-136 sha=5CAC5CBA4995
+P	demo/invoicing/invoicing.poly|action|Customer.DraftInvoice|add	err EDIT_NAME_COLLISION
+P	demo/invoicing/invoicing.poly|policy|Invoice.HasLines|replace	ok identical=Y delta=0 sha=AF1B6C77152E
+P	demo/invoicing/invoicing.poly|policy|Invoice.HasLines|remove	ok identical=- delta=-39 sha=A81011D1C37D
+P	demo/invoicing/invoicing.poly|policy|Invoice.HasLines|add	err EDIT_NAME_COLLISION
+P	demo/invoicing/invoicing.poly|stage|Invoice.Draft|replace	ok identical=Y delta=0 sha=AF1B6C77152E
+P	demo/invoicing/invoicing.poly|stage|Invoice.Draft|remove	ok identical=- delta=-487 sha=958032734F8E
+P	demo/invoicing/invoicing.poly|stage|Invoice.Draft|add	err EDIT_NAME_COLLISION
 P	demo/live/checkout.poly|entity|Order|replace	ok identical=Y delta=0 sha=8E92DFA3FABA
 P	demo/live/checkout.poly|entity|Order|remove	ok identical=- delta=-106 sha=65E430F8E6AC
 P	demo/live/checkout.poly|entity|Order|add	err EDIT_NAME_COLLISION

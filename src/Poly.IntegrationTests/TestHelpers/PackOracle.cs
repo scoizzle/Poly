@@ -174,6 +174,15 @@ public sealed class PackOracle : IAsyncDisposable {
             throw new InvalidOperationException($"Fixture '{fixture.Name}' does not boot: {fixture.NotBootingReason}");
 
         var app = await CompileAsync(fixture);
+        return await BootAppAsync(app, options);
+    }
+
+    /// <summary>Boots an app already emitted by <see cref="CompileAsync"/> (or built by the SDK): the child, its
+    /// slot, readiness and cleanup. Dispose the handle as for <see cref="BootAsync"/>.</summary>
+    public static async Task<PackOracle> BootAppAsync(CompiledApp app, PackOracleBootOptions? options = null) {
+        ArgumentNullException.ThrowIfNull(app);
+        _ = _initialised.Value;
+        options ??= new PackOracleBootOptions();
         var hook = _hookPath.Value;
 
         var testToken = TestContext.Current?.Execution.CancellationToken ?? CancellationToken.None;

@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <PolyModel>$(MSBuildProjectDirectory)/invoicing.poly</PolyModel>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <!-- NU1903 GHSA-2m69-gcr7-jv3q: transitive 2.1.11 is vulnerable; pin past audit. -->
+    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Build order only: the compiler runs from its own output and is not part of the app. -->
+    <ProjectReference Include="../../src/Poly/Poly.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <!-- Resolves the compiler's own output path, so generation can depend on the compiler binary itself. The
+       intermediate directory is only known once the SDK targets are imported, so these are set here, not above. -->
+  <Target Name="PolyResolveCompiler" DependsOnTargets="ResolveProjectReferences">
+    <PropertyGroup>
+      <PolyGeneratedDir>$(IntermediateOutputPath)poly/</PolyGeneratedDir>
+      <PolyStamp>$(IntermediateOutputPath)poly.stamp</PolyStamp>
+    </PropertyGroup>
+    <MSBuild Projects="@(ProjectReference)" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" PropertyName="PolyDll" />
+    </MSBuild>
+    <!-- Every assembly beside the compiler, so a change in any extension it loads also regenerates the host. -->
+    <ItemGroup>
+      <PolyCompilerInput Include="$([System.IO.Path]::GetDirectoryName('$(PolyDll)'))/*.dll" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Regenerates the host from invoicing.poly whenever the model, this project or the compiler changes. The stamp
+       keeps an unchanged model from re-running poly; the directory is cleared first so a removed entity leaves no file. -->
+  <Target Name="PolyGenerate" BeforeTargets="CoreCompile" DependsOnTargets="PolyResolveCompiler"
+          Inputs="$(PolyModel);$(MSBuildProjectFullPath);@(PolyCompilerInput)" Outputs="$(PolyStamp)">
+    <RemoveDir Directories="$(PolyGeneratedDir)" />
+    <Exec Command="dotnet &quot;$(PolyDll)&quot; build &quot;$(PolyModel)&quot; --out &quot;$(PolyGeneratedDir)&quot;"
+          IgnoreStandardErrorWarningFormat="true" />
+    <Touch Files="$(PolyStamp)" AlwaysCreate="true" />
+  </Target>
+
+  <!-- Runs on every build, so the generated files join Compile even when the generation above was up to date. -->
+  <Target Name="PolyCompileGenerated" BeforeTargets="CoreCompile" DependsOnTargets="PolyGenerate">
+    <ItemGroup>
+      <Compile Include="$(PolyGeneratedDir)**/*.cs" />
+    </ItemGroup>
+  </Target>
+
+</Project>

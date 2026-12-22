@@ -50,6 +50,8 @@ public class IngestionContractTests {
     [Arguments("/work/src/A.cs")]
     [Arguments("C:\\work\\A.cs")]
     [Arguments("\\\\server\\share\\A.cs")]
+    [Arguments("./C:/work/A.cs")]
+    [Arguments("x/../C:/work/A.cs")]
     [Arguments("src/..")]
     [Arguments(" ")]
     public async Task SourceSpan_PathThatIsNotAPackageDocument_IsRefused(string document) =>

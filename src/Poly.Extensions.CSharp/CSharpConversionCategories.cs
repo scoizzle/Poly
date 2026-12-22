@@ -114,11 +114,14 @@ internal sealed class CSharpConversionCategories : IConversionCategoryRule {
 
     private static PrimitiveShape? ShapeOf(ITypeDefinition definition) => CSharpTypeSystem.Shared.ShapeOf(definition);
 
-    /// <summary>A CLR enum's underlying integer, or the definition's own shape. A declared enum's is not known here.</summary>
-    private static PrimitiveShape? IntegerShapeOf(ITypeDefinition definition) =>
-        definition is ClrTypeDefinition { RuntimeType: { IsEnum: true } type } clr
-            ? ShapeOf(clr.Provider.GetTypeDefinition(Enum.GetUnderlyingType(type)))
-            : ShapeOf(definition);
+    /// <summary>An enum's underlying integer, or the definition's own shape. A declaration has no syntax for the
+    /// underlying type, so a declared enum's is C#'s default, <c>int</c> (§19.2).</summary>
+    private static PrimitiveShape? IntegerShapeOf(ITypeDefinition definition) => definition switch {
+        ClrTypeDefinition { RuntimeType: { IsEnum: true } type } clr =>
+            ShapeOf(clr.Provider.GetTypeDefinition(Enum.GetUnderlyingType(type))),
+        _ when CSharpTypeSystem.Shared.IsEnumType(definition) => PrimitiveShape.Int32,
+        _ => ShapeOf(definition),
+    };
 
     private static bool IsNumeric(ITypeDefinition definition) =>
         ShapeOf(definition) is not null and not PrimitiveShape.Boolean;

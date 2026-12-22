@@ -10,7 +10,7 @@ internal static class PackagePath {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         var unified = path.Replace('\\', '/');
         // Checked by shape, not by Path.IsPathRooted: a Windows path must be refused on Linux too.
-        if (unified[0] == '/' || (unified.Length > 1 && unified[1] == ':' && char.IsAsciiLetter(unified[0])))
+        if (unified[0] == '/' || StartsWithDrive(unified))
             throw new ArgumentException($"'{path}' is not relative to the package root.", nameof(path));
         var segments = new List<string>();
         foreach (var segment in unified.Split('/', StringSplitOptions.RemoveEmptyEntries)) {
@@ -23,6 +23,12 @@ internal static class PackagePath {
         }
         if (segments.Count == 0 || segments[^1] == "..")
             throw new ArgumentException($"'{path}' does not name a document.", nameof(path));
+        // Folding can bring a drive to the front (./C:/a.cs).
+        if (StartsWithDrive(segments[0]))
+            throw new ArgumentException($"'{path}' is not relative to the package root.", nameof(path));
         return string.Join('/', segments);
     }
+
+    private static bool StartsWithDrive(string path) =>
+        path.Length > 1 && path[1] == ':' && char.IsAsciiLetter(path[0]);
 }

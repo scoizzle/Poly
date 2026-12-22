@@ -62,6 +62,21 @@ public class ConversionCategoryTests {
     }
 
     [Test]
+    [Arguments("E", "int", ConversionTraits.None)]
+    [Arguments("E", "long", ConversionTraits.None)]
+    [Arguments("E", "byte", ConversionTraits.Lossy)]
+    [Arguments("long", "E", ConversionTraits.Lossy)]
+    [Arguments("System.DayOfWeek", "int", ConversionTraits.None)]
+    [Arguments("System.DayOfWeek", "short", ConversionTraits.Lossy)]
+    public async Task EnumConversion_TraitsFollowTheUnderlyingInteger(string source, string target, ConversionTraits traits) {
+        var unit = CSharpScript.ReadUnit(
+            $"public enum E {{ A = 0, B = 1 }} public class P {{ public P() {{ }} public {target} M({source} x) {{ return ({target})x; }} }}");
+        var conversion = CSharpInterpreter.Analyze(unit).GetConversions().Single(static c => c.Kind is ConversionKind.EnumNumeric);
+        await Assert.That(conversion.Category).IsEqualTo("csharp.enum");
+        await Assert.That(conversion.Traits).IsEqualTo(traits);
+    }
+
+    [Test]
     public async Task ConstantThatFitsANarrowerType_IsNotLossy() {
         var conversion = Only("public byte M() { return 5; }", isImplicit: true);
         await Assert.That(conversion.Kind).IsEqualTo(ConversionKind.Numeric);

@@ -692,7 +692,7 @@ public class ModuleArchitectureTests {
         }
         var offenders = seen.Where(static name =>
             name is not ("Poly.Introspection" or "Poly.AbstractSyntax" or "Poly.Interpretation")
-            && !name.StartsWith("System.", StringComparison.Ordinal));
+            && (!name.StartsWith("System.", StringComparison.Ordinal) || name.Contains("sqlite", StringComparison.OrdinalIgnoreCase)));
         await Assert.That(seen.Contains("Poly.Interpretation")).IsTrue().Because("the walk must see the real closure");
         await Assert.That(string.Join(", ", offenders)).IsEmpty();
     }

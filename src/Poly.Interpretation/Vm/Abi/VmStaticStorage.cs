@@ -125,5 +125,8 @@ internal sealed class StaticState {
     internal ConditionalWeakTable<Node, Dictionary<CompilationMode, Action<VmState>[]>> Callables { get; } = new();
     internal List<(Node Key, CompilationMode Mode, AstTypeDefinition? Owner, Action<VmState>[] Slot)> Pending { get; } = [];
     internal List<(Node Key, CompilationMode Mode, AstTypeDefinition Owner, Action<VmState>[] Slot)> ClosedCallables { get; } = [];
+    internal List<AbiEmitter.DeferredCallable> DeferredWork { get; } = [];
+    internal Dictionary<(Node Key, CompilationMode Mode, string? Owner), Exception> Rejected { get; } =
+        new(AbiEmitter.CallableKeyComparer.Instance);
     internal Action<VmState>[]? FunctionTable { get; set; }
 }

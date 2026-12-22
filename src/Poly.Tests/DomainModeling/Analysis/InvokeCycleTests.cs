@@ -1,5 +1,6 @@
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
@@ -858,5 +859,65 @@ public class InvokeCycleTests {
             """);
 
         await Assert.That(result.Succeeded).IsTrue();
+    }
+
+    /// <summary>#1116's Probe model pinned by code and <c>ElementPath</c>: the entry's relationship invoke
+    /// reaches Hop on this same instance, so the following <c>invoke Go</c> can re-enter S1.Go and the cycle
+    /// is DMEFF021 on entity A (path <c>Probe/A</c>).</summary>
+    [Test]
+    public async Task Probe_RelationshipInvokeMovesSameInstance_RefusedDmeff021ByElementPath_1116() {
+        var changes = new PolyDslParser("""
+            domain Probe
+            B: entity {
+              kids: many A via parent
+              Nudge: action { for k in kids { invoke k.Hop } }
+            }
+            A: entity {
+              parent: B via kids optional
+              S1: stage { Go: action {
+                  transition to S2
+                  invoke Go
+              } }
+              S2: stage { entry { invoke parent.Nudge } }
+              Hop: action { transition to S1 }
+            }
+            """).Parse();
+        var proposed = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
+            .Apply(changes).Root;
+        var analysis = TestCatalogs.Analyze(proposed);
+        var finding = analysis.Diagnostics.SingleOrDefault(d => d.Code == DomainModelDiagnosticCodes.InvokeCycle);
+
+        await Assert.That(analysis.HasErrors).IsTrue();
+        await Assert.That(finding).IsNotNull();
+        await Assert.That(DomainElementPath.Resolve(proposed, finding!.Node)).IsEqualTo("Probe/A");
+    }
+
+    private static string InvokeChain(int links) {
+        var actions = new List<string>(links);
+        for (var i = 1; i < links; i++)
+            actions.Add($"  A{i}: action {{ invoke A{i + 1} }}");
+        actions.Add($"  A{links}: action {{ assign N to 1 }}");
+        return "domain Chain\nA: entity {\n  N: Number default(0)\n" + string.Join("\n", actions) + "\n}\n";
+    }
+
+    private static (EvolutionResult Result, long Work) AnalyzeWithWork(string dsl) {
+        var changes = new PolyDslParser(dsl).Parse();
+        EffectAnalyzer.ResetInvokeCycleWork();
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], [])).ApplyAndAnalyze(changes);
+        return (result, EffectAnalyzer.InvokeCycleWork);
+    }
+
+    /// <summary>#1125 structural scaling guard: the invoke-cycle pass is linear, so doubling the chain
+    /// length from 2,000 to 4,000 links must at most little more than double its work counter (graph
+    /// edges visited plus reach evaluations), never grow quadratically.</summary>
+    [Test]
+    public async Task InvokeChainAnalysisWork_GrowsLinearly_1125() {
+        var small = AnalyzeWithWork(InvokeChain(2_000));
+        var large = AnalyzeWithWork(InvokeChain(4_000));
+
+        await Assert.That(small.Result.Succeeded).IsTrue();
+        await Assert.That(large.Result.Succeeded).IsTrue();
+        await Assert.That(small.Work).IsGreaterThan(0);
+        await Assert.That((double)large.Work).IsLessThanOrEqualTo(small.Work * 2.2);
     }
 }

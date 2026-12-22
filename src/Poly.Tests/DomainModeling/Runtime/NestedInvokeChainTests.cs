@@ -52,11 +52,11 @@ public class NestedInvokeChainTests {
     }
 
     /// <summary>
-    /// What each row produces on 47fb2f23: only 120 links at nesting 5 and the plain 256-link chain still run;
-    /// every deeper or longer row is the counted limit's typed refusal, never an abort.
+    /// #1115: deferred ABI compilation keeps the compile stack constant, so every row here — including
+    /// deep nesting and 257 links, which previously stopped at the parse thread's byte budget — runs.
+    /// The counted limit is intact for TS-13; a chain past it still refuses typed, never aborts.
     /// </summary>
-    private static string ExpectedOutcome(int links, int nest) =>
-        (links, nest) is (120, 5) or (256, 0) ? "ran" : "refused";
+    private static string ExpectedOutcome(int links, int nest) => "ran";
 
     // The rows that each prove a different point: the cheapest and the deepest nested refusal, the ran/refused edge
     // at nesting 5 (which aborted Release builds before the fix), and the plain chain at the counted limit and one

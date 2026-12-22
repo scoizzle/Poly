@@ -242,12 +242,12 @@ internal static class PlSqlFold {
             "table" => new PlSqlCollectionType(range, NameIn(match), TypeIn(match), isNotNull, Optional(match, "index-by", TypeIn), Limit: null),
             "varray" => new PlSqlCollectionType(range, NameIn(match), TypeIn(match), isNotNull, IndexType: null, ExpressionIn(match)),
             "ref-cursor" => new PlSqlRefCursorType(range, NameIn(match), ReturnTypeIn(match)),
-            "pragma" => Pragma(match.Children[0]) with { Range = range },
+            "pragma" or "known-pragma" => Pragma(match.Children[0]) with { Range = range },
             _ => throw Unknown(match),
         };
     }
 
-    private static PlSqlPragma Pragma(Match match) => new(RangeOf(match), NameIn(match));
+    private static PlSqlPragma Pragma(Match match) => new(RangeOf(match), Name(match.Children[0]));
 
     // Statements.
 

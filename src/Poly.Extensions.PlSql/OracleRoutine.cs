@@ -39,6 +39,8 @@ internal sealed class OracleDefinition : ITypeDefinition {
     public static OracleDefinition DbmsStandard { get; } = new("DBMS_STANDARD");
     public static OracleDefinition DbmsOutput { get; } = new("DBMS_OUTPUT");
     public static OracleDefinition NoValue { get; } = new("NO VALUE");
+    /// <summary>What declares the routines of the source that is read.</summary>
+    public static OracleDefinition Source { get; } = new("SOURCE");
 
     public string Name { get; }
     public ITypeSystem System => OracleTypeSystem.Shared;

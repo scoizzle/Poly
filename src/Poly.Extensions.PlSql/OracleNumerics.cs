@@ -5,8 +5,8 @@ namespace Poly.Extensions.PlSql;
 internal static class OracleNumerics {
     public const int Integer = 0;
     public const int Decimal = 1;
-    private const int BinaryFloat = 2;
-    private const int BinaryDouble = 3;
+    public const int BinaryFloat = 2;
+    public const int BinaryDouble = 3;
 
     public static OracleNumberType Number { get; } = new();
 

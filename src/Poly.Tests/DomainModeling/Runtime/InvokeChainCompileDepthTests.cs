@@ -38,6 +38,7 @@ public class InvokeChainCompileDepthTests {
         // refuse with the typed depth stop; what matters is that compilation never recursed per link.
         if (!outcome.Succeeded)
             await Assert.That(outcome.DepthStop).IsEqualTo(ModuleDepthStop.InvokeChainTooDeep);
+        await Assert.That(AbiEmitter.PeakCallableCompileDepth).IsGreaterThanOrEqualTo(1);
         await Assert.That(AbiEmitter.PeakCallableCompileDepth).IsLessThanOrEqualTo(2);
     }
 }

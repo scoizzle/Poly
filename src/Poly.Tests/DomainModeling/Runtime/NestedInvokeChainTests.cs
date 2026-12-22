@@ -58,9 +58,9 @@ public class NestedInvokeChainTests {
     /// </summary>
     private static string ExpectedOutcome(int links, int nest) => "ran";
 
-    // The rows that each prove a different point: the cheapest and the deepest nested refusal, the ran/refused edge
-    // at nesting 5 (which aborted Release builds before the fix), and the plain chain at the counted limit and one
-    // past it. The other nesting depths hit the same per-node stack-budget probe with the same typed refusal.
+    // The rows that each prove a different point: the deepest nested rows that previously stopped at the parse
+    // thread's byte budget, the nesting depths that sat near that edge, and the plain chain lengths at the old
+    // per-node stack budget edge. Every row now runs at the same constant compile stack depth.
     [Test]
     [Arguments(256, 1)]
     [Arguments(256, 12)]

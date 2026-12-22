@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using System.Reflection;
+using System.Threading;
 
 using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
@@ -991,17 +992,33 @@ public static partial class AbiEmitter {
     // depth: a fan-out compiles one callee at a time, so its siblings do not add to it.
     [ThreadStatic] private static int _astInlineDepth;
 
-    // Structural compile-depth guard (#1115): how many callable body compiles are active on this
-    // thread at once. Deferred compilation keeps this constant however long the invoke chain is.
-    [ThreadStatic] private static int _activeCallableCompiles;
-    [ThreadStatic] private static int _peakCallableCompileDepth;
-
-    internal static int PeakCallableCompileDepth => _peakCallableCompileDepth;
-
-    internal static void ResetCallableCompileDepth() {
-        _activeCallableCompiles = 0;
-        _peakCallableCompileDepth = 0;
+    // Structural compile-depth guard (#1115): how many callable body compiles are active at once.
+    // Deferred compilation keeps this constant however long the invoke chain is. The holder is
+    // shared through the execution context because the simulator compiles on its parse-stack thread
+    // while the test reads the peak from its own thread.
+    private sealed class CallableCompileDepthCounter {
+        public int Active;
+        public int Peak;
     }
+
+    private static readonly AsyncLocal<CallableCompileDepthCounter?> CallableCompileDepth = new();
+
+    private static CallableCompileDepthCounter CurrentCallableCompileDepth {
+        get {
+            var counter = CallableCompileDepth.Value;
+            if (counter is null) {
+                counter = new CallableCompileDepthCounter();
+                CallableCompileDepth.Value = counter;
+            }
+            return counter;
+        }
+    }
+
+    internal static int PeakCallableCompileDepth =>
+        CallableCompileDepth.Value is { } counter ? Volatile.Read(ref counter.Peak) : 0;
+
+    internal static void ResetCallableCompileDepth() =>
+        CallableCompileDepth.Value = new CallableCompileDepthCounter();
 
     /// <summary>One callee whose body compile is deferred to the outermost compile's work queue
     /// (#1115). It carries everything the body compile reads from the caller context so the drain
@@ -1816,9 +1833,13 @@ public static partial class AbiEmitter {
         var state = item.State;
         var previousDepth = _astInlineDepth;
         _astInlineDepth = item.Depth;
-        var active = _activeCallableCompiles++;
-        if (_activeCallableCompiles > _peakCallableCompileDepth)
-            _peakCallableCompileDepth = _activeCallableCompiles;
+        var counter = CurrentCallableCompileDepth;
+        var active = Interlocked.Increment(ref counter.Active);
+        while (active > Volatile.Read(ref counter.Peak)) {
+            var observed = Volatile.Read(ref counter.Peak);
+            if (Interlocked.CompareExchange(ref counter.Peak, active, observed) == observed)
+                break;
+        }
         var pushed = false;
         try {
             var unitAnalysis = ValidateCallableBody(item.Body, item.Key, item.Analysis);
@@ -1853,7 +1874,7 @@ public static partial class AbiEmitter {
             if (pushed)
                 state.PopDeclaredReturn();
             _astInlineDepth = previousDepth;
-            _activeCallableCompiles = active;
+            Interlocked.Decrement(ref counter.Active);
         }
     }
 

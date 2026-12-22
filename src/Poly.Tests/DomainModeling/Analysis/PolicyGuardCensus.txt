@@ -3,11 +3,11 @@
 # every tracked *.poly, every non-illustration guide fence, the demo IDE samples and the poly_guide quickstart.
 # PolicyGuardFactsTests.Census_MatchesGolden compares the measured block; POLY_UPDATE_GOLDEN=1 rewrites it.
 # measured
-documents scanned = 84
+documents scanned = 85
 documents with require not (source text) = 7
 documents with a create under require (analysed domain) = 6
 documents with no analysed domain = 21
-range findings = 59
+range findings = 72
 docs/missions/evolve-2026-10-13/billing.poly | 12:5 | DMCS003? | Cannot verify 'create Reading { Usage: usage }' against constraint range(0, +∞) on property 'Usage': the assigned value has no bound analysis can use.
 docs/missions/evolve-2026-10-13/claims.poly | 9:5 | DMCS003? | Cannot verify 'create Claim { Amount: amount }' against constraint range(0, +∞) on property 'Amount': the assigned value has no bound analysis can use.
 docs/missions/evolve-2026-10-13/smarthome.poly | 42:7 | DMCS003? | Cannot verify 'assign MaxLevel to level' against constraint range(0, 100) on property 'MaxLevel': the assigned value has no bound analysis can use.
@@ -67,6 +67,19 @@ docs/probes/scratch-2026-10-14/restaurant.poly | 84:7 | DMCS003? | Cannot verify
 docs/probes/scratch-2026-10-14/roastery.poly | 24:5 | DMCS003? | Cannot verify 'assign Stock to (Stock + batch Kg)' against constraint range(0, 100000) on property 'Stock': the assigned value has no bound analysis can use.
 docs/probes/scratch-2026-10-14/roastery.poly | 15:7 | DMCS003? | Cannot verify 'create Batch { Kg: kg }' against constraint range(1, 100) on property 'Kg': the assigned value has no bound analysis can use.
 docs/probes/scratch-2026-10-14/roastery.poly | 45:7 | DMCS003? | Cannot verify 'create Line { Kg: kg }' against constraint range(1, 1000) on property 'Kg': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 17:38 | DMCS003? | Cannot verify 'assign Owed to (Owed + amount)' against constraint range(0, 1000000) on property 'Owed': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 18:38 | DMCS003? | Cannot verify 'assign Owed to (Owed - amount)' against constraint range(0, 1000000) on property 'Owed': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 32:5 | DMCS003? | Cannot verify 'assign Available to (Available - quantity)' against constraint range(0, 1000000) on property 'Available': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 33:5 | DMCS003? | Cannot verify 'assign Reserved to (Reserved + quantity)' against constraint range(0, 1000000) on property 'Reserved': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 36:5 | DMCS003? | Cannot verify 'assign Reserved to (Reserved - quantity)' against constraint range(0, 1000000) on property 'Reserved': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 37:5 | DMCS003? | Cannot verify 'assign Available to (Available + quantity)' against constraint range(0, 1000000) on property 'Available': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 39:41 | DMCS003? | Cannot verify 'assign Reserved to (Reserved - quantity)' against constraint range(0, 1000000) on property 'Reserved': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 65:7 | DMCS003? | Cannot verify 'create OrderLine { Quantity: quantity }' against constraint range(1, 10000) on property 'Quantity': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 65:7 | DMCS003? | Cannot verify 'create OrderLine { UnitPrice: item UnitPrice }' against constraint range(0, 100000) on property 'UnitPrice': the assigned value has no bound analysis can use.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 69:7 | DMCS003? | Cannot verify 'assign Subtotal to sum lines Amount' against constraint range(0, 1000000) on property 'Subtotal': the expression uses an operator analysis does not model.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 70:7 | DMCS003? | Cannot verify 'assign Discount to Round(match { Subtotal >= 1000 -> (Subtotal * 0.1), Subtotal >= 500 -> (Subtotal * 0.05), else -> 0 }, 2)' against constraint range(0, 1000000) on property 'Discount': the expression uses an operator analysis does not model.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 81:7 | DMEFF008? | Assigned expression value range [-1000000, 1000045.5] can fall outside constraint range(0, 1000000) on property 'Total'.
+src/Poly.Samples.Fulfillment/fulfillment.poly | 93:7 | DMCS003? | Cannot verify 'assign Tracking to tracking' against constraint length(4, 40) on property 'Tracking': the assigned value has no bound analysis can use.
 # end measured
 
 ## Predicted (committed before production, at the red-tests commit; the run wins, and each difference is explained below)

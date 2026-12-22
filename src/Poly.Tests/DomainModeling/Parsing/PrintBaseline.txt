@@ -2473,6 +2473,129 @@ PremiumPatron: entity {
   HasPriority: policy { PriorityAccess is true }
   UnlimitedItems: policy { (Tier is "Platinum" or PriorityAccess is true) }
 }
+##### poly/src/Poly.Samples.Fulfillment/fulfillment.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	D706DD35
+domain Fulfillment
+
+ServiceLevel: enum {
+  Standard,
+  Express,
+  Overnight,
+}
+
+
+public entity Customer key(Code) {
+  Code: Text length(1, 20)
+  CreditLimit: Decimal range(0, 1000000)
+  Owed: Decimal range(0, 1000000) default(0)
+  Charge: action (amount: Decimal) {
+    assign Owed to (Owed + amount)
+  }
+  Refund: action (amount: Decimal) {
+    assign Owed to (Owed - amount)
+  }
+}
+
+public entity StockItem key(Sku) {
+  Sku: Text length(3, 20) pattern("^[A-Z0-9-]+$")
+  UnitPrice: Decimal range(0, 100000)
+  Available: Number range(0, 1000000)
+  Reserved: Number range(0, 1000000) default(0)
+  ReorderPoint: Number range(0, 1000000) default(0)
+  NeedsReorder: policy { Available <= ReorderPoint }
+  Reserve: action (quantity: Number) {
+    assign Available to (Available - quantity)
+    assign Reserved to (Reserved + quantity)
+  }
+  Release: action (quantity: Number) {
+    assign Reserved to (Reserved - quantity)
+    assign Available to (Available + quantity)
+  }
+  Withdraw: action (quantity: Number) {
+    assign Reserved to (Reserved - quantity)
+  }
+}
+
+public entity Order key(Reference) {
+  Reference: Text length(1, 20)
+  Level: ServiceLevel default(Standard)
+  Subtotal: Decimal range(0, 1000000)
+  Discount: Decimal range(0, 1000000)
+  Shipping: Decimal range(0, 1000)
+  Total: Decimal range(0, 1000000)
+  Tracking: Text optional length(4, 40)
+  customer: one Customer
+  lines: many owned OrderLine
+  HasLines: policy { count lines > 0 }
+  WithinCredit: policy { (customer Owed + Total) <= customer CreditLimit }
+  Draft: stage {
+    entry {
+      assign Subtotal to 0
+      assign Discount to 0
+      assign Shipping to 0
+      assign Total to 0
+    }
+    public action AddLine (item: StockItem, quantity: Number) {
+      create in lines { item: item Quantity: quantity UnitPrice: item UnitPrice }
+      invoke Reprice
+    }
+    Reprice: action {
+      assign Subtotal to sum lines Amount
+      assign Discount to Round(match { Subtotal >= 1000 -> (Subtotal * 0.1), Subtotal >= 500 -> (Subtotal * 0.05), else -> 0 }, 2)
+      assign Shipping to match { Level is Overnight -> 45.5, Level is Express -> 19.95, Subtotal >= 100 -> 0, else -> 7.5 }
+      assign Total to ((Subtotal - Discount) + Shipping)
+    }
+    public action Submit
+      require HasLines, WithinCredit {
+      invoke customer.Charge(amount: Total)
+      for line in lines {
+        invoke line.Reserve
+    }
+      transition to Allocated
+    }
+  }
+  Allocated: stage {
+    public action Ship (tracking: Text) {
+      assign Tracking to tracking
+      for line in lines {
+        invoke line.Withdraw
+    }
+      transition to Shipped
+    }
+    public action Cancel {
+      invoke customer.Refund(amount: Total)
+      for line in lines {
+        invoke line.Release
+    }
+      transition to Cancelled
+    }
+  }
+  Shipped: stage {
+  }
+  Cancelled: stage {
+  }
+}
+
+public entity OrderLine {
+  Quantity: Number range(1, 10000)
+  UnitPrice: Decimal range(0, 100000)
+  Amount: Decimal range(0, 1000000000)
+  item: one StockItem
+  order: one Order
+  Priced: stage {
+    entry {
+      assign Amount to (Quantity * UnitPrice)
+    }
+    Reserve: action {
+      invoke item.Reserve(quantity: Quantity)
+    }
+    Release: action {
+      invoke item.Release(quantity: Quantity)
+    }
+    Withdraw: action {
+      invoke item.Withdraw(quantity: Quantity)
+    }
+  }
+}
 ##### pack/Inventory588	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product; authoring=true (as PolyCompiler)	uses=[sqlite,http]+implicit	printed	FD06F9B1
 domain Inventory
 uses sqlite

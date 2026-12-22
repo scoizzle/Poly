@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
@@ -82,9 +83,9 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     // ── 1. guide ────────────────────────────────────────────────
 
-    [McpServerTool(Name = "poly_guide", Title = "Learn the Poly DSL", ReadOnly = true, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(PolyOutputSchema)), Description("Learn the .poly surface: the minimal document, the author→prove→export workflow, the unsupported constructs, and a section index. Omit topic for a short quickstart; pass a section number or title (or \"all\") for depth. Start here on the first Poly task.")]
+    [McpServerTool(Name = "poly_guide", Title = "Learn the Poly DSL", ReadOnly = true, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(PolyOutputSchema)), Description("Learn the .poly surface: the minimal document, the author→prove→export workflow, the unsupported constructs, and a section index. Omit topic for a short quickstart; pass a section number or title (or \"all\") for depth, or \"http\" for the contract of the HTTP app a project export writes. Start here on the first Poly task.")]
     public PolyResponse Guide(
-        [Description("Optional guide section number or title; omit for the quickstart.")] string? topic = null) {
+        [Description("Optional guide section number or title, or a word from subsection titles such as \"http\"; omit for the quickstart.")] string? topic = null) {
         if (string.IsNullOrWhiteSpace(topic)) {
             return new PolyResponse(
                 Ok: true,
@@ -156,7 +157,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             store.Remove(workspace);
             return new PolyResponse(
                 Ok: true,
-                Summary: "Workspace closed. Its model, instances and exported artifact files are gone.",
+                Summary: "Workspace closed. Its model, instances and temporary export files are gone; an exported project directory stays.",
                 Findings: [],
                 Data: null,
                 Next: ["poly_workspace"],
@@ -309,7 +310,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     // ── 4. check ────────────────────────────────────────────────
 
-    [McpServerTool(Name = "poly_check", Title = "Prove the model", ReadOnly = true, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(PolyOutputSchema)), Description("Proves a fact about the current model: the whole-model verdict, or one selected action/property, or an expression against a binding bag. An expression is probed against the model's own functions and enums; every property it reads needs a value in bindings, and an expression that reads none needs no bindings. Returns proven, violated, or unknown: proven only when every write was verified against its range, length, pattern or equals constraints (unique, required and enum membership are checked elsewhere), unknown (with the count of unverified findings) while any write could not be: bound the source, widen the target, or guard a non-parameter write; a Text or Number action parameter written into a bounded property stays unknown until parameter constraints exist. Findings carry the element path and the analyzer's message, with the source line and column poly_define reports for the applied document; data.hints lists the hints the summary counts (data.hintCount is the total). Does not change the model. Use poly_define to fix a violation.")]
+    [McpServerTool(Name = "poly_check", Title = "Prove the model", ReadOnly = true, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(PolyOutputSchema)), Description("Proves a fact about the current model: the whole-model verdict, or one selected action/property, or an expression against a binding bag. An expression is probed against the model's own functions and enums; every property it reads needs a value in bindings, and an expression that reads none needs no bindings. Returns proven, violated, or unknown: proven only when every write was verified against its range, length, pattern or equals constraints (unique, required and enum membership are checked elsewhere), unknown (with the count of unverified findings) while any write could not be or when the model is empty: bound the source, widen the target, or guard a non-parameter write; a Text or Number action parameter written into a bounded property stays unknown until parameter constraints exist. Findings carry the element path and the analyzer's message, with the source line and column poly_define reports for the applied document; data.hints lists the hints the summary counts (data.hintCount is the total). Does not change the model. Use poly_define to fix a violation.")]
     public PolyResponse Check(
         [Description("Workspace handle from poly_workspace.")] string workspace,
         [Description("Optional element path to focus, e.g. \"Product\" or \"Product.Submit\".")] string? select = null,
@@ -398,6 +399,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             .ToList();
         var errorCount = reportable.Count(f => string.Equals(f.Severity, "Error", StringComparison.OrdinalIgnoreCase));
         var warningCount = reportable.Count(f => string.Equals(f.Severity, "Warning", StringComparison.OrdinalIgnoreCase));
+        // The primitives are seeded, so a workspace that holds nothing else has nothing to prove.
+        var emptyModel = workspaceState.Domain.Children.All(child => child is PrimitiveType);
         // "proven" is V-04's verdict, never "no errors": a write analysis could not verify is unknown.
         var verification = workspaceState.LatestAnalysis?.GetVerification(workspaceState.Domain, scopePath);
         var unverified = verification?.UnverifiedWrites.Count ?? 0;
@@ -406,12 +409,14 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             : !string.IsNullOrWhiteSpace(args)
                 ? "unknown"
                 : errorCount > 0 ? "violated"
+                : emptyModel ? "unknown"
                 : verification?.Verdict == CheckVerdict.Proven ? "proven" : "unknown";
 
         var summary = verdict switch {
             "violated" => $"Violated: {errorCount} error(s), {warningCount} warning(s), {hintCount} hint(s).",
             "unknown" when !selectMatched => $"Unknown: no finding matches '{select}'.",
             "unknown" when !string.IsNullOrWhiteSpace(args) => "Unknown: argument-specific proofs are not implemented yet; use poly_simulate to execute the action.",
+            "unknown" when emptyModel => "Unknown: the model is empty, so there is nothing to prove. Apply a document with poly_define first.",
             "unknown" => $"Unknown: {unverified} finding(s) could not be verified (writes analysis could not prove inside their constraints, or a default() beside a range or length), {warningCount} warning(s), {hintCount} hint(s). Bound the source, widen the target or guard a non-parameter write; poly_simulate executes the action.",
             _ => $"Proven: no errors, every write verified, {warningCount} warning(s), {hintCount} hint(s).",
         };
@@ -422,6 +427,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             Findings: reportable.Take(FindingCap).ToList(),
             Data: new {
                 verdict,
+                reason = emptyModel && verdict == "unknown" ? "emptyModel" : null,
                 select,
                 errorCount,
                 warningCount,
@@ -432,7 +438,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                 truncated = reportable.Count > FindingCap,
                 witness,
             },
-            Next: verdict == "violated"
+            Next: verdict == "violated" || emptyModel
                 ? Next(workspace, "poly_guide", "poly_define")
                 : Next(workspace, "poly_export", "poly_simulate"),
             State: StateOf(workspace));
@@ -465,15 +471,23 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     // ── 6. export ───────────────────────────────────────────────
 
-    [McpServerTool(Name = "poly_export", Title = "Export an artifact", ReadOnly = true, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(PolyOutputSchema)), Description("Produces the artifact the task needs from the current model: dsl, json-schema, csharp, markdown, html, json-ld, or shacl. Small artifacts are returned inline; anything over 4 KB is written to a temp file named by its sha256 and returned as {path, bytes, sha256}, so identical content reuses one file and poly_workspace op=close removes the files the workspace wrote. Read-only; the model is unchanged.")]
+    [McpServerTool(Name = "poly_export", Title = "Export an artifact", ReadOnly = false, Destructive = true, Idempotent = true, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(PolyOutputSchema)), Description("Produces the artifact the task needs from the current model: dsl, json-schema, csharp, markdown, html, json-ld, or shacl; or project, the runnable software. " +
+        "format=project writes <out>/<Domain>/ as poly build does: the C#, the DbContext, the HTTP host when the document lists uses http, and the .csproj. It replaces the files an earlier export or build wrote there, removes the ones it no longer writes, touches no other file, and returns {directory, files, removed, command}; run command to start or build it. " +
+        "Every other format returns one artifact and writes nothing but a temp file: small artifacts are inline; anything over 4 KB is written to a temp file named by its sha256 and returned as {path, bytes, sha256}, so identical content reuses one file and poly_workspace op=close removes those temp files. csharp is the model only; data.omitted names the HTTP host and DbContext it leaves out. The model, its revision and its instances are unchanged.")]
     public PolyResponse Export(
         [Description("Workspace handle from poly_workspace.")] string workspace,
-        [Description("dsl | json-schema | csharp | markdown | html | json-ld | shacl")] string format,
-        [Description("Return the whole artifact inline even when larger than 4 KB (default false).")] bool inline = false) {
+        [Description("dsl | json-schema | csharp | markdown | html | json-ld | shacl | project")] string format,
+        [Description("Return the whole artifact inline even when larger than 4 KB (default false). Not with format=project.")] bool inline = false,
+        [Description("The absolute directory format=project writes under; the project is <out>/<Domain>/. Required for project, refused for every other format.")] string? @out = null) {
         if (!TryWorkspace(workspace, out var workspaceState))
             return WorkspaceRequired();
 
         var normalized = format.Trim().ToLowerInvariant();
+        if (normalized == "project")
+            return ExportProject(workspace, workspaceState, @out, inline);
+        if (@out is not null)
+            return ExportRefused(workspace, "INVALID_ARGUMENT", $"'out' only applies to format \"project\"; '{normalized}' returns its artifact. Nothing was exported.");
+
         var (response, property, extension) = normalized switch {
             "dsl" => (_dsl.ExportDsl(workspace), "poly", "poly"),
             "json-schema" => (_oracle.ExportDomainToJsonSchema(workspace), "json", "json"),
@@ -482,7 +496,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             "html" => (_oracle.ExportDomainToHtml(workspace), "html", "html"),
             "json-ld" => (_oracle.ExportDomainToJsonLd(workspace), "jsonLd", "jsonld"),
             "shacl" => (_oracle.ExportDomainToShacl(workspace), "shapes", "jsonld"),
-            _ => (new DomainToolResponse(false, $"Unknown format '{format}'. Use: dsl, json-schema, csharp, markdown, html, json-ld, shacl."), "", ""),
+            _ => (new DomainToolResponse(false, $"Unknown format '{format}'. Use: dsl, json-schema, csharp, markdown, html, json-ld, shacl, project."), "", ""),
         };
 
         if (!response.Success)
@@ -500,7 +514,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         }
 
         var bytes = Encoding.UTF8.GetByteCount(content);
-        object data;
+        var omission = normalized == "csharp" ? McpProjectExport.OmittedFrom(store, workspaceState, response) : null;
+        var data = new Dictionary<string, object?> { ["format"] = normalized, ["bytes"] = bytes };
         if (!inline && bytes > InlineLimit) {
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
             var name = $"poly-{Sanitize(workspace)}-{normalized}-{hash[..16]}.{extension}";
@@ -508,22 +523,90 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             if (!File.Exists(path))
                 File.WriteAllText(path, content);
             store.RecordExportedFile(workspace, path);
-            data = new { format = normalized, path, bytes, sha256 = hash };
+            data["path"] = path;
+            data["sha256"] = hash;
         }
         else {
-            data = new { format = normalized, content, bytes };
+            data["content"] = content;
+        }
+        if (omission is not null) {
+            data["omitted"] = omission.Parts;
+            data["omittedFiles"] = omission.Files;
         }
 
         return new PolyResponse(
             Ok: true,
             Summary: normalized == "csharp"
-                ? $"Exported csharp ({bytes} bytes); compile it against {CSharpHostDependencies.Requirement(ExportFileNames(response), workspaceState.Domain.Extensions)}."
+                ? $"Exported csharp ({bytes} bytes); compile it against {CSharpHostDependencies.Requirement(workspaceState.Execution.Session)}.{omission?.Notice}"
                 : $"Exported {normalized} ({bytes} bytes).",
             Findings: [],
             Data: data,
             Next: Next(workspace, "poly_inspect", "poly_check"),
             State: StateOf(workspace));
     }
+
+    /// <summary>
+    /// The one door to host files (AD2): the caller asked for a project, so the accepted document compiles with
+    /// the wired catalog and <see cref="ProjectOutput"/> writes it, as <c>poly build</c> does.
+    /// </summary>
+    private PolyResponse ExportProject(string workspace, McpSessionState state, string? directory, bool inline) {
+        if (inline)
+            return ExportRefused(workspace, "INVALID_ARGUMENT", "'inline' does not apply to format \"project\", which writes a directory. Nothing was written.");
+        if (string.IsNullOrWhiteSpace(directory) || !Path.IsPathFullyQualified(directory) || directory.Contains('\0'))
+            return ExportRefused(workspace, "INVALID_ARGUMENT", "Format \"project\" needs 'out', an absolute directory path. Nothing was written.");
+        if (store.GateCatalog is null)
+            return ExportRefused(workspace, "PROJECT_UNAVAILABLE", "This host supplies no product catalog, so it cannot write a project. Nothing was written.");
+        if (McpProjectExport.Compile(store, state) is not { } unit)
+            return ExportRefused(workspace, "PROJECT_NO_DOCUMENT", "There is no applied document to build. Send one with poly_define first. Nothing was written.");
+        if (!unit.Succeeded)
+            return ExportRefused(workspace, "PROJECT_DOCUMENT_REFUSED",
+                $"The document does not build as a project: {unit.Diagnostics.First(d => d.IsError).Message} Nothing was written.",
+                [.. unit.Diagnostics.Where(d => d.IsError).Concat(unit.Diagnostics.Where(d => d.IsWarning))
+                    .Take(FindingCap).Select(DslTool.FindingOf).Select(PolyFindingOf)]);
+
+        try {
+            switch (ProjectOutput.Plan(unit, directory)) {
+                case ProjectOutputRefusal refusal:
+                    return ExportRefused(workspace, "PROJECT_OUTPUT_REFUSED", $"{refusal.Message} Nothing was written.");
+                case ProjectOutput output:
+                    output.Write();
+                    return ProjectWritten(workspace, output);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+            // BOUNDARY: file I/O in a directory the caller chose.
+            return ExportRefused(workspace, "PROJECT_WRITE_FAILED",
+                $"Could not write the project: {ex.Message} The directory may be incomplete; export again to finish it.");
+        }
+        throw new UnreachableException("Unreachable project output plan.");
+    }
+
+    private PolyResponse ProjectWritten(string workspace, ProjectOutput output) {
+        var files = output.WrittenFiles.Select(Path.GetFileName).ToList();
+        var removed = output.RemovedFiles.Select(Path.GetFileName).ToList();
+        var stale = removed.Count == 0 ? "" : $", removed {removed.Count} stale file(s)";
+        return new PolyResponse(
+            Ok: true,
+            Summary: $"Wrote {files.Count} file(s) to {output.Directory}{stale}. "
+                + (output.HasHost
+                    ? $"Run it: {output.Command}"
+                    : $"It is a library with no host, because the document does not list uses http. Build it: {output.Command}"),
+            Findings: [],
+            Data: new { format = "project", directory = output.Directory, hasHost = output.HasHost, command = output.Command, files, removed },
+            Next: Next(workspace, "poly_define", "poly_simulate"),
+            State: StateOf(workspace));
+    }
+
+    private PolyResponse ExportRefused(
+        string workspace, string errorCode, string summary, IReadOnlyList<PolyFinding>? findings = null) =>
+        new(
+            Ok: false,
+            Summary: summary,
+            Findings: findings ?? [],
+            Data: null,
+            Next: Next(workspace, "poly_define", "poly_export"),
+            State: StateOf(workspace),
+            ErrorCode: errorCode);
 
     // ── 7. simulate ─────────────────────────────────────────────
 
@@ -536,7 +619,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         ["create"] = ["op", "entity", "properties", "as"],
         ["link"] = ["op", "sourceInstanceId", "relationship", "targetInstanceId"],
         ["unlink"] = ["op", "sourceInstanceId", "relationship", "targetInstanceId"],
-        ["invoke"] = ["op", "instanceId", "action", "args"],
+        ["invoke"] = ["op", "instanceId", "action", "args", "as"],
         ["evaluate"] = ["op", "entity", "policy", "instanceId"],
         ["get"] = ["op", "instanceId"],
         ["list"] = ["op", "entity"],
@@ -544,8 +627,9 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     [McpServerTool(Name = "poly_simulate", Title = "Run a scenario", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(PolyOutputSchema)), Description("Runs an ordered scenario against the model and returns one trace entry per step. steps is a JSON array of objects, or that array as its JSON text; every object carries op plus that op's own keys, and any other key is a failed step that names the valid ones: " +
         "create {entity, properties?, as?}; link {sourceInstanceId, relationship, targetInstanceId}; unlink (the same keys as link); " +
-        "invoke {instanceId, action, args?}; evaluate {entity, policy, instanceId}; get {instanceId}; list {entity?}. " +
-        "properties and args are JSON objects of property and parameter values. An instanceId takes an instance id or a create's as alias; a singular navigation in properties takes one too. " +
+        "invoke {instanceId, action, args?, as?}; evaluate {entity, policy, instanceId}; get {instanceId}; list {entity?}. " +
+        "properties and args are JSON objects of property and parameter values. An instanceId takes an instance id or an earlier step's as alias; a singular navigation in properties takes one too. " +
+        "as on a create names the created instance; on an invoke it names the instance an action declared -> Entity returned, and any other action is a failed step that runs nothing. A failed step names nothing. " +
         "A guard-blocked step is a failed step, not a failed call; earlier steps stay committed. reset=true clears the instances first; a poly_define clears them too.")]
     public PolyResponse Simulate(
         [Description("Workspace handle from poly_workspace.")] string workspace,
@@ -608,6 +692,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                             $"Unknown key(s) {string.Join(", ", unknownKeys.Select(name => $"'{name}'"))} for op '{op}'. "
                             + $"Valid keys: {string.Join(", ", validKeys)}.");
                 }
+                var alias = step.TryGetProperty("as", out var asValue) && asValue.GetString() is { Length: > 0 } named ? named : null;
                 response = op switch {
                     "create" => _runtime.CreateInstance(
                         workspace,
@@ -629,7 +714,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                         Resolve(Required(step, "instanceId"), aliases),
                         Required(step, "action"),
                         OptionalJson(step, "args"),
-                        aliases),
+                        aliases,
+                        namesResult: alias is not null),
                     "evaluate" => _policy.EvaluatePolicy(
                         workspace,
                         Required(step, "entity"),
@@ -643,13 +729,9 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                     _ => new DomainToolResponse(false, $"Unknown step op '{op}'. Use create, link, unlink, invoke, evaluate, get, or list."),
                 };
 
-                if (response.Success
-                    && op == "create"
-                    && step.TryGetProperty("as", out var alias)
-                    && alias.GetString() is { Length: > 0 } aliasName
-                    && InstanceIdOf(response) is { } createdId) {
-                    aliases[aliasName] = createdId;
-                }
+                if (response.Success && alias is not null)
+                    aliases[alias] = InstanceIdOf(response)
+                        ?? throw new InvalidOperationException($"The {op} returned no instance for 'as' to name.");
             }
             catch (Exception ex) {
                 // Local: a malformed step is thrown by this loop's own helpers (Required, the key
@@ -813,15 +895,6 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         return node?[property]?.GetValue<string>();
     }
 
-    /// <summary>
-    /// The file names a producing tool reported in <c>Data.files</c>, so a success summary can
-    /// name what the artifact needs to compile.
-    /// </summary>
-    private static IReadOnlyList<string> ExportFileNames(DomainToolResponse response) {
-        var files = JsonSerializer.SerializeToNode(response.Data)?["files"] as JsonArray;
-        return files?.Select(file => file?.GetValue<string>()).OfType<string>().ToList() ?? [];
-    }
-
     private static string Required(JsonElement step, string name) =>
         step.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
             ? value.GetString() ?? throw new InvalidOperationException($"Step is missing '{name}'.")
@@ -832,7 +905,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
 
     private static string? InstanceIdOf(DomainToolResponse response) {
         var node = JsonSerializer.SerializeToNode(response.Data);
-        return node?["instance"]?["instanceId"]?.GetValue<string>();
+        return (node?["instance"]?["instanceId"] ?? node?["invokeActionResult"]?["returnInstanceId"])?.GetValue<string>();
     }
 
     private static string? OptionalJson(JsonElement step, string name) =>
@@ -862,5 +935,9 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         (`lines: many Line`); guards use `require Policy`; a first-stage
         `entry { assign Field to value }` initializes a field. Ask poly_guide for a
         section (e.g. "3") for depth.
+
+        To get a running app, list `uses http` and `uses sqlite` under the domain line, then
+        poly_export(format: "project", out: "/absolute/dir"). It writes a project and returns
+        the `dotnet run` command. poly_guide(topic: "http") is that app's contract.
         """;
 }

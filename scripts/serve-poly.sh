@@ -28,33 +28,17 @@ mkdir -p "$OUT"
 echo "== compile $POLY → $OUT =="
 dotnet run --project src/Poly/Poly.csproj -c Release -- build "$POLY" --out "$OUT"
 
-# A host is written only when the document declares 'uses http' and 'uses sqlite'.
+# A host is written only when the document declares 'uses http' and a storage library.
 PROGRAM="$(find "$OUT" -name Program.cs -print -quit)"
-[ -n "$PROGRAM" ] || { echo "no host written: $POLY must declare 'uses http' and 'uses sqlite'" >&2; exit 1; }
+[ -n "$PROGRAM" ] || { echo "no host written: $POLY must declare 'uses http' and a storage library, such as 'uses sqlite'" >&2; exit 1; }
 HOST="$(dirname "$PROGRAM")"
-
-cat > "$HOST/Demo.csproj" <<'EOF'
-<Project Sdk="Microsoft.NET.Sdk.Web">
-  <PropertyGroup>
-    <TargetFramework>net11.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <NoWarn>$(NoWarn);CS8618</NoWarn>
-  </PropertyGroup>
-  <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
-    <!-- NU1903 GHSA-2m69-gcr7-jv3q: transitive 2.1.11 is vulnerable; pin past audit. -->
-    <PackageReference Include="SQLitePCLRaw.lib.e_sqlite3" Version="2.1.13" />
-  </ItemGroup>
-</Project>
-EOF
+PROJECT="$HOST/$(basename "$HOST").csproj"
 
 echo "== build =="
-dotnet build "$HOST/Demo.csproj" --nologo -v q
+dotnet build "$PROJECT" --nologo -v q
 
 URL="http://127.0.0.1:${PORT}"
 echo "== listen $URL =="
 echo "    generated: $HOST"
 echo "    demo.http: $HOST/demo.http  (sample bodies may violate constraints — use valid values)"
-exec dotnet run --project "$HOST/Demo.csproj" --no-build --urls "$URL"
+exec dotnet run --project "$PROJECT" --no-build --urls "$URL"

@@ -10,7 +10,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Poly.Samples.Fulfillment\Poly.Samples.Fulfillment.csproj" />
+    <ProjectReference Include="..\Poly.Samples.Fulfillment\Fulfillment\Fulfillment.csproj" />
   </ItemGroup>
 
 </Project>

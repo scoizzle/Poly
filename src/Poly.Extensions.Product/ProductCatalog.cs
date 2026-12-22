@@ -47,8 +47,10 @@ public static class ProductCatalog {
 
     /// <summary>
     /// The same libraries with no host-file contributors: the model, its C# types and the five
-    /// document export artifacts only. The MCP harness simulates and exports from this, so a
-    /// workspace never emits a DbContext or a Program.cs it did not ask for.
+    /// document export artifacts only. The MCP harness simulates, checks and exports single artifacts
+    /// from this, so none of those emits a DbContext or a Program.cs. Its explicit project export is the
+    /// one exception: that compiles the document with <see cref="Catalog"/>, where the document's own
+    /// <c>uses http</c> is the request for a host.
     /// </summary>
     public static LibraryCatalog Model { get; } = Build(wired: false);
 

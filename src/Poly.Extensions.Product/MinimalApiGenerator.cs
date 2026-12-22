@@ -386,7 +386,11 @@ public sealed partial class MinimalApiGenerator {
         topLevelStatements.Add(new Invoke(new Member(new TypeReference(AppVar), "Run")));
 
         var unit = new CompilationUnitNode(
-            Usings: ["System.Text.Json", "System.Text.Json.Serialization", "Microsoft.EntityFrameworkCore", "System.ComponentModel.DataAnnotations", CSharpEmit.CSharpNamespace(_domain)],
+            Usings: [
+                "System", "System.ComponentModel.DataAnnotations", "System.Linq", "System.Text.Json", "System.Text.Json.Serialization",
+                "Microsoft.AspNetCore.Builder", "Microsoft.AspNetCore.Http", "Microsoft.EntityFrameworkCore",
+                "Microsoft.Extensions.Configuration", "Microsoft.Extensions.DependencyInjection", "Microsoft.Extensions.Logging",
+                CSharpEmit.CSharpNamespace(_domain)],
             Namespace: null,
             Types: dtoTypes,
             TopLevelStatements: topLevelStatements

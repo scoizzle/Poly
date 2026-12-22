@@ -1,19 +1,37 @@
 # Poly Demo
 
-The demo is a generated HTTP host, not a hand-written console.
+The demo is generated HTTP hosts, not hand-written consoles.
+
+## Invoicing sample
+
+[`invoicing/`](invoicing/README.md) is a `.poly` domain that the SDK compiles into a Minimal API
+on each build. Edit `invoicing/invoicing.poly`, rebuild, and the live host changes.
+
+## Scripts
 
 ```bash
 scripts/live-demo.sh
 ```
 
-That compiles `docs/probes/fleet-eval/09-transport/warehouse.poly` to a SQLite Minimal API, then walks three calls: create a warehouse, read it back, and register a truck.
-
-To leave the host running:
+Compiles `demo/invoicing/invoicing.poly` to a host in a temporary directory, starts it on port 5201,
+and walks one invoice: create a customer, draft an invoice, add a line, issue it, then show one
+refused payment. It takes no arguments.
 
 ```bash
-scripts/serve-poly.sh docs/probes/fleet-eval/09-transport/warehouse.poly
+scripts/serve-poly.sh path/to/domain.poly [--port 5201] [--out DIR]
 ```
 
-Pass another `.poly` to serve that domain instead. `demo.http` in the output directory has sample requests. Sample bodies can violate constraints; use values the domain accepts.
+Compiles a domain and runs its host in the foreground until Ctrl-C. The host is written to
+`DIR/<DomainName>/`, and `demo.http` there has sample requests. A host is written only when the
+document declares `uses http` and `uses sqlite`; otherwise the script exits 1 with a message saying so.
+Sample bodies can violate constraints, so use values the domain accepts.
 
-`demo/live/domain.poly` is the pairing document (apply it in a session, then serve that file). `demo/Poly.RestApi` is the library host generated from `demo/Poly.RestApi/library.poly`; `EmitGoldenTests` asserts it equals fresh compiler output. Regenerate with `poly build demo/Poly.RestApi/library.poly --out demo`.
+## Other files
+
+`live/domain.poly` is the working document for a live MCP pairing session: apply it in a session.
+It declares neither `uses http` nor `uses sqlite`, so `scripts/serve-poly.sh` cannot host it.
+
+The library host is `src/Poly.RestApi/`, generated from its `library.poly`. The steps to regenerate it
+are in the comment above `LibraryDemo_DslCompilerOutput_MatchesCheckedInDemo` in
+`src/Poly.Tests/DomainModeling/Compile/EmitGoldenTests.cs`, and that test fails when the checked-in
+files drift from compiler output.

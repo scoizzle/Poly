@@ -431,7 +431,7 @@ public sealed class DslOutline {
                     j = close + 1;
                     break;
                 }
-                else if (paren == 0 && TryTopLevelStart(j, out _, out _))
+                else if (paren == 0 && EndsHeader(j))
                     break;
                 end = j;
             }
@@ -440,6 +440,17 @@ public sealed class DslOutline {
             nodes.Add(Make(kind, name, name, start, end, true, open, close, children));
             return j;
         }
+
+        /// <summary>
+        /// Whether the token starts the next declaration. <c>function</c> is also a legal name inside a header (a
+        /// contract's source, a bound action), so it counts only as <c>function Name(</c>.
+        /// </summary>
+        private bool EndsHeader(int i) =>
+            TryTopLevelStart(i, out var kind, out _)
+            && (kind != "function"
+                || (i + 2 < tokens.Count
+                    && tokens[i + 1].Kind == DslTokenKind.Identifier
+                    && tokens[i + 2].Kind == DslTokenKind.LParen));
 
         private int MarkedTop(int start, List<OutlineNode> nodes) {
             var kind = tokens[start + 1].Name();

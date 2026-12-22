@@ -181,6 +181,7 @@ public sealed class PackOracle : IAsyncDisposable {
     /// slot, readiness and cleanup. Dispose the handle as for <see cref="BootAsync"/>.</summary>
     public static async Task<PackOracle> BootAppAsync(CompiledApp app, PackOracleBootOptions? options = null) {
         ArgumentNullException.ThrowIfNull(app);
+        _ = _initialised.Value;
         options ??= new PackOracleBootOptions();
         var hook = _hookPath.Value;
 

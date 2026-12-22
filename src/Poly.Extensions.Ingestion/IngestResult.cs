@@ -6,11 +6,13 @@ namespace Poly.Extensions.Ingestion;
 /// </summary>
 public sealed class IngestResult {
     /// <param name="package">The package that was read.</param>
-    /// <param name="producer">The front end and its version (<c>csharp-roslyn@4.14.0</c>).</param>
+    /// <param name="producer">The front end and its version (<c>csharp-roslyn@5.12.0</c>).</param>
     /// <param name="conversions">Every conversion found, in any order.</param>
     /// <param name="coverage">Everything that was not covered.</param>
+    /// <param name="members">How many members were searched, or null when the front end does not count them.</param>
     public IngestResult(
-        SourcePackage package, string producer, IEnumerable<ConversionFact> conversions, CoverageLedger coverage) {
+        SourcePackage package, string producer, IEnumerable<ConversionFact> conversions, CoverageLedger coverage,
+        int? members = null) {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(producer);
         ArgumentNullException.ThrowIfNull(conversions);
@@ -19,12 +21,14 @@ public sealed class IngestResult {
         Producer = producer;
         Coverage = coverage;
         Conversions = Number(package, conversions);
+        Totals = CoverageTotals.Of(package, coverage, members);
     }
 
     public SourcePackage Package { get; }
     public string Producer { get; }
     public IReadOnlyList<ConversionFact> Conversions { get; }
     public CoverageLedger Coverage { get; }
+    public CoverageTotals Totals { get; }
 
     private static IReadOnlyList<ConversionFact> Number(SourcePackage package, IEnumerable<ConversionFact> conversions) {
         var documents = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);

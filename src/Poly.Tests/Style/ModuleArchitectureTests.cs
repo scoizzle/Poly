@@ -45,6 +45,7 @@ public class ModuleArchitectureTests {
         string[] extensions = [
             "CSharp", "Dsl", "Storage", "Storage.Sqlite", "Storage.SqlServer", "Storage.MySql",
             "TestGeneration", "Product", "Http", "Posix", "Ingestion",
+            "CSharp.Roslyn",
         ];
         static HashSet<string> Edges(params string[] targets) => new(targets, StringComparer.Ordinal);
         HashSet<string> AllBelow(params string[] extra) => Edges([.. core, .. extensions, .. extra]);
@@ -72,6 +73,8 @@ public class ModuleArchitectureTests {
             ["Posix"] = Edges("DomainModeling", "Posix"),
             // The language-neutral contracts every source front end plugs behind: no language, storage or host module.
             ["Ingestion"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "Ingestion"),
+            // The one module that may use the C# compiler; only a composition root or a test reaches it.
+            ["CSharp.Roslyn"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "CSharp", "Ingestion", "CSharp.Roslyn"),
             ["Compile"] = AllBelow("Verification", "Compile"),
             ["Mcp"] = AllBelow("Verification", "Compile", "Mcp"),
             ["Root"] = AllBelow("Verification", "Compile", "Mcp", "Root"),
@@ -1342,6 +1345,7 @@ public class ModuleArchitectureTests {
         "Poly.AbstractSyntax" => "AbstractSyntax",
         "Poly.Interpretation" => "Interpretation",
         "Poly.Extensions.CSharp" => "CSharp",
+        "Poly.Extensions.CSharp.Roslyn" => "CSharp.Roslyn",
         "Poly.Extensions.Dsl" => "Dsl",
         "Poly.Extensions.TestGeneration" => "TestGeneration",
         "Poly.Extensions.Storage" => "Storage",
@@ -1383,6 +1387,7 @@ public class ModuleArchitectureTests {
 
     private static string? ModuleOfFile(string logicalPath) {
         if (logicalPath.StartsWith("Poly.Extensions.CSharp/", StringComparison.Ordinal)) return "CSharp";
+        if (logicalPath.StartsWith("Poly.Extensions.CSharp.Roslyn/", StringComparison.Ordinal)) return "CSharp.Roslyn";
         if (logicalPath.StartsWith("Poly.Extensions.Dsl/", StringComparison.Ordinal)) return "Dsl";
         if (logicalPath.StartsWith("Poly.Extensions.TestGeneration/", StringComparison.Ordinal)) return "TestGeneration";
         if (logicalPath.StartsWith("Poly.Extensions.Storage.Sqlite/", StringComparison.Ordinal)) return "Storage.Sqlite";
@@ -1411,6 +1416,7 @@ public class ModuleArchitectureTests {
     }
 
     private static string? TargetModule(string namespaceName) {
+        if (NamespaceIs(namespaceName, "Poly.Extensions.CSharp.Roslyn")) return "CSharp.Roslyn";
         if (NamespaceIs(namespaceName, "Poly.Extensions.CSharp")) return "CSharp";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Dsl")) return "Dsl";
         if (NamespaceIs(namespaceName, "Poly.Extensions.TestGeneration")) return "TestGeneration";

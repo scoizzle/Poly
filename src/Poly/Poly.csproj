@@ -24,6 +24,8 @@
     <ProjectReference Include="../Poly.Compilation/Poly.Compilation.csproj" />
     <ProjectReference Include="../Poly.Extensions.Product/Poly.Extensions.Product.csproj" />
     <ProjectReference Include="../Poly.Mcp/Poly.Mcp.csproj" />
+    <ProjectReference Include="../Poly.Extensions.Ingestion/Poly.Extensions.Ingestion.csproj" />
+    <ProjectReference Include="../Poly.Extensions.CSharp.Roslyn/Poly.Extensions.CSharp.Roslyn.csproj" />
   </ItemGroup>
 
   <ItemGroup>

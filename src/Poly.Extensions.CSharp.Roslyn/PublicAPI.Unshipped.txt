@@ -1,0 +1,5 @@
+#nullable enable
+Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd
+Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.Ingest(Poly.Extensions.Ingestion.SourcePackageRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.IngestResult!
+Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.Language.get -> string!
+Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd.RoslynCSharpFrontEnd() -> void

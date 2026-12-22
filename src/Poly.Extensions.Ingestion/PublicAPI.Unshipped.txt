@@ -49,7 +49,7 @@ Poly.Extensions.Ingestion.ISourcePackageFrontEnd.Language.get -> string!
 Poly.Extensions.Ingestion.IngestResult
 Poly.Extensions.Ingestion.IngestResult.Conversions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ConversionFact!>!
 Poly.Extensions.Ingestion.IngestResult.Coverage.get -> Poly.Extensions.Ingestion.CoverageLedger!
-Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage) -> void
+Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null) -> void
 Poly.Extensions.Ingestion.IngestResult.Package.get -> Poly.Extensions.Ingestion.SourcePackage!
 Poly.Extensions.Ingestion.IngestResult.Producer.get -> string!
 Poly.Extensions.Ingestion.SourceDocument
@@ -114,3 +114,10 @@ static Poly.Extensions.Ingestion.SourceDocument.operator ==(Poly.Extensions.Inge
 static Poly.Extensions.Ingestion.SourceSpan.operator !=(Poly.Extensions.Ingestion.SourceSpan? left, Poly.Extensions.Ingestion.SourceSpan? right) -> bool
 static Poly.Extensions.Ingestion.SourceSpan.operator ==(Poly.Extensions.Ingestion.SourceSpan? left, Poly.Extensions.Ingestion.SourceSpan? right) -> bool
 static Poly.Extensions.Ingestion.SourceSpan.From(string! document, Poly.AbstractSyntax.SourceLocation location) -> Poly.Extensions.Ingestion.SourceSpan!
+Poly.Extensions.Ingestion.CoverageTotals
+Poly.Extensions.Ingestion.CoverageTotals.Documents.get -> int
+Poly.Extensions.Ingestion.CoverageTotals.DocumentsRead.get -> int
+Poly.Extensions.Ingestion.CoverageTotals.DocumentsWithErrors.get -> int
+Poly.Extensions.Ingestion.CoverageTotals.Members.get -> int?
+Poly.Extensions.Ingestion.CoverageTotals.MembersCovered.get -> int?
+Poly.Extensions.Ingestion.IngestResult.Totals.get -> Poly.Extensions.Ingestion.CoverageTotals!

@@ -1,6 +1,8 @@
-using Poly.DomainModeling.Ontology;
-using Poly.AbstractSyntax.Analysis;
+using System.Collections.Immutable;
+
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Analysis;
@@ -248,21 +250,15 @@ internal sealed record UnverifiedWrite(
 /// when every stage context is Satisfied, so <see cref="Unverified"/> holds one entry per write that
 /// was not; V-04 must never report "proven" while it is non-empty.
 /// </summary>
-internal sealed class WriteVerificationFacts : IAnalysisMetadata {
+internal sealed record WriteVerificationFacts : IAnalysisMetadata {
     /// <summary>Writes that could not be proven inside their constraint, with the reason.</summary>
-    public List<UnverifiedWrite> Unverified { get; } = [];
+    public ImmutableList<UnverifiedWrite> Unverified { get; init; } = [];
 
     /// <summary>Writes proven entirely outside their constraint (the definite DMEFF008 errors).</summary>
-    public List<UnverifiedWrite> Violations { get; } = [];
+    public ImmutableList<UnverifiedWrite> Violations { get; init; } = [];
 
     /// <summary>Count of writes proven inside every stage context's constraint.</summary>
-    public int Verified { get; private set; }
-
-    public void RecordVerified() => Verified++;
-
-    public void RecordUnverified(UnverifiedWrite write) => Unverified.Add(write);
-
-    public void RecordViolation(UnverifiedWrite write) => Violations.Add(write);
+    public int Verified { get; init; }
 }
 
 /// <summary>
@@ -274,18 +270,16 @@ internal static class WriteRecorder {
     internal static void Record(
         AnalysisContext context, Domain domain, Node effect, string property, string constraint, WriteVerdict verdict) {
         var facts = WriteVerificationFactsStore.For(context, domain);
-        switch (verdict.Outcome) {
-            case WriteOutcome.Satisfied:
-                facts.RecordVerified();
-                break;
-            case WriteOutcome.Violated:
-                facts.RecordViolation(new UnverifiedWrite(effect, property, constraint, null, verdict.Code!));
-                break;
-            default:
-                facts.RecordUnverified(new UnverifiedWrite(
-                    effect, property, constraint, verdict.Reason ?? UnverifiedReason.UnknownBound, verdict.Code!));
-                break;
-        }
+        context.SetMetadata(domain, verdict.Outcome switch {
+            WriteOutcome.Satisfied => facts with { Verified = facts.Verified + 1 },
+            WriteOutcome.Violated => facts with {
+                Violations = facts.Violations.Add(new UnverifiedWrite(effect, property, constraint, null, verdict.Code!))
+            },
+            _ => facts with {
+                Unverified = facts.Unverified.Add(new UnverifiedWrite(
+                    effect, property, constraint, verdict.Reason ?? UnverifiedReason.UnknownBound, verdict.Code!))
+            },
+        });
     }
 }
 

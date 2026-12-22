@@ -1,6 +1,8 @@
-using Poly.DomainModeling.Ontology;
-using Poly.AbstractSyntax.Analysis;
+using System.Collections.Immutable;
+
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -15,14 +17,12 @@ namespace Poly.DomainModeling.Analysis;
 internal sealed record UntypedSite(DomainExpression? Expression, Node Consumer, string? TypeName, string Reason, bool UnknownName = false);
 
 /// <summary>The untyped sites <see cref="ExpressionTypeAnalyzer"/> stamped in this run, on the <see cref="Domain"/> node.</summary>
-internal sealed class UntypedSitesMetadata : IAnalysisMetadata {
-    private readonly HashSet<(Node?, Node)> _seen = [];
-
-    public List<UntypedSite> Sites { get; } = [];
-
-    public void Add(UntypedSite site) {
-        if (_seen.Add((site.Expression, site.Consumer)))
-            Sites.Add(site);
+internal sealed record UntypedSitesMetadata(ImmutableList<UntypedSite> Sites) : IAnalysisMetadata {
+    /// <summary>Stamps <paramref name="site"/>, once per (expression, consumer).</summary>
+    public static void Add(AnalysisContext context, Domain domain, UntypedSite site) {
+        var sites = context.GetMetadata<UntypedSitesMetadata>(domain)?.Sites ?? [];
+        if (!sites.Any(seen => Equals(seen.Expression, site.Expression) && Equals(seen.Consumer, site.Consumer)))
+            context.SetMetadata(domain, new UntypedSitesMetadata(sites.Add(site)));
     }
 }
 

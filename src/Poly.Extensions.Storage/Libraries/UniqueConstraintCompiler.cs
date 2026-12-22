@@ -1,14 +1,14 @@
-using Poly.Introspection;
-using Poly.DomainModeling.Analysis;
-using Poly.DomainModeling.Lowering;
-using Poly.DomainModeling.Ontology;
-using Poly.Interpretation;
-using Poly.Introspection.CommonLanguageRuntime;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.Interpretation;
+using Poly.Introspection;
+using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Extensions.Storage;
 
@@ -348,7 +348,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                             ]))
                     ])),
                 new Assignment(previous, self),
-                match.Assignment with { Id = Poly.AbstractSyntax.NodeId.NewId(), Destination = match.Assignment.Destination, Value = value },
+                match.Assignment with { Destination = match.Assignment.Destination, Value = value },
                 new IfStatement(
                     new Poly.AbstractSyntax.Nodes.And(
                         new NotEqual(previous, new Constant(null)),

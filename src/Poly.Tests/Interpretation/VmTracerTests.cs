@@ -171,10 +171,10 @@ public class VmTracerTests {
     }
 
     [Test]
-    public async Task Trace_StatementNode_WithPositionalNodeId_TagsSourcePosition() {
+    public async Task Trace_StatementNode_WithLocation_TagsSourcePosition() {
         var x = new Variable("x");
         var assignment = new Assignment(x, new Constant(1L)) {
-            Id = NodeId.FromPosition(3, 5),
+            Location = new SourceLocation(3, 5),
         };
         var program = CompileBlock(new Block([assignment, x], [x]));
         using var capture = VmTraceCapture.Start();

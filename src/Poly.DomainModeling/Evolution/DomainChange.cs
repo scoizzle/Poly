@@ -1,11 +1,11 @@
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
+using Poly.DomainModeling.Ontology.Effects;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using PrimitiveType = Poly.DomainModeling.Ontology.PrimitiveType;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
-using Poly.DomainModeling.Ontology.Effects;
-using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Evolution;
 
@@ -230,9 +230,10 @@ public sealed record AddActionChange(
         context.UpdateEntity(EntityName, e => e with {
             Stages = e.Stages.Select(s => s.Actions.Any(a => string.Equals(a.Name, Name, StringComparison.Ordinal))
                 ? s with {
+                    Id = s.Id,
                     Actions = s.Actions.Select(a =>
                         string.Equals(a.Name, Name, StringComparison.Ordinal) && visibility > a.Visibility
-                            ? a with { Visibility = visibility }
+                            ? a with { Id = a.Id, Visibility = visibility }
                             : a).ToList()
                 }
                 : s).ToList()
@@ -323,8 +324,8 @@ public sealed record AddPolicyToActionChange(
         }
 
         context.UpdateAction(EntityName, ActionName, a => a with {
-                Policies = a.Policies.Append(Policy).ToList()
-            },
+            Policies = a.Policies.Append(Policy).ToList()
+        },
             $"Action '{ActionName}' on Entity '{EntityName}' not found — cannot add policy '{Policy.Name}'",
             searchStages: true, stageName: StageName);
     }
@@ -372,8 +373,8 @@ public sealed record RemovePolicyFromStageChange(
         }
 
         context.UpdateStage(EntityName, StageName, s => s with {
-                Policies = s.Policies.Where(p => !string.Equals(p.Name, PolicyName, StringComparison.Ordinal)).ToList()
-            },
+            Policies = s.Policies.Where(p => !string.Equals(p.Name, PolicyName, StringComparison.Ordinal)).ToList()
+        },
             $"Stage '{StageName}' on Entity '{EntityName}' not found — cannot remove policy '{PolicyName}'");
     }
 
@@ -402,8 +403,8 @@ public sealed record RemovePolicyFromActionChange(
         }
 
         context.UpdateAction(EntityName, ActionName, a => a with {
-                Policies = a.Policies.Where(p => !string.Equals(p.Name, PolicyName, StringComparison.Ordinal)).ToList()
-            },
+            Policies = a.Policies.Where(p => !string.Equals(p.Name, PolicyName, StringComparison.Ordinal)).ToList()
+        },
             $"Action '{ActionName}' on Entity '{EntityName}' not found — cannot remove policy '{PolicyName}'",
             searchStages: true);
     }
@@ -504,8 +505,8 @@ public sealed record RemoveParameterFromActionChange(
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         context.UpdateAction(EntityName, ActionName, a => a with {
-                Parameters = a.Parameters.Where(p => !string.Equals(p.Name, ParameterName, StringComparison.Ordinal)).ToList()
-            },
+            Parameters = a.Parameters.Where(p => !string.Equals(p.Name, ParameterName, StringComparison.Ordinal)).ToList()
+        },
             $"Action '{ActionName}' on Entity '{EntityName}' not found — cannot remove parameter '{ParameterName}'",
             searchStages: true);
     }
@@ -520,8 +521,8 @@ public sealed record RemoveEffectFromActionChange(
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         context.UpdateAction(EntityName, ActionName, a => a with {
-                Effects = a.Effects.Where(eff => !ReferenceEquals(eff, EffectToRemove)).ToList()
-            },
+            Effects = a.Effects.Where(eff => !ReferenceEquals(eff, EffectToRemove)).ToList()
+        },
             $"Action '{ActionName}' on Entity '{EntityName}' not found — cannot remove effect",
             searchStages: true);
     }
@@ -536,8 +537,8 @@ public sealed record RemoveOnEntryEffectFromStageChange(
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         context.UpdateStage(EntityName, StageName, s => s with {
-                OnEntryEffects = s.OnEntryEffects.Where(eff => !ReferenceEquals(eff, EffectToRemove)).ToList()
-            },
+            OnEntryEffects = s.OnEntryEffects.Where(eff => !ReferenceEquals(eff, EffectToRemove)).ToList()
+        },
             $"Stage '{StageName}' on Entity '{EntityName}' not found — cannot remove OnEntry effect");
     }
 
@@ -551,8 +552,8 @@ public sealed record RemoveOnExitEffectFromStageChange(
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         context.UpdateStage(EntityName, StageName, s => s with {
-                OnExitEffects = s.OnExitEffects.Where(eff => !ReferenceEquals(eff, EffectToRemove)).ToList()
-            },
+            OnExitEffects = s.OnExitEffects.Where(eff => !ReferenceEquals(eff, EffectToRemove)).ToList()
+        },
             $"Stage '{StageName}' on Entity '{EntityName}' not found — cannot remove OnExit effect");
     }
 
@@ -651,7 +652,7 @@ public sealed record AddActionToStageChange(
         }
 
         context.UpdateStage(EntityName, StageName, s => s with {
-                Actions = s.Actions.Append(
+            Actions = s.Actions.Append(
                     source is not null
                         ? new Action(Name, source.Result, source.Parameters.ToArray(),
                             source.Effects.ToArray(), source.Policies.ToArray()) {
@@ -659,7 +660,7 @@ public sealed record AddActionToStageChange(
                         }
                         : new Action(Name, InvocationResult.Void, [], [], []) { Visibility = visibility }
                 ).ToList()
-            },
+        },
             $"Stage '{StageName}' on Entity '{EntityName}' not found — cannot add action '{Name}'");
     }
 
@@ -688,8 +689,8 @@ public sealed record RemoveActionFromStageChange(
         }
 
         context.UpdateStage(EntityName, StageName, s => s with {
-                Actions = s.Actions.Where(a => !string.Equals(a.Name, Name, StringComparison.Ordinal)).ToList()
-            },
+            Actions = s.Actions.Where(a => !string.Equals(a.Name, Name, StringComparison.Ordinal)).ToList()
+        },
             $"Stage '{StageName}' on Entity '{EntityName}' not found — cannot remove action '{Name}'");
     }
 
@@ -746,8 +747,8 @@ public sealed record AddPropertyToRelationshipChange(
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         context.UpdateRelationship(SourceEntityName, RelationshipName, r => r with {
-                Properties = r.Properties.Append(Property).ToList()
-            },
+            Properties = r.Properties.Append(Property).ToList()
+        },
             $"Relationship '{RelationshipName}' on entity '{SourceEntityName}' not found — cannot add property '{Property.Name}'");
     }
 
@@ -767,8 +768,8 @@ public sealed record RemovePropertyFromRelationshipChange(
             return;
         }
         context.UpdateRelationship(SourceEntityName, RelationshipName, r => r with {
-                Properties = r.Properties.Where(p => !string.Equals(p.Name, PropertyName, StringComparison.Ordinal)).ToList()
-            },
+            Properties = r.Properties.Where(p => !string.Equals(p.Name, PropertyName, StringComparison.Ordinal)).ToList()
+        },
             $"Relationship '{RelationshipName}' on entity '{SourceEntityName}' not found — cannot remove property '{PropertyName}'");
     }
 
@@ -803,8 +804,8 @@ public sealed record RemoveConstraintFromPropertyChange(
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         context.UpdateProperty(EntityName, PropertyName, p => p with {
-                Constraints = p.Constraints.Where(c => !ReferenceEquals(c, Constraint)).ToList()
-            },
+            Constraints = p.Constraints.Where(c => !ReferenceEquals(c, Constraint)).ToList()
+        },
             $"Property '{PropertyName}' on Entity '{EntityName}' not found — cannot remove constraint");
     }
 
@@ -832,8 +833,8 @@ public sealed record RemoveConstraintFromDomainTypeChange(
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         context.UpdateType(TypeName, t => t with {
-                Constraints = t.Constraints.Where(c => !ReferenceEquals(c, Constraint)).ToList()
-            },
+            Constraints = t.Constraints.Where(c => !ReferenceEquals(c, Constraint)).ToList()
+        },
             $"Type '{TypeName}' not found — cannot remove constraint");
     }
 
@@ -851,8 +852,8 @@ public sealed record AddFacetToPropertyChange(
     internal override void ApplyTo(DomainMutationContext context) {
         TermFacetGuard.Validate(Facet);
         context.UpdateProperty(EntityName, PropertyName, p => p with {
-                Facets = p.Facets.Append(Facet).ToList()
-            },
+            Facets = p.Facets.Append(Facet).ToList()
+        },
             $"Property '{PropertyName}' on Entity '{EntityName}' not found — cannot add facet");
     }
 
@@ -899,12 +900,12 @@ public sealed record SetRelationshipShapeChange(
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         context.UpdateRelationship(SourceEntityName, RelationshipName, r => r with {
-                Source = NewSource ?? r.Source,
-                Target = NewTarget ?? r.Target,
-                Cardinality = NewCardinality ?? r.Cardinality,
-                SourceOwnsTarget = NewSourceOwnsTarget ?? r.SourceOwnsTarget,
-                IsOptional = NewIsOptional ?? r.IsOptional
-            },
+            Source = NewSource ?? r.Source,
+            Target = NewTarget ?? r.Target,
+            Cardinality = NewCardinality ?? r.Cardinality,
+            SourceOwnsTarget = NewSourceOwnsTarget ?? r.SourceOwnsTarget,
+            IsOptional = NewIsOptional ?? r.IsOptional
+        },
             $"Relationship '{RelationshipName}' on entity '{SourceEntityName}' not found — cannot update shape");
     }
 
@@ -935,8 +936,8 @@ public sealed record AddStageToRelationshipChange(
 ) : DomainChange {
     internal override void ApplyTo(DomainMutationContext context) {
         context.UpdateRelationship(SourceEntityName, RelationshipName, r => r with {
-                Stages = r.Stages.Append(Stage).ToList()
-            },
+            Stages = r.Stages.Append(Stage).ToList()
+        },
             $"Relationship '{RelationshipName}' on entity '{SourceEntityName}' not found — cannot add stage '{Stage.Name}'");
     }
 
@@ -956,8 +957,8 @@ public sealed record RemoveStageFromRelationshipChange(
             return;
         }
         context.UpdateRelationship(SourceEntityName, RelationshipName, r => r with {
-                Stages = r.Stages.Where(s => !string.Equals(s.Name, StageName, StringComparison.Ordinal)).ToList()
-            },
+            Stages = r.Stages.Where(s => !string.Equals(s.Name, StageName, StringComparison.Ordinal)).ToList()
+        },
             $"Relationship '{RelationshipName}' on entity '{SourceEntityName}' not found — cannot remove stage '{StageName}'");
     }
 
@@ -1149,6 +1150,7 @@ public sealed record AddContractEndpointChange(
             string.Equals(c.Name, ContractName, StringComparison.Ordinal));
         if (idx < 0) { context.RequireTarget(false, $"Contract '{ContractName}' not found — cannot add endpoint"); return; }
         var updated = context.ImportedContracts[idx] with {
+            Id = context.ImportedContracts[idx].Id,
             Endpoints = context.ImportedContracts[idx].Endpoints.Append(Endpoint).ToList()
         };
         context.ImportedContracts[idx] = updated;
@@ -1170,6 +1172,7 @@ public sealed record AddContractValueTypeChange(
             return;
         }
         var updated = context.ImportedContracts[idx] with {
+            Id = context.ImportedContracts[idx].Id,
             Types = context.ImportedContracts[idx].Types.Append(ValueType).ToList()
         };
         context.ImportedContracts[idx] = updated;
@@ -1199,6 +1202,7 @@ public sealed record RemoveContractEndpointChange(
             return;
         }
         var updated = context.ImportedContracts[idx] with {
+            Id = context.ImportedContracts[idx].Id,
             Endpoints = context.ImportedContracts[idx].Endpoints
                 .Where(e => !string.Equals(e.Name, EndpointName, StringComparison.Ordinal))
                 .ToList()
@@ -1327,8 +1331,8 @@ public sealed record RemoveStageSubscriptionChange(
         }
 
         context.UpdateStage(EntityName, StageName, s => s with {
-                Subscriptions = s.Subscriptions.Where(sub => !SemanticMatch(sub, SubscriptionToRemove)).ToList()
-            },
+            Subscriptions = s.Subscriptions.Where(sub => !SemanticMatch(sub, SubscriptionToRemove)).ToList()
+        },
             $"Stage '{StageName}' on Entity '{EntityName}' not found — cannot remove stage subscription");
     }
 

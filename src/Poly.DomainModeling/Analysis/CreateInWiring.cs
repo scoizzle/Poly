@@ -1,5 +1,5 @@
-using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -95,7 +95,7 @@ internal static class CreateInWiring {
     /// </summary>
     public static string? FilledNavigationName(
         INodeMetadataProvider analysis, string sourceEntityName, string relationshipName) {
-        var contracts = analysis.GetMetadata<RelationshipContractMetadata>(default)
+        var contracts = analysis.GetModuleMetadata<RelationshipContractMetadata>()
             ?? throw new InvalidOperationException(
                 $"{nameof(RelationshipContractMetadata)} is required to lower create in '{sourceEntityName}.{relationshipName}'.");
         var contract = contracts.Contracts.FirstOrDefault(c =>

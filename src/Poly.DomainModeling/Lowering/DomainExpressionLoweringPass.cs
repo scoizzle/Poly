@@ -1,10 +1,10 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Dispatch;
-using Poly.DomainModeling.Ontology;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
 using Poly.DomainModeling.Meaning;
-using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -92,7 +92,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         var lowered = Route(expression);
         if (expression.Location is not { Line: > 0 } location || lowered.Value.Location is not null)
             return lowered;
-        return lowered with { Value = lowered.Value is Variable or Parameter ? lowered.Value : lowered.Value with { Location = location } };
+        return lowered with { Value = lowered.Value is Variable or Parameter ? lowered.Value : lowered.Value with { Id = lowered.Value.Id, Location = location } };
     }
 
     /// <summary>

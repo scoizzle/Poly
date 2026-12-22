@@ -278,6 +278,7 @@ public sealed record MatchExpr(
 
     public override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) =>
         this with {
+            Id = Id,
             Arms = Arms.Select(a => new MatchArm(map(a.Condition), map(a.Value))).ToList(),
             Else = map(Else),
         };
@@ -302,7 +303,7 @@ public sealed record FunctionCall(
     public sealed override IEnumerable<Node> Children => Arguments;
 
     public override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) =>
-        this with { Arguments = Arguments.Select(map).ToList() };
+        this with { Id = Id, Arguments = Arguments.Select(map).ToList() };
 }
 
 public sealed record RelationshipNavigation(

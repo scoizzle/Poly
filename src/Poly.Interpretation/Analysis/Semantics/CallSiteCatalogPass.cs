@@ -1,9 +1,9 @@
 using System.Reflection;
 
-using Poly.Introspection.CommonLanguageRuntime;
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
@@ -27,7 +27,7 @@ public sealed record CallSiteEntry(
 
 /// <summary>
 /// Module-level catalog of all call sites in the analyzed tree.
-/// Stored on the root node (null key) by <see cref="CallSiteCatalogAnalyzer"/>.
+/// Published as module metadata by <see cref="CallSiteCatalogAnalyzer"/>.
 /// </summary>
 /// <param name="Sites">Ordered list of call site entries. Index in this list is the stable call site index.</param>
 public sealed record CallSiteCatalogMetadata(
@@ -46,10 +46,10 @@ public sealed record CallSiteIndexMetadata(
 
 /// <summary>
 /// Per-traversal mutable accumulator for <see cref="CallSiteCatalogAnalyzer"/>.
-/// Stored on <see cref="AnalysisContext"/> metadata (null key) so each
-/// <c>Analyze()</c> call gets a fresh instance.
+/// <see cref="AnalysisContext"/> state, so each <c>Analyze()</c> call gets a fresh instance
+/// and the result never sees it.
 /// </summary>
-internal sealed class CallSiteCatalogState : IAnalysisMetadata {
+internal sealed class CallSiteCatalogState {
     public List<CallSiteEntry> Catalog { get; } = new();
     public int Depth { get; set; }
 }
@@ -71,11 +71,7 @@ internal sealed class CallSiteCatalogAnalyzer : INodeAnalyzer {
     public void Analyze(AnalysisContext context, Node node) {
         // Get or create per-traversal state. Reuses existing state from parent
         // node traversal so catalog is shared across the entire tree.
-        var state = context.GetMetadata<CallSiteCatalogState>(null);
-        if (state is null) {
-            state = new CallSiteCatalogState();
-            context.SetMetadata(null, state);
-        }
+        var state = context.GetOrAddState(static () => new CallSiteCatalogState());
 
         bool isRootEntry = state.Depth == 0;
         state.Depth++;
@@ -103,7 +99,7 @@ internal sealed class CallSiteCatalogAnalyzer : INodeAnalyzer {
         // When depth reaches 0, we've returned from the outermost (root) call,
         // and all children have been fully processed. Store the complete catalog.
         if (state.Depth == 0) {
-            context.SetMetadata(null, new CallSiteCatalogMetadata(state.Catalog.AsReadOnly()));
+            context.SetModuleMetadata(new CallSiteCatalogMetadata([.. state.Catalog]));
         }
     }
 
@@ -212,7 +208,7 @@ public static class CallSiteCatalogExtensions {
         /// Gets the call site catalog for the analyzed tree, if available.
         /// </summary>
         public IReadOnlyList<CallSiteEntry>? GetCallSiteCatalog() {
-            return provider.GetMetadata<CallSiteCatalogMetadata>(null)?.Sites;
+            return provider.GetModuleMetadata<CallSiteCatalogMetadata>()?.Sites;
         }
 
         /// <summary>

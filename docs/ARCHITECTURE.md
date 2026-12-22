@@ -65,7 +65,7 @@ The AST is a forest of immutable C# record types. Nodes carry no semantic inform
 | File | Content |
 |---|---|
 | `Node.cs` | Base `abstract record Node` with `NodeId Id`, `Children` enumeration |
-| `NodeId.cs` | Stable `readonly record struct NodeId` — created from source position, GUID, or hash. Metadata key |
+| `NodeId.cs` | Stable `readonly record struct NodeId` — minted per node and per `with` copy. Metadata key |
 | `NodeExtensions.cs` | Fluent construction API: `left.Add(right)`, `cond.Conditional(a,b)`, `x.Assign(value)` |
 | `Nodes/Operator.cs` | `abstract record Operator : Node` — marker for value-producing operations |
 | `Nodes/Constant.cs`, `Variable.cs`, `Parameter.cs` | Leaf value/reference nodes |
@@ -148,7 +148,7 @@ All in `src/Poly.AbstractSyntax/Nodes/TypeDefinitions/`:
 | `AnalysisContext.cs` | Per-run session state: metadata storage, diagnostics, type resolution |
 | `AnalysisResult.cs` | Output: `GetMetadata<T>(Node)`, `Diagnostics`, `HasErrors` |
 | `INodeAnalyzer.cs` | Pass contract: `Analyze(AnalysisContext, Node)` + `AnalyzeChildren` helper |
-| `INodeMetadataProvider.cs` | Metadata query interface: `GetMetadata<T>(Node?)` |
+| `INodeMetadataProvider.cs` | Metadata query interface: `GetMetadata<T>(Node)`, `GetModuleMetadata<T>()` |
 | `IAnalysisMetadata.cs` | Empty marker for all metadata types |
 | `NodeMetadataStore.cs` | Two-level store (NodeId → bucket with inline array → Dictionary) |
 | `NodeReplacementMetadata.cs` | Node substitution for backends |

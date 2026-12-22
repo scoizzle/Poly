@@ -8,16 +8,12 @@ namespace Poly.AbstractSyntax.Analysis;
 /// regardless of how many other nodes are in the store.
 /// Each per-node bucket stores up to <see cref="InlineCapacity"/> entries in a flat array
 /// (linear scan, cache-friendly) and promotes to a dictionary only when that threshold is exceeded.
-/// <see cref="Set{TMetadata}"/> overwrites the same metadata type on a node.
+/// <see cref="SetForNode{TMetadata}"/> overwrites the same metadata type on a node.
 ///
-/// <para><b>Global (non-node) metadata.</b>
-/// Passing <c>null</c> for the <c>node</c> parameter stores the metadata under
-/// <see cref="NodeId.Empty"/>, which acts as a sentinel for pass-level or
-/// analysis-level data that isn't associated with any single AST node.
-/// <c>Get</c> falls back to the <c>NodeId.Empty</c> bucket when a per-node
-/// lookup misses.  This is used, for example, by the lowering pipeline to
-/// accumulate heap-allocated constant values during µop generation without
-/// attaching them to a particular AST node.</para>
+/// <para><b>Module metadata</b> is data about the analyzed tree as a whole. It is a separate namespace:
+/// <see cref="GetModule{TMetadata}"/> and <see cref="SetModule{TMetadata}"/> never see a node's metadata, and a
+/// node query never answers with module metadata. <see cref="NodeId.Empty"/> is the id of no node and is
+/// rejected as a key.</para>
 ///
 /// One store is owned by one <see cref="AnalysisContext"/>; each <see cref="Analyzer.Analyze"/>
 /// allocates a new context. The store is not shared across runs or threads.
@@ -26,46 +22,66 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
     private const int InlineCapacity = 4;
 
     private readonly Dictionary<NodeId, NodeBucket> _buckets = [];
+    private readonly NodeBucket _module;
 
-    public NodeMetadataStore() { }
+    public NodeMetadataStore() {
+        _module = new NodeBucket();
+    }
 
     public NodeMetadataStore(NodeMetadataStore source) {
         ArgumentNullException.ThrowIfNull(source);
+        _module = source._module.Clone();
         foreach (var (id, bucket) in source._buckets) {
             _buckets[id] = bucket.Clone();
         }
     }
 
-    public void Set<TMetadata>(Node? node, TMetadata data) where TMetadata : class, IAnalysisMetadata {
+    /// <summary>Stores <paramref name="data"/> on <paramref name="node"/>, replacing its previous <typeparamref name="TMetadata"/>.</summary>
+    public void SetForNode<TMetadata>(Node node, TMetadata data) where TMetadata : class, IAnalysisMetadata {
         ArgumentNullException.ThrowIfNull(data);
-        GetOrCreateBucket(node?.Id ?? NodeId.Empty).Set(typeof(TMetadata), data);
-    }
-
-    public TMetadata? Get<TMetadata>(Node? node) where TMetadata : class, IAnalysisMetadata {
-        NodeBucket? bucket;
-        if (node is not null) {
-            if (_buckets.TryGetValue(node.Id, out bucket) && bucket.Get(typeof(TMetadata)) is TMetadata metadata) {
-                return metadata;
-            }
+        var id = KeyOf(node);
+        if (!_buckets.TryGetValue(id, out var bucket)) {
+            bucket = new NodeBucket();
+            _buckets[id] = bucket;
         }
-
-        if (_buckets.TryGetValue(NodeId.Empty, out bucket) && bucket.Get(typeof(TMetadata)) is TMetadata globalMetadata) {
-            return globalMetadata;
-        }
-        return null;
+        bucket.Set(typeof(TMetadata), data);
     }
 
-    public IEnumerable<IAnalysisMetadata> GetAll(Node? node) {
-        return _buckets.TryGetValue(node?.Id ?? NodeId.Empty, out var bucket) ? bucket.GetAll() : [];
+    /// <summary>The <typeparamref name="TMetadata"/> stored on exactly <paramref name="node"/>, or null.</summary>
+    public TMetadata? GetForNode<TMetadata>(Node node) where TMetadata : class, IAnalysisMetadata =>
+        _buckets.TryGetValue(KeyOf(node), out var bucket) ? (TMetadata?)bucket.Get(typeof(TMetadata)) : null;
+
+    /// <summary>Stores <paramref name="data"/> for the analyzed tree as a whole.</summary>
+    public void SetModule<TMetadata>(TMetadata data) where TMetadata : class, IAnalysisMetadata {
+        ArgumentNullException.ThrowIfNull(data);
+        _module.Set(typeof(TMetadata), data);
     }
 
-    public TMetadata GetOrAdd<TMetadata>(Node? node, Func<TMetadata> factory) where TMetadata : class, IAnalysisMetadata {
+    /// <summary>The <typeparamref name="TMetadata"/> stored for the analyzed tree as a whole, or null.</summary>
+    public TMetadata? GetModule<TMetadata>() where TMetadata : class, IAnalysisMetadata =>
+        (TMetadata?)_module.Get(typeof(TMetadata));
+
+    /// <summary>Removes the analyzed tree's <typeparamref name="TMetadata"/>.</summary>
+    public void RemoveModule<TMetadata>() where TMetadata : class, IAnalysisMetadata =>
+        _module.Remove(typeof(TMetadata));
+
+    /// <summary>Everything stored on exactly <paramref name="node"/>.</summary>
+    public IEnumerable<IAnalysisMetadata> GetAll(Node node) =>
+        _buckets.TryGetValue(KeyOf(node), out var bucket) ? bucket.GetAll() : [];
+
+    /// <summary>The node's <typeparamref name="TMetadata"/>, created and stored when the node has none.</summary>
+    public TMetadata GetOrAddForNode<TMetadata>(Node node, Func<TMetadata> factory) where TMetadata : class, IAnalysisMetadata {
         ArgumentNullException.ThrowIfNull(factory);
-        return (TMetadata)GetOrCreateBucket(node?.Id ?? NodeId.Empty).GetOrAdd(typeof(TMetadata), factory);
+        if (GetForNode<TMetadata>(node) is { } existing)
+            return existing;
+        var created = factory();
+        SetForNode(node, created);
+        return created;
     }
 
-    public void Remove<TMetadata>(Node? node) where TMetadata : class, IAnalysisMetadata {
-        if (_buckets.TryGetValue(node?.Id ?? NodeId.Empty, out var bucket)) {
+    /// <summary>Removes the node's <typeparamref name="TMetadata"/>.</summary>
+    public void Remove<TMetadata>(Node node) where TMetadata : class, IAnalysisMetadata {
+        if (_buckets.TryGetValue(KeyOf(node), out var bucket)) {
             bucket.Remove(typeof(TMetadata));
         }
     }
@@ -73,26 +89,29 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
     /// <summary>
     /// Removes all metadata for <paramref name="node"/> in O(1).
     /// </summary>
-    public void RemoveAll(Node? node) {
-        _buckets.Remove(node?.Id ?? NodeId.Empty);
+    public void RemoveAll(Node node) {
+        _buckets.Remove(KeyOf(node));
     }
 
     /// <summary>
     /// Removes all metadata for the specified node id in O(1).
     /// </summary>
     public void RemoveAll(NodeId nodeId) {
+        if (nodeId == NodeId.Empty)
+            throw new ArgumentException("The empty node id is not a metadata key.", nameof(nodeId));
         _buckets.Remove(nodeId);
     }
 
-    private NodeBucket GetOrCreateBucket(NodeId id) {
-        if (!_buckets.TryGetValue(id, out var bucket)) {
-            bucket = new NodeBucket();
-            _buckets[id] = bucket;
-        }
-        return bucket;
+    private static NodeId KeyOf(Node node) {
+        ArgumentNullException.ThrowIfNull(node);
+        if (node.Id == NodeId.Empty)
+            throw new ArgumentException($"A {node.GetType().Name} with the empty node id cannot carry metadata.", nameof(node));
+        return node.Id;
     }
 
-    TMetadata? INodeMetadataProvider.GetMetadata<TMetadata>(Node? node) where TMetadata : class => Get<TMetadata>(node);
+    TMetadata? INodeMetadataProvider.GetMetadata<TMetadata>(Node node) where TMetadata : class => GetForNode<TMetadata>(node);
+
+    TMetadata? INodeMetadataProvider.GetModuleMetadata<TMetadata>() where TMetadata : class => GetModule<TMetadata>();
 
     /// <summary>
     /// Per-node metadata container. Stores up to <see cref="InlineCapacity"/> entries using
@@ -161,21 +180,6 @@ public sealed class NodeMetadataStore : INodeMetadataProvider {
 
             _overflow.TryGetValue(type, out var result);
             return result;
-        }
-
-        public T GetOrAdd<T>(Type type, Func<T> factory) where T : IAnalysisMetadata {
-            var existing = Get(type);
-
-            if (existing is null) {
-                var created = factory();
-                Set(type, created);
-                return created;
-            }
-
-            if (existing is not T typed)
-                throw new InvalidOperationException($"Existing metadata type does not match requested type. Existing: {existing.GetType().FullName}, Requested: {typeof(T).FullName}");
-
-            return typed;
         }
 
         public void Remove(Type type) {

@@ -31,7 +31,7 @@ public static class DomainTestFactory {
                 $"references source entity '{orphan}' which is not defined in the domain.");
 
         return new Domain(name, types.Select(t => t is Entity e && bySource.TryGetValue(e.Name, out var rels)
-            ? e with { Navigations = [.. e.Navigations, .. rels] }
+            ? e with { Id = e.Id, Navigations = [.. e.Navigations, .. rels] }
             : t).ToList());
     }
 

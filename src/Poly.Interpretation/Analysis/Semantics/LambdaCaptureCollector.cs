@@ -1,5 +1,5 @@
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Analysis;
@@ -11,11 +11,11 @@ namespace Poly.Interpretation.Analysis;
 /// a foreach loop variable), not when used as a capture.
 /// </summary>
 internal static class LambdaCaptureCollector {
-    public static void Attach(AnalysisContext context, Node root, VariableAnalysisMetadata meta) {
+    public static void Attach(AnalysisContext context, Node root, VariableAnalysisBuilder meta) {
         Walk(context, root, meta);
     }
 
-    private static void Walk(AnalysisContext context, Node node, VariableAnalysisMetadata meta) {
+    private static void Walk(AnalysisContext context, Node node, VariableAnalysisBuilder meta) {
         if (node is Lambda lambda) {
             var bindings = Collect(lambda, context.GetNodeReplacement, meta);
             context.SetMetadata(lambda, new LambdaCaptureMetadata(bindings));
@@ -30,7 +30,7 @@ internal static class LambdaCaptureCollector {
     }
 
     private static void RecordCapture(
-        AnalysisContext context, VariableAnalysisMetadata meta, LambdaCaptureBinding binding) {
+        AnalysisContext context, VariableAnalysisBuilder meta, LambdaCaptureBinding binding) {
         if (binding.Variable is { } v) {
             if (meta.ParameterReferences.TryGetValue(v, out var bound))
                 meta.CapturedParameters.Add(DeclaredParameter(context, bound));
@@ -50,7 +50,7 @@ internal static class LambdaCaptureCollector {
     internal static IReadOnlyList<LambdaCaptureBinding> Collect(
         Lambda lambda,
         Func<Node, Node?>? replacement = null,
-        VariableAnalysisMetadata? meta = null) {
+        VariableAnalysisBuilder? meta = null) {
         var declared = new HashSet<Variable>(ReferenceEqualityComparer.Instance);
         CollectDeclaredLocals(lambda.Body, declared, replacement);
         AddScopedDeclarations(lambda.Body, declared, meta);
@@ -84,7 +84,7 @@ internal static class LambdaCaptureCollector {
 
     /// <summary>Adds declarations the scope pass created without an AST node of their
     /// own (declaration patterns and catch variables) when their scope is in this body.</summary>
-    private static void AddScopedDeclarations(Node body, HashSet<Variable> declared, VariableAnalysisMetadata? meta) {
+    private static void AddScopedDeclarations(Node body, HashSet<Variable> declared, VariableAnalysisBuilder? meta) {
         if (meta is null)
             return;
         foreach (var (declaration, scope) in meta.VariableDeclarationScope) {
@@ -116,7 +116,7 @@ internal static class LambdaCaptureCollector {
         HashSet<Parameter> seenParams,
         List<LambdaCaptureBinding> result,
         Func<Node, Node?>? replacement,
-        VariableAnalysisMetadata? meta) {
+        VariableAnalysisBuilder? meta) {
         if (IsTypeNameReplacement(node, replacement))
             return;
         // A `nameof(arg)` argument is a name, not an expression to capture.

@@ -104,9 +104,6 @@ Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentExtensions.extension(Po
 Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseDefiniteAssignmentAnalysis() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
 Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata
 Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata!
-Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.Deconstruct(out System.Collections.Generic.HashSet<string!>! DefinitelyAssigned) -> void
-Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.DefiniteAssignmentMetadata(System.Collections.Generic.HashSet<string!>! DefinitelyAssigned) -> void
-Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.DefinitelyAssigned.get -> System.Collections.Generic.HashSet<string!>!
 Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.DefinitelyAssigned.init -> void
 Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.Equals(Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata? other) -> bool
 Poly.Interpretation.Analysis.Semantics.ElisionFacts
@@ -1031,3 +1028,6 @@ Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Po
 Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetConversions() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!
 Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).FindImplicitConversions() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!
 Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).FindExplicitConversions() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.Deconstruct(out System.Collections.Generic.IReadOnlySet<string!>! DefinitelyAssigned) -> void
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.DefiniteAssignmentMetadata(System.Collections.Generic.IReadOnlySet<string!>! DefinitelyAssigned) -> void
+Poly.Interpretation.Analysis.Semantics.DefiniteAssignmentMetadata.DefinitelyAssigned.get -> System.Collections.Generic.IReadOnlySet<string!>!

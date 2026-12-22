@@ -16,12 +16,23 @@ public static class NodeReplacementMetadataExtensions {
         /// Registers a node replacement so that backends substitute <paramref name="replacement"/>
         /// in place of <paramref name="node"/> during code generation.
         /// </summary>
+        /// <exception cref="ArgumentException">The replacement is, or is itself replaced by, a node with
+        /// <paramref name="node"/>'s identity, so the chain would never end.</exception>
         public void SetNodeReplacement(Node node, Node replacement) {
             ArgumentNullException.ThrowIfNull(context);
             ArgumentNullException.ThrowIfNull(node);
             ArgumentNullException.ThrowIfNull(replacement);
 
-            context.Metadata.Set(node, new NodeReplacementMetadata(replacement));
+            for (var next = replacement; next is not null; next = context.GetNodeReplacement(next)) {
+                if (next.Id == node.Id)
+                    throw new ArgumentException(
+                        ReferenceEquals(next, replacement)
+                            ? $"A {node.GetType().Name} cannot be replaced by a node with its own identity ({node.Id})."
+                            : $"Replacing a {node.GetType().Name} ({node.Id}) with a {replacement.GetType().Name} ({replacement.Id}) closes a replacement cycle.",
+                        nameof(replacement));
+            }
+
+            context.Metadata.SetForNode(node, new NodeReplacementMetadata(replacement));
         }
     }
 
@@ -40,10 +51,10 @@ public static class NodeReplacementMetadataExtensions {
             ArgumentNullException.ThrowIfNull(provider);
             ArgumentNullException.ThrowIfNull(node);
 
-            while (node is not null && provider.GetNodeReplacement(node) is Node replacement)
+            while (provider.GetNodeReplacement(node) is { } replacement)
                 node = replacement;
 
-            return node!;
+            return node;
         }
     }
 }

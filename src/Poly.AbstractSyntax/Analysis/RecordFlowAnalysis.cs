@@ -6,22 +6,23 @@ namespace Poly.AbstractSyntax.Analysis;
 /// <summary>
 /// Per-analysis record-flow facts: whether a type is a record, a collection of records,
 /// or a base/interface implemented by a record. The interface set is computed once from
-/// the analysis' type sources and cached on the analysis.
+/// the analysis' type sources, on first use.
 /// </summary>
 public sealed class RecordFlowAnalysis : IAnalysisMetadata {
     private readonly ITypeSystem _system;
-    private HashSet<ITypeDefinition>? _recordInterfaces;
+    private readonly Lazy<IReadOnlySet<ITypeDefinition>> _recordInterfaces;
 
     private RecordFlowAnalysis(ITypeSystem system) {
         _system = system;
+        _recordInterfaces = new(RecordImplementedInterfaces);
     }
 
     internal static RecordFlowAnalysis For(AnalysisContext context) {
-        var existing = context.GetMetadata<RecordFlowAnalysis>(default);
+        var existing = context.GetModuleMetadata<RecordFlowAnalysis>();
         if (existing is not null)
             return existing;
         var created = new RecordFlowAnalysis(context.TypeSystem);
-        context.SetMetadata(default, created);
+        context.SetModuleMetadata(created);
         return created;
     }
 
@@ -29,7 +30,7 @@ public sealed class RecordFlowAnalysis : IAnalysisMetadata {
         For(context).Matches(type);
 
     public static bool IsRecordFlowType(ITypeDefinition? type, AnalysisResult analysis) {
-        var facts = analysis.GetMetadata<RecordFlowAnalysis>(null)
+        var facts = analysis.GetModuleMetadata<RecordFlowAnalysis>()
             ?? new RecordFlowAnalysis(analysis.TypeSystem);
         return facts.Matches(type);
     }
@@ -43,15 +44,13 @@ public sealed class RecordFlowAnalysis : IAnalysisMetadata {
             return true;
         if (ast.Form is not (TypeDeclarationForm.Interface or TypeDeclarationForm.Class))
             return false;
-        foreach (var implemented in RecordImplementedInterfaces())
+        foreach (var implemented in _recordInterfaces.Value)
             if (TypeDefinitionExtensions.IsSameType(implemented, ast))
                 return true;
         return false;
     }
 
     private HashSet<ITypeDefinition> RecordImplementedInterfaces() {
-        if (_recordInterfaces is not null)
-            return _recordInterfaces;
         var interfaces = new HashSet<ITypeDefinition>();
         foreach (var source in _system.Sources) {
             if (source is not ITypeDefinitionNodeProvider provider)
@@ -64,7 +63,7 @@ public sealed class RecordFlowAnalysis : IAnalysisMetadata {
                     new HashSet<AstTypeDefinition>(ReferenceEqualityComparer.Instance));
             }
         }
-        return _recordInterfaces = interfaces;
+        return interfaces;
     }
 
     private static void CollectImplementedInterfaces(

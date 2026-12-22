@@ -1,12 +1,12 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Dispatch;
-using Poly.DomainModeling.Ontology;
-using Poly.Interpretation;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
-using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Effects;
+using Poly.Interpretation;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -207,7 +207,7 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
     private static Node Place(Node node, SourceLocation location) =>
         node.Location is not null || node is Variable or Parameter
             ? node
-            : node with { Location = location };
+            : node with { Id = node.Id, Location = location };
 
     // Loop binder name → loop variable, for `invoke binder.Action` inside a general `for` body.
     private IReadOnlyDictionary<string, Node>? _loopBinders;

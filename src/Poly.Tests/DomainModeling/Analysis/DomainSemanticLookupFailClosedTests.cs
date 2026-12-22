@@ -450,7 +450,7 @@ public class DomainSemanticLookupFailClosedTests {
         var domain = BuildRelationshipDomain();
         var analysis = RuntimeAnalysisCache.GetOrAnalyze(domain);
         // Intermediate Semantic RLM still published; domain-keyed path uses catalog only.
-        analysis = analysis.WithoutMetadata<RelationshipLookupMetadata>(null);
+        analysis = analysis.WithoutModuleMetadata<RelationshipLookupMetadata>();
 
         await Assert.That(analysis.TryGetRelationship(domain, "Order", "Owns", out var rel)).IsTrue();
         await Assert.That(rel!.Name).IsEqualTo("Owns");
@@ -490,7 +490,7 @@ public class DomainSemanticLookupFailClosedTests {
         var domain = BuildRelationshipDomain();
         var analysis = RuntimeAnalysisCache.GetOrAnalyze(domain);
         // Intermediate Semantic DTLM still published; domain-keyed path uses catalog only.
-        analysis = analysis.WithoutMetadata<DomainTypeLookupMetadata>(null);
+        analysis = analysis.WithoutModuleMetadata<DomainTypeLookupMetadata>();
 
         await Assert.That(analysis.TryGetEntity(domain, "Order", out var entity)).IsTrue();
         await Assert.That(entity!.Name).IsEqualTo("Order");
@@ -727,7 +727,7 @@ public class DomainSemanticLookupFailClosedTests {
 
         var state = GetFreshState(sessionId)!;
         AnalysisResultMetadata.ReplaceSessionAnalysis(sessionId,
-            state.LatestAnalysis!.WithoutMetadata<RelationshipLookupMetadata>(null));
+            state.LatestAnalysis!.WithoutModuleMetadata<RelationshipLookupMetadata>());
 
         var desc = InspectPathTests.Describe(sessionId, "Order.Owns");
         await Assert.That(desc.Ok).IsTrue();

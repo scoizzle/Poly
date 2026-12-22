@@ -8,10 +8,10 @@ public class NodeMetadataStoreTests {
         var store = new NodeMetadataStore();
         var node = new Constant(1);
 
-        store.Set(node, new ValueMetadata(10));
-        store.Set(node, new ValueMetadata(20));
+        store.SetForNode(node, new ValueMetadata(10));
+        store.SetForNode(node, new ValueMetadata(20));
 
-        await Assert.That(store.Get<ValueMetadata>(node)!.Value).IsEqualTo(20);
+        await Assert.That(store.GetForNode<ValueMetadata>(node)!.Value).IsEqualTo(20);
     }
 
     // --- RemoveAll ---
@@ -21,12 +21,12 @@ public class NodeMetadataStoreTests {
         var store = new NodeMetadataStore();
         var node = new Constant(1);
 
-        store.Set(node, new ValueMetadata(1));
-        store.Set(node, new LabelMetadata("x"));
+        store.SetForNode(node, new ValueMetadata(1));
+        store.SetForNode(node, new LabelMetadata("x"));
         store.RemoveAll(node);
 
-        await Assert.That(store.Get<ValueMetadata>(node)).IsNull();
-        await Assert.That(store.Get<LabelMetadata>(node)).IsNull();
+        await Assert.That(store.GetForNode<ValueMetadata>(node)).IsNull();
+        await Assert.That(store.GetForNode<LabelMetadata>(node)).IsNull();
     }
 
     [Test]
@@ -35,12 +35,12 @@ public class NodeMetadataStoreTests {
         var nodeA = new Constant(1);
         var nodeB = new Constant(2);
 
-        store.Set(nodeA, new ValueMetadata(1));
-        store.Set(nodeB, new ValueMetadata(2));
+        store.SetForNode(nodeA, new ValueMetadata(1));
+        store.SetForNode(nodeB, new ValueMetadata(2));
         store.RemoveAll(nodeA);
 
-        await Assert.That(store.Get<ValueMetadata>(nodeA)).IsNull();
-        await Assert.That(store.Get<ValueMetadata>(nodeB)!.Value).IsEqualTo(2);
+        await Assert.That(store.GetForNode<ValueMetadata>(nodeA)).IsNull();
+        await Assert.That(store.GetForNode<ValueMetadata>(nodeB)!.Value).IsEqualTo(2);
     }
 
     // --- GetOrAdd ---
@@ -50,7 +50,7 @@ public class NodeMetadataStoreTests {
         var store = new NodeMetadataStore();
         var node = new Constant(1);
 
-        var result = store.GetOrAdd(node, static () => new ValueMetadata(42));
+        var result = store.GetOrAddForNode(node, static () => new ValueMetadata(42));
 
         await Assert.That(result.Value).IsEqualTo(42);
     }
@@ -60,9 +60,9 @@ public class NodeMetadataStoreTests {
         var store = new NodeMetadataStore();
         var node = new Constant(1);
 
-        store.Set(node, new ValueMetadata(7));
+        store.SetForNode(node, new ValueMetadata(7));
         var factoryCalled = false;
-        var result = store.GetOrAdd(node, () => { factoryCalled = true; return new ValueMetadata(99); });
+        var result = store.GetOrAddForNode(node, () => { factoryCalled = true; return new ValueMetadata(99); });
 
         await Assert.That(result.Value).IsEqualTo(7);
         await Assert.That(factoryCalled).IsFalse();
@@ -75,16 +75,16 @@ public class NodeMetadataStoreTests {
         var store = new NodeMetadataStore();
         var node = new Constant(1);
 
-        store.Set(node, new ValueMetadata(1));
-        store.Set(node, new LabelMetadata("a"));
-        store.Set(node, new FlagMetadata(true));
-        store.Set(node, new CountMetadata(10));
-        store.Set(node, new ValueMetadata(99)); // overwrite in overflow
+        store.SetForNode(node, new ValueMetadata(1));
+        store.SetForNode(node, new LabelMetadata("a"));
+        store.SetForNode(node, new FlagMetadata(true));
+        store.SetForNode(node, new CountMetadata(10));
+        store.SetForNode(node, new ValueMetadata(99)); // overwrite in overflow
 
-        await Assert.That(store.Get<ValueMetadata>(node)!.Value).IsEqualTo(99);
-        await Assert.That(store.Get<LabelMetadata>(node)!.Label).IsEqualTo("a");
-        await Assert.That(store.Get<FlagMetadata>(node)!.Flag).IsTrue();
-        await Assert.That(store.Get<CountMetadata>(node)!.Count).IsEqualTo(10);
+        await Assert.That(store.GetForNode<ValueMetadata>(node)!.Value).IsEqualTo(99);
+        await Assert.That(store.GetForNode<LabelMetadata>(node)!.Label).IsEqualTo("a");
+        await Assert.That(store.GetForNode<FlagMetadata>(node)!.Flag).IsTrue();
+        await Assert.That(store.GetForNode<CountMetadata>(node)!.Count).IsEqualTo(10);
     }
 
     // --- Remove<T> ---
@@ -94,12 +94,12 @@ public class NodeMetadataStoreTests {
         var store = new NodeMetadataStore();
         var node = new Constant(1);
 
-        store.Set(node, new ValueMetadata(5));
-        store.Set(node, new LabelMetadata("hello"));
+        store.SetForNode(node, new ValueMetadata(5));
+        store.SetForNode(node, new LabelMetadata("hello"));
         store.Remove<ValueMetadata>(node);
 
-        await Assert.That(store.Get<ValueMetadata>(node)).IsNull();
-        await Assert.That(store.Get<LabelMetadata>(node)!.Label).IsEqualTo("hello");
+        await Assert.That(store.GetForNode<ValueMetadata>(node)).IsNull();
+        await Assert.That(store.GetForNode<LabelMetadata>(node)!.Label).IsEqualTo("hello");
     }
 
     // --- Remove then add a new type (stale inline slot must not resurface) ---
@@ -110,19 +110,19 @@ public class NodeMetadataStoreTests {
         var node = new Constant(1);
 
         // Fill enough distinct types to force inline mode (≤ 4 entries).
-        store.Set(node, new ValueMetadata(1));
-        store.Set(node, new LabelMetadata("a"));
+        store.SetForNode(node, new ValueMetadata(1));
+        store.SetForNode(node, new LabelMetadata("a"));
 
         // Remove the entry in the middle of the inline array, then add a new 3rd
         // type. If the vacated trailing slot was not cleared and later (via the
         // promotion loop) read as a live entry, the removed metadata would leak
         // back into the overflow.
         store.Remove<ValueMetadata>(node);
-        store.Set(node, new FlagMetadata(true));
+        store.SetForNode(node, new FlagMetadata(true));
 
-        await Assert.That(store.Get<ValueMetadata>(node)).IsNull();
-        await Assert.That(store.Get<LabelMetadata>(node)!.Label).IsEqualTo("a");
-        await Assert.That(store.Get<FlagMetadata>(node)!.Flag).IsTrue();
+        await Assert.That(store.GetForNode<ValueMetadata>(node)).IsNull();
+        await Assert.That(store.GetForNode<LabelMetadata>(node)!.Label).IsEqualTo("a");
+        await Assert.That(store.GetForNode<FlagMetadata>(node)!.Flag).IsTrue();
     }
 
     // --- Copy constructor (snapshot) ---
@@ -132,13 +132,61 @@ public class NodeMetadataStoreTests {
         var original = new NodeMetadataStore();
         var node = new Constant(1);
 
-        original.Set(node, new ValueMetadata(1));
+        original.SetForNode(node, new ValueMetadata(1));
         var copy = new NodeMetadataStore(original);
 
-        copy.Set(node, new ValueMetadata(99));
+        copy.SetForNode(node, new ValueMetadata(99));
 
-        await Assert.That(original.Get<ValueMetadata>(node)!.Value).IsEqualTo(1);
-        await Assert.That(copy.Get<ValueMetadata>(node)!.Value).IsEqualTo(99);
+        await Assert.That(original.GetForNode<ValueMetadata>(node)!.Value).IsEqualTo(1);
+        await Assert.That(copy.GetForNode<ValueMetadata>(node)!.Value).IsEqualTo(99);
+    }
+
+    // --- Module metadata is its own namespace ---
+
+    [Test]
+    public async Task GetForNode_OnlyModuleMetadataStored_ReturnsNull() {
+        var store = new NodeMetadataStore();
+        var node = new Constant(1);
+
+        store.SetModule(new ValueMetadata(1));
+
+        await Assert.That(store.GetForNode<ValueMetadata>(node)).IsNull();
+        await Assert.That(store.GetAll(node)).IsEmpty();
+        await Assert.That(store.GetModule<ValueMetadata>()!.Value).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task GetModule_OnlyNodeMetadataStored_ReturnsNull() {
+        var store = new NodeMetadataStore();
+
+        store.SetForNode(new Constant(1), new ValueMetadata(1));
+
+        await Assert.That(store.GetModule<ValueMetadata>()).IsNull();
+    }
+
+    [Test]
+    public async Task NodeOperations_EmptyNodeId_Throw() {
+        var store = new NodeMetadataStore();
+        var node = new Constant(1) { Id = NodeId.Empty };
+
+        await Assert.That(() => store.SetForNode(node, new ValueMetadata(1))).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => store.GetForNode<ValueMetadata>(node)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => store.GetOrAddForNode(node, static () => new ValueMetadata(1))).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => store.GetAll(node)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => store.Remove<ValueMetadata>(node)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => store.RemoveAll(node)).ThrowsExactly<ArgumentException>();
+        await Assert.That(() => store.RemoveAll(NodeId.Empty)).ThrowsExactly<ArgumentException>();
+    }
+
+    [Test]
+    public async Task CopyConstructor_ModuleMetadata_IsIndependentOfOriginal() {
+        var original = new NodeMetadataStore();
+        original.SetModule(new ValueMetadata(1));
+
+        var copy = new NodeMetadataStore(original);
+        original.SetModule(new ValueMetadata(2));
+
+        await Assert.That(copy.GetModule<ValueMetadata>()!.Value).IsEqualTo(1);
     }
 
     // --- Test metadata types ---

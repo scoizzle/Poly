@@ -45,7 +45,7 @@ internal sealed record InsertedImplicitCastMetadata : IAnalysisMetadata {
     public static readonly InsertedImplicitCastMetadata Instance = new();
 }
 
-internal sealed class ConversionCatalogState : IAnalysisMetadata {
+internal sealed class ConversionCatalogState {
     public List<ConversionMetadata> Conversions { get; } = [];
     public HashSet<(NodeId Node, bool Implicit, ConversionKind Kind, string Source, string Target)> Seen { get; } = [];
 }
@@ -63,7 +63,7 @@ public static class ConversionMetadataExtensions {
 
         /// <summary>Every conversion recorded for the analyzed tree, in traversal order.</summary>
         public IReadOnlyList<ConversionMetadata> GetConversions() =>
-            provider.GetMetadata<ConversionCatalogMetadata>(null)?.Conversions ?? [];
+            provider.GetModuleMetadata<ConversionCatalogMetadata>()?.Conversions ?? [];
 
         /// <summary>Every implicit conversion recorded for the analyzed tree.</summary>
         public IReadOnlyList<ConversionMetadata> FindImplicitConversions() =>
@@ -94,11 +94,7 @@ internal static class ConversionRecorder {
         if (!classification.Exists
             || (isImplicit && classification.Kind is ConversionKind.Identity))
             return;
-        var state = context.GetMetadata<ConversionCatalogState>(null);
-        if (state is null) {
-            state = new ConversionCatalogState();
-            context.SetMetadata(null, state);
-        }
+        var state = context.GetOrAddState(static () => new ConversionCatalogState());
         var key = (node.Id, isImplicit, classification.Kind, sourceType.FullName, targetType.FullName);
         if (!state.Seen.Add(key))
             return;
@@ -114,8 +110,8 @@ internal static class ConversionRecorder {
     }
 
     public static void Publish(AnalysisContext context) {
-        var state = context.GetMetadata<ConversionCatalogState>(null);
-        context.SetMetadata(null, new ConversionCatalogMetadata(
+        var state = context.GetState<ConversionCatalogState>();
+        context.SetModuleMetadata(new ConversionCatalogMetadata(
             state is null ? [] : [.. state.Conversions]));
     }
 }

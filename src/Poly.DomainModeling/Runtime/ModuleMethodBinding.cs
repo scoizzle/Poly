@@ -54,7 +54,7 @@ internal static class ModuleMethodBinding {
                     Recurse(i.ThenBranch),
                     i.ElseBranch is null ? null : Recurse(i.ElseBranch)),
                 Return r => r.Value is null ? r : new Return(Recurse(r.Value)),
-                Assignment a => a with { Id = Poly.AbstractSyntax.NodeId.NewId(), Destination = Recurse(a.Destination), Value = Recurse(a.Value) },
+                Assignment a => a with { Destination = Recurse(a.Destination), Value = Recurse(a.Value) },
                 Invoke inv => new Invoke(
                     Recurse(inv.Delegate),
                     [.. inv.Arguments.Select(Recurse)]) {

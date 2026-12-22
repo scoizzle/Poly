@@ -1,10 +1,10 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
-using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -67,8 +67,8 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
 
         var index = BuildMutationTargetIndex(domain, typeLookup, relationships);
 
-        context.SetMetadata(default, typeLookup);
-        context.SetMetadata(default, relationships);
+        context.SetModuleMetadata(typeLookup);
+        context.SetModuleMetadata(relationships);
         context.SetMetadata(domain, new DomainCatalogMetadata(
             Domain: domain,
             Types: typeLookup,

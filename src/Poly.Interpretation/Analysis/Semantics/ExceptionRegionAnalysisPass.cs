@@ -1,5 +1,5 @@
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Analysis.Semantics;
@@ -44,7 +44,7 @@ public sealed record ExceptionRegionEntry(
 
 /// <summary>
 /// Metadata containing the complete exception region table for an analyzed tree.
-/// Stored on the root node (null key) by <see cref="ExceptionRegionAnalyzer"/>.
+/// Published as module metadata by <see cref="ExceptionRegionAnalyzer"/>.
 /// </summary>
 public sealed record ExceptionRegionMetadata(
     IReadOnlyList<ExceptionRegionEntry> Regions
@@ -63,10 +63,10 @@ public sealed record InProtectedRegionMetadata(
 
 /// <summary>
 /// Per-traversal mutable accumulator for <see cref="ExceptionRegionAnalyzer"/>.
-/// Stored on <see cref="AnalysisContext"/> metadata (null key) so each
-/// <c>Analyze()</c> call gets a fresh instance.
+/// <see cref="AnalysisContext"/> state, so each <c>Analyze()</c> call gets a fresh instance
+/// and the result never sees it.
 /// </summary>
-internal sealed class ExceptionRegionState : IAnalysisMetadata {
+internal sealed class ExceptionRegionState {
     public List<ExceptionRegionEntry> Regions { get; } = new();
     public HashSet<NodeId> ProtectedNodeIds { get; } = new();
     public int Depth { get; set; }
@@ -88,11 +88,7 @@ internal sealed class ExceptionRegionAnalyzer : INodeAnalyzer {
         // Get or create per-traversal state. Reuses existing state from parent
         // node traversal so ProtectedNodeIds and Regions are shared across the
         // entire tree.
-        var state = context.GetMetadata<ExceptionRegionState>(null);
-        if (state is null) {
-            state = new ExceptionRegionState();
-            context.SetMetadata(null, state);
-        }
+        var state = context.GetOrAddState(static () => new ExceptionRegionState());
 
         bool isRootEntry = state.Depth == 0;
         state.Depth++;
@@ -126,7 +122,7 @@ internal sealed class ExceptionRegionAnalyzer : INodeAnalyzer {
         // and all children have been fully processed. Store the region table.
         // Always store even if empty (consistent API — consumers always find metadata).
         if (state.Depth == 0) {
-            context.SetMetadata(null, new ExceptionRegionMetadata(state.Regions.AsReadOnly()));
+            context.SetModuleMetadata(new ExceptionRegionMetadata([.. state.Regions]));
         }
     }
 
@@ -261,7 +257,7 @@ public static class ExceptionRegionAnalysisExtensions {
         /// Gets the exception region table for the analyzed tree, if available.
         /// </summary>
         public IReadOnlyList<ExceptionRegionEntry>? GetExceptionRegions() {
-            return provider.GetMetadata<ExceptionRegionMetadata>(null)?.Regions;
+            return provider.GetModuleMetadata<ExceptionRegionMetadata>()?.Regions;
         }
 
         /// <summary>

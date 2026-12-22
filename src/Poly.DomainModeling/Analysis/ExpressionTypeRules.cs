@@ -1,3 +1,6 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 
 using Add = Poly.DomainModeling.Ontology.Add;
@@ -5,9 +8,6 @@ using Divide = Poly.DomainModeling.Ontology.Divide;
 using Modulo = Poly.DomainModeling.Ontology.Modulo;
 using Multiply = Poly.DomainModeling.Ontology.Multiply;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
-using Poly.DomainModeling.Meaning;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -210,7 +210,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             ParameterAccess { Name: var parameter } => parameters?.ContainsKey(parameter) != true,
             _ => false,
         };
-        context.GetOrAddMetadata(domain, () => new UntypedSitesMetadata()).Add(new UntypedSite(
+        UntypedSitesMetadata.Add(context, domain, new UntypedSite(
             expr, consumer, typeName, $"cannot determine the type of '{PrintedText(context, expr)}': {reason}", unknownName));
     }
 
@@ -222,7 +222,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.SemanticUntypedExpression);
             return;
         }
-        context.GetOrAddMetadata(domain, () => new UntypedSitesMetadata()).Add(new UntypedSite(
+        UntypedSitesMetadata.Add(context, domain, new UntypedSite(
             null, consumer, typeName, $"cannot determine the type '{typeName}': it {Unmodeled(domain, typeName)}"));
     }
 

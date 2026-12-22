@@ -43,7 +43,7 @@ public sealed class DomainSuite {
         var filled = parent.ImportedContracts
             .Select(c => c.SourceKind == ContractSourceKind.InternalDomain ? FillInternal(c) : c)
             .ToList();
-        return parent with { ImportedContracts = filled };
+        return parent with { Id = parent.Id, ImportedContracts = filled };
     }
 
     private ImportedContract FillInternal(ImportedContract declared) {

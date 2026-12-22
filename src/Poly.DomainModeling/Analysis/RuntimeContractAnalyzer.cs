@@ -1,6 +1,6 @@
-using Poly.DomainModeling.Ontology;
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -59,7 +59,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
                         : null))
             .ToList();
 
-        context.SetMetadata(default, new RelationshipContractMetadata(contracts));
+        context.SetModuleMetadata(new RelationshipContractMetadata(contracts));
     }
 
     private static void PublishEntitySubscriptionDispatchPlan(AnalysisContext context, Entity entity) {
@@ -70,7 +70,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
             return;
         }
 
-        if (context.GetMetadata<RelationshipContractMetadata>(default) is not RelationshipContractMetadata relationshipContracts) {
+        if (context.GetModuleMetadata<RelationshipContractMetadata>() is not RelationshipContractMetadata relationshipContracts) {
             return;
         }
 
@@ -97,7 +97,7 @@ internal sealed class RuntimeContractAnalyzer : INodeAnalyzer {
             return;
         }
 
-        if (context.GetMetadata<RelationshipContractMetadata>(default) is not RelationshipContractMetadata relationshipContracts) {
+        if (context.GetModuleMetadata<RelationshipContractMetadata>() is not RelationshipContractMetadata relationshipContracts) {
             return;
         }
 

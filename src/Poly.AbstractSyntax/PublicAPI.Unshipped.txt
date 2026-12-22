@@ -9,13 +9,11 @@ Poly.AbstractSyntax.Analysis.AnalysisContext.AnalysisDiagnosticConfiguration.get
 Poly.AbstractSyntax.Analysis.AnalysisContext.ClearMetadata(Poly.AbstractSyntax.Node! node) -> void
 Poly.AbstractSyntax.Analysis.AnalysisContext.ClearMetadata(Poly.AbstractSyntax.NodeId nodeId) -> void
 Poly.AbstractSyntax.Analysis.AnalysisContext.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.Diagnostic!>!
-Poly.AbstractSyntax.Analysis.AnalysisContext.GetMetadata<TMetadata>(Poly.AbstractSyntax.Node? node) -> TMetadata?
 Poly.AbstractSyntax.Analysis.AnalysisContext.GetOrAddMetadata<TMetadata>(Poly.AbstractSyntax.Node! node, System.Func<TMetadata!>! factory) -> TMetadata!
 Poly.AbstractSyntax.Analysis.AnalysisContext.HasErrors.get -> bool
 Poly.AbstractSyntax.Analysis.AnalysisContext.Layer.get -> Poly.Introspection.ITypeNameLookup!
 Poly.AbstractSyntax.Analysis.AnalysisContext.Metadata.get -> Poly.AbstractSyntax.Analysis.NodeMetadataStore!
 Poly.AbstractSyntax.Analysis.AnalysisContext.ReportDiagnostic(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Analysis.DiagnosticSeverity severity, string! message, string? code = null) -> void
-Poly.AbstractSyntax.Analysis.AnalysisContext.SetMetadata<TMetadata>(Poly.AbstractSyntax.Node? node, TMetadata! metadata) -> void
 Poly.AbstractSyntax.Analysis.AnalysisContext.Settings.get -> Poly.AbstractSyntax.Analysis.AnalysisSettings!
 Poly.AbstractSyntax.Analysis.AnalysisContext.TypeSystem.get -> Poly.Introspection.ITypeSystem!
 Poly.AbstractSyntax.Analysis.AnalysisDiagnosticConfiguration
@@ -49,7 +47,6 @@ Poly.AbstractSyntax.Analysis.AnalysisResult.Deconstruct(out Poly.AbstractSyntax.
 Poly.AbstractSyntax.Analysis.AnalysisResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.Diagnostic!>!
 Poly.AbstractSyntax.Analysis.AnalysisResult.Diagnostics.init -> void
 Poly.AbstractSyntax.Analysis.AnalysisResult.Equals(Poly.AbstractSyntax.Analysis.AnalysisResult? other) -> bool
-Poly.AbstractSyntax.Analysis.AnalysisResult.GetMetadata<TMetadata>(Poly.AbstractSyntax.Node? node) -> TMetadata?
 Poly.AbstractSyntax.Analysis.AnalysisResult.HasErrors.get -> bool
 Poly.AbstractSyntax.Analysis.AnalysisResult.HasErrors.init -> void
 Poly.AbstractSyntax.Analysis.AnalysisResult.Metadata.get -> Poly.AbstractSyntax.Analysis.INodeMetadataProvider!
@@ -237,21 +234,14 @@ Poly.AbstractSyntax.Analysis.INodeAnalyzer
 Poly.AbstractSyntax.Analysis.INodeAnalyzer.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
 Poly.AbstractSyntax.Analysis.INodeAnalyzer.PassName.get -> string!
 Poly.AbstractSyntax.Analysis.INodeMetadataProvider
-Poly.AbstractSyntax.Analysis.INodeMetadataProvider.GetMetadata<TMetadata>(Poly.AbstractSyntax.Node? node) -> TMetadata?
 Poly.AbstractSyntax.Analysis.ITypeDefinitionNodeProvider
 Poly.AbstractSyntax.Analysis.ITypeDefinitionNodeProvider.GetTypeDefinition(Poly.AbstractSyntax.Nodes.TypeDefinitionNode! node) -> Poly.Introspection.ITypeDefinition?
 Poly.AbstractSyntax.Analysis.ITypeDefinitionNodeProvider.GetTypeDefinitionNodes() -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>!
 Poly.AbstractSyntax.Analysis.NodeAnalyzerExtensions
 Poly.AbstractSyntax.Analysis.NodeMetadataStore
-Poly.AbstractSyntax.Analysis.NodeMetadataStore.Get<TMetadata>(Poly.AbstractSyntax.Node? node) -> TMetadata?
-Poly.AbstractSyntax.Analysis.NodeMetadataStore.GetAll(Poly.AbstractSyntax.Node? node) -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Analysis.IAnalysisMetadata!>!
-Poly.AbstractSyntax.Analysis.NodeMetadataStore.GetOrAdd<TMetadata>(Poly.AbstractSyntax.Node? node, System.Func<TMetadata!>! factory) -> TMetadata!
 Poly.AbstractSyntax.Analysis.NodeMetadataStore.NodeMetadataStore() -> void
 Poly.AbstractSyntax.Analysis.NodeMetadataStore.NodeMetadataStore(Poly.AbstractSyntax.Analysis.NodeMetadataStore! source) -> void
-Poly.AbstractSyntax.Analysis.NodeMetadataStore.Remove<TMetadata>(Poly.AbstractSyntax.Node? node) -> void
-Poly.AbstractSyntax.Analysis.NodeMetadataStore.RemoveAll(Poly.AbstractSyntax.Node? node) -> void
 Poly.AbstractSyntax.Analysis.NodeMetadataStore.RemoveAll(Poly.AbstractSyntax.NodeId nodeId) -> void
-Poly.AbstractSyntax.Analysis.NodeMetadataStore.Set<TMetadata>(Poly.AbstractSyntax.Node? node, TMetadata! data) -> void
 Poly.AbstractSyntax.Analysis.NodeReplacementMetadataExtensions
 Poly.AbstractSyntax.Analysis.NodeReplacementMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalysisContext!)
 Poly.AbstractSyntax.Analysis.NodeReplacementMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalysisContext!).SetNodeReplacement(Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Node! replacement) -> void
@@ -1642,10 +1632,7 @@ static Poly.AbstractSyntax.NodeExtensions.Or(this Poly.AbstractSyntax.Node! left
 static Poly.AbstractSyntax.NodeExtensions.Subtract(this Poly.AbstractSyntax.Node! left, Poly.AbstractSyntax.Node! right) -> Poly.AbstractSyntax.Nodes.Subtract!
 static Poly.AbstractSyntax.NodeExtensions.VisitChildren(this Poly.AbstractSyntax.Node! node, System.Action<Poly.AbstractSyntax.Node!>! visit) -> void
 static Poly.AbstractSyntax.NodeExtensions.Wrap(object? value) -> Poly.AbstractSyntax.Nodes.Constant!
-static Poly.AbstractSyntax.NodeId.FromHash(string! content) -> Poly.AbstractSyntax.NodeId
-static Poly.AbstractSyntax.NodeId.FromPosition(int line, int column, string? name = null) -> Poly.AbstractSyntax.NodeId
 static Poly.AbstractSyntax.NodeId.NewId() -> Poly.AbstractSyntax.NodeId
-static Poly.AbstractSyntax.NodeId.Parse(string! value) -> Poly.AbstractSyntax.NodeId
 static Poly.AbstractSyntax.NodeId.explicit operator string!(Poly.AbstractSyntax.NodeId id) -> string!
 static Poly.AbstractSyntax.NodeId.operator !=(Poly.AbstractSyntax.NodeId left, Poly.AbstractSyntax.NodeId right) -> bool
 static Poly.AbstractSyntax.NodeId.operator ==(Poly.AbstractSyntax.NodeId left, Poly.AbstractSyntax.NodeId right) -> bool
@@ -1943,7 +1930,6 @@ Poly.AbstractSyntax.Nodes.Parameter.Attributes.get -> System.Collections.Generic
 Poly.AbstractSyntax.Nodes.Parameter.Attributes.init -> void
 Poly.AbstractSyntax.Nodes.Parameter.Modifier.get -> Poly.AbstractSyntax.Nodes.ParameterModifier
 Poly.AbstractSyntax.Nodes.Parameter.Modifier.init -> void
-Poly.AbstractSyntax.NodeId.TryGetPosition(out int line, out int column) -> bool
 Poly.AbstractSyntax.Node.Location.get -> Poly.AbstractSyntax.SourceLocation?
 Poly.AbstractSyntax.Node.Location.init -> void
 Poly.AbstractSyntax.SourceLocation
@@ -1960,3 +1946,22 @@ static Poly.AbstractSyntax.SourceLocation.operator !=(Poly.AbstractSyntax.Source
 static Poly.AbstractSyntax.SourceLocation.operator ==(Poly.AbstractSyntax.SourceLocation left, Poly.AbstractSyntax.SourceLocation right) -> bool
 ~override Poly.AbstractSyntax.SourceLocation.Equals(object obj) -> bool
 ~override Poly.AbstractSyntax.SourceLocation.ToString() -> string
+Poly.AbstractSyntax.Analysis.AnalysisContext.GetMetadata<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata?
+Poly.AbstractSyntax.Analysis.AnalysisContext.GetModuleMetadata<TMetadata>() -> TMetadata?
+Poly.AbstractSyntax.Analysis.AnalysisContext.GetOrAddState<TState>(System.Func<TState!>! factory) -> TState!
+Poly.AbstractSyntax.Analysis.AnalysisContext.GetState<TState>() -> TState?
+Poly.AbstractSyntax.Analysis.AnalysisContext.SetMetadata<TMetadata>(Poly.AbstractSyntax.Node! node, TMetadata! metadata) -> void
+Poly.AbstractSyntax.Analysis.AnalysisContext.SetModuleMetadata<TMetadata>(TMetadata! metadata) -> void
+Poly.AbstractSyntax.Analysis.AnalysisResult.GetMetadata<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata?
+Poly.AbstractSyntax.Analysis.AnalysisResult.GetModuleMetadata<TMetadata>() -> TMetadata?
+Poly.AbstractSyntax.Analysis.INodeMetadataProvider.GetMetadata<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata?
+Poly.AbstractSyntax.Analysis.INodeMetadataProvider.GetModuleMetadata<TMetadata>() -> TMetadata?
+Poly.AbstractSyntax.Analysis.NodeMetadataStore.GetAll(Poly.AbstractSyntax.Node! node) -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Analysis.IAnalysisMetadata!>!
+Poly.AbstractSyntax.Analysis.NodeMetadataStore.GetForNode<TMetadata>(Poly.AbstractSyntax.Node! node) -> TMetadata?
+Poly.AbstractSyntax.Analysis.NodeMetadataStore.GetModule<TMetadata>() -> TMetadata?
+Poly.AbstractSyntax.Analysis.NodeMetadataStore.GetOrAddForNode<TMetadata>(Poly.AbstractSyntax.Node! node, System.Func<TMetadata!>! factory) -> TMetadata!
+Poly.AbstractSyntax.Analysis.NodeMetadataStore.Remove<TMetadata>(Poly.AbstractSyntax.Node! node) -> void
+Poly.AbstractSyntax.Analysis.NodeMetadataStore.RemoveAll(Poly.AbstractSyntax.Node! node) -> void
+Poly.AbstractSyntax.Analysis.NodeMetadataStore.SetForNode<TMetadata>(Poly.AbstractSyntax.Node! node, TMetadata! data) -> void
+Poly.AbstractSyntax.Analysis.NodeMetadataStore.SetModule<TMetadata>(TMetadata! data) -> void
+Poly.AbstractSyntax.Analysis.NodeMetadataStore.RemoveModule<TMetadata>() -> void

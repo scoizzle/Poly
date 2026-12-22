@@ -1,7 +1,7 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
-using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -43,7 +43,7 @@ public static class DomainSemanticLookupExtensions {
             return null;
         }
 
-        var dtlm = analysis.GetMetadata<DomainTypeLookupMetadata>(default);
+        var dtlm = analysis.GetModuleMetadata<DomainTypeLookupMetadata>();
         if (dtlm is not null) {
             var catalog = analysis.GetCatalog(dtlm.Domain);
             if (catalog is not null
@@ -71,7 +71,7 @@ public static class DomainSemanticLookupExtensions {
         Domain? domain = null) {
         if (domain is not null)
             return analysis.GetCatalog(domain)?.Types;
-        return analysis.GetMetadata<DomainTypeLookupMetadata>(default);
+        return analysis.GetModuleMetadata<DomainTypeLookupMetadata>();
     }
 
     /// <summary>
@@ -83,7 +83,7 @@ public static class DomainSemanticLookupExtensions {
         Domain? domain = null) {
         if (domain is not null)
             return analysis.GetCatalog(domain)?.Relationships;
-        return analysis.GetMetadata<RelationshipLookupMetadata>(default);
+        return analysis.GetModuleMetadata<RelationshipLookupMetadata>();
     }
 
     /// <summary>
@@ -273,7 +273,7 @@ public static class DomainSemanticLookupExtensions {
     }
 
     public static IReadOnlyList<Relationship> GetOutboundRelationships(this AnalysisResult analysis, string entityName) {
-        var rcm = analysis.GetMetadata<RelationshipContractMetadata>(default);
+        var rcm = analysis.GetModuleMetadata<RelationshipContractMetadata>();
         if (rcm is not null) {
             return rcm.Contracts
                 .Where(c => string.Equals(c.SourceEntityName, entityName, StringComparison.Ordinal))
@@ -288,7 +288,7 @@ public static class DomainSemanticLookupExtensions {
     }
 
     public static IReadOnlyList<Relationship> GetInboundRelationships(this AnalysisResult analysis, string entityName) {
-        var rcm = analysis.GetMetadata<RelationshipContractMetadata>(default);
+        var rcm = analysis.GetModuleMetadata<RelationshipContractMetadata>();
         if (rcm is not null) {
             return rcm.Contracts
                 .Where(c => string.Equals(c.TargetEntityName, entityName, StringComparison.Ordinal))

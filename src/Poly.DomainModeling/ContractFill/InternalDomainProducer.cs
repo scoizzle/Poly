@@ -56,6 +56,7 @@ public sealed class InternalDomainProducer {
         var produced = Produce(source);
 
         return declared with {
+            Id = declared.Id,
             Types = MergeUniqueBy(declared.Types, produced.Types, static t => t.Name),
             Enums = MergeUniqueBy(declared.Enums, produced.Enums, static e => e.Name),
             Entities = MergeUniqueBy(declared.Entities, produced.Entities, static n => n),

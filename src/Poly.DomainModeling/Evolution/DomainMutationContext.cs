@@ -1,10 +1,10 @@
+using Poly.AbstractSyntax;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
 using Action = Poly.DomainModeling.Ontology.Action;
-using Poly.AbstractSyntax;
-using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Evolution;
 
@@ -105,6 +105,15 @@ internal sealed class DomainMutationContext {
         NotUnderstood = NotUnderstood,
     };
 
+    /// <summary>
+    /// The next version of <paramref name="element"/>: whatever <paramref name="transform"/> changes, it is
+    /// still the same domain element, so it keeps its <see cref="Node.Id"/> across the evolution.
+    /// </summary>
+    internal static T Evolve<T>(T element, Func<T, T> transform) where T : Node {
+        var next = transform(element);
+        return next.Id == element.Id ? next : (T)((Node)next with { Id = element.Id });
+    }
+
     // --- Generic list helpers for ApplyTo methods ---
 
     /// <summary>
@@ -121,7 +130,7 @@ internal sealed class DomainMutationContext {
     private bool TryReplaceInList<T>(List<T> list, Func<T, bool> match, Func<T, T> transform) where T : Node {
         for (int i = 0; i < list.Count; i++) {
             if (match(list[i])) {
-                var result = transform(list[i]);
+                var result = Evolve(list[i], transform);
                 list[i] = result;
                 ModifiedNodes.Add(result);
                 return true;
@@ -147,7 +156,7 @@ internal sealed class DomainMutationContext {
         for (int i = 0; i < Types.Count; i++) {
             if (Types[i] is Entity e && string.Equals(e.Name, entityName, StringComparison.Ordinal)) {
                 if (!hasTarget(e)) return false;
-                var result = rebuildEntity(e);
+                var result = Evolve(e, rebuildEntity);
                 Types[i] = result;
                 ModifiedNodes.Add(result);
                 return true;
@@ -172,7 +181,7 @@ internal sealed class DomainMutationContext {
             e => e.Navigations.Any(r => string.Equals(r.Name, name, StringComparison.Ordinal)),
             e => e with {
                 Navigations = e.Navigations.Select(r =>
-                    string.Equals(r.Name, name, StringComparison.Ordinal) ? transform(r) : r).ToList()
+                    string.Equals(r.Name, name, StringComparison.Ordinal) ? Evolve(r, transform) : r).ToList()
             }, notFoundMessage);
 
     public void UpdateImportedContract(
@@ -242,9 +251,10 @@ internal sealed class DomainMutationContext {
                     Stages = e.Stages.Select(s =>
                         string.Equals(s.Name, stageName, StringComparison.Ordinal)
                             ? s with {
+                                Id = s.Id,
                                 Actions = s.Actions.Select(a =>
                                     string.Equals(a.Name, actionName, StringComparison.Ordinal)
-                                        ? transform(a) : a).ToList()
+                                        ? Evolve(a, transform) : a).ToList()
                             }
                             : s).ToList()
                 }, notFoundMessage);
@@ -256,7 +266,7 @@ internal sealed class DomainMutationContext {
                 e => e.Actions.Any(a => string.Equals(a.Name, actionName, StringComparison.Ordinal)),
                 e => e with {
                     Actions = e.Actions.Select(a =>
-                    string.Equals(a.Name, actionName, StringComparison.Ordinal) ? transform(a) : a).ToList()
+                    string.Equals(a.Name, actionName, StringComparison.Ordinal) ? Evolve(a, transform) : a).ToList()
                 }))
             return;
 
@@ -275,8 +285,9 @@ internal sealed class DomainMutationContext {
                 Stages = e.Stages.Select(s => s.Actions.Any(a =>
                 string.Equals(a.Name, actionName, StringComparison.Ordinal))
                     ? s with {
+                        Id = s.Id,
                         Actions = s.Actions.Select(a =>
-                        string.Equals(a.Name, actionName, StringComparison.Ordinal) ? transform(a) : a).ToList()
+                        string.Equals(a.Name, actionName, StringComparison.Ordinal) ? Evolve(a, transform) : a).ToList()
                     }
                     : s).ToList()
             }, notFoundMessage);
@@ -294,7 +305,7 @@ internal sealed class DomainMutationContext {
             e => e.Stages.Any(s => string.Equals(s.Name, stageName, StringComparison.Ordinal)),
             e => e with {
                 Stages = e.Stages.Select(s =>
-                string.Equals(s.Name, stageName, StringComparison.Ordinal) ? transform(s) : s).ToList()
+                string.Equals(s.Name, stageName, StringComparison.Ordinal) ? Evolve(s, transform) : s).ToList()
             }, notFoundMessage);
     }
 
@@ -304,7 +315,7 @@ internal sealed class DomainMutationContext {
             e => e.Properties.Any(p => string.Equals(p.Name, propertyName, StringComparison.Ordinal)),
             e => e with {
                 Properties = e.Properties.Select(p =>
-                string.Equals(p.Name, propertyName, StringComparison.Ordinal) ? transform(p) : p).ToList()
+                string.Equals(p.Name, propertyName, StringComparison.Ordinal) ? Evolve(p, transform) : p).ToList()
             }, notFoundMessage);
 
     public void UpdateRelationshipStage(
@@ -318,8 +329,9 @@ internal sealed class DomainMutationContext {
                 Navigations = e.Navigations.Select(r =>
                     string.Equals(r.Name, relationshipName, StringComparison.Ordinal)
                         ? r with {
+                            Id = r.Id,
                             Stages = r.Stages.Select(s =>
-                            string.Equals(s.Name, stageName, StringComparison.Ordinal) ? transform(s) : s).ToList()
+                            string.Equals(s.Name, stageName, StringComparison.Ordinal) ? Evolve(s, transform) : s).ToList()
                         }
                         : r).ToList()
             }, notFoundMessage);
@@ -331,7 +343,7 @@ internal sealed class DomainMutationContext {
             e => e with {
                 Navigations = e.Navigations.Select(r =>
                     string.Equals(r.Name, name, StringComparison.Ordinal)
-                        ? r with { Policies = r.Policies.Append(policy).ToList() }
+                        ? r with { Id = r.Id, Policies = r.Policies.Append(policy).ToList() }
                         : r).ToList()
             }, notFoundMessage);
 
@@ -344,7 +356,7 @@ internal sealed class DomainMutationContext {
             e => e with {
                 Navigations = e.Navigations.Select(r =>
                     string.Equals(r.Name, name, StringComparison.Ordinal)
-                        ? r with { Policies = r.Policies.Where(p => !string.Equals(p.Name, policyName, StringComparison.Ordinal)).ToList() }
+                        ? r with { Id = r.Id, Policies = r.Policies.Where(p => !string.Equals(p.Name, policyName, StringComparison.Ordinal)).ToList() }
                         : r).ToList()
             }, notFoundMessage);
 

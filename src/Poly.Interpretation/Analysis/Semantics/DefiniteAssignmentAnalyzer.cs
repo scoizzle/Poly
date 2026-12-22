@@ -1,5 +1,5 @@
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Analysis.Semantics;
@@ -22,7 +22,7 @@ internal sealed class DefiniteAssignmentAnalyzer : INodeAnalyzer {
                 assigned = [.. assigned];
                 AnalyzeChildrenImpl(context, node, scopeStack, ref assigned);
                 if (lambda.Body is not null)
-                    context.SetMetadata(lambda.Body, new DefiniteAssignmentMetadata([.. assigned]));
+                    context.SetMetadata(lambda.Body, new DefiniteAssignmentMetadata(new HashSet<string>(assigned)));
                 assigned = scopeStack.Pop();
                 return;
 
@@ -161,7 +161,7 @@ internal sealed class DefiniteAssignmentAnalyzer : INodeAnalyzer {
 /// assigned locals.</summary>
 /// <param name="DefinitelyAssigned">Set of variable names that have been
 /// assigned on all paths reaching this point.</param>
-public sealed record DefiniteAssignmentMetadata(HashSet<string> DefinitelyAssigned) : IAnalysisMetadata;
+public sealed record DefiniteAssignmentMetadata(IReadOnlySet<string> DefinitelyAssigned) : IAnalysisMetadata;
 
 public static class DefiniteAssignmentExtensions {
     extension(AnalyzerBuilder builder) {

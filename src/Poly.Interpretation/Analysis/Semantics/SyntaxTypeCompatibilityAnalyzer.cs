@@ -1,11 +1,11 @@
 using System.Collections.Frozen;
 using System.Globalization;
 
-using Poly.Introspection.CommonLanguageRuntime;
-using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Interpretation.Analysis.ConstantFolding;
+using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
@@ -130,7 +130,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         changed |= !ReferenceEquals(fallback, swt.DefaultCase);
         if (!changed)
             return;
-        var rewritten = CopyReplacement(context, swt, id => swt with { Id = id, Cases = cases, DefaultCase = fallback });
+        var rewritten = CopyReplacement(context, swt, swt with { Cases = cases, DefaultCase = fallback });
         context.SetResolvedType(rewritten, target);
         Replace(context, swt, rewritten);
     }
@@ -291,8 +291,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         context.SetResolvedType(cast, targetDefinition);
         context.SetMetadata(cast, InsertedImplicitCastMetadata.Instance);
         Node stated = shift switch {
-            ShiftLeft left => CopyReplacement(context, shift, id => left with { Id = id, RightHandValue = cast }),
-            ShiftRight right => CopyReplacement(context, shift, id => right with { Id = id, RightHandValue = cast }),
+            ShiftLeft left => CopyReplacement(context, shift, left with { RightHandValue = cast }),
+            ShiftRight right => CopyReplacement(context, shift, right with { RightHandValue = cast }),
             _ => throw new InvalidOperationException($"'{shift.GetType().Name}' is not a shift")
         };
         if (context.GetResolvedType(shift) is { } shiftType)
@@ -739,7 +739,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef!));
             context.SetResolvedType(cast, destDef!);
             context.SetMetadata(cast, InsertedImplicitCastMetadata.Instance);
-            var stated = CopyReplacement(context, assignment, id => assignment with { Id = id, Value = cast });
+            var stated = CopyReplacement(context, assignment, assignment with { Value = cast });
             context.SetResolvedType(stated, destDef!);
             Replace(context, assignment, stated);
             return;
@@ -912,7 +912,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
         if (!changed)
             return;
-        var rewritten = CopyReplacement(context, invoke, id => invoke with { Id = id, Arguments = newArgs });
+        var rewritten = CopyReplacement(context, invoke, invoke with { Arguments = newArgs });
         context.SetResolvedMember(rewritten, method);
         Replace(context, invoke, rewritten);
     }
@@ -924,7 +924,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         ITypeDefinition srcDef) {
         if (TryConversionInvoke(context, assignment.Value, destDef, srcDef, implicitOnly: true) is not { } converted)
             return;
-        var rewritten = CopyReplacement(context, assignment, id => assignment with { Id = id, Value = converted });
+        var rewritten = CopyReplacement(context, assignment, assignment with { Value = converted });
         context.SetResolvedType(rewritten, destDef);
         Replace(context, assignment, rewritten);
     }
@@ -939,7 +939,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (classification.Method is null
             || TryConversionInvoke(context, ret.Value, slot.Type, source, implicitOnly: true) is not { } converted)
             return;
-        var rewritten = CopyReplacement(context, ret, id => ret with { Id = id, Value = converted });
+        var rewritten = CopyReplacement(context, ret, ret with { Value = converted });
         context.SetResolvedType(rewritten, slot.Type);
         Replace(context, ret, rewritten);
     }
@@ -1180,12 +1180,11 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         return true;
     }
 
-    /// <summary>Builds a replacement node under a fresh NodeId and copies the original node's identity and
+    /// <summary>Copies onto <paramref name="replacement"/>, a node with its own NodeId, the original node's
     /// binding metadata through an explicit allow-list; pass-computed subtree summaries (such as
     /// <see cref="SideEffectMetadata"/>) and <c>NodeReplacementMetadata</c> are never copied.</summary>
-    private static T CopyReplacement<T>(AnalysisContext context, Node original, Func<NodeId, T> build)
+    private static T CopyReplacement<T>(AnalysisContext context, Node original, T replacement)
         where T : Node {
-        var replacement = build(NodeId.NewId());
         foreach (var metadata in context.Metadata.GetAll(original)) {
             switch (metadata) {
                 case TypeAndMemberResolver.ReturnSlotMetadata returnSlot:

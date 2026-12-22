@@ -1,11 +1,11 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
-using Poly.AbstractSyntax.Analysis;
-using Poly.AbstractSyntax;
-using Poly.DomainModeling.Compile;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -587,8 +587,9 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         }
 
         context.ReportWarning(finding, message, code);
-        context.GetOrAddMetadata(domain, () => new ContractToleranceMetadata())
-            .Add(new ContractToleranceFact(code, DomainElementPath.Resolve(domain, finding), message));
+        var tolerated = context.GetMetadata<ContractToleranceMetadata>(domain) ?? new ContractToleranceMetadata();
+        context.SetMetadata(domain, tolerated.With(
+            new ContractToleranceFact(code, DomainElementPath.Resolve(domain, finding), message)));
     }
 
     private static void RecordBinding(

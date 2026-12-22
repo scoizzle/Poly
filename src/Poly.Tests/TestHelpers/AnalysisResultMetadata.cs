@@ -8,16 +8,23 @@ namespace Poly.Tests.TestHelpers;
 /// the <see cref="AnalysisResult"/> produced by analyze.
 /// </summary>
 internal static class AnalysisResultMetadata {
-    public static AnalysisResult WithoutMetadata<T>(this AnalysisResult analysis, Node? node)
-        where T : class, IAnalysisMetadata {
+    public static AnalysisResult WithoutMetadata<T>(this AnalysisResult analysis, Node node)
+        where T : class, IAnalysisMetadata =>
+        analysis.WithStore(store => store.Remove<T>(node));
+
+    public static AnalysisResult WithoutModuleMetadata<T>(this AnalysisResult analysis)
+        where T : class, IAnalysisMetadata =>
+        analysis.WithStore(static store => store.RemoveModule<T>());
+
+    private static AnalysisResult WithStore(this AnalysisResult analysis, Action<NodeMetadataStore> change) {
         if (analysis.Metadata is not NodeMetadataStore source)
             throw new InvalidOperationException("Analysis metadata is not a NodeMetadataStore.");
         var copy = new NodeMetadataStore(source);
-        copy.Remove<T>(node);
+        change(copy);
         return analysis with { Metadata = copy };
     }
 
-    public static AnalysisResult RebindWithoutMetadata<T>(this AnalysisResult analysis, Domain domain, Node? node)
+    public static AnalysisResult RebindWithoutMetadata<T>(this AnalysisResult analysis, Domain domain, Node node)
         where T : class, IAnalysisMetadata {
         var stripped = analysis.WithoutMetadata<T>(node);
         RuntimeAnalysisCache.Bind(domain, RuntimeAnalysisCache.Session(domain), stripped);

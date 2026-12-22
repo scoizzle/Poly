@@ -1,7 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
-using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Runtime;
 
@@ -192,7 +192,7 @@ public sealed partial class ModuleInstanceExecutor {
     // ── contracts and fields ──────────────────────────────────────────────────
 
     private IEnumerable<RelationshipContract> ContractsFrom(string sourceEntityName) =>
-        (_analysis.GetMetadata<RelationshipContractMetadata>(default)?.Contracts ?? [])
+        (_analysis.GetModuleMetadata<RelationshipContractMetadata>()?.Contracts ?? [])
             .Where(c => string.Equals(c.SourceEntityName, sourceEntityName, StringComparison.Ordinal));
 
     private RelationshipContract? ContractFor(string relationshipName, string sourceEntityName) =>

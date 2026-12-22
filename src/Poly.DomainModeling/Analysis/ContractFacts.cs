@@ -1,6 +1,6 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
-using Poly.AbstractSyntax.Analysis;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -131,17 +131,15 @@ public sealed record ContractToleranceFact(string Code, string ElementPath, stri
 /// action with two internal-typed parameters), and that is one acknowledged failure, not many.
 /// </summary>
 public sealed class ContractToleranceMetadata : IAnalysisMetadata {
-    private readonly List<ContractToleranceFact> _facts = [];
+    public IReadOnlyList<ContractToleranceFact> Facts { get; private init; } = [];
 
-    public IReadOnlyList<ContractToleranceFact> Facts => _facts;
-
-    internal void Add(ContractToleranceFact fact) {
-        if (_facts.Any(existing =>
-                string.Equals(existing.Code, fact.Code, StringComparison.Ordinal)
-                && string.Equals(existing.ElementPath, fact.ElementPath, StringComparison.Ordinal)))
-            return;
-        _facts.Add(fact);
-    }
+    /// <summary>These facts and <paramref name="fact"/>, unless its (code, element path) is already here.</summary>
+    internal ContractToleranceMetadata With(ContractToleranceFact fact) =>
+        Facts.Any(existing =>
+            string.Equals(existing.Code, fact.Code, StringComparison.Ordinal)
+            && string.Equals(existing.ElementPath, fact.ElementPath, StringComparison.Ordinal))
+            ? this
+            : new() { Facts = [.. Facts, fact] };
 }
 
 /// <summary>

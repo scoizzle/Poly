@@ -1,0 +1,286 @@
+using System.Collections.Immutable;
+
+namespace Poly.Extensions.PlSql.Syntax;
+
+/// <summary>Token indexes <c>[Start, End)</c> of one document. The exact source span is <see cref="PlSqlDocument.SpanOf"/>.</summary>
+internal readonly record struct TokenRange(int Start, int End) {
+    public int Length => End - Start;
+}
+
+/// <summary>A name as written and as Oracle looks it up: upper case, or the exact text between double quotes.</summary>
+internal sealed record PlSqlName(TokenRange Range, string Written, string Folded) : PlSqlSyntax(Range);
+
+/// <summary>
+/// What the reader understood of a document, for the binder to lower to Poly nodes. It is not a program: nothing executes
+/// it or generates from it, and it never leaves the module (docs/decisions/2026-12-22-plsql-tree-is-analysis-only.md).
+/// An <c>Unread</c> form stands where a ledger entry covers the source; a name after one may mean what the unread form
+/// declared, so a scope that holds one cannot resolve a name outwards.
+/// </summary>
+internal closed record PlSqlSyntax(TokenRange Range);
+
+/// <summary><c>a.b.c</c> where the grammar allows only a name.</summary>
+internal sealed record PlSqlQualifiedName(TokenRange Range, ImmutableArray<PlSqlName> Parts) : PlSqlSyntax(Range) {
+    public string Folded => string.Join('.', Parts.Select(static part => part.Folded));
+}
+
+// Units.
+
+internal closed record PlSqlUnit(TokenRange Range) : PlSqlSyntax(Range);
+
+/// <summary>A package specification or body. <paramref name="Name"/> is null when the header does not state one.</summary>
+internal sealed record PlSqlPackage(TokenRange Range, PlSqlQualifiedName? Name, bool IsBody, ImmutableArray<PlSqlHeaderProperty> Properties, PlSqlBody Body) : PlSqlUnit(Range);
+
+internal sealed record PlSqlStandaloneSubprogram(TokenRange Range, PlSqlSubprogram Subprogram) : PlSqlUnit(Range);
+
+/// <summary>A block outside any unit, with the labels before it.</summary>
+internal sealed record PlSqlAnonymousBlock(TokenRange Range, PlSqlBlock Block, ImmutableArray<PlSqlLabel> Labels) : PlSqlUnit(Range);
+
+internal sealed record PlSqlUnreadUnit(TokenRange Range) : PlSqlUnit(Range);
+
+/// <summary>The declarations, statements and exception handlers of a package, a subprogram or a block.</summary>
+internal sealed record PlSqlBody(
+    TokenRange Range,
+    ImmutableArray<PlSqlDeclaration> Declarations,
+    ImmutableArray<PlSqlStatement> Statements,
+    ImmutableArray<PlSqlHandler> Handlers) : PlSqlSyntax(Range);
+
+/// <summary><c>WHEN a OR b THEN</c>; no names when the ledger covers them.</summary>
+internal sealed record PlSqlHandler(TokenRange Range, ImmutableArray<PlSqlQualifiedName> Exceptions, ImmutableArray<PlSqlStatement> Statements)
+    : PlSqlSyntax(Range);
+
+// Declarations.
+
+internal closed record PlSqlDeclaration(TokenRange Range) : PlSqlSyntax(Range);
+
+internal sealed record PlSqlVariable(
+    TokenRange Range, PlSqlName Name, bool IsConstant, PlSqlTypeReference Type, bool IsNotNull, PlSqlExpression? Initializer) : PlSqlDeclaration(Range);
+
+internal sealed record PlSqlSubtype(TokenRange Range, PlSqlName Name, PlSqlTypeReference Type, bool IsNotNull) : PlSqlDeclaration(Range);
+
+internal sealed record PlSqlRecordType(TokenRange Range, PlSqlName Name, ImmutableArray<PlSqlField> Fields) : PlSqlDeclaration(Range);
+
+internal sealed record PlSqlField(
+    TokenRange Range, PlSqlName Name, PlSqlTypeReference Type, bool IsNotNull, PlSqlExpression? Initializer) : PlSqlSyntax(Range);
+
+/// <summary>A nested table; an associative array when it has an <paramref name="IndexType"/>; a varray when it has a <paramref name="Limit"/>.</summary>
+internal sealed record PlSqlCollectionType(
+    TokenRange Range, PlSqlName Name, PlSqlTypeReference Element, bool IsNotNull, PlSqlTypeReference? IndexType, PlSqlExpression? Limit)
+    : PlSqlDeclaration(Range);
+
+internal sealed record PlSqlRefCursorType(TokenRange Range, PlSqlName Name, PlSqlTypeReference? ReturnType) : PlSqlDeclaration(Range);
+
+internal sealed record PlSqlException(TokenRange Range, PlSqlName Name) : PlSqlDeclaration(Range);
+
+/// <summary>A cursor; <paramref name="Query"/> is null when it is only declared.</summary>
+internal sealed record PlSqlCursor(
+    TokenRange Range, PlSqlName Name, ImmutableArray<PlSqlParameter> Parameters, PlSqlTypeReference? ReturnType, PlSqlSqlForm? Query)
+    : PlSqlDeclaration(Range);
+
+/// <summary>A pragma; its arguments convert nothing, so they stay tokens.</summary>
+internal sealed record PlSqlPragma(TokenRange Range, PlSqlName Name) : PlSqlDeclaration(Range);
+
+/// <summary>
+/// A procedure or function. <paramref name="Body"/> is null for a declaration without one: a specification's member or a
+/// forward declaration.
+/// </summary>
+internal sealed record PlSqlSubprogram(TokenRange Range, PlSqlSubprogramHeader Header, PlSqlBody? Body) : PlSqlDeclaration(Range);
+
+/// <summary>
+/// A subprogram's header. When <paramref name="IsRead"/> is false the ledger covers it: its parameters are unknown, not
+/// absent. A function has a <paramref name="ReturnType"/>. <paramref name="Properties"/> have no meaning here.
+/// </summary>
+internal sealed record PlSqlSubprogramHeader(
+    TokenRange Range, bool IsFunction, PlSqlQualifiedName? Name, ImmutableArray<PlSqlParameter> Parameters,
+    PlSqlTypeReference? ReturnType, ImmutableArray<PlSqlHeaderProperty> Properties, bool IsRead) : PlSqlSyntax(Range);
+
+internal sealed record PlSqlHeaderProperty(TokenRange Range, PlSqlName Keyword) : PlSqlSyntax(Range);
+
+internal enum PlSqlParameterMode { In, Out, InOut }
+
+internal sealed record PlSqlParameter(
+    TokenRange Range, PlSqlName Name, PlSqlParameterMode Mode, bool IsNoCopy, PlSqlTypeReference Type, PlSqlExpression? Default) : PlSqlSyntax(Range);
+
+/// <summary>A declaration the ledger covers, with the name it declares when that could be told.</summary>
+internal sealed record PlSqlUnreadDeclaration(TokenRange Range, PlSqlName? Name) : PlSqlDeclaration(Range);
+
+// Declared types, as written.
+
+internal closed record PlSqlTypeReference(TokenRange Range) : PlSqlSyntax(Range);
+
+internal sealed record PlSqlNamedType(TokenRange Range, PlSqlQualifiedName Name, PlSqlTypeConstraint? Constraint) : PlSqlTypeReference(Range);
+
+/// <summary><c>DOUBLE PRECISION</c> or <c>LONG RAW</c>.</summary>
+internal sealed record PlSqlTwoWordType(TokenRange Range, PlSqlName First, PlSqlName Second) : PlSqlTypeReference(Range);
+
+/// <summary><c>TIMESTAMP WITH [LOCAL] TIME ZONE</c>; without a zone it is a <see cref="PlSqlNamedType"/>.</summary>
+internal sealed record PlSqlZonedTimestampType(TokenRange Range, PlSqlExpression? Precision, bool IsLocal) : PlSqlTypeReference(Range);
+
+internal sealed record PlSqlIntervalType(TokenRange Range, PlSqlIntervalField From, PlSqlIntervalField To) : PlSqlTypeReference(Range);
+
+/// <summary><c>name%TYPE</c> or <c>name%ROWTYPE</c>.</summary>
+internal sealed record PlSqlAnchoredType(TokenRange Range, PlSqlQualifiedName Anchor, bool IsRowType) : PlSqlTypeReference(Range);
+
+internal closed record PlSqlTypeConstraint(TokenRange Range) : PlSqlSyntax(Range);
+
+internal enum PlSqlLengthUnit { Unstated, Byte, Char }
+
+/// <summary><c>(p)</c>, <c>(p, s)</c> or <c>(n CHAR)</c>; <paramref name="Size"/> is null for <c>*</c>.</summary>
+internal sealed record PlSqlSizeConstraint(TokenRange Range, PlSqlExpression? Size, PlSqlLengthUnit Unit, PlSqlExpression? Scale) : PlSqlTypeConstraint(Range);
+
+/// <summary><c>RANGE low..high</c>.</summary>
+internal sealed record PlSqlRangeConstraint(TokenRange Range, PlSqlExpression Low, PlSqlExpression High) : PlSqlTypeConstraint(Range);
+
+/// <summary>A field of an interval type or literal: <c>DAY(3)</c>, <c>SECOND(2, 6)</c>.</summary>
+internal sealed record PlSqlIntervalField(TokenRange Range, PlSqlName Name, ImmutableArray<PlSqlExpression> Precisions) : PlSqlSyntax(Range);
+
+// Statements. A range includes the closing semicolon.
+
+internal closed record PlSqlStatement(TokenRange Range) : PlSqlSyntax(Range);
+
+internal sealed record PlSqlAssignment(TokenRange Range, PlSqlExpression Target, PlSqlExpression Value) : PlSqlStatement(Range);
+
+internal sealed record PlSqlCall(TokenRange Range, PlSqlExpression Callee) : PlSqlStatement(Range);
+
+internal sealed record PlSqlNullStatement(TokenRange Range) : PlSqlStatement(Range);
+
+internal sealed record PlSqlReturn(TokenRange Range, PlSqlExpression? Value) : PlSqlStatement(Range);
+
+internal sealed record PlSqlRaise(TokenRange Range, PlSqlQualifiedName? Exception) : PlSqlStatement(Range);
+
+internal sealed record PlSqlGoto(TokenRange Range, PlSqlName Label) : PlSqlStatement(Range);
+
+/// <summary><c>&lt;&lt;name&gt;&gt;</c>; it labels the statement after it.</summary>
+internal sealed record PlSqlLabel(TokenRange Range, PlSqlName Name) : PlSqlStatement(Range);
+
+/// <summary><c>EXIT</c>, or <c>CONTINUE</c> when <paramref name="IsContinue"/>.</summary>
+internal sealed record PlSqlExit(TokenRange Range, bool IsContinue, PlSqlName? Label, PlSqlExpression? Condition) : PlSqlStatement(Range);
+
+internal enum PlSqlTransactionAction { Commit, Rollback, Savepoint }
+
+internal sealed record PlSqlTransactionControl(TokenRange Range, PlSqlTransactionAction Action, PlSqlName? Savepoint) : PlSqlStatement(Range);
+
+internal sealed record PlSqlPragmaStatement(TokenRange Range, PlSqlPragma Pragma) : PlSqlStatement(Range);
+
+internal sealed record PlSqlIf(TokenRange Range, ImmutableArray<PlSqlBranch> Branches, ImmutableArray<PlSqlStatement> Else) : PlSqlStatement(Range);
+
+/// <summary>A CASE statement; <paramref name="Selector"/> is null for a searched one.</summary>
+internal sealed record PlSqlCaseStatement(
+    TokenRange Range, PlSqlExpression? Selector, ImmutableArray<PlSqlBranch> Branches, ImmutableArray<PlSqlStatement> Else) : PlSqlStatement(Range);
+
+/// <summary>A guarded body: IF, ELSIF or WHEN, the condition or compared value, and the statements.</summary>
+internal sealed record PlSqlBranch(TokenRange Range, PlSqlExpression Condition, ImmutableArray<PlSqlStatement> Statements) : PlSqlSyntax(Range);
+
+internal sealed record PlSqlLoop(TokenRange Range, ImmutableArray<PlSqlStatement> Statements) : PlSqlStatement(Range);
+
+internal sealed record PlSqlWhile(TokenRange Range, PlSqlExpression Condition, ImmutableArray<PlSqlStatement> Statements) : PlSqlStatement(Range);
+
+/// <summary>
+/// An integer FOR loop. When its head was not read, <paramref name="High"/> is null and <paramref name="Low"/> is the unread
+/// range; <paramref name="Index"/> is null when even the index name was not. <c>REVERSE -1..n</c> and <c>REVERSE (a)..n</c>
+/// are read as reversed unless this unit declares a REVERSE around the loop; one declared in another unit is not seen.
+/// </summary>
+internal sealed record PlSqlNumericFor(
+    TokenRange Range, PlSqlName? Index, bool IsReverse, PlSqlExpression Low, PlSqlExpression? High, ImmutableArray<PlSqlStatement> Statements)
+    : PlSqlStatement(Range);
+
+internal sealed record PlSqlCursorFor(TokenRange Range, PlSqlName Record, PlSqlSqlForm Source, ImmutableArray<PlSqlStatement> Statements)
+    : PlSqlStatement(Range);
+
+internal sealed record PlSqlBlock(TokenRange Range, PlSqlBody Body) : PlSqlStatement(Range);
+
+internal sealed record PlSqlSqlStatement(TokenRange Range, PlSqlSqlForm Sql) : PlSqlStatement(Range);
+
+/// <summary><c>FORALL</c> over dynamic SQL; <paramref name="Bounds"/> runs from FORALL to EXECUTE.</summary>
+internal sealed record PlSqlForAllDynamic(TokenRange Range, PlSqlSqlForm Bounds, PlSqlExecuteImmediate Execute) : PlSqlStatement(Range);
+
+/// <summary>EXECUTE IMMEDIATE. The ledger covers what the text does; the expressions that build it and its binds are read.</summary>
+internal sealed record PlSqlExecuteImmediate(
+    TokenRange Range, PlSqlExpression Text, PlSqlIntoClause? Into, ImmutableArray<PlSqlUsingArgument> Using, PlSqlIntoClause? ReturningInto)
+    : PlSqlStatement(Range);
+
+/// <summary><c>[BULK COLLECT] INTO a, b</c>.</summary>
+internal sealed record PlSqlIntoClause(TokenRange Range, bool IsBulkCollect, ImmutableArray<PlSqlExpression> Targets) : PlSqlSyntax(Range);
+
+/// <summary><c>OPEN cursor FOR text USING …</c>.</summary>
+internal sealed record PlSqlOpenDynamic(TokenRange Range, PlSqlExpression Cursor, PlSqlExpression Text, ImmutableArray<PlSqlUsingArgument> Using)
+    : PlSqlStatement(Range);
+
+internal sealed record PlSqlUsingArgument(TokenRange Range, PlSqlParameterMode Mode, PlSqlExpression Value) : PlSqlSyntax(Range);
+
+internal sealed record PlSqlUnreadStatement(TokenRange Range) : PlSqlStatement(Range);
+
+// SQL.
+
+internal enum PlSqlSqlKeyword { Select, With, Insert, Update, Delete, Merge, Open, Fetch, Close, ForAll, CursorName }
+
+/// <summary>
+/// SQL found by its extent and not parsed: its tokens, without the semicolon or the parentheses around them, and what it
+/// starts with (<see cref="PlSqlSqlKeyword.CursorName"/> for <c>FOR r IN cursor(args)</c>).
+/// </summary>
+internal sealed record PlSqlSqlForm(TokenRange Range, PlSqlSqlKeyword Keyword) : PlSqlSyntax(Range);
+
+// Expressions. Parentheses leave no form; they are inside the range of the expression around them and outside the range of
+// the one between them. A chain such as a || b || c is nested to the left without a limit, so walk it with a loop.
+
+internal closed record PlSqlExpression(TokenRange Range) : PlSqlSyntax(Range);
+
+internal sealed record PlSqlNameExpression(TokenRange Range, PlSqlName Name) : PlSqlExpression(Range);
+
+/// <summary><c>:name</c>.</summary>
+internal sealed record PlSqlBindExpression(TokenRange Range, string Name) : PlSqlExpression(Range);
+
+/// <summary><c>target.name</c>.</summary>
+internal sealed record PlSqlMemberAccess(TokenRange Range, PlSqlExpression Target, PlSqlName Name) : PlSqlExpression(Range);
+
+/// <summary><c>target%name</c>, such as <c>cur%FOUND</c>.</summary>
+internal sealed record PlSqlAttributeAccess(TokenRange Range, PlSqlExpression Target, PlSqlName Name) : PlSqlExpression(Range);
+
+/// <summary><c>target(arguments)</c>: a call, a collection index or a type conversion. Only the binder can tell.</summary>
+internal sealed record PlSqlCallOrIndex(TokenRange Range, PlSqlExpression Target, ImmutableArray<PlSqlArgument> Arguments) : PlSqlExpression(Range);
+
+internal sealed record PlSqlArgument(TokenRange Range, PlSqlName? Name, PlSqlExpression Value) : PlSqlSyntax(Range);
+
+internal sealed record PlSqlNumberLiteral(TokenRange Range, string Text) : PlSqlExpression(Range);
+
+internal sealed record PlSqlStringLiteral(TokenRange Range, string Value, bool IsNational) : PlSqlExpression(Range);
+
+internal sealed record PlSqlBooleanLiteral(TokenRange Range, bool Value) : PlSqlExpression(Range);
+
+internal sealed record PlSqlNullLiteral(TokenRange Range) : PlSqlExpression(Range);
+
+/// <summary><c>DATE '…'</c>, or <c>TIMESTAMP '…'</c> when <paramref name="IsTimestamp"/>.</summary>
+internal sealed record PlSqlDatetimeLiteral(TokenRange Range, bool IsTimestamp, string Value) : PlSqlExpression(Range);
+
+internal sealed record PlSqlIntervalLiteral(TokenRange Range, string Value, PlSqlIntervalField From, PlSqlIntervalField? To) : PlSqlExpression(Range);
+
+internal enum PlSqlUnaryOperator { Not, Plus, Minus }
+
+internal sealed record PlSqlUnary(TokenRange Range, PlSqlUnaryOperator Operator, PlSqlExpression Operand) : PlSqlExpression(Range);
+
+internal enum PlSqlBinaryOperator {
+    Or, And, Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual, Add, Subtract, Concatenate, Multiply, Divide, Power,
+}
+
+internal sealed record PlSqlBinary(TokenRange Range, PlSqlBinaryOperator Operator, PlSqlExpression Left, PlSqlExpression Right) : PlSqlExpression(Range);
+
+internal sealed record PlSqlIsNull(TokenRange Range, PlSqlExpression Operand, bool IsNegated) : PlSqlExpression(Range);
+
+internal sealed record PlSqlLike(TokenRange Range, PlSqlExpression Operand, PlSqlExpression Pattern, PlSqlExpression? Escape, bool IsNegated)
+    : PlSqlExpression(Range);
+
+internal sealed record PlSqlBetween(TokenRange Range, PlSqlExpression Operand, PlSqlExpression Low, PlSqlExpression High, bool IsNegated)
+    : PlSqlExpression(Range);
+
+internal sealed record PlSqlInList(TokenRange Range, PlSqlExpression Operand, ImmutableArray<PlSqlExpression> Items, bool IsNegated)
+    : PlSqlExpression(Range);
+
+/// <summary>A CASE expression; <paramref name="Selector"/> is null for a searched one.</summary>
+internal sealed record PlSqlCaseExpression(
+    TokenRange Range, PlSqlExpression? Selector, ImmutableArray<PlSqlCaseArm> Arms, PlSqlExpression? Else) : PlSqlExpression(Range);
+
+internal sealed record PlSqlCaseArm(TokenRange Range, PlSqlExpression When, PlSqlExpression Then) : PlSqlSyntax(Range);
+
+internal sealed record PlSqlCast(TokenRange Range, PlSqlExpression Operand, PlSqlTypeReference Type) : PlSqlExpression(Range);
+
+/// <summary>An expression the ledger covers.</summary>
+internal sealed record PlSqlUnreadExpression(TokenRange Range) : PlSqlExpression(Range);

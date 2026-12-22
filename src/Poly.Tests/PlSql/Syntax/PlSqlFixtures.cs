@@ -1,0 +1,226 @@
+namespace Poly.Tests.PlSql.Syntax;
+
+internal static class PlSqlFixtures {
+    /// <summary>The demonstration package: a body without its specification.</summary>
+    public const string Demo = """
+        CREATE OR REPLACE PACKAGE BODY demo_pkg IS
+          PROCEDURE find_by_code(p_id OUT NUMBER) IS
+          BEGIN
+            SELECT cust_id INTO p_id FROM customers WHERE code = 42;
+          END find_by_code;
+
+          PROCEDURE since(p_day VARCHAR2, p_n OUT PLS_INTEGER) IS
+            v_text VARCHAR2(40);
+          BEGIN
+            SELECT COUNT(*) INTO p_n FROM customers WHERE created_on >= p_day;
+            v_text := SYSDATE;
+            v_text := 'n=' || p_n;
+          END since;
+
+          PROCEDURE narrow IS
+            v_wide  customers.balance%TYPE;
+            v_small NUMBER(5,0);
+            v_pos   POSITIVE;
+            v_num   NUMBER := '42';
+            v_tag   VARCHAR2(5);
+            v_code  customers.code%TYPE;
+          BEGIN
+            v_small := v_wide;
+            v_pos := v_num;
+            v_tag := v_code;
+          END narrow;
+
+          PROCEDURE dyn(p_tab VARCHAR2) IS
+          BEGIN
+            EXECUTE IMMEDIATE 'DELETE FROM ' || p_tab;
+            UPDATE customers SET code = 7 WHERE cust_id = '100';
+          END dyn;
+        END demo_pkg;
+        /
+        """;
+
+    /// <summary>Every accepted form outside SQL. It has no ledger entry.</summary>
+    public const string Everything = """
+        CREATE OR REPLACE NONEDITIONABLE PACKAGE hr.everything AUTHID CURRENT_USER ACCESSIBLE BY (PACKAGE hr.other) AS
+          c_limit CONSTANT PLS_INTEGER NOT NULL := 10;
+          SUBTYPE t_small IS PLS_INTEGER RANGE -5..5 NOT NULL;
+          TYPE t_rec IS RECORD (id NUMBER(10) NOT NULL := 1, code VARCHAR2(10 CHAR) DEFAULT 'x');
+          TYPE t_map IS TABLE OF t_rec NOT NULL INDEX BY VARCHAR2(30 BYTE);
+          TYPE t_list IS TABLE OF customers%ROWTYPE;
+          TYPE t_array IS VARRAY(10) OF NUMBER(*, 2);
+          TYPE t_varying IS VARYING ARRAY (5) OF DATE;
+          TYPE t_ref IS REF CURSOR RETURN customers%ROWTYPE;
+          TYPE t_weak IS REF CURSOR;
+          CURSOR c_declared(p NUMBER := 1) RETURN t_rec;
+          e_bad EXCEPTION;
+          PRAGMA EXCEPTION_INIT(e_bad, -20001);
+          FUNCTION f(a NUMBER, b IN OUT NOCOPY t_rec, c OUT VARCHAR2, d IN DATE DEFAULT SYSDATE) RETURN hr.other.t_x%TYPE
+            DETERMINISTIC PARALLEL_ENABLE RESULT_CACHE RELIES_ON (customers);
+          PROCEDURE p;
+        END everything;
+        /
+        CREATE PACKAGE BODY hr.everything AS
+          v_double DOUBLE PRECISION;
+          v_raw LONG RAW;
+          v_ts TIMESTAMP(6);
+          v_tz TIMESTAMP(3) WITH TIME ZONE;
+          v_ltz TIMESTAMP WITH LOCAL TIME ZONE;
+          v_ym INTERVAL YEAR(4) TO MONTH;
+          v_ds INTERVAL DAY(2) TO SECOND(6);
+          "Mixed Case" NUMBER := .5;
+
+          FUNCTION f(a NUMBER, b IN OUT NOCOPY t_rec, c OUT VARCHAR2, d IN DATE DEFAULT SYSDATE) RETURN hr.other.t_x%TYPE
+            DETERMINISTIC PARALLEL_ENABLE RESULT_CACHE RELIES_ON (customers) IS
+            FUNCTION inner_f(x NUMBER) RETURN NUMBER;
+            FUNCTION inner_f(x NUMBER) RETURN NUMBER IS
+            BEGIN
+              RETURN (x);
+            END inner_f;
+          BEGIN
+            IF a > 1 AND NOT b.id IS NULL OR c IS NOT NULL THEN
+              c := q'[it's]' || N'x' || 'it''s';
+            ELSIF a BETWEEN 1 AND 2 AND a NOT BETWEEN 3 AND 4 THEN
+              b.code := CASE a WHEN 1 THEN 'one' WHEN 2 THEN 'two' ELSE NULL END;
+            ELSE
+              c := CASE WHEN c LIKE 'a%' ESCAPE '\' THEN 'y' WHEN c NOT LIKE 'b%' THEN 'n' END;
+            END IF;
+            CASE a
+              WHEN 1 THEN NULL;
+              WHEN 2 THEN p;
+              ELSE RAISE e_bad;
+            END CASE;
+            CASE WHEN a IN (1, 2, 3) THEN p(); WHEN a NOT IN (4) THEN p; END CASE;
+            <<outer_loop>>
+            LOOP
+              EXIT outer_loop WHEN a = 1;
+              CONTINUE WHEN a <> 2;
+              EXIT;
+            END LOOP outer_loop;
+            WHILE a != 5 LOOP
+              CONTINUE outer_loop;
+            END LOOP;
+            FOR i IN REVERSE 1..10 LOOP
+              v_double := -i ** -2 * (a + 1.5e-3) / 10f - +10d;
+            END LOOP;
+            <<named>>
+            DECLARE
+              v_local t_map;
+              PRAGMA AUTONOMOUS_TRANSACTION;
+            BEGIN
+              v_local('k').id := f(a, c => c, b => b)(1).x;
+              v_local.DELETE;
+              v_local.DELETE('k');
+              GOTO named;
+            EXCEPTION
+              WHEN NO_DATA_FOUND OR hr.other.e_x THEN
+                RAISE;
+              WHEN OTHERS THEN
+                RAISE_APPLICATION_ERROR(-20001, SQLERRM);
+            END named;
+            v_tz := CAST(d AS TIMESTAMP WITH TIME ZONE);
+            v_ts := DATE '2020-01-01' + INTERVAL '1' DAY + INTERVAL '1-2' YEAR(4) TO MONTH - TIMESTAMP '2020-01-01 00:00:00';
+            IF cur%FOUND AND SQL%ROWCOUNT > 0 AND TRUE AND a ^= 1 AND a ~= 2 AND a >= 1 AND a <= 9 AND a < 8 THEN
+              :new.id := :b1;
+            END IF;
+            PRAGMA INLINE(p, 'YES');
+            COMMIT;
+            COMMIT WORK;
+            SAVEPOINT sp;
+            ROLLBACK TO SAVEPOINT sp;
+            ROLLBACK TO sp;
+            ROLLBACK;
+            RETURN NULL;
+          END f;
+
+          PROCEDURE p IS
+          BEGIN
+            RETURN;
+          END;
+        BEGIN
+          v_double := 1;
+        EXCEPTION
+          WHEN OTHERS THEN NULL;
+        END everything;
+        /
+        CREATE PROCEDURE standalone(p NUMBER) AUTHID DEFINER AS
+        BEGIN
+          NULL;
+        END;
+        /
+        DECLARE
+          x NUMBER;
+        BEGIN
+          x := 1;
+        END;
+        /
+        """;
+
+    /// <summary>Words that only their context makes keywords, and subprograms local to a block. It has no ledger entry.</summary>
+    public const string Context = """
+        CREATE PACKAGE BODY k IS
+          x loop := 1;
+          PROCEDURE first_one IS BEGIN x := 1; END first_one;
+          PROCEDURE loop(elsif NUMBER, reverse NUMBER) IS
+            PROCEDURE hidden IS BEGIN NULL; END hidden;
+          BEGIN
+            FOR i IN 1..loop LOOP
+              WHILE loop > elsif LOOP
+                x := loop + 1;
+              END LOOP;
+            END LOOP;
+            FOR i IN REVERSE reverse..10 LOOP NULL; END LOOP;
+            FOR i IN reverse + 1..10 LOOP NULL; END LOOP;
+            IF elsif > 1 THEN x := elsif; ELSIF loop = 1 THEN LOOP EXIT; END LOOP; END IF;
+            DECLARE
+              PROCEDURE hidden IS BEGIN NULL; END;
+            BEGIN
+              hidden;
+            END;
+          END loop;
+          PROCEDURE last_one IS BEGIN x := 1; END last_one;
+        END k;
+        /
+        <<one>> <<two>>
+        DECLARE
+          PROCEDURE hidden IS BEGIN NULL; END;
+        BEGIN
+          hidden;
+        END two;
+        /
+        """;
+
+    /// <summary>Every SQL and dynamic SQL form.</summary>
+    public const string Sql = """
+        CREATE PACKAGE BODY sql_forms IS
+          CURSOR c_one(p NUMBER) IS SELECT id, CASE WHEN a = 1 THEN 2 END FROM t WHERE id = p FOR UPDATE;
+          CURSOR c_two RETURN t%ROWTYPE IS WITH q AS (SELECT 1 FROM dual) SELECT * FROM q;
+          PROCEDURE p IS
+          BEGIN
+            SELECT a BULK COLLECT INTO l FROM t@remote;
+            INSERT INTO t (a) VALUES (1) RETURNING a INTO v;
+            DELETE FROM t WHERE a = 1;
+            DELETE t;
+            WITH q AS (SELECT 1 a FROM dual) SELECT a INTO v FROM q;
+            MERGE INTO t USING s ON (t.a = s.a) WHEN MATCHED THEN UPDATE SET t.b = s.b;
+            OPEN c_one(1);
+            OPEN rc FOR SELECT a FROM t;
+            OPEN rc FOR (SELECT a FROM t);
+            FETCH c_one INTO v;
+            CLOSE c_one;
+            FORALL i IN 1..l.COUNT INSERT INTO t VALUES l(i);
+            FOR r IN (SELECT a FROM t) LOOP
+              v := r.a;
+            END LOOP;
+            FOR r IN c_one(1) LOOP
+              v := r.b;
+            END LOOP;
+            OPEN rc FOR v_sql USING a, IN b;
+            OPEN rc FOR 'select ' || x;
+            EXECUTE IMMEDIATE 'x' BULK COLLECT INTO l, m USING a, OUT b, IN OUT c RETURNING INTO d;
+            FORALL i IN INDICES OF l SAVE EXCEPTIONS EXECUTE IMMEDIATE v_sql USING l(i);
+            v := 1;
+          END p;
+        END sql_forms;
+        /
+        """;
+}

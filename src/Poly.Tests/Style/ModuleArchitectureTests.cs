@@ -75,8 +75,8 @@ public class ModuleArchitectureTests {
             ["Ingestion"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "Ingestion"),
             // The one module that may use the C# compiler; only a composition root or a test reaches it.
             ["CSharp.Roslyn"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "CSharp", "Ingestion", "CSharp.Roslyn"),
-            // Oracle's types and conversions: a leaf over the core, which the PL/SQL front end is built on.
-            ["PlSql"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "PlSql"),
+            // The PL/SQL front end: Oracle's types and conversions, and the reader over the grammar engine and the ledger contracts.
+            ["PlSql"] = Edges("Grammar", "Introspection", "AbstractSyntax", "Interpretation", "Ingestion", "PlSql"),
             ["Compile"] = AllBelow("Verification", "Compile"),
             ["Mcp"] = AllBelow("Verification", "Compile", "Mcp"),
             ["Root"] = AllBelow("CSharp.Roslyn", "Verification", "Compile", "Mcp", "Root"),
@@ -668,7 +668,7 @@ public class ModuleArchitectureTests {
 
     [Test]
     public async Task Guard_PlSqlReferencesOnlyCoreModules_NoRoslynNoSqlite() =>
-        await AssertReferencesOnlyCoreModules(typeof(Poly.Extensions.PlSql.OracleTypeSystem).Assembly);
+        await AssertReferencesOnlyCoreModules(typeof(Poly.Extensions.PlSql.OracleTypeSystem).Assembly, "Poly.Grammar", "Poly.Extensions.Ingestion");
 
     [Test]
     public async Task Guard_PlSqlIsALeaf_NoCoreModuleOrExtensionReferencesIt() {
@@ -684,7 +684,7 @@ public class ModuleArchitectureTests {
         }
     }
 
-    private static async Task AssertReferencesOnlyCoreModules(Assembly assembly) {
+    private static async Task AssertReferencesOnlyCoreModules(Assembly assembly, params string[] alsoAllowed) {
         var name = assembly.GetName().Name!;
         var leaf = SolutionProjects().Single(project => project.Name == name);
         var probes = new Dictionary<string, string>(StringComparer.Ordinal) {
@@ -717,8 +717,8 @@ public class ModuleArchitectureTests {
                     pending.Enqueue(System.Reflection.Assembly.Load(reference));
             }
         }
-        var offenders = seen.Where(static name =>
-            name is not ("Poly.Introspection" or "Poly.AbstractSyntax" or "Poly.Interpretation")
+        var offenders = seen.Where(name =>
+            name is not ("Poly.Introspection" or "Poly.AbstractSyntax" or "Poly.Interpretation") && !alsoAllowed.Contains(name)
             && (!name.StartsWith("System.", StringComparison.Ordinal) || name.Contains("sqlite", StringComparison.OrdinalIgnoreCase)));
         await Assert.That(seen.Contains("Poly.Interpretation")).IsTrue().Because("the walk must see the real closure");
         await Assert.That(string.Join(", ", offenders)).IsEmpty();

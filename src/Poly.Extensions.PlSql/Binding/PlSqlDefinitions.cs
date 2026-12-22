@@ -23,7 +23,7 @@ internal sealed class PlSqlUnresolved : PlSqlDefinition {
 
 internal sealed record PlSqlRecordField(string Name, ITypeDefinition Type);
 
-/// <summary>A RECORD type, or the %ROWTYPE of a cursor when <paramref name="isRowType"/>.</summary>
+/// <summary>A RECORD type, or the %ROWTYPE of a table or cursor when <paramref name="isRowType"/>.</summary>
 internal sealed class PlSqlRecord(string name, IReadOnlyList<PlSqlRecordField> fields, bool isRowType = false) : PlSqlDefinition(name) {
     public IReadOnlyList<PlSqlRecordField> Fields { get; } = fields;
     public bool IsRowType { get; } = isRowType;

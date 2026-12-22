@@ -7,7 +7,7 @@ namespace Poly.Extensions.PlSql.Binding;
 
 /// <summary>What declared types are.</summary>
 internal sealed partial class PlSqlLowering {
-    private const int MaxFraction = 9;
+    private PlSqlPredefinedTypes Predefined(PlSqlScope scope) => new(_session, expression => StaticInteger(expression, scope));
 
     private PlSqlUnresolved Refuse(PlSqlScope scope, TokenRange range, string construct) {
         Report(scope, range, PlSqlReason.Unresolved(construct));
@@ -42,7 +42,8 @@ internal sealed partial class PlSqlLowering {
         _ => null,
     };
 
-    /// <summary>A cursor's %ROWTYPE. Without a RETURN only its query says it, and the query is not read.</summary>
+    /// <summary>A cursor's %ROWTYPE, and the one place that decides it. INTERIM RULE: without a RETURN only its query says it, and
+    /// until P13b and P13c read queries it is unresolved, which the query's own entry (PLSQL0204) explains.</summary>
     private ITypeDefinition RowTypeOf(PlSqlCursorSymbol cursor) => cursor.RowType.Resolve(() =>
         cursor.Cursor.ReturnType is not { } type ? PlSqlUnresolved.Type : AsRow(Resolve(type, cursor.Scope), cursor.Name))
         ?? Refuse(cursor.Scope, cursor.Cursor.Range, "type that depends on itself");
@@ -65,10 +66,8 @@ internal sealed partial class PlSqlLowering {
             PlSqlNamedType named => ResolveNamed(named, scope),
             PlSqlTwoWordType { First.Folded: "DOUBLE" } => Number,
             PlSqlTwoWordType => Refuse(scope, reference.Range, "type"),
-            PlSqlZonedTimestampType zoned => Precision(zoned.Precision, 6, scope) is { } fraction
-                ? new OracleTimestampType(zoned.IsLocal ? OracleTimeZone.WithLocalTimeZone : OracleTimeZone.WithTimeZone, fraction)
-                : Refuse(scope, reference.Range, "type constraint"),
-            PlSqlIntervalType interval => ResolveInterval(interval, scope),
+            PlSqlZonedTimestampType zoned => (ITypeDefinition?)Predefined(scope).Of(zoned) ?? Refuse(scope, reference.Range, "type constraint"),
+            PlSqlIntervalType interval => (ITypeDefinition?)Predefined(scope).Of(interval) ?? Refuse(scope, reference.Range, "type constraint"),
             PlSqlAnchoredType anchored => ResolveAnchor(anchored, scope),
         };
     }
@@ -77,7 +76,7 @@ internal sealed partial class PlSqlLowering {
         var parts = named.Name.Parts;
         var reference = FindInScopes(parts, scope);
         if (reference is { Symbols: [], IsHidden: false }) {
-            if (WithoutStandard(parts) is [{ Folded: var word }] && Predefined(word) is { } predefined)
+            if (WithoutStandard(parts) is [{ Folded: var word }] && PlSqlPredefinedTypes.Named(word) is { } predefined)
                 return Constrained(predefined, word, named.Constraint, scope);
             reference = FindOutside(parts, scope);
         }
@@ -92,97 +91,27 @@ internal sealed partial class PlSqlLowering {
         };
     }
 
-    private static ITypeDefinition? Predefined(string word) => word switch {
-        "SYS_REFCURSOR" => PlSqlCursorType.SysRefCursor,
-        "TIMESTAMP_UNCONSTRAINED" => new OracleTimestampType(OracleTimeZone.None, MaxFraction),
-        "TIMESTAMP_TZ_UNCONSTRAINED" => new OracleTimestampType(OracleTimeZone.WithTimeZone, MaxFraction),
-        "TIMESTAMP_LTZ_UNCONSTRAINED" => new OracleTimestampType(OracleTimeZone.WithLocalTimeZone, MaxFraction),
-        "YMINTERVAL_UNCONSTRAINED" => new OracleYearToMonthType(MaxFraction),
-        "DSINTERVAL_UNCONSTRAINED" => new OracleDayToSecondType(MaxFraction, MaxFraction),
-        // The system's own names are more than words of the language, such as NUMBER NOT NULL; a name has no blank.
-        _ => OracleTypeSystem.Shared.Bind(word) is { } type && !word.Contains(' ') ? type : null,
-    };
-
     /// <summary>The type with a written constraint. <paramref name="word"/> is the predefined name it constrains, or null for
     /// a user's subtype.</summary>
     private ITypeDefinition Constrained(ITypeDefinition type, string? word, PlSqlTypeConstraint? constraint, PlSqlScope scope) {
         if (constraint is null)
-            return word is "CHAR" or "CHARACTER" or "NCHAR" && type is OracleCharacterType text ? new OracleCharacterType(text.Kind, 1) : type;
-        var constrained = constraint switch {
-            PlSqlSizeConstraint size => Sized(type, word, size, scope),
-            PlSqlRangeConstraint range => type is OracleType oracle && OracleNumerics.IntegerRange(oracle) is var (low, high)
-                && StaticInteger(range.Low, scope) is { } from && StaticInteger(range.High, scope) is { } to && from >= low && to <= high && from <= to
-                    ? new OracleIntegerRangeType((int)from, (int)to) : null,
-        };
-        if (constrained is null)
+            return PlSqlPredefinedTypes.WithoutConstraint(type, word);
+        if (Predefined(scope).Constrained(type, word, constraint) is not { } constrained)
             return Refuse(scope, constraint.Range, "type constraint");
         return type is OracleType { NotNull: true } ? constrained with { NotNull = true } : constrained;
     }
 
-    private OracleType? Sized(ITypeDefinition type, string? word, PlSqlSizeConstraint size, PlSqlScope scope) {
-        var value = size.Size is null ? null : StaticInteger(size.Size, scope);
-        var scale = size.Scale is null ? null : StaticInteger(size.Scale, scope);
-        // A size that is not known here is not the same as none.
-        if ((size.Size is not null && value is null) || (size.Scale is not null && scale is null) || (size.Unit is not PlSqlLengthUnit.Unstated && type is not OracleCharacterType))
-            return null;
-        switch (type) {
-            case OracleCharacterType { Length: null } text when value is >= 1 and <= OracleType.MaxLength && scale is null
-                && !(text.IsNational && size.Unit is not PlSqlLengthUnit.Unstated):
-                return new OracleCharacterType(text.Kind, (int)value, SemanticsOf(size.Unit));
-            case OracleRawType { Length: null } when value is >= 1 and <= OracleType.MaxLength && scale is null:
-                return new OracleRawType((int)value);
-            // FLOAT's size counts binary digits.
-            case OracleNumberType { Precision: null } when word is "FLOAT":
-                return value is >= 1 and <= 126 && scale is null ? OracleNumerics.Number : null;
-            case OracleNumberType when word is "NUMBER" or "DECIMAL" or "DEC" or "NUMERIC" || (word is null && type is OracleNumberType { Precision: null }):
-                if (size.Size is null && scale is null)
-                    return OracleNumerics.Number;
-                return (value ?? OracleNumberType.MaxPrecision) is >= 1 and <= OracleNumberType.MaxPrecision and var precision && (scale ?? 0) is >= -84 and <= 127 and var digits
-                    ? new OracleNumberType((int)precision, (int)digits) : null;
-            case OracleTimestampType { TimeZone: var zone } when value is >= 0 and <= MaxFraction && scale is null:
-                return new OracleTimestampType(zone, (int)value);
-            case OracleSimpleType { Kind: OracleSimpleKind.URowId } urowid when value is >= 1 and <= 4000 && scale is null:
-                return urowid;
-            default:
-                return null;
-        }
-    }
-
-    /// <summary>A length in the session's own unit is the same type as one without a unit.</summary>
-    private OracleLengthSemantics SemanticsOf(PlSqlLengthUnit unit) => unit switch {
-        PlSqlLengthUnit.Unstated => OracleLengthSemantics.Session,
-        PlSqlLengthUnit.Byte => SessionSpelling(OracleLengthSemantics.Byte),
-        PlSqlLengthUnit.Char => SessionSpelling(OracleLengthSemantics.Char),
-    };
-
-    private OracleLengthSemantics SessionSpelling(OracleLengthSemantics semantics) => semantics == _session ? OracleLengthSemantics.Session : semantics;
-
     private ITypeDefinition SessionSpelling(ITypeDefinition type) =>
         type is OracleCharacterType { IsNational: false, Length: not null } text && text.Semantics == _session
             ? new OracleCharacterType(text.Kind, text.Length) { NotNull = text.NotNull } : type;
-
-    private int? Precision(PlSqlExpression? stated, int unstated, PlSqlScope scope) =>
-        stated is null ? unstated : StaticInteger(stated, scope) is { } value and >= 0 and <= MaxFraction ? (int)value : null;
-
-    private ITypeDefinition ResolveInterval(PlSqlIntervalType interval, PlSqlScope scope) {
-        switch (interval) {
-            case { From: { Name.Folded: "YEAR", Precisions: [] or [_] }, To: { Name.Folded: "MONTH", Precisions: [] } }
-                when Precision(interval.From.Precisions.FirstOrDefault(), 2, scope) is { } years:
-                return new OracleYearToMonthType(years);
-            case { From: { Name.Folded: "DAY", Precisions: [] or [_] }, To: { Name.Folded: "SECOND", Precisions: [] or [_] } }
-                when Precision(interval.From.Precisions.FirstOrDefault(), 2, scope) is { } days
-                    && Precision(interval.To.Precisions.FirstOrDefault(), 6, scope) is { } fraction:
-                return new OracleDayToSecondType(days, fraction);
-            default:
-                return Refuse(scope, interval.Range, "type constraint");
-        }
-    }
 
     private ITypeDefinition ResolveAnchor(PlSqlAnchoredType anchored, PlSqlScope scope) {
         var parts = anchored.Anchor.Parts;
         var reference = FindInScopes(parts, scope);
         if (reference is { Symbols: [], IsHidden: false })
             reference = FindOutside(parts, scope);
+        if (reference is { Symbols: [], IsHidden: false } && ResolveTableAnchor(anchored, scope) is { } fromTable)
+            return fromTable;
         switch (reference.Symbols) {
             case [PlSqlUnreadSymbol]:
                 return PlSqlUnresolved.Type;
@@ -203,6 +132,33 @@ internal sealed partial class PlSqlLowering {
                 break;
         }
         return Refuse(scope, anchored.Range, anchored.IsRowType ? "row type anchor" : "type anchor");
+    }
+
+    /// <summary>
+    /// What a table of the schema says: <c>[owner.]table.column%TYPE</c> without the column's NOT NULL, which an anchor does
+    /// not take, or <c>[owner.]table%ROWTYPE</c>. Null when no table is known to be the one, or its column has no known type.
+    /// </summary>
+    private ITypeDefinition? ResolveTableAnchor(PlSqlAnchoredType anchored, PlSqlScope scope) {
+        var parts = anchored.Anchor.Parts;
+        var count = anchored.IsRowType ? parts.Length : parts.Length - 1;
+        // A package of the name is what the name means, and it does not declare the rest of it or may in text that was not read.
+        if (count is not (1 or 2) || _packages.Exists(package => package.Name == parts[0].Folded
+            || (count == 2 && package.Name == parts[1].Folded && (package.Schema is null || package.Schema == parts[0].Folded))))
+            return null;
+        if (_schema.Find(count == 2 ? parts[0].Folded : null, parts[count - 1].Folded) is not { } table)
+            return null;
+        if (!anchored.IsRowType)
+            return table.Find(parts[^1].Folded)?.Type;
+        if (!_rowTypes.TryGetValue(table, out var row)) {
+            row = new PlSqlRecord($"{table.Name}%ROWTYPE", [.. table.Row.Select(static column => new PlSqlRecordField(column.Name, column.Type ?? (ITypeDefinition)PlSqlUnresolved.Type))], isRowType: true);
+            _rowTypes.Add(table, row);
+        }
+        if (row.Fields.Count == 0)
+            return null;
+        // Said here once, so that the uses of the field add nothing.
+        if (row.Fields.Any(static field => field.Type is PlSqlUnresolved))
+            Report(scope, anchored.Range, PlSqlReason.Unresolved("column type of a row type anchor"));
+        return row;
     }
 
     private static bool IsResolving(PlSqlVariableSymbol variable) => variable.LazyType.IsResolving;

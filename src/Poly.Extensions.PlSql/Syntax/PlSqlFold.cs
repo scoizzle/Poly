@@ -169,7 +169,7 @@ internal static class PlSqlFold {
 
     private static PlSqlTypeReference TypeIn(Match match) => Type(Child(match, "type"));
 
-    private static PlSqlTypeReference Type(Match match) {
+    public static PlSqlTypeReference Type(Match match) {
         var range = RangeOf(match);
         return match.PatternName switch {
             "named" => new PlSqlNamedType(range, QualifiedName(match.Children[0]), Optional(match, "type-constraint", Constraint)),

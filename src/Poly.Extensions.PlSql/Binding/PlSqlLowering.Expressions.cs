@@ -58,7 +58,7 @@ internal sealed partial class PlSqlLowering {
         var precisions = new List<int>();
         foreach (var field in interval.To is { } to ? new[] { interval.From, to } : [interval.From]) {
             foreach (var stated in field.Precisions) {
-                if (Precision(stated, 0, scope) is not { } precision) {
+                if (Predefined(scope).Precision(stated, 0) is not { } precision) {
                     Report(scope, field.Range, PlSqlReason.Unresolved("type constraint"));
                     return Unresolved(scope, interval.Range, new Constant(interval.Value));
                 }

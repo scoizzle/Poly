@@ -5,6 +5,7 @@ using System.Text;
 using Poly.AbstractSyntax.Analysis;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Binding;
+using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
@@ -14,7 +15,10 @@ namespace Poly.Extensions.PlSql;
 /// <summary>
 /// Reads Oracle PL/SQL packages, subprograms and blocks and states every implicit conversion their code outside SQL applies.
 /// Source it does not understand, a name it does not find and a pair of types Oracle documents no conversion for are ledger
-/// entries. It has no schema yet, so a request with references is refused and a type anchored to a table is an entry.
+/// entries. A request's references are schema files, which say the types of the tables that <c>%TYPE</c> and <c>%ROWTYPE</c>
+/// name and are no documents of the package: DDL (<c>.sql</c>), read in the order given as one script, or an export of
+/// ALL_TAB_COLUMNS (<c>.csv</c>, <c>.json</c>). A malformed one is an <see cref="ArgumentException"/>, because a partial schema
+/// would give wrong types; a type anchored to a table that no file defines in full is an entry.
 /// </summary>
 public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
     /// <summary>What a character length without a unit counts: <c>BYTE</c> (the default, as Oracle's) or <c>CHAR</c>.</summary>
@@ -34,8 +38,7 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
     public IngestResult Ingest(SourcePackageRequest request, CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(request);
         var (session, includeExplicit) = ReadOptions(request);
-        if (request.References.Count > 0)
-            throw new ArgumentException("PL/SQL has no references to read yet.", nameof(request));
+        var schema = ReadSchema(request, session, cancellationToken);
 
         var ledger = new List<CoverageLedgerEntry>();
         var documents = new List<SourceDocument>();
@@ -66,7 +69,7 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
         return ExecutionStack.RunOnParseStack(() => {
             var set = PlSqlSourceSet.Read(texts);
             cancellationToken.ThrowIfCancellationRequested();
-            var lowered = PlSqlLowering.Lower(set, session, cancellationToken);
+            var lowered = PlSqlLowering.Lower(set, schema, session, cancellationToken);
             var analysis = new AnalyzerBuilder().AddAnalyzer(new PlSqlBinder(lowered.Types, lowered.Members)).UseConversionMetadata().Build()
                 .Analyze(lowered.Root, settings: AnalysisSettings.Default.With<ITypeSystem>(OracleTypeSystem.Shared));
             ledger.AddRange(set.Coverage.Entries);
@@ -74,6 +77,35 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             return new IngestResult(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer,
                 Facts(analysis.GetConversions(), lowered, includeExplicit), new CoverageLedger(ledger), CountMembers(set, ledger));
         });
+    }
+
+    private static SchemaCatalog ReadSchema(SourcePackageRequest request, OracleLengthSemantics session, CancellationToken cancellationToken) {
+        var files = new List<(string Path, string Text)>();
+        foreach (var path in request.References) {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!SchemaCatalog.IsSchemaFile(path))
+                throw new ArgumentException($"'{path}' is not a schema file: PL/SQL reads .sql, .csv and .json.", nameof(request));
+            byte[] bytes;
+            try {
+                bytes = File.ReadAllBytes(path);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException) {
+                throw new ArgumentException($"The schema file '{path}' cannot be read: {exception.Message}", nameof(request), exception);
+            }
+            try {
+                files.Add((path, StrictUtf8.GetString(bytes)));
+            }
+            catch (DecoderFallbackException exception) {
+                var line = bytes.AsSpan(0, Math.Clamp(exception.Index, 0, bytes.Length)).Count((byte)'\n') + 1;
+                throw new ArgumentException(new SchemaFileException(path, line, "the file is not UTF-8").Message, nameof(request), exception);
+            }
+        }
+        try {
+            return SchemaCatalog.Read(files, session, cancellationToken);
+        }
+        catch (SchemaFileException exception) {
+            throw new ArgumentException(exception.Message, nameof(request), exception);
+        }
     }
 
     private static (OracleLengthSemantics Session, bool IncludeExplicit) ReadOptions(SourcePackageRequest request) {

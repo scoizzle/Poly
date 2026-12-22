@@ -58,7 +58,9 @@ internal static class CSharpSpelling {
                 _ => null,
             };
             if (declaration is not null && model.GetDeclaredSymbol(declaration) is { } symbol)
-                return symbol.ToDisplayString(Member);
+                // Displayed alike, the two parameterless constructors would count as one member.
+                return symbol is IMethodSymbol { MethodKind: MethodKind.StaticConstructor }
+                    ? $"static {symbol.ToDisplayString(Member)}" : symbol.ToDisplayString(Member);
         }
         return null;
     }

@@ -167,7 +167,7 @@ public class PolyConversionsTests {
         var stated = RequestOf(directory, "--lang-version", "12", "--define", "A", "--define", "B", "--implicit-only").Options;
         await Assert.That(stated["LangVersion"]).IsEqualTo("12");
         await Assert.That(stated["DefineConstants"]).IsEqualTo("A;B");
-        await Assert.That(stated["IncludeExplicit"]).IsEqualTo("false");
+        await Assert.That(stated["IncludeExplicit"]).IsEqualTo("true").Because("a filter does not change what was found");
     }
 
     [Test]

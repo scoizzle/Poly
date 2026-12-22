@@ -146,7 +146,7 @@ public class RoslynConversionOracleTests {
             context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze);
             context.EnableConcurrentExecution();
             context.RegisterOperationAction(OnConversion, OperationKind.Conversion);
-            context.RegisterOperationAction(OnOther, OperationKind.DelegateCreation, OperationKind.Coalesce, OperationKind.Spread,
+            context.RegisterOperationAction(OnOther, OperationKind.DelegateCreation, OperationKind.Coalesce, OperationKind.CoalesceAssignment, OperationKind.Spread,
                 OperationKind.CompoundAssignment, OperationKind.DeconstructionAssignment, OperationKind.Loop);
         }
 
@@ -176,6 +176,11 @@ public class RoslynConversionOracleTests {
                     break;
                 case ICoalesceOperation coalesce when !coalesce.ValueConversion.IsIdentity:
                     Others.Add(At(coalesce.Value.Syntax));
+                    break;
+                // An int stored in an int?: the value is not nullable where the target is.
+                case ICoalesceAssignmentOperation { Target.Type: { IsValueType: true } target } assignment
+                    when !SymbolEqualityComparer.Default.Equals(target, assignment.Type):
+                    Others.Add(At(assignment.Value.Syntax));
                     break;
                 case ISpreadOperation spread when !spread.ElementConversion.IsIdentity:
                     Others.Add(At(spread.Syntax));

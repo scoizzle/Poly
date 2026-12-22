@@ -61,8 +61,7 @@ internal static class ConversionsCommand {
                     PolyCommand.LastValue(parseResult, framework),
                     parseResult.GetValue(references) ?? [],
                     PolyCommand.LastValue(parseResult, langVersion),
-                    parseResult.GetValue(defines) ?? [],
-                    IncludeExplicit: !filter.ImplicitOnly);
+                    parseResult.GetValue(defines) ?? []);
                 var request = await input.ToRequestAsync(cancellationToken);
                 var result = frontEnd.Ingest(request, cancellationToken);
                 var matched = result.Conversions.Where(filter.Matches).ToList();

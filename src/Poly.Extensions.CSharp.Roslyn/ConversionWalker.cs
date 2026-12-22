@@ -64,13 +64,17 @@ internal sealed class ConversionWalker(
                 continue;
             // nameof evaluates nothing, so its operand converts nothing; a type there has no operation of its own.
             if (OperationCoverage.ExclusionOf(operation.Kind) is { } exclusion
-                && !(operation.Kind is OperationKind.None && IsInNameOf(operation)))
+                && !(operation.Kind is OperationKind.None && (IsStackAlloc(operation.Syntax) || IsInNameOf(operation))))
                 NotWalked(operation.Syntax, exclusion);
             Collect(operation);
             foreach (var child in operation.ChildOperations)
                 pending.Push(child);
         }
     }
+
+    // Its size and elements are children, and Collect states the one conversion of its own.
+    private static bool IsStackAlloc(SyntaxNode syntax) =>
+        syntax is StackAllocArrayCreationExpressionSyntax or ImplicitStackAllocArrayCreationExpressionSyntax;
 
     private static bool IsInNameOf(IOperation operation) {
         for (var parent = operation.Parent; parent is not null; parent = parent.Parent) {
@@ -104,15 +108,13 @@ internal sealed class ConversionWalker(
                     ("interpolated string", CSharpConversionNames.InterpolatedStringHandler));
                 break;
             // Roslyn has no operation for stackalloc and states no conversion, but the pointer becomes a span here.
-            case {
-                Kind: OperationKind.None, Type: INamedTypeSymbol span,
-                Syntax: StackAllocArrayCreationExpressionSyntax or ImplicitStackAllocArrayCreationExpressionSyntax,
-            }:
+            case { Kind: OperationKind.None, Type: INamedTypeSymbol span } when IsStackAlloc(operation.Syntax):
                 AddTargetTyped(operation, span, isImplicit: true, ("stackalloc", CSharpConversionNames.StackAlloc));
                 break;
             case ICompoundAssignmentOperation compound:
                 AddCompound(compound);
                 break;
+            // A predefined ++ takes and returns its own type, byte included (C# standard §12.8.16), so only a declared one converts.
             case IIncrementOrDecrementOperation { OperatorMethod: { Parameters: [var parameter] } method } increment:
                 AddClassified(increment.Target.Type, Lift(parameter.Type, increment.IsLifted), increment.Syntax, ConversionSites.Operand);
                 AddClassified(Lift(method.ReturnType, increment.IsLifted), increment.Target.Type, increment.Syntax, ConversionSites.Assignment);
@@ -121,8 +123,13 @@ internal sealed class ConversionWalker(
                 AddApplied(ConversionClassifier.UnderlyingOf(coalesce.Value.Type) ?? coalesce.Value.Type, coalesce.Type,
                     coalesce.GetValueConversion(), coalesce.Value.Syntax, SiteOf(coalesce));
                 break;
+            // x ??= 1 on an int? is an int, which is stored back as an int?.
+            case ICoalesceAssignmentOperation assignment
+                when SymbolEqualityComparer.Default.Equals(ConversionClassifier.UnderlyingOf(assignment.Target.Type), assignment.Type):
+                AddClassified(assignment.Type, assignment.Target.Type, assignment.Value.Syntax, ConversionSites.Assignment);
+                break;
             case ISpreadOperation spread:
-                AddApplied(spread.ElementType, ElementTypeOf(spread.Parent?.Type), spread.GetElementConversion(),
+                AddApplied(spread.ElementType, SpreadTargetOf(spread), spread.GetElementConversion(),
                     spread.Syntax, SiteOf(spread));
                 break;
             case IDeconstructionAssignmentOperation { Syntax: AssignmentExpressionSyntax assignment } deconstruction:
@@ -313,6 +320,22 @@ internal sealed class ConversionWalker(
         INamedTypeSymbol named => named.TypeArguments.Any(HasError) || HasError(named.ContainingType),
         _ => false,
     };
+
+    /// <summary>What a spread's elements convert to: what the collection holds, or what its Add takes when the compiler's
+    /// conversion is not to that. Null when more than one Add fits, since the model does not say which it calls.</summary>
+    private ITypeSymbol? SpreadTargetOf(ISpreadOperation spread) {
+        var (source, collection, conversion) = (spread.ElementType, spread.Parent?.Type, spread.GetElementConversion());
+        if (source is null || conversion.IsIdentity || ElementTypeOf(collection) is { } element && Fits(element))
+            return ElementTypeOf(collection);
+        var candidates = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
+        for (var type = collection; type is not null; type = type.BaseType)
+            candidates.UnionWith(type.GetMembers("Add").OfType<IMethodSymbol>()
+                .Where(static method => method is { IsStatic: false, Parameters.Length: 1 })
+                .Select(static method => method.Parameters[0].Type).Where(Fits));
+        return candidates.Count == 1 ? candidates.Single() : null;
+
+        bool Fits(ITypeSymbol target) => compilation.ClassifyConversion(source, target).Equals(conversion);
+    }
 
     /// <summary>What a collection expression of the type holds (C# standard, collection expression conversions).</summary>
     private static ITypeSymbol? ElementTypeOf(ITypeSymbol? collection) {

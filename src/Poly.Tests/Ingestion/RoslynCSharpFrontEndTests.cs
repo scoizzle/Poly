@@ -132,6 +132,18 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("void M(Pair p) { (long a, int b) = p; }",
         "int -> long: Numeric csharp.numeric.widening assignment implicit", "short -> int: Numeric csharp.numeric.widening assignment implicit")]
     // Values another operation converts itself.
+    [Arguments("void M(int? x) { x ??= 1; }", "int -> int?: NullableLift csharp.nullable.lift assignment implicit")]
+    [Arguments("void M(long? x, int y) { x ??= y; }", "int -> long: Numeric csharp.numeric.widening assignment implicit",
+        "long -> long?: NullableLift csharp.nullable.lift assignment implicit")]
+    [Arguments("void M(string x, int? y, int? z) { x ??= \"\"; y ??= z; }")]
+    [Arguments("void M(int[] x) { Bag b = [.. x]; } class Bag : List<int> { public void Add(long x) { } }",
+        "collection expression -> C.Bag: BuiltIn csharp.collection-expression initializer implicit",
+        "int -> long: Numeric csharp.numeric.widening initializer implicit")]
+    [Arguments("void M(int[] x) { Sum s = [.. x]; } class Sum : IEnumerable<int> { public IEnumerator<int> GetEnumerator() => null!; System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => null!; public void Add(long x) { } }",
+        "collection expression -> C.Sum: BuiltIn csharp.collection-expression initializer implicit",
+        "int -> long: Numeric csharp.numeric.widening initializer implicit",
+        "null -> System.Collections.Generic.IEnumerator<int>: ReferenceOrBoxing csharp.null return implicit",
+        "null -> System.Collections.IEnumerator: ReferenceOrBoxing csharp.null return implicit")]
     [Arguments("long M(int? x, long y) => x ?? y;", "int -> long: Numeric csharp.numeric.widening return implicit")]
     [Arguments("long[] M(int[] x) => [.. x];",
         "collection expression -> long[]: BuiltIn csharp.collection-expression return implicit", "int -> long: Numeric csharp.numeric.widening initializer implicit")]
@@ -223,7 +235,7 @@ public class RoslynCSharpFrontEndTests {
             10 N.C<T>.R
             11 N.C<T>.this[int]
             12 N.C<T>.C()
-            13 N.C<T>.C()
+            13 static N.C<T>.C()
             14 N.C<T>.~C()
             15 N.C<T>.operator +(N.C<T>, int)
             16 N.C<T>.implicit operator long(N.C<T>)
@@ -361,6 +373,16 @@ public class RoslynCSharpFrontEndTests {
             ]);
         await Assert.That(result.Conversions.Select(static fact => $"{fact.SourceType} {fact.TargetType} {fact.Member}")).IsEquivalentTo([
             "int long C.M(byte, int*)", "int long C.M(byte, int*)", "byte int C.M(byte, int*)", "int long C.N(int)",
+        ]);
+    }
+
+    [Test]
+    public async Task Ledger_StackAlloc_IsCoveredWithItsSizeAndElements() {
+        var result = RoslynPackage.Read(
+            "using System; unsafe class C { void M(byte b, short i) { Span<int> x = stackalloc int[b]; long* y = stackalloc long[] { i }; Span<long> z = stackalloc[] { i, 1L }; } }");
+        await Assert.That(result.Coverage.Entries).IsEmpty();
+        await Assert.That(result.Conversions.Select(static fact => $"{fact.SourceType} {fact.TargetType}")).IsEquivalentTo([
+            "stackalloc System.Span<int>", "byte int", "short long", "stackalloc System.Span<long>", "short long",
         ]);
     }
 

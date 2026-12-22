@@ -9,8 +9,7 @@ namespace Poly.Hosting.Conversions;
 
 /// <summary>The command line's package, and how it becomes the request a front end reads.</summary>
 internal sealed record PackageInput(
-    string Path, string? Framework, IReadOnlyList<string> References, string? LangVersion, IReadOnlyList<string> Defines,
-    bool IncludeExplicit) {
+    string Path, string? Framework, IReadOnlyList<string> References, string? LangVersion, IReadOnlyList<string> Defines) {
     // What ImplicitUsings adds for Microsoft.NET.Sdk.
     private static readonly string[] _sdkUsings = [
         "System", "System.Collections.Generic", "System.IO", "System.Linq", "System.Net.Http", "System.Threading",
@@ -60,7 +59,7 @@ internal sealed record PackageInput(
 
     private SourcePackageRequest Request(
         string id, string root, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options) {
-        options["IncludeExplicit"] = IncludeExplicit ? "true" : "false";
+        options["IncludeExplicit"] = "true";
         var request = new SourcePackageRequest(id, root, documents, references: references, options: options);
         return request.Documents.Count > 0 ? request : throw new PackageInputException($"no .cs files found: {Path}");
     }

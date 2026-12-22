@@ -91,13 +91,10 @@ internal sealed class ConversionWalker(
                 AddOperation(conversion);
                 break;
             // A lambda or method group converted to a delegate has this operation in place of a conversion.
-            case IDelegateCreationOperation { Target: not IInvalidOperation } creation:
-                AddTargetTyped(creation, creation.Type, creation.IsImplicit, creation.Target switch {
-                    IAnonymousFunctionOperation => ("lambda", CSharpConversionNames.Lambda),
-                    IMethodReferenceOperation => ("method group", CSharpConversionNames.MethodGroup),
-                    // new Action(other) converts other's Invoke method group (C# standard §12.8.17.6).
-                    var target => (target.Type?.ToDisplayString(CSharpSpelling.Type) ?? "expression", CSharpConversionNames.MethodGroup),
-                });
+            // new Action(other) converts nothing: it makes a delegate that calls other (C# standard §12.8.17.6).
+            case IDelegateCreationOperation { Target: IAnonymousFunctionOperation or IMethodReferenceOperation } creation:
+                AddTargetTyped(creation, creation.Type, creation.IsImplicit, creation.Target is IAnonymousFunctionOperation
+                    ? ("lambda", CSharpConversionNames.Lambda) : ("method group", CSharpConversionNames.MethodGroup));
                 break;
             case IAddressOfOperation { Reference: IMethodReferenceOperation } address:
                 AddTargetTyped(address, address.Type, address.Syntax is not CastExpressionSyntax,
@@ -181,8 +178,10 @@ internal sealed class ConversionWalker(
         if (compound.Target.Type is IDynamicTypeSymbol || into.IsIdentity && back.IsIdentity)
             return;
         var method = compound.OperatorMethod ?? model.GetSymbolInfo(compound.Syntax).Symbol as IMethodSymbol;
-        AddApplied(compound.Target.Type, Lift(method?.Parameters.FirstOrDefault()?.Type, compound.IsLifted), into,
-            compound.Target.Syntax, ConversionSites.Operand);
+        // A dynamic right side also leaves the operator to run time; only its result is converted here.
+        if (into.Exists || compound.Value.Type is not IDynamicTypeSymbol)
+            AddApplied(compound.Target.Type, Lift(method?.Parameters.FirstOrDefault()?.Type, compound.IsLifted), into,
+                compound.Target.Syntax, ConversionSites.Operand);
         AddApplied(Lift(method?.ReturnType, compound.IsLifted), compound.Target.Type, back, compound.Syntax,
             ConversionSites.Assignment);
     }
@@ -264,14 +263,14 @@ internal sealed class ConversionWalker(
         if (conversion.IsIdentity)
             return;
         if (target is null || HasError(target) || HasError(source)) {
-            NotWalked(syntax, "error-type");
+            NotWalked(syntax, target is null ? "unknown-target" : "error-type");
             return;
         }
         if (!conversion.Exists) {
             NotWalked(syntax, "no-conversion");
             return;
         }
-        var classification = _classifier.Classify(classifiedSource, target, conversion, elementsReported);
+        var classification = _classifier.Classify(classifiedSource, target, conversion, isImplicit, elementsReported);
         if (!classification.IsKnown)
             NotWalked(syntax, "unknown-conversion");
         Record(spelledSource, target, classification, syntax, site, isImplicit, constant);
@@ -325,16 +324,17 @@ internal sealed class ConversionWalker(
     /// conversion is not to that. Null when more than one Add fits, since the model does not say which it calls.</summary>
     private ITypeSymbol? SpreadTargetOf(ISpreadOperation spread) {
         var (source, collection, conversion) = (spread.ElementType, spread.Parent?.Type, spread.GetElementConversion());
-        if (source is null || conversion.IsIdentity || ElementTypeOf(collection) is { } element && Fits(element))
+        if (source is null || collection is null || conversion.IsIdentity || ElementTypeOf(collection) is { } element && Fits(element))
             return ElementTypeOf(collection);
-        var candidates = new HashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
-        for (var type = collection; type is not null; type = type.BaseType)
-            candidates.UnionWith(type.GetMembers("Add").OfType<IMethodSymbol>()
-                .Where(static method => method is { IsStatic: false, Parameters.Length: 1 })
-                .Select(static method => method.Parameters[0].Type).Where(Fits));
+        var candidates = model.LookupSymbols(spread.Syntax.SpanStart, collection, "Add", includeReducedExtensionMethods: true)
+            .OfType<IMethodSymbol>().Where(static method => method.Parameters.Length == 1)
+            .Select(static method => method.Parameters[0].Type).Where(Fits).ToHashSet<ITypeSymbol>(SymbolEqualityComparer.Default);
         return candidates.Count == 1 ? candidates.Single() : null;
 
-        bool Fits(ITypeSymbol target) => compilation.ClassifyConversion(source, target).Equals(conversion);
+        // Conversion's own equality is false for two equal user-defined ones.
+        bool Fits(ITypeSymbol target) => compilation.ClassifyConversion(source, target) is var candidate
+            && candidate.ToString() == conversion.ToString()
+            && SymbolEqualityComparer.Default.Equals(candidate.MethodSymbol, conversion.MethodSymbol);
     }
 
     /// <summary>What a collection expression of the type holds (C# standard, collection expression conversions).</summary>

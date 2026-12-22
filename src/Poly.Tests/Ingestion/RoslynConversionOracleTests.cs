@@ -237,6 +237,8 @@ public class RoslynConversionOracleTests {
         (string Source, string Target, bool IsCast)[] pairs = [
             .. from isCast in new[] { false, true } from source in types from target in types where source != target select (source, target, isCast),
             .. types.Where(static type => type is not ("int" or "int?")).Select(static target => ("5", target, false)),
+            // The compiler casts a constant to a nullable type in two steps, each a fact; the table states one.
+            .. Numbers.Where(static type => type is not "int").Select(static target => ("5", target, true)),
         ];
         var result = RoslynPackage.Read(string.Concat(pairs.Select(static (pair, index) =>
             $"class P{index} {{ {Method(pair)} }}\n")));

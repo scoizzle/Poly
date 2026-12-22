@@ -27,6 +27,11 @@ public class RoslynCSharpFrontEndTests {
         union Choice(int, string);
         class A : Attribute { public A(long x) { } public object? P { get; set; } }
         class Base { public Base(long x) { } }
+        class Extended : IEnumerable<int> {
+            public IEnumerator<int> GetEnumerator() => throw null!;
+            System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => throw null!;
+        }
+        static class Extensions { public static void Add(this Extended e, long x) { } }
         """;
 
     private static IngestResult ReadWithPrelude(string source, bool includeExplicit = true) {
@@ -57,6 +62,7 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("float M(int x) => x;", "int -> float: Numeric csharp.numeric.lossy [Lossy] return implicit")]
     [Arguments("byte M() => 5;", "int -> byte: Numeric csharp.numeric.constant return implicit")]
     [Arguments("byte M(int x) => (byte)x;", "int -> byte: Numeric csharp.numeric.explicit [Lossy] cast explicit")]
+    [Arguments("byte M() => (byte)5;", "int -> byte: Numeric csharp.numeric.explicit [Lossy] cast explicit")]
     [Arguments("long M(int x) => (long)x;", "int -> long: Numeric csharp.numeric.widening cast explicit")]
     [Arguments("nint M(int x) => x;", "int -> nint: NativeInteger csharp.numeric.widening return implicit")]
     [Arguments("decimal M(int x) => x;", "int -> decimal: Declared csharp.numeric.widening return implicit")]
@@ -136,6 +142,13 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("void M(long? x, int y) { x ??= y; }", "int -> long: Numeric csharp.numeric.widening assignment implicit",
         "long -> long?: NullableLift csharp.nullable.lift assignment implicit")]
     [Arguments("void M(string x, int? y, int? z) { x ??= \"\"; y ??= z; }")]
+    [Arguments("List<double> M(List<W> x) => [.. x];", "collection expression -> System.Collections.Generic.List<double>: BuiltIn csharp.collection-expression return implicit",
+        "W -> long: Declared csharp.user-defined initializer implicit", "long -> double: Numeric csharp.numeric.lossy [Lossy] initializer implicit")]
+    [Arguments("void M(int[] x) { Extended e = [.. x]; }", "collection expression -> Extended: BuiltIn csharp.collection-expression initializer implicit",
+        "int -> long: Numeric csharp.numeric.widening initializer implicit")]
+    // A delegate made from another delegate, and an operator left to run time.
+    [Arguments("Action<int> M(Action<int> x) => new Action<int>(x);")]
+    [Arguments("void M(byte x, dynamic y) { x += y; }", "dynamic -> byte: BuiltIn csharp.dynamic [MayFail] assignment implicit")]
     [Arguments("void M(int[] x) { Bag b = [.. x]; } class Bag : List<int> { public void Add(long x) { } }",
         "collection expression -> C.Bag: BuiltIn csharp.collection-expression initializer implicit",
         "int -> long: Numeric csharp.numeric.widening initializer implicit")]

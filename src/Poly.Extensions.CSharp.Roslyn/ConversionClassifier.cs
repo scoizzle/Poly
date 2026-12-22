@@ -18,8 +18,10 @@ internal sealed class ConversionClassifier(CSharpCompilation compilation) {
     /// <param name="source">The converted type, or null when the operand has none.</param>
     /// <param name="target">The type converted to.</param>
     /// <param name="conversion">The compiler's own verdict, neither an identity nor missing.</param>
+    /// <param name="isUnwritten">False for a cast. A written cast of a constant is not the implicit constant conversion.</param>
     /// <param name="elementsReported">True for a tuple literal, whose elements are conversions of their own.</param>
-    public Classification Classify(ITypeSymbol? source, ITypeSymbol target, Conversion conversion, bool elementsReported) {
+    public Classification Classify(
+        ITypeSymbol? source, ITypeSymbol target, Conversion conversion, bool isUnwritten, bool elementsReported) {
         if (conversion.IsUserDefined)
             return UserDefined(source, target, conversion.MethodSymbol);
         if (conversion.IsUnion)
@@ -66,7 +68,7 @@ internal sealed class ConversionClassifier(CSharpCompilation compilation) {
             return conversion.IsImplicit
                 ? new(ConversionKind.ReferenceOrBoxing, CSharpConversionNames.Reference)
                 : new(ConversionKind.ExplicitReference, CSharpConversionNames.ExplicitReference, ConversionTraits.MayFail);
-        return Nullable(source, target, conversion.IsImplicit, elementsReported);
+        return Nullable(source, target, isUnwritten && conversion.IsImplicit, elementsReported);
     }
 
     private static Classification Unknown => BuiltIn(CSharpConversionNames.BuiltIn) with { IsKnown = false };
@@ -126,7 +128,7 @@ internal sealed class ConversionClassifier(CSharpCompilation compilation) {
         foreach (var (from, to) in source.TupleElements.Zip(target.TupleElements)) {
             var conversion = compilation.ClassifyConversion(from.Type, to.Type);
             if (conversion is { Exists: true, IsIdentity: false })
-                traits |= Classify(from.Type, to.Type, conversion, elementsReported: false).Traits;
+                traits |= Classify(from.Type, to.Type, conversion, conversion.IsImplicit, elementsReported: false).Traits;
         }
         return traits;
     }

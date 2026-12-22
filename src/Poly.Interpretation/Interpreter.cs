@@ -38,6 +38,7 @@ public static class Interpreter {
         .UseLoopInvariantMotion()
         .UseExceptionRegionAnalysis()
         .UseSyntaxTypeCompatibility()
+        .AddAnalyzer(new ConversionMetadataAnalyzer())
         .UseIteratorLegality()
         .UseCallSiteCatalog()
         .UseDefiniteAssignmentAnalysis()

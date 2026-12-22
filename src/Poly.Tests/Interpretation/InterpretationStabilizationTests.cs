@@ -468,6 +468,7 @@ public class InterpretationStabilizationTests {
             LoopInvariantMotionPass.Id,
             ExceptionRegionAnalyzer.Id,
             SyntaxTypeCompatibilityAnalyzer.Id,
+            ConversionMetadataAnalyzer.Id,
             IteratorLegalityAnalyzer.Id,
             CallSiteCatalogAnalyzer.Id,
             DefiniteAssignmentAnalyzer.Id,

@@ -578,19 +578,6 @@ public static partial class AbiEmitter {
     /// <summary>
     /// Recursively collect all Lambda nodes from an AST subtree.
     /// </summary>
-    private static void CollectLambdas(Node node, List<Lambda> result) {
-        if (node is Lambda lambda) {
-            lambda.LambdaIndex = result.Count; // assign index in collection order
-            result.Add(lambda);
-            // Still recurse into body for nested lambdas
-            CollectLambdas(lambda.Body, result);
-            return;
-        }
-        foreach (var child in node.Children) {
-            CollectLambdas(child, result);
-        }
-    }
-
     private static bool UsesReceiver(Node node) {
         if (node is ThisReference or BaseConstructorInvocationNode)
             return true;
@@ -773,10 +760,13 @@ public static partial class AbiEmitter {
         AstTypeDefinition? closedOwner = null,
         ConstructorDefinitionNode? constructorDefinition = null,
         AstTypeDefinition? constructorOwner = null,
-        Node? declaredReturnSyntax = null) {
+        Node? declaredReturnSyntax = null,
+        Dictionary<Lambda, int>? lambdaIndices = null) {
 
         var fnCtx = new Context();
         fnCtx.StaticState = staticState ?? new StaticState();
+        fnCtx.LambdaIndexMap = lambdaIndices
+            ?? new Dictionary<Lambda, int>(ReferenceEqualityComparer.Instance);
         fnCtx.ClosedOwnerType = closedOwner;
         fnCtx.DeclaredReturnType = fnCtx.StaticState.CurrentDeclaredReturn;
         fnCtx.DeclaredReturnSyntax = declaredReturnSyntax;
@@ -1689,7 +1679,8 @@ public static partial class AbiEmitter {
                 closedOwner: closedKey,
                 constructorDefinition: constructorDefinition,
                 constructorOwner: constructorOwner,
-                declaredReturnSyntax: returnSyntax);
+                declaredReturnSyntax: returnSyntax,
+                lambdaIndices: caller.LambdaIndexMap);
             if (mode != CompilationMode.NoDebug)
                 RegisterTracedCallable(slot[0], key, parameters, instanceSlot, caller);
         }

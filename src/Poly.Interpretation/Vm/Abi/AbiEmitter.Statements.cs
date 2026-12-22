@@ -986,8 +986,8 @@ public static partial class AbiEmitter {
     }
 
     private static Expression EmitLambda(Lambda lambda, Context ctx) {
-        if (lambda.LambdaIndex < 0)
-            throw new InvalidOperationException("Lambda.LambdaIndex not set during lambda collection");
+        if (!ctx.LambdaIndexMap.TryGetValue(lambda, out int lambdaIndex))
+            throw new InvalidOperationException("Lambda index not set during lambda collection");
         if (ctx.QuoteOnlyLambdas.Contains(lambda))
             throw new VmCompileRejectedException(
                 "the lambda is quoted for an Expression<> parameter, so it has no function-table entry, "
@@ -999,7 +999,7 @@ public static partial class AbiEmitter {
         var body = new List<Expression>();
         body.Add(Assign(closureArrVar, NewArrayBounds(typeof(object), Constant(arrLen))));
         body.Add(Assign(ArrayAccess(closureArrVar, Constant(RingCodec.ClosureIndexSlot)),
-            Convert(Constant((long)lambda.LambdaIndex), typeof(object))));
+            Convert(Constant((long)lambdaIndex), typeof(object))));
         for (int i = 0; i < captures.Count; i++) {
             var cellVar = Variable(typeof(long[]), $"_upvalue{i}");
             locals.Add(cellVar);

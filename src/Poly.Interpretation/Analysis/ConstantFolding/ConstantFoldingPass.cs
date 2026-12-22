@@ -319,6 +319,7 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         // and propagate the resolved type so backends can lower it.
         var cast = new TypeCast(replacement, new TypeReference(resolvedType.FullName));
         context.SetResolvedType(cast, resolvedType);
+        context.SetMetadata(cast, InsertedImplicitCastMetadata.Instance);
         return cast;
     }
 

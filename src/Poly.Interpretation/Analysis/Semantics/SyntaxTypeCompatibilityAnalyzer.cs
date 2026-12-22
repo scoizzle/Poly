@@ -289,6 +289,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         context.SetResolvedType(targetNode, targetDefinition);
         var cast = new TypeCast(count, targetNode);
         context.SetResolvedType(cast, targetDefinition);
+        context.SetMetadata(cast, InsertedImplicitCastMetadata.Instance);
         Node stated = shift switch {
             ShiftLeft left => CopyReplacement(context, shift, id => left with { Id = id, RightHandValue = cast }),
             ShiftRight right => CopyReplacement(context, shift, id => right with { Id = id, RightHandValue = cast }),
@@ -737,6 +738,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (classification.Kind is ConversionKind.NativeInteger) {
             var cast = new TypeCast(assignment.Value, new TypeDefinitionReference(destDef!));
             context.SetResolvedType(cast, destDef!);
+            context.SetMetadata(cast, InsertedImplicitCastMetadata.Instance);
             var stated = CopyReplacement(context, assignment, id => assignment with { Id = id, Value = cast });
             context.SetResolvedType(stated, destDef!);
             Replace(context, assignment, stated);

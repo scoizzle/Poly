@@ -968,3 +968,66 @@ override Poly.Interpretation.Vm.VmTraceOptions.ToString() -> string!
 static Poly.Interpretation.Vm.VmTraceOptions.operator !=(Poly.Interpretation.Vm.VmTraceOptions? left, Poly.Interpretation.Vm.VmTraceOptions? right) -> bool
 static Poly.Interpretation.Vm.VmTraceOptions.operator ==(Poly.Interpretation.Vm.VmTraceOptions? left, Poly.Interpretation.Vm.VmTraceOptions? right) -> bool
 static Poly.Interpretation.Vm.VmTracer.RecordException(System.Diagnostics.Activity? activity, System.Exception! exception, Poly.Interpretation.Vm.VmTraceOptions! options) -> void
+Poly.Interpretation.Analysis.Semantics.ConversionKind.ReferenceOrBoxing = 2 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.None = 0 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.Identity = 1 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.ExplicitReference = 3 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.NullableLift = 4 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.Numeric = 7 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.NullableLifted = 6 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.EnumNumeric = 9 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.NativeInteger = 8 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.NullableUnwrap = 5 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionKind.Declared = 10 -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Node.get -> Poly.AbstractSyntax.Node!
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.SourceType.get -> Poly.Introspection.ITypeDefinition!
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.TargetType.get -> Poly.Introspection.ITypeDefinition!
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Kind.get -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Node.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.SourceType.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.TargetType.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.IsImplicit.get -> bool
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Kind.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Span.get -> Poly.AbstractSyntax.SourceLocation?
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.IsImplicit.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Method.get -> Poly.Introspection.ITypeMethod?
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.InnerKind.get -> Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Constant.get -> object?
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Span.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Method.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.InnerKind.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Constant.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.Conversions.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!
+Poly.Interpretation.Analysis.Semantics.ConversionKind
+Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.Conversions.init -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata
+override Poly.Interpretation.Analysis.Semantics.ConversionMetadata.ToString() -> string!
+static Poly.Interpretation.Analysis.Semantics.ConversionMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.ConversionMetadata? left, Poly.Interpretation.Analysis.Semantics.ConversionMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ConversionMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.ConversionMetadata? left, Poly.Interpretation.Analysis.Semantics.ConversionMetadata? right) -> bool
+override Poly.Interpretation.Analysis.Semantics.ConversionMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Equals(object? obj) -> bool
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Equals(Poly.Interpretation.Analysis.Semantics.ConversionMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions
+static Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.GetConversionMetadata(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Analysis.Semantics.ConversionMetadata?
+override Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.ToString() -> string!
+static Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.GetConversions(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!
+static Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata? left, Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.FindImplicitConversions(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!
+static Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata? left, Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata? right) -> bool
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.ConversionMetadata!
+static Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.FindExplicitConversions(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!
+override Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.Equals(object? obj) -> bool
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.Deconstruct(out Poly.AbstractSyntax.Node! Node, out Poly.Introspection.ITypeDefinition! SourceType, out Poly.Introspection.ITypeDefinition! TargetType, out Poly.Interpretation.Analysis.Semantics.ConversionKind Kind, out bool IsImplicit, out Poly.AbstractSyntax.SourceLocation? Span, out Poly.Introspection.ITypeMethod? Method, out Poly.Interpretation.Analysis.Semantics.ConversionKind InnerKind, out object? Constant) -> void
+Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.Equals(Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata!
+Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>! Conversions) -> void
+Poly.Interpretation.Analysis.Semantics.ConversionCatalogMetadata.ConversionCatalogMetadata(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>! Conversions) -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.ConversionMetadata(Poly.AbstractSyntax.Node! Node, Poly.Introspection.ITypeDefinition! SourceType, Poly.Introspection.ITypeDefinition! TargetType, Poly.Interpretation.Analysis.Semantics.ConversionKind Kind, bool IsImplicit, Poly.AbstractSyntax.SourceLocation? Span = null, Poly.Introspection.ITypeMethod? Method = null, Poly.Interpretation.Analysis.Semantics.ConversionKind InnerKind = Poly.Interpretation.Analysis.Semantics.ConversionKind.None, object? Constant = null) -> void
+Poly.Interpretation.Analysis.Semantics.ConversionMetadata.IsExplicit.get -> bool
+Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetConversionMetadata(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Analysis.Semantics.ConversionMetadata?
+Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetConversions() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!
+Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).FindImplicitConversions() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!
+Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).FindExplicitConversions() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!>!

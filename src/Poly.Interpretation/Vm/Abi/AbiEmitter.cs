@@ -165,7 +165,7 @@ public static partial class AbiEmitter {
         var body = new List<Expression>();
 
         var lambdas = new List<Lambda>();
-        CollectLambdas(root, lambdas);
+        lambdas.AddRange(CollectBodyLambdas(root));
         // The root is the program block, not the compilation unit, so a stored typed-delegate
         // lambda declared inside an AST method also needs its frame in the shared lambda table.
         var seenLambdas = new HashSet<Lambda>(lambdas, ReferenceEqualityComparer.Instance);
@@ -176,10 +176,8 @@ public static partial class AbiEmitter {
                         if (!IsStoredTypedParameterlessLambda(typeNode, lambda)
                             || !AdmissibleStoredLambdaTree(typeNode, lambda, analysis))
                             return;
-                        if (seenLambdas.Add(lambda)) {
-                            lambda.LambdaIndex = lambdas.Count;
+                        if (seenLambdas.Add(lambda))
                             lambdas.Add(lambda);
-                        }
                     }
                     foreach (var child in node.Children)
                         CollectStoredTypeLambdas(child);
@@ -209,6 +207,8 @@ public static partial class AbiEmitter {
         CollectInlineInvokedLambdas(root, inlineInvoked);
         var quoteOnly = CollectQuoteOnlyLambdas(root, analysis);
         ctx.QuoteOnlyLambdas = quoteOnly;
+        for (int i = 0; i < lambdas.Count; i++)
+            ctx.LambdaIndexMap[lambdas[i]] = i;
         var functionTable = new Action<VmState>[lambdas.Count];
         ctx.FunctionTableExpr = Constant(functionTable);
         ctx.StaticState.FunctionTable = functionTable;
@@ -227,7 +227,8 @@ public static partial class AbiEmitter {
             }
             functionTable[i] = CompileFunctionBody(
                 lam.Body, lam.Parameters, FindBodyCaptures(lam, analysis), functionTable, mode, analysis,
-                capturedBindings, quoteOnlyLambdas: quoteOnly, staticState: ctx.StaticState);
+                capturedBindings, quoteOnlyLambdas: quoteOnly, staticState: ctx.StaticState,
+                lambdaIndices: ctx.LambdaIndexMap);
             if (mode != CompilationMode.NoDebug)
                 VmTracer.RegisterCallable(
                     functionTable[i], "<lambda>", lam.Parameters.Select(p => p.Name).ToArray(), hasReceiver: false,

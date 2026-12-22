@@ -5,21 +5,6 @@ using Poly.Introspection;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
-/// <summary>The closed classification of one conversion between two type definitions.</summary>
-internal enum ConversionKind {
-    None,
-    Identity,
-    ReferenceOrBoxing,
-    ExplicitReference,
-    NullableLift,
-    NullableUnwrap,
-    NullableLifted,
-    Numeric,
-    NativeInteger,
-    EnumNumeric,
-    Declared,
-}
-
 /// <summary>The conversion rule table's verdict: what kind of conversion applies, the declared method when
 /// <see cref="ConversionKind.Declared"/> (or the underlying declared method of a lifted/unwrapped conversion), and
 /// the underlying conversion kind for a nullable form.</summary>

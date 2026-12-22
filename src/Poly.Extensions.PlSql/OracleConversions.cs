@@ -1,3 +1,5 @@
+using System.Globalization;
+
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
@@ -14,9 +16,9 @@ internal readonly record struct OracleConversion(string Category, ConversionTrai
 /// The one owner of PL/SQL's implicit conversions between two different types. The pairs are the union of "Implicit Type
 /// Conversion Matrix" (Oracle Database SQL Language Reference 19c, Table 2-8) and "Possible Implicit PL/SQL Data Type
 /// Conversions" (PL/SQL Language Reference 11.1, Table 3-10), with two differences: the pairs PL/SQL assigns although
-/// neither table lists them (between DATE and the timestamps, between ROWID and UROWID, a binary float to LONG) are here,
-/// and CHAR to BLOB, which only the SQL table lists, is not. Every other pair is null, as is any pair with a BOOLEAN, an
-/// unresolved anchor or another system's type. The traits hold for every value the source type admits.
+/// neither table lists them (between DATE and the timestamps, between ROWID and UROWID) are here, and the pairs of
+/// <see cref="OracleContested.Conversion"/> are not. Every other pair is null, as is any pair with a BOOLEAN, an unresolved
+/// anchor or another system's type. The traits hold for every value the source type admits.
 /// </summary>
 internal static class OracleConversions {
     /// <summary>A LONG variable holds 32760 bytes in the database character set.</summary>
@@ -26,11 +28,26 @@ internal static class OracleConversions {
     private const int RowIdCharacters = 18;
 
     public static OracleConversion? Find(ITypeDefinition source, ITypeDefinition target) {
-        if (source is not OracleType from || target is not OracleType to || from.Equals(to))
+        if (source is not OracleType from || target is not OracleType to || from.Equals(to) || OracleContested.Conversion(from, to))
             return null;
+        var found = FindValue(from, to);
+        if (found is not { } conversion || !to.NotNull || from.NotNull)
+            return found;
+        // NULL is one more source value the target does not hold.
+        return new(conversion switch {
+            { Category: NumericWidening } => NumericNarrowing,
+            { IsSubtype: true } => NotNull,
+            _ => conversion.Category,
+        }, conversion.Traits | MayFail);
+    }
+
+    /// <summary>The conversion of every value but NULL.</summary>
+    private static OracleConversion? FindValue(OracleType from, OracleType to) {
+        if (from is not OracleAnchorType && from.OrNull.Equals(to.OrNull))
+            return new(OracleNumerics.Is(to) ? NumericWidening : Identity, None, IsSubtype: true);
         return from switch {
             OracleCharacterType text => FromText(text, to),
-            OracleNumberType => FromNumeric(from, to),
+            OracleNumberType or OracleIntegerRangeType => FromNumeric(from, to),
             OracleTimestampType timestamp => FromTimestamp(timestamp, to),
             OracleYearToMonthType interval => FromYearToMonth(interval, to),
             OracleDayToSecondType interval => FromDayToSecond(interval, to),
@@ -55,7 +72,7 @@ internal static class OracleConversions {
         OracleSimpleType { Kind: OracleSimpleKind.Long } =>
             new(CharToLong, When(!Fits(from, LongText), MayFail) | CharacterSetLoss(from, to)),
         // An unconstrained NUMBER keeps every digit of a text too short to exceed its precision; any other target rounds.
-        _ when IsNumeric(to) => new(CharToNumber, MayFail | EnvironmentDependent
+        _ when OracleNumerics.Is(to) => new(CharToNumber, MayFail | EnvironmentDependent
             | When(!(to is OracleNumberType { Precision: null } && from.Length <= OracleNumberType.MaxPrecision), Lossy)),
         OracleSimpleType { Kind: OracleSimpleKind.Date } => new(CharToDate, MayFail | EnvironmentDependent),
         OracleTimestampType => new(CharToTimestamp, MayFail | EnvironmentDependent),
@@ -69,8 +86,10 @@ internal static class OracleConversions {
         var fits = Fits(from, to);
         if (from.IsNational != to.IsNational)
             return new(CharCharset, When(!fits, MayFail) | CharacterSetLoss(from, to));
-        // CHAR and VARCHAR2 differ in blank padding, so neither is a constraint of the other.
-        return fits ? new(CharWidening, None, IsSubtype: from.Kind == to.Kind) : new(CharNarrowing, MayFail);
+        // A CHAR value is a VARCHAR2 value; a VARCHAR2 value becomes a CHAR one by padding.
+        if (fits)
+            return new(CharWidening, None, IsSubtype: from.Kind == to.Kind || to.Kind is OracleCharacterKind.Varchar2 or OracleCharacterKind.NVarchar2);
+        return new(from.Length is null ? CharNarrowingUnproven : CharNarrowing, MayFail);
     }
 
     /// <summary>Whether every source text is within the target's length. A character is at most 4 bytes, and at most two
@@ -106,7 +125,6 @@ internal static class OracleConversions {
     private static OracleConversion? FromLong(OracleType to) => to switch {
         OracleCharacterType => new(LongToChar, MayFail),
         OracleSimpleType { Kind: OracleSimpleKind.Clob or OracleSimpleKind.NClob } => new(LongToClob, None),
-        OracleTimestampType => new(CharToTimestamp, MayFail | EnvironmentDependent),
         OracleRawType => new(CharToRaw, MayFail),
         _ => null,
     };
@@ -114,7 +132,7 @@ internal static class OracleConversions {
     private static OracleConversion? FromRaw(OracleRawType from, OracleType to) => to switch {
         OracleRawType raw => raw.Length is not { } limit || from.Length <= limit
             ? new(RawWidening, None, IsSubtype: true)
-            : new(RawNarrowing, MayFail),
+            : new(from.Length is null ? RawNarrowingUnproven : RawNarrowing, MayFail),
         OracleSimpleType { Kind: OracleSimpleKind.Blob } => new(RawToBlob, None),
         _ when TextLimit(to) is { } characters => new(RawToChar, When(!(2 * from.Length <= characters), MayFail)),
         _ => null,
@@ -183,27 +201,27 @@ internal static class OracleConversions {
     private static OracleConversion Interval(ConversionTraits traits) =>
         traits is None ? new(IntervalWidening, None, IsSubtype: true) : new(IntervalNarrowing, traits);
 
-    private static bool IsNumeric(OracleType type) => type is OracleNumberType or OracleSimpleType {
-        Kind: OracleSimpleKind.PlsInteger or OracleSimpleKind.SimpleInteger
-            or OracleSimpleKind.BinaryFloat or OracleSimpleKind.BinaryDouble
-    };
-
     private static bool IsBinary(OracleType type) =>
         type is OracleSimpleType { Kind: OracleSimpleKind.BinaryFloat or OracleSimpleKind.BinaryDouble };
 
     private static OracleConversion? FromNumeric(OracleType from, OracleType to) {
-        // The session decides the decimal separator, and with it the text's length.
-        if (TextLimit(to) is not null)
-            return new(NumberToChar, MayFail | EnvironmentDependent | When(IsBinary(from), Lossy));
-        if (!IsNumeric(to))
+        if (TextLimit(to) is { } characters) {
+            return OracleNumerics.IntegerRange(from) is var (low, high)
+                ? new(NumberToChar, When(Math.Max(Width(low), Width(high)) > characters, MayFail))
+                // The session decides the decimal separator, and with it the text's length.
+                : new(NumberToChar, MayFail | EnvironmentDependent | When(IsBinary(from), Lossy));
+        }
+        if (!OracleNumerics.Is(to))
             return null;
+        if (from is OracleNumberType { Precision: null } && to is OracleNumberType)
+            return new(NumericNarrowingUnproven, Lossy | MayFail);
         var traits = NumericTraits(from, to);
         if (traits.HasFlag(Lossy))
             return new(NumericLossy, traits);
         if (traits.HasFlag(MayFail))
             return new(NumericNarrowing, traits);
         return new(NumericWidening, traits, IsSubtype: (from, to) is (OracleNumberType, OracleNumberType)
-            or (OracleSimpleType { Kind: OracleSimpleKind.SimpleInteger }, OracleSimpleType { Kind: OracleSimpleKind.PlsInteger }));
+            || (OracleNumerics.IntegerRange(from) is not null && OracleNumerics.IntegerRange(to) is not null));
     }
 
     private static ConversionTraits NumericTraits(OracleType from, OracleType to) {
@@ -217,30 +235,34 @@ internal static class OracleConversions {
                     // Rounding can carry into a new digit: 9.9 becomes 10.
                     | When(precision - scale < digits || (scale < sourceScale && precision - scale <= digits), MayFail)
                 : Lossy | MayFail,
-            OracleSimpleType { Kind: OracleSimpleKind.PlsInteger } => ToInteger(from),
-            // SIMPLE_INTEGER is NOT NULL.
-            OracleSimpleType { Kind: OracleSimpleKind.SimpleInteger } => ToInteger(from) | MayFail,
+            _ when OracleNumerics.IntegerRange(to) is var (low, high) => ToInteger(from, low, high),
             OracleSimpleType { Kind: OracleSimpleKind.BinaryFloat } => When(!IsExactInteger(from, digits: 7), Lossy),
             _ => When(from is not OracleSimpleType { Kind: OracleSimpleKind.BinaryFloat } && !IsExactInteger(from, digits: 15), Lossy),
         };
     }
 
-    private static ConversionTraits ToInteger(OracleType from) => from is OracleSimpleType
-        ? None
-        : DigitsOf(from) is var (digits, scale)
-            ? When(scale > 0, Lossy) | When(digits >= 10, MayFail)
-            : Lossy | MayFail;
+    private static ConversionTraits ToInteger(OracleType from, long low, long high) {
+        if (OracleNumerics.IntegerRange(from) is var (sourceLow, sourceHigh))
+            return When(sourceLow < low || sourceHigh > high, MayFail);
+        if (DigitsOf(from) is not var (digits, scale))
+            return Lossy | MayFail;
+        // The largest magnitude after rounding, which can carry: 9.9 becomes 10. More than ten digits are in no range.
+        var reach = digits < 0 ? 0 : (long)Math.Pow(10, Math.Min(digits, 11)) - (scale > 0 ? 0 : 1);
+        return When(scale > 0, Lossy) | When(-reach < low || reach > high, MayFail);
+    }
 
     private static bool IsExactInteger(OracleType from, int digits) =>
         DigitsOf(from) is var (integerDigits, scale) && scale <= 0 && integerDigits <= digits;
 
-    /// <summary>The digits before the point and the scale; null when they are not bounded. A PL/SQL integer is within ten
-    /// digits.</summary>
+    /// <summary>The digits before the point and the scale; null when they are not bounded.</summary>
     private static (int Digits, int Scale)? DigitsOf(OracleType type) => type switch {
         OracleNumberType { Precision: { } precision, Scale: { } scale } => (precision - scale, scale),
-        OracleSimpleType { Kind: OracleSimpleKind.PlsInteger or OracleSimpleKind.SimpleInteger } => (10, 0),
+        _ when OracleNumerics.IntegerRange(type) is var (low, high) => (Math.Max(Width(-Math.Abs(low)), Width(-Math.Abs(high))) - 1, 0),
         _ => null,
     };
+
+    /// <summary>The characters of an integer's text, its sign included.</summary>
+    private static int Width(long value) => value.ToString(CultureInfo.InvariantCulture).Length;
 
     private static ConversionTraits When(bool condition, ConversionTraits traits) => condition ? traits : None;
 }

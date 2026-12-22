@@ -73,6 +73,16 @@ internal sealed class ConversionCatalogState {
 
 /// <summary>Public queries over recorded conversion metadata.</summary>
 public static class ConversionMetadataExtensions {
+    extension(AnalyzerBuilder builder) {
+        /// <summary>Records every conversion between types already resolved: register it after the passes that resolve
+        /// types and members. It reads those facts and the type system, so a front end that stamps its own types needs
+        /// no other pass.</summary>
+        public AnalyzerBuilder UseConversionMetadata() {
+            builder.AddAnalyzer(new ConversionMetadataAnalyzer());
+            return builder;
+        }
+    }
+
     extension(INodeMetadataProvider provider) {
         /// <summary>The first conversion metadata recorded for <paramref name="node"/> or its effective
         /// replacement, when one was recorded there. A node can carry more than one conversion (for

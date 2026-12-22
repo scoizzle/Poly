@@ -18,6 +18,7 @@ Each pass implements `INodeAnalyzer` and is registered via an extension method o
 | `ControlFlowAnalysisPass` | `.UseControlFlowAnalysis()` | `ControlFlowMetadata`; contributes the `Unreachable` elision reason | `CF0001`-`CF0013` |
 | `AvailableExpressionPass` | `.UseAvailableExpressions()` | node replacement for a repeated pure operator or array element read; `PlaceLoanMetadata` on the root | (none) |
 | `LoopInvariantMotionPass` | `.UseLoopInvariantMotion()` | node replacement lifting an invariant pure tree ahead of a `while` | (none) |
+| `ConversionMetadataAnalyzer` | `.UseConversionMetadata()` | `ConversionMetadata`, `ConversionCatalogMetadata`; reads only resolved types and members, so it also runs alone after a front end's own binder | (none) |
 | `CallSiteCatalogAnalyzer` | `.UseCallSiteCatalog()` | `CallSiteCatalogMetadata`, `CallSiteIndexMetadata` | (none) |
 | `DefiniteAssignmentAnalyzer` | `.UseDefiniteAssignmentAnalysis()` | `DefiniteAssignmentMetadata` | (none) |
 | `LambdaReturnTypeAnalyzer` | `.UseLambdaReturnTypeResolution()` | Invoke return types from lambda bodies (including stored closures); does not retarget the `Lambda` node itself | (none) |

@@ -21,7 +21,7 @@ internal static class ConversionsCommand {
         command.Options.Add(new HelpOption());
 
         var path = new Argument<string>("path") {
-            Description = "A .cs file, a directory (every *.cs below it, except in bin, obj, node_modules and dot directories; no process is started) or a .csproj (files generated under obj are left out).",
+            Description = "A .cs file, a directory (every *.cs below it, except in bin, obj, node_modules and dot directories; no process is started) or a .csproj.",
         };
         command.Arguments.Add(path);
 
@@ -72,6 +72,11 @@ internal static class ConversionsCommand {
                 return result.Coverage.IsComplete ? 0 : 3;
             }
             catch (PackageInputException ex) {
+                stderr.WriteLine($"poly: {ex.Message}");
+                return 1;
+            }
+            catch (ArgumentException ex) when (ex.ParamName == "request") {
+                // The front end refuses an option value it does not know, such as a language version.
                 stderr.WriteLine($"poly: {ex.Message}");
                 return 1;
             }

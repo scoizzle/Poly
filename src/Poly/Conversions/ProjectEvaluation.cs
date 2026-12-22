@@ -15,7 +15,7 @@ internal sealed record ProjectEvaluation(
             "-p:BuildProjectReferences=false", "-p:DesignTimeBuild=true",
             "-getItem:Compile", "-getItem:Using", "-getItem:ReferencePathWithRefAssemblies",
             "-getProperty:LangVersion", "-getProperty:DefineConstants", "-getProperty:Nullable", "-getProperty:OutputType",
-            "-getProperty:BaseIntermediateOutputPath", "-getProperty:UsingMicrosoftNETSdk", "-getProperty:ProjectAssetsFile",
+            "-getProperty:GeneratedGlobalUsingsFile", "-getProperty:UsingMicrosoftNETSdk", "-getProperty:ProjectAssetsFile",
         ];
         if (framework is not null)
             arguments.Add($"-p:TargetFramework={framework}");
@@ -42,8 +42,6 @@ internal sealed record ProjectEvaluation(
             throw new PackageInputException($"{project} is not restored; run dotnet restore first.");
 
         var directory = Path.GetDirectoryName(project)!;
-        var intermediate = Path.GetFullPath(Property("BaseIntermediateOutputPath") is { Length: > 0 } path ? path : "obj", directory);
-        intermediate = Path.TrimEndingDirectorySeparator(intermediate) + Path.DirectorySeparatorChar;
         var options = new Dictionary<string, string>();
         foreach (var name in (string[])["LangVersion", "DefineConstants", "Nullable"])
             PackageInput.Add(options, name, Property(name));
@@ -55,9 +53,9 @@ internal sealed record ProjectEvaluation(
             _ => null,
         });
         return new(
-            [.. Items("Compile").Select(static item => Text(item, "FullPath")!)
-                .Where(file => !file.StartsWith(intermediate, StringComparison.Ordinal))
-                .Select(file => Path.GetRelativePath(directory, file))],
+            // The generated file holds exactly the Using items above.
+            [.. Items("Compile").Where(item => Text(item, "Identity") != Property("GeneratedGlobalUsingsFile"))
+                .Select(item => Path.GetRelativePath(directory, Text(item, "FullPath")!))],
             [.. Items("ReferencePathWithRefAssemblies").Select(static item => Text(item, "FullPath")!)],
             options);
 

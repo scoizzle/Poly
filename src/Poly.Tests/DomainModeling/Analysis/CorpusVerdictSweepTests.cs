@@ -95,6 +95,7 @@ public class CorpusVerdictSweepTests {
     private static class Expected {
         public const string Sweep = """
 document = verdict
+demo/invoicing/invoicing.poly = ok
 demo/live/checkout.poly = ok
 demo/live/domain.poly = ok
 docs/missions/evolve-2026-10-13/ambig-backref.poly = DMEFF011x2+DMREL005

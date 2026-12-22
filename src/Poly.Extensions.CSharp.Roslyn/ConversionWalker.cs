@@ -81,6 +81,7 @@ internal sealed class ConversionWalker(
     }
 
     private void Collect(IOperation operation) {
+        AddReceiver(operation);
         switch (operation) {
             case IConversionOperation conversion:
                 AddOperation(conversion);
@@ -132,6 +133,19 @@ internal sealed class ConversionWalker(
                 AddForEach(loop);
                 break;
         }
+    }
+
+    /// <summary>Roslyn states no conversion for a receiver, but a value whose member is declared in a class is boxed to
+    /// call it (C# standard §12.6.6.2). A type parameter is boxed only for some arguments, so it is left out.</summary>
+    private void AddReceiver(IOperation operation) {
+        var (receiver, method) = operation switch {
+            IInvocationOperation invocation => (invocation.Instance, invocation.TargetMethod),
+            IMethodReferenceOperation reference => (reference.Instance, reference.Method),
+            _ => default,
+        };
+        if (receiver?.Type is { IsValueType: true, TypeKind: not TypeKind.TypeParameter } source
+            && method is { ContainingType: { TypeKind: TypeKind.Class } declaring })
+            AddClassified(source, declaring, receiver.Syntax, ConversionSites.Operand);
     }
 
     private void AddOperation(IConversionOperation operation) {

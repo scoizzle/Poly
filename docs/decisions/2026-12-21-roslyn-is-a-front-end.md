@@ -30,5 +30,5 @@ references `Microsoft.CodeAnalysis`, and only `poly` and the tests reference it.
   an error in the ledger.
 - Where Roslyn has no public operation for a construct (pointer indirection, `fixed`), the
   construct is a ledger entry even when no conversion is possible there.
-- A conversion the compiler applies without stating it in its public API is not reported: `using` to `IDisposable`, and the
-  boxing of a receiver.
+- A conversion the compiler applies without stating it in its public API is reported only where the operation tree implies
+  it: the boxing of a value receiver is, `using` to `IDisposable` and the receiver of a type parameter's member are not.

@@ -144,6 +144,13 @@ public class RoslynCSharpFrontEndTests {
         "W -> long: Declared csharp.user-defined cast implicit", "long -> int: Numeric csharp.numeric.explicit [Lossy] cast explicit")]
     [Arguments("void M(int x) { void Local() { Action a = () => Take(x); } } void Take(long x) { }",
         "lambda -> System.Action: BuiltIn csharp.lambda initializer implicit", "int -> long: Numeric csharp.numeric.widening argument implicit")]
+    // A value receiver is boxed only when a class declares the member; int overrides ToString.
+    [Arguments("Type M(int x) => x.GetType();", "int -> object: ReferenceOrBoxing csharp.boxing operand implicit")]
+    [Arguments("bool M(DayOfWeek x) => x.Equals(null);", "System.DayOfWeek -> System.Enum: ReferenceOrBoxing csharp.boxing operand implicit",
+        "null -> object: ReferenceOrBoxing csharp.null argument implicit")]
+    [Arguments("Func<Type> M(int x) => x.GetType;", "int -> object: ReferenceOrBoxing csharp.boxing operand implicit",
+        "method group -> System.Func<System.Type>: BuiltIn csharp.method-group return implicit")]
+    [Arguments("string M(int x, string y) => x.ToString() + y.ToString();")]
     // The compiler types a tuple literal by its target; it states the literal's own conversion only when the names differ.
     [Arguments("(long, object) M() => (1, 2);",
         "int -> long: Numeric csharp.numeric.widening return implicit", "int -> object: ReferenceOrBoxing csharp.boxing return implicit")]

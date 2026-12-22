@@ -33,7 +33,9 @@ public sealed class ExpressionPrintRoundTripTests {
     private static IEnumerable<string> Expressions() {
         var one = Atoms.Concat(Fill(["A"]).Distinct()).ToList();
         // Three levels only over the operands whose tail stays open: a name, a path and a where body.
-        return one.Concat(Fill(one)).Concat(Fill(Fill(["A", "R P", "any R where (A)"])));
+        // A where body that a comparison closes is bare on that comparison's left, so it takes two more levels around it.
+        string[] closed = ["any R where (A is B)"];
+        return one.Concat(Fill(one)).Concat(Fill(Fill(["A", "R P", "any R where (A)", .. closed]))).Concat(Fill(Fill(Fill(closed))));
     }
 
     [Test]
@@ -85,12 +87,13 @@ public sealed class ExpressionPrintRoundTripTests {
     [Arguments("(Total > 1) is true")]
     [Arguments("(Flag is true) is (Total > 1)")]
     [Arguments("(any Items where Qty > 1) and Flag")]
+    [Arguments("any Items where ((count Children where Qty > 1) > 0)")]
     public async Task Export_PolicyWithAGroupedOperand_ReparsesToTheSamePolicy(string policy) {
         static Domain Define(string text) => ExportedDomain(text);
         var first = Define($$"""
             domain A
             Order: entity { Total: Number Flag: Boolean Items: many Item P: policy { {{policy}} } }
-            Item: entity { Qty: Number }
+            Item: entity { Qty: Number Children: many Item }
             """);
         var exported = new DomainDslPrinter(TestCatalogs.Core.Language).Print(first);
         var again = Define(exported);

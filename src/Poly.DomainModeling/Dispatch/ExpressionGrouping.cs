@@ -40,7 +40,8 @@ public static class ExpressionGrouping {
     public static bool NeedsGroup(DomainExpression operand, OperandPosition position) {
         ArgumentNullException.ThrowIfNull(operand);
         return position switch {
-            OperandPosition.AndLeft or OperandPosition.WhereBody => EndsInWhereBody(operand),
+            OperandPosition.AndLeft => EndsInWhereBody(operand),
+            OperandPosition.WhereBody => HoldsBareWhere(operand),
             OperandPosition.ComparisonLeft => operand is Comparison or Not or NotExists || EndsInPath(operand) || (EndsInWhereBody(operand) && !IsClosedByAComparison(operand)),
             OperandPosition.ComparisonRight => operand is Comparison or Not or NotExists,
             OperandPosition.PathComparisonRight => operand is Comparison or Not or NotExists or DateOperation,
@@ -53,8 +54,7 @@ public static class ExpressionGrouping {
     }
 
     /// <summary>
-    /// The printed text ends inside a <c>where</c> body, which takes every operator after it down to <c>and</c>, and which
-    /// may not itself hold a second ungrouped <c>where</c>.
+    /// The printed text ends inside a <c>where</c> body, which takes every operator after it down to <c>and</c>.
     /// </summary>
     private static bool EndsInWhereBody(DomainExpression expression) => expression switch {
         AnyExpr or AllExpr or NoneExpr or CountExpr { Body: not null } => true,
@@ -68,6 +68,17 @@ public static class ExpressionGrouping {
         OwnedAccess o => EndsInWhereBody(o.Inner),
         _ => false,
     };
+
+    /// <summary>
+    /// The printed text has a <c>where</c> outside any parentheses, which a <c>where</c> body may not: at its tail, or on
+    /// the left of a comparison that <see cref="IsClosedByAComparison"/> lets print bare.
+    /// </summary>
+    private static bool HoldsBareWhere(DomainExpression expression) =>
+        EndsInWhereBody(expression) || expression switch {
+            Comparison c => !NeedsGroup(c.Left, OperandPosition.ComparisonLeft) && HoldsBareWhere(c.Left),
+            OwnedAccess o => HoldsBareWhere(o.Inner),
+            _ => false,
+        };
 
     /// <summary>The printed text ends in <c>Rel Prop</c>, which takes a comparison after it as <c>Rel Prop op value</c>.</summary>
     private static bool EndsInPath(DomainExpression expression) => expression switch {
@@ -92,5 +103,5 @@ public static class ExpressionGrouping {
     };
 
     private static bool IsClosedComparison(DomainExpression body) =>
-        body is Comparison c && !EndsInWhereBody(c) && (NeedsGroup(c.Right, OperandPosition.ComparisonRight) || !EndsInPath(c.Right));
+        body is Comparison c && !NeedsGroup(c, OperandPosition.WhereBody) && (NeedsGroup(c.Right, OperandPosition.ComparisonRight) || !EndsInPath(c.Right));
 }

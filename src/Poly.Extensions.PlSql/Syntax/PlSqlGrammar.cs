@@ -59,9 +59,10 @@ internal static partial class PlSqlGrammar {
             .Pattern("between").Ref("sum").Optional(Not).Kind(Between).Ref("sum").Kind(And).Ref("sum").Commit()
             .Pattern("in").Ref("sum").Optional(Not).Kind(In).Ref("expression-list").Commit()
             // (a) is a list too.
-            .Pattern("in-query", priority: 1).Ref("sum").Optional(Not).Kind(In).Ref("unread-query").Commit()
-            .Pattern("row-in-query").Ref("expression-list").Optional(Not).Kind(In).Ref("unread-query").Commit()
-            .Pattern("row-query").Ref("expression-list").Ref("relation-operator").Ref("unread-query").Commit();
+            .Pattern("in-query", priority: 1).Ref("sum").Optional(Not).Kind(In).Ref("subquery").Commit()
+            .Pattern("row-in-query").Ref("expression-list").Optional(Not).Kind(In).Ref("subquery").Commit()
+            .Pattern("quantified-query", priority: 1).Ref("sum").Ref("relation-operator").Ref("query-quantifier").Ref("subquery").Commit()
+            .Pattern("row-query").Ref("expression-list").Ref("relation-operator").OptionalRef("query-quantifier").Ref("subquery").Commit();
         table.Define("relation-operator").Pattern("operator")
             .Predicate(static token => token.Kind is Equal or NotEqual or Less or LessOrEqual or Greater or GreaterOrEqual, "operator").Commit();
         table.Define("escape").Pattern("escape").Word("ESCAPE").Ref("sum").Commit();
@@ -99,7 +100,9 @@ internal static partial class PlSqlGrammar {
             .Pattern("designator").Ref("designator").Commit()
             .Pattern("outer-join").Ref("designator").Kind(OuterJoinMark).Kind(Plus).Kind(RightParen).Commit()
             .Pattern("unread").Ref("unread-expression").Commit()
-            .Pattern("unread-query").Ref("unread-query").Commit();
+            // Only a SQL statement has marked its subqueries.
+            .Pattern("subquery", priority: 1).Ref("subquery").Commit()
+            .Pattern("exists").Word("EXISTS").Ref("subquery").Commit();
         table.Define("case-arm").Pattern("arm").Kind(When).Ref("expression").Kind(Then).Ref("expression").Commit();
         table.Define("case-else").Pattern("else").Kind(Else).Ref("expression").Commit();
         table.Define("interval-field").Pattern("field")
@@ -200,7 +203,7 @@ internal static partial class PlSqlGrammar {
         table.Define("pragma-name").Pattern("name")
             .Predicate(static token => token.IsWord("AUTONOMOUS_TRANSACTION") || token.IsWord("EXCEPTION_INIT") || token.IsWord("SERIALLY_REUSABLE")
                 || token.IsWord("RESTRICT_REFERENCES") || token.IsWord("INLINE") || token.IsWord("UDF") || token.IsWord("DEPRECATE") || token.IsWord("COVERAGE"), "name").Commit();
-        // The query is SQL, found by its extent.
+        // The query is SQL, which the reader marks first.
         table.Define("cursor-head").Pattern("cursor").Kind(Cursor).Name().OptionalRef("parameters").OptionalRef("return-type").Commit();
     }
 
@@ -235,7 +238,7 @@ internal static partial class PlSqlGrammar {
         table.Define("open-dynamic").Pattern("open").Word("OPEN").Ref("designator").Kind(For).Ref("expression").OptionalRef("using").Kind(Semicolon).Commit();
         table.Define("into")
             .Pattern("into").Kind(Into).Ref("designator").Repeat("next-designator").Commit()
-            .Pattern("bulk").Word("BULK").Word("COLLECT").Kind(Into).Ref("designator").Repeat("next-designator").Commit();
+            .Pattern("bulk").Predicate(static token => token.Kind == BulkMark || token.IsWord("BULK"), "bulk").Word("COLLECT").Kind(Into).Ref("designator").Repeat("next-designator").Commit();
         table.Define("next-designator").Pattern("next").Kind(Comma).Ref("designator").Commit();
         table.Define("returning-into")
             .Pattern("returning").Word("RETURNING").Ref("into").Commit()

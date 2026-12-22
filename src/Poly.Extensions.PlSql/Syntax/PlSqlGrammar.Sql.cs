@@ -5,28 +5,30 @@ using static Poly.Extensions.PlSql.Syntax.PlSqlTokenKind;
 namespace Poly.Extensions.PlSql.Syntax;
 
 /// <summary>
-/// SELECT INTO, INSERT, UPDATE and DELETE. A value in SQL is a sum: 19c has no truth value that a statement can select or
-/// store. A form with no row here (WITH, UNION, CONNECT BY, FETCH FIRST) fails the match, which must reach the semicolon.
+/// SQL statements, queries and what works with cursors. A value in SQL is a sum: 19c has no truth value that a statement can select or
+/// store. A form with no row here (<see cref="PlSqlReason.UnreadSql"/>) fails the match, which must reach the end of its text.
 /// </summary>
 internal static partial class PlSqlGrammar {
     private static void DefineSql(GrammarBuilder<PlSqlToken, PlSqlTokenKind> table) {
         table.Define("unread-query").Pattern("unread").Kind(UnreadQuery).Repeat("unread-rest").Commit();
         table.Define("unread-expression").Pattern("unread").Kind(UnreadExpression).Repeat("unread-rest").Commit();
-        table.Define("unread-clause").Pattern("unread").Kind(UnreadClause).Repeat("unread-rest").Commit();
         table.Define("unread-rest").Pattern("rest").Kind(UnreadRest).Commit();
         table.Define("remote").Pattern("remote").Ref("qualified-name").Kind(RemoteMark).Ref("qualified-name").Commit();
         DefineQuery(table);
         DefineTables(table);
+        DefineCursorStatements(table);
 
         table.Define("sql-statement")
             .Pattern("select-into").Ref("select-into").Kind(Semicolon).Commit()
-            .Pattern("insert-values").Kind(Insert).Kind(Into).Ref("table").OptionalRef("column-list").Kind(Values).Ref("value-list").OptionalRef("unread-clause").Kind(Semicolon).Commit()
-            .Pattern("insert-record").Kind(Insert).Kind(Into).Ref("table").Kind(Values).Ref("designator").OptionalRef("unread-clause").Kind(Semicolon).Commit()
-            .Pattern("insert-query").Kind(Insert).Kind(Into).Ref("table").OptionalRef("column-list").Ref("query").Kind(Semicolon).Commit()
-            .Pattern("update").Kind(Update).Ref("table").Word("SET").Ref("set").Repeat("next-set").OptionalRef("dml-where").OptionalRef("unread-clause").Kind(Semicolon).Commit()
+            .Pattern("insert-values").Kind(Insert).Kind(Into).Ref("table").OptionalRef("column-list").Kind(Values).Ref("value-list").OptionalRef("returning").Kind(Semicolon).Commit()
+            .Pattern("insert-record").Kind(Insert).Kind(Into).Ref("table").Kind(Values).Ref("designator").OptionalRef("returning").Kind(Semicolon).Commit()
+            .Pattern("insert-query").Kind(Insert).Kind(Into).Ref("table").OptionalRef("column-list").Ref("whole-query").Kind(Semicolon).Commit()
+            .Pattern("update").Kind(Update).Ref("table").Word("SET").Ref("set").Repeat("next-set").OptionalRef("dml-where").OptionalRef("returning").Kind(Semicolon).Commit()
             // ROW is no column's name, so this is the only meaning.
-            .Pattern("update-row", priority: 1).Kind(Update).Ref("table").Word("SET").Word("ROW").Kind(Equal).Ref("designator").OptionalRef("dml-where").OptionalRef("unread-clause").Kind(Semicolon).Commit()
-            .Pattern("delete").Word("DELETE").Optional(From).Ref("table").OptionalRef("dml-where").OptionalRef("unread-clause").Kind(Semicolon).Commit();
+            .Pattern("update-row", priority: 1).Kind(Update).Ref("table").Word("SET").Word("ROW").Kind(Equal).Ref("designator").OptionalRef("dml-where").OptionalRef("returning").Kind(Semicolon).Commit()
+            .Pattern("delete").Word("DELETE").Optional(From).Ref("table").OptionalRef("dml-where").OptionalRef("returning").Kind(Semicolon).Commit()
+            .Pattern("open-for").Word("OPEN").Ref("designator").Kind(For).Ref("whole-query").Kind(Semicolon).Commit();
+        table.Define("returning").Pattern("returning").Kind(ReturningMark).Ref("sum").Repeat("next-sum").Ref("into").Commit();
 
         table.Define("column-list").Pattern("columns").Kind(LeftParen).Ref("qualified-name").Repeat("next-column").Kind(RightParen).Commit();
         table.Define("next-column").Pattern("next").Kind(Comma).Ref("qualified-name").Commit();
@@ -37,7 +39,7 @@ internal static partial class PlSqlGrammar {
         table.Define("value-list").Pattern("values").Kind(LeftParen).Ref("column-value").Repeat("next-column-value").Kind(RightParen).Commit();
         table.Define("set")
             .Pattern("column").Ref("qualified-name").Kind(Equal).Ref("column-value").Commit()
-            .Pattern("columns").Ref("column-list").Kind(Equal).Ref("unread-query").Commit();
+            .Pattern("columns").Ref("column-list").Kind(Equal).Ref("subquery").Commit();
         table.Define("next-set").Pattern("next").Kind(Comma).Ref("set").Commit();
         table.Define("dml-where")
             .Pattern("where").Kind(Where).Ref("expression").Commit()
@@ -45,9 +47,16 @@ internal static partial class PlSqlGrammar {
     }
 
     private static void DefineQuery(GrammarBuilder<PlSqlToken, PlSqlTokenKind> table) {
-        table.Define("select-into")
-            .Pattern("into").Ref("select-list").Ref("into").Ref("query-rest").Commit()
-            .Pattern("bulk").Ref("select-list").Ref("unread-clause").Ref("query-rest").Commit();
+        table.Define("select-into").Pattern("into").Ref("select-list").Ref("into").Ref("query-rest").Commit();
+        table.Define("whole-query")
+            .Pattern("query").Ref("query").Commit()
+            .Pattern("marked").Kind(QueryMark).Ref("query").Kind(RightParen).Commit()
+            .Pattern("nested").Kind(LeftParen).Ref("whole-query").Kind(RightParen).Commit();
+        table.Define("subquery")
+            .Pattern("query").Kind(QueryMark).Ref("query").Kind(RightParen).Commit()
+            .Pattern("unread").Ref("unread-query").Commit()
+            .Pattern("nested").Kind(LeftParen).Ref("subquery").Kind(RightParen).Commit();
+        table.Define("query-quantifier").Pattern("quantifier").Predicate(static token => token.Kind is Any or All || token.IsWord("SOME"), "quantifier").Commit();
         table.Define("query").Pattern("query").Ref("select-list").Ref("query-rest").Commit();
         table.Define("select-list").Pattern("items").Kind(Select).OptionalRef("quantifier").Ref("select-item").Repeat("next-select-item").Commit();
         table.Define("quantifier").Pattern("quantifier").Predicate(static token => token.Kind is Distinct or Unique or All, "quantifier").Commit();
@@ -74,6 +83,22 @@ internal static partial class PlSqlGrammar {
             .Pattern("no-wait").Kind(Nowait).Commit()
             .Pattern("wait").Word("WAIT").Kind(Number).Commit()
             .Pattern("skip").Word("SKIP").Word("LOCKED").Commit();
+    }
+
+    private static void DefineCursorStatements(GrammarBuilder<PlSqlToken, PlSqlTokenKind> table) {
+        table.Define("cursor-statement")
+            .Pattern("open").Word("OPEN").Ref("designator").Kind(Semicolon).Commit()
+            .Pattern("fetch").Kind(Fetch).Ref("designator").Ref("into").OptionalRef("limit").Kind(Semicolon).Commit()
+            .Pattern("close").Word("CLOSE").Ref("designator").Kind(Semicolon).Commit();
+        table.Define("limit").Pattern("limit").Word("LIMIT").Ref("sum").Commit();
+        // The statement it repeats is read on its own.
+        table.Define("forall-head").Pattern("head").Word("FORALL").Name().Kind(In).Ref("forall-bounds").OptionalRef("save-exceptions").Commit();
+        table.Define("forall-bounds")
+            .Pattern("range").Ref("bounds").Commit()
+            .Pattern("indices").Word("INDICES").Kind(Of).Ref("designator").OptionalRef("between-bounds").Commit()
+            .Pattern("values").Kind(Values).Kind(Of).Ref("designator").Commit();
+        table.Define("between-bounds").Pattern("between").Kind(Between).Ref("sum").Kind(And).Ref("sum").Commit();
+        table.Define("save-exceptions").Pattern("save").Word("SAVE").Word("EXCEPTIONS").Commit();
     }
 
     private static void DefineTables(GrammarBuilder<PlSqlToken, PlSqlTokenKind> table) {

@@ -29,7 +29,7 @@ internal sealed partial class PlSqlLowering {
         PlSqlCollectionType collection => new PlSqlCollection(symbol.Name,
             Resolve(collection.Element, symbol.Scope) is var type && collection.IsNotNull ? NotNull(type) : type,
             collection.IndexType is { } index ? IndexOf(index, symbol.Scope) : Integer) { IsAssociative = collection.IndexType is not null },
-        PlSqlRefCursorType cursor => new PlSqlCursorType(symbol.Name, cursor.ReturnType is { } row ? Resolve(row, symbol.Scope) : null),
+        PlSqlRefCursorType cursor => new PlSqlCursorType(symbol.Name, cursor.ReturnType is { } row ? ResolveRow(row, symbol.Scope) : null),
         PlSqlVariable or PlSqlException or PlSqlCursor or PlSqlPragma or PlSqlSubprogram or PlSqlUnreadDeclaration =>
             throw new InvalidOperationException($"'{symbol.Name}' is not a type."),
     }) ?? Refuse(symbol.Scope, symbol.Declaration.Range, "type that depends on itself");
@@ -42,11 +42,20 @@ internal sealed partial class PlSqlLowering {
         _ => null,
     };
 
-    /// <summary>A cursor's %ROWTYPE, and the one place that decides it. INTERIM RULE: without a RETURN only its query says it, and
-    /// until P13c reads the query it is unresolved, which the query's own entry (PLSQL0204) explains.</summary>
-    private ITypeDefinition RowTypeOf(PlSqlCursorSymbol cursor) => cursor.RowType.Resolve(() =>
-        cursor.Cursor.ReturnType is not { } type ? PlSqlUnresolved.Type : AsRow(Resolve(type, cursor.Scope), cursor.Name))
-        ?? Refuse(cursor.Scope, cursor.Cursor.Range, "type that depends on itself");
+    /// <summary>A cursor's %ROWTYPE, and the one place that decides it: what its RETURN says, or else what its query selects.</summary>
+    private ITypeDefinition RowTypeOf(PlSqlCursorSymbol cursor) => cursor.RowType.Resolve(() => cursor switch {
+        { Cursor.ReturnType: { } type } => AsRow(ResolveRow(type, cursor.Scope), cursor.Name),
+        { Cursor.Query: not null } => QueryOf(cursor).Row,
+        { Definition: { } definition } => RowTypeOf(definition),
+        _ => Refuse(cursor.Scope, cursor.Cursor.Range, "cursor without a row type"),
+    }) ?? Refuse(cursor.Scope, cursor.Cursor.Range, "type that depends on itself");
+
+    /// <summary>What a cursor's RETURN names: a row, or a cursor type that has one.</summary>
+    private ITypeDefinition ResolveRow(PlSqlTypeReference reference, PlSqlScope scope) => Resolve(reference, scope) switch {
+        PlSqlCursorType { Row: { } row } => row,
+        var type and (PlSqlRecord or PlSqlUnresolved) => type,
+        _ => Refuse(scope, reference.Range, "row type"),
+    };
 
     private static ITypeDefinition AsRow(ITypeDefinition type, string name) =>
         type is PlSqlRecord { IsRowType: false } record ? new PlSqlRecord($"{name}%ROWTYPE", record.Fields, isRowType: true) : type;

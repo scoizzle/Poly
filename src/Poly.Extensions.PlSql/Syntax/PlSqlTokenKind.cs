@@ -33,14 +33,18 @@ internal enum PlSqlTokenKind {
 
     // Only the matcher sees these, and only in a SQL statement: PlSqlReader gives them to tokens that it found by their
     // surroundings, because the table cannot look behind or balance what it does not know.
-    /// <summary>The first token of a subquery, with the EXISTS or ANY before it.</summary>
+    /// <summary>The <c>(</c> of a subquery that the table reads.</summary>
+    QueryMark,
+    /// <summary>The first token of a subquery that it does not.</summary>
     UnreadQuery,
     /// <summary>The first token of an expression the table has no row for, such as an analytic function.</summary>
     UnreadExpression,
-    /// <summary>The first token of a RETURNING or BULK COLLECT clause.</summary>
-    UnreadClause,
-    /// <summary>Every other token of the three before.</summary>
+    /// <summary>Every other token of the two before.</summary>
     UnreadRest,
+    /// <summary>The RETURNING or RETURN of a clause, which is no alias.</summary>
+    ReturningMark,
+    /// <summary>The BULK of BULK COLLECT after a select list, which is no alias either.</summary>
+    BulkMark,
     /// <summary>The <c>@</c> of a remote object.</summary>
     RemoteMark,
     /// <summary>The <c>(</c> of <c>(+)</c>.</summary>

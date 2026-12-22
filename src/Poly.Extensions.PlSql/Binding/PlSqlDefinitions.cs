@@ -21,7 +21,8 @@ internal sealed class PlSqlUnresolved : PlSqlDefinition {
     public static PlSqlUnresolved Type { get; } = new();
 }
 
-internal sealed record PlSqlRecordField(string Name, ITypeDefinition Type);
+/// <summary>A field. <paramref name="Name"/> is null when no source can name it: a cursor's column that is an expression without an alias.</summary>
+internal sealed record PlSqlRecordField(string? Name, ITypeDefinition Type);
 
 /// <summary>A RECORD type, or the %ROWTYPE of a table or cursor when <paramref name="isRowType"/>.</summary>
 internal sealed class PlSqlRecord(string name, IReadOnlyList<PlSqlRecordField> fields, bool isRowType = false) : PlSqlDefinition(name) {

@@ -304,7 +304,7 @@ public class PlSqlStatementTests {
     }
 
     /// <summary>What a statement converts and what it leaves out, with their columns. The statement after it is always read.</summary>
-    private static string Show(string statement, string tables = Tables) {
+    internal static string Show(string statement, string tables = Tables) {
         var result = ReadWith($"CREATE PROCEDURE p IS\n{Declarations}\nBEGIN\n{statement}\ns := d;\nEND;\n/\n", [("s.sql", tables)]);
         var after = result.Conversions.Where(static fact => fact.Span.Line == 5).Select(Brief).SingleOrDefault();
         return string.Join("; ", [

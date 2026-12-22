@@ -12,20 +12,62 @@ internal static partial class PlSqlFold {
         var range = RangeOf(match);
         if (match.PatternName == "select-into")
             return new PlSqlSelectInto(range, Query(match.Children[0]));
+        if (match.PatternName == "open-for")
+            return new PlSqlOpenFor(range, Expression(match.Children[0]), WholeQuery(match.Children[1]));
         var table = Table(Child(match, "table"));
         var where = Find(match, "dml-where");
         var condition = where is { PatternName: "where" } ? ExpressionIn(where) : null;
         var currentOf = where is { PatternName: "current" } ? QualifiedName(Child(where, "qualified-name")) : null;
+        var returning = Optional(match, "returning", static clause =>
+            new PlSqlReturning(RangeOf(clause), List(clause, "sum", "next-sum", Expression), Into(Child(clause, "into"))));
         return match.PatternName switch {
-            "insert-values" => new PlSqlInsert(range, table, Columns(match), List(Child(match, "value-list"), "column-value", "next-column-value", ColumnValue), Record: null, Query: null),
-            "insert-record" => new PlSqlInsert(range, table, [], Values: null, Expression(Child(match, "designator")), Query: null),
-            "insert-query" => new PlSqlInsert(range, table, Columns(match), Values: null, Record: null, Query(Child(match, "query"))),
-            "update" => new PlSqlUpdate(range, table, List(match, "set", "next-set", SetClause), Record: null, condition, currentOf),
-            "update-row" => new PlSqlUpdate(range, table, [], Expression(Child(match, "designator")), condition, currentOf),
-            "delete" => new PlSqlDelete(range, table, condition, currentOf),
+            "insert-values" => new PlSqlInsert(range, table, Columns(match), List(Child(match, "value-list"), "column-value", "next-column-value", ColumnValue), Record: null, Query: null, returning),
+            "insert-record" => new PlSqlInsert(range, table, [], Values: null, Expression(Child(match, "designator")), Query: null, returning),
+            "insert-query" => new PlSqlInsert(range, table, Columns(match), Values: null, Record: null, WholeQuery(Child(match, "whole-query")), Returning: null),
+            "update" => new PlSqlUpdate(range, table, List(match, "set", "next-set", SetClause), Record: null, condition, currentOf, returning),
+            "update-row" => new PlSqlUpdate(range, table, [], Expression(Child(match, "designator")), condition, currentOf, returning),
+            "delete" => new PlSqlDelete(range, table, condition, currentOf, returning),
             _ => throw Unknown(match),
         };
     }
+
+    public static PlSqlStatement CursorStatement(Match match) {
+        var range = RangeOf(match);
+        var cursor = Expression(match.Children[0]);
+        return match.PatternName switch {
+            "open" => new PlSqlOpen(range, cursor),
+            "fetch" => new PlSqlFetch(range, cursor, Into(Child(match, "into")), Optional(match, "limit", static limit => Expression(limit.Children[0]))),
+            "close" => new PlSqlClose(range, cursor),
+            _ => throw Unknown(match),
+        };
+    }
+
+    /// <summary>A FORALL whose range and statement are still those of its head and an unread one.</summary>
+    public static PlSqlForAll ForAllHead(Match match) {
+        var bounds = Child(match, "forall-bounds");
+        var (low, high) = (Find(bounds, "bounds") ?? Find(bounds, "between-bounds")) is { } between ? Bounds(between) : ((PlSqlExpression?)null, null);
+        var range = RangeOf(match);
+        return new(range, NameIn(match), bounds.PatternName switch {
+            "range" => PlSqlForAllKind.Range,
+            "indices" => PlSqlForAllKind.IndicesOf,
+            "values" => PlSqlForAllKind.ValuesOf,
+            _ => throw Unknown(bounds),
+        }, Optional(bounds, "designator", Expression), low, high, new PlSqlUnreadStatement(range));
+    }
+
+    /// <summary>A query, whatever parentheses are around it.</summary>
+    public static PlSqlQuery WholeQuery(Match match) {
+        while (match.RuleName == "whole-query")
+            match = match.Children[0];
+        return Query(match);
+    }
+
+    private static PlSqlExpression Subquery(Match match) => match.PatternName switch {
+        "query" => new PlSqlSubquery(RangeOf(match), Query(match.Children[0])),
+        "unread" => Unread(match.Children[0]),
+        "nested" => Subquery(match.Children[0]),
+        _ => throw Unknown(match),
+    };
 
     private static ImmutableArray<PlSqlQualifiedName> Columns(Match match) =>
         Find(match, "column-list") is { } list ? List(list, "qualified-name", "next-column", QualifiedName) : [];
@@ -35,7 +77,7 @@ internal static partial class PlSqlFold {
 
     private static PlSqlSetClause SetClause(Match match) => match.PatternName switch {
         "column" => new(RangeOf(match), [QualifiedName(match.Children[0])], ColumnValue(match.Children[1])),
-        "columns" => new(RangeOf(match), Columns(match), Unread(match.Children[1])),
+        "columns" => new(RangeOf(match), Columns(match), Subquery(match.Children[1])),
         _ => throw Unknown(match),
     };
 

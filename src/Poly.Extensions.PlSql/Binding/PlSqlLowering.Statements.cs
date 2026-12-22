@@ -74,8 +74,11 @@ internal sealed partial class PlSqlLowering {
 
     private Block LowerCursor(PlSqlCursorSymbol cursor) {
         RowTypeOf(cursor);
-        return new(cursor.Formals.Select((formal, i) =>
-            Initialize(formal.Variable.Name, TypeOf(formal.Variable), FirstDefault(formal, cursor.Forward?.Formals[i]), formal.Variable.Scope)));
+        return new([
+            .. cursor.Formals.Select((formal, i) =>
+                Initialize(formal.Variable.Name, TypeOf(formal.Variable), FirstDefault(formal, cursor.Forward?.Formals[i]), formal.Variable.Scope)),
+            .. cursor.Cursor.Query is null ? [] : QueryOf(cursor).Nodes,
+        ]);
     }
 
     /// <summary>A parameter's default. A definition repeats its declaration's, which has reported it.</summary>
@@ -187,7 +190,11 @@ internal sealed partial class PlSqlLowering {
         PlSqlCursorFor loop => LowerCursorFor(loop, scope, labels),
         PlSqlBlock block => LowerBlock(block, scope, labels),
         PlSqlExecuteImmediate execute => LowerExecute(execute, scope),
-        PlSqlForAllDynamic all => LowerForAll(all, scope),
+        PlSqlForAll all => LowerForAll(all, scope),
+        PlSqlOpen open => LowerOpen(open.Cursor, scope).Node,
+        PlSqlOpenFor open => LowerOpenFor(open, scope),
+        PlSqlFetch fetch => LowerFetch(fetch, scope),
+        PlSqlClose close => FindCursor(close.Cursor, scope).Node,
         PlSqlOpenDynamic open => Walk([open.Cursor, open.Text, .. open.Using.Select(static argument => argument.Value)], scope),
         PlSqlSelectInto select => LowerSelectInto(select, scope),
         PlSqlInsert insert => LowerInsert(insert, scope),
@@ -218,18 +225,6 @@ internal sealed partial class PlSqlLowering {
         return node;
     }
 
-    /// <summary>The query is in the ledger, and with it the record's type.</summary>
-    private WhileLoop LowerCursorFor(PlSqlCursorFor loop, PlSqlScope outer, ImmutableArray<string> labels) {
-        var scope = new PlSqlScope(outer.Document, loop.Range, name: null, outer.Member, outer) { Labels = labels };
-        scope.Add(new PlSqlVariableSymbol(loop.Record.Folded, scope, loop.Source.Range.End, type: null) { LazyType = new() { Value = PlSqlUnresolved.Type } });
-        return new(new Constant(true), LowerStatements(loop.Statements, scope), labels.LastOrDefault());
-    }
-
-    private Block LowerForAll(PlSqlForAllDynamic all, PlSqlScope outer) {
-        var scope = new PlSqlScope(outer.Document, all.Range, name: null, outer.Member, outer);
-        scope.Add(LoopIndex(outer.Document.Tokens[all.Bounds.Range.Start + 1].Folded(), scope, all.Bounds.Range.End));
-        return LowerExecute(all.Execute, scope);
-    }
 
     private Node LowerCondition(PlSqlExpression condition, PlSqlScope scope) {
         var operand = Lower(condition, scope);
@@ -262,14 +257,10 @@ internal sealed partial class PlSqlLowering {
             scope.AddUnread(loop.Low.Range);
         var (first, last) = (new Variable(loop.Index?.Folded ?? "index"), new Variable("last"));
         _types.AddRange([(first, Integer), (last, Integer)]);
-        var begin = new Assignment(first, low.Node);
-        Convert(low, Integer, ConversionSites.Operand, begin);
+        var begin = ToInteger(first, low);
         var nodes = new List<Node>();
-        if (high is not null) {
-            var end = new Assignment(last, high.Node);
-            Convert(high, Integer, ConversionSites.Operand, end);
-            nodes.Add(end);
-        }
+        if (high is not null)
+            nodes.Add(ToInteger(last, high));
         nodes.Add(new ForLoop(begin, new LessThanOrEqual(first, last), Increment: null, LowerStatements(loop.Statements, scope), labels.LastOrDefault()));
         return new(nodes);
 
@@ -278,6 +269,12 @@ internal sealed partial class PlSqlLowering {
             Report(outer, range, PlSqlReason.NotUnderstood("FOR bounds"));
             return Unresolved(outer, range, new Constant(null));
         }
+    }
+
+    private Assignment ToInteger(Variable target, PlSqlOperand value) {
+        var assignment = new Assignment(target, value.Node);
+        Convert(value, Integer, ConversionSites.Operand, assignment);
+        return assignment;
     }
 
     /// <summary>Where <c>REVERSE -1..n</c> or <c>REVERSE (a)..n</c> starts when something named REVERSE is or may be in scope, so that it
@@ -325,7 +322,7 @@ internal sealed partial class PlSqlLowering {
         return nodes;
     }
 
-    private PlSqlOperand PartOf(PlSqlOperand record, PlSqlRecordField field, TokenRange range) => Add(new(new Member(record.Node, field.Name), field.Type, record.Scope, range) {
+    private PlSqlOperand PartOf(PlSqlOperand record, PlSqlRecordField field, TokenRange range) => Add(new(new Member(record.Node, field.Name ?? "expression"), field.Type, record.Scope, range) {
         IsTarget = record.IsTarget, IsExplainedElsewhere = field.Type is PlSqlUnresolved, Depth = DepthOver(record),
     });
 }

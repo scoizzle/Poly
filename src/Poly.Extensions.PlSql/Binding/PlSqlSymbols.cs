@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax;
 using Poly.Extensions.PlSql.Syntax;
 using Poly.Introspection;
 
@@ -71,8 +72,15 @@ internal sealed class PlSqlCursorSymbol(string name, PlSqlScope scope, PlSqlCurs
     public PlSqlLazyType RowType { get; } = new();
     /// <summary>The declaration without a query that this one defines.</summary>
     public PlSqlCursorSymbol? Forward { get; set; }
+    /// <summary>The one that defines this one when it is only declared.</summary>
+    public PlSqlCursorSymbol? Definition { get; set; }
+    /// <summary>Its lowered query, once something needed it.</summary>
+    public PlSqlLoweredQuery? Query { get; set; }
     public bool IsDefined { get; set; } = cursor.Query is not null;
 }
+
+/// <summary>A cursor's query: its nodes, the row it selects, and which columns of it are never NULL.</summary>
+internal sealed record PlSqlLoweredQuery(IReadOnlyList<Node> Nodes, ITypeDefinition Row, IReadOnlyList<bool> NeverNull);
 
 internal sealed class PlSqlExceptionSymbol(string name, PlSqlScope scope, int visibleFrom) : PlSqlSymbol(name, scope, visibleFrom);
 

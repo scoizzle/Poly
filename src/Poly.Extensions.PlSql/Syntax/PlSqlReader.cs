@@ -299,7 +299,7 @@ internal sealed partial class PlSqlReader {
             return SkipDeclaration();
         Form(match);
         Structure();
-        var query = SkipSql(end, At(_pos).Kind == With ? PlSqlSqlKeyword.With : PlSqlSqlKeyword.Select);
+        var query = ReadQuery(end);
         Structure();
         return PlSqlFold.Cursor(new(start, _pos), match, query);
     }
@@ -632,12 +632,14 @@ internal sealed partial class PlSqlReader {
             var body = ReadLoopBody(name);
             return new PlSqlNumericFor(new(start, _pos), name, isReverse, low, high, body);
         }
-        PlSqlSqlForm source;
+        PlSqlRowSource source;
         if (Current.Kind == LeftParen && _partner[_pos] == loop - 1 && loop - _pos > 2) {
             Structure();
-            source = SkipSql(loop - 1, QueryKeywordAt(_pos) ?? PlSqlSqlKeyword.CursorName);
+            source = QueryKeywordAt(_pos) is null ? SkipSql(loop - 1, PlSqlSqlKeyword.CursorName) : ReadQuery(loop - 1);
             Structure();
         }
+        else if (TryMatch("designator", loop) is { } cursor && cursor.Consumed == loop - _pos)
+            source = new PlSqlCursorReference(new(_pos, loop), PlSqlFold.Expression(Form(cursor)));
         else
             source = SkipSql(loop, PlSqlSqlKeyword.CursorName);
         var statements = ReadLoopBody(name);
@@ -675,7 +677,15 @@ internal sealed partial class PlSqlReader {
     };
 
     /// <summary>The SQL up to <paramref name="end"/> as one opaque form and one entry.</summary>
-    private PlSqlSqlForm SkipSql(int end, PlSqlSqlKeyword keyword) => new(Skip(end, PlSqlReason.UnparsedSql(keyword)), keyword);
+    private PlSqlSqlForm SkipSql(int end, PlSqlSqlKeyword keyword) => new(Skip(end, ReasonForSql(_pos, end, keyword)), keyword);
+
+    private PlSqlReason ReasonForSql(int start, int end, PlSqlSqlKeyword? keyword) =>
+        FirstTooDeep(start) < end ? PlSqlReason.NestingLimit : PlSqlReason.OfSql(_tokens.AsSpan()[start..end], keyword);
+
+    /// <summary>The query up to <paramref name="end"/>, or one entry.</summary>
+    private PlSqlRowSource ReadQuery(int end) =>
+        TakeSql("whole-query", end, keyword: null) is { } query ? PlSqlFold.WholeQuery(query)
+            : SkipSql(end, QueryKeywordAt(_pos) ?? PlSqlSqlKeyword.Select);
 
     private PlSqlStatement ReadSql(PlSqlSqlKeyword keyword) {
         var end = EndOfItem();
@@ -684,7 +694,7 @@ internal sealed partial class PlSqlReader {
             return SkipStatement();
         if (TryReadSql(keyword, end) is { } read)
             return read;
-        var statement = Skip(end, PlSqlReason.UnparsedSql(keyword));
+        var statement = Skip(end, ReasonForSql(_pos, end, keyword));
         return new PlSqlSqlStatement(statement, new(statement with { End = end - 1 }, keyword));
     }
 
@@ -703,17 +713,18 @@ internal sealed partial class PlSqlReader {
         return ReadSql(PlSqlSqlKeyword.Open);
     }
 
+    /// <summary>The head, and then the statement as one of its own, so that an entry on either leaves the other read.</summary>
     private PlSqlStatement ReadForAll() {
-        for (var i = _pos + 3; i < ItemLimit; i++) {
-            if (_tokens[i].IsWord("EXECUTE") && At(i + 1).IsWord("IMMEDIATE")) {
-                var match = TryMatch("execute-immediate", i, ItemLimit);
-                var range = Skip(match is null ? EndOfItem() : i + match.Consumed, PlSqlReason.DynamicSql);
-                return match is null
-                    ? new PlSqlUnreadStatement(range)
-                    : new PlSqlForAllDynamic(range, new(range with { End = i }, PlSqlSqlKeyword.ForAll), PlSqlFold.ExecuteImmediate(match));
-            }
-            i = Math.Max(i, _partner[i]);
-        }
-        return ReadSql(PlSqlSqlKeyword.ForAll);
+        var start = _pos;
+        if (TryMatch("forall-head", ItemLimit) is not { } match || !StartsRepeated(_pos + match.Consumed))
+            return ReadSql(PlSqlSqlKeyword.ForAll);
+        var head = PlSqlFold.ForAllHead(Form(match));
+        var statement = ReadStatement(label: null);
+        return head with { Range = new(start, _pos), Statement = statement };
     }
+
+    /// <summary>Whether a statement that FORALL can repeat starts here.</summary>
+    private bool StartsRepeated(int index) =>
+        SqlKeywordOf(At(index), At(index + 1)) is PlSqlSqlKeyword.Insert or PlSqlSqlKeyword.Update or PlSqlSqlKeyword.Delete or PlSqlSqlKeyword.Merge
+        || (At(index).IsWord("EXECUTE") && At(index + 1).IsWord("IMMEDIATE"));
 }

@@ -54,6 +54,8 @@ internal sealed partial class PlSqlLowering {
     /// <summary>Nodes that belong to the statement being lowered and follow it: copies of OUT parameters, and the inner
     /// part of an expression that is too deep.</summary>
     private List<Node> _following = [];
+    /// <summary>The tables of the statement being lowered that have their entry.</summary>
+    private HashSet<string> _unresolvedTables = [];
     /// <summary>What RETURN converts to; null where no value can be returned.</summary>
     private ITypeDefinition? _returned;
 
@@ -222,11 +224,11 @@ internal sealed partial class PlSqlLowering {
 
     /// <summary>The nodes of one statement or declaration, and the ones that follow it.</summary>
     private List<Node> Following(Func<Node?> lower) {
-        var outer = _following;
-        _following = [];
+        var (following, unresolved) = (_following, _unresolvedTables);
+        (_following, _unresolvedTables) = ([], new(StringComparer.Ordinal));
         var node = lower();
         List<Node> nodes = node is null ? _following : [node, .. _following];
-        _following = outer;
+        (_following, _unresolvedTables) = (following, unresolved);
         return nodes;
     }
 }

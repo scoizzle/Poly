@@ -222,9 +222,7 @@ public class ConversionMetadataTests {
         var root = new Block([first, second, x], [x]);
         var analysis = CSharpInterpreter.Analyze(root);
         await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
-        var effective = (Assignment)analysis.GetEffectiveNode(second);
-        var cast = (TypeCast)effective.Value;
-        var meta = analysis.GetConversionMetadata(cast);
+        var meta = analysis.GetConversionMetadata(second);
         await Assert.That(meta).IsNotNull();
         await Assert.That(meta!.IsImplicit).IsTrue();
         await Assert.That(meta.Kind).IsEqualTo(ConversionKind.NativeInteger);
@@ -251,7 +249,7 @@ public class ConversionMetadataTests {
         await Assert.That(leftMeta.TargetType.FullName).IsEqualTo("System.Int64");
 
         var shift = Method(unit, "Shift");
-        var shiftNode = (ShiftLeft)analysis.GetEffectiveNode(Walk(shift).OfType<ShiftLeft>().Single());
+        var shiftNode = Walk(shift).OfType<ShiftLeft>().Single();
         var countMeta = analysis.GetConversionMetadata(shiftNode.RightHandValue);
         await Assert.That(countMeta).IsNotNull();
         await Assert.That(countMeta!.IsImplicit).IsTrue();
@@ -364,6 +362,18 @@ public class ConversionMetadataTests {
         await Assert.That(meta!.IsImplicit).IsTrue();
         await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
         await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int64");
+    }
+
+
+    [Test]
+    [Arguments("public int M(decimal m) { var i = (int)m; return i; }", false, "op_Explicit")]
+    [Arguments("public decimal M(int i) { decimal m = 0m; m = i; return m; }", true, "op_Implicit")]
+    public async Task DeclaredConversion_RewrittenToInvoke_StillRecordsDeclared(string member, bool isImplicit, string method) {
+        var (_, analysis) = Analyze("public class P { public P() { } " + member + " }");
+        var declared = analysis.GetConversions().Where(c => c.Kind == ConversionKind.Declared).ToArray();
+        await Assert.That(declared).HasSingleItem();
+        await Assert.That(declared[0].IsImplicit).IsEqualTo(isImplicit);
+        await Assert.That(declared[0].Method!.Name).IsEqualTo(method);
     }
 
 }

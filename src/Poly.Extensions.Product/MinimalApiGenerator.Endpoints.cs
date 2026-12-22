@@ -212,6 +212,8 @@ public sealed partial class MinimalApiGenerator {
             slot => new Variable(linkLocals[slot.Name]),
             passAllScalars: dtoParam is not null);
 
+        bodyNodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity)));
+
         // var result = Entity.Create(...)
         bodyNodes.Add(Init(resultVarName,
             new Invoke(new Member(new TypeReference(VisibleType(entity.Name)), "Create"), [.. createArgs])));

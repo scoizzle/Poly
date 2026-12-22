@@ -371,6 +371,7 @@ public sealed partial class MinimalApiGenerator {
 
         // ── SeedAsync local function followed by DTOs ──
         AppendProblemMethodStatements(topLevelStatements);
+        AppendRestoreSubscribersMethod(topLevelStatements, dbContextName);
         AppendSeedMethodStatements(topLevelStatements, dbContextName);
 
         // ── DTOs ──
@@ -430,12 +431,6 @@ public sealed partial class MinimalApiGenerator {
             return null;
         return _catalog.Method(entity.Name, methodName);
     }
-
-    /// <summary>
-    /// The module registers a subscriber on create/link through <c>InitializeSubscriptions</c>, and that method is the one
-    /// path the host calls after a load (#560). Shape-only generation (no catalog) emits no call.
-    /// </summary>
-    private bool HasSubscriptionInitializer(Entity entity) => ModuleMethod(entity, "InitializeSubscriptions") is not null;
 
     /// <summary>The failure's typed kind picks the status; the body is ProblemDetails.</summary>
     private static Return DomainFailureReturn(Node result) =>

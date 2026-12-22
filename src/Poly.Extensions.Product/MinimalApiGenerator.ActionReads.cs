@@ -387,8 +387,6 @@ public sealed partial class MinimalApiGenerator {
 
 /// <summary>One action's structural load tree. A root is <c>this</c> or an entity-typed parameter.</summary>
 internal sealed record ActionReads(string Entity, string Action, IReadOnlyList<ReadRoot> Roots) {
-    internal static bool SubscribersEmptyOverHttp => true;
-
     public string Render() => string.Join("; ", Roots.Select(r => r.Render()));
 }
 

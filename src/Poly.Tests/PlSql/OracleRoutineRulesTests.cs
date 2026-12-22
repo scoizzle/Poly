@@ -95,6 +95,10 @@ public class OracleRoutineRulesTests {
     [Arguments("NVL", "?; NUMBER", "undecided")]
     [Arguments("NVL2", "DATE; VARCHAR2(9); NUMBER", "DATE; VARCHAR2(9); VARCHAR2 -> VARCHAR2")]
     [Arguments("NVL2", "?; NUMBER(5); BINARY_FLOAT", "VARCHAR2; BINARY_FLOAT; BINARY_FLOAT -> BINARY_FLOAT")]
+    // Only one branch is returned, so the result refuses NULL only when both do.
+    [Arguments("NVL2", "DATE; PLS_INTEGER NOT NULL; PLS_INTEGER", "DATE; PLS_INTEGER NOT NULL; PLS_INTEGER -> PLS_INTEGER")]
+    [Arguments("NVL2", "DATE; PLS_INTEGER; PLS_INTEGER NOT NULL", "DATE; PLS_INTEGER; PLS_INTEGER NOT NULL -> PLS_INTEGER")]
+    [Arguments("NVL2", "DATE; PLS_INTEGER NOT NULL; PLS_INTEGER NOT NULL", "DATE; PLS_INTEGER NOT NULL; PLS_INTEGER NOT NULL -> PLS_INTEGER NOT NULL")]
     [Arguments("NVL2", "DATE; LONG; CHAR(1)", "unstated")]
     // COALESCE
     [Arguments("COALESCE", "NUMBER(5); PLS_INTEGER; BINARY_FLOAT", "BINARY_FLOAT; BINARY_FLOAT; BINARY_FLOAT -> BINARY_FLOAT")]
@@ -267,6 +271,19 @@ public class OracleRoutineRulesTests {
     [Arguments("NUMBER; emp.sal%TYPE", "undecided")]
     public async Task CaseResult_Results_AreOneFamilyOrTheHighestNumber(string results, string expected) =>
         await Assert.That(Spell(OracleRoutineRules.CaseResult(Arguments(results)), static type => type.Name)).IsEqualTo(expected);
+
+    // An aggregate over no rows is NULL, whatever the type of the rows; SIMPLE_INTEGER cannot say so and becomes PLS_INTEGER.
+    [Test]
+    public async Task Find_AggregateOfEveryType_AdmitsNull() {
+        await Assert.That(Spell(OracleRoutineRules.Find("MIN", Arguments("SIMPLE_INTEGER"))))
+            .IsEqualTo("SIMPLE_INTEGER -> PLS_INTEGER");
+        foreach (var type in OracleTypeSystem.Shared.Sources.Single().TypesIn(null).Cast<OracleType>()) {
+            foreach (var name in new[] { "MIN", "MAX", "SUM", "AVG" }) {
+                if (OracleRoutineRules.Find(name, [OracleArgument.Of(type)]) is OracleStated<ITypeMethod> { Value.MemberTypeDefinition: OracleType { NotNull: true } result })
+                    Assert.Fail($"{name}({type}) -> {result}");
+            }
+        }
+    }
 
     // The recorder classifies each argument against its parameter: a parameter it does not convert to would lose it.
     [Test]

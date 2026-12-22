@@ -233,7 +233,9 @@ internal static class OracleRoutineRules {
         if (call[1].Type is OracleSimpleType { Kind: OracleSimpleKind.Long } || call[2].Type is OracleSimpleType { Kind: OracleSimpleKind.Long })
             return call.Refuse(Refusal.Unstated);
         call.Accept(0, static _ => true, Varchar2);
-        return call.Replace(1, 2);
+        // One of the two is returned, whichever way expr1 decides.
+        return call.Replace(1, 2) is { } result
+            ? result with { NotNull = call[1].Type is { NotNull: true } && call[2].Type is { NotNull: true } } : null;
     }
 
     /// <summary>The first expression decides; a text result is of varying length.</summary>
@@ -306,7 +308,7 @@ internal static class OracleRoutineRules {
         })
             return call.Refuse(Refusal.Unstated);
         call.Accept(0, static _ => true, value);
-        return value with { NotNull = false };
+        return value.OrNull;
     }
 
     private enum Refusal {
@@ -379,7 +381,7 @@ internal static class OracleRoutineRules {
             Text(index, largeObjects);
             if (arguments[index] is { Type: null, IsNull: false })
                 return Refuse(Refusal.Undecided);
-            return _parameters[index] with { NotNull = false };
+            return _parameters[index].OrNull;
         }
 
         /// <summary>The type of an argument that decides the call; without one the call is refused.</summary>
@@ -463,7 +465,7 @@ internal static class OracleRoutineRules {
             OracleRawType => new OracleRawType(),
             OracleNumberType or OracleIntegerRangeType => OracleNumerics.OfRank(OracleNumerics.RankOf(type)!.Value),
             OracleSimpleType or OracleTimestampType or OracleYearToMonthType or OracleDayToSecondType or OracleAnchorType =>
-                type with { NotNull = false },
+                type.OrNull,
         };
 
         /// <summary>Types that differ only in a constraint, or in padding, so neither is converted to the other.</summary>

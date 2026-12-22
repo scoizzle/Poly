@@ -20,10 +20,70 @@ public class DateTimeKindComparisonParityTests {
         }
         """;
 
+    /// <summary>
+    /// #1127: the tests build values from one whole-second UTC instant plus whole-minute offsets, so no value depends on
+    /// where the wall clock's fractional second was when the test started.
+    /// </summary>
+    static readonly DateTime T0 = WholeSecondUtc();
+
+    static DateTime WholeSecondUtc() {
+        var now = DateTime.UtcNow;
+        return new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+    }
+
+    const string ProbeDsl = """
+        domain ClinicProbe
+        uses temporal
+        Appointment: entity {
+          StartsAt: DateTime
+          Base: DateTime
+          Delta: Duration optional
+          InFuture: policy { StartsAt > Now }
+          Measure: action { assign Delta to StartsAt - Base }
+        }
+        """;
+
+    /// <summary>
+    /// #1127: a value whose sub-second ticks round when one host stores or reads it. The base is a whole second at least
+    /// a day ahead, so the policy answer cannot depend on the clock; the rows pin the four tick fractions around the
+    /// half-millisecond boundary that a millisecond or coarser conversion rounds. The difference in whole ticks exposes
+    /// any rounding below one second that the default DateTime text would hide.
+    /// </summary>
+    static readonly DateTime ProbeBase = T0.AddDays(1);
+
+    [Test]
+    [Arguments(DateTimeKind.Local, 0L)]
+    [Arguments(DateTimeKind.Local, 4_999_999L)]
+    [Arguments(DateTimeKind.Local, 5_000_000L)]
+    [Arguments(DateTimeKind.Local, 9_999_999L)]
+    [Arguments(DateTimeKind.Utc, 0L)]
+    [Arguments(DateTimeKind.Utc, 4_999_999L)]
+    [Arguments(DateTimeKind.Utc, 5_000_000L)]
+    [Arguments(DateTimeKind.Utc, 9_999_999L)]
+    [Arguments(DateTimeKind.Unspecified, 0L)]
+    [Arguments(DateTimeKind.Unspecified, 4_999_999L)]
+    [Arguments(DateTimeKind.Unspecified, 5_000_000L)]
+    [Arguments(DateTimeKind.Unspecified, 9_999_999L)]
+    public async Task SubSecondTicks_RoundTripTickExact_OnBothSides(DateTimeKind kind, long fractionTicks) {
+        var startsAt = new DateTime(ProbeBase.Ticks + fractionTicks, kind);
+        var outcomes = await ParityScenario.FromDsl(ProbeDsl, "DateTimeKind569SubSecond").AssertAgree(side => {
+            side.Create("Appointment", ("StartsAt", startsAt), ("Base", ProbeBase));
+            side.Invoke("Measure");
+            side.EvaluatePolicy("InFuture");
+        });
+
+        await Assert.That(outcomes[0].State["StartsAt"]).IsEqualTo(startsAt.ToString())
+            .Because($"{kind} + {fractionTicks} ticks must round-trip on both hosts");
+        await Assert.That(outcomes[1].State["Delta"]).IsEqualTo(TimeSpan.FromTicks(fractionTicks).ToString())
+            .Because($"{kind} + {fractionTicks} ticks must stay tick-exact through the stored value");
+        await Assert.That(outcomes[^1].State["InFuture"]).IsEqualTo("True")
+            .Because("the probe base is at least a day ahead of the clock");
+    }
+
     /// <summary>A time 30 minutes ahead on the machine's own clock is in the future, whatever zone the machine is in.</summary>
     [Test]
     public async Task LocalFuture_IsInFuture_OnBothSides() {
-        var startsAt = DateTime.Now.AddMinutes(30);
+        var startsAt = DateTime.SpecifyKind(T0.ToLocalTime().AddMinutes(30), DateTimeKind.Local);
         var outcomes = await ParityScenario.FromDsl(Dsl, "DateTimeKind569LocalFuture").AssertAgree(side => {
             side.Create("Appointment", ("StartsAt", startsAt));
             side.EvaluatePolicy("InFuture");
@@ -36,7 +96,7 @@ public class DateTimeKindComparisonParityTests {
     /// <summary>A local time 30 minutes behind the local clock is in the past: the opposite error, for a zone ahead of UTC.</summary>
     [Test]
     public async Task LocalPast_IsNotInFuture_OnBothSides() {
-        var startsAt = DateTime.Now.AddMinutes(-30);
+        var startsAt = DateTime.SpecifyKind(T0.ToLocalTime().AddMinutes(-30), DateTimeKind.Local);
         var outcomes = await ParityScenario.FromDsl(Dsl, "DateTimeKind569LocalPast").AssertAgree(side => {
             side.Create("Appointment", ("StartsAt", startsAt));
             side.EvaluatePolicy("InFuture");
@@ -52,8 +112,8 @@ public class DateTimeKindComparisonParityTests {
     /// </summary>
     [Test]
     public async Task Unspecified_IsComparedAsTheUtcClock_OnBothSides() {
-        var future = DateTime.SpecifyKind(DateTime.UtcNow.AddMinutes(30), DateTimeKind.Unspecified);
-        var past = DateTime.SpecifyKind(DateTime.UtcNow.AddMinutes(-90), DateTimeKind.Unspecified);
+        var future = DateTime.SpecifyKind(T0.AddMinutes(30), DateTimeKind.Unspecified);
+        var past = DateTime.SpecifyKind(T0.AddMinutes(-90), DateTimeKind.Unspecified);
         var outcomes = await ParityScenario.FromDsl(Dsl, "DateTimeKind569Unspecified").AssertAgree(side => {
             side.Create("Appointment", ("StartsAt", future));
             side.EvaluatePolicy("InFuture");

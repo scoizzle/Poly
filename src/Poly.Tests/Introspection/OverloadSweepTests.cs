@@ -155,10 +155,6 @@ public class OverloadSweepTests {
     [Test]
     public async Task EveryBaselineEntry_BindsTheSameOverloads_AndNewEntriesAreListed() {
         var run = Sweep.Value;
-        if (Environment.GetEnvironmentVariable("POLY_SWEEP_OUT") is { Length: > 0 } output) {
-            await File.WriteAllTextAsync(output, Format(run));
-            return;
-        }
         run = [.. run.Select(static e => (e.Key, WithoutExplainedAdditions(e.Body)))];
         var baseline = Parse((await File.ReadAllTextAsync(BaselinePath())).Replace("\r\n", "\n"));
         await Assert.That(baseline.Count).IsGreaterThan(0).Because("an empty baseline compares nothing");
@@ -184,6 +180,21 @@ public class OverloadSweepTests {
         await Assert.That(comparison.Missing).IsEmpty();
         await Assert.That(comparison.Changed).IsEmpty();
         await Assert.That(comparison.Matched).IsEqualTo(baseline.Count);
+    }
+
+    /// <summary>
+    /// A tool, not a pin: with <c>POLY_SWEEP_OUT</c> set to a file path, writes the current sweep there so a slice can
+    /// diff the call-site catalog on its base against its head. Explicit, so a default run only compares.
+    /// </summary>
+    [Test]
+    [Explicit]
+    public async Task Dump_WhenRequested_WritesTheSweep() {
+        var output = Environment.GetEnvironmentVariable("POLY_SWEEP_OUT");
+        await Assert.That(output).IsNotNull().Because("set POLY_SWEEP_OUT to the file path to write");
+        var text = Format(Sweep.Value);
+        await File.WriteAllTextAsync(output!, text);
+        await Assert.That(await File.ReadAllTextAsync(output!)).IsEqualTo(text);
+        await Assert.That(text.Length).IsGreaterThan(0);
     }
 
     // Each explained addition is a real identity of the run, absent from the baseline, of a method with one overload.

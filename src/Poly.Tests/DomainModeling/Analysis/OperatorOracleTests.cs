@@ -655,12 +655,12 @@ public class OperatorOracleTests {
     [Test]
     [Explicit]
     public async Task Dump_WhenRequested_PrintsEveryCell() {
-        if (Environment.GetEnvironmentVariable("POLY_ORACLE_DUMP") is not { } path)
-            return;
+        var path = Environment.GetEnvironmentVariable("POLY_ORACLE_DUMP");
+        await Assert.That(path).IsNotNull().Because("set POLY_ORACLE_DUMP to the file path to write");
         var lines = OperatorOracle.Run.Value.Cells
             .Select(static c => $"{c.Key}\t{c.Tree}\t{c.Lowered}\t{c.Abi}\t{string.Join(" | ", c.Divergences.Select(static d => $"{d.Kind}: {d.Reason}"))}")
             .ToArray();
-        File.WriteAllLines(path, lines);
+        File.WriteAllLines(path!, lines);
         await Assert.That(lines.Length).IsEqualTo(OperatorOracle.Run.Value.Cells.Count);
     }
 

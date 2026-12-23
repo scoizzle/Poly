@@ -40,7 +40,11 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
 
     public string Language => LanguageName;
 
-    public IngestResult Ingest(SourcePackageRequest request, CancellationToken cancellationToken = default) {
+    public IngestResult Ingest(SourcePackageRequest request, CancellationToken cancellationToken = default) =>
+        IngestCore(request, cancellationToken).Result;
+
+    private (IngestResult Result, RoslynTreeReport Report) IngestCore(
+        SourcePackageRequest request, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(request);
         var settings = CompilationSettings.Read(request);
         var ledger = new List<CoverageLedgerEntry>();
@@ -73,22 +77,49 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             var membersWithErrors = AddErrors(compilation, trees, ledger, cancellationToken);
             var facts = new List<ConversionFact>();
             var members = 0;
+            var report = new RoslynTreeReport();
+            report.Gaps.Add(new RoslynGap(
+                "AnalyzerBuilder", "local-wiring-until-shared-post-lowering-seam", null, null, null));
             foreach (var tree in trees) {
                 var walker = new ConversionWalker(
                     tree.FilePath, compilation.GetSemanticModel(tree), compilation, membersWithErrors[tree], settings.IncludeExplicit);
                 walker.Walk(cancellationToken);
-                facts.AddRange(walker.Facts);
                 ledger.AddRange(walker.Ledger);
                 members += walker.Members.Count;
+                RoslynTreeDocument? lowered = null;
+                try {
+                    lowered = RoslynTreeAnalyzer.Analyze(
+                        tree.FilePath, tree, compilation, settings.IncludeExplicit, cancellationToken);
+                    report.Documents.Add(lowered);
+                }
+                catch (InsufficientExecutionStackException) {
+                    report.Gaps.Add(new RoslynGap("document", "too-complex", tree.FilePath, null, null));
+                }
+                catch (Exception exception) when (exception is InvalidOperationException or ArgumentException) {
+                    report.Gaps.Add(new RoslynGap("document", "lowering-failed:" + exception.GetType().Name, tree.FilePath, null, null));
+                }
+                if (lowered is null) {
+                    facts.AddRange(walker.Facts);
+                    continue;
+                }
+                var (documentFacts, treeDerived, gaps) = RoslynFactReconciler.Reconcile(tree.FilePath, walker.Facts, lowered);
+                facts.AddRange(documentFacts);
+                report.TreeDerivedFacts.AddRange(treeDerived);
+                report.Gaps.AddRange(gaps);
             }
-            return new(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer, facts,
-                new CoverageLedger(ledger), members);
+            return (new IngestResult(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer, facts,
+                new CoverageLedger(ledger), members), report);
         }
         finally {
             foreach (var metadata in references)
                 metadata.Dispose();
         }
     }
+
+    /// <summary>Runs the same ingest and also returns the internal tree lowering report for conformance tests.</summary>
+    internal (IngestResult Result, RoslynTreeReport Report) IngestWithTreeReport(
+        SourcePackageRequest request, CancellationToken cancellationToken = default) =>
+        IngestCore(request, cancellationToken);
 
     private static CSharpCompilation Compile(
         string id, List<SyntaxTree> trees, List<AssemblyMetadata> references, CompilationSettings settings,

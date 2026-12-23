@@ -1,0 +1,495 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.Extensions.CSharp;
+using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection;
+
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+
+namespace Poly.Extensions.CSharp.Roslyn;
+
+/// <summary>
+/// The Roslyn bound tree's view of C#'s type system. It owns the definitions that wrap Roslyn symbols, decides the
+/// questions the shared conversion rule table asks, and names the resulting conversions with
+/// <see cref="CSharpConversionNames"/> so the vocabulary is the one Poly's C# surface already publishes.
+/// </summary>
+internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, IConversionCategoryRule {
+    private readonly Dictionary<ITypeSymbol, RoslynTypeDefinition> _definitions = new(SymbolEqualityComparer.Default);
+
+    public ITypeSystem? Target => null;
+
+    public IReadOnlyList<ITypeSource> Sources => [];
+
+    public ITypeDefinition? Resolve(string qualifiedName) => null;
+
+    public ITypeDefinition? Bind(string word) => null;
+
+    public ITypeDefinition? Define(ITypeSymbol? symbol) {
+        if (symbol is null || symbol.TypeKind is TypeKind.Error)
+            return null;
+        if (symbol is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            && Define(nullable.TypeArguments[0]) is { } underlying) {
+            // The definition for T? is its own symbol; the nullable relation is answered by NullableOf.
+            return DefineCore(symbol);
+        }
+        return DefineCore(symbol);
+    }
+
+    private RoslynTypeDefinition DefineCore(ITypeSymbol symbol) {
+        if (_definitions.TryGetValue(symbol, out var existing))
+            return existing;
+        var created = new RoslynTypeDefinition(symbol, this);
+        _definitions[symbol] = created;
+        return created;
+    }
+
+    internal RoslynTypeDefinition ObjectDefinition =>
+        DefineCore(compilation.GetSpecialType(SpecialType.System_Object));
+
+    public string? Spell(ITypeDefinition definition) =>
+        definition is RoslynTypeDefinition roslyn ? roslyn.Symbol.ToDisplayString(CSharpSpelling.Type) : null;
+
+    public bool IsSame(ITypeDefinition a, ITypeDefinition b) =>
+        a is RoslynTypeDefinition left && b is RoslynTypeDefinition right
+        && SymbolEqualityComparer.Default.Equals(left.Symbol, right.Symbol);
+
+    public ITypeDefinition? NullableOf(ITypeDefinition definition) =>
+        definition is RoslynTypeDefinition roslyn
+        && roslyn.Symbol is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+        && nullable.TypeArguments.Length == 1
+            ? Define(nullable.TypeArguments[0])
+            : null;
+
+    public ITypeDefinition? ElementType(ITypeDefinition definition) => null;
+
+    public bool IsAssignableWithoutConversion(ITypeDefinition destination, ITypeDefinition source) {
+        ArgumentNullException.ThrowIfNull(destination);
+        ArgumentNullException.ThrowIfNull(source);
+        if (destination is not RoslynTypeDefinition to || source is not RoslynTypeDefinition from)
+            return false;
+        if (IsSame(to, from))
+            return true;
+        try {
+            var conversion = compilation.ClassifyConversion(from.Symbol, to.Symbol);
+            if (!conversion.IsImplicit)
+                return false;
+            if (conversion.IsIdentity || conversion.IsReference || conversion.IsBoxing)
+                return true;
+            return NullableOf(to) is { } underlying && IsSame(underlying, from);
+        }
+        catch (ArgumentException) {
+            return false;
+        }
+    }
+
+    public ITypeConversion? Conversion(ITypeDefinition source, ITypeDefinition destination) {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(destination);
+        if (source is not RoslynTypeDefinition from || destination is not RoslynTypeDefinition to)
+            return null;
+        // Nullable forms are unwrapped and lifted by the shared table, so this answers the non-nullable pair only.
+        if (NullableOf(from) is not null || NullableOf(to) is not null)
+            return null;
+        Conversion conversion;
+        try {
+            conversion = compilation.ClassifyConversion(from.Symbol, to.Symbol);
+        }
+        catch (ArgumentException) {
+            return null;
+        }
+        if (!conversion.Exists)
+            return null;
+        var kind = conversion.IsImplicit ? ConversionOperatorKind.Implicit : ConversionOperatorKind.Explicit;
+        if (conversion.IsUserDefined && conversion.MethodSymbol is { } method)
+            return new RoslynTypeConversion(kind, from, to, new RoslynMethod(method, this));
+        if (from.Symbol.TypeKind is TypeKind.Enum || to.Symbol.TypeKind is TypeKind.Enum)
+            return null;
+        var sourceShape = ShapeOfSymbol(from.Symbol);
+        var targetShape = ShapeOfSymbol(to.Symbol);
+        if (sourceShape is null or PrimitiveShape.Boolean || targetShape is null or PrimitiveShape.Boolean)
+            return null;
+        if (sourceShape is PrimitiveShape.Decimal || targetShape is PrimitiveShape.Decimal) {
+            var decimalType = Define(compilation.GetSpecialType(SpecialType.System_Decimal)) ?? to;
+            var name = conversion.IsImplicit ? "op_Implicit" : "op_Explicit";
+            return new RoslynTypeConversion(kind, from, to, new RoslynSyntheticMethod(name, decimalType, to));
+        }
+        return new RoslynTypeConversion(kind, from, to, null);
+    }
+
+    public ITypeOperator? Operator(OperatorKind kind, ITypeDefinition left, ITypeDefinition? right) {
+        ArgumentNullException.ThrowIfNull(left);
+        if (left is not RoslynTypeDefinition leftDefinition)
+            return null;
+        var arity = OperatorShape.ArityOf(kind);
+        if (arity == 1) {
+            if (ShapeOfSymbol(Unwrap(leftDefinition.Symbol)) is not { } shape)
+                return null;
+            if (shape is PrimitiveShape.Boolean && kind is OperatorKind.Not)
+                return new RoslynOperator(kind, leftDefinition, leftDefinition, [leftDefinition]);
+            var unaryPromoted = UnaryPromote(shape);
+            if (unaryPromoted is null)
+                return null;
+            var unaryResultShape = kind is OperatorKind.UnaryMinus && unaryPromoted is PrimitiveShape.UInt32
+                ? PrimitiveShape.Int64 : unaryPromoted.Value;
+            var unaryParameter = Define(SymbolOf(unaryPromoted.Value));
+            var unaryResult = Define(SymbolOf(unaryResultShape));
+            return unaryParameter is null || unaryResult is null
+                ? null
+                : new RoslynOperator(kind, unaryParameter, unaryResult, [unaryParameter]);
+        }
+        if (right is not RoslynTypeDefinition rightDefinition)
+            return null;
+        var leftShape = ShapeOfSymbol(Unwrap(leftDefinition.Symbol));
+        var rightShape = ShapeOfSymbol(Unwrap(rightDefinition.Symbol));
+        if (leftShape is null || rightShape is null)
+            return null;
+        if (leftShape is PrimitiveShape.Boolean && rightShape is PrimitiveShape.Boolean) {
+            if (kind is OperatorKind.Equal or OperatorKind.NotEqual or OperatorKind.And or OperatorKind.Or
+                or OperatorKind.BitwiseAnd or OperatorKind.BitwiseOr or OperatorKind.BitwiseXor) {
+                var boolean = Define(SymbolOf(PrimitiveShape.Boolean))!;
+                return new RoslynOperator(kind, boolean, boolean, [boolean, boolean]);
+            }
+            return null;
+        }
+        if (leftShape is PrimitiveShape.Boolean || rightShape is PrimitiveShape.Boolean)
+            return null;
+        if (kind is OperatorKind.ShiftLeft or OperatorKind.ShiftRight) {
+            var promotedLeft = UnaryPromote(leftShape.Value);
+            if (promotedLeft is null)
+                return null;
+            var leftType = Define(SymbolOf(promotedLeft.Value));
+            var count = Define(SymbolOf(PrimitiveShape.Int32));
+            return leftType is null || count is null
+                ? null
+                : new RoslynOperator(kind, leftType, leftType, [leftType, count]);
+        }
+        if (Promote(leftShape.Value, rightShape.Value) is not { } promoted)
+            return null;
+        var parameter = Define(SymbolOf(promoted));
+        if (parameter is null)
+            return null;
+        var resultShape = kind is OperatorKind.Equal or OperatorKind.NotEqual or OperatorKind.LessThan
+            or OperatorKind.LessThanOrEqual or OperatorKind.GreaterThan or OperatorKind.GreaterThanOrEqual
+            ? PrimitiveShape.Boolean : promoted;
+        var result = Define(SymbolOf(resultShape));
+        return result is null ? null : new RoslynOperator(kind, parameter, result, [parameter, parameter]);
+    }
+
+    public TRule? Rule<TRule>() where TRule : class, ITypeSystemRule => this as TRule;
+
+    // ── ITypeShapeRules ──
+
+    public PrimitiveShape? ShapeOf(ITypeDefinition definition) =>
+        definition is RoslynTypeDefinition roslyn ? ShapeOfSymbol(roslyn.Symbol) : null;
+
+    public bool IsEnumType(ITypeDefinition definition) =>
+        definition is RoslynTypeDefinition { Symbol.TypeKind: TypeKind.Enum };
+
+    public bool HasValueSemantics(ITypeDefinition definition) =>
+        definition is RoslynTypeDefinition { Symbol.IsValueType: true };
+
+    public string? KeywordOf(ITypeDefinition definition) =>
+        definition is RoslynTypeDefinition roslyn ? roslyn.Symbol.ToDisplayString(CSharpSpelling.Type) : null;
+
+    // ── INumericConversionRules ──
+
+    public ConversionOperatorKind? ImplicitConversion(ITypeDefinition destination, ITypeDefinition source, ITypeSystem system) {
+        var from = source is RoslynTypeDefinition left ? ShapeOfSymbol(left.Symbol) : null;
+        var to = destination is RoslynTypeDefinition right ? ShapeOfSymbol(right.Symbol) : null;
+        if (from is null or PrimitiveShape.Boolean || to is null or PrimitiveShape.Boolean)
+            return null;
+        if (from is not (PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt)
+            && to is not (PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt))
+            return null;
+        var conversion = system.Conversion(source, destination);
+        return conversion?.Kind;
+    }
+
+    // ── IConversionCategoryRule ──
+
+    public (string Category, ConversionTraits Traits) Categorize(ConversionMetadata conversion, ITypeSystem system) {
+        ArgumentNullException.ThrowIfNull(conversion);
+        ArgumentNullException.ThrowIfNull(system);
+        var (source, target) = (conversion.SourceType, conversion.TargetType);
+        return conversion.Kind switch {
+            ConversionKind.Identity => (CSharpConversionNames.Identity, ConversionTraits.None),
+            ConversionKind.ReferenceOrBoxing =>
+                (HasValueSemantics(source) || IsEnumType(source) ? CSharpConversionNames.Boxing : CSharpConversionNames.Reference,
+                    ConversionTraits.None),
+            ConversionKind.ExplicitReference =>
+                (HasValueSemantics(target) || IsEnumType(target) ? CSharpConversionNames.Unboxing : CSharpConversionNames.ExplicitReference,
+                    ConversionTraits.MayFail),
+            ConversionKind.NullableLift => (CSharpConversionNames.NullableLift, ConversionTraits.None),
+            ConversionKind.NullableUnwrap =>
+                (CSharpConversionNames.NullableUnwrap, ConversionTraits.MayFail | UnderlyingTraits(conversion, system)),
+            ConversionKind.NullableLifted => (CSharpConversionNames.NullableLifted, UnderlyingTraits(conversion, system)),
+            ConversionKind.Numeric or ConversionKind.NativeInteger => Numeric(source, target, conversion.IsImplicit, system),
+            ConversionKind.EnumNumeric => (CSharpConversionNames.Enumeration, EnumTraits(source, target, conversion.IsImplicit)),
+            ConversionKind.Declared when system.NullableOf(source) is { } underlying && system.IsSame(underlying, target) =>
+                (CSharpConversionNames.NullableUnwrap, ConversionTraits.MayFail),
+            ConversionKind.Declared => IsNumeric(source) && IsNumeric(target)
+                ? Numeric(source, target, conversion.IsImplicit, system)
+                : (CSharpConversionNames.UserDefined, ConversionTraits.None),
+            ConversionKind.BuiltIn => (CSharpConversionNames.BuiltIn, ConversionTraits.None),
+            _ => (CSharpConversionNames.BuiltIn, ConversionTraits.None),
+        };
+    }
+
+    private ConversionTraits UnderlyingTraits(ConversionMetadata conversion, ITypeSystem system) {
+        var source = system.NullableOf(conversion.SourceType) ?? conversion.SourceType;
+        var target = system.NullableOf(conversion.TargetType) ?? conversion.TargetType;
+        return conversion.InnerKind switch {
+            ConversionKind.Numeric or ConversionKind.NativeInteger => Numeric(source, target, conversion.IsImplicit, system).Traits,
+            ConversionKind.Declared when IsNumeric(source) && IsNumeric(target) =>
+                Numeric(source, target, conversion.IsImplicit, system).Traits,
+            ConversionKind.EnumNumeric => EnumTraits(source, target, conversion.IsImplicit),
+            _ => ConversionTraits.None,
+        };
+    }
+
+    private (string Category, ConversionTraits Traits) Numeric(
+        ITypeDefinition source, ITypeDefinition target, bool isImplicit, ITypeSystem system) =>
+        CSharpConversionNames.Numeric(
+            ShapeOf(source), ShapeOf(target),
+            pairIsImplicit: system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit }, isImplicit);
+
+    private ConversionTraits EnumTraits(ITypeDefinition source, ITypeDefinition target, bool isImplicit) =>
+        CSharpConversionNames.EnumTraits(IntegerShapeOf(source), IntegerShapeOf(target), isImplicit);
+
+    private PrimitiveShape? IntegerShapeOf(ITypeDefinition definition) =>
+        definition is RoslynTypeDefinition { Symbol: INamedTypeSymbol { TypeKind: TypeKind.Enum, EnumUnderlyingType: { } underlying } }
+            ? ShapeOfSymbol(underlying)
+            : ShapeOf(definition);
+
+    private bool IsNumeric(ITypeDefinition definition) =>
+        ShapeOf(definition) is not null and not PrimitiveShape.Boolean;
+
+    internal PrimitiveShape? ShapeOfSymbol(ITypeSymbol symbol) => symbol switch {
+        INamedTypeSymbol { TypeKind: TypeKind.Enum } => null,
+        _ => symbol.SpecialType switch {
+            SpecialType.System_Boolean => PrimitiveShape.Boolean,
+            SpecialType.System_Char => PrimitiveShape.Character,
+            SpecialType.System_SByte => PrimitiveShape.SByte,
+            SpecialType.System_Byte => PrimitiveShape.Byte,
+            SpecialType.System_Int16 => PrimitiveShape.Int16,
+            SpecialType.System_UInt16 => PrimitiveShape.UInt16,
+            SpecialType.System_Int32 => PrimitiveShape.Int32,
+            SpecialType.System_UInt32 => PrimitiveShape.UInt32,
+            SpecialType.System_Int64 => PrimitiveShape.Int64,
+            SpecialType.System_UInt64 => PrimitiveShape.UInt64,
+            SpecialType.System_IntPtr => PrimitiveShape.NativeInt,
+            SpecialType.System_UIntPtr => PrimitiveShape.NativeUInt,
+            SpecialType.System_Single => PrimitiveShape.Float32,
+            SpecialType.System_Double => PrimitiveShape.Float64,
+            SpecialType.System_Decimal => PrimitiveShape.Decimal,
+            _ => null,
+        },
+    };
+
+    private ITypeSymbol Unwrap(ITypeSymbol symbol) =>
+        symbol is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+            ? nullable.TypeArguments[0] : symbol;
+
+    private ITypeSymbol? SymbolOf(PrimitiveShape shape) => shape switch {
+        PrimitiveShape.Boolean => compilation.GetSpecialType(SpecialType.System_Boolean),
+        PrimitiveShape.Character => compilation.GetSpecialType(SpecialType.System_Char),
+        PrimitiveShape.SByte => compilation.GetSpecialType(SpecialType.System_SByte),
+        PrimitiveShape.Byte => compilation.GetSpecialType(SpecialType.System_Byte),
+        PrimitiveShape.Int16 => compilation.GetSpecialType(SpecialType.System_Int16),
+        PrimitiveShape.UInt16 => compilation.GetSpecialType(SpecialType.System_UInt16),
+        PrimitiveShape.Int32 => compilation.GetSpecialType(SpecialType.System_Int32),
+        PrimitiveShape.UInt32 => compilation.GetSpecialType(SpecialType.System_UInt32),
+        PrimitiveShape.Int64 => compilation.GetSpecialType(SpecialType.System_Int64),
+        PrimitiveShape.UInt64 => compilation.GetSpecialType(SpecialType.System_UInt64),
+        PrimitiveShape.NativeInt => compilation.GetSpecialType(SpecialType.System_IntPtr),
+        PrimitiveShape.NativeUInt => compilation.GetSpecialType(SpecialType.System_UIntPtr),
+        PrimitiveShape.Float32 => compilation.GetSpecialType(SpecialType.System_Single),
+        PrimitiveShape.Float64 => compilation.GetSpecialType(SpecialType.System_Double),
+        PrimitiveShape.Decimal => compilation.GetSpecialType(SpecialType.System_Decimal),
+        _ => null,
+    };
+
+    private static PrimitiveShape? UnaryPromote(PrimitiveShape shape) => shape switch {
+        PrimitiveShape.SByte or PrimitiveShape.Byte or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Character
+            => PrimitiveShape.Int32,
+        PrimitiveShape.Boolean => null,
+        _ => shape,
+    };
+
+    private static PrimitiveShape? Promote(PrimitiveShape left, PrimitiveShape right) {
+        if (left is PrimitiveShape.Decimal || right is PrimitiveShape.Decimal)
+            return left is PrimitiveShape.Float32 or PrimitiveShape.Float64 || right is PrimitiveShape.Float32 or PrimitiveShape.Float64
+                ? null : PrimitiveShape.Decimal;
+        if (left is PrimitiveShape.Float64 || right is PrimitiveShape.Float64)
+            return PrimitiveShape.Float64;
+        if (left is PrimitiveShape.Float32 || right is PrimitiveShape.Float32)
+            return PrimitiveShape.Float32;
+        if (left is PrimitiveShape.UInt64 || right is PrimitiveShape.UInt64) {
+            var other = left is PrimitiveShape.UInt64 ? right : left;
+            return other is PrimitiveShape.SByte or PrimitiveShape.Int16 or PrimitiveShape.Int32 or PrimitiveShape.Int64
+                or PrimitiveShape.NativeInt or PrimitiveShape.Decimal ? null : PrimitiveShape.UInt64;
+        }
+        if (left is PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt
+            || right is PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt) {
+            if (left == right)
+                return left;
+            if (left is PrimitiveShape.NativeUInt || right is PrimitiveShape.NativeUInt) {
+                var other = left is PrimitiveShape.NativeUInt ? right : left;
+                return other is PrimitiveShape.Byte or PrimitiveShape.UInt16 or PrimitiveShape.UInt32 or PrimitiveShape.Character
+                    ? PrimitiveShape.NativeUInt : null;
+            }
+            var signedOther = left is PrimitiveShape.NativeInt ? right : left;
+            return signedOther is PrimitiveShape.UInt32 or PrimitiveShape.UInt64 ? PrimitiveShape.Int64 : PrimitiveShape.NativeInt;
+        }
+        if (left is PrimitiveShape.Int64 || right is PrimitiveShape.Int64)
+            return PrimitiveShape.Int64;
+        if (left is PrimitiveShape.UInt32 || right is PrimitiveShape.UInt32) {
+            var other = left is PrimitiveShape.UInt32 ? right : left;
+            return other is PrimitiveShape.SByte or PrimitiveShape.Int16 or PrimitiveShape.Int32
+                ? PrimitiveShape.Int64 : PrimitiveShape.UInt32;
+        }
+        return PrimitiveShape.Int32;
+    }
+}
+
+internal sealed class RoslynTypeDefinition(ITypeSymbol symbol, RoslynTypeSystem system) : ITypeDefinition {
+    public ITypeSymbol Symbol { get; } = symbol;
+
+    public ITypeSystem System => system;
+
+    public string Name => Symbol.Name;
+
+    public string? Namespace => Symbol.ContainingNamespace is { IsGlobalNamespace: false } ns ? ns.ToDisplayString() : null;
+
+    public string FullName => Symbol.ToDisplayString(CSharpSpelling.ClrType);
+
+    public ITypeDefinition? BaseType => system.Define(Symbol.BaseType);
+
+    public IEnumerable<ITypeDefinition> Interfaces =>
+        Symbol.AllInterfaces.Select(system.Define).Where(static type => type is not null)!;
+
+    public IEnumerable<IParameter> GenericParameters => [];
+
+    public IEnumerable<ITypeMember> Members => [];
+
+    public IEnumerable<ITypeOperator> Operators => [];
+
+    public IEnumerable<ITypeConversion> Conversions => [];
+
+    public override string ToString() => FullName;
+}
+
+internal sealed class RoslynMethod : ITypeMethod {
+    private readonly IMethodSymbol? _symbol;
+    private readonly string _name;
+    private readonly ITypeDefinition _declaring;
+    private readonly ITypeDefinition _return;
+    private readonly IReadOnlyList<RoslynParameter> _parameters;
+
+    public RoslynMethod(IMethodSymbol symbol, RoslynTypeSystem system) {
+        _symbol = symbol;
+        _name = symbol.MetadataName;
+        _declaring = system.Define(symbol.ContainingType) ?? system.ObjectDefinition;
+        _return = system.Define(symbol.ReturnType) ?? system.ObjectDefinition;
+        _parameters = [.. symbol.Parameters.Select(parameter => new RoslynParameter(parameter, system))];
+    }
+
+    internal RoslynMethod(string name, ITypeDefinition declaring, ITypeDefinition result) {
+        _name = name;
+        _declaring = declaring;
+        _return = result;
+        _parameters = [];
+    }
+
+    public IMethodSymbol? Symbol => _symbol;
+
+    public MemberKind Kind => MemberKind.Method;
+
+    public string Name => _name;
+
+    public ITypeDefinition MemberTypeDefinition => _return;
+
+    public ITypeDefinition DeclaringTypeDefinition => _declaring;
+
+    public IEnumerable<IParameter> Parameters => _parameters;
+
+    public AccessModifier AccessModifier => AccessModifierOf(_symbol);
+
+    public LifetimeModifier LifetimeModifier =>
+        _symbol?.IsStatic == true ? LifetimeModifier.Static : LifetimeModifier.Instance;
+
+    public Mutability Mutability => Mutability.Mutable;
+
+    internal static AccessModifier AccessModifierOf(ISymbol? symbol) => symbol?.DeclaredAccessibility switch {
+        Microsoft.CodeAnalysis.Accessibility.Public => AccessModifier.Public,
+        Microsoft.CodeAnalysis.Accessibility.Private => AccessModifier.Private,
+        Microsoft.CodeAnalysis.Accessibility.Protected or Microsoft.CodeAnalysis.Accessibility.ProtectedAndInternal => AccessModifier.Protected,
+        _ => AccessModifier.Internal,
+    };
+}
+
+/// <summary>A method Roslyn states as an operator but whose declaration is a compiler built-in (decimal's operators).</summary>
+internal sealed class RoslynSyntheticMethod(string name, ITypeDefinition declaring, ITypeDefinition result) : ITypeMethod {
+    public MemberKind Kind => MemberKind.Method;
+    public string Name => name;
+    public ITypeDefinition MemberTypeDefinition => result;
+    public ITypeDefinition DeclaringTypeDefinition => declaring;
+    public IEnumerable<IParameter> Parameters => [];
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => LifetimeModifier.Static;
+    public Mutability Mutability => Mutability.Mutable;
+}
+
+internal sealed class RoslynConstructor : ITypeConstructor {
+    private readonly IReadOnlyList<RoslynParameter> _parameters;
+    private readonly ITypeDefinition _declaring;
+
+    public RoslynConstructor(IMethodSymbol symbol, RoslynTypeSystem system) {
+        _declaring = system.Define(symbol.ContainingType) ?? system.ObjectDefinition;
+        _parameters = [.. symbol.Parameters.Select(parameter => new RoslynParameter(parameter, system))];
+    }
+
+    public MemberKind Kind => MemberKind.Constructor;
+    public string Name => ".ctor";
+    public ITypeDefinition MemberTypeDefinition => _declaring;
+    public ITypeDefinition DeclaringTypeDefinition => _declaring;
+    public IEnumerable<IParameter> Parameters => _parameters;
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
+    public Mutability Mutability => Mutability.Mutable;
+}
+
+internal sealed class RoslynParameter(IParameterSymbol symbol, RoslynTypeSystem system) : IParameter {
+    public int Position => symbol.Ordinal;
+    public string Name => symbol.Name;
+    public ITypeDefinition ParameterTypeDefinition => system.Define(symbol.Type) ?? system.ObjectDefinition;
+    public bool IsOptional => symbol.IsOptional;
+    public object? DefaultValue => symbol.HasExplicitDefaultValue ? symbol.ExplicitDefaultValue : null;
+}
+
+internal sealed class RoslynTypeConversion(
+    ConversionOperatorKind kind, ITypeDefinition source, ITypeDefinition result, ITypeMethod? method) : ITypeConversion {
+    public ConversionOperatorKind Kind => kind;
+    public ITypeDefinition SourceTypeDefinition => source;
+    public ITypeDefinition ResultTypeDefinition => result;
+    public ITypeMethod? Method => method;
+}
+
+internal sealed class RoslynOperator(
+    OperatorKind kind, ITypeDefinition declaring, ITypeDefinition result, IReadOnlyList<ITypeDefinition> parameters) : ITypeOperator {
+    public OperatorKind Kind => kind;
+    public ITypeDefinition DeclaringTypeDefinition => declaring;
+    public ITypeDefinition ResultTypeDefinition => result;
+    public ITypeMethod? Method => null;
+    public IEnumerable<IParameter> Parameters =>
+        [.. parameters.Select((type, index) => new RoslynOperatorParameter(index, type))];
+}
+
+internal sealed class RoslynOperatorParameter(int position, ITypeDefinition type) : IParameter {
+    public int Position => position;
+    public string Name => position == 0 ? "left" : "right";
+    public ITypeDefinition ParameterTypeDefinition => type;
+    public bool IsOptional => false;
+    public object? DefaultValue => null;
+}

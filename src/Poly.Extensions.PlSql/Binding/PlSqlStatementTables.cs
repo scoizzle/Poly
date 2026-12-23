@@ -28,9 +28,11 @@ internal sealed record PlSqlMergedColumn(string Name, ITypeDefinition Type, bool
     public bool IsReported { get; init; }
 }
 
-/// <summary>What the names in a SQL statement can mean before PL/SQL's declarations. Without tables, as in VALUES, it only says that
+/// <summary>What the names in a SQL statement or one of its queries can mean before PL/SQL's declarations. Without tables, as in VALUES, it only says that
 /// the expression is SQL.</summary>
 internal sealed class PlSqlStatementScope(IReadOnlyList<PlSqlStatementTable> tables) {
+    /// <summary>The query around this one, whose tables a name can mean when this one's do not have it.</summary>
+    public PlSqlStatementScope? Outer { get; init; }
     public static PlSqlStatementScope WithoutTables => new([]);
 
     public IReadOnlyList<PlSqlStatementTable> Tables { get; } = tables;

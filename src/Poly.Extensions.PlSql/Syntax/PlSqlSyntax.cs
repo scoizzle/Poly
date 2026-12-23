@@ -73,7 +73,7 @@ internal sealed record PlSqlException(TokenRange Range, PlSqlName Name) : PlSqlD
 
 /// <summary>A cursor; <paramref name="Query"/> is null when it is only declared.</summary>
 internal sealed record PlSqlCursor(
-    TokenRange Range, PlSqlName Name, ImmutableArray<PlSqlParameter> Parameters, PlSqlTypeReference? ReturnType, PlSqlSqlForm? Query)
+    TokenRange Range, PlSqlName Name, ImmutableArray<PlSqlParameter> Parameters, PlSqlTypeReference? ReturnType, PlSqlRowSource? Query)
     : PlSqlDeclaration(Range);
 
 /// <summary>A pragma; its arguments convert nothing, so they stay tokens.</summary>
@@ -183,15 +183,31 @@ internal sealed record PlSqlNumericFor(
     TokenRange Range, PlSqlName? Index, bool IsReverse, PlSqlExpression Low, PlSqlExpression? High, ImmutableArray<PlSqlStatement> Statements)
     : PlSqlStatement(Range);
 
-internal sealed record PlSqlCursorFor(TokenRange Range, PlSqlName Record, PlSqlSqlForm Source, ImmutableArray<PlSqlStatement> Statements)
+/// <summary>A FOR loop over the rows of a cursor or a query.</summary>
+internal sealed record PlSqlCursorFor(TokenRange Range, PlSqlName Record, PlSqlRowSource Source, ImmutableArray<PlSqlStatement> Statements)
     : PlSqlStatement(Range);
 
 internal sealed record PlSqlBlock(TokenRange Range, PlSqlBody Body) : PlSqlStatement(Range);
 
 internal sealed record PlSqlSqlStatement(TokenRange Range, PlSqlSqlForm Sql) : PlSqlStatement(Range);
 
-/// <summary><c>FORALL</c> over dynamic SQL; <paramref name="Bounds"/> runs from FORALL to EXECUTE.</summary>
-internal sealed record PlSqlForAllDynamic(TokenRange Range, PlSqlSqlForm Bounds, PlSqlExecuteImmediate Execute) : PlSqlStatement(Range);
+internal enum PlSqlForAllKind { Range, IndicesOf, ValuesOf }
+
+/// <summary><c>FORALL i IN low..high</c>, <c>INDICES OF collection [BETWEEN low AND high]</c> or <c>VALUES OF collection</c>, and the
+/// statement it repeats.</summary>
+internal sealed record PlSqlForAll(
+    TokenRange Range, PlSqlName Index, PlSqlForAllKind Kind, PlSqlExpression? Collection, PlSqlExpression? Low, PlSqlExpression? High, PlSqlStatement Statement)
+    : PlSqlStatement(Range);
+
+/// <summary><c>OPEN cursor</c> or <c>OPEN cursor(arguments)</c>.</summary>
+internal sealed record PlSqlOpen(TokenRange Range, PlSqlExpression Cursor) : PlSqlStatement(Range);
+
+/// <summary><c>OPEN cursor FOR SELECT …</c>.</summary>
+internal sealed record PlSqlOpenFor(TokenRange Range, PlSqlExpression Cursor, PlSqlQuery Query) : PlSqlStatement(Range);
+
+internal sealed record PlSqlFetch(TokenRange Range, PlSqlExpression Cursor, PlSqlIntoClause Into, PlSqlExpression? Limit) : PlSqlStatement(Range);
+
+internal sealed record PlSqlClose(TokenRange Range, PlSqlExpression Cursor) : PlSqlStatement(Range);
 
 /// <summary>EXECUTE IMMEDIATE. The ledger covers what the text does; the expressions that build it and its binds are read.</summary>
 internal sealed record PlSqlExecuteImmediate(
@@ -213,34 +229,45 @@ internal sealed record PlSqlUnreadStatement(TokenRange Range) : PlSqlStatement(R
 
 internal enum PlSqlSqlKeyword { Select, With, Insert, Update, Delete, Merge, Open, Fetch, Close, ForAll, CursorName }
 
+/// <summary>What gives a cursor or a FOR loop its rows.</summary>
+internal closed record PlSqlRowSource(TokenRange Range) : PlSqlSyntax(Range);
+
 /// <summary>
-/// SQL found by its extent and not parsed: its tokens, without the semicolon or the parentheses around them, and what it
-/// starts with (<see cref="PlSqlSqlKeyword.CursorName"/> for <c>FOR r IN cursor(args)</c>).
+/// SQL that the ledger covers: its tokens, without the semicolon or the parentheses around them, and what it
+/// starts with (<see cref="PlSqlSqlKeyword.CursorName"/> for what a FOR loop has in place of a query or a cursor).
 /// </summary>
-internal sealed record PlSqlSqlForm(TokenRange Range, PlSqlSqlKeyword Keyword) : PlSqlSyntax(Range);
+internal sealed record PlSqlSqlForm(TokenRange Range, PlSqlSqlKeyword Keyword) : PlSqlRowSource(Range);
+
+/// <summary><c>cursor</c> or <c>cursor(arguments)</c> where a FOR loop takes its rows from.</summary>
+internal sealed record PlSqlCursorReference(TokenRange Range, PlSqlExpression Cursor) : PlSqlRowSource(Range);
 
 internal sealed record PlSqlSelectInto(TokenRange Range, PlSqlQuery Query) : PlSqlStatement(Range);
 
 /// <summary>INSERT. One of <paramref name="Values"/> (null without a list), <paramref name="Record"/> and
 /// <paramref name="Query"/> is what it inserts.</summary>
 internal sealed record PlSqlInsert(
-    TokenRange Range, PlSqlTable Table, ImmutableArray<PlSqlQualifiedName> Columns, ImmutableArray<PlSqlExpression>? Values, PlSqlExpression? Record, PlSqlQuery? Query)
+    TokenRange Range, PlSqlTable Table, ImmutableArray<PlSqlQualifiedName> Columns, ImmutableArray<PlSqlExpression>? Values, PlSqlExpression? Record, PlSqlQuery? Query,
+    PlSqlReturning? Returning)
     : PlSqlStatement(Range);
 
 /// <summary>UPDATE. <paramref name="Record"/> is the one of <c>SET ROW = record</c>, which has no other assignment.</summary>
 internal sealed record PlSqlUpdate(
-    TokenRange Range, PlSqlTable Table, ImmutableArray<PlSqlSetClause> Assignments, PlSqlExpression? Record, PlSqlExpression? Where, PlSqlQualifiedName? CurrentOf)
+    TokenRange Range, PlSqlTable Table, ImmutableArray<PlSqlSetClause> Assignments, PlSqlExpression? Record, PlSqlExpression? Where, PlSqlQualifiedName? CurrentOf,
+    PlSqlReturning? Returning) : PlSqlStatement(Range);
+
+internal sealed record PlSqlDelete(TokenRange Range, PlSqlTable Table, PlSqlExpression? Where, PlSqlQualifiedName? CurrentOf, PlSqlReturning? Returning)
     : PlSqlStatement(Range);
 
-internal sealed record PlSqlDelete(TokenRange Range, PlSqlTable Table, PlSqlExpression? Where, PlSqlQualifiedName? CurrentOf) : PlSqlStatement(Range);
+/// <summary><c>RETURNING a, b INTO …</c>: what the changed rows hold.</summary>
+internal sealed record PlSqlReturning(TokenRange Range, ImmutableArray<PlSqlExpression> Values, PlSqlIntoClause Into) : PlSqlSyntax(Range);
 
 /// <summary><c>column = value</c>, or <c>(a, b) = (SELECT …)</c>.</summary>
 internal sealed record PlSqlSetClause(TokenRange Range, ImmutableArray<PlSqlQualifiedName> Columns, PlSqlExpression Value) : PlSqlSyntax(Range);
 
-/// <summary>A SELECT over tables. <paramref name="Into"/> is null in an INSERT, and where a BULK COLLECT clause is in the ledger.</summary>
+/// <summary>A SELECT over tables. Only a SELECT INTO statement has an <paramref name="Into"/>.</summary>
 internal sealed record PlSqlQuery(
     TokenRange Range, ImmutableArray<PlSqlSelectItem> Items, PlSqlIntoClause? Into, ImmutableArray<PlSqlTableTree> From, PlSqlExpression? Where,
-    ImmutableArray<PlSqlExpression> GroupBy, PlSqlExpression? Having, ImmutableArray<PlSqlExpression> OrderBy, PlSqlForUpdate? ForUpdate) : PlSqlSyntax(Range);
+    ImmutableArray<PlSqlExpression> GroupBy, PlSqlExpression? Having, ImmutableArray<PlSqlExpression> OrderBy, PlSqlForUpdate? ForUpdate) : PlSqlRowSource(Range);
 
 /// <summary>An expression; or every column, of the table <paramref name="Qualifier"/> names if there is one.</summary>
 internal sealed record PlSqlSelectItem(TokenRange Range, PlSqlExpression? Value, PlSqlQualifiedName? Qualifier, PlSqlName? Alias) : PlSqlSyntax(Range);
@@ -323,8 +350,18 @@ internal sealed record PlSqlCaseArm(TokenRange Range, PlSqlExpression When, PlSq
 
 internal sealed record PlSqlCast(TokenRange Range, PlSqlExpression Operand, PlSqlTypeReference Type) : PlSqlExpression(Range);
 
-/// <summary><c>a IN (SELECT …)</c>, <c>(a, b) IN (SELECT …)</c> or <c>(a, b) = (SELECT …)</c>.</summary>
-internal sealed record PlSqlQueryComparison(TokenRange Range, ImmutableArray<PlSqlExpression> Operands, PlSqlUnreadExpression Query) : PlSqlExpression(Range);
+/// <summary><c>(SELECT …)</c> in SQL; the range includes the parentheses.</summary>
+internal sealed record PlSqlSubquery(TokenRange Range, PlSqlQuery Query) : PlSqlExpression(Range);
+
+/// <summary><c>EXISTS (SELECT …)</c>; <paramref name="Query"/> is a <see cref="PlSqlSubquery"/> or unread.</summary>
+internal sealed record PlSqlExists(TokenRange Range, PlSqlExpression Query) : PlSqlExpression(Range);
+
+/// <summary>
+/// Values compared with those of each row of a query: <c>a IN (SELECT …)</c>, which is an <c>=</c>, <c>a &gt; ANY (SELECT …)</c>,
+/// <c>(a, b) = (SELECT …)</c>. <paramref name="Query"/> is a <see cref="PlSqlSubquery"/> or unread.
+/// </summary>
+internal sealed record PlSqlQueryComparison(
+    TokenRange Range, ImmutableArray<PlSqlExpression> Operands, PlSqlBinaryOperator Operator, PlSqlExpression Query, bool IsNegated) : PlSqlExpression(Range);
 
 /// <summary><c>operand(+)</c>: its table may have no row there.</summary>
 internal sealed record PlSqlOuterJoinOperand(TokenRange Range, PlSqlExpression Operand) : PlSqlExpression(Range);

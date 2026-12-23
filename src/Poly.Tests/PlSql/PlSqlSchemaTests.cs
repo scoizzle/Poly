@@ -210,10 +210,10 @@ public class PlSqlSchemaTests {
     }
 
     [Test]
-    public async Task Ingest_CursorWithoutAReturnType_StaysUnresolvedAndOneWithATableRowHasIt() {
+    public async Task Ingest_CursorOfATable_HasItsRowWithAndWithoutAReturnType() {
         var result = ReadWith("CREATE PROCEDURE p IS\nCURSOR c IS SELECT * FROM customers;\nCURSOR d RETURN customers%ROWTYPE;\nr c%ROWTYPE; q d%ROWTYPE; s VARCHAR2(1);\nBEGIN\ns := r.code;\ns := q.code;\nEND;\n/\n", Script(Ddl));
-        await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code)).IsEquivalentTo(["PLSQL0204"]);
-        await Assert.That(result.Conversions.Select(Line)).IsEquivalentTo(["7:6-7:12 VARCHAR2(10) -> VARCHAR2(1) assignment plsql.char.narrowing MayFail P"]);
+        await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code)).IsEmpty();
+        await Assert.That(result.Conversions.Select(Line)).IsEquivalentTo(["6:6-6:12 VARCHAR2(10) -> VARCHAR2(1) assignment plsql.char.narrowing MayFail P", "7:6-7:12 VARCHAR2(10) -> VARCHAR2(1) assignment plsql.char.narrowing MayFail P"]);
     }
 
     [Test]
@@ -235,7 +235,7 @@ public class PlSqlSchemaTests {
     public async Task Ingest_FixturesWithASchema_HaveNoGap() {
         var schema = Script(Ddl + "CREATE TABLE t (a NUMBER, b XMLTYPE);");
         var tokens = PlSqlSourceSet.Read([("a.pkb", PlSqlFixtures.Demo)]).Documents[0].Tokens;
-        foreach (var source in tokens.Select(static token => PlSqlFixtures.Demo.Remove(token.Start, token.Length)).Concat([PlSqlFixtures.Everything, PlSqlFixtures.Context, PlSqlFixtures.Sql]))
+        foreach (var source in tokens.Select(static token => PlSqlFixtures.Demo.Remove(token.Start, token.Length)).Concat([PlSqlFixtures.Everything, PlSqlFixtures.Context, PlSqlFixtures.Sql, PlSqlFixtures.Queries]))
             await Assert.That(ReadWith(source, schema).Coverage.Entries.Where(static entry => entry.Code == "PLSQL0901").Select(Line)).IsEmpty().Because(source);
     }
 }

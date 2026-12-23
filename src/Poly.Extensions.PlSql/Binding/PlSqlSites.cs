@@ -6,7 +6,7 @@ namespace Poly.Extensions.PlSql.Binding;
 internal static class PlSqlSites {
     /// <summary>The copy of an OUT or IN OUT parameter back into its argument: from the parameter's type to the argument's.</summary>
     public const string OutArgument = "out-argument";
-    /// <summary>A selected value to the variable after INTO.</summary>
+    /// <summary>A selected, fetched or returned value to the variable after INTO, or to the row that a cursor's RETURN states.</summary>
     public const string SqlInto = "sql-into";
     /// <summary>A value to the column UPDATE sets.</summary>
     public const string SqlSet = "sql-set";

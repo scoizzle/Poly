@@ -36,6 +36,8 @@ internal sealed partial class PlSqlLowering {
             PlSqlInList list => LowerInList(list, scope),
             PlSqlCaseExpression choice => LowerCase(choice, scope),
             PlSqlCast cast => LowerCast(cast, scope),
+            PlSqlSubquery subquery => LowerSubquery(subquery, scope),
+            PlSqlExists exists => LowerExists(exists, scope),
             PlSqlQueryComparison comparison => LowerQueryComparison(comparison, scope),
             PlSqlOuterJoinOperand outer => Lower(outer.Operand, scope),
             // The column's own default is of the column's type.
@@ -394,12 +396,15 @@ internal sealed partial class PlSqlLowering {
         if (!operand.Results.IsEmpty)
             AdaptResults(operand, to);
         else if (operand.Literal is PlSqlNumber value)
-            operand.Type = OracleNumerics.Is(to) ? PlSqlLiterals.TypeFor(value, to) : Number;
+            operand.Type = OracleNumerics.Is(to) ? OfLiteral(PlSqlLiterals.TypeFor(value, to)) : Number;
         else if (operand.Literal is string && !OracleTypeSystem.Shared.IsAssignableWithoutConversion(to, operand.Type!) && Fits(operand, to))
-            operand.Type = to;
+            operand.Type = OfLiteral(to);
         if (operand is { IsNeverNull: true, Type: OracleType { NotNull: false } unsure } && to.NotNull
             && (unsure with { NotNull = true }) is var certain && OracleConversions.Find(certain, to) != OracleConversions.Find(unsure, to))
             Retype(operand, certain);
+
+        // A subquery that selects a literal gives NULL when it has no row.
+        OracleType OfLiteral(OracleType type) => operand.IsNeverNull ? type : type.OrNull;
     }
 
     private static void Retype(PlSqlOperand operand, OracleType type) {

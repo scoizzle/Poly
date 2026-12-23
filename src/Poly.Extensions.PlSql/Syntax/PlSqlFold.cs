@@ -99,9 +99,11 @@ internal static partial class PlSqlFold {
     }
 
     private static PlSqlExpression Comparison(Match match) {
-        if (match.PatternName is "in-query" or "row-in-query" or "row-query") {
-            return new PlSqlQueryComparison(RangeOf(match), match.PatternName == "in-query" ? [Expression(match.Children[0])] : ExpressionList(match.Children[0]),
-                Unread(Child(match, "unread-query")));
+        if (match.PatternName is "in-query" or "row-in-query" or "quantified-query" or "row-query") {
+            var first = match.Children[0];
+            return new PlSqlQueryComparison(RangeOf(match), first.RuleName == "sum" ? [Expression(first)] : ExpressionList(first),
+                Find(match, "relation-operator") is { } relation ? OperatorOf(relation.Tokens[0].Kind) : PlSqlBinaryOperator.Equal,
+                Subquery(Child(match, "subquery")), match.Tokens[first.Consumed].Kind == PlSqlTokenKind.Not);
         }
         var operand = Expression(match.Children[0]);
         if (match.PatternName == "value")
@@ -142,7 +144,9 @@ internal static partial class PlSqlFold {
             "cast" => new PlSqlCast(range, ExpressionIn(match), Type(Child(match, "type"))),
             "designator" => Designator(match.Children[0]),
             "outer-join" => new PlSqlOuterJoinOperand(range, Designator(match.Children[0])),
-            "unread" or "unread-query" => Unread(match.Children[0]),
+            "unread" => Unread(match.Children[0]),
+            "subquery" => Subquery(match.Children[0]),
+            "exists" => new PlSqlExists(range, Subquery(match.Children[0])),
             _ => throw Unknown(match),
         };
     }
@@ -231,7 +235,7 @@ internal static partial class PlSqlFold {
 
     private static PlSqlExpression? InitializerIn(Match match) => Optional(match, "initializer", ExpressionIn);
 
-    public static PlSqlCursor Cursor(TokenRange range, Match head, PlSqlSqlForm? query) =>
+    public static PlSqlCursor Cursor(TokenRange range, Match head, PlSqlRowSource? query) =>
         new(range, NameIn(head), ParametersIn(head), ReturnTypeIn(head), query);
 
     // Declarations.

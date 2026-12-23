@@ -18,9 +18,6 @@ internal readonly record struct PlSqlReason(CoverageEntryKind Kind, string Code,
     public static PlSqlReason NestingLimit { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0105", "nesting limit");
     public static PlSqlReason UnitOutsideScope(string construct) => new(CoverageEntryKind.Excluded, "PLSQL0106", construct);
     public static PlSqlReason MissingBody { get; } = new(CoverageEntryKind.MemberNotUnderstood, "PLSQL0110", "subprogram without a body");
-    public static PlSqlReason DynamicSql { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0201", "dynamic SQL");
-
-    public static PlSqlReason AnalyticFunction { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0203", "analytic function");
 
     /// <summary>A name that nothing read here declares, or a declared type Poly does not model.</summary>
     public static PlSqlReason Unresolved(string construct) => new(CoverageEntryKind.ReferenceUnresolved, "PLSQL0301", construct);
@@ -35,32 +32,80 @@ internal readonly record struct PlSqlReason(CoverageEntryKind Kind, string Code,
     public static PlSqlReason Untyped { get; } = new(CoverageEntryKind.ConstructNotWalked, "PLSQL0901", "expression without a type");
 
     /// <summary>
-    /// SQL that is an entry as a whole: a cursor's query, OPEN, FETCH, CLOSE, FORALL, and a statement with a form that this
-    /// reader has no rows for. INTERIM RULE: P13c reads the cursor forms, FORALL, and the parts of <see cref="Subquery"/>,
-    /// <see cref="BulkCollect"/> and <see cref="Returning"/>. For good stay WITH, set operators, inline views, hierarchical queries,
-    /// PIVOT, MODEL and MERGE.
+    /// The SQL that is never read, with the code of its entry: the table that says it. A statement or query that holds one of these is
+    /// an entry as a whole; dynamic SQL, an analytic function and a remote name are entries of their own inside what is read. A form
+    /// is known by the tokens it starts with, and the first in this order names the entry.
     /// </summary>
-    public static PlSqlReason UnparsedSql(PlSqlSqlKeyword keyword) => keyword switch {
-        PlSqlSqlKeyword.Merge => new(CoverageEntryKind.ConstructNotWalked, "PLSQL0202", "MERGE"),
-        PlSqlSqlKeyword.Select => Sql("SELECT"),
-        PlSqlSqlKeyword.With => Sql("WITH"),
-        PlSqlSqlKeyword.Insert => Sql("INSERT"),
-        PlSqlSqlKeyword.Update => Sql("UPDATE"),
-        PlSqlSqlKeyword.Delete => Sql("DELETE"),
-        PlSqlSqlKeyword.Open => Sql("OPEN"),
-        PlSqlSqlKeyword.Fetch => Sql("FETCH"),
-        PlSqlSqlKeyword.Close => Sql("CLOSE"),
-        PlSqlSqlKeyword.ForAll => Sql("FORALL"),
-        PlSqlSqlKeyword.CursorName => Sql("cursor FOR loop"),
+    public static ImmutableArray<(string Code, string Construct, string[] Starts)> UnreadSql { get; } = [
+        ("PLSQL0201", "dynamic SQL", []),
+        ("PLSQL0202", "MERGE", []),
+        ("PLSQL0203", "analytic function", []),
+        ("PLSQL0204", "remote object", []),
+        ("PLSQL0204", "WITH", ["( WITH"]),
+        ("PLSQL0204", "set operator", ["UNION", "INTERSECT", "MINUS", "EXCEPT ("]),
+        ("PLSQL0204", "cursor expression", ["CURSOR ("]),
+        ("PLSQL0204", "inline view", ["FROM (", "JOIN (", "LATERAL (", "APPLY (", "INTO ( SELECT", "UPDATE ("]),
+        ("PLSQL0204", "table function", ["TABLE (", "THE ("]),
+        ("PLSQL0204", "hierarchical query", ["CONNECT BY", "START WITH"]),
+        ("PLSQL0204", "PIVOT", ["PIVOT (", "PIVOT XML", "UNPIVOT (", "UNPIVOT INCLUDE", "UNPIVOT EXCLUDE"]),
+        ("PLSQL0204", "MODEL", ["MODEL DIMENSION", "MODEL PARTITION", "MODEL MAIN", "MODEL REFERENCE", "MODEL RETURN", "MODEL IGNORE", "MODEL KEEP", "MODEL UNIQUE"]),
+        ("PLSQL0204", "row pattern", ["MATCH_RECOGNIZE ("]),
+        ("PLSQL0204", "grouping sets", ["ROLLUP (", "CUBE (", "GROUPING SETS"]),
+        ("PLSQL0204", "row limit", ["FETCH FIRST", "FETCH NEXT"]),
+        ("PLSQL0204", "flashback query", ["AS OF", "VERSIONS BETWEEN"]),
+        ("PLSQL0204", "NATURAL JOIN", ["NATURAL JOIN", "NATURAL INNER", "NATURAL LEFT", "NATURAL RIGHT", "NATURAL FULL"]),
+        ("PLSQL0204", "multitable INSERT", ["INSERT ALL", "INSERT FIRST"]),
+        ("PLSQL0204", "error logging", ["LOG ERRORS"]),
+    ];
+
+    public static PlSqlReason DynamicSql { get; } = OfSql("dynamic SQL");
+    public static PlSqlReason AnalyticFunction { get; } = OfSql("analytic function");
+    public static PlSqlReason RemoteObject { get; } = OfSql("remote object");
+
+    private static PlSqlReason OfSql(string construct) =>
+        new(CoverageEntryKind.ConstructNotWalked, UnreadSql.First(row => row.Construct == construct).Code, construct);
+
+    /// <summary>Names the form that keeps SQL from being read, or says that the statement as it stands matches none.</summary>
+    /// <param name="skipped">The text of the entry.</param>
+    /// <param name="keyword">What the statement is; null for a subquery.</param>
+    public static PlSqlReason OfSql(ReadOnlySpan<PlSqlToken> skipped, PlSqlSqlKeyword? keyword) {
+        if (keyword is PlSqlSqlKeyword.Merge)
+            return OfSql("MERGE");
+        if (keyword is PlSqlSqlKeyword.With)
+            return OfSql("WITH");
+        foreach (var (code, construct, starts) in UnreadSql) {
+            foreach (var start in starts) {
+                if (Holds(skipped, start.Split(' ')))
+                    return new(CoverageEntryKind.ConstructNotWalked, code, construct);
+            }
+        }
+        return new(CoverageEntryKind.ConstructNotWalked, "PLSQL0204", keyword is { } statement ? NameOf(statement) : "subquery");
+
+        static bool Holds(ReadOnlySpan<PlSqlToken> tokens, string[] words) {
+            for (var i = 0; i + words.Length <= tokens.Length; i++) {
+                var at = 0;
+                while (at < words.Length && tokens[i + at].Text.Equals(words[at], StringComparison.OrdinalIgnoreCase))
+                    at++;
+                if (at == words.Length)
+                    return true;
+            }
+            return false;
+        }
+    }
+
+    private static string NameOf(PlSqlSqlKeyword keyword) => keyword switch {
+        PlSqlSqlKeyword.Select => "SELECT",
+        PlSqlSqlKeyword.With => "WITH",
+        PlSqlSqlKeyword.Insert => "INSERT",
+        PlSqlSqlKeyword.Update => "UPDATE",
+        PlSqlSqlKeyword.Delete => "DELETE",
+        PlSqlSqlKeyword.Merge => "MERGE",
+        PlSqlSqlKeyword.Open => "OPEN",
+        PlSqlSqlKeyword.Fetch => "FETCH",
+        PlSqlSqlKeyword.Close => "CLOSE",
+        PlSqlSqlKeyword.ForAll => "FORALL",
+        PlSqlSqlKeyword.CursorName => "cursor FOR loop",
     };
-
-    // Parts of a statement that is read around them.
-    public static PlSqlReason Subquery { get; } = Sql("subquery");
-    public static PlSqlReason BulkCollect { get; } = Sql("BULK COLLECT");
-    public static PlSqlReason Returning { get; } = Sql("RETURNING");
-    public static PlSqlReason RemoteObject { get; } = Sql("remote object");
-
-    private static PlSqlReason Sql(string construct) => new(CoverageEntryKind.ConstructNotWalked, "PLSQL0204", construct);
 
     /// <summary>Names what made <paramref name="skipped"/> unreadable, or says it is a <paramref name="construct"/>.</summary>
     public static PlSqlReason Of(ReadOnlySpan<PlSqlToken> skipped, string construct) {

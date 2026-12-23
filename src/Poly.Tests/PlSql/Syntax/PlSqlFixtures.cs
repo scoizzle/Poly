@@ -253,4 +253,50 @@ internal static class PlSqlFixtures {
         END statements;
         /
         """;
+
+    /// <summary>Every form of cursor, FORALL, BULK COLLECT, RETURNING and subquery, all of them read.</summary>
+    public const string Queries = """
+        CREATE PACKAGE BODY queries IS
+          TYPE rec IS RECORD (id NUMBER, nm VARCHAR2(9)); TYPE recs IS TABLE OF rec; TYPE nums IS TABLE OF NUMBER; TYPE cur IS REF CURSOR RETURN rec;
+          n NUMBER; s VARCHAR2(10); r rec; rs recs; ns nums; rc SYS_REFCURSOR; sc cur;
+          CURSOR c_all RETURN rec;
+          CURSOR c_par(p NUMBER, q VARCHAR2 := 'x') IS SELECT cust_id AS id, code nm, 1 + 1 FROM customers WHERE code = p AND nick = q FOR UPDATE OF code;
+          CURSOR c_all RETURN rec IS (SELECT cust_id, code FROM customers ORDER BY 1);
+          PROCEDURE cursors IS
+          BEGIN
+            OPEN c_all;
+            OPEN queries.c_par(q => 'y', p => '1');
+            LOOP
+              FETCH c_all INTO r;
+              EXIT WHEN c_all%NOTFOUND;
+            END LOOP;
+            FETCH c_par BULK COLLECT INTO ns, rs(1).nm, ns LIMIT n + 1;
+            UPDATE customers SET code = 'a' WHERE CURRENT OF c_par;
+            CLOSE c_all;
+            OPEN sc FOR SELECT cust_id, code FROM customers;
+            OPEN rc FOR (SELECT 1 FROM dual);
+            FETCH sc INTO n, s;
+            FOR x IN c_all LOOP n := x.id; END LOOP;
+            FOR x IN c_par(1, 'y') LOOP s := x.nm; END LOOP;
+            FOR x IN (SELECT code FROM customers WHERE cust_id = (SELECT MAX(cust_id) FROM customers)) LOOP n := x.code; END LOOP;
+          END cursors;
+          PROCEDURE bulk IS
+          BEGIN
+            SELECT cust_id, code BULK COLLECT INTO rs FROM customers;
+            FORALL i IN 1..ns.COUNT INSERT INTO customers (code) VALUES (ns(i)) RETURNING cust_id INTO n;
+            FORALL i IN INDICES OF ns BETWEEN 1 AND n SAVE EXCEPTIONS UPDATE customers SET code = ns(i) RETURN cust_id, code BULK COLLECT INTO rs;
+            FORALL i IN VALUES OF ns DELETE FROM customers WHERE cust_id = ns(i) RETURNING code BULK COLLECT INTO ns;
+          END bulk;
+          PROCEDURE subqueries IS
+          BEGIN
+            SELECT (SELECT COUNT(*) FROM customers i WHERE i.code = o.code AND EXISTS (SELECT * FROM dual WHERE o.nick = dummy)) INTO n FROM customers o;
+            DELETE FROM customers WHERE code IN (SELECT dummy FROM dual) AND cust_id NOT IN (SELECT 1 FROM dual) AND (cust_id, code) IN (SELECT 1, 'a' FROM dual)
+              AND (cust_id, code) = (SELECT 1, 2 FROM dual) AND NOT EXISTS (SELECT 1 FROM dual);
+            DELETE FROM customers WHERE cust_id > ANY (SELECT 1 FROM dual) OR cust_id <= SOME (SELECT 2 FROM dual) OR code <> ALL (SELECT 'a' FROM dual);
+            UPDATE customers SET code = (SELECT dummy FROM dual), (balance, nick) = (SELECT 1, 'a' FROM dual) WHERE cust_id = 1;
+            INSERT INTO customers (code) (SELECT dummy FROM dual WHERE dummy = (SELECT 'x' FROM dual));
+          END subqueries;
+        END queries;
+        /
+        """;
 }

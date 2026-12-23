@@ -27,6 +27,7 @@ internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, strin
     public void Add(PlSqlSymbol symbol) {
         if (symbol is PlSqlCursorSymbol { IsDefined: true } definition && ForwardOf(definition) is { } forward) {
             definition.Forward = forward;
+            forward.Definition = definition;
             forward.IsDefined = true;
             return;
         }

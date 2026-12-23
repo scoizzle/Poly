@@ -177,21 +177,7 @@ public class PlSqlStatementTests {
         await Assert.That(Show(statement)).IsEqualTo(expected);
 
     [Test]
-    [Arguments("SELECT code BULK COLLECT INTO l FROM customers WHERE code = 1;", "54-58 VARCHAR2(10) -> NUMBER sql-predicate-column; 13-32 PLSQL0204")]
-    [Arguments("INSERT INTO tags (code) VALUES (1) RETURNING code INTO n;", "33-34 NUMBER -> VARCHAR2(10) sql-insert-value; 36-57 PLSQL0204")]
-    [Arguments("UPDATE customers SET code = 1 WHERE code = 2 RETURN code, nick BULK COLLECT INTO l, l;", "29-30 NUMBER -> VARCHAR2(10) sql-set; 37-41 VARCHAR2(10) -> NUMBER sql-predicate-column; 46-86 PLSQL0204")]
-    [Arguments("DELETE FROM customers WHERE code = 1 RETURNING code INTO n;", "29-33 VARCHAR2(10) -> NUMBER sql-predicate-column; 38-59 PLSQL0204")]
-    [Arguments("SELECT (SELECT MAX(code) FROM customers) INTO n FROM customers WHERE code = 1;", "70-74 VARCHAR2(10) -> NUMBER sql-predicate-column; 8-41 PLSQL0204")]
-    [Arguments("DELETE FROM customers WHERE code = (SELECT 1 FROM dual) AND code = 1;", "61-65 VARCHAR2(10) -> NUMBER sql-predicate-column; 36-56 PLSQL0204")]
-    [Arguments("DELETE FROM customers WHERE code + 1 IN (SELECT 1 FROM dual) AND code = 1;", "29-33 VARCHAR2(10) -> NUMBER sql-predicate-column; 66-70 VARCHAR2(10) -> NUMBER sql-predicate-column; 41-61 PLSQL0204")]
-    [Arguments("DELETE FROM customers WHERE (code, code + 1) NOT IN (SELECT 1, 2 FROM dual) AND code = 1;", "36-40 VARCHAR2(10) -> NUMBER sql-predicate-column; 81-85 VARCHAR2(10) -> NUMBER sql-predicate-column; 53-76 PLSQL0204")]
-    [Arguments("DELETE FROM customers WHERE (code, code + 1) = (SELECT 1, 2 FROM dual) AND code = 1;", "36-40 VARCHAR2(10) -> NUMBER sql-predicate-column; 76-80 VARCHAR2(10) -> NUMBER sql-predicate-column; 48-71 PLSQL0204")]
-    [Arguments("DELETE FROM customers WHERE NOT EXISTS (SELECT 1 FROM dual) AND code = 1;", "65-69 VARCHAR2(10) -> NUMBER sql-predicate-column; 33-60 PLSQL0204")]
-    [Arguments("DELETE FROM customers WHERE code > ANY (SELECT 1 FROM dual) AND code = 1;", "65-69 VARCHAR2(10) -> NUMBER sql-predicate-column; 36-60 PLSQL0204")]
     [Arguments("DELETE FROM customers WHERE code IN ((SELECT 1 FROM dual) UNION (SELECT 2 FROM dual)) AND code = 1;", "91-95 VARCHAR2(10) -> NUMBER sql-predicate-column; 37-86 PLSQL0204")]
-    [Arguments("UPDATE customers SET (cust_id, code) = (SELECT 1, 2 FROM dual), balance = '1' WHERE code = 1;", "75-78 CHAR(1) -> NUMBER(10,2) sql-set; 85-89 VARCHAR2(10) -> NUMBER sql-predicate-column; 40-63 PLSQL0204")]
-    [Arguments("UPDATE customers SET code = (SELECT 1 FROM dual) WHERE code = 1;", "56-60 VARCHAR2(10) -> NUMBER sql-predicate-column; 29-49 PLSQL0204")]
-    [Arguments("INSERT INTO tags VALUES ((SELECT 1 FROM dual));", "26-46 PLSQL0204")]
     [Arguments("SELECT ROW_NUMBER() OVER (PARTITION BY code ORDER BY (SELECT 1 FROM dual)), code INTO n, n FROM customers WHERE code = 1;", "77-81 VARCHAR2(10) -> NUMBER sql-into; 113-117 VARCHAR2(10) -> NUMBER sql-predicate-column; 8-75 PLSQL0203")]
     [Arguments("SELECT x.f(1) OVER (ORDER BY 1) + code INTO n FROM customers WHERE code = 1;", "68-72 VARCHAR2(10) -> NUMBER sql-predicate-column; 8-32 PLSQL0203")]
     [Arguments("SELECT LAST_VALUE(code) IGNORE NULLS OVER (ORDER BY 1) INTO n FROM customers WHERE code = 1;", "84-88 VARCHAR2(10) -> NUMBER sql-predicate-column; 8-55 PLSQL0203")]
@@ -222,7 +208,6 @@ public class PlSqlStatementTests {
     [Arguments("SELECT code INTO n FROM TABLE(l);", "1-34 PLSQL0204")]
     [Arguments("SELECT code FROM customers;", "1-28 PLSQL0204")]
     [Arguments("INSERT ALL INTO tags VALUES (1) SELECT 1 FROM dual;", "1-52 PLSQL0204")]
-    [Arguments("INSERT INTO tags (SELECT 1 FROM dual);", "1-39 PLSQL0204")]
     [Arguments("INSERT INTO tags VALUES (1) LOG ERRORS;", "1-40 PLSQL0204")]
     [Arguments("DELETE FROM (SELECT * FROM tags) WHERE code = 1;", "1-49 PLSQL0204")]
     [Arguments("UPDATE customers SET code = &x WHERE code = 1;", "1-47 PLSQL0204")]
@@ -263,11 +248,26 @@ public class PlSqlStatementTests {
     [Arguments("SELECT x.code INTO n FROM customers c, LATERAL (SELECT 1 FROM dual) x;", "1-71 PLSQL0204")]
     [Arguments("SELECT code INTO n FROM customers c LEFT JOIN orders o ON c.cust_id = o.cust_id AND nope = 1;", "8-12 VARCHAR2(10) -> NUMBER sql-into; 71-80 VARCHAR2(10) -> NUMBER sql-predicate-column; 85-89 PLSQL0301")]
     [Arguments("SELECT 'a' || (code + 1) INTO n FROM customers WHERE (code) = (1);", "8-25 VARCHAR2 -> NUMBER sql-into; 16-20 VARCHAR2(10) -> NUMBER operand; 16-24 NUMBER -> VARCHAR2 operand; 55-59 VARCHAR2(10) -> NUMBER sql-predicate-column")]
-    [Arguments("DELETE FROM customers WHERE code || (SELECT 1 FROM dual) = 1;", "37-57 PLSQL0204")]
+    [Arguments("DELETE FROM customers WHERE code || (SELECT 1 FROM dual) = 1;", "29-57 VARCHAR2(11) -> NUMBER sql-predicate-value; 37-57 NUMBER -> VARCHAR2 operand")]
     [Arguments("UPDATE customers SET balance = balance * '2', cust_id = NVL(code, '0');", "32-45 NUMBER -> NUMBER(10,2) sql-set; 42-45 CHAR(1) -> NUMBER operand; 57-71 VARCHAR2 -> NUMBER(10) sql-set")]
     [Arguments("SELECT COALESCE(cust_id, '1') INTO n FROM customers;", "26-29 CHAR(1) -> NUMBER argument")]
-    [Arguments("SELECT code INTO n FROM customers WHERE UPPER((SELECT 1 FROM dual)) = 1 AND code = 1;", "8-12 VARCHAR2(10) -> NUMBER sql-into; 77-81 VARCHAR2(10) -> NUMBER sql-predicate-column; 47-67 PLSQL0204")]
+    [Arguments("SELECT code INTO n FROM customers WHERE UPPER((SELECT 1 FROM dual)) = 1 AND code = 1;", "8-12 VARCHAR2(10) -> NUMBER sql-into; 41-68 VARCHAR2 -> NUMBER sql-predicate-value; 47-67 NUMBER -> VARCHAR2 argument; 77-81 VARCHAR2(10) -> NUMBER sql-predicate-column")]
     [Arguments("SELECT q'[a]' INTO n FROM customers WHERE nick = N'x' AND code = :b1;", "8-14 CHAR(1) -> NUMBER sql-into; 66-69 PLSQL0301")]
+    [Arguments("SELECT code BULK COLLECT INTO l FROM customers WHERE code = 1;", "8-12 VARCHAR2(10) -> NUMBER sql-into; 54-58 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("INSERT INTO tags (code) VALUES (1) RETURNING code INTO n;", "33-34 NUMBER -> VARCHAR2(10) sql-insert-value; 46-50 VARCHAR2(10) -> NUMBER sql-into")]
+    [Arguments("UPDATE customers SET code = 1 WHERE code = 2 RETURN code, nick BULK COLLECT INTO l, l;", "29-30 NUMBER -> VARCHAR2(10) sql-set; 37-41 VARCHAR2(10) -> NUMBER sql-predicate-column; 53-57 VARCHAR2(10) -> NUMBER sql-into; 59-63 NVARCHAR2(20) -> NUMBER sql-into")]
+    [Arguments("DELETE FROM customers WHERE code = 1 RETURNING code INTO n;", "29-33 VARCHAR2(10) -> NUMBER sql-predicate-column; 48-52 VARCHAR2(10) -> NUMBER sql-into")]
+    [Arguments("SELECT (SELECT MAX(code) FROM customers) INTO n FROM customers WHERE code = 1;", "8-41 VARCHAR2(10) -> NUMBER sql-into; 70-74 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("DELETE FROM customers WHERE code = (SELECT 1 FROM dual) AND code = 1;", "29-33 VARCHAR2(10) -> NUMBER sql-predicate-column; 61-65 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("DELETE FROM customers WHERE code + 1 IN (SELECT 1 FROM dual) AND code = 1;", "29-33 VARCHAR2(10) -> NUMBER sql-predicate-column; 66-70 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("DELETE FROM customers WHERE (code, code + 1) NOT IN (SELECT 1, 2 FROM dual) AND code = 1;", "30-34 VARCHAR2(10) -> NUMBER sql-predicate-column; 36-40 VARCHAR2(10) -> NUMBER sql-predicate-column; 81-85 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("DELETE FROM customers WHERE (code, code + 1) = (SELECT 1, 2 FROM dual) AND code = 1;", "30-34 VARCHAR2(10) -> NUMBER sql-predicate-column; 36-40 VARCHAR2(10) -> NUMBER sql-predicate-column; 76-80 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("DELETE FROM customers WHERE NOT EXISTS (SELECT 1 FROM dual) AND code = 1;", "65-69 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("DELETE FROM customers WHERE code > ANY (SELECT 1 FROM dual) AND code = 1;", "29-33 VARCHAR2(10) -> NUMBER sql-predicate-column; 65-69 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("UPDATE customers SET (cust_id, code) = (SELECT 1, 2 FROM dual), balance = '1' WHERE code = 1;", "51-52 NUMBER -> VARCHAR2(10) sql-set; 75-78 CHAR(1) -> NUMBER(10,2) sql-set; 85-89 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("UPDATE customers SET code = (SELECT 1 FROM dual) WHERE code = 1;", "29-49 NUMBER -> VARCHAR2(10) sql-set; 56-60 VARCHAR2(10) -> NUMBER sql-predicate-column")]
+    [Arguments("INSERT INTO tags VALUES ((SELECT 1 FROM dual));", "26-46 NUMBER -> VARCHAR2(10) sql-insert-value")]
+    [Arguments("INSERT INTO tags (SELECT 1 FROM dual);", "26-27 NUMBER -> VARCHAR2(10) sql-insert-value")]
     public async Task Ingest_CombinedForms_LeaveNothingOut(string statement, string expected) =>
         await Assert.That(Show(statement)).IsEqualTo(expected);
 
@@ -331,7 +331,7 @@ public class PlSqlStatementTests {
     }
 
     /// <summary>What a statement converts and what it leaves out, with their columns. The statement after it is always read.</summary>
-    private static string Show(string statement, string tables = Tables) {
+    internal static string Show(string statement, string tables = Tables) {
         var result = ReadWith($"CREATE PROCEDURE p IS\n{Declarations}\nBEGIN\n{statement}\ns := d;\nEND;\n/\n", [("s.sql", tables)]);
         var after = result.Conversions.Where(static fact => fact.Span.Line == 5).Select(Brief).SingleOrDefault();
         return string.Join("; ", [

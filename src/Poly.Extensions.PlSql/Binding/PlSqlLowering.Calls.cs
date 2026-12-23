@@ -389,7 +389,7 @@ internal sealed partial class PlSqlLowering {
 
     /// <summary>For each name the argument that is its value, or -1. Null when they do not fit: a positional one after a named
     /// one, one too many, an unknown name, or two values for one name.</summary>
-    private static int[]? Fill(string[] names, ImmutableArray<PlSqlActual> actuals) {
+    private static int[]? Fill(string?[] names, ImmutableArray<PlSqlActual> actuals) {
         var filled = new int[names.Length];
         Array.Fill(filled, -1);
         var isNamed = false;
@@ -482,15 +482,25 @@ internal sealed partial class PlSqlLowering {
                     || OracleTypeSystem.Shared.IsSame(TypeOf(pair.First.Variable), TypeOf(pair.Second.Variable))));
     }
 
-    private PlSqlOperand LowerCall(Candidate call, PlSqlOperand[] values, PlSqlScope scope, TokenRange range) {
-        var routine = call.Routine;
-        var arguments = new Node[call.Arguments.Length];
+    private PlSqlOperand LowerCall(Candidate call, PlSqlOperand[] values, PlSqlScope scope, TokenRange range) =>
+        LowerCall(call.Routine.Name, call.Routine.Formals, call.Arguments, values, ReturnTypeOf(call.Routine) ?? OracleDefinition.NoValue, scope, range);
+
+    /// <param name="name">What is called: a routine, or a cursor that is opened.</param>
+    /// <param name="formals">Its parameters.</param>
+    /// <param name="filled">For each its argument, or -1 for its default.</param>
+    /// <param name="values">The arguments.</param>
+    /// <param name="result">What it returns.</param>
+    /// <param name="scope">The scope of the call.</param>
+    /// <param name="range">The call.</param>
+    private PlSqlOperand LowerCall(
+        string name, IReadOnlyList<PlSqlFormal> formals, int[] filled, PlSqlOperand[] values, ITypeDefinition result, PlSqlScope scope, TokenRange range) {
+        var arguments = new Node[filled.Length];
         var parameters = new OracleParameter[arguments.Length];
         for (var i = 0; i < arguments.Length; i++) {
-            var (mode, variable) = routine.Formals[i];
+            var (mode, variable) = formals[i];
             var type = TypeOf(variable);
             parameters[i] = new(i, variable.Name, type);
-            var actual = call.Arguments[i] < 0 ? null : values[call.Arguments[i]];
+            var actual = filled[i] < 0 ? null : values[filled[i]];
             // A default is a value of the parameter's own type, and so is what an OUT parameter starts as.
             if (actual is null || mode is PlSqlParameterMode.Out)
                 arguments[i] = ValueOf(type);
@@ -508,9 +518,8 @@ internal sealed partial class PlSqlLowering {
             else
                 _following.AddRange(Assign(actual, Add(new(ValueOf(type), type, scope, actual.Range) { IsExplainedElsewhere = type is PlSqlUnresolved }), PlSqlSites.OutArgument));
         }
-        var result = ReturnTypeOf(routine) ?? OracleDefinition.NoValue;
-        var node = new Invoke(new Variable(routine.Name), arguments);
-        _members.Add((node, new OracleRoutine(routine.Name, OracleDefinition.Source, parameters, result)));
+        var node = new Invoke(new Variable(name), arguments);
+        _members.Add((node, new OracleRoutine(name, OracleDefinition.Source, parameters, result)));
         return Add(new(node, result, scope, range) { IsExplainedElsewhere = result is PlSqlUnresolved, Depth = DepthOver(values) });
     }
 

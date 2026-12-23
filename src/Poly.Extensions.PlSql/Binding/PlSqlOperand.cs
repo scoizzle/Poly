@@ -29,6 +29,8 @@ internal sealed class PlSqlOperand(Node node, ITypeDefinition? type, PlSqlScope 
     public bool IsTarget { get; init; }
     /// <summary>It is a column of a SQL statement's tables and nothing more.</summary>
     public bool IsColumn { get; init; }
+    /// <summary>What a cursor's row calls it when it is selected without an alias: a column's or pseudo-column's name.</summary>
+    public string? ColumnName { get; init; }
     /// <summary>It is an operand of several comparisons, so none of them decides its type.</summary>
     public bool IsShared { get; set; }
     /// <summary>The values a CASE expression chooses from.</summary>

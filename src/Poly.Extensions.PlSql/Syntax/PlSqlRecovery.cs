@@ -183,6 +183,8 @@ internal sealed partial class PlSqlReader {
                 case Else or PlSqlTokenKind.Exception when cases == 0: return -1;
                 case Identifier when cases == 0 && StartsElsif(i): return -1;
                 case DirectiveIf or DirectiveError when _partner[i] > i: i = _partner[i]; break;
+                // A query ends at its parenthesis, whatever CASE in it has no END.
+                case LeftParen when _partner[i] > i && QueryKeywordAt(i) is not null: i = _partner[i]; break;
                 case Case: cases++; break;
                 case End when cases == 0: return -1;
                 case End: cases--; break;

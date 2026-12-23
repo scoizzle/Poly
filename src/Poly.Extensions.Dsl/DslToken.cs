@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 using Poly.Grammar;
 
 namespace Poly.Extensions.Dsl;
@@ -13,12 +15,58 @@ namespace Poly.Extensions.Dsl;
 /// <see cref="Name"/> interns into <see cref="SourceText.Names"/>, which is not thread-safe, so the tokens of
 /// one document are read on one thread at a time (each parse owns its <see cref="SourceText"/>).
 /// </remarks>
-public readonly record struct DslToken(DslTokenKind Kind, int Start, int Length, SourceText Source) : IToken<DslTokenKind> {
+[StructLayout(LayoutKind.Explicit)]
+public readonly record struct DslToken : IToken<DslTokenKind> {
+    // The scanner tracks line and column as it scans and packs both into the four bytes that
+    // would otherwise be padding, so Line/Col need no line-table lookup. Zero means no packed
+    // position (a token built through the public constructor, or positions over 65535) and
+    // falls back to the source line table.
+    [FieldOffset(0)] private readonly DslTokenKind _kind;
+    [FieldOffset(4)] private readonly int _start;
+    [FieldOffset(8)] private readonly int _length;
+    [FieldOffset(12)] private readonly int _lineCol;
+    [FieldOffset(16)] private readonly SourceText? _source;
+
+    public DslToken(DslTokenKind Kind, int Start, int Length, SourceText Source) {
+        _kind = Kind;
+        _start = Start;
+        _length = Length;
+        _source = Source;
+        _lineCol = 0;
+    }
+
+    internal DslToken(DslTokenKind kind, int start, int length, SourceText source, int line, int col) {
+        _kind = kind;
+        _start = start;
+        _length = length;
+        _source = source;
+        _lineCol = line is >= 1 and <= ushort.MaxValue && col is >= 1 and <= ushort.MaxValue
+            ? (line << 16) | col
+            : 0;
+    }
+
+    public DslTokenKind Kind { get => _kind; init => _kind = value; }
+
+    // Changing the range or the source invalidates a packed position; clear it so Line/Col
+    // recompute from the source line table.
+    public int Start { get => _start; init { _start = value; _lineCol = 0; } }
+
+    public int Length { get => _length; init => _length = value; }
+
+    public SourceText Source { get => _source!; init { _source = value; _lineCol = 0; } }
+
+    public void Deconstruct(out DslTokenKind Kind, out int Start, out int Length, out SourceText Source) {
+        Kind = _kind;
+        Start = _start;
+        Length = _length;
+        Source = _source!;
+    }
+
     /// <summary>1-based line of <see cref="Start"/>.</summary>
-    public int Line => Source.GetLineColumn(Start).Line;
+    public int Line => _lineCol != 0 ? (int)((uint)_lineCol >> 16) : Source.GetLineColumn(Start).Line;
 
     /// <summary>1-based column of <see cref="Start"/>.</summary>
-    public int Col => Source.GetLineColumn(Start).Col;
+    public int Col => _lineCol != 0 ? _lineCol & 0xFFFF : Source.GetLineColumn(Start).Col;
 
     /// <summary>The raw source slice: a string literal keeps its quotes and escapes; empty at end of input.</summary>
     public ReadOnlySpan<char> Span => Source.Text.Span.Slice(Start, Length);
@@ -64,6 +112,14 @@ public readonly record struct DslToken(DslTokenKind Kind, int Start, int Length,
         return sb.ToString();
     }
 
+    public bool Equals(DslToken other) =>
+        _kind == other._kind
+        && _start == other._start
+        && _length == other._length
+        && ReferenceEquals(_source, other._source);
+
+    public override int GetHashCode() => HashCode.Combine(_kind, _start, _length, _source);
+
     private static bool IsWordKind(DslTokenKind kind) =>
         kind is not (DslTokenKind.EndOfFile or DslTokenKind.Identifier or DslTokenKind.Number or DslTokenKind.StringLiteral)
         && char.IsLetter(DslGrammar.CanonicalText(kind)[0]);
@@ -77,7 +133,8 @@ public readonly record struct DslToken(DslTokenKind Kind, int Start, int Length,
             builder.Append(", Source = ").Append(Source is null ? "null" : "out of range");
             return true;
         }
-        var (line, col) = Source.GetLineColumn(Start);
+        var line = Line;
+        var col = Col;
         builder.Append(", Line = ").Append(line)
             .Append(", Col = ").Append(col)
             .Append(", Span = ").Append(Span);

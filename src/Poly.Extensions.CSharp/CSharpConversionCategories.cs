@@ -42,6 +42,16 @@ internal sealed class CSharpConversionCategories : IConversionCategoryRule {
         };
     }
 
+    public bool IsCrossFamilyConversion(ConversionMetadata conversion) {
+        ArgumentNullException.ThrowIfNull(conversion);
+        if (!conversion.IsImplicit)
+            return false;
+        var source = conversion.SourceType;
+        var target = conversion.TargetType;
+        return conversion.Kind is ConversionKind.EnumNumeric
+            || (conversion.Kind is ConversionKind.ReferenceOrBoxing && IsValue(source) && !IsValue(target));
+    }
+
     private static ConversionTraits UnderlyingTraits(ConversionMetadata conversion, ITypeSystem system) {
         var source = system.NullableOf(conversion.SourceType) ?? conversion.SourceType;
         var target = system.NullableOf(conversion.TargetType) ?? conversion.TargetType;

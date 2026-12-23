@@ -120,4 +120,8 @@ public interface IConversionCategoryRule : ITypeSystemRule {
     /// <param name="conversion">The classified conversion: its types, kinds, method, constant and whether it is implicit.</param>
     /// <param name="system">The type system the analysis decided by.</param>
     (string Category, ConversionTraits Traits) Categorize(ConversionMetadata conversion, ITypeSystem system);
+
+    /// <summary>True when an implicit conversion crosses language type families (for example C# boxing or a PL/SQL
+    /// text-to-number conversion), so shared analysis can emit the conversion diagnostic.</summary>
+    bool IsCrossFamilyConversion(ConversionMetadata conversion) => false;
 }

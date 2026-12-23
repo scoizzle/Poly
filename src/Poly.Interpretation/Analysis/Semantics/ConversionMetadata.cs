@@ -108,6 +108,8 @@ public static class ConversionMetadataExtensions {
 }
 
 internal static class ConversionRecorder {
+    public const string ConversionDiagnosticCode = "CNV0001";
+
     public static void Record(
         AnalysisContext context,
         Node node,
@@ -263,9 +265,22 @@ internal static class ConversionRecorder {
         var metadata = new ConversionMetadata(
             node, sourceType, targetType, classification.Kind, isImplicit,
             span ?? node.Location, classification.Method, classification.Inner, constant);
-        if (context.TypeSystem.Rule<IConversionCategoryRule>() is { } categories) {
+        var categories = context.TypeSystem.Rule<IConversionCategoryRule>();
+        if (categories is not null) {
             var (category, traits) = categories.Categorize(metadata, context.TypeSystem);
             metadata = metadata with { Category = category, Traits = traits };
+        }
+        if (metadata.IsImplicit && (metadata.Traits.HasFlag(ConversionTraits.Lossy)
+            || categories?.IsCrossFamilyConversion(metadata) == true)) {
+            var reasons = new List<string>();
+            if (metadata.Traits.HasFlag(ConversionTraits.Lossy))
+                reasons.Add("lossy");
+            if (categories?.IsCrossFamilyConversion(metadata) == true)
+                reasons.Add("cross-family");
+            context.ReportDiagnostic(node, DiagnosticSeverity.Information,
+                $"implicit conversion from '{sourceType.FullName}' to '{targetType.FullName}' is {string.Join(" and ", reasons)}"
+                + (metadata.Category is null ? "" : $" ({metadata.Category})"),
+                ConversionDiagnosticCode);
         }
         state.Conversions.Add(metadata);
         if (context.GetMetadata<ConversionMetadata>(node) is null)

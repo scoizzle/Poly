@@ -1056,3 +1056,4 @@ Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules
 Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules.IsCompoundAssignable(Poly.Introspection.OperatorKind kind) -> bool
 Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules.IsPredefinedOperator(Poly.Introspection.ITypeSystem! system, Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! destinationType, Poly.Introspection.ITypeDefinition! rightType) -> bool
 Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules.IsNullLiteral(Poly.Introspection.ITypeDefinition! definition) -> bool
+Poly.Interpretation.Analysis.Semantics.IConversionCategoryRule.IsCrossFamilyConversion(Poly.Interpretation.Analysis.Semantics.ConversionMetadata! conversion) -> bool

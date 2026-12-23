@@ -433,6 +433,18 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
         };
     }
 
+    public bool IsCrossFamilyConversion(ConversionMetadata conversion) {
+        ArgumentNullException.ThrowIfNull(conversion);
+        if (!conversion.IsImplicit)
+            return false;
+        var source = conversion.SourceType;
+        var target = conversion.TargetType;
+        var sourceValue = HasValueSemantics(source) || IsEnumType(source);
+        var targetValue = HasValueSemantics(target) || IsEnumType(target);
+        return conversion.Kind is ConversionKind.EnumNumeric
+            || (conversion.Kind is ConversionKind.ReferenceOrBoxing && sourceValue && !targetValue);
+    }
+
     private (string Category, ConversionTraits Traits) BuiltInCategory(ITypeDefinition source, ITypeDefinition target) {
         if (source is RoslynTypeDefinition from && target is RoslynTypeDefinition to) {
             Conversion conversion;

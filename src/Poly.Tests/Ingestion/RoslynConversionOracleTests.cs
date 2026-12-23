@@ -266,8 +266,9 @@ public class RoslynConversionOracleTests {
         (string Source, string Target, bool IsCast)[] pairs = [
             .. from isCast in new[] { false, true } from source in types from target in types where source != target select (source, target, isCast),
             .. types.Where(static type => type is not ("int" or "int?")).Select(static target => ("5", target, false)),
-            // The compiler casts a constant to a nullable type in two steps, each a fact; the table states one.
             .. Numbers.Where(static type => type is not "int").Select(static target => ("5", target, true)),
+            // A constant cast to a nullable type is two facts when the constant converts implicitly to the underlying type.
+            .. Numbers.Select(static type => type + "?").Select(static target => ("5", target, true)),
         ];
         var result = RoslynPackage.Read(string.Concat(pairs.Select(static (pair, index) =>
             $"class P{index} {{ {Method(pair)} }}\n")));
@@ -276,14 +277,15 @@ public class RoslynConversionOracleTests {
         var compared = 0;
         for (var i = 0; i < pairs.Length; i++) {
             var pair = pairs[i];
-            var fact = facts[i + 1].Single();
+            var pairFacts = facts[i + 1].ToArray();
             // A pair with no implicit conversion does not compile without its cast.
-            if (fact.Traits.HasFlag(ConversionTraits.UnsoundRegion))
+            if (pairFacts.Any(static fact => fact.Traits.HasFlag(ConversionTraits.UnsoundRegion)))
                 continue;
             compared++;
             var table = FromRuleTable(pair);
-            if (table != Describe(fact))
-                differences.Add($"{pair}: compiler {Describe(fact)}, table {table}");
+            var compiler = string.Join(" & ", pairFacts.Select(Describe).Order(StringComparer.Ordinal));
+            if (table != compiler)
+                differences.Add($"{pair}: compiler {compiler}, table {table}");
         }
         await Assert.That(string.Join("\n", differences)).IsEmpty();
         await Assert.That(compared).IsGreaterThan(900);
@@ -302,7 +304,8 @@ public class RoslynConversionOracleTests {
         var analysis = CSharpInterpreter.Analyze(CSharpScript.ReadUnit("public class P { public P() { } " + member + " }"));
         return string.Join(" & ", analysis.GetConversions().Where(static conversion => conversion.Kind is not ConversionKind.Identity)
             .Select(conversion => Describe(ConversionFactAdapter.From(
-                conversion, analysis.TypeSystem, "csharp", new SourceSpan("P.cs", 1, 1, 1, 1), ConversionSites.Return))));
+                conversion, analysis.TypeSystem, "csharp", new SourceSpan("P.cs", 1, 1, 1, 1), ConversionSites.Return)))
+            .Order(StringComparer.Ordinal));
     }
 
     private static string FindRepo() {

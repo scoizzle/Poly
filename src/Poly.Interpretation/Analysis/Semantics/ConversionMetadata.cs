@@ -132,7 +132,43 @@ internal static class ConversionRecorder {
         var constant = constantSource is null ? null : ConversionRules.ConstantValueOf(context, constantSource);
         if (DecomposeDeclared(context, node, sourceType, targetType, isImplicit, constantSource, constant, span, preOperandNode))
             return;
+        if (DecomposeConstantNullableCast(context, node, sourceType, targetType, isImplicit, constant, span))
+            return;
         RecordCore(context, node, sourceType, targetType, isImplicit, constant, span, allowExplicitPair);
+    }
+
+    /// <summary>A written cast of a constant to a nullable type can be two conversions: the constant converts to the
+    /// nullable type's underlying type, and that value lifts to the nullable target. The system's constant-conversion
+    /// and nullable rules decide whether both steps exist; identity needs no inner step.</summary>
+    private static bool DecomposeConstantNullableCast(
+        AnalysisContext context,
+        Node node,
+        ITypeDefinition sourceType,
+        ITypeDefinition targetType,
+        bool isImplicit,
+        object? constant,
+        SourceLocation? span) {
+        if (isImplicit || node is not TypeCast || constant is null)
+            return false;
+        var system = context.TypeSystem;
+        if (system.NullableOf(targetType) is not { } underlying || system.IsSame(sourceType, underlying))
+            return false;
+        var innerImplicit = ConversionRules.Classify(system, sourceType, underlying, explicitAllowed: false, constant);
+        var inner = innerImplicit.Exists
+            ? innerImplicit
+            : ConversionRules.Classify(system, sourceType, underlying, explicitAllowed: true, constant);
+        if (!inner.Exists || inner.Kind is ConversionKind.Identity or ConversionKind.NullableLift)
+            return false;
+        if (!innerImplicit.Exists
+            && ConstantFolding.ConstantFoldingPass.ConvertConstantValue(context, underlying, constant) is null)
+            return false;
+        var outer = ConversionRules.Classify(system, underlying, targetType, explicitAllowed: true);
+        if (outer.Kind is not ConversionKind.NullableLift)
+            return false;
+        RecordCore(context, node, sourceType, underlying, isImplicit: true, constant, span,
+            allowExplicitPair: !innerImplicit.Exists);
+        RecordCore(context, node, underlying, targetType, isImplicit: false, constant: null, span, allowExplicitPair: false);
+        return true;
     }
 
     private static bool DecomposeDeclared(

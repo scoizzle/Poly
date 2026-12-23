@@ -292,11 +292,16 @@ internal static class CSharpBuiltIns {
     /// implicit built-in conversion first (C# 11 makes <c>nint</c> to <c>long</c> implicit where IntPtr declares an
     /// explicit <c>op_Explicit</c>; an explicit one keeps IntPtr's declared method), then the declared conversion
     /// (implicit preferred), so a conversion that names a method is never replaced by a built-in rule; then the built-in
-    /// rules, only between two CLR definitions; then C# 10.6.1's implicit nullable conversion.
+    /// rules, only between two CLR definitions; then C# 10.6.1's implicit nullable conversion. C#'s built-in nullable
+    /// unwrap <c>T? -> T</c> stands down <c>Nullable&lt;T&gt;.op_Explicit</c>, as the shared conversion rule table
+    /// classifies the unwrap itself.
     /// </summary>
     public static ITypeConversion? ConversionInto(ClrTypeDefinition destination, ITypeDefinition source) {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(source);
+        if (source is ClrTypeDefinition { NullableOf: { } underlying }
+            && CSharpTypeSystem.Shared.IsSame(underlying, destination))
+            return null;
         var clrSource = source as ClrTypeDefinition;
         ConversionOperatorKind? builtInKind = null;
         if (clrSource is not null) {

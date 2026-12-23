@@ -309,12 +309,16 @@ internal sealed partial class RoslynLowering {
 
     private Node LowerConditionalElement(ElementBindingExpressionSyntax elementBinding, string site) {
         var receiver = _conditionalReceiver ?? Unsupported(elementBinding, "conditional-receiver");
-        var arguments = elementBinding.ArgumentList.Arguments
-            .Select(argument => LowerExpression(argument.Expression, ConversionSites.Operand)).ToArray();
-        var type = _model.GetTypeInfo(elementBinding, _cancellationToken).Type;
         var symbol = _model.GetSymbolInfo(elementBinding, _cancellationToken).Symbol;
-        ITypeMember? resolved = symbol is IPropertySymbol property ? new RoslynProperty(property, _types) : null;
-        return Stamp(new IndexAccess(receiver, arguments), elementBinding, site, type: type, resolvedMember: resolved);
+        var indexer = symbol as IPropertySymbol;
+        if (!TryLowerArguments(elementBinding.ArgumentList.Arguments, IndexerParameters(indexer), [], out var arguments)) {
+            var operands = new List<Node> { receiver };
+            operands.AddRange(arguments);
+            return Unsupported(elementBinding, "arguments", [.. operands]);
+        }
+        var type = _model.GetTypeInfo(elementBinding, _cancellationToken).Type;
+        ITypeMember? resolved = indexer is null ? null : new RoslynProperty(indexer, _types);
+        return Stamp(new IndexAccess(receiver, [.. arguments]), elementBinding, site, type: type, resolvedMember: resolved);
     }
 
     private Node LowerTuple(TupleExpressionSyntax tuple, string site) {
@@ -593,6 +597,16 @@ internal sealed partial class RoslynLowering {
                     IFieldSymbol field => field.Type,
                     _ => _model.GetTypeInfo(assignment.Left, _cancellationToken).Type,
                 };
+                switch (assignment.Left) {
+                    case ImplicitElementAccessSyntax implicitElement:
+                        AddInitializerIndex(implicitElement, implicitElement.ArgumentList, symbol as IPropertySymbol, memberType,
+                            targetType, operands);
+                        break;
+                    case ElementAccessExpressionSyntax elementAccess:
+                        AddInitializerIndex(elementAccess, elementAccess.ArgumentList, symbol as IPropertySymbol, memberType,
+                            targetType, operands);
+                        break;
+                }
                 if (assignment.Right is InitializerExpressionSyntax nested) {
                     AddInitializerNodes(nested, memberType, operands);
                     continue;
@@ -608,6 +622,23 @@ internal sealed partial class RoslynLowering {
                 operands.Add(WrapConversion(value, null, elementTarget, expression, ConversionSites.Initializer));
             }
         }
+    }
+
+    private void AddInitializerIndex(
+        ExpressionSyntax left, BracketedArgumentListSyntax argumentList, IPropertySymbol? indexer, ITypeSymbol? memberType,
+        ITypeSymbol? targetType, List<Node> operands) {
+        if (!TryLowerArguments(argumentList.Arguments, IndexerParameters(indexer), [], out var arguments)) {
+            operands.Add(Unsupported(left, "arguments", [.. arguments]));
+            return;
+        }
+        if (indexer is null && argumentList.Arguments.Count > 0) {
+            operands.Add(Unsupported(left, "indexer-initializer", [.. arguments]));
+            return;
+        }
+        var receiver = Stamp(new ThisReference(), left, ConversionSites.Operand, type: targetType);
+        var indexAccess = new IndexAccess(receiver, [.. arguments]);
+        ITypeMember? resolved = indexer is null ? null : new RoslynProperty(indexer, _types);
+        operands.Add(Stamp(indexAccess, left, ConversionSites.Argument, type: memberType, resolvedMember: resolved));
     }
 
     private void LowerAttributes(SyntaxList<AttributeListSyntax> lists) {

@@ -1057,12 +1057,21 @@ internal sealed partial class RoslynLowering {
 
     private Node LowerElementAccess(ElementAccessExpressionSyntax access, string site) {
         var value = LowerExpression(access.Expression, ConversionSites.Operand);
-        var arguments = access.ArgumentList.Arguments.Select(argument => LowerExpression(argument.Expression, ConversionSites.Operand)).ToArray();
-        var type = _model.GetTypeInfo(access, _cancellationToken).Type;
         var symbol = _model.GetSymbolInfo(access, _cancellationToken).Symbol;
-        ITypeMember? resolved = symbol is IPropertySymbol property ? new RoslynProperty(property, _types) : null;
-        return Stamp(new IndexAccess(value, arguments), access, site, type: type, resolvedMember: resolved);
+        var indexer = symbol as IPropertySymbol;
+        var parameters = IndexerParameters(indexer);
+        if (!TryLowerArguments(access.ArgumentList.Arguments, parameters, [], out var arguments)) {
+            var operands = new List<Node> { value };
+            operands.AddRange(arguments);
+            return Unsupported(access, "arguments", [.. operands]);
+        }
+        var type = _model.GetTypeInfo(access, _cancellationToken).Type;
+        ITypeMember? resolved = indexer is null ? null : new RoslynProperty(indexer, _types);
+        return Stamp(new IndexAccess(value, [.. arguments]), access, site, type: type, resolvedMember: resolved);
     }
+
+    private static IReadOnlyList<IParameterSymbol>? IndexerParameters(IPropertySymbol? indexer) =>
+        indexer is null ? null : indexer.Parameters;
 
     private Node LowerBinary(BinaryExpressionSyntax binary, string site) {
         switch (binary.Kind()) {
@@ -1346,6 +1355,13 @@ internal sealed partial class RoslynLowering {
         IReadOnlyList<ArgumentSyntax> syntaxArguments,
         IMethodSymbol? method,
         IReadOnlyList<Node> prefix,
+        out List<Node> arguments) =>
+        TryLowerArguments(syntaxArguments, method?.Parameters, prefix, out arguments);
+
+    private bool TryLowerArguments(
+        IReadOnlyList<ArgumentSyntax> syntaxArguments,
+        IReadOnlyList<IParameterSymbol>? parameters,
+        IReadOnlyList<Node> prefix,
         out List<Node> arguments) {
         var lowered = new List<Node>(syntaxArguments.Count);
         var hasNamed = false;
@@ -1360,21 +1376,20 @@ internal sealed partial class RoslynLowering {
             arguments = [.. prefix, .. lowered];
             return true;
         }
-        if (method is null) {
+        if (parameters is null) {
             var named = syntaxArguments.First(static argument => argument.NameColon is not null);
             Gap(named, "argument-name");
             arguments = lowered;
             return false;
         }
-        var parameters = method.Parameters;
-        var slots = new Node?[parameters.Length];
+        var slots = new Node?[parameters.Count];
         for (var i = 0; i < syntaxArguments.Count; i++) {
             var argument = syntaxArguments[i];
             int parameterIndex;
             if (argument.NameColon is { } nameColon) {
                 var name = nameColon.Name.Identifier.ValueText;
                 parameterIndex = -1;
-                for (var j = 0; j < parameters.Length; j++) {
+                for (var j = 0; j < parameters.Count; j++) {
                     if (string.Equals(parameters[j].Name, name, StringComparison.Ordinal)) {
                         parameterIndex = j;
                         break;
@@ -1388,7 +1403,7 @@ internal sealed partial class RoslynLowering {
             }
             else {
                 parameterIndex = i;
-                if (parameterIndex >= parameters.Length) {
+                if (parameterIndex >= parameters.Count) {
                     Gap(argument, "argument-name");
                     arguments = lowered;
                     return false;

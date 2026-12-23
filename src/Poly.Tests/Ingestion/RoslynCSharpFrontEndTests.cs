@@ -320,6 +320,88 @@ public class RoslynCSharpFrontEndTests {
     }
 
     [Test]
+    public async Task NamedIndexerArguments_OutOfOrder_PublishFactsForTheirParameters() {
+        const string source = """
+            class D {
+                public long this[long a, double b] => a;
+            }
+            class C {
+                long N(D d, int i, float f) => d[b: f, a: i];
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("float -> double argument\nint -> long argument");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task NamedConditionalIndexerArguments_PublishFactsOrRecordAGap() {
+        const string source = """
+            class D {
+                public long this[long a, double b] => a;
+            }
+            class C {
+                long? N(D? d, int i, float f) => d?[b: f, a: i];
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        if (result.Coverage.IsComplete) {
+            await Assert.That(string.Join("\n", result.Conversions
+                    .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                    .Order(StringComparer.Ordinal)))
+                .IsEqualTo("float -> double argument\nint -> long argument");
+        }
+        else {
+            await Assert.That(result.Coverage.Entries.Any(static entry =>
+                entry.Kind is CoverageEntryKind.ConstructNotWalked
+                && (entry.Construct == "argument-name" || entry.Construct.Contains("ElementBindingExpression", StringComparison.Ordinal))))
+                .IsTrue();
+            await Assert.That(result.Conversions.Any(static fact =>
+                fact.SourceType == "float" && fact.TargetType == "long"
+                || fact.SourceType == "int" && fact.TargetType == "double")).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task NamedInitializerIndexArguments_PublishFactsForTheirParameters() {
+        const string source = """
+            class D {
+                public long this[long a, double b] { get => a; set { } }
+            }
+            class C {
+                D M(int i, float f) => new D { [b: f, a: i] = 1 };
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("float -> double argument\nint -> long argument\nint -> long initializer");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task PositionalInitializerIndexArguments_PublishArgumentFacts() {
+        const string source = """
+            class D {
+                public long this[long a] { get => a; set { } }
+            }
+            class C {
+                D M(int i) => new D { [i] = 1 };
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("int -> long argument\nint -> long initializer");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
     public async Task LoweringGap_ReachesPublicCoverageLedger() {
         const string source = """
             class C {

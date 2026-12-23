@@ -627,6 +627,16 @@ public sealed class DslOutline {
             tokens[i].Kind == DslTokenKind.Identifier
             && i + 1 < tokens.Count && tokens[i + 1].Kind == DslTokenKind.Colon;
 
+        private static readonly string[] SpaceIndents = BuildIndents(' ');
+        private static readonly string[] TabIndents = BuildIndents('\t');
+
+        private static string[] BuildIndents(char ch) {
+            var indents = new string[17];
+            for (var i = 0; i < indents.Length; i++)
+                indents[i] = new string(ch, i);
+            return indents;
+        }
+
         private OutlineNode Make(
             string kind, string name, string path, int firstToken, int lastToken,
             bool addressable, int open, int close, IReadOnlyList<OutlineNode> children) {
@@ -640,11 +650,22 @@ public sealed class DslOutline {
             while (lineStart > 0 && text[lineStart - 1] is not ('\n' or '\r'))
                 lineStart--;
             var indentEnd = lineStart;
-            while (indentEnd < text.Length && text[indentEnd] is ' ' or '\t')
+            var allSpaces = true;
+            var allTabs = true;
+            while (indentEnd < text.Length && text[indentEnd] is ' ' or '\t') {
+                if (text[indentEnd] == ' ')
+                    allTabs = false;
+                else
+                    allSpaces = false;
                 indentEnd++;
+            }
+            var indentLength = indentEnd - lineStart;
+            var indent = indentLength < SpaceIndents.Length
+                ? allSpaces ? SpaceIndents[indentLength] : allTabs ? TabIndents[indentLength] : text[lineStart..indentEnd]
+                : text[lineStart..indentEnd];
             return new OutlineNode(
                 kind, name, path, first.Start, end, first.Line, lineEnd,
-                text[lineStart..indentEnd], addressable,
+                indent, addressable,
                 open >= 0 ? tokens[open].Start : -1,
                 close >= 0 ? tokens[close].Start : -1,
                 children);

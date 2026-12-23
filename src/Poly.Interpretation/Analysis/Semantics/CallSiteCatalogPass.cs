@@ -90,7 +90,10 @@ internal sealed class CallSiteCatalogAnalyzer : INodeAnalyzer {
                 ProcessMember(context, member, state);
                 break;
             case New newExpr:
-                ProcessNew(context, newExpr, state);
+                ProcessNew(context, newExpr, newExpr, state);
+                break;
+            case TargetTypedNew targetNew:
+                ProcessNew(context, targetNew, targetNew, state);
                 break;
         }
 
@@ -136,7 +139,7 @@ internal sealed class CallSiteCatalogAnalyzer : INodeAnalyzer {
         }
     }
 
-    private void ProcessNew(AnalysisContext context, New node, CallSiteCatalogState state) {
+    private void ProcessNew(AnalysisContext context, Node node, Node key, CallSiteCatalogState state) {
         var resolved = context.GetResolvedMember(node);
         if (resolved is ClrConstructor ctor) {
             var entry = CreateEntry(
@@ -145,7 +148,7 @@ internal sealed class CallSiteCatalogAnalyzer : INodeAnalyzer {
                 isStatic: false,
                 isConstructor: true);
             var index = AddEntry(entry, state);
-            context.SetMetadata(node, new CallSiteIndexMetadata(index));
+            context.SetMetadata(key, new CallSiteIndexMetadata(index));
         }
     }
 

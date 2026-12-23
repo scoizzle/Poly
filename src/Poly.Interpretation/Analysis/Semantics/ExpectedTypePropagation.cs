@@ -174,6 +174,15 @@ internal sealed partial class TypeAndMemberResolver {
                         context.SetResolvedType(forgiving, inner);
                     return;
                 }
+            case TargetTypedNew targetTypedNew:
+                VisitTargetTypedNew(context, targetTypedNew, expected, returnExpected, yieldExpected, enclosing);
+                return;
+            case CollectionExpression collectionExpression:
+                VisitCollectionExpression(context, collectionExpression, expected, returnExpected, yieldExpected, enclosing);
+                return;
+            case SwitchExpression switchExpression:
+                VisitSwitchExpression(context, switchExpression, expected, returnExpected, yieldExpected, enclosing);
+                return;
             case Default defaultLiteral:
                 if (defaultLiteral.TargetType is null)
                     StampDefault(context, defaultLiteral, expected, enclosing);
@@ -502,14 +511,154 @@ internal sealed partial class TypeAndMemberResolver {
         AstTypeDefinition? enclosing) {
         var leftPre = KnownType(context, left);
         var rightPre = KnownType(context, right);
-        var leftExpected = IsUnresolvedTargetTypedDefault(left) && rightPre is not null
+        var leftExpected = IsTypelessArm(left) && rightPre is not null
             ? new ExpectedType(rightPre, null)
             : default;
-        var rightExpected = IsUnresolvedTargetTypedDefault(right) && leftPre is not null
+        var rightExpected = IsTypelessArm(right) && leftPre is not null
             ? new ExpectedType(leftPre, null)
             : default;
         VisitExpected(context, left, leftExpected, returnExpected, yieldExpected, enclosing);
         VisitExpected(context, right, rightExpected, returnExpected, yieldExpected, enclosing);
+    }
+
+
+    /// <summary>The target type an expected-type slot supplies, from its resolved definition or
+    /// its declaration syntax when a generic owner left only the syntax.</summary>
+    private static ITypeDefinition? ExpectedTargetType(
+        AnalysisContext context, ExpectedType expected, AstTypeDefinition? enclosing) {
+        if (expected.Type is not null)
+            return expected.Type;
+        if (expected.Syntax is not null)
+            return KnownType(context, expected.Syntax)
+                ?? ResolveNodeType(context, expected.Syntax)
+                ?? ExpectedFromTypeSyntax(context, expected.Syntax, enclosing).Type;
+        return null;
+    }
+
+    private static bool IsUsableTargetType(ITypeDefinition? type) =>
+        type is not null && !string.Equals(type.FullName, "System.Void", StringComparison.Ordinal);
+
+    private static void VisitTargetTypedNew(
+        AnalysisContext context,
+        TargetTypedNew targetTypedNew,
+        ExpectedType expected,
+        ExpectedType returnExpected,
+        ExpectedType yieldExpected,
+        AstTypeDefinition? enclosing) {
+        var targetType = ExpectedTargetType(context, expected, enclosing);
+        if (!IsUsableTargetType(targetType)) {
+            context.ReportError(targetTypedNew,
+                "a target-typed 'new()' requires an expected target type.");
+            foreach (var argument in targetTypedNew.Arguments)
+                VisitExpected(context, argument, default, returnExpected, yieldExpected, enclosing);
+            return;
+        }
+        context.SetResolvedType(targetTypedNew, targetType!);
+        var constructor = ConstructorInvocationSemanticResolver.ResolveConstructorForNode(
+            context, targetType, targetTypedNew.Arguments, targetTypedNew);
+        if (constructor is not null)
+            context.SetResolvedMember(targetTypedNew, constructor);
+        var parameters = constructor?.Parameters?.ToArray() ?? [];
+        for (var i = 0; i < targetTypedNew.Arguments.Length; i++) {
+            var argumentExpectation = constructor is not null && i < parameters.Length
+                ? ParameterExpectation(context, constructor, parameters[i], i, enclosing)
+                : default;
+            VisitExpected(context, targetTypedNew.Arguments[i], argumentExpectation,
+                returnExpected, yieldExpected, enclosing);
+        }
+    }
+
+    private static void VisitCollectionExpression(
+        AnalysisContext context,
+        CollectionExpression collectionExpression,
+        ExpectedType expected,
+        ExpectedType returnExpected,
+        ExpectedType yieldExpected,
+        AstTypeDefinition? enclosing) {
+        var targetType = ExpectedTargetType(context, expected, enclosing);
+        if (!IsUsableTargetType(targetType)) {
+            context.ReportError(collectionExpression,
+                "a collection expression requires an expected collection target type.");
+            foreach (var element in collectionExpression.Elements)
+                VisitExpected(context, element.Value, default, returnExpected, yieldExpected, enclosing);
+            return;
+        }
+        context.SetResolvedType(collectionExpression, targetType!);
+        var elementType = context.TypeSystem.ElementType(targetType!);
+        if (elementType is null) {
+            context.ReportError(collectionExpression,
+                $"collection expression target type '{targetType!.Name}' has no element type.");
+            foreach (var element in collectionExpression.Elements)
+                VisitExpected(context, element.Value, default, returnExpected, yieldExpected, enclosing);
+            return;
+        }
+        var elementExpectation = new ExpectedType(elementType, null);
+        foreach (var element in collectionExpression.Elements) {
+            VisitExpected(context, element.Value,
+                element.IsSpread ? default : elementExpectation,
+                returnExpected, yieldExpected, enclosing);
+        }
+    }
+
+    private static void VisitSwitchExpression(
+        AnalysisContext context,
+        SwitchExpression switchExpression,
+        ExpectedType expected,
+        ExpectedType returnExpected,
+        ExpectedType yieldExpected,
+        AstTypeDefinition? enclosing) {
+        VisitExpected(context, switchExpression.Value, default, returnExpected, yieldExpected, enclosing);
+        var targetType = ExpectedTargetType(context, expected, enclosing);
+        if (!IsUsableTargetType(targetType))
+            targetType = NaturalSwitchExpressionType(context, switchExpression);
+        var armExpectation = targetType is null ? default : new ExpectedType(targetType, null);
+        foreach (var arm in switchExpression.Arms) {
+            if (arm.Pattern is not null)
+                VisitExpected(context, arm.Pattern, default, returnExpected, yieldExpected, enclosing);
+            if (arm.When is not null)
+                VisitExpected(context, arm.When, NamedExpected(context, "System.Boolean"),
+                    returnExpected, yieldExpected, enclosing);
+            VisitExpected(context, arm.Value, armExpectation, returnExpected, yieldExpected, enclosing);
+        }
+        if (targetType is null)
+            targetType = NaturalSwitchExpressionType(context, switchExpression);
+        if (targetType is not null)
+            context.SetResolvedType(switchExpression, targetType);
+        if (!IsExhaustiveSwitchExpression(switchExpression))
+            context.ReportError(switchExpression,
+                "switch expression is not exhaustive: add a discard arm '_' (or both boolean arms).");
+    }
+
+    private static ITypeDefinition? NaturalSwitchExpressionType(
+        AnalysisContext context, SwitchExpression switchExpression) {
+        var arms = new List<ITypeDefinition>();
+        foreach (var arm in switchExpression.Arms) {
+            if (KnownType(context, arm.Value) is { } armType)
+                arms.Add(armType);
+        }
+        if (arms.Count == 0)
+            return null;
+        var lift = arms.Any(IsNullableType);
+        var peeled = arms.Select(arm => PeelNullable(context, arm)).ToList();
+        var common = peeled.GetCommonType(context.TypeSystem);
+        var resolved = common is null ? arms[0] : Lift(context, common, lift);
+        if (lift && common is not null)
+            return Lift(context, common, lift: true);
+        return resolved;
+    }
+
+    private static bool IsExhaustiveSwitchExpression(SwitchExpression switchExpression) {
+        if (switchExpression.Arms.Count == 0)
+            return false;
+        if (switchExpression.Arms.Any(static arm => arm.Pattern is null))
+            return true;
+        var constants = switchExpression.Arms
+            .Where(static arm => arm.When is null && arm.Pattern is Constant)
+            .Select(static arm => ((Constant)arm.Pattern!).Value)
+            .ToArray();
+        return constants.Length == switchExpression.Arms.Count
+            && constants.Contains(true) && constants.Contains(false)
+            && constants.All(static value => value is bool);
     }
 
     private static void VisitCoalesce(
@@ -519,13 +668,14 @@ internal sealed partial class TypeAndMemberResolver {
         ExpectedType yieldExpected,
         AstTypeDefinition? enclosing) {
         var rightPre = KnownType(context, coalesce.RightHandValue);
-        var leftExpected = IsUnresolvedTargetTypedDefault(coalesce.LeftHandValue) && rightPre is not null
+        var leftTypeless = IsTypelessArm(coalesce.LeftHandValue);
+        var leftExpected = leftTypeless && rightPre is not null
             ? new ExpectedType(rightPre, null)
             : default;
         VisitExpected(context, coalesce.LeftHandValue, leftExpected, returnExpected, yieldExpected, enclosing);
         var leftType = KnownType(context, coalesce.LeftHandValue);
         ExpectedType rightExpected = default;
-        if (IsUnresolvedTargetTypedDefault(coalesce.RightHandValue) && leftType is not null) {
+        if (IsTypelessArm(coalesce.RightHandValue) && leftType is not null) {
             var expected = IsNullableType(leftType) ? PeelNullable(context, leftType) : leftType;
             rightExpected = new ExpectedType(expected, null);
         }
@@ -649,7 +799,7 @@ internal sealed partial class TypeAndMemberResolver {
 
     private static bool TargetSoundForArm(AnalysisContext context, Node arm, ExpectedType target) {
         var unwrapped = Unwrap(arm);
-        if (unwrapped is Default { TargetType: null })
+        if (unwrapped is Default { TargetType: null } or TargetTypedNew or CollectionExpression or SwitchExpression)
             return true;
         if (unwrapped is Conditional nested)
             return TargetSoundForArm(context, nested.IfTrue, target)
@@ -710,7 +860,8 @@ internal sealed partial class TypeAndMemberResolver {
     }
 
     private static bool IsTypelessArm(Node node) =>
-        Unwrap(node) is Default { TargetType: null } or Constant { Value: null };
+        Unwrap(node) is Default { TargetType: null } or Constant { Value: null }
+            or TargetTypedNew or CollectionExpression or SwitchExpression;
 
     private static void StampDefault(
         AnalysisContext context, Default defaultLiteral, ExpectedType expected, AstTypeDefinition? enclosing) {

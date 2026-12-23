@@ -1079,7 +1079,7 @@ public static class CSharpReader {
                             IsCompound = IsCompoundOperator(tail.PatternName),
                         };
                     }
-                case "expr-conditional": {
+                case "expr-conditional" or "guard-conditional": {
                         // A `throw` in expression position; the operand is a full
                         // expression (C# `throw_expression : 'throw' expression`).
                         if (match.PatternName == "throw")
@@ -1090,12 +1090,16 @@ public static class CSharpReader {
                             ? condition
                             : new Conditional(condition, FoldExpr(tail.Children[0]), FoldExpr(tail.Children[1]));
                     }
+                case "guard-expr" or "guard-coalesce" or "guard-or" or "guard-and" or "guard-bitor"
+                    or "guard-bitxor" or "guard-bitand" or "guard-equality" or "guard-additive"
+                    or "guard-multiplicative":
+                    return FoldLeftAssoc(match);
                 case "expr-coalesce" or "expr-or" or "expr-and" or "expr-bitor" or "expr-bitxor"
                     or "expr-bitand" or "expr-equality":
                     return FoldLeftAssoc(match);
-                case "expr-relational":
+                case "expr-relational" or "guard-relational":
                     return match.PatternName is "type-is" or "type-as" ? FoldTypeTest(match) : FoldLeftAssoc(match);
-                case "expr-shift": {
+                case "expr-shift" or "guard-shift": {
                         var acc = FoldExpr(match.Children[0]);
                         foreach (var tail in match.Children.Skip(1)) {
                             var right = FoldExpr(tail.Children[0]);
@@ -1107,11 +1111,11 @@ public static class CSharpReader {
                     }
                 case "expr-additive" or "expr-multiplicative":
                     return FoldLeftAssoc(match);
-                case "expr-unary":
+                case "expr-unary" or "guard-unary":
                     return FoldUnary(match);
-                case "expr-postfix":
+                case "expr-postfix" or "guard-postfix":
                     return FoldPostfix(match);
-                case "expr-primary":
+                case "expr-primary" or "guard-primary":
                     return FoldPrimary(match);
                 default:
                     throw new InvalidOperationException($"Cannot fold expression rule '{match.RuleName}'.");
@@ -1241,6 +1245,10 @@ public static class CSharpReader {
                     return FoldConditionalMember(acc, head, tails, index, tail);
                 case "conditional-index":
                     return FoldConditionalIndex(acc, head, tails, index, tail);
+                case "switch-expression":
+                    return FoldPostfixTails(
+                        LocatedNode(new SwitchExpression(acc, FoldSwitchArms(MaybeChild(tail, "switch-arm-list"))), anchor),
+                        head, tails, index + 1);
                 case "with": {
                         if (index + 1 < tails.Count) {
                             var next = tails[index + 1];
@@ -1272,6 +1280,49 @@ public static class CSharpReader {
                     FoldExpr(assignment.Children[0])));
             }
             return assignments;
+        }
+
+        private IReadOnlyList<CollectionElement> FoldCollectionElements(
+            MatchResult<CSharpToken, CSharpTokenKind>? list) {
+            if (list is null)
+                return [];
+            var elements = new List<CollectionElement>();
+            foreach (var child in list.Children) {
+                var element = string.Equals(child.RuleName, "collection-element", StringComparison.Ordinal)
+                    ? child
+                    : child.Children[0];
+                elements.Add(new CollectionElement(
+                    FoldExpr(element.Children[^1]),
+                    IsSpread: element.PatternName == "spread"));
+            }
+            return elements;
+        }
+
+        private IReadOnlyList<SwitchExpressionArm> FoldSwitchArms(
+            MatchResult<CSharpToken, CSharpTokenKind>? list) {
+            if (list is null)
+                return [];
+            var arms = new List<SwitchExpressionArm>();
+            foreach (var child in list.Children) {
+                var arm = string.Equals(child.RuleName, "switch-arm", StringComparison.Ordinal)
+                    ? child
+                    : child.Children[0];
+                Node? pattern = null;
+                if (arm.PatternName == "discard") {
+                    var discard = Capture(arm, "discard");
+                    if (discard != "_")
+                        throw GrammarError.Error("A switch expression arm pattern supports only a constant or '_' in the exported subset.");
+                }
+                else {
+                    pattern = FoldExpr(arm.Children[0]);
+                }
+                var when = MaybeChild(arm, "switch-when") is { } whenMatch
+                    ? FoldExpr(whenMatch.Children[0])
+                    : null;
+                var value = FoldExpr(arm.Children[^1]);
+                arms.Add(new SwitchExpressionArm(pattern, value, when));
+            }
+            return arms;
         }
 
         private static Node ChainNameof(Node acc) =>
@@ -1368,7 +1419,8 @@ public static class CSharpReader {
         /// assignments, calls, indexers, allocations, control flow and suspension
         /// are not.</summary>
         private static bool IsSideEffectFreeReceiver(Node node) => node switch {
-            Assignment or Invoke or IndexAccess or New or NewArray or SuspendNode or Return or Await
+            Assignment or Invoke or IndexAccess or New or NewArray or TargetTypedNew
+                or CollectionExpression or SwitchExpression or SuspendNode or Return or Await
                 or WhileLoop or DoWhileLoop or ForLoop or ForEachLoop
                 or IfStatement or SwitchStatement or ThrowStatement
                 or TryCatchFinally or UsingStatement
@@ -1423,6 +1475,11 @@ public static class CSharpReader {
                     return new Default(FoldType(match.Children[0]));
                 case "default-bare":
                     return new Default();
+                case "new-target":
+                    return new TargetTypedNew([.. FoldArgList(match.Children[0])]);
+                case "collection":
+                    return new CollectionExpression(FoldCollectionElements(
+                        MaybeChild(match, "collection-list")));
                 case "new":
                     return new New(FoldType(match.Children[0]), [.. FoldArgList(match.Children[1])]);
                 case "new-array":

@@ -72,6 +72,9 @@ internal static class NodeFactCorpus {
         ("GreaterThan", "1L > 2L;"),
         ("GreaterThanOrEqual", "1L >= 2L;"),
         ("Conditional", "true ? 1L : 2L;"),
+        ("TargetTypedNew", "{ System.Collections.Generic.List<long> xs = new(); }"),
+        ("CollectionExpression", "{ long[] xs = [1L, 2L]; }"),
+        ("SwitchExpression", "{ long n = 1L; long x = n switch { 1L => 2L, _ => 3L }; }"),
         ("Lambda", "{ var f = (long v) => v; }"),
         ("Parameter", "{ var f = (long v) => v; }"),
     ];

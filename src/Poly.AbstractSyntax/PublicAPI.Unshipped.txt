@@ -1984,3 +1984,78 @@ Poly.AbstractSyntax.IImplicitConversionNode.TargetType.get -> Poly.AbstractSynta
 Poly.AbstractSyntax.IImplicitConversionNode.Value.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.IArgumentConversionNode
 Poly.AbstractSyntax.IArgumentConversionNode.Arguments.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
+Poly.AbstractSyntax.Nodes.CollectionElement
+Poly.AbstractSyntax.Nodes.CollectionElement.<Clone>$() -> Poly.AbstractSyntax.Nodes.CollectionElement!
+Poly.AbstractSyntax.Nodes.CollectionElement.CollectionElement(Poly.AbstractSyntax.Node! Value, bool IsSpread = false) -> void
+Poly.AbstractSyntax.Nodes.CollectionElement.Deconstruct(out Poly.AbstractSyntax.Node! Value, out bool IsSpread) -> void
+Poly.AbstractSyntax.Nodes.CollectionElement.Equals(Poly.AbstractSyntax.Nodes.CollectionElement? other) -> bool
+Poly.AbstractSyntax.Nodes.CollectionElement.IsSpread.get -> bool
+Poly.AbstractSyntax.Nodes.CollectionElement.IsSpread.init -> void
+Poly.AbstractSyntax.Nodes.CollectionElement.Value.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.Nodes.CollectionElement.Value.init -> void
+Poly.AbstractSyntax.Nodes.CollectionExpression
+Poly.AbstractSyntax.Nodes.CollectionExpression.CollectionExpression(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.CollectionElement!>! Elements) -> void
+Poly.AbstractSyntax.Nodes.CollectionExpression.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.CollectionElement!>! Elements) -> void
+Poly.AbstractSyntax.Nodes.CollectionExpression.Elements.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.CollectionElement!>!
+Poly.AbstractSyntax.Nodes.CollectionExpression.Elements.init -> void
+Poly.AbstractSyntax.Nodes.CollectionExpression.Equals(Poly.AbstractSyntax.Nodes.CollectionExpression? other) -> bool
+Poly.AbstractSyntax.Nodes.SwitchExpression
+Poly.AbstractSyntax.Nodes.SwitchExpression.Arms.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.SwitchExpressionArm!>!
+Poly.AbstractSyntax.Nodes.SwitchExpression.Arms.init -> void
+Poly.AbstractSyntax.Nodes.SwitchExpression.Deconstruct(out Poly.AbstractSyntax.Node! Value, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.SwitchExpressionArm!>! Arms) -> void
+Poly.AbstractSyntax.Nodes.SwitchExpression.Equals(Poly.AbstractSyntax.Nodes.SwitchExpression? other) -> bool
+Poly.AbstractSyntax.Nodes.SwitchExpression.SwitchExpression(Poly.AbstractSyntax.Node! Value, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.SwitchExpressionArm!>! Arms) -> void
+Poly.AbstractSyntax.Nodes.SwitchExpression.Value.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.Nodes.SwitchExpression.Value.init -> void
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.<Clone>$() -> Poly.AbstractSyntax.Nodes.SwitchExpressionArm!
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.Deconstruct(out Poly.AbstractSyntax.Node? Pattern, out Poly.AbstractSyntax.Node! Value, out Poly.AbstractSyntax.Node? When) -> void
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.Equals(Poly.AbstractSyntax.Nodes.SwitchExpressionArm? other) -> bool
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.Pattern.get -> Poly.AbstractSyntax.Node?
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.Pattern.init -> void
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.SwitchExpressionArm(Poly.AbstractSyntax.Node? Pattern, Poly.AbstractSyntax.Node! Value, Poly.AbstractSyntax.Node? When = null) -> void
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.Value.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.Value.init -> void
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.When.get -> Poly.AbstractSyntax.Node?
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.When.init -> void
+Poly.AbstractSyntax.Nodes.TargetTypedNew
+Poly.AbstractSyntax.Nodes.TargetTypedNew.Arguments.get -> Poly.AbstractSyntax.Node![]!
+Poly.AbstractSyntax.Nodes.TargetTypedNew.Arguments.init -> void
+Poly.AbstractSyntax.Nodes.TargetTypedNew.Deconstruct(out Poly.AbstractSyntax.Node![]! Arguments) -> void
+Poly.AbstractSyntax.Nodes.TargetTypedNew.Equals(Poly.AbstractSyntax.Nodes.TargetTypedNew? other) -> bool
+Poly.AbstractSyntax.Nodes.TargetTypedNew.TargetTypedNew(params Poly.AbstractSyntax.Node![]! Arguments) -> void
+override Poly.AbstractSyntax.Nodes.CollectionElement.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.CollectionElement.GetHashCode() -> int
+override Poly.AbstractSyntax.Nodes.CollectionElement.ToString() -> string!
+Poly.AbstractSyntax.Nodes.SwitchExpressionArm.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override Poly.AbstractSyntax.Nodes.CollectionExpression.<Clone>$() -> Poly.AbstractSyntax.Nodes.CollectionExpression!
+override Poly.AbstractSyntax.Nodes.CollectionExpression.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override Poly.AbstractSyntax.Nodes.CollectionExpression.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.CollectionExpression.GetHashCode() -> int
+override Poly.AbstractSyntax.Nodes.CollectionExpression.ToString() -> string!
+override sealed Poly.AbstractSyntax.Nodes.CollectionExpression.Equals(Poly.AbstractSyntax.Nodes.Expression? other) -> bool
+override Poly.AbstractSyntax.Nodes.SwitchExpression.<Clone>$() -> Poly.AbstractSyntax.Nodes.SwitchExpression!
+override Poly.AbstractSyntax.Nodes.SwitchExpression.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override Poly.AbstractSyntax.Nodes.SwitchExpression.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.SwitchExpression.GetHashCode() -> int
+override Poly.AbstractSyntax.Nodes.SwitchExpression.ToString() -> string!
+override sealed Poly.AbstractSyntax.Nodes.SwitchExpression.Equals(Poly.AbstractSyntax.Nodes.Expression? other) -> bool
+override Poly.AbstractSyntax.Nodes.SwitchExpressionArm.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.SwitchExpressionArm.GetHashCode() -> int
+override Poly.AbstractSyntax.Nodes.SwitchExpressionArm.ToString() -> string!
+override Poly.AbstractSyntax.Nodes.TargetTypedNew.<Clone>$() -> Poly.AbstractSyntax.Nodes.TargetTypedNew!
+override Poly.AbstractSyntax.Nodes.TargetTypedNew.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override Poly.AbstractSyntax.Nodes.TargetTypedNew.Equals(object? obj) -> bool
+override Poly.AbstractSyntax.Nodes.TargetTypedNew.GetHashCode() -> int
+override Poly.AbstractSyntax.Nodes.TargetTypedNew.ToString() -> string!
+override sealed Poly.AbstractSyntax.Nodes.TargetTypedNew.Equals(Poly.AbstractSyntax.Nodes.Expression? other) -> bool
+static Poly.AbstractSyntax.Nodes.CollectionElement.operator !=(Poly.AbstractSyntax.Nodes.CollectionElement? left, Poly.AbstractSyntax.Nodes.CollectionElement? right) -> bool
+static Poly.AbstractSyntax.Nodes.CollectionElement.operator ==(Poly.AbstractSyntax.Nodes.CollectionElement? left, Poly.AbstractSyntax.Nodes.CollectionElement? right) -> bool
+static Poly.AbstractSyntax.Nodes.CollectionExpression.operator !=(Poly.AbstractSyntax.Nodes.CollectionExpression? left, Poly.AbstractSyntax.Nodes.CollectionExpression? right) -> bool
+static Poly.AbstractSyntax.Nodes.CollectionExpression.operator ==(Poly.AbstractSyntax.Nodes.CollectionExpression? left, Poly.AbstractSyntax.Nodes.CollectionExpression? right) -> bool
+static Poly.AbstractSyntax.Nodes.SwitchExpression.operator !=(Poly.AbstractSyntax.Nodes.SwitchExpression? left, Poly.AbstractSyntax.Nodes.SwitchExpression? right) -> bool
+static Poly.AbstractSyntax.Nodes.SwitchExpression.operator ==(Poly.AbstractSyntax.Nodes.SwitchExpression? left, Poly.AbstractSyntax.Nodes.SwitchExpression? right) -> bool
+static Poly.AbstractSyntax.Nodes.SwitchExpressionArm.operator !=(Poly.AbstractSyntax.Nodes.SwitchExpressionArm? left, Poly.AbstractSyntax.Nodes.SwitchExpressionArm? right) -> bool
+static Poly.AbstractSyntax.Nodes.SwitchExpressionArm.operator ==(Poly.AbstractSyntax.Nodes.SwitchExpressionArm? left, Poly.AbstractSyntax.Nodes.SwitchExpressionArm? right) -> bool
+static Poly.AbstractSyntax.Nodes.TargetTypedNew.operator !=(Poly.AbstractSyntax.Nodes.TargetTypedNew? left, Poly.AbstractSyntax.Nodes.TargetTypedNew? right) -> bool
+static Poly.AbstractSyntax.Nodes.TargetTypedNew.operator ==(Poly.AbstractSyntax.Nodes.TargetTypedNew? left, Poly.AbstractSyntax.Nodes.TargetTypedNew? right) -> bool

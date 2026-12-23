@@ -1326,7 +1326,7 @@ internal sealed partial class RoslynLowering {
             ?? (_model.GetOperation(creation, _cancellationToken) as IObjectCreationOperation)?.Constructor;
         if (!TryLowerArguments(creation.ArgumentList.Arguments, constructor, [], out var arguments))
             return Unsupported(creation, "arguments", [.. arguments]);
-        var created = new New(typeNode, [.. arguments]);
+        var created = new TargetTypedNew([.. arguments]);
         ITypeMember? resolved = constructor is null ? null : new RoslynConstructor(constructor, _types);
         var newNode = Stamp(created, creation, site, resolvedMember: resolved, typeDefinition: _types.Form(RoslynFormKind.TargetTypedNew));
         return creation.Initializer is { } initializer

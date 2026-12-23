@@ -59,6 +59,7 @@ Each rule's reason is in `LESSONS.md`.
 | The Interpreter simulation and the shipped binary agree | Decision-table test run on both for each corpus domain |
 | Analysis answers state their coverage; nothing claims completeness it does not have | Totality test per index walk: every node and effect kind is walked or listed as excluded |
 | Imported source may load with a per-member "not understood" ledger; nothing in the ledger is ever executed or generated | Ledger test per front end: every unsupported construct is a ledger entry, never a silent skip |
+| Each language or platform front end produces a `Poly.AbstractSyntax` `Node` tree. Poly's existing analysis, plus any analysis the extension contributes, does the real work on that tree. A front end does not stop at its own facts, and it does not add a second tree for analysis to special-case. | Review of each new front end |
 
 ## Ops
 

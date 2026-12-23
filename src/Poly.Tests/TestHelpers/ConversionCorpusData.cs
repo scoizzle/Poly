@@ -79,9 +79,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "const-long-coalesce-ulong",
-            Issue: 1291,
+            Issue: null,
             Roslyn: "value:Int64:5",
-            Vm: "error:VmCompileRejected",
+            Vm: "value:Int64:5",
             Types: """
                 public class ConstCoalesceHost { public ConstCoalesceHost() { } public ulong R(ulong? n) { const long k = 5; return n ?? k; } }
             """,
@@ -1087,9 +1087,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "arg-constructor-const-long-ulong",
-            Issue: 1290,
+            Issue: null,
             Roslyn: "value:Int64:5",
-            Vm: "error:VmTypeCompatibility",
+            Vm: "value:Int64:5",
             Types: """
                 public class CtorULongHost { public ulong V; public CtorULongHost(ulong u) { this.V = u; } }
             """,

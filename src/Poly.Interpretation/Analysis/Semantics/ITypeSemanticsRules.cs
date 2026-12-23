@@ -36,6 +36,11 @@ public interface ITypeShapeRules : ITypeSystemRule {
     /// <summary>True when <paramref name="definition"/> is an enum type.</summary>
     bool IsEnumType(ITypeDefinition definition);
 
+    /// <summary>True when a text value is accepted for a parameter of the enumeration <paramref name="definition"/>
+    /// (a projected or modeled enumeration whose values are member-name strings); a runtime-backed enumeration
+    /// answers false.</summary>
+    bool AcceptsTextForEnumeration(ITypeDefinition definition) => false;
+
     /// <summary>True when <paramref name="definition"/> is a value type.</summary>
     bool HasValueSemantics(ITypeDefinition definition);
 

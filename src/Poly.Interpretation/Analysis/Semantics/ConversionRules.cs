@@ -71,6 +71,10 @@ internal static class ConversionRules {
                 : ConversionClassification.None;
         }
         if (sourceUnderlying is not null) {
+            // T? -> interface/base boxing: the nullable boxes to T, then T boxes to the reference target.
+            if (targetUnderlying is null
+                && system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit, Method: null })
+                return new(ConversionKind.ReferenceOrBoxing);
             // S? -> T (or S? -> U through an underlying conversion): C# explicit nullable conversion.
             if (!explicitAllowed)
                 return ConversionClassification.None;

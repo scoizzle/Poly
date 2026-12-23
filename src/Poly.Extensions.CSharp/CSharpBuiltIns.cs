@@ -61,7 +61,7 @@ internal static class CSharpBuiltIns {
     /// <summary>
     /// <c>nint</c> or <c>nuint</c>. C# 11 gives them the operators and conversions of a built-in numeric type and ignores
     /// IntPtr's and UIntPtr's own <c>op_*</c> members, so the provider's definition does too: their reflected operators
-    /// stand down, and an implicit built-in conversion answers before a declared one.
+    /// stand down, and a built-in conversion answers before a declared one.
     /// </summary>
     public static bool IsNativeInteger(Type type) => ClrBuiltInRules.IsNativeInteger(type);
 
@@ -80,9 +80,9 @@ internal static class CSharpBuiltIns {
 
     /// <summary>
     /// The built-in conversion between two CLR types that C# names a built-in for (null: not one). Identity is not a
-    /// conversion. Any CLR value converts implicitly to object (§10.2.8 reference, §10.2.9 boxing). Int64 to Float64 is
-    /// implicit, lossy above 2^53. Only the kind: the platform applies it, so it names no method, and the caller knows
-    /// the destination type.
+    /// conversion. A non-pointer, non-by-ref CLR value converts implicitly to object (§10.2.8 reference, §10.2.9
+    /// boxing); a pointer converts to no object. Int64 to Float64 is implicit, lossy above 2^53. Only the kind: the
+    /// platform applies it, so it names no method, and the caller knows the destination type.
     /// </summary>
     public static ConversionOperatorKind? Conversion(Type? from, Type? to) {
         if (from == to)
@@ -97,7 +97,15 @@ internal static class CSharpBuiltIns {
             return ConversionOperatorKind.Implicit;
         if (source is SimpleType.Decimal && IsNativeInteger(target))
             return ConversionOperatorKind.Explicit;
-        return to == typeof(object) ? ConversionOperatorKind.Implicit : null;
+        if (from is not null && to is not null
+            && Nullable.GetUnderlyingType(from) is { } underlying
+            && !to.IsValueType
+            && to.IsAssignableFrom(underlying))
+            return ConversionOperatorKind.Implicit;
+        return to == typeof(object) && from is not null
+            && !from.IsPointer && !from.IsByRef
+            ? ConversionOperatorKind.Implicit
+            : null;
     }
 
     private static bool IsNumeric(SimpleType type) => ImplicitNumeric.ContainsKey(type);
@@ -289,21 +297,25 @@ internal static class CSharpBuiltIns {
 
     /// <summary>
     /// C#'s conversion into <paramref name="destination"/> (§2.2's order, moved from the definition): a native integer's
-    /// implicit built-in conversion first (C# 11 makes <c>nint</c> to <c>long</c> implicit where IntPtr declares an
-    /// explicit <c>op_Explicit</c>; an explicit one keeps IntPtr's declared method), then the declared conversion
-    /// (implicit preferred), so a conversion that names a method is never replaced by a built-in rule; then the built-in
-    /// rules, only between two CLR definitions; then C# 10.6.1's implicit nullable conversion.
+    /// built-in conversion first (C# 11 makes <c>nint</c> to <c>long</c> implicit and ignores IntPtr's and UIntPtr's
+    /// own <c>op_Explicit</c>), then the declared conversion (implicit preferred), so a conversion that names a method
+    /// is never replaced by a built-in rule; then the built-in rules, only between two CLR definitions; then C#
+    /// 10.6.1's implicit nullable conversion. C#'s built-in nullable unwrap <c>T? -> T</c> stands down
+    /// <c>Nullable&lt;T&gt;.op_Explicit</c>, as the shared conversion rule table classifies the unwrap itself.
     /// </summary>
     public static ITypeConversion? ConversionInto(ClrTypeDefinition destination, ITypeDefinition source) {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(source);
+        if (source is ClrTypeDefinition { NullableOf: { } underlying }
+            && CSharpTypeSystem.Shared.IsSame(underlying, destination))
+            return null;
         var clrSource = source as ClrTypeDefinition;
         ConversionOperatorKind? builtInKind = null;
         if (clrSource is not null) {
             builtInKind = Conversion(clrSource.RuntimeType, destination.RuntimeType);
-            if (builtInKind is ConversionOperatorKind.Implicit
+            if (builtInKind is { } nativeKind
                 && (IsNativeInteger(clrSource.RuntimeType) || IsNativeInteger(destination.RuntimeType)))
-                return ClrTypeConversion.Intrinsic(builtInKind.Value, source, destination);
+                return ClrTypeConversion.Intrinsic(nativeKind, source, destination);
         }
         if (destination.FindDeclaredConversion(source, ConversionOperatorKind.Implicit) is { } declaredImplicit)
             return declaredImplicit;

@@ -175,6 +175,11 @@ public sealed class CSharpTypeSystem : ITypeSystem,
         _ => false,
     };
 
+    /// <summary>An enum written as a declaration (the projected/modeled enumerations) accepts text values of its
+    /// member names; a CLR enum parameter does not (C# CS1503).</summary>
+    bool Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.AcceptsTextForEnumeration(ITypeDefinition definition) =>
+        definition is Poly.AbstractSyntax.Analysis.AstTypeDefinition { Form: Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum };
+
     /// <summary>A CLR value type, or a declaration written as a struct (a declared enum states no value semantics, as
     /// before).</summary>
     public bool HasValueSemantics(ITypeDefinition definition) => definition switch {
@@ -209,6 +214,54 @@ public sealed class CSharpTypeSystem : ITypeSystem,
             : null;
 
     public string? KeywordOf(ITypeDefinition definition) => CSharpTypeNames.SpellingOf(definition);
+
+    /// <summary>C#'s better conversion target (§12.6.4.7): an implicit conversion between the targets first, otherwise
+    /// between integral targets (nullable forms unwrapped) the signed target wins (long over ulong, int over uint,
+    /// nint over nuint).</summary>
+    int ITypeSystem.CompareConversionTargets(ITypeDefinition first, ITypeDefinition second) {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        if (IsSame(first, second))
+            return 0;
+        var firstToSecond = IsAssignableWithoutConversion(second, first)
+            || Conversion(first, second) is { Kind: ConversionOperatorKind.Implicit };
+        var secondToFirst = IsAssignableWithoutConversion(first, second)
+            || Conversion(second, first) is { Kind: ConversionOperatorKind.Implicit };
+        if (firstToSecond && !secondToFirst)
+            return 1;
+        if (secondToFirst && !firstToSecond)
+            return -1;
+        if (firstToSecond || secondToFirst)
+            return 0;
+        return CompareIntegralTargets(ShapeOf(NullableOf(first) ?? first), ShapeOf(NullableOf(second) ?? second));
+    }
+
+    /// <summary>C#'s signed-over-unsigned integral target tie-break (§12.6.4.7): positive when the first target is a
+    /// signed integral shape and the second unsigned, negative for the reverse, and zero otherwise. The comparison runs
+    /// only after implicit conversions between the targets found none in either direction.</summary>
+    public static int CompareIntegralTargets(
+        Poly.Interpretation.Analysis.Semantics.PrimitiveShape? first,
+        Poly.Interpretation.Analysis.Semantics.PrimitiveShape? second) {
+        if (IsSignedIntegralShape(first) && IsUnsignedIntegralShape(second))
+            return 1;
+        if (IsUnsignedIntegralShape(first) && IsSignedIntegralShape(second))
+            return -1;
+        return 0;
+    }
+
+    private static bool IsSignedIntegralShape(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? shape) =>
+        shape is Poly.Interpretation.Analysis.Semantics.PrimitiveShape.SByte
+            or Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Int16
+            or Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Int32
+            or Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Int64
+            or Poly.Interpretation.Analysis.Semantics.PrimitiveShape.NativeInt;
+
+    private static bool IsUnsignedIntegralShape(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? shape) =>
+        shape is Poly.Interpretation.Analysis.Semantics.PrimitiveShape.Byte
+            or Poly.Interpretation.Analysis.Semantics.PrimitiveShape.UInt16
+            or Poly.Interpretation.Analysis.Semantics.PrimitiveShape.UInt32
+            or Poly.Interpretation.Analysis.Semantics.PrimitiveShape.UInt64
+            or Poly.Interpretation.Analysis.Semantics.PrimitiveShape.NativeUInt;
 
     public bool IsWiderIntegerCount(ITypeDefinition definition) =>
         CSharpBuiltIns.IsPolicyShiftCount(SimpleTypeOf(definition));

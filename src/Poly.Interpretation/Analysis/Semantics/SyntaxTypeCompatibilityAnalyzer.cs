@@ -434,6 +434,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
         if (context.GetResolvedMember(created) is ITypeConstructor)
             return;
+        if (context.GetMetadata<ConstructorInvocationSemanticResolver.AmbiguousConstructorMarker>(created) is not null)
+            return;
         if (created.Arguments.Length == 0
             && typeDef is IClrTypeDefinition { RuntimeType.IsValueType: true }) {
             var replacement = new Default(created.Type);
@@ -508,6 +510,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             argTypes[i] = argType;
         }
         foreach (var candidate in targetType.Methods.WithName(member.MemberName)) {
+            if (!MethodInvocationSemanticResolver.IsCallableMethod(candidate))
+                continue;
             var parameters = candidate.Parameters?.ToArray() ?? [];
             if (!CallFits(parameters, invoke.Arguments.Length))
                 continue;
@@ -554,8 +558,9 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (ConversionRules.Classify(context.TypeSystem, argType, paramType, explicitAllowed: false,
                 allowConstantConversion ? ConversionRules.ConstantValueOf(context, arg) : null).Exists)
             return true;
-        if (IsEnumType(context.TypeSystem, paramType) && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
-            return true; // projected enums are string-valued consts (BuildEnumTypeDef)
+        if (ShapeRules(context.TypeSystem)?.AcceptsTextForEnumeration(paramType) == true
+            && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
+            return true; // projected/modeled enums are string-valued consts (BuildEnumTypeDef)
         if (arg is Constant { Value: null })
             return AcceptsNull(paramType);
         if (NullableValueAccepts(paramType, argType))
@@ -568,6 +573,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     internal static bool AcceptsNull(ITypeDefinition type) {
         if (!type.TryGetRuntimeType(out var runtimeType))
             return true;
+        if (runtimeType.IsByRef)
+            return false;
         if (!runtimeType.IsValueType)
             return true;
         return Nullable.GetUnderlyingType(runtimeType) is not null;

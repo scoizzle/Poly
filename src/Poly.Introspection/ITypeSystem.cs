@@ -43,6 +43,26 @@ public interface ITypeSystem {
     ITypeConversion? Conversion(ITypeDefinition source, ITypeDefinition destination);
 
     /// <summary>
+    /// Compares two conversion targets: positive when <paramref name="first"/> is a better conversion target than
+    /// <paramref name="second"/>, negative when <paramref name="second"/> is better, and zero when neither is better.
+    /// The default compares implicit conversions; a language system overrides the tie-breaks it states (C# adds its
+    /// signed-over-unsigned integral rule with nullable targets unwrapped).
+    /// </summary>
+    int CompareConversionTargets(ITypeDefinition first, ITypeDefinition second) {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        if (IsSame(first, second))
+            return 0;
+        var firstToSecond = IsAssignableWithoutConversion(second, first)
+            || Conversion(first, second) is { Kind: ConversionOperatorKind.Implicit };
+        var secondToFirst = IsAssignableWithoutConversion(first, second)
+            || Conversion(second, first) is { Kind: ConversionOperatorKind.Implicit };
+        if (firstToSecond == secondToFirst)
+            return 0;
+        return firstToSecond ? 1 : -1;
+    }
+
+    /// <summary>
     /// The operator <paramref name="kind"/> on <paramref name="left"/> and <paramref name="right"/> (null for a unary
     /// kind), or null when none applies or several do. The system decides, whichever systems the operands come from:
     /// it reads the operators both types declare and applies its own promotion and predefined operators.

@@ -323,6 +323,25 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
 
     public TRule? Rule<TRule>() where TRule : class, ITypeSystemRule => this as TRule;
 
+    int ITypeSystem.CompareConversionTargets(ITypeDefinition first, ITypeDefinition second) {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        if (IsSame(first, second))
+            return 0;
+        var firstToSecond = IsAssignableWithoutConversion(second, first)
+            || Conversion(first, second) is { Kind: ConversionOperatorKind.Implicit };
+        var secondToFirst = IsAssignableWithoutConversion(first, second)
+            || Conversion(second, first) is { Kind: ConversionOperatorKind.Implicit };
+        if (firstToSecond && !secondToFirst)
+            return 1;
+        if (secondToFirst && !firstToSecond)
+            return -1;
+        if (firstToSecond || secondToFirst)
+            return 0;
+        return CSharpTypeSystem.CompareIntegralTargets(
+            ShapeOf(NullableOf(first) ?? first), ShapeOf(NullableOf(second) ?? second));
+    }
+
     // ── ITypeShapeRules ──
 
     public PrimitiveShape? ShapeOf(ITypeDefinition definition) =>

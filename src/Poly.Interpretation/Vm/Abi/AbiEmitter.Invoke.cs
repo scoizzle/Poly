@@ -2508,6 +2508,12 @@ public static partial class AbiEmitter {
                 var transformed = EmitConcatArrayTransform(materialized, ctx);
                 if (parameterType.IsAssignableFrom(typeof(object[])))
                     return Convert(transformed, parameterType);
+                var genericArguments = parameterType.GetGenericArguments();
+                if (genericArguments.Length == 1) {
+                    var cast = typeof(Enumerable).GetMethod(nameof(Enumerable.Cast))!
+                        .MakeGenericMethod(genericArguments[0]);
+                    return Call(null, cast, transformed);
+                }
                 throw new VmCompileRejectedException(
                     $"string.Concat over '{parameterType}' cannot carry converted record elements on the VM.", at: argument);
             }

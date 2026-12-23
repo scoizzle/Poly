@@ -260,18 +260,6 @@ public class RoslynConversionOracleTests {
         "sbyte", "byte", "short", "ushort", "int", "uint", "long", "ulong", "nint", "nuint", "char", "float", "double", "decimal",
     ];
 
-    /// <summary>Where Poly's rule table states something the compiler does not do. Each names both answers, so the row fails
-    /// when either changes.</summary>
-    private static string? KnownDisagreement(string source, string target, bool isCast) => (source, target, isCast) switch {
-        // The compiler reads the value (and throws when there is none); it does not call Nullable<T>'s op_Explicit.
-        _ when isCast && source == target + "?" =>
-            $"Declared/None/csharp.nullable.unwrap/MayFail/System.Nullable`1[[{ClrName(target)}]].op_Explicit",
-        // C# 11 ignores IntPtr's and UIntPtr's own operators: these conversions are built in, as the table says without the "?".
-        ("long", "nint?", true) or ("nint", "int?", true) => "NullableLifted/Declared/csharp.nullable.lifted/Lossy/System.IntPtr.op_Explicit",
-        ("ulong", "nuint?", true) or ("nuint", "uint?", true) => "NullableLifted/Declared/csharp.nullable.lifted/Lossy/System.UIntPtr.op_Explicit",
-        _ => null,
-    };
-
     [Test]
     public async Task Classification_EveryNumericPair_IsTheRuleTables() {
         string[] types = [.. Numbers, .. Numbers.Select(static type => type + "?")];
@@ -294,9 +282,8 @@ public class RoslynConversionOracleTests {
                 continue;
             compared++;
             var table = FromRuleTable(pair);
-            var known = KnownDisagreement(pair.Source, pair.Target, pair.IsCast);
-            if (known is null ? table != Describe(fact) : table != known || table == Describe(fact))
-                differences.Add($"{pair}: compiler {Describe(fact)}, table {table}, listed {known}");
+            if (table != Describe(fact))
+                differences.Add($"{pair}: compiler {Describe(fact)}, table {table}");
         }
         await Assert.That(string.Join("\n", differences)).IsEmpty();
         await Assert.That(compared).IsGreaterThan(900);
@@ -317,12 +304,6 @@ public class RoslynConversionOracleTests {
             .Select(conversion => Describe(ConversionFactAdapter.From(
                 conversion, analysis.TypeSystem, "csharp", new SourceSpan("P.cs", 1, 1, 1, 1), ConversionSites.Return))));
     }
-
-    private static string ClrName(string keyword) => keyword switch {
-        "nint" => "System.IntPtr",
-        "nuint" => "System.UIntPtr",
-        _ => CSharpTypeNames.TypeOf(keyword)!.FullName!,
-    };
 
     private static string FindRepo() {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent) {

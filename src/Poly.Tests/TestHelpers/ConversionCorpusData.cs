@@ -702,9 +702,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "write-compound-local-byte",
-            Issue: 1293,
+            Issue: null,
             Roslyn: "value:Int64:4",
-            Vm: "error:VmTypeCompatibility",
+            Vm: "value:Int64:4",
             Types: "",
             Body: """
                 byte b = 250; b += 10; return b;

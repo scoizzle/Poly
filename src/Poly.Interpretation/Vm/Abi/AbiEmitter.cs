@@ -693,12 +693,12 @@ public static partial class AbiEmitter {
 
     /// <summary>A compiled value as the CLR object stored in a synthetic list element of <paramref name="elementType"/>.</summary>
     private static Expression CollectionElementObject(
-        Node node, Expression word, ITypeDefinition elementType, Context ctx) {
+        Node node, Expression word, ITypeDefinition elementType, Context ctx, Type? sourceClr = null) {
         if (elementType is AstTypeDefinition or AstCollectionTypeDefinition)
             return RecordWordToObject(node, word, ctx);
         var clr = elementType.GetRuntimeType();
         if (clr is { IsValueType: true }) {
-            var source = ctx.ClrTypeOf(node) ?? clr;
+            var source = sourceClr ?? ctx.ClrTypeOf(node) ?? clr;
             return Convert(LocalType.Decode(word, source, clr, ctx.HeapLocal), typeof(object));
         }
         if (clr is not null && clr != typeof(object))

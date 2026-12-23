@@ -7,9 +7,9 @@ using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.Interpretation.Analysis.Semantics;
 
-/// <summary>How a compound member write converts its operator result under C# §12.21.4.</summary>
+/// <summary>How a compound assignment converts its operator result under C# §12.21.4.</summary>
 internal enum CompoundConversionKind {
-    /// <summary>The shape is not a qualifying compound member write or no conversion exists.</summary>
+    /// <summary>The shape is not a qualifying compound assignment or no conversion exists.</summary>
     None,
     /// <summary>The operator result or the right operand has no resolved type yet; another diagnostic may cover it.</summary>
     Unresolved,
@@ -21,23 +21,24 @@ internal enum CompoundConversionKind {
 
 /// <summary>C#'s compound-assignment result conversion (§12.21.4), shared by analysis and the VM emitter.</summary>
 internal static class CompoundAssignmentConversion {
-    /// <summary>Classifies a compound member assignment. A qualifying shape is one of C#'s compound-assignable
-    /// binary operators whose left operand is the same member access as the assignment destination; the result
-    /// converts implicitly first (a plain write), otherwise the operator must be predefined, the result must
-    /// convert explicitly, and the right operand must convert implicitly to the destination (constant-aware) or
-    /// the operator must be a shift.</summary>
+    /// <summary>Classifies a compound assignment to a local, parameter, member or index/array element.
+    /// A qualifying shape is one of C#'s compound-assignable binary operators whose left operand is the
+    /// same destination; the result converts implicitly first (a plain write), otherwise the operator must be
+    /// predefined, the result must convert explicitly, and the right operand must convert implicitly to the
+    /// destination (constant-aware) or the operator must be a shift.</summary>
     public static CompoundConversionKind Classify(
         Assignment assignment, INodeMetadataProvider provider, ITypeSystem system) {
         ArgumentNullException.ThrowIfNull(assignment);
         ArgumentNullException.ThrowIfNull(provider);
         ArgumentNullException.ThrowIfNull(system);
-        if (!assignment.IsCompound || assignment.Destination is not Member destination)
+        if (!assignment.IsCompound)
             return CompoundConversionKind.None;
+        var destination = assignment.Destination;
         if (assignment.Value is not BinaryOperation binary
             || OperatorKindOf(binary) is not { } operatorKind
-            || !SameMemberAccess(binary.LeftHandValue, destination))
+            || !SameTarget(binary.LeftHandValue, destination))
             return CompoundConversionKind.None;
-        if (provider.GetResolvedMember(destination)?.MemberTypeDefinition is not { } destinationType)
+        if (DestinationType(destination, provider) is not { } destinationType)
             return CompoundConversionKind.None;
         var result = provider.GetEffectiveNode(assignment.Value);
         var resultType = provider.GetResolvedType(result);
@@ -66,6 +67,15 @@ internal static class CompoundAssignmentConversion {
             : CompoundConversionKind.None;
     }
 
+    /// <summary>The declared type a compound assignment writes into: a variable or parameter's resolved
+    /// type, a member's declared type, or an index access element type.</summary>
+    public static ITypeDefinition? DestinationType(Node destination, INodeMetadataProvider provider) =>
+        destination switch {
+            Member member => provider.GetResolvedMember(member)?.MemberTypeDefinition,
+            Variable or Parameter or IndexAccess => provider.GetResolvedType(destination),
+            _ => null,
+        };
+
     private static OperatorKind? OperatorKindOf(BinaryOperation binary) => binary switch {
         Add => OperatorKind.Add,
         Subtract => OperatorKind.Subtract,
@@ -93,6 +103,16 @@ internal static class CompoundAssignmentConversion {
             return true;
         return system.Rule<ITypeShapeRules>()?.ShapeOf(resolution.DeclaringTypeDefinition) is PrimitiveShape.Decimal;
     }
+
+    private static bool SameTarget(Node left, Node destination) => (left, destination) switch {
+        (Member candidate, Member target) => SameMemberAccess(candidate, target),
+        (Variable candidate, Variable target) =>
+            string.Equals(candidate.Name, target.Name, StringComparison.Ordinal),
+        (Parameter candidate, Parameter target) =>
+            string.Equals(candidate.Name, target.Name, StringComparison.Ordinal),
+        (IndexAccess candidate, IndexAccess target) => SameReceiver(candidate, target),
+        _ => false,
+    };
 
     private static bool SameMemberAccess(Node node, Member destination) =>
         node is Member candidate

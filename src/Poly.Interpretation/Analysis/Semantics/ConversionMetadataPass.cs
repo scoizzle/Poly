@@ -66,8 +66,10 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     if (assignment.IsCompound) {
                         var kind = CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem);
                         if (kind is CompoundConversionKind.Implicit or CompoundConversionKind.Explicit) {
-                            Record(context, assignment, source, target, isImplicit: kind is CompoundConversionKind.Implicit,
-                                assignment.Value, span);
+                            // A compound assignment's result conversion is applied by the language, never written,
+                            // even when §12.21.4 applies the explicit-result rule.
+                            Record(context, assignment, source, target, isImplicit: true,
+                                assignment.Value, span, allowExplicitPair: kind is CompoundConversionKind.Explicit);
                         }
                         else if (assignment.Destination is not Member && source is not null && target is not null) {
                             var implicitPair = ConversionRules.Classify(context.TypeSystem, source, target, explicitAllowed: false).Exists;

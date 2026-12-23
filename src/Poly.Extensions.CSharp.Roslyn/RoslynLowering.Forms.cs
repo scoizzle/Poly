@@ -30,14 +30,15 @@ internal sealed partial class RoslynLowering {
         var info = _model.GetTypeInfo(collection, _cancellationToken);
         var targetType = info.ConvertedType ?? info.Type;
         var elementTarget = targetType is null ? null : CollectionElementType(collection, targetType);
-        var operands = new List<Node>();
+        var elements = new List<CollectionElement>();
         foreach (var element in collection.Elements) {
             switch (element) {
                 case ExpressionElementSyntax expression: {
                         var value = LowerExpression(expression.Expression, ConversionSites.Initializer);
                         if (elementTarget is null)
                             Gap(expression, "collection-element-type", "unresolved-element-type");
-                        operands.Add(WrapConversion(value, null, elementTarget, expression.Expression, ConversionSites.Initializer));
+                        elements.Add(new CollectionElement(
+                            WrapConversion(value, null, elementTarget, expression.Expression, ConversionSites.Initializer)));
                         break;
                     }
                 case SpreadElementSyntax spread: {
@@ -45,21 +46,24 @@ internal sealed partial class RoslynLowering {
                         var sourceElement = spreadType is null ? null : ElementTypeOf(spreadType);
                         var value = LowerExpression(spread.Expression, ConversionSites.Operand);
                         if (elementTarget is null) {
-                            operands.Add(value);
+                            elements.Add(new CollectionElement(value, IsSpread: true));
                             break;
                         }
                         var targetNode = TypeSymbolNode(elementTarget, spread);
                         var sourceNode = sourceElement is null ? null : TypeSymbolNode(sourceElement, spread);
                         var wrapper = new RoslynConversionFormNode("Spread", value, sourceNode, targetNode);
-                        operands.Add(Stamp(wrapper, spread, ConversionSites.Initializer, type: elementTarget));
+                        elements.Add(new CollectionElement(
+                            Stamp(wrapper, spread, ConversionSites.Initializer, type: elementTarget), IsSpread: true));
                         break;
                     }
                 default:
-                    operands.AddRange(LowerNestedChildren(element));
+                    elements.Add(new CollectionElement(Stamp(new RoslynUnsupportedNode(
+                        element.Kind().ToString(), "collection-element", LowerNestedChildren(element)),
+                        element, ConversionSites.Initializer)));
                     break;
             }
         }
-        var node = new RoslynExpressionFormNode(collection.Kind().ToString(), operands);
+        var node = new CollectionExpression(elements);
         return Stamp(node, collection, site, typeDefinition: _types.Form(RoslynFormKind.CollectionExpression));
     }
 
@@ -175,18 +179,21 @@ internal sealed partial class RoslynLowering {
         var info = _model.GetTypeInfo(switchExpression, _cancellationToken);
         var targetType = info.ConvertedType ?? info.Type;
         var governingType = _model.GetTypeInfo(switchExpression.GoverningExpression, _cancellationToken).Type;
-        var operands = new List<Node> {
-            LowerExpression(switchExpression.GoverningExpression, ConversionSites.Operand),
-        };
+        var governing = LowerExpression(switchExpression.GoverningExpression, ConversionSites.Operand);
+        var arms = new List<SwitchExpressionArm>();
         foreach (var arm in switchExpression.Arms) {
-            operands.Add(LowerPattern(arm.Pattern, governingType, ConversionSites.Operand));
-            if (arm.WhenClause is { } when)
-                operands.Add(LowerExpression(when.Condition, ConversionSites.Operand));
+            Node? pattern = arm.Pattern is DiscardPatternSyntax
+                ? null
+                : LowerPattern(arm.Pattern, governingType, ConversionSites.Operand);
+            var when = arm.WhenClause is { } whenClause
+                ? LowerExpression(whenClause.Condition, ConversionSites.Operand)
+                : null;
             var value = LowerExpression(arm.Expression, site);
             var sourceType = _model.GetTypeInfo(arm.Expression, _cancellationToken).Type;
-            operands.Add(WrapConversion(value, null, targetType ?? sourceType, arm.Expression, site));
+            var converted = WrapConversion(value, null, targetType ?? sourceType, arm.Expression, site);
+            arms.Add(new SwitchExpressionArm(pattern, converted, when));
         }
-        var node = new RoslynExpressionFormNode(switchExpression.Kind().ToString(), operands);
+        var node = new SwitchExpression(governing, arms);
         if (info.Type is not null)
             return Stamp(node, switchExpression, site, type: info.Type);
         return Stamp(node, switchExpression, site, typeDefinition: _types.Form(RoslynFormKind.Switch));

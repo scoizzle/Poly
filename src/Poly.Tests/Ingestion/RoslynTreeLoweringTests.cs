@@ -101,6 +101,29 @@ public class RoslynTreeLoweringTests {
     }
 
     [Test]
+    public async Task Lowering_CollectionSwitchAndTargetNew_UseSharedNodes() {
+        const string source = """
+            using System.Collections.Generic;
+            class C {
+                long[] A() => [1, 2];
+                long[] B(long[] xs) => [.. xs];
+                List<int> L() => new();
+                object S(bool b) => b switch { true => 1, _ => "" };
+            }
+            """;
+        var (result, report) = Read(source);
+        var lowered = report.Documents.Single(static document => document.Document == "A.cs");
+        var nodes = Descendants(lowered.Root).ToArray();
+        await Assert.That(nodes.OfType<CollectionExpression>().Count()).IsEqualTo(2);
+        await Assert.That(nodes.OfType<TargetTypedNew>().Count()).IsEqualTo(1);
+        await Assert.That(nodes.OfType<SwitchExpression>().Count()).IsEqualTo(1);
+        var facts = result.Conversions.Select(static fact => (fact.SourceType, fact.TargetType, fact.Category)).ToArray();
+        await Assert.That(facts.Any(static fact => fact.SourceType == "collection expression" && fact.Category == "csharp.collection-expression")).IsTrue();
+        await Assert.That(facts.Any(static fact => fact.SourceType == "new()" && fact.Category == "csharp.target-typed-new")).IsTrue();
+        await Assert.That(facts.Any(static fact => fact.SourceType == "switch expression" && fact.Category == "csharp.switch")).IsTrue();
+    }
+
+    [Test]
     public async Task Lowering_RepeatedUnsupportedConstructs_KeepEachGapSpan() {
         const string source = """
             class C {

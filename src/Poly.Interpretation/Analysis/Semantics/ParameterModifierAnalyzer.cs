@@ -43,6 +43,9 @@ internal sealed class ParameterModifierAnalyzer : INodeAnalyzer {
             case New created:
                 ValidateArguments(context, created.Arguments);
                 break;
+            case TargetTypedNew targetTypedNew:
+                ValidateArguments(context, targetTypedNew.Arguments);
+                break;
         }
         this.AnalyzeChildren(context, node);
     }
@@ -642,6 +645,8 @@ internal sealed class ParameterModifierAnalyzer : INodeAnalyzer {
                     return VisitInvoke(invoke, assigned);
                 case New created:
                     return VisitNew(created, assigned);
+                case TargetTypedNew targetTypedNew:
+                    return VisitTargetTypedNew(targetTypedNew, assigned);
                 case Variable variable:
                     CheckRead(variable, assigned);
                     return ExprFlow.Both(assigned);
@@ -718,11 +723,17 @@ internal sealed class ParameterModifierAnalyzer : INodeAnalyzer {
             return ExprFlow.Both(current);
         }
 
-        private ExprFlow VisitNew(New created, HashSet<Parameter> assigned) {
+        private ExprFlow VisitTargetTypedNew(TargetTypedNew created, HashSet<Parameter> assigned) =>
+            VisitConstructorArguments(created, created.Arguments, assigned);
+
+        private ExprFlow VisitNew(New created, HashSet<Parameter> assigned) =>
+            VisitConstructorArguments(created, created.Arguments, assigned);
+
+        private ExprFlow VisitConstructorArguments(Node created, IReadOnlyList<Node> arguments, HashSet<Parameter> assigned) {
             var current = assigned;
             var constructor = context.GetResolvedMember(created) as ITypeConstructor;
-            for (var i = 0; i < created.Arguments.Length; i++) {
-                var argument = created.Arguments[i];
+            for (var i = 0; i < arguments.Count; i++) {
+                var argument = arguments[i];
                 if (argument is Variable { IsOut: true }) {
                     if (constructor is not null && ConstructorIsOutParameter(constructor, i)
                         && ResolveOutParameter(argument) is { } outParameter)

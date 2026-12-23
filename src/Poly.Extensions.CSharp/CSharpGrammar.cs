@@ -139,6 +139,7 @@ public static class CSharpGrammar {
         CSharpTokenKind.GtEq => ">=",
         CSharpTokenKind.QuestionQuestion => "??",
         CSharpTokenKind.QuestionDot => "?.",
+        CSharpTokenKind.DotDot => "..",
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "No canonical text for content-bearing kind."),
     };
 
@@ -330,6 +331,13 @@ public static class CSharpGrammar {
             .Pattern("list").Ref("expr").Repeat("arg-tail").Commit();
         b.Define("arg-tail")
             .Pattern("tail").Kind(CSharpTokenKind.Comma).Ref("expr").Commit();
+        b.Define("collection-list")
+            .Pattern("list").Ref("collection-element").Repeat("collection-tail").Commit();
+        b.Define("collection-tail")
+            .Pattern("tail").Kind(CSharpTokenKind.Comma).Ref("collection-element").Commit();
+        b.Define("collection-element")
+            .Pattern("spread").Kind(CSharpTokenKind.DotDot).Ref("expr").Commit()
+            .Pattern("value").Ref("expr").Commit();
 
         // ── statements ───────────────────────────────────────────────────────
         b.Define("block")
@@ -471,7 +479,71 @@ public static class CSharpGrammar {
             .Pattern("with").Word(CSharpTokenKind.Identifier, "with",
                     static token => string.Equals(token.Text, "with", StringComparison.Ordinal))
                 .Value(CSharpTokenKind.LBrace, "open")
-                .Optional(R("with-list")).Value(CSharpTokenKind.RBrace, "close").Commit();
+                .Optional(R("with-list")).Value(CSharpTokenKind.RBrace, "close").Commit()
+            .Pattern("switch-expression").Kind(CSharpTokenKind.KwSwitch)
+                .Value(CSharpTokenKind.LBrace, "open")
+                .Optional(R("switch-arm-list")).Value(CSharpTokenKind.RBrace, "close").Commit();
+        b.Define("switch-arm-list")
+            .Pattern("list").Ref("switch-arm").Repeat("switch-arm-tail").Commit();
+        b.Define("switch-arm-tail")
+            .Pattern("tail").Kind(CSharpTokenKind.Comma).Ref("switch-arm").Commit();
+        b.Define("switch-arm")
+            .Pattern("discard").Value(CSharpTokenKind.Identifier, "discard").Optional(R("switch-when"))
+                .Kind(CSharpTokenKind.Arrow).Ref("expr").Commit()
+            .Pattern("constant").Ref("expr-coalesce").Optional(R("switch-when"))
+                .Kind(CSharpTokenKind.Arrow).Ref("expr").Commit();
+        b.Define("switch-when")
+            .Pattern("when").Word(CSharpTokenKind.Identifier, "when",
+                    static token => string.Equals(token.Text, "when", StringComparison.Ordinal))
+                .Ref("guard-expr").Commit();
+        b.Define("guard-expr")
+            .Pattern("value").Ref("guard-conditional").Commit();
+        b.Define("guard-conditional")
+            .Pattern("conditional").Ref("guard-coalesce").Optional(R("cond-tail")).Commit()
+            .Pattern("throw").Kind(CSharpTokenKind.KwThrow).Ref("expr").Commit();
+        b.Define("guard-coalesce").Pattern("coalesce").LeftAssoc("guard-or", CSharpTokenKind.QuestionQuestion).Commit();
+        b.Define("guard-or").Pattern("or").LeftAssoc("guard-and", CSharpTokenKind.PipePipe).Commit();
+        b.Define("guard-and").Pattern("and").LeftAssoc("guard-bitor", CSharpTokenKind.AmpAmp).Commit();
+        b.Define("guard-bitor").Pattern("bitor").LeftAssoc("guard-bitxor", CSharpTokenKind.Pipe).Commit();
+        b.Define("guard-bitxor").Pattern("bitxor").LeftAssoc("guard-bitand", CSharpTokenKind.Caret).Commit();
+        b.Define("guard-bitand").Pattern("bitand").LeftAssoc("guard-equality", CSharpTokenKind.Amp).Commit();
+        b.Define("guard-equality").Pattern("equality").LeftAssoc("guard-relational", CSharpTokenKind.EqEq, CSharpTokenKind.NotEq).Commit();
+        b.Define("guard-relational")
+            .Pattern("relational").LeftAssoc("guard-shift",
+                CSharpTokenKind.Lt, CSharpTokenKind.Gt, CSharpTokenKind.LtEq, CSharpTokenKind.GtEq).Commit()
+            .Pattern("type-is").Ref("guard-shift").Kind(CSharpTokenKind.KwIs).Ref("type")
+                .Optional(V(CSharpTokenKind.Identifier, "var")).Commit()
+            .Pattern("type-as").Ref("guard-shift").Kind(CSharpTokenKind.KwAs).Ref("type").Commit();
+        b.Define("guard-shift")
+            .Pattern("shift").Ref("guard-additive").Repeat("shift-tail").Commit();
+        b.Define("guard-additive").Pattern("additive").LeftAssoc("guard-multiplicative", CSharpTokenKind.Plus, CSharpTokenKind.Minus).Commit();
+        b.Define("guard-multiplicative").Pattern("multiplicative").LeftAssoc("guard-unary", CSharpTokenKind.Star, CSharpTokenKind.Slash, CSharpTokenKind.Percent).Commit();
+        b.Define("guard-unary")
+            .Pattern("unary-minus").Kind(CSharpTokenKind.Minus).Ref("guard-unary").Commit()
+            .Pattern("not").Kind(CSharpTokenKind.Bang).Ref("guard-unary").Commit()
+            .Pattern("bitwise-not").Kind(CSharpTokenKind.Tilde).Ref("guard-unary").Commit()
+            .Pattern("postfix").Ref("guard-postfix").Commit();
+        b.Define("guard-postfix")
+            .Pattern("postfix").Ref("guard-primary").Repeat("postfix-tail").Commit();
+        b.Define("guard-primary")
+            .Pattern("number").Value(CSharpTokenKind.NumberLiteral, "value").Commit()
+            .Pattern("string").Value(CSharpTokenKind.StringLiteral, "value").Commit()
+            .Pattern("interpolated").Value(CSharpTokenKind.InterpolatedStringLiteral, "value").Commit()
+            .Pattern("char").Value(CSharpTokenKind.CharLiteral, "value").Commit()
+            .Pattern("true").Kind(CSharpTokenKind.KwTrue).Commit()
+            .Pattern("false").Kind(CSharpTokenKind.KwFalse).Commit()
+            .Pattern("null").Kind(CSharpTokenKind.KwNull).Commit()
+            .Pattern("ident").Value(CSharpTokenKind.Identifier, "name").Commit()
+            .Pattern("this").Kind(CSharpTokenKind.KwThis).Commit()
+            .Pattern("parenthesized").Value(CSharpTokenKind.LParen, "open").Ref("expr").Value(CSharpTokenKind.RParen, "close").Commit()
+            .Pattern("cast").Value(CSharpTokenKind.LParen, "open").Ref("type").Value(CSharpTokenKind.RParen, "close").Ref("guard-unary").Commit()
+            .Pattern("typeof").Kind(CSharpTokenKind.KwTypeof).Kind(CSharpTokenKind.LParen).Ref("type").Kind(CSharpTokenKind.RParen).Commit()
+            .Pattern("default-typed").Kind(CSharpTokenKind.KwDefault).Kind(CSharpTokenKind.LParen).Ref("type").Kind(CSharpTokenKind.RParen).Commit()
+            .Pattern("default-bare").Kind(CSharpTokenKind.KwDefault).Commit()
+            .Pattern("new-target").Kind(CSharpTokenKind.KwNew).Ref("args").Commit()
+            .Pattern("new").Kind(CSharpTokenKind.KwNew).Ref("type").Ref("args").Commit()
+            .Pattern("new-array").Kind(CSharpTokenKind.KwNew).Ref("type").Value(CSharpTokenKind.LBracket, "open").Ref("guard-expr").Value(CSharpTokenKind.RBracket, "close").Commit()
+            .Pattern("type-keyword").Ref("type-keyword").Commit();
         b.Define("with-list")
             .Pattern("list").Ref("with-assignment").Repeat("with-tail").Commit();
         b.Define("with-tail")
@@ -496,6 +568,9 @@ public static class CSharpGrammar {
             .Pattern("typeof").Kind(CSharpTokenKind.KwTypeof).Kind(CSharpTokenKind.LParen).Ref("type").Kind(CSharpTokenKind.RParen).Commit()
             .Pattern("default-typed").Kind(CSharpTokenKind.KwDefault).Kind(CSharpTokenKind.LParen).Ref("type").Kind(CSharpTokenKind.RParen).Commit()
             .Pattern("default-bare").Kind(CSharpTokenKind.KwDefault).Commit()
+            .Pattern("new-target").Kind(CSharpTokenKind.KwNew).Ref("args").Commit()
+            .Pattern("collection").Value(CSharpTokenKind.LBracket, "open")
+                .Optional(R("collection-list")).Value(CSharpTokenKind.RBracket, "close").Commit()
             .Pattern("new").Kind(CSharpTokenKind.KwNew).Ref("type").Ref("args").Commit()
             .Pattern("new-array").Kind(CSharpTokenKind.KwNew).Ref("type").Value(CSharpTokenKind.LBracket, "open").Ref("expr").Value(CSharpTokenKind.RBracket, "close").Commit()
             .Pattern("lambda-ident").Optional(R("async-kw")).Value(CSharpTokenKind.Identifier, "param").Kind(CSharpTokenKind.Arrow).Ref("expr").Commit()

@@ -68,6 +68,9 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             [typeof(BitwiseNot)] = static (a, c, n) => a.CheckUnaryOperator(c, ((BitwiseNot)n).Operand, OperatorKind.BitwiseNot),
             [typeof(TypeAs)] = static (a, c, n) => a.CheckTypeAs(c, (TypeAs)n),
             [typeof(New)] = static (a, c, n) => a.CheckNew(c, (New)n),
+            [typeof(TargetTypedNew)] = static (a, c, n) => a.CheckTargetTypedNew(c, (TargetTypedNew)n),
+            [typeof(CollectionExpression)] = static (a, c, n) => a.CheckCollectionExpression(c, (CollectionExpression)n),
+            [typeof(SwitchExpression)] = static (a, c, n) => a.CheckSwitchExpression(c, (SwitchExpression)n),
             [typeof(Not)] = static (a, c, n) => {
                 var operand = DefinitionOf(c, ((Not)n).Value);
                 if (operand is not null && !IsBool(c.TypeSystem, operand)
@@ -446,6 +449,165 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var name = typeDef?.Name ?? created.Type.ToString();
         Report(context, created,
             $"no matching constructor for '{name}' with {created.Arguments.Length} argument(s)");
+    }
+
+    private void CheckTargetTypedNew(AnalysisContext context, TargetTypedNew created) {
+        var typeDef = context.GetResolvedType(created);
+        if (typeDef is null)
+            return;
+        if (typeDef is AstTypeDefinition { Syntax.IsStatic: true } staticType) {
+            Report(context, created, $"cannot create an instance of static class '{staticType.Name}'.");
+            return;
+        }
+        if (context.GetResolvedMember(created) is ITypeConstructor)
+            return;
+        if (context.GetMetadata<ConstructorInvocationSemanticResolver.AmbiguousConstructorMarker>(created) is not null)
+            return;
+        if (created.Arguments.Length == 0
+            && typeDef is IClrTypeDefinition { RuntimeType.IsValueType: true }) {
+            var target = new TypeDefinitionReference(typeDef);
+            context.SetResolvedType(target, typeDef);
+            var replacement = new Default(target);
+            context.SetResolvedType(replacement, typeDef);
+            Replace(context, created, replacement);
+            return;
+        }
+        Report(context, created,
+            $"no matching constructor for '{typeDef.Name}' with {created.Arguments.Length} argument(s)");
+    }
+
+    private void CheckCollectionExpression(AnalysisContext context, CollectionExpression expression) {
+        if (context.GetResolvedType(expression) is not { } target)
+            return;
+        var elementType = context.TypeSystem.ElementType(target);
+        if (elementType is null) {
+            Report(context, expression, $"collection expression target type '{target.Name}' has no element type.");
+            return;
+        }
+        var elements = new CollectionElement[expression.Elements.Count];
+        var changed = false;
+        for (var i = 0; i < elements.Length; i++) {
+            var element = expression.Elements[i];
+            if (element.IsSpread) {
+                var spreadType = context.GetResolvedType(element.Value);
+                var sourceElement = spreadType is null ? null : context.TypeSystem.ElementType(spreadType);
+                if (spreadType is not null && sourceElement is null) {
+                    Report(context, element.Value,
+                        $"spread source type '{spreadType.Name}' is not a collection.");
+                }
+                else if (sourceElement is not null
+                    && !ConversionRules.Classify(context.TypeSystem, sourceElement, elementType,
+                        explicitAllowed: false, ConversionRules.ConstantValueOf(context, element.Value)).Exists) {
+                    Report(context, element.Value,
+                        $"cannot convert spread element type '{sourceElement.Name}' to '{elementType.Name}'.");
+                }
+                elements[i] = element;
+                continue;
+            }
+            if (!TryCoerceTo(context, element.Value, elementType, out var converted)) {
+                var source = context.GetResolvedType(element.Value);
+                Report(context, element.Value,
+                    $"cannot convert collection element of type '{source?.Name ?? "null"}' to '{elementType.Name}'.");
+                elements[i] = element;
+                continue;
+            }
+            if (!ReferenceEquals(converted, element.Value)) {
+                changed = true;
+                elements[i] = element with { Value = converted };
+            }
+            else {
+                elements[i] = element;
+            }
+        }
+        if (!changed)
+            return;
+        var rewritten = CopyReplacement(context, expression, expression with { Elements = elements });
+        context.SetResolvedType(rewritten, target);
+        Replace(context, expression, rewritten);
+    }
+
+    private void CheckSwitchExpression(AnalysisContext context, SwitchExpression expression) {
+        if (context.GetResolvedType(expression) is not { } target)
+            return;
+        var arms = new SwitchExpressionArm[expression.Arms.Count];
+        var changed = false;
+        for (var i = 0; i < arms.Length; i++) {
+            var arm = expression.Arms[i];
+            if (arm.Pattern is not null && !IsSupportedSwitchPattern(context, arm.Pattern)) {
+                Report(context, arm.Pattern,
+                    "unsupported switch expression pattern: only constant patterns and '_' are supported.");
+            }
+            if (arm.When is not null
+                && DefinitionOf(context, arm.When) is { } guardType
+                && !IsBool(context.TypeSystem, guardType)) {
+                Report(context, arm.When, "a switch expression guard requires a Boolean expression.");
+            }
+            if (!TryCoerceTo(context, arm.Value, target, out var converted)) {
+                var source = context.GetResolvedType(arm.Value);
+                Report(context, arm.Value,
+                    $"cannot convert switch arm of type '{source?.Name ?? "null"}' to '{target.Name}'.");
+                arms[i] = arm;
+                continue;
+            }
+            if (!ReferenceEquals(converted, arm.Value)) {
+                changed = true;
+                arms[i] = arm with { Value = converted };
+            }
+            else {
+                arms[i] = arm;
+            }
+        }
+        if (!changed)
+            return;
+        var rewritten = CopyReplacement(context, expression, expression with { Arms = arms });
+        context.SetResolvedType(rewritten, target);
+        Replace(context, expression, rewritten);
+    }
+
+    private static bool IsSupportedSwitchPattern(AnalysisContext context, Node pattern) => pattern switch {
+        Constant or Member or Variable => true,
+        UnaryMinus unary => IsSupportedSwitchPattern(context, unary.Operand),
+        TypeCast cast => IsSupportedSwitchPattern(context, cast.Operand),
+        NullForgiving forgiving => IsSupportedSwitchPattern(context, forgiving.Operand),
+        _ => false,
+    };
+
+    /// <summary>State an implicit conversion of <paramref name="value"/> to <paramref name="target"/> as a
+    /// cast or declared-conversion call. Returns false when no implicit conversion exists (fail closed).</summary>
+    private static bool TryCoerceTo(AnalysisContext context, Node value, ITypeDefinition target, out Node converted) {
+        converted = value;
+        if (value is Constant { Value: null }) {
+            if (!AcceptsNull(context.TypeSystem, target))
+                return false;
+            return true;
+        }
+        var source = context.GetResolvedType(value)
+            ?? (ClrTypeOf(context, value) is { } clr
+                ? context.TypeSystem.ClrDefinitionOf(clr)
+                : null);
+        if (source is null)
+            return true;
+        if (TypeDefinitionExtensions.IsSameType(source, target))
+            return true;
+        var constant = ConversionRules.ConstantValueOf(context, value);
+        var classification = ConversionRules.Classify(context.TypeSystem, source, target,
+            explicitAllowed: false, constant);
+        if (!classification.Exists)
+            return false;
+        if (classification.Kind is ConversionKind.Identity)
+            return true;
+        if (classification.Method is not null
+            && TryConversionInvoke(context, value, target, source, implicitOnly: true) is { } invoke) {
+            converted = invoke;
+            return true;
+        }
+        var targetNode = new TypeDefinitionReference(target);
+        context.SetResolvedType(targetNode, target);
+        var cast = new TypeCast(value, targetNode);
+        context.SetResolvedType(cast, target);
+        context.SetMetadata(cast, InsertedImplicitCastMetadata.Instance);
+        converted = cast;
+        return true;
     }
 
     private void CheckBooleanOperands(AnalysisContext context, Node leftNode, Node rightNode) {

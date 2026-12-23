@@ -568,6 +568,9 @@ internal static class ContributedMethods {
             Coalesce e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Coalesce(l, r)),
             TypeCast cast => RewriteCast(cast, Map),
             New n => RewriteNew(n, Map),
+            TargetTypedNew n => RewriteTargetTypedNew(n, Map),
+            CollectionExpression c => RewriteCollection(c, Map),
+            SwitchExpression s => RewriteSwitchExpression(s, Map),
             ThrowStatement ts => ReferenceEquals(Map(ts.Exception), ts.Exception) ? ts : new ThrowStatement(Map(ts.Exception)),
             ThrowExpression te => ReferenceEquals(Map(te.Value), te.Value) ? te : new ThrowExpression((Poly.AbstractSyntax.Nodes.Expression)Map(te.Value)),
             TryCatchFinally t => RewriteTry(t, Map),
@@ -682,6 +685,45 @@ internal static class ContributedMethods {
         if (ReferenceEquals(operand, cast.Operand) && ReferenceEquals(target, cast.TargetTypeReference))
             return cast;
         return new TypeCast(operand, target, cast.IsChecked);
+    }
+
+    private static TargetTypedNew RewriteTargetTypedNew(TargetTypedNew n, Func<Node, Node> map) {
+        var args = new Node[n.Arguments.Length];
+        var same = true;
+        for (var i = 0; i < n.Arguments.Length; i++) {
+            args[i] = map(n.Arguments[i]);
+            same &= ReferenceEquals(args[i], n.Arguments[i]);
+        }
+        return same ? n : new TargetTypedNew(args);
+    }
+
+    private static CollectionExpression RewriteCollection(CollectionExpression c, Func<Node, Node> map) {
+        var elements = new CollectionElement[c.Elements.Count];
+        var same = true;
+        for (var i = 0; i < elements.Length; i++) {
+            var value = map(c.Elements[i].Value);
+            same &= ReferenceEquals(value, c.Elements[i].Value);
+            elements[i] = same && ReferenceEquals(value, c.Elements[i].Value)
+                ? c.Elements[i] : c.Elements[i] with { Value = value };
+        }
+        return same ? c : new CollectionExpression(elements);
+    }
+
+    private static SwitchExpression RewriteSwitchExpression(SwitchExpression s, Func<Node, Node> map) {
+        var value = map(s.Value);
+        var same = ReferenceEquals(value, s.Value);
+        var arms = new SwitchExpressionArm[s.Arms.Count];
+        for (var i = 0; i < arms.Length; i++) {
+            var arm = s.Arms[i];
+            var pattern = arm.Pattern is null ? null : map(arm.Pattern);
+            var when = arm.When is null ? null : map(arm.When);
+            var armValue = map(arm.Value);
+            var armSame = ReferenceEquals(pattern, arm.Pattern) && ReferenceEquals(when, arm.When)
+                && ReferenceEquals(armValue, arm.Value);
+            same &= armSame;
+            arms[i] = armSame ? arm : arm with { Pattern = pattern, When = when, Value = armValue };
+        }
+        return same ? s : new SwitchExpression(value, arms);
     }
 
     private static New RewriteNew(New n, Func<Node, Node> map) {

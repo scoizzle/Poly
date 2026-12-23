@@ -115,6 +115,49 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     }
                     return;
                 }
+            case TargetTypedNew targetTypedNew: {
+                    foreach (var argument in targetTypedNew.Arguments)
+                        Visit(context, argument, span, returnTarget, yieldTarget);
+                    if (context.GetResolvedMember(targetTypedNew) is ITypeConstructor constructor) {
+                        var parameters = constructor.Parameters?.Select(static p => p.ParameterTypeDefinition).ToArray() ?? [];
+                        var expanded = context.GetMetadata<ParamsExpansionMetadata>(targetTypedNew)?.Expanded == true;
+                        RecordArguments(context, targetTypedNew, targetTypedNew.Arguments, parameters, expanded, span);
+                    }
+                    return;
+                }
+            case CollectionExpression collectionExpression: {
+                    foreach (var element in collectionExpression.Elements)
+                        Visit(context, element.Value, element.Value.Location ?? span, returnTarget, yieldTarget);
+                    var target = TypeOf(context, collectionExpression);
+                    var elementType = target is null ? null : context.TypeSystem.ElementType(target);
+                    if (elementType is not null) {
+                        foreach (var element in collectionExpression.Elements) {
+                            var source = element.IsSpread
+                                ? (TypeOf(context, element.Value) is { } spreadType
+                                    ? context.TypeSystem.ElementType(spreadType) ?? spreadType
+                                    : null)
+                                : TypeOf(context, element.Value);
+                            Record(context, element.Value, source, elementType, isImplicit: true,
+                                element.Value, element.Value.Location ?? span);
+                        }
+                    }
+                    return;
+                }
+            case SwitchExpression switchExpression: {
+                    Visit(context, switchExpression.Value, span, returnTarget, yieldTarget);
+                    var target = TypeOf(context, switchExpression);
+                    foreach (var arm in switchExpression.Arms) {
+                        if (arm.Pattern is not null)
+                            Visit(context, arm.Pattern, arm.Pattern.Location ?? span, returnTarget, yieldTarget);
+                        if (arm.When is not null)
+                            Visit(context, arm.When, arm.When.Location ?? span, returnTarget, yieldTarget);
+                        Visit(context, arm.Value, arm.Value.Location ?? span, returnTarget, yieldTarget);
+                        if (target is not null)
+                            Record(context, arm.Value, TypeOf(context, arm.Value), target, isImplicit: true,
+                                arm.Value, arm.Value.Location ?? span);
+                    }
+                    return;
+                }
             case BaseConstructorInvocationNode baseInvocation: {
                     foreach (var argument in baseInvocation.Arguments)
                         Visit(context, argument, span, returnTarget, yieldTarget);

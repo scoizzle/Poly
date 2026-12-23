@@ -336,6 +336,9 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             Member memberAccess => ResolveMemberAccessType(context, memberAccess),
             Invoke methodInv => ResolveMethodInvocationType(context, methodInv),
             New @new => ResolveConstructorInvocationType(context, @new),
+            TargetTypedNew => null,
+            CollectionExpression collectionExpression => ResolveCollectionExpressionType(context, collectionExpression),
+            SwitchExpression switchExpression => ResolveSwitchExpressionType(context, switchExpression),
             WithExpression withExpression => ResolveWithExpressionType(context, withExpression),
             NewArray newArr => ResolveNewArrayType(context, newArr),
             IndexAccess indexAccess => ResolveIndexAccessType(context, indexAccess),
@@ -806,6 +809,32 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         if (constructor is not null)
             context.SetResolvedMember(baseInvocation, constructor);
         return baseType;
+    }
+
+    private static ITypeDefinition? ResolveCollectionExpressionType(
+        AnalysisContext context,
+        CollectionExpression collectionExpression) {
+        _ = collectionExpression;
+        return null;
+    }
+
+    /// <summary>The natural type of a switch expression: its arms' common type, lifted when any arm
+    /// is nullable. A target-typed arm has no type yet; the expected-type pass supplies the target.</summary>
+    private static ITypeDefinition? ResolveSwitchExpressionType(
+        AnalysisContext context,
+        SwitchExpression switchExpression) {
+        var arms = new List<ITypeDefinition>();
+        foreach (var arm in switchExpression.Arms) {
+            var valueType = ResolveNodeType(context, arm.Value);
+            if (valueType is not null)
+                arms.Add(valueType);
+        }
+        if (arms.Count == 0)
+            return null;
+        var lift = arms.Any(IsNullableType);
+        var peeled = arms.Select(arm => PeelNullable(context, arm)).ToList();
+        var common = peeled.GetCommonType(context.TypeSystem);
+        return common is null ? arms[0] : Lift(context, common, lift);
     }
 
     private static ITypeDefinition? ResolveNewArrayType(AnalysisContext context, NewArray newArr) {
@@ -2175,6 +2204,16 @@ internal static class ConstructorInvocationSemanticResolver {
     public static ITypeConstructor? ResolveConstructor(
         AnalysisContext context, ITypeDefinition? targetType, IReadOnlyList<Node> arguments, Node? at = null) =>
         ResolveConstructorCore(context, targetType, arguments, at, out _);
+
+    /// <summary>Resolve a constructor for a target-typed node once its target type is known, and
+    /// publish the params-expansion fact the conversion pass reads.</summary>
+    public static ITypeConstructor? ResolveConstructorForNode(
+        AnalysisContext context, ITypeDefinition? targetType, IReadOnlyList<Node> arguments, Node at) {
+        var constructor = ResolveConstructorCore(context, targetType, arguments, at, out var expanded);
+        if (constructor is not null)
+            context.SetMetadata(at, new ParamsExpansionMetadata(expanded));
+        return constructor;
+    }
 
     private static ITypeConstructor? ResolveConstructorCore(
         AnalysisContext context, ITypeDefinition? targetType, IReadOnlyList<Node> arguments,

@@ -241,6 +241,25 @@ public class LoweredTreeOperandCoverageTests {
         Row(typeof(New), "ArgumentNumberForDecimalParameter", Converts, () => Wrap(new New(TypeReference.To<Item>(), Num())), [2L], operandType: typeof(decimal)), // operand common type decimal: the argument widens to decimal
         Row(typeof(New), "ArgumentDecimalForDecimalParameter", Accepts, () => Wrap(new New(TypeReference.To<Item>(), Dec())), [1.5m], operandType: typeof(decimal)), // operand common type decimal: identical parameter type
         Row(typeof(New), "ArgumentEntityForDecimalParameter", Rejects, () => Wrap(new New(TypeReference.To<Item>(), Ent())), [new Item(1m)]), // operand common type: none, an entity does not convert to decimal
+        Row(typeof(TargetTypedNew), "NoExpectedTarget", Rejects, () => Wrap(new TargetTypedNew(new Constant(1L))), []), // operand common type: none, a target-typed new needs an expected target
+        Row(typeof(TargetTypedNew), "AssignmentTarget", Accepts, () => {
+            var x = new Variable("x") { DeclaredType = TypeReference.To(typeof(System.Text.StringBuilder)) };
+            return new Block([new Assignment(x, new TargetTypedNew())], [x]);
+        }, []),
+        Row(typeof(CollectionExpression), "NoExpectedTarget", Rejects, () => Wrap(new CollectionExpression([new CollectionElement(new Constant(1L))])), []), // operand common type: none, a collection expression needs an expected target
+        Row(typeof(CollectionExpression), "ArrayTarget", Accepts, () => {
+            var xs = new Variable("xs") { DeclaredType = TypeReference.To(typeof(long[])) };
+            return new Block([new Assignment(xs, new CollectionExpression([
+                new CollectionElement(new Constant(1L)), new CollectionElement(new Constant(2L))]))], [xs]);
+        }, []),
+        Row(typeof(SwitchExpression), "NonExhaustive", Rejects, () => Wrap(new SwitchExpression(new Constant(1L),
+            [new SwitchExpressionArm(new Constant(1L), new Constant(2L))])), []), // operand common type: none, a switch expression needs an exhaustive arm set
+        Row(typeof(SwitchExpression), "ConstantAndDiscard", Accepts, () => {
+            var x = new Variable("x") { DeclaredType = TypeReference.To(typeof(long)) };
+            return new Block([new Assignment(x, new SwitchExpression(new Constant(1L),
+                [new SwitchExpressionArm(new Constant(1L), new Constant(2L)),
+                    new SwitchExpressionArm(null, new Constant(3L))]))], [x]);
+        }, [], typeof(long), 2L),
         Row(typeof(NewArray), "LengthText", Rejects, () => Wrap(new NewArray(TypeReference.To<long>(), Txt())), ["a"]), // operand common type: none, a length is integral
         Row(typeof(NewArray), "LengthDecimal", Rejects, () => Wrap(new NewArray(TypeReference.To<long>(), Dec())), [1.5m]), // operand common type: none, a decimal length narrows only by cast
         Row(typeof(NewArray), "LengthNumber", Accepts, () => Wrap(new NewArray(TypeReference.To<long>(), Num())), [2L], operandType: typeof(long)), // operand common type long: long[] (no value checked)

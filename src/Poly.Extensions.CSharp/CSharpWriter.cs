@@ -1217,6 +1217,17 @@ public sealed class CSharpWriter {
                 return InvokeCalleeText(invoke) + typeArgs + Render("postfix-tail", "invoke", ArgsText(invoke.Arguments));
             case New @new:
                 return Render("expr-primary", "new", TypeText(@new.Type), ArgsText(@new.Arguments));
+            case TargetTypedNew targetTypedNew:
+                return Render("expr-primary", "new-target", ArgsText(targetTypedNew.Arguments));
+            case CollectionExpression collectionExpression:
+                return Render("expr-primary", "collection",
+                    Fills.Of(("open", "["), ("close", "]")),
+                    CollectionElementsText(collectionExpression.Elements));
+            case SwitchExpression switchExpression:
+                return ReceiverText(switchExpression.Value)
+                    + " " + Render("postfix-tail", "switch-expression",
+                        Fills.Of(("open", " {"), ("close", "}")),
+                        SwitchArmsText(switchExpression.Arms));
             case TypeCast cast:
                 var operand = Expr(cast.Operand);
                 var type = TypeText(cast.TargetTypeReference);
@@ -1488,7 +1499,8 @@ public sealed class CSharpWriter {
         Constant or InterpolatedString or Variable or Parameter or ThisReference or TypeOf
             or TypeDefinitionReference or TypeReference or NamedTypeReference or OptionalTypeReference
             or CollectionTypeReference or MapTypeReference or Default or NullForgiving or Member
-            or IndexAccess or Invoke or New or NewArray or PopCount or BaseConstructorInvocationNode
+            or IndexAccess or Invoke or New or TargetTypedNew or NewArray or CollectionExpression
+            or SwitchExpression or PopCount or BaseConstructorInvocationNode
             => PrimaryPrecedence,
         _ => throw UnprintableError(node, "no expression form as a primary receiver"),
     };
@@ -1821,6 +1833,20 @@ public sealed class CSharpWriter {
 
     private string ArgListText(IReadOnlyList<Node> arguments) =>
         arguments.Count == 0 ? "" : string.Join(", ", arguments.Select(Expr));
+
+    private string CollectionElementsText(IReadOnlyList<CollectionElement> elements) =>
+        elements.Count == 0
+            ? ""
+            : string.Join(", ", elements.Select(element =>
+                (element.IsSpread ? ".. " : "") + Expr(element.Value)));
+
+    private string SwitchArmsText(IReadOnlyList<SwitchExpressionArm> arms) =>
+        arms.Count == 0
+            ? ""
+            : " " + string.Join(", ", arms.Select(arm =>
+                (arm.Pattern is null ? "_" : Expr(arm.Pattern))
+                + (arm.When is null ? "" : " when " + Expr(arm.When))
+                + " => " + Expr(arm.Value))) + " ";
 
     private string GenericParamsText(IReadOnlyList<Parameter>? parameters) =>
         parameters is { Count: > 0 }

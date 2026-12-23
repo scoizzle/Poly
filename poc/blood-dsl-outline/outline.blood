@@ -1,0 +1,624 @@
+/// Blood port of Poly's `.poly` document outline (`src/Poly.Extensions.Dsl/DslOutline.cs`,
+/// the `BuildDocument` / `TopLevel` / `MarkedTop` / `Members` walk) over the ported scanner.
+///
+/// Scope of this POC: `OutlineResult`'s success arm (`TryBuild`/`Build` on a document that
+/// lexes). The edit helpers (`Locate`, `Find`, `Inspect`, `SnippetShape`) are not ported.
+namespace poly_dsl_outline
+
+@derive(Copy, Eq)
+pub enum OutlineKind {
+    Domain,
+    Uses,
+    Entity,
+    Value,
+    Enum,
+    Contract,
+    Bind,
+    Unknown,
+    Function,
+    Member,
+    Stage,
+    Action,
+    Policy,
+    Navigation,
+    Property,
+    Unnamed,
+}
+
+pub fn OutlineKind.text(k: OutlineKind) -> str {
+    match k {
+        .Domain => "domain",
+        .Uses => "uses",
+        .Entity => "entity",
+        .Value => "value",
+        .Enum => "enum",
+        .Contract => "contract",
+        .Bind => "bind",
+        .Unknown => "unknown",
+        .Function => "function",
+        .Member => "member",
+        .Stage => "stage",
+        .Action => "action",
+        .Policy => "policy",
+        .Navigation => "navigation",
+        .Property => "property",
+        .Unnamed => "unnamed",
+    }
+}
+
+pub struct OutlineNode {
+    pub kind: OutlineKind,
+    pub name: str,
+    pub path: str,
+    pub start_offset: u64,
+    pub end_offset: u64,
+    pub start_line: u64,
+    pub end_line: u64,
+    pub indent: str,
+    pub addressable: bool,
+    pub open_brace: i64,
+    pub close_brace: i64,
+    pub children: Vec<OutlineNode>,
+    pub shared_line: u64,
+}
+
+pub struct Outline {
+    pub roots: Vec<OutlineNode>,
+    pub declarations: Vec<OutlineNode>,
+}
+
+priv struct NextNode {
+    node: OutlineNode,
+    next: u64,
+}
+
+priv struct UseRead {
+    id: str,
+    next: u64,
+}
+
+priv struct MemberStart {
+    kind: OutlineKind,
+    skip: u64,
+    name: str,
+}
+
+pub fn build_outline(text: str, tokens: Vec<Token>) -> Outline {
+    let mate = brace_match(tokens)
+    let roots: Vec<OutlineNode> = []
+    let declarations: Vec<OutlineNode> = []
+    let n = tokens.len()
+    loop (i: u64 = 0) {
+        if i >= n {
+            break
+        }
+        let t = tokens[i]
+        let next = i + 1
+        if t.kind == .Domain && i + 1 < n {
+            let name = token_text(text, tokens[i + 1])
+            roots.push(make_node(text, tokens, .Domain, move name, "$$domain", i, i + 1, false, -1, -1, []))
+            continue(i + 2)
+        }
+        if t.kind == .Uses {
+            match read_use(text, tokens, i) {
+                .Some(u) => {
+                    let path = "uses:${u.id}"
+                    let end_token = u.next - 1
+                    roots.push(make_node(text, tokens, .Uses, move u.id, move path, i, end_token, true, -1, -1, []))
+                    continue(u.next)
+                }
+                .None => {}
+            }
+        }
+        if t.kind == .Public && i + 2 < n
+            && (tokens[i + 1].kind == .Entity || is_value_word(text, tokens[i + 1])) {
+            let r = marked_top_node(text, tokens, mate, i)
+            roots.push(r.node)
+            continue(r.next)
+        }
+        if is_name_colon(tokens, i) {
+            let r = top_level_node(text, tokens, mate, i)
+            roots.push(r.node)
+            continue(r.next)
+        }
+        match try_top_level_start(text, tokens, i) {
+            .Some(k) => {
+                if k == .Function && i + 1 < n {
+                    let name = token_text(text, tokens[i + 1])
+                    let path = name.clone()
+                    declarations.push(make_node(text, tokens, .Function, move name, move path, i, i, false, -1, -1, []))
+                    continue(after_parameter_list(tokens, i + 1))
+                }
+            }
+            .None => {}
+        }
+        continue(next)
+    }
+    Outline { roots: mark_shared_lines(mut roots), declarations: declarations }
+}
+
+priv fn token_text(text: str, tok: Token) -> str {
+    text[tok.start..(tok.start + tok.length)].clone()
+}
+
+/// `Label`: an identifier's name, any other token by its source slice. The scanner never
+/// resurrects a string, so the slice is the label for both.
+priv fn label(text: str, tok: Token) -> str {
+    token_text(text, tok)
+}
+
+/// `DslTokenText.Word`: a decision read on a token of unknown kind; a non-word token reads "".
+priv fn word_of(text: str, tok: Token) -> str {
+    if tok.kind == .Identifier || tok.kind.is_word() {
+        token_text(text, tok)
+    } else {
+        ""
+    }
+}
+
+priv fn is_value_word(text: str, tok: Token) -> bool {
+    tok.kind == .Identifier && text[tok.start..(tok.start + tok.length)] == "value"
+}
+
+priv fn is_name_colon(tokens: Vec<Token>, i: u64) -> bool {
+    tokens[i].kind == .Identifier && i + 1 < tokens.len() && tokens[i + 1].kind == .Colon
+}
+
+priv fn top_kind(word: str) -> OutlineKind {
+    if word == "entity" { .Entity }
+    else if word == "enum" { .Enum }
+    else if word == "value" { .Value }
+    else if word == "contract" { .Contract }
+    else if word == "bind" { .Bind }
+    else { .Unknown }
+}
+
+/// The kind of a declaration starting at `i`, mirroring `DslSyntaxTree.TryReadUse`'s shape test
+/// and `DomainResolver.IsFunctionDeclarationStart` for `function`.
+priv fn try_top_level_start(text: str, tokens: Vec<Token>, i: u64) -> Option<OutlineKind> {
+    let n = tokens.len()
+    let t = tokens[i]
+    if t.kind == .Domain && i + 1 < n {
+        return .Some(.Domain)
+    }
+    if t.kind == .Uses {
+        match read_use(text, tokens, i) {
+            .Some(_) => return .Some(.Uses),
+            .None => {}
+        }
+    }
+    if t.kind == .Public && i + 2 < n
+        && (tokens[i + 1].kind == .Entity || is_value_word(text, tokens[i + 1])) {
+        return .Some(if tokens[i + 1].kind == .Entity { .Entity } else { .Value })
+    }
+    if t.kind == .Identifier
+        && text[t.start..(t.start + t.length)] == "function"
+        && !(i + 1 < n && tokens[i + 1].kind == .Colon) {
+        return .Some(.Function)
+    }
+    if is_name_colon(tokens, i) {
+        return .Some(.Member)
+    }
+    .None
+}
+
+/// Whether the token starts the next declaration. `function` is also a legal name inside a
+/// header (a contract's source, a bound action), so it counts only as `function Name(`.
+priv fn ends_header(text: str, tokens: Vec<Token>, i: u64) -> bool {
+    match try_top_level_start(text, tokens, i) {
+        .None => false,
+        .Some(k) => k != .Function
+            || (i + 2 < tokens.len()
+                && tokens[i + 1].kind == .Identifier
+                && tokens[i + 2].kind == .LParen),
+    }
+}
+
+priv fn brace_match(tokens: Vec<Token>) -> Vec<i64> {
+    let pairs: Vec<i64> = []
+    for i in 0..tokens.len() {
+        pairs.push(-1)
+    }
+    let stack: Vec<u64> = []
+    for i in 0..tokens.len() {
+        if tokens[i].kind == .LBrace {
+            stack.push(i)
+        } else if tokens[i].kind == .RBrace && stack.len() > 0 {
+            let open = stack.pop() ?? 0
+            pairs[open] = i.to_i64()
+            pairs[i] = open.to_i64()
+        }
+    }
+    pairs
+}
+
+/// Reads one `uses` line: the id and the first token after it. The version pin is the
+/// contiguous same-line run of identifier / number / string / minus / dot tokens after the id.
+priv fn read_use(text: str, tokens: Vec<Token>, uses_index: u64) -> Option<UseRead> {
+    let n = tokens.len()
+    if uses_index + 1 >= n || tokens[uses_index].kind != .Uses {
+        return .None
+    }
+    let id_token = tokens[uses_index + 1]
+    if id_token.kind != .Identifier {
+        return .None
+    }
+    let id = token_text(text, id_token)
+    let i = uses_index + 2
+    if i >= n || tokens[i].line != id_token.line || !is_version_token(tokens[i].kind) {
+        return .Some(UseRead { id: id, next: i })
+    }
+    let end = tokens[i].start + tokens[i].length
+    let j = i + 1
+    let after = loop (k: u64 = j, last_end: u64 = end) {
+        if k < n && tokens[k].line == id_token.line && tokens[k].start == last_end
+            && is_version_token(tokens[k].kind) {
+            continue(k + 1, tokens[k].start + tokens[k].length)
+        }
+        break k
+    }
+    .Some(UseRead { id: id, next: after })
+}
+
+priv fn is_version_token(k: TokenKind) -> bool {
+    match k {
+        .Identifier | .Number | .StringLiteral | .Minus | .Dot => true,
+        _ => false,
+    }
+}
+
+priv fn after_parameter_list(tokens: Vec<Token>, name: u64) -> u64 {
+    let n = tokens.len()
+    if name + 1 >= n || tokens[name + 1].kind != .LParen {
+        return name
+    }
+    let j = name + 2
+    while j < n {
+        if tokens[j].kind == .RParen {
+            return j + 1
+        }
+        j += 1
+    }
+    name
+}
+
+priv fn top_level_node(text: str, tokens: Vec<Token>, mate: Vec<i64>, start: u64) -> NextNode {
+    let n = tokens.len()
+    let name = token_text(text, tokens[start])
+    let word = if start + 2 < n { word_of(text, tokens[start + 2]) } else { "" }
+    let kind = top_kind(word)
+    let end = start + 1
+    let open: i64 = -1
+    let close: i64 = -1
+    let j = start + 2
+    let paren: i64 = 0
+    let scanning = true
+    while j < n && scanning {
+        let t = tokens[j]
+        if t.kind == .LParen {
+            paren += 1
+            end = j
+            j += 1
+        } else if t.kind == .RParen {
+            paren -= 1
+            end = j
+            j += 1
+        } else if paren == 0 && t.kind == .LBrace {
+            open = j.to_i64()
+            close = if mate[j] >= 0 { mate[j] } else { (n - 1).to_i64() }
+            end = close.to_u64()
+            j = close.to_u64() + 1
+            scanning = false
+        } else if paren == 0 && ends_header(text, tokens, j) {
+            scanning = false
+        } else {
+            end = j
+            j += 1
+        }
+    }
+    let children: Vec<OutlineNode> = []
+    if open >= 0 && kind == .Entity {
+        children = members(text, tokens, mate, open.to_u64(), close.to_u64(), name)
+    }
+    let path = name.clone()
+    let node = make_node(text, tokens, kind, move name, move path, start, end, true, open, close, move children)
+    NextNode { node: node, next: j }
+}
+
+priv fn marked_top_node(text: str, tokens: Vec<Token>, mate: Vec<i64>, start: u64) -> NextNode {
+    let n = tokens.len()
+    let kind: OutlineKind = if tokens[start + 1].kind == .Entity { .Entity } else { .Value }
+    let name = label(text, tokens[start + 2])
+    let end = start + 2
+    let open: i64 = -1
+    let close: i64 = -1
+    let j = start + 3
+    let paren: i64 = 0
+    let scanning = true
+    while j < n && scanning {
+        let t = tokens[j]
+        if t.kind == .LParen {
+            paren += 1
+            end = j
+            j += 1
+        } else if t.kind == .RParen {
+            paren -= 1
+            end = j
+            j += 1
+        } else if paren == 0 && t.kind == .LBrace {
+            open = j.to_i64()
+            close = if mate[j] >= 0 { mate[j] } else { (n - 1).to_i64() }
+            end = close.to_u64()
+            j = close.to_u64() + 1
+            scanning = false
+        } else if paren == 0 && (is_name_colon(tokens, j) || tokens[j].kind == .Public) {
+            scanning = false
+        } else {
+            end = j
+            j += 1
+        }
+    }
+    let children: Vec<OutlineNode> = []
+    if open >= 0 && kind == .Entity {
+        children = members(text, tokens, mate, open.to_u64(), close.to_u64(), name)
+    }
+    let path = name.clone()
+    let node = make_node(text, tokens, kind, move name, move path, start, end, true, open, close, move children)
+    NextNode { node: node, next: j }
+}
+
+priv fn members(
+    text: str,
+    tokens: Vec<Token>,
+    mate: Vec<i64>,
+    open: u64,
+    close: u64,
+    parent_path: str,
+) -> Vec<OutlineNode> {
+    let members: Vec<OutlineNode> = []
+    let current_start: Option<u64> = .None
+    let current_kind: OutlineKind = .Property
+    let current_name = ""
+    let current_end: u64 = 0
+    let current_open: i64 = -1
+    let current_close: i64 = -1
+    let current_block_seen = false
+    let paren: i64 = 0
+    let i = open + 1
+    while i < close {
+        let t = tokens[i]
+        if t.kind == .LParen {
+            paren += 1
+            if current_start is .Some(_) && i > current_end {
+                current_end = i
+            }
+            i += 1
+        } else if t.kind == .RParen {
+            paren -= 1
+            if current_start is .Some(_) && i > current_end {
+                current_end = i
+            }
+            i += 1
+        } else if paren > 0 {
+            if current_start is .Some(_) && i > current_end {
+                current_end = i
+            }
+            i += 1
+        } else if t.kind == .LBrace {
+            let m: u64 = if mate[i] >= 0 { mate[i].to_u64() } else { close }
+            if current_start is .Some(_) && !current_block_seen {
+                current_block_seen = true
+                current_open = i.to_i64()
+                current_close = m.to_i64()
+            }
+            if m > current_end {
+                current_end = m
+            }
+            i = m + 1
+        } else {
+            let in_header = current_start is .Some(_)
+                && (current_kind == .Action || current_kind == .Policy || current_kind == .Stage)
+                && !current_block_seen
+            match try_member_start(text, tokens, i, in_header) {
+                .Some(found) => {
+                    if current_start is .Some(s) {
+                        let flushed = flush_member(
+                            text, tokens, mate, parent_path, s, current_kind, move current_name,
+                            current_end, current_open, current_close)
+                        members.push(flushed)
+                        current_open = -1
+                        current_close = -1
+                    }
+                    let fkind = found.kind
+                    let fskip = found.skip
+                    current_start = .Some(i)
+                    current_kind = fkind
+                    current_name = found.name
+                    current_end = i + fskip - 1
+                    current_block_seen = false
+                    i += fskip
+                }
+                .None => {
+                    if current_start is .Some(_) && i > current_end {
+                        current_end = i
+                    }
+                    i += 1
+                }
+            }
+        }
+    }
+    if current_start is .Some(s) {
+        let flushed = flush_member(
+            text, tokens, mate, parent_path, s, current_kind, move current_name,
+            current_end, current_open, current_close)
+        members.push(flushed)
+    }
+    members
+}
+
+priv fn flush_member(
+    text: str,
+    tokens: Vec<Token>,
+    mate: Vec<i64>,
+    parent_path: str,
+    start: u64,
+    kind: OutlineKind,
+    move name: str,
+    end_token: u64,
+    open: i64,
+    close: i64,
+) -> OutlineNode {
+    let named = kind != .Unnamed
+    let path = "${parent_path}.${name}"
+    let children: Vec<OutlineNode> = []
+    if kind == .Stage && open >= 0 {
+        children = members(text, tokens, mate, open.to_u64(), close.to_u64(), path)
+    }
+    make_node(text, tokens, kind, move name, move path, start, end_token, named, open, close, move children)
+}
+
+priv fn try_member_start(
+    text: str,
+    tokens: Vec<Token>,
+    i: u64,
+    in_header: bool,
+) -> Option<MemberStart> {
+    let n = tokens.len()
+    let t = tokens[i]
+    if !in_header && (t.kind == .When || t.kind == .Require || t.kind == .Entry || t.kind == .Exit) {
+        return .Some(MemberStart { kind: .Unnamed, skip: 1, name: token_text(text, t) })
+    }
+    if t.kind == .Public && i + 2 < n && tokens[i + 1].kind == .Action {
+        return .Some(MemberStart { kind: .Action, skip: 3, name: label(text, tokens[i + 2]) })
+    }
+    let is_primitive_name = t.kind == .Text || t.kind == .NumberType || t.kind == .BooleanType
+    if (t.kind == .Identifier || is_primitive_name) && i + 1 < n && tokens[i + 1].kind == .Colon {
+        let name = token_text(text, t)
+        let third: TokenKind = if i + 2 < n { tokens[i + 2].kind } else { .EndOfFile }
+        let kind: OutlineKind = match third {
+            .Stage => .Stage,
+            .Action | .When | .Require | .LBrace => .Action,
+            .Policy => .Policy,
+            .Many | .One | .Owned => .Navigation,
+            _ => .Property,
+        }
+        return .Some(MemberStart { kind: kind, skip: 2, name: name })
+    }
+    if t.kind == .Identifier && i + 1 < n && tokens[i + 1].kind == .LParen
+        && !looks_like_annotation_call(tokens, i) {
+        let depth: i64 = 0
+        let j = i + 1
+        while j < n {
+            if tokens[j].kind == .LParen {
+                depth += 1
+            } else if tokens[j].kind == .RParen {
+                depth -= 1
+                if depth == 0 {
+                    if j + 1 < n && tokens[j + 1].kind == .Colon {
+                        return .Some(MemberStart { kind: .Action, skip: 1, name: token_text(text, t) })
+                    }
+                    break
+                }
+            }
+            j += 1
+        }
+    }
+    .None
+}
+
+priv fn looks_like_annotation_call(tokens: Vec<Token>, i: u64) -> bool {
+    if i + 2 >= tokens.len() {
+        return true
+    }
+    let k = tokens[i + 2].kind
+    k == .StringLiteral || k == .Number || k == .True || k == .False || k == .Null || k == .RParen
+}
+
+priv fn make_node(
+    text: str,
+    tokens: Vec<Token>,
+    kind: OutlineKind,
+    move name: str,
+    move path: str,
+    first_token: u64,
+    last_token: u64,
+    addressable: bool,
+    open: i64,
+    close: i64,
+    move children: Vec<OutlineNode>,
+) -> OutlineNode {
+    let first = tokens[first_token]
+    let n = tokens.len()
+    let last = tokens[if last_token < n { last_token } else { n - 1 }]
+    let end = last.start + last.length
+    let line_end = last.line
+    let k = last.start
+    while k < end {
+        if text.byte(k) == '\n' {
+            line_end += 1
+        }
+        k += 1
+    }
+    let line_start = first.start
+    while line_start > 0 && text.byte(line_start - 1) != '\n' && text.byte(line_start - 1) != '\r' {
+        line_start -= 1
+    }
+    let indent_end = line_start
+    while indent_end < text.len() && (text.byte(indent_end) == ' ' || text.byte(indent_end) == '\t') {
+        indent_end += 1
+    }
+    let indent = text[line_start..indent_end].clone()
+    let open_brace: i64 = if open >= 0 { tokens[open.to_u64()].start.to_i64() } else { -1 }
+    let close_brace: i64 = if close >= 0 { tokens[close.to_u64()].start.to_i64() } else { -1 }
+    OutlineNode {
+        kind: kind,
+        name: name,
+        path: path,
+        start_offset: first.start,
+        end_offset: end,
+        start_line: first.line,
+        end_line: line_end,
+        indent: indent,
+        addressable: addressable,
+        open_brace: open_brace,
+        close_brace: close_brace,
+        children: children,
+        shared_line: 0,
+    }
+}
+
+/// Mark siblings that share a source line (`MarkLines`), depth first.
+priv fn mark_shared_lines(mut nodes: Vec<OutlineNode>) -> Vec<OutlineNode> {
+    let n = nodes.len()
+    let shared: Vec<u64> = []
+    let i = 0
+    while i < n {
+        let s: u64 = if i > 0 && nodes[i - 1].end_line == nodes[i].start_line {
+            nodes[i].start_line
+        } else if i + 1 < n && nodes[i + 1].start_line == nodes[i].end_line {
+            nodes[i].end_line
+        } else {
+            0
+        }
+        shared.push(s)
+        i += 1
+    }
+    let out: Vec<OutlineNode> = []
+    let k = 0
+    while k < n {
+        match nodes.try_remove(0) {
+            .Some(node) => {
+                let kids = mark_shared_lines(mut move node.children)
+                let marked = OutlineNode {
+                    children: kids,
+                    shared_line: shared[k],
+                    ..node
+                }
+                out.push(marked)
+            }
+            .None => {}
+        }
+        k += 1
+    }
+    out
+}

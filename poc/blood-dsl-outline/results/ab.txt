@@ -1,0 +1,26 @@
+host: macOS-27.2.1-arm64-arm-64bit arm64
+cpus: 10 (Apple M4)
+blood: blood 0.0.20 (#9858feae, store vintage #c0ae8ad1)
+dotnet: 11.0.101 (C# Release, file-based app, default tiered JIT)
+
+== build ==
+blood test: ok listed=0 picked=17 executed=11 passed=17 failed=0 skipped=0 refused=0 cached=6
+blood build --release -> .build/poly_dsl_outline (201853 bytes)
+
+== parity (all .poly documents) ==
+exact match: 51 files, 12323 tokens, 1594 outline nodes, 1 scanner error(s)
+corpus for timing: 44 files, 65699 bytes
+
+outline result agrees: {'nodes': '1554000', 'digest': '00bb4fcfedcc4104', 'warm': '1554'}
+tokens result agrees: {'tokens': '12100000', 'digest': 'd70f34e5e1708ab2', 'warm': '12100'}
+
+== timing: 7 interleaved rounds x 1000 corpus passes ==
+outline  blood min=  338.56ms med=  351.00ms mean=  348.91ms | csharp min=  927.64ms med=  973.27ms mean=  966.68ms | speedup min= 2.74x med= 2.77x mean= 2.77x
+         pass avg: blood=351.0us csharp=973.3us (median ns / 1000 passes)
+tokens   blood min=  214.88ms med=  221.43ms mean=  220.82ms | csharp min=  859.27ms med=  873.56ms mean=  874.88ms | speedup min= 4.00x med= 3.95x mean= 3.96x
+         pass avg: blood=221.4us csharp=873.6us (median ns / 1000 passes)
+
+raw ns outline blood=339455292,356130958,338556917,350996250,365081084,339227666,352908334
+raw ns outline csharp=945388600,927635500,956250600,1001412700,973272400,979296000,983538800
+raw ns tokens blood=215404667,226672375,223171250,216542291,227614291,214877750,221430084
+raw ns tokens csharp=859266800,870863200,873560300,890012500,877722000,881556800,871151400

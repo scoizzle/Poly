@@ -1,0 +1,5 @@
+Package {
+    name: "poly_dsl_outline"
+    version: "0.1.0"
+    entry: "poly_dsl_outline.main"
+}

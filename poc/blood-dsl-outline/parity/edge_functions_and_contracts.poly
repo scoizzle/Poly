@@ -1,0 +1,22 @@
+domain Edge
+uses sqlite 1.2.3
+uses http "v1"
+uses a -2
+uses plain
+
+function total(order: Order, factor: Number = 2) -> Number
+function nested(cb: Callback(foo: Number)) -> Number
+
+Thing: contract {
+  total: function
+}
+
+Binding: bind Thing to Other {
+  total: total
+}
+
+Order: entity {
+  Total: Number
+  public action Pay {
+  }
+}

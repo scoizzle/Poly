@@ -251,17 +251,17 @@ public class NativeIntegerTests {
     }
 
     /// <summary>
-    /// Built in first when the built-in answer is implicit, else declared (amendment 4): nint to long is the implicit
-    /// built-in conversion C# 11 has, and (int)nint keeps IntPtr's declared op_Explicit method (T-16's Method form).
+    /// Built-in conversions answer before IntPtr's declared members in both directions: nint to long is the implicit
+    /// built-in conversion C# 11 has, and (int)nint is its built-in explicit conversion, not IntPtr's op_Explicit.
     /// </summary>
     [Test]
-    public async Task Provider_NintToLongIsImplicitBuiltIn_IntFromNintKeepsTheDeclaredExplicit() {
+    public async Task Provider_NintToLongIsImplicitBuiltIn_IntFromNintIsExplicitBuiltIn() {
         var toLong = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(nint)), Clr(typeof(long)));
         await Assert.That(toLong?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
         await Assert.That(toLong!.Method).IsNull();
         var toInt = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(nint)), Clr(typeof(int)));
         await Assert.That(toInt?.Kind).IsEqualTo(ConversionOperatorKind.Explicit);
-        await Assert.That(toInt!.Method?.Name).IsEqualTo("op_Explicit");
+        await Assert.That(toInt!.Method).IsNull();
         var toDecimal = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(nuint)), Clr(typeof(decimal)));
         await Assert.That(toDecimal?.Kind).IsEqualTo(ConversionOperatorKind.Implicit);
     }

@@ -260,15 +260,6 @@ public class RoslynConversionOracleTests {
         "sbyte", "byte", "short", "ushort", "int", "uint", "long", "ulong", "nint", "nuint", "char", "float", "double", "decimal",
     ];
 
-    /// <summary>Where Poly's rule table states something the compiler does not do. Each names both answers, so the row fails
-    /// when either changes.</summary>
-    private static string? KnownDisagreement(string source, string target, bool isCast) => (source, target, isCast) switch {
-        // C# 11 ignores IntPtr's and UIntPtr's own operators: these conversions are built in, as the table says without the "?".
-        ("long", "nint?", true) or ("nint", "int?", true) => "NullableLifted/Declared/csharp.nullable.lifted/Lossy/System.IntPtr.op_Explicit",
-        ("ulong", "nuint?", true) or ("nuint", "uint?", true) => "NullableLifted/Declared/csharp.nullable.lifted/Lossy/System.UIntPtr.op_Explicit",
-        _ => null,
-    };
-
     [Test]
     public async Task Classification_EveryNumericPair_IsTheRuleTables() {
         string[] types = [.. Numbers, .. Numbers.Select(static type => type + "?")];
@@ -291,9 +282,8 @@ public class RoslynConversionOracleTests {
                 continue;
             compared++;
             var table = FromRuleTable(pair);
-            var known = KnownDisagreement(pair.Source, pair.Target, pair.IsCast);
-            if (known is null ? table != Describe(fact) : table != known || table == Describe(fact))
-                differences.Add($"{pair}: compiler {Describe(fact)}, table {table}, listed {known}");
+            if (table != Describe(fact))
+                differences.Add($"{pair}: compiler {Describe(fact)}, table {table}");
         }
         await Assert.That(string.Join("\n", differences)).IsEmpty();
         await Assert.That(compared).IsGreaterThan(900);

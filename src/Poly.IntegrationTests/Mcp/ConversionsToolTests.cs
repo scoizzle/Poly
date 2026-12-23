@@ -1,0 +1,80 @@
+using System.Text.Json.Nodes;
+
+using Poly.Tests.Hosting;
+
+namespace Poly.IntegrationTests.Mcp;
+
+/// <summary><c>poly_conversions</c> at the wire: there only with a code root, and the command's answer. What it refuses is
+/// <c>Poly.Tests.Hosting.PolyConversionsToolTests</c>' job; one refusal here proves the envelope.</summary>
+public class ConversionsToolTests {
+    private static readonly string[] _default = [
+        "poly_check", "poly_define", "poly_export", "poly_guide", "poly_inspect", "poly_simulate", "poly_workspace",
+    ];
+
+    private static Task<McpClient> StartAsync(params string[] options) => PolyProcess.McpAsync(TimeSpan.FromSeconds(60), options: options);
+
+    private static async Task<string> ToolNamesAsync(McpClient host) =>
+        string.Join(' ', (await host.ToolsListAsync()).Select(static tool => tool["name"]!.GetValue<string>()).Order(StringComparer.Ordinal));
+
+    [Test]
+    public async Task WithoutACodeRoot_TheToolIsNotThere() {
+        using var host = await StartAsync();
+        await host.InitializeAsync();
+
+        await Assert.That(await ToolNamesAsync(host)).IsEqualTo(string.Join(' ', _default));
+    }
+
+    [Test]
+    public async Task WithACodeRoot_PagesHoldTheCommandsJson() {
+        var directory = DemoPackage.Write();
+        var command = await PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll,
+            ["conversions", directory, "--schema", Path.Combine(directory, "schema.sql"), "--json"]));
+        var expected = JsonNode.Parse(command.Stdout)!.AsObject();
+
+        using var host = await StartAsync("--code-root", Path.GetDirectoryName(directory)!);
+        await host.InitializeAsync();
+        await Assert.That(await ToolNamesAsync(host)).IsEqualTo(string.Join(' ', _default.Append("poly_conversions").Order(StringComparer.Ordinal)));
+
+        var listed = new JsonArray();
+        string? cursor = null;
+        do {
+            var arguments = new JsonObject { ["path"] = "demo", ["schema"] = new JsonArray("demo/schema.sql"), ["limit"] = 4, ["cursor"] = cursor };
+            var response = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_conversions", ["arguments"] = arguments }))["result"]!;
+            var page = response["structuredContent"]!.DeepClone().AsObject();
+            await Assert.That(response["content"]!.AsArray().Single()!["text"]!.GetValue<string>()).Contains("Coverage: partial");
+            foreach (var fact in page["conversions"]!.AsArray())
+                listed.Add(fact!.DeepClone());
+            cursor = (string?)page["page"]!["nextCursor"];
+            page.Remove("page");
+            page["conversions"] = expected["conversions"]!.DeepClone();
+            await Assert.That(page.ToJsonString()).IsEqualTo(expected.ToJsonString());
+        } while (cursor is not null);
+        await Assert.That(listed.ToJsonString()).IsEqualTo(expected["conversions"]!.ToJsonString());
+
+        (JsonObject Arguments, string Code)[] refusals = [
+            (new() { ["path"] = "../" }, "PATH_REFUSED"),
+            (new() { ["path"] = "none" }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["limit"] = "4" }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["schema"] = new JsonArray(1) }, "INVALID_ARGUMENT"),
+            (new() { ["path"] = "demo", ["root"] = "/" }, "UNKNOWN_ARGUMENT"),
+            (new(), "INVALID_ARGUMENT"),
+        ];
+        foreach (var (arguments, code) in refusals) {
+            var row = arguments.ToJsonString();
+            var refused = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_conversions", ["arguments"] = arguments }))["result"]!;
+            await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo(code).Because(row);
+            await Assert.That((bool?)refused["isError"]).IsTrue().Because(row);
+        }
+    }
+
+    [Test]
+    public async Task CodeRoot_ThatIsNoDirectoryOrGivenTwice_StopsTheHost() {
+        var directory = HostingTestSupport.TempDir();
+        string[][] invocations = [["--code-root", Path.Combine(directory, "none")], ["--code-root", ""], ["--code-root"], ["--code-root", directory, "--code-root", directory]];
+        foreach (var options in invocations) {
+            var run = await PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, ["mcp", .. options]) { KeepStdinOpen = false });
+            await Assert.That(run.ExitCode).IsEqualTo(1).Because(string.Join(' ', options));
+            await Assert.That(run.Stdout).IsEmpty();
+        }
+    }
+}

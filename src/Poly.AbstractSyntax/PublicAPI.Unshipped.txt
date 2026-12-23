@@ -2217,3 +2217,4 @@ Poly.AbstractSyntax.Analysis.AstMethodDefinition.IsClosedGeneric.get -> bool
 Poly.AbstractSyntax.Analysis.AstMethodDefinition.TryResolveType(Poly.AbstractSyntax.Node! typeNode) -> Poly.Introspection.ITypeDefinition?
 Poly.AbstractSyntax.Analysis.AstMethodDefinition.TypeIdentity.get -> string!
 Poly.AbstractSyntax.Analysis.AstMethodDefinition.CloseType(Poly.Introspection.ITypeDefinition! type) -> Poly.Introspection.ITypeDefinition!
+Poly.AbstractSyntax.Analysis.AstTypeDefinition.FindDeclaredMethod(Poly.AbstractSyntax.Nodes.MethodDefinitionNode! node) -> Poly.AbstractSyntax.Analysis.AstMethodDefinition?

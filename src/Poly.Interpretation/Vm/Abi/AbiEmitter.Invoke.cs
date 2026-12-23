@@ -2526,7 +2526,9 @@ public static partial class AbiEmitter {
             if (parameterType.IsGenericType
                 && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>)) {
                 var rawEnumerable = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
-                var materialized = Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
+                var materialized = IsCharCollection(argument, ctx)
+                    ? Call(RecordCharEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)))
+                    : Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
                 var transformed = EmitConcatArrayTransform(materialized, ctx);
                 if (parameterType.IsAssignableFrom(typeof(object[])))
                     return Convert(transformed, parameterType);

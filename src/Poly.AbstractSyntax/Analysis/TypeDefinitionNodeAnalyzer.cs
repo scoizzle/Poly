@@ -658,6 +658,12 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
         return [.. constructors.Select(constructor => new AstConstructorDefinition(constructor, this))];
     }
 
+    /// <summary>The method view for a declared method node without composing inherited members (which would
+    /// resolve the base chain and can recurse through a cyclic base declaration).</summary>
+    public AstMethodDefinition? FindDeclaredMethod(MethodDefinitionNode node) =>
+        _declaredMethods.Value.OfType<AstMethodDefinition>()
+            .FirstOrDefault(method => ReferenceEquals(method.DefinitionNode, node));
+
     private List<ITypeMethod> BuildDeclaredMethods() {
         var methods = _node.Methods?
             .Select(m => (ITypeMethod)new AstMethodDefinition(m, this))

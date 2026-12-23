@@ -68,8 +68,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         }
         if (node is MethodDefinitionNode methodNode
             && CurrentEnclosing(context) is { } enclosing
-            && enclosing.Methods.OfType<AstMethodDefinition>()
-                .FirstOrDefault(method => ReferenceEquals(method.DefinitionNode, methodNode)) is { } methodDefinition) {
+            && enclosing.FindDeclaredMethod(methodNode) is { } methodDefinition) {
             var stack = context.GetOrAddState(static () => new EnclosingTypeStack());
             stack.Methods.Push(methodDefinition);
             try {
@@ -429,12 +428,12 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private static ITypeDefinition? ResolveCollectionReference(AnalysisContext context, CollectionTypeReference collection) {
-        if (CurrentMethod(context) is { } method && method.TryResolveType(collection) is { } methodCollection)
-            return methodCollection;
-        var element = ResolveNodeType(context, collection.ElementType);
-        if (element is null)
-            return null;
         try {
+            if (CurrentMethod(context) is { } method && method.TryResolveType(collection) is { } methodCollection)
+                return methodCollection;
+            var element = ResolveNodeType(context, collection.ElementType);
+            if (element is null)
+                return null;
             return AstTypeReferenceResolver.TryResolve(collection, context.Layer, context.TypeSystem, CurrentEnclosing(context));
         }
         catch (InvalidOperationException) {
@@ -892,10 +891,18 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         var lengthType = ResolveNodeType(context, newArr.Length);
         if (elemType is Introspection.CommonLanguageRuntime.ClrTypeDefinition elemClr)
             return context.TypeSystem.ClrDefinitionOf(elemClr.RuntimeType.MakeArrayType());
-        if (elemType is not null && elemType is not Introspection.CommonLanguageRuntime.ClrTypeDefinition)
-            return AstTypeReferenceResolver.TryResolve(
-                new CollectionTypeReference(newArr.ElementType, CollectionKind.Array),
-                context.Layer, context.TypeSystem, CurrentEnclosing(context));
+        if (elemType is not null && elemType is not Introspection.CommonLanguageRuntime.ClrTypeDefinition) {
+            var arraySyntax = new CollectionTypeReference(newArr.ElementType, CollectionKind.Array);
+            try {
+                if (CurrentMethod(context) is { } method && method.TryResolveType(arraySyntax) is { } methodArray)
+                    return methodArray;
+                return AstTypeReferenceResolver.TryResolve(
+                    arraySyntax, context.Layer, context.TypeSystem, CurrentEnclosing(context));
+            }
+            catch (InvalidOperationException) {
+                return null;
+            }
+        }
         if (elemType?.FullName is { } fn)
             return context.TypeSystem.Resolve(fn + "[]");
         return null;

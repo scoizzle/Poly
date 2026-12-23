@@ -11,7 +11,7 @@ namespace Poly.Extensions.Ingestion;
 /// and closed enums, never a live node or type definition.
 /// </summary>
 /// <param name="Language">The language of the source.</param>
-/// <param name="Span">Where the converted expression is.</param>
+/// <param name="Span">Where the converted expression is: a text <see cref="SourceSpan"/> or a byte <see cref="SourceRange"/>.</param>
 /// <param name="SourceType">The type converted from, in the language's own spelling.</param>
 /// <param name="TargetType">The type converted to, in the language's own spelling.</param>
 /// <param name="Kind">The neutral classification.</param>
@@ -62,9 +62,8 @@ public sealed record ConversionFact(
     /// implicit and its occurrence. The package root and revision are not in it, so an unchanged document keeps its ids
     /// across checkouts and commits; neither are the category and traits, so better knowledge does not rename a fact.
     /// </summary>
-    public string Id { get; } = ComputeId(
-        Language, Span.Document, Number(Span.Line), Number(Span.Column), Number(Span.EndLine), Number(Span.EndColumn),
-        SourceType, TargetType, Kind.ToString(), Site, IsImplicit ? "implicit" : "explicit", Number(Occurrence));
+    public string Id { get; } = ComputeId(IdentityParts(
+        Language, Span, SourceType, TargetType, Kind, IsImplicit, Site, Occurrence));
 
     internal ConversionFact WithOccurrence(int occurrence) => occurrence == Occurrence ? this : new(
         Language, Span, SourceType, TargetType, Kind, IsImplicit, Site, InnerKind, Category, Traits, Method, Member,
@@ -75,7 +74,23 @@ public sealed record ConversionFact(
         return value;
     }
 
+    private static string[] IdentityParts(
+        string language, SourceSpan span, string sourceType, string targetType, ConversionKind kind, bool isImplicit,
+        string site, int occurrence) {
+        List<string> parts = [language, span.Document];
+        if (span is SourceRange range) {
+            parts.AddRange(["bytes", Number(range.Offset), Number(range.Length)]);
+        }
+        else {
+            parts.AddRange([Number(span.Line), Number(span.Column), Number(span.EndLine), Number(span.EndColumn)]);
+        }
+        parts.AddRange([sourceType, targetType, kind.ToString(), site, isImplicit ? "implicit" : "explicit", Number(occurrence)]);
+        return [.. parts];
+    }
+
     private static string Number(int value) => value.ToString(CultureInfo.InvariantCulture);
+
+    private static string Number(long value) => value.ToString(CultureInfo.InvariantCulture);
 
     // Each part is length-prefixed, so no value can be read as two.
     private static string ComputeId(params ReadOnlySpan<string> parts) {

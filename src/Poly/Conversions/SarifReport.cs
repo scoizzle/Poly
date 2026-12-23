@@ -62,10 +62,15 @@ internal static partial class ConversionReport {
     private static object Location(string document, SourceSpan? span, string? member) => new {
         physicalLocation = new {
             artifactLocation = new { uri = string.Join('/', document.Split('/').Select(Uri.EscapeDataString)), uriBaseId = SourceRoot },
-            region = span is null ? null
-                : new { startLine = span.Line, startColumn = span.Column, endLine = span.EndLine, endColumn = span.EndColumn },
+            region = RegionOf(span),
         },
         logicalLocations = member is null ? null : new[] { new { fullyQualifiedName = member } },
+    };
+
+    private static object? RegionOf(SourceSpan? span) => span switch {
+        null => null,
+        SourceRange range => new { byteOffset = range.Offset, byteLength = range.Length },
+        _ => new { startLine = span.Line, startColumn = span.Column, endLine = span.EndLine, endColumn = span.EndColumn },
     };
 
     /// <summary>The root as a <c>file</c> URI that ends in a slash, which SARIF needs of a base. Not by <see cref="Uri"/>, which

@@ -75,14 +75,8 @@ Poly.Extensions.Ingestion.SourcePackageRequest.Revision.get -> string?
 Poly.Extensions.Ingestion.SourcePackageRequest.Root.get -> string!
 Poly.Extensions.Ingestion.SourcePackageRequest.SourcePackageRequest(string! id, string! root, System.Collections.Generic.IEnumerable<string!>! documents, string? revision = null, System.Collections.Generic.IEnumerable<string!>? references = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? options = null) -> void
 Poly.Extensions.Ingestion.SourceSpan
-Poly.Extensions.Ingestion.SourceSpan.<Clone>$() -> Poly.Extensions.Ingestion.SourceSpan!
-Poly.Extensions.Ingestion.SourceSpan.Column.get -> int
 Poly.Extensions.Ingestion.SourceSpan.Deconstruct(out string! Document, out int Line, out int Column, out int EndLine, out int EndColumn) -> void
 Poly.Extensions.Ingestion.SourceSpan.Document.get -> string!
-Poly.Extensions.Ingestion.SourceSpan.EndColumn.get -> int
-Poly.Extensions.Ingestion.SourceSpan.EndLine.get -> int
-Poly.Extensions.Ingestion.SourceSpan.Equals(Poly.Extensions.Ingestion.SourceSpan? other) -> bool
-Poly.Extensions.Ingestion.SourceSpan.Line.get -> int
 Poly.Extensions.Ingestion.SourceSpan.SourceSpan(string! Document, int Line, int Column, int EndLine, int EndColumn) -> void
 const Poly.Extensions.Ingestion.ConversionSites.Argument = "argument" -> string!
 const Poly.Extensions.Ingestion.ConversionSites.Assignment = "assignment" -> string!
@@ -121,3 +115,30 @@ Poly.Extensions.Ingestion.CoverageTotals.DocumentsWithErrors.get -> int
 Poly.Extensions.Ingestion.CoverageTotals.Members.get -> int?
 Poly.Extensions.Ingestion.CoverageTotals.MembersCovered.get -> int?
 Poly.Extensions.Ingestion.IngestResult.Totals.get -> Poly.Extensions.Ingestion.CoverageTotals!
+Poly.Extensions.Ingestion.SourceRange
+Poly.Extensions.Ingestion.SourceRange.Deconstruct(out string! Document, out long Offset, out long Length) -> void
+Poly.Extensions.Ingestion.SourceRange.Equals(Poly.Extensions.Ingestion.SourceRange? other) -> bool
+Poly.Extensions.Ingestion.SourceRange.Length.get -> long
+Poly.Extensions.Ingestion.SourceRange.Offset.get -> long
+Poly.Extensions.Ingestion.SourceRange.SourceRange(string! document, long offset, long length) -> void
+Poly.Extensions.Ingestion.SourceSpan.SourceSpan(Poly.Extensions.Ingestion.SourceSpan! original) -> void
+Poly.Extensions.Ingestion.SourceSpan.SourceSpan(string! document) -> void
+override Poly.Extensions.Ingestion.SourceRange.<Clone>$() -> Poly.Extensions.Ingestion.SourceRange!
+override Poly.Extensions.Ingestion.SourceRange.Column.get -> int
+override Poly.Extensions.Ingestion.SourceRange.EndColumn.get -> int
+override Poly.Extensions.Ingestion.SourceRange.EndLine.get -> int
+override Poly.Extensions.Ingestion.SourceRange.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.SourceRange.GetHashCode() -> int
+override Poly.Extensions.Ingestion.SourceRange.Line.get -> int
+override Poly.Extensions.Ingestion.SourceRange.ToString() -> string!
+override sealed Poly.Extensions.Ingestion.SourceRange.Equals(Poly.Extensions.Ingestion.SourceSpan? other) -> bool
+static Poly.Extensions.Ingestion.SourceRange.operator !=(Poly.Extensions.Ingestion.SourceRange? left, Poly.Extensions.Ingestion.SourceRange? right) -> bool
+static Poly.Extensions.Ingestion.SourceRange.operator ==(Poly.Extensions.Ingestion.SourceRange? left, Poly.Extensions.Ingestion.SourceRange? right) -> bool
+virtual Poly.Extensions.Ingestion.SourceSpan.<Clone>$() -> Poly.Extensions.Ingestion.SourceSpan!
+virtual Poly.Extensions.Ingestion.SourceSpan.Column.get -> int
+virtual Poly.Extensions.Ingestion.SourceSpan.EndColumn.get -> int
+virtual Poly.Extensions.Ingestion.SourceSpan.EndLine.get -> int
+virtual Poly.Extensions.Ingestion.SourceSpan.EqualityContract.get -> System.Type!
+virtual Poly.Extensions.Ingestion.SourceSpan.Equals(Poly.Extensions.Ingestion.SourceSpan? other) -> bool
+virtual Poly.Extensions.Ingestion.SourceSpan.Line.get -> int
+virtual Poly.Extensions.Ingestion.SourceSpan.PrintMembers(System.Text.StringBuilder! builder) -> bool

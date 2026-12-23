@@ -35,6 +35,15 @@ internal static class ConversionRules {
         if (system.IsSame(source, target))
             return new(ConversionKind.Identity);
 
+        // A bare null literal converts implicitly to any reference type or Nullable<T>, and to nothing else.
+        if (source is NullLiteralTypeDefinition) {
+            if (system.NullableOf(target) is not null)
+                return new(ConversionKind.BuiltIn);
+            return IsValueType(system, target)
+                ? ConversionClassification.None
+                : new(ConversionKind.ReferenceOrBoxing);
+        }
+
         var sourceUnderlying = system.NullableOf(source);
         var targetUnderlying = system.NullableOf(target);
 

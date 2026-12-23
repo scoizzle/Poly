@@ -376,4 +376,52 @@ public class ConversionMetadataTests {
         await Assert.That(declared[0].Method!.Name).IsEqualTo(method);
     }
 
+    [Test]
+    public async Task NullLiteral_ToReferenceType_RecordsImplicitConversion() {
+        const string source = """
+            public class P {
+                public P() { }
+                public string? Field = null;
+                public string? Prop { get; set; }
+                public void Take(object? s) { }
+                public string? Return() => null;
+                public void Run() { this.Prop = null; this.Take(null); }
+            }
+            """;
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var conversions = analysis.GetConversions()
+            .Where(static c => c.SourceType.FullName == "null")
+            .ToArray();
+        await Assert.That(conversions.Length).IsEqualTo(4);
+        await Assert.That(conversions.Count(static c => c.TargetType.FullName == "System.String")).IsEqualTo(3);
+        await Assert.That(conversions.Count(static c => c.TargetType.FullName == "System.Object")).IsEqualTo(1);
+        await Assert.That(conversions.All(static c => c.IsImplicit
+            && c.Kind is ConversionKind.ReferenceOrBoxing
+            && c.Category == "csharp.null"
+            && c.Traits is ConversionTraits.None)).IsTrue();
+    }
+
+    [Test]
+    public async Task NullLiteral_ToNullableTarget_RecordsImplicitConversion() {
+        const string source = """
+            public class P {
+                public P() { }
+                public int? Field = null;
+                public int? Return() => null;
+            }
+            """;
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var conversions = analysis.GetConversions()
+            .Where(static c => c.SourceType.FullName == "null")
+            .ToArray();
+        await Assert.That(conversions.Length).IsEqualTo(2);
+        await Assert.That(conversions.All(static c => c.IsImplicit
+            && c.Kind is ConversionKind.BuiltIn
+            && c.TargetType.FullName.Contains("Nullable")
+            && c.Category == "csharp.null"
+            && c.Traits is ConversionTraits.None)).IsTrue();
+    }
+
 }

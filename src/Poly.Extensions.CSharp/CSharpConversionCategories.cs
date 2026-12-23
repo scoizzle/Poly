@@ -17,6 +17,8 @@ internal sealed class CSharpConversionCategories : IConversionCategoryRule {
         ArgumentNullException.ThrowIfNull(conversion);
         ArgumentNullException.ThrowIfNull(system);
         var (source, target) = (conversion.SourceType, conversion.TargetType);
+        if (IsNullLiteral(source))
+            return (CSharpConversionNames.Null, ConversionTraits.None);
         return conversion.Kind switch {
             ConversionKind.Identity => (CSharpConversionNames.Identity, ConversionTraits.None),
             ConversionKind.ReferenceOrBoxing => (IsValue(source) ? CSharpConversionNames.Boxing : CSharpConversionNames.Reference, ConversionTraits.None),
@@ -78,4 +80,8 @@ internal sealed class CSharpConversionCategories : IConversionCategoryRule {
 
     private static bool IsValue(ITypeDefinition definition) =>
         CSharpTypeSystem.Shared.HasValueSemantics(definition) || CSharpTypeSystem.Shared.IsEnumType(definition);
+
+    // The shared null literal definition has no runtime type and names itself "null".
+    private static bool IsNullLiteral(ITypeDefinition definition) =>
+        definition.Namespace is null && definition.Name == "null";
 }

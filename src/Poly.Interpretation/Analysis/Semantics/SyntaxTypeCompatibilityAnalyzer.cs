@@ -78,6 +78,10 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             [typeof(Or)] = static (a, c, n) => { var x = (Or)n; a.CheckBooleanOperands(c, x.LeftHandValue, x.RightHandValue); },
             [typeof(Assignment)] = static (a, c, n) => {
                 var assignment = (Assignment)n;
+                if (assignment.IsCompound) {
+                    a.CheckCompoundAssign(c, assignment);
+                    return;
+                }
                 if (assignment.Destination is Member destination)
                     a.CheckAssign(c, assignment, destination);
                 if (assignment.Destination is Variable variable)
@@ -754,6 +758,35 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             $"cannot assign '{rhsType.Name}' to variable '{variable.Name}' (incompatible with prior '{priorType.Name}')");
     }
 
+    private void CheckCompoundAssign(AnalysisContext context, Assignment assignment) {
+        var destination = assignment.Destination;
+        if (destination is Variable variable
+            && StoredLambdaBinding.BindingOf(context, variable) is Variable { IsConst: true }) {
+            Report(context, assignment,
+                $"compound assignment cannot write constant local '{variable.Name}'");
+            return;
+        }
+        var destDef = CompoundAssignmentConversion.DestinationType(destination, context);
+        if (destDef is null)
+            return;
+        var conversion = CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem);
+        // An unresolved operand or operator result already named by an earlier pass
+        // keeps that error alone; the compound refusal repeats only when nothing else covers it.
+        if (conversion is CompoundConversionKind.None
+            || (conversion is CompoundConversionKind.Unresolved
+                && !HasExistingError(context, assignment.Value)))
+            Report(context, assignment,
+                $"compound assignment cannot convert the operator result to '{DestinationLabel(destination)}'");
+    }
+
+    private static string DestinationLabel(Node destination) => destination switch {
+        Member member => member.MemberName,
+        Variable variable => variable.Name,
+        Parameter parameter => parameter.Name,
+        IndexAccess indexAccess => indexAccess.ToString(),
+        _ => "destination",
+    };
+
     private static string TypeLabel(Type? type) => type?.Name ?? "unknown";
 
     private void CheckAssign(AnalysisContext context, Assignment assignment, Member destination) {
@@ -763,18 +796,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             ?? (target is null ? null : context.TypeSystem.ClrDefinitionOf(target));
         var srcDef = context.GetResolvedType(context.GetEffectiveNode(assignment.Value))
             ?? (rhs is null ? null : context.TypeSystem.ClrDefinitionOf(rhs));
-        if (assignment.IsCompound) {
-            var conversion = CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem);
-            // An unresolved operand or operator result already named by an earlier pass
-            // keeps that error alone; the compound refusal repeats only when nothing else covers it.
-            if (destDef is not null
-                && (conversion is CompoundConversionKind.None
-                    || (conversion is CompoundConversionKind.Unresolved
-                        && !HasExistingError(context, assignment.Value))))
-                Report(context, assignment,
-                    $"compound assignment cannot convert the operator result to '{destination.MemberName}'");
-            return;
-        }
         if (destDef is null || srcDef is null) return;
         if (assignment.Value is Constant { Value: null } && AcceptsNull(destDef))
             return;

@@ -15,8 +15,11 @@ namespace Poly.Interpretation.Vm.Abi;
 public static partial class AbiEmitter {
 
     private static Expression EmitAssignment(Assignment a, Context ctx) {
+        var compoundKind = a.IsCompound && ctx.Analysis is { } analysis
+            ? CompoundAssignmentConversion.Classify(a, analysis, analysis.TypeSystem)
+            : CompoundConversionKind.None;
         if (a.Destination is IndexAccess indexAccess)
-            return EmitIndexAssignment(a, indexAccess, ctx);
+            return EmitIndexAssignment(a, indexAccess, compoundKind, ctx);
 
         if (a.Destination is Member member) {
             var resolved = ctx.Analysis?.GetResolvedMember(member);
@@ -59,8 +62,7 @@ public static partial class AbiEmitter {
 
             var memberTypeDef = resolved.MemberTypeDefinition;
             var clrMemberType = memberTypeDef.GetRuntimeType();
-            var compoundExplicit = ctx.Analysis is { } analysis
-                && CompoundAssignmentConversion.Classify(a, analysis, analysis.TypeSystem) is CompoundConversionKind.Explicit;
+            var compoundExplicit = compoundKind is CompoundConversionKind.Explicit;
             var writeValue = clrMemberType is not null
                 && Nullable.GetUnderlyingType(clrMemberType) is { } memberUnderlying
                 ? NullableMemberWrite(a.Value, valueSlot.RingSlot, clrMemberType, memberUnderlying, compoundExplicit, ctx)
@@ -84,7 +86,7 @@ public static partial class AbiEmitter {
             int parameterValueIndex = ctx.RingDepth - 1;
             parameterValue.Add(compiledParameterValue);
             var written = parameterStorage.Write(
-                ctx, AssignedValue(ctx, destParameter, a.Value, parameterValueIndex, compiledParameterValue));
+                ctx, AssignedValue(ctx, destParameter, a.Value, parameterValueIndex, compiledParameterValue, compoundKind));
             return parameterValue.Then(written);
         }
 
@@ -100,7 +102,7 @@ public static partial class AbiEmitter {
         var compiled = CacheDefinition(a, destVar, ctx) ?? CompileNode(a.Value, ctx);
         int valueIndex = ctx.RingDepth - 1;
         value.Add(compiled);
-        var result = destination.Write(ctx, AssignedValue(ctx, destVar, a.Value, valueIndex, compiled));
+        var result = destination.Write(ctx, AssignedValue(ctx, destVar, a.Value, valueIndex, compiled, compoundKind));
         return value.Then(result);
     }
 
@@ -154,7 +156,8 @@ public static partial class AbiEmitter {
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static Expression EmitIndexAssignment(Assignment a, IndexAccess indexAccess, Context ctx) {
+    private static Expression EmitIndexAssignment(
+        Assignment a, IndexAccess indexAccess, CompoundConversionKind compoundKind, Context ctx) {
         var ring = ctx.OpenRing();
         // A promoted array's element store is the CLR local indexed, mirroring the read.
         ParameterExpression? cachedArray = null;
@@ -164,12 +167,25 @@ public static partial class AbiEmitter {
         var idxSlot = ring.AddValue(CompileNode(
             indexAccess.Arguments.Length > 0 ? indexAccess.Arguments[0] : new Constant(0), ctx));
         var valSlot = ring.AddValue(CompileNode(a.Value, ctx));
+        var sourceClr = a.Value is Constant { Value: null } ? null : ctx.ClrTypeOf(a.Value);
+        bool compoundConversion = compoundKind is CompoundConversionKind.Implicit or CompoundConversionKind.Explicit;
 
         if (IsListStorageType(ctx.Analysis?.GetResolvedType(indexAccess.Value))
             && indexAccess.Arguments.Length == 1 && arrSlot is not null
             && ctx.Analysis?.GetResolvedType(indexAccess) is { } listElement) {
             var listObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(arrSlot.Value.Read, typeof(int)));
-            var elementObj = CollectionElementObject(a.Value, valSlot.Read, listElement, ctx);
+            var listElementClr = listElement.GetRuntimeType();
+            Type? elementSourceClr = null;
+            if (compoundConversion && sourceClr is not null && listElementClr is not null
+                && NeedsCompoundConversion(sourceClr, listElementClr, compoundKind)) {
+                var convertedWord = ConvertRingWord(
+                    valSlot.Read, sourceClr, listElementClr, a.Value, ctx,
+                    explicitAllowed: compoundKind is CompoundConversionKind.Explicit, frameWord: true);
+                ring.AddUncounted(Assign(valSlot.Read, convertedWord));
+                elementSourceClr = listElementClr;
+            }
+            var elementObj = CollectionElementObject(
+                a.Value, valSlot.Read, listElement, ctx, elementSourceClr);
             var write = Call(CollectionItemWriteInfo, listObj, Convert(idxSlot.Read, typeof(int)), elementObj);
             var listStoreSlot = arrSlot.Value;
             ctx.RingDepth = listStoreSlot.RingSlot + 1;
@@ -181,7 +197,16 @@ public static partial class AbiEmitter {
             : null;
         bool valueIsIeee = RingCodec.IsIeee(a.Value, ctx.Analysis);
         // A null literal has no type of its own: it is the element type's null.
-        var valueClr = a.Value is Constant { Value: null } ? elemType ?? typeof(object) : ctx.ClrTypeOf(a.Value);
+        var valueClr = a.Value is Constant { Value: null } ? elemType ?? typeof(object) : sourceClr;
+        if (compoundConversion && sourceClr is not null && elemType is not null
+            && NeedsCompoundConversion(sourceClr, elemType, compoundKind)) {
+            var convertedWord = ConvertRingWord(
+                valSlot.Read, sourceClr, elemType, a.Value, ctx,
+                explicitAllowed: compoundKind is CompoundConversionKind.Explicit, frameWord: true);
+            ring.AddUncounted(Assign(valSlot.Read, convertedWord));
+            valueClr = elemType;
+            valueIsIeee = RingCodec.IsIeee(elemType);
+        }
         Expression store;
         if (cachedStore)
             store = RingCodec.CachedElementWrite(
@@ -213,6 +238,14 @@ public static partial class AbiEmitter {
     private static bool IsReplaced(Node node, Context ctx) =>
         ctx.Analysis?.GetNodeReplacement(node) is { } replacement && replacement != node;
 
+    /// <summary>Whether a valid compound assignment's result needs an explicit conversion step
+    /// before it is stored: the explicit §12.21.4 branch always does, and an implicit branch does
+    /// when a value-type representation changes (reference handles already share one word).</summary>
+    private static bool NeedsCompoundConversion(
+        Type source, Type target, CompoundConversionKind kind) =>
+        source != target
+        && (kind is CompoundConversionKind.Explicit || source.IsValueType || target.IsValueType);
+
     /// <summary>
     /// The compiled value at the variable's own representation. The emitter's own type
     /// says how the value was <em>encoded</em> (<c>double</c>, <c>float</c>, or the word),
@@ -224,8 +257,24 @@ public static partial class AbiEmitter {
     /// cell-backed local, whose register holds the cell handle).
     /// </summary>
     private static Expression AssignedValue(
-        Context ctx, Node destination, Node value, int valueIndex, Expression compiled) {
+        Context ctx, Node destination, Node value, int valueIndex, Expression compiled,
+        CompoundConversionKind compoundKind = CompoundConversionKind.None) {
         var emitted = ctx.RingVar(valueIndex, RingCodec.SlotTypeOf(compiled.Type));
+        if (compoundKind is CompoundConversionKind.Implicit or CompoundConversionKind.Explicit
+            && ctx.Analysis is not null) {
+            var sourceClr = ctx.StaticClrTypeOf(value)
+                ?? throw new VmCompileRejectedException(
+                    $"cannot resolve the type of the assigned value '{value}'.", at: value);
+            var destinationClr = ctx.StaticClrTypeOf(destination)
+                ?? throw new VmCompileRejectedException(
+                    $"cannot resolve the type of assignment destination '{destination}'.", at: destination);
+            if (NeedsCompoundConversion(sourceClr, destinationClr, compoundKind)) {
+                var place = new SlotLocation.Ring(valueIndex, RingCodec.SlotTypeOf(compiled.Type));
+                var source = Value.WithForm(LocalType.Of(sourceClr), Expression.Empty(), emitted, place);
+                return ConvertBoundary(source, sourceClr, destinationClr, value, ctx,
+                    explicitAllowed: compoundKind is CompoundConversionKind.Explicit, frameWord: false);
+            }
+        }
         var destType = ctx.SlotTypeOf(destination);
         // A bool? local cannot be assigned the 0/1 long a comparison leaves.
         // Convert(long, bool) does not exist; the nullable operand does the 0/1 test.

@@ -573,6 +573,62 @@ public class ConversionBoundaryVmTests {
     }
 
     [Test]
+    [Arguments("byte b = 250; b += 10; return b;", 4L)]
+    [Arguments("short s = 1; s -= 3; return s;", -2L)]
+    [Arguments("char c = 'a'; c += 'b'; return (int)c;", 195L)]
+    [Arguments("byte? nb = 250; nb += 10; return nb ?? -1;", 4L)]
+    [Arguments("var a = new byte[1]; a[0] = 250; a[0] += 10; return a[0];", 4L)]
+    [Arguments("byte[] a = new byte[1]; a[0] = 250; a[0] += 10; return a[0];", 4L)]
+    public async Task CompoundLocalOrIndexWrite_MatchesCSharp(string body, long expected) =>
+        await AssertSourceAndVm(With(body), expected);
+
+    [Test]
+    [Arguments("byte b = 250; b += 300; return b;")]
+    [Arguments("byte b = 250; b += 1.5; return b;")]
+    [Arguments("byte b = 250; int x = 10; b += x; return b;")]
+    [Arguments("var a = new byte[1]; a[0] = 250; a[0] += 300; return a[0];")]
+    [Arguments("byte[] a = new byte[1]; a[0] = 250; a[0] += 1.5; return a[0];")]
+    public async Task CompoundLocalOrIndexWrite_InvalidResultConversion_IsRefused(string body) =>
+        await AssertTypeRefusalAtPosition(With(body));
+
+    [Test]
+    public async Task CompoundParameterWrite_MatchesCSharp() {
+        const string Types = """
+            public class CompoundParameterHost {
+                public CompoundParameterHost() { }
+                public byte Add(byte b) { b += 10; return b; }
+            }
+            """;
+        var source = Types + "\n"
+            + With("byte b = 250; return new CompoundParameterHost().Add(b);");
+        await AssertSourceAndVm(source, 4L);
+    }
+
+    [Test]
+    public async Task CompoundParameterWrite_InvalidResultConversion_IsRefused() {
+        const string Types = """
+            public class CompoundParameterHost {
+                public CompoundParameterHost() { }
+                public byte Add(byte b) { b += 300; return b; }
+            }
+            """;
+        var source = Types + "\n"
+            + With("byte b = 250; return new CompoundParameterHost().Add(b);");
+        var unit = CSharpScript.ReadUnit(source);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var errors = analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+        await Assert.That(errors.Length).IsEqualTo(1);
+        await Assert.That(errors[0].Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
+        await Assert.That(errors[0].Node.Location).IsNotNull();
+        var add = unit.Types.SelectMany(t => t.Methods ?? []).Single(m => m.Name == "Add");
+        var rejected = Assert.Throws<VmCompileRejectedException>(
+            () => CSharpInterpreter.Compile(add.Body!, analysis, CompilationMode.Normal));
+        await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
+        await Assert.That(rejected.At).IsNotNull();
+        await Assert.That(rejected.At!.Location).IsNotNull();
+    }
+
+    [Test]
     [Arguments("var q = new Q(); q.B = 250; q.B = q.B + 10; return q.B;")]
     [Arguments("var q = new Q(); q.PB = 250; q.PB = q.PB + 10; return q.PB;")]
     public async Task PlainMemberWrite_WithOperatorResult_IsRefused(string body) =>

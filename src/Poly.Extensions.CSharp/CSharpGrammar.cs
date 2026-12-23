@@ -441,6 +441,10 @@ public static class CSharpGrammar {
         b.Define("expr-relational")
             .Pattern("relational").LeftAssoc("expr-shift",
                 CSharpTokenKind.Lt, CSharpTokenKind.Gt, CSharpTokenKind.LtEq, CSharpTokenKind.GtEq).Commit()
+            .Pattern("type-is-null").Ref("expr-shift").Kind(CSharpTokenKind.KwIs).Kind(CSharpTokenKind.KwNull).Commit()
+            .Pattern("type-is-not-null").Ref("expr-shift").Kind(CSharpTokenKind.KwIs)
+                .Word(CSharpTokenKind.Identifier, "not", static token => string.Equals(token.Text, "not", StringComparison.Ordinal))
+                .Kind(CSharpTokenKind.KwNull).Commit()
             .Pattern("type-is").Ref("expr-shift").Kind(CSharpTokenKind.KwIs).Ref("type")
                 .Optional(V(CSharpTokenKind.Identifier, "var")).Commit()
             .Pattern("type-as").Ref("expr-shift").Kind(CSharpTokenKind.KwAs).Ref("type").Commit();

@@ -1057,3 +1057,53 @@ Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules.IsCompoundAssign
 Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules.IsPredefinedOperator(Poly.Introspection.ITypeSystem! system, Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! destinationType, Poly.Introspection.ITypeDefinition! rightType) -> bool
 Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules.IsNullLiteral(Poly.Introspection.ITypeDefinition! definition) -> bool
 Poly.Interpretation.Analysis.Semantics.IConversionCategoryRule.IsCrossFamilyConversion(Poly.Interpretation.Analysis.Semantics.ConversionMetadata! conversion) -> bool
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisExtensions
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseNullFlowAnalysis() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetNullState(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetNullStateAfter(Poly.AbstractSyntax.Node! point, Poly.AbstractSyntax.Node! binding) -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisPass
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisPass.Analyze(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisPass.NullFlowAnalysisPass() -> void
+Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisPass.PassName.get -> string!
+Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata
+Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata!
+Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Interpretation.Analysis.Nullability.NullState>! States) -> void
+Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.Equals(Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata? other) -> bool
+Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.NullFlowPointMetadata(System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Interpretation.Analysis.Nullability.NullState>! States) -> void
+Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.States.get -> System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Interpretation.Analysis.Nullability.NullState>!
+Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.States.init -> void
+Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Interpretation.Analysis.Nullability.NullState.MaybeNull = 2 -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Interpretation.Analysis.Nullability.NullState.NotNull = 1 -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Interpretation.Analysis.Nullability.NullState.Unknown = 0 -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Interpretation.Analysis.Nullability.NullStateMetadata
+Poly.Interpretation.Analysis.Nullability.NullStateMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Nullability.NullStateMetadata!
+Poly.Interpretation.Analysis.Nullability.NullStateMetadata.Deconstruct(out Poly.Interpretation.Analysis.Nullability.NullState State) -> void
+Poly.Interpretation.Analysis.Nullability.NullStateMetadata.Equals(Poly.Interpretation.Analysis.Nullability.NullStateMetadata? other) -> bool
+Poly.Interpretation.Analysis.Nullability.NullStateMetadata.NullStateMetadata(Poly.Interpretation.Analysis.Nullability.NullState State) -> void
+Poly.Interpretation.Analysis.Nullability.NullStateMetadata.State.get -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Interpretation.Analysis.Nullability.NullStateMetadata.State.init -> void
+Poly.Interpretation.Analysis.Nullability.NullStates
+Poly.Interpretation.Analysis.Semantics.INullabilityRules
+Poly.Interpretation.Analysis.Semantics.INullabilityRules.DeclaredNullState(Poly.Introspection.ITypeDefinition! definition, bool annotated) -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Interpretation.Analysis.Semantics.INullabilityRules.IsReferenceType(Poly.Introspection.ITypeDefinition! definition) -> bool
+const Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisPass.Id = "NullFlow" -> string!
+override Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Nullability.NullStateMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Nullability.NullStateMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Nullability.NullStateMetadata.ToString() -> string!
+static Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisExtensions.GetNullState(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Analysis.Nullability.NullState
+static Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisExtensions.GetNullStateAfter(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node! point, Poly.AbstractSyntax.Node! binding) -> Poly.Interpretation.Analysis.Nullability.NullState
+static Poly.Interpretation.Analysis.Nullability.NullFlowAnalysisExtensions.UseNullFlowAnalysis(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.operator !=(Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata? left, Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata.operator ==(Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata? left, Poly.Interpretation.Analysis.Nullability.NullFlowPointMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Nullability.NullStateMetadata.operator !=(Poly.Interpretation.Analysis.Nullability.NullStateMetadata? left, Poly.Interpretation.Analysis.Nullability.NullStateMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Nullability.NullStateMetadata.operator ==(Poly.Interpretation.Analysis.Nullability.NullStateMetadata? left, Poly.Interpretation.Analysis.Nullability.NullStateMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Nullability.NullStates.IsNotNull(Poly.Interpretation.Analysis.Nullability.NullState state) -> bool
+static Poly.Interpretation.Analysis.Nullability.NullStates.Join(Poly.Interpretation.Analysis.Nullability.NullState left, Poly.Interpretation.Analysis.Nullability.NullState right) -> Poly.Interpretation.Analysis.Nullability.NullState
+static Poly.Interpretation.Analysis.Nullability.NullStates.MayBeNull(Poly.Interpretation.Analysis.Nullability.NullState state) -> bool
+static Poly.Interpretation.Analysis.Nullability.NullStates.Normalize(Poly.Interpretation.Analysis.Nullability.NullState state) -> Poly.Interpretation.Analysis.Nullability.NullState

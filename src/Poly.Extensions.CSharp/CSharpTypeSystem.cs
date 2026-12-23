@@ -15,6 +15,7 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     Poly.Interpretation.Analysis.Semantics.ITypeShapeRules,
     Poly.Interpretation.Analysis.Semantics.IShiftCountRules,
     Poly.Interpretation.Analysis.Semantics.INumericConversionRules,
+    Poly.Interpretation.Analysis.Semantics.INullabilityRules,
     Poly.Interpretation.Analysis.Semantics.IImplicitUsings {
     public static CSharpTypeSystem Shared { get; } = new();
 
@@ -169,6 +170,39 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     /// <summary>The C# simple type a CLR runtime type denotes; any other type is none.</summary>
     internal static SimpleType? SimpleTypeOf(Type? type) =>
         type is not null && SimpleTypes.TryGetValue(type, out var simple) ? simple : null;
+
+    /// <summary>C#'s reference-vs-value nullability: CLR value types are not references; a declaration
+    /// is a reference unless it is an enum or struct, and an annotated reference is maybe null while
+    /// an unannotated one is non-null (nullable context enabled). A value-type <c>Nullable&lt;T&gt;</c>
+    /// stays maybe null without changing its <see cref="NullableOf"/> meaning.</summary>
+    public bool IsReferenceType(ITypeDefinition definition) {
+        ArgumentNullException.ThrowIfNull(definition);
+        return definition switch {
+            ClrTypeDefinition clr => !clr.RuntimeType.IsValueType && Nullable.GetUnderlyingType(clr.RuntimeType) is null,
+            Poly.AbstractSyntax.Analysis.AstTypeDefinition declared => declared.Form
+                is not (Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum or Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Struct),
+            _ => false,
+        };
+    }
+
+    public Poly.Interpretation.Analysis.Nullability.NullState DeclaredNullState(
+        ITypeDefinition definition, bool annotated) {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (!IsReferenceType(definition)) {
+            if (definition is ClrTypeDefinition clr)
+                return Nullable.GetUnderlyingType(clr.RuntimeType) is not null
+                    ? Poly.Interpretation.Analysis.Nullability.NullState.MaybeNull
+                    : Poly.Interpretation.Analysis.Nullability.NullState.NotNull;
+            if (definition is Poly.AbstractSyntax.Analysis.AstTypeDefinition declared
+                && declared.Form is Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum
+                    or Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Struct)
+                return Poly.Interpretation.Analysis.Nullability.NullState.NotNull;
+            return Poly.Interpretation.Analysis.Nullability.NullState.Unknown;
+        }
+        return annotated
+            ? Poly.Interpretation.Analysis.Nullability.NullState.MaybeNull
+            : Poly.Interpretation.Analysis.Nullability.NullState.NotNull;
+    }
 
     /// <summary>A CLR enum, or a declaration written as an enum.</summary>
     public bool IsEnumType(ITypeDefinition definition) => definition switch {

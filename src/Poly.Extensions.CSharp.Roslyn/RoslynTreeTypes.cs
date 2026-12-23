@@ -14,8 +14,10 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// questions the shared conversion rule table asks, and names the resulting conversions with
 /// <see cref="CSharpConversionNames"/> so the vocabulary is the one Poly's C# surface already publishes.
 /// </summary>
-internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, INullLiteralConversionRules, IConstantConversionRules, IConversionCategoryRule, ICompoundAssignmentRules {
-    private readonly Dictionary<ITypeSymbol, RoslynTypeDefinition> _definitions = new(SymbolEqualityComparer.Default);
+internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, INullLiteralConversionRules, IConstantConversionRules, IConversionCategoryRule, ICompoundAssignmentRules, INullabilityRules {
+    // Nullability annotations are part of a definition's symbol fact (for INullabilityRules), while
+    // identity (IsSame) still ignores them through SymbolEqualityComparer.Default.
+    private readonly Dictionary<ITypeSymbol, RoslynTypeDefinition> _definitions = new(SymbolEqualityComparer.IncludeNullability);
     private readonly Dictionary<RoslynFormKind, RoslynFormType> _forms = [];
 
     internal RoslynFormType Form(RoslynFormKind kind) {
@@ -340,6 +342,37 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
             return 0;
         return CSharpTypeSystem.CompareIntegralTargets(
             ShapeOf(NullableOf(first) ?? first), ShapeOf(NullableOf(second) ?? second));
+    }
+
+    // ── INullabilityRules ──
+
+    public bool IsReferenceType(ITypeDefinition definition) {
+        ArgumentNullException.ThrowIfNull(definition);
+        return definition is RoslynTypeDefinition { Symbol.IsReferenceType: true };
+    }
+
+    public Poly.Interpretation.Analysis.Nullability.NullState DeclaredNullState(
+        ITypeDefinition definition, bool annotated) {
+        ArgumentNullException.ThrowIfNull(definition);
+        if (definition is not RoslynTypeDefinition roslyn)
+            return Poly.Interpretation.Analysis.Nullability.NullState.Unknown;
+        var symbol = roslyn.Symbol;
+        if (symbol is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+            return Poly.Interpretation.Analysis.Nullability.NullState.MaybeNull;
+        if (symbol.IsReferenceType) {
+            if (symbol.NullableAnnotation == NullableAnnotation.Annotated || annotated)
+                return Poly.Interpretation.Analysis.Nullability.NullState.MaybeNull;
+            if (symbol.NullableAnnotation == NullableAnnotation.NotAnnotated)
+                return Poly.Interpretation.Analysis.Nullability.NullState.NotNull;
+            return Poly.Interpretation.Analysis.Nullability.NullState.Unknown;
+        }
+        if (symbol.IsValueType)
+            return Poly.Interpretation.Analysis.Nullability.NullState.NotNull;
+        if (symbol is ITypeParameterSymbol)
+            return annotated
+                ? Poly.Interpretation.Analysis.Nullability.NullState.MaybeNull
+                : Poly.Interpretation.Analysis.Nullability.NullState.Unknown;
+        return Poly.Interpretation.Analysis.Nullability.NullState.Unknown;
     }
 
     // ── ITypeShapeRules ──

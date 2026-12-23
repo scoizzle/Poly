@@ -1,6 +1,7 @@
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
+using Poly.Interpretation.Analysis.Nullability;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.CSharp;
 using Poly.Interpretation.Vm;
@@ -472,6 +473,7 @@ public class InterpretationStabilizationTests {
             IteratorLegalityAnalyzer.Id,
             CallSiteCatalogAnalyzer.Id,
             DefiniteAssignmentAnalyzer.Id,
+            NullFlowAnalysisPass.Id,
         ];
         await Assert.That(string.Join(",", CSharpInterpreter.Analyzer.PassNames)).IsEqualTo(string.Join(",", expected));
     }

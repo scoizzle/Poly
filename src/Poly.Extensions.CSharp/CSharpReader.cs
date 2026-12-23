@@ -1094,7 +1094,8 @@ public static class CSharpReader {
                     or "expr-bitand" or "expr-equality":
                     return FoldLeftAssoc(match);
                 case "expr-relational":
-                    return match.PatternName is "type-is" or "type-as" ? FoldTypeTest(match) : FoldLeftAssoc(match);
+                    return match.PatternName is "type-is" or "type-is-null" or "type-is-not-null" or "type-as"
+                        ? FoldTypeTest(match) : FoldLeftAssoc(match);
                 case "expr-shift": {
                         var acc = FoldExpr(match.Children[0]);
                         foreach (var tail in match.Children.Skip(1)) {
@@ -1120,6 +1121,10 @@ public static class CSharpReader {
 
         private Node FoldTypeTest(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var operand = FoldExpr(match.Children[0]);
+            if (match.PatternName == "type-is-null")
+                return new Equal(operand, new Constant(null)) { Location = LocationOf(match) };
+            if (match.PatternName == "type-is-not-null")
+                return new NotEqual(operand, new Constant(null)) { Location = LocationOf(match) };
             var type = FoldType(match.Children[1]);
             if (match.PatternName == "type-as")
                 return new TypeAs(operand, type);

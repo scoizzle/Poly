@@ -299,4 +299,23 @@ internal static class PlSqlFixtures {
         END queries;
         /
         """;
+
+    /// <summary>Conditional compilation around and inside declarations, fields named by a reserved word, MOD and privileges to create.</summary>
+    public const string RealCode = """
+        grant create view, create procedure to u;
+        CREATE PACKAGE BODY real_code IS
+          $IF $$a $THEN SUBTYPE s IS VARCHAR2(9); $ELSIF $$b $THEN FUNCTION f(x NUMBER) RETURN NUMBER; $ELSE $ERROR 'no' $END $END
+          $IF $$a $THEN g $ELSE h $END NUMBER;
+          SUBTYPE t IS $IF $$a $THEN NUMBER; $ELSE DATE; $END i NUMBER;
+          TYPE r IS RECORD (type VARCHAR2(5), subtype NUMBER); v r;
+          PROCEDURE p(type NUMBER, y $IF $$a $THEN NUMBER $ELSE DATE $END) IS BEGIN i := UPPER(v.type); END;
+          PROCEDURE q(type NUMBER) IS
+          BEGIN
+            IF ((i MOD 64) <> '3') THEN v.type := type; END IF;
+            q(type => '1');
+            UPDATE nowhere SET type = 1 WHERE ((type) = 2);
+          END q;
+        END real_code;
+        /
+        """;
 }

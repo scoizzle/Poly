@@ -208,7 +208,8 @@ internal static class PlSqlTokenAccount {
             return true;
         return token.Kind switch {
             PlSqlTokenKind.Identifier or PlSqlTokenKind.QuotedIdentifier => holder is PlSqlName name ? name.Folded == token.Folded()
-                : FormWords.Contains(token.Folded()) || (IsSqlForm(holder) && SqlWords.Contains(token.Folded())),
+                : FormWords.Contains(token.Folded()) || (IsSqlForm(holder) && SqlWords.Contains(token.Folded()))
+                    || (holder is PlSqlBinary { Operator: PlSqlBinaryOperator.Modulo } && token.IsWord("MOD")),
             PlSqlTokenKind.Number => holder is PlSqlNumberLiteral number && token.Text.SequenceEqual(number.Text),
             PlSqlTokenKind.String => holder is PlSqlStringLiteral or PlSqlDatetimeLiteral or PlSqlIntervalLiteral,
             PlSqlTokenKind.Bind => holder is PlSqlBindExpression bind && bind.Name == token.Folded(),

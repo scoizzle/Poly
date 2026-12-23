@@ -38,7 +38,7 @@ internal static partial class PlSqlFold {
 
     private static PlSqlName Name(Match match) => Name(match.Captures["name"][0]);
 
-    private static PlSqlName NameIn(Match match) => Name(Child(match, "name"));
+    private static PlSqlName NameIn(Match match) => Name(Find(match, "name") ?? Child(match, "any-name"));
 
     public static PlSqlQualifiedName QualifiedName(Match match) =>
         new(RangeOf(match), [NameIn(match), .. match.Children.Where(static child => child.RuleName == "name-part").Select(Name)]);
@@ -48,7 +48,8 @@ internal static partial class PlSqlFold {
     private static PlSqlExpression ExpressionIn(Match match) => Expression(Child(match, "expression"));
 
     public static PlSqlExpression Expression(Match match) => match.RuleName switch {
-        "expression" or "conjunction" or "sum" or "product" => Chain(match),
+        "expression" or "conjunction" or "sum" => Chain(match),
+        "product" => Product(match),
         "negation" when match.PatternName == "not" => new PlSqlUnary(RangeOf(match), PlSqlUnaryOperator.Not, Expression(match.Children[0])),
         "negation" => Expression(match.Children[0]),
         "comparison" => Comparison(match),
@@ -67,6 +68,19 @@ internal static partial class PlSqlFold {
         return left;
     }
 
+    private static PlSqlExpression Product(Match match) {
+        var left = Expression(match.Children[0]);
+        foreach (var factor in match.Children.Skip(1)) {
+            left = new PlSqlBinary(new(match.Tokens[0].Index, RangeOf(factor).End), factor.PatternName switch {
+                "multiply" => PlSqlBinaryOperator.Multiply,
+                "divide" => PlSqlBinaryOperator.Divide,
+                "modulo" => PlSqlBinaryOperator.Modulo,
+                _ => throw Unknown(factor),
+            }, left, Expression(factor.Children[0]));
+        }
+        return left;
+    }
+
     private static PlSqlBinaryOperator OperatorOf(PlSqlTokenKind kind) => kind switch {
         PlSqlTokenKind.Or => PlSqlBinaryOperator.Or,
         PlSqlTokenKind.And => PlSqlBinaryOperator.And,
@@ -79,8 +93,6 @@ internal static partial class PlSqlFold {
         PlSqlTokenKind.Plus => PlSqlBinaryOperator.Add,
         PlSqlTokenKind.Minus => PlSqlBinaryOperator.Subtract,
         PlSqlTokenKind.Concat => PlSqlBinaryOperator.Concatenate,
-        PlSqlTokenKind.Star => PlSqlBinaryOperator.Multiply,
-        PlSqlTokenKind.Slash => PlSqlBinaryOperator.Divide,
         _ => throw new UnreachableException($"{kind} is not a binary operator."),
     };
 
@@ -173,7 +185,7 @@ internal static partial class PlSqlFold {
         return target;
     }
 
-    private static PlSqlArgument Argument(Match match) => new(RangeOf(match), Optional(match, "name", Name), ExpressionIn(match));
+    private static PlSqlArgument Argument(Match match) => new(RangeOf(match), Optional(match, "any-name", Name), ExpressionIn(match));
 
     // Types.
 

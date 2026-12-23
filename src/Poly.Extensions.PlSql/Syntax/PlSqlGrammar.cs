@@ -39,9 +39,15 @@ internal static partial class PlSqlGrammar {
     private static void DefineNames(GrammarBuilder<PlSqlToken, PlSqlTokenKind> table) {
         table.Define("name").Pattern("name").Predicate(static token => token.IsName, "name").Commit();
         // After a dot nothing but a name can follow, so a reserved word is one there: user_errors.type.
+        // TYPE and SUBTYPE start a declaration and nothing else, so elsewhere each is a name. Table D-1 reserves them, yet Oracle
+        // compiles them as fields and columns.
+        table.Define("any-name").Pattern("name").Predicate(static token => IsAnyName(token), "name").Commit();
+        table.Define("column-name").Pattern("name").Ref("any-name").Repeat("name-part").Commit();
         table.Define("name-part").Pattern("part").Kind(Dot).Predicate(static token => token.IsName || token.IsReserved, "name").Commit();
         table.Define("qualified-name").Pattern("name").Name().Repeat("name-part").Commit();
     }
+
+    private static bool IsAnyName(PlSqlToken token) => token.IsName || token.Kind is PlSqlTokenKind.Type or Subtype;
 
     // One rule per precedence level, loosest first.
     private static void DefineExpressions(GrammarBuilder<PlSqlToken, PlSqlTokenKind> table) {
@@ -69,7 +75,12 @@ internal static partial class PlSqlGrammar {
         table.Define("expression-list").Pattern("list").Kind(LeftParen).Ref("expression").Repeat("next-expression").Kind(RightParen).Commit();
         table.Define("next-expression").Pattern("next").Kind(Comma).Ref("expression").Commit();
         table.Define("sum").Pattern("sum").LeftAssoc("product", Plus, Minus, Concat).Commit();
-        table.Define("product").Pattern("product").LeftAssoc("signed", Star, Slash).Commit();
+        table.Define("product").Pattern("product").Ref("signed").Repeat("factor").Commit();
+        // MOD is a word, so no kind says that it is an operator.
+        table.Define("factor")
+            .Pattern("multiply").Kind(Star).Ref("signed").Commit()
+            .Pattern("divide").Kind(Slash).Ref("signed").Commit()
+            .Pattern("modulo").Word("MOD").Ref("signed").Commit();
         table.Define("signed")
             .Pattern("plus").Kind(Plus).Ref("signed").Commit()
             .Pattern("minus").Kind(Minus).Ref("signed").Commit()
@@ -112,7 +123,7 @@ internal static partial class PlSqlGrammar {
         table.Define("to-interval-field").Pattern("to").Kind(To).Ref("interval-field").Commit();
 
         table.Define("designator").Pattern("designator")
-            .Predicate(static token => token.IsName || token.Kind is Bind or Sql, "head").Repeat("suffix").Commit()
+            .Predicate(static token => IsAnyName(token) || token.Kind is Bind or Sql, "head").Repeat("suffix").Commit()
             .Pattern("remote").Ref("remote").Repeat("suffix").Commit();
         table.Define("suffix")
             .Pattern("member").Kind(Dot).Predicate(static token => token.IsName || token.IsReserved, "name").Commit()
@@ -123,7 +134,7 @@ internal static partial class PlSqlGrammar {
             .Pattern("quantified").Kind(LeftParen).Kind(QuantifierMark).Ref("argument").Kind(RightParen).Commit();
         table.Define("argument")
             .Pattern("positional").Ref("expression").Commit()
-            .Pattern("named").Name().Kind(Arrow).Ref("expression").Commit();
+            .Pattern("named").Ref("any-name").Kind(Arrow).Ref("expression").Commit();
         table.Define("next-argument").Pattern("next").Kind(Comma).Ref("argument").Commit();
     }
 
@@ -170,9 +181,9 @@ internal static partial class PlSqlGrammar {
         table.Define("parameters").Pattern("parameters").Kind(LeftParen).Ref("parameter").Repeat("next-parameter").Kind(RightParen).Commit();
         table.Define("next-parameter").Pattern("next").Kind(Comma).Ref("parameter").Commit();
         table.Define("parameter")
-            .Pattern("in").Name().Optional(In).Ref("type").OptionalRef("initializer").Commit()
-            .Pattern("out").Name().Word("OUT").OptionalWord("NOCOPY").Ref("type").Commit()
-            .Pattern("in-out").Name().Kind(In).Word("OUT").OptionalWord("NOCOPY").Ref("type").Commit();
+            .Pattern("in").Ref("any-name").Optional(In).Ref("type").OptionalRef("initializer").Commit()
+            .Pattern("out").Ref("any-name").Word("OUT").OptionalWord("NOCOPY").Ref("type").Commit()
+            .Pattern("in-out").Ref("any-name").Kind(In).Word("OUT").OptionalWord("NOCOPY").Ref("type").Commit();
         table.Define("initializer")
             .Pattern("assign").Kind(Assign).Ref("expression").Commit()
             .Pattern("default").Kind(Default).Ref("expression").Commit();
@@ -192,7 +203,7 @@ internal static partial class PlSqlGrammar {
             .Pattern("pragma").Ref("pragma").Kind(Semicolon).Commit()
             // It also reads as a variable, PRAGMA, of that type; PRAGMA is not reserved, so a variable can have the name.
             .Pattern("known-pragma", priority: 1).Ref("known-pragma").Kind(Semicolon).Commit();
-        table.Define("field").Pattern("field").Name().Ref("type").OptionalRef("not-null").OptionalRef("initializer").Commit();
+        table.Define("field").Pattern("field").Ref("any-name").Ref("type").OptionalRef("not-null").OptionalRef("initializer").Commit();
         table.Define("next-field").Pattern("next").Kind(Comma).Ref("field").Commit();
         table.Define("index-by").Pattern("index").Kind(PlSqlTokenKind.Index).Kind(By).Ref("type").Commit();
         table.Define("varray")

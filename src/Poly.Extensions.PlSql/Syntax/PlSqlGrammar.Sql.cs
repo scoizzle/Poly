@@ -30,15 +30,15 @@ internal static partial class PlSqlGrammar {
             .Pattern("open-for").Word("OPEN").Ref("designator").Kind(For).Ref("whole-query").Kind(Semicolon).Commit();
         table.Define("returning").Pattern("returning").Kind(ReturningMark).Ref("sum").Repeat("next-sum").Ref("into").Commit();
 
-        table.Define("column-list").Pattern("columns").Kind(LeftParen).Ref("qualified-name").Repeat("next-column").Kind(RightParen).Commit();
-        table.Define("next-column").Pattern("next").Kind(Comma).Ref("qualified-name").Commit();
+        table.Define("column-list").Pattern("columns").Kind(LeftParen).Ref("column-name").Repeat("next-column").Kind(RightParen).Commit();
+        table.Define("next-column").Pattern("next").Kind(Comma).Ref("column-name").Commit();
         table.Define("column-value")
             .Pattern("value").Ref("sum").Commit()
             .Pattern("default").Kind(Default).Commit();
         table.Define("next-column-value").Pattern("next").Kind(Comma).Ref("column-value").Commit();
         table.Define("value-list").Pattern("values").Kind(LeftParen).Ref("column-value").Repeat("next-column-value").Kind(RightParen).Commit();
         table.Define("set")
-            .Pattern("column").Ref("qualified-name").Kind(Equal).Ref("column-value").Commit()
+            .Pattern("column").Ref("column-name").Kind(Equal).Ref("column-value").Commit()
             .Pattern("columns").Ref("column-list").Kind(Equal).Ref("subquery").Commit();
         table.Define("next-set").Pattern("next").Kind(Comma).Ref("set").Commit();
         table.Define("dml-where")
@@ -65,7 +65,7 @@ internal static partial class PlSqlGrammar {
             .Pattern("all-of-table").Ref("qualified-name").Kind(Dot).Kind(Star).Commit()
             .Pattern("value").Ref("sum").OptionalRef("alias").Commit();
         table.Define("next-select-item").Pattern("next").Kind(Comma).Ref("select-item").Commit();
-        table.Define("alias").Pattern("alias").Optional(As).Name().Commit();
+        table.Define("alias").Pattern("alias").Optional(As).Ref("any-name").Commit();
         table.Define("query-rest").Pattern("rest").Kind(From).Ref("table-tree").Repeat("next-table-tree")
             .OptionalRef("where").OptionalRef("group-by").OptionalRef("having").OptionalRef("order-by").OptionalRef("for-update").Commit();
         table.Define("where").Pattern("where").Kind(Where).Ref("expression").Commit();
@@ -78,7 +78,7 @@ internal static partial class PlSqlGrammar {
         table.Define("direction").Pattern("direction").Predicate(static token => token.Kind is Asc or Desc, "direction").Commit();
         table.Define("nulls").Pattern("nulls").Word("NULLS").Predicate(static token => token.IsWord("FIRST") || token.IsWord("LAST"), "position").Commit();
         table.Define("for-update").Pattern("lock").Kind(For).Kind(Update).OptionalRef("lock-columns").OptionalRef("lock-wait").Commit();
-        table.Define("lock-columns").Pattern("of").Kind(Of).Ref("qualified-name").Repeat("next-column").Commit();
+        table.Define("lock-columns").Pattern("of").Kind(Of).Ref("column-name").Repeat("next-column").Commit();
         table.Define("lock-wait")
             .Pattern("no-wait").Kind(Nowait).Commit()
             .Pattern("wait").Word("WAIT").Kind(Number).Commit()
@@ -113,9 +113,9 @@ internal static partial class PlSqlGrammar {
         table.Define("table-alias").Pattern("alias").Predicate(static token => token.IsName && !GoesOnAfterTable(token), "name").Commit();
         table.Define("join")
             .Pattern("on").OptionalRef("join-kind").Word("JOIN").Ref("table").Kind(On).Ref("expression").Commit()
-            .Pattern("using").OptionalRef("join-kind").Word("JOIN").Ref("table").Word("USING").Kind(LeftParen).Name().Repeat("next-name").Kind(RightParen).Commit()
+            .Pattern("using").OptionalRef("join-kind").Word("JOIN").Ref("table").Word("USING").Kind(LeftParen).Ref("any-name").Repeat("next-name").Kind(RightParen).Commit()
             .Pattern("cross").Word("CROSS").Word("JOIN").Ref("table").Commit();
-        table.Define("next-name").Pattern("next").Kind(Comma).Name().Commit();
+        table.Define("next-name").Pattern("next").Kind(Comma).Ref("any-name").Commit();
         table.Define("join-kind")
             .Pattern("inner").Word("INNER").Commit()
             .Pattern("left").Word("LEFT").OptionalWord("OUTER").Commit()

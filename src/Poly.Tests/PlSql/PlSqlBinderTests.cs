@@ -308,12 +308,15 @@ public class PlSqlBinderTests {
     }
 
     [Test]
-    // The unread text does not hold G, NUMBER or LENGTH, so it cannot declare them.
+    // The unread text does not declare G, NUMBER or LENGTH.
     [Arguments("bad DATE !! 3;", "g := '1';", 1, 1)]
     [Arguments("bad DATE !! 3;", "DECLARE z NUMBER := '1'; BEGIN g := LENGTH(5); END;", 2, 1)]
-    [Arguments("bad DATE !! g;", "g := '1';", 0, 2)]
-    [Arguments("bad DATE !! \"G\";", "g := '1';", 0, 2)]
+    [Arguments("bad DATE !! g;", "g := '1';", 1, 1)]
+    [Arguments("bad DATE !! \"G\";", "g := '1';", 1, 1)]
     [Arguments("bad DATE !! \"g\";", "g := '1';", 1, 1)]
+    [Arguments("$IF $$a $THEN g DATE; $END", "g := '1';", 0, 2)]
+    [Arguments("$IF $$a $THEN \"G\" DATE; $END", "g := '1';", 0, 2)]
+    [Arguments("$IF $$a $THEN \"g\" DATE; $END", "g := '1';", 1, 1)]
     // SQL*Plus may put any text for the variable.
     [Arguments("bad DATE !! &x;", "g := '1';", 0, null)]
     [Arguments("PROCEDURE bad(g !! 3) IS BEGIN g := '1'; END;", "g := '1';", 1, null)]
@@ -327,7 +330,7 @@ public class PlSqlBinderTests {
     }
 
     [Test]
-    public async Task Ingest_NameInAnUnreadDeclaration_IsNotLookedUpOutside() {
+    public async Task Ingest_NameUsedInAnUnreadDeclaration_IsLookedUpOutside() {
         var result = Read("""
             CREATE PACKAGE BODY u IS
               g NUMBER;
@@ -343,8 +346,8 @@ public class PlSqlBinderTests {
             END;
             /
             """);
-        await Assert.That(result.Conversions.Select(static fact => fact.Span.Line)).IsEquivalentTo([7, 11]);
-        await Assert.That(result.Coverage.Entries.Select(Line)).IsEquivalentTo(["5:5-5:21 PLSQL0101 U.P", "9:5-9:6 PLSQL0301 U.P"]);
+        await Assert.That(result.Conversions.Select(static fact => fact.Span.Line)).IsEquivalentTo([7, 9, 11]);
+        await Assert.That(result.Coverage.Entries.Select(Line)).IsEquivalentTo(["5:5-5:21 PLSQL0101 U.P"]);
     }
 
     [Test]
@@ -437,7 +440,8 @@ public class PlSqlBinderTests {
     }
 
     [Test]
-    [Arguments("bad NUMBER !! reverse;", 0)]
+    [Arguments("bad NUMBER !! reverse;", 1)]
+    [Arguments("$IF $$a $THEN reverse NUMBER; $END", 0)]
     [Arguments("bad NUMBER !! &x;", 0)]
     [Arguments("bad NUMBER !! other;", 1)]
     public async Task Ingest_ReverseThatUnreadTextMayDeclare_IsNotGuessed(string declaration, int bounds) {

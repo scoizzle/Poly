@@ -43,7 +43,7 @@ public class PlSqlRobustnessTests {
         /
         """;
 
-    private static string[] Fixtures { get; } = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Context, PlSqlFixtures.Sql, PlSqlFixtures.Statements, PlSqlFixtures.Queries, Names];
+    private static string[] Fixtures { get; } = [PlSqlFixtures.Demo, PlSqlFixtures.Everything, PlSqlFixtures.Context, PlSqlFixtures.Sql, PlSqlFixtures.Statements, PlSqlFixtures.Queries, PlSqlFixtures.RealCode, Names];
 
     private static async Task HasNoGap(IngestResult result, string because) =>
         await Assert.That(result.Coverage.Entries.Where(static entry => entry.Code == "PLSQL0901").Select(Line)).IsEmpty().Because(because);

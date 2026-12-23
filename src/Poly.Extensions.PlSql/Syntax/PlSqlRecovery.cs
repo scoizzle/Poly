@@ -143,8 +143,10 @@ internal sealed partial class PlSqlReader {
             var isFirst = i == _pos;
             switch (token.Kind) {
                 case DirectiveIf or DirectiveError when _partner[i] > i:
+                    var directive = i;
                     i = _partner[i];
-                    if (isFirst)
+                    // $IF … $THEN a $ELSE b $END NUMBER; goes on after its directive.
+                    if (isDeclaration ? depth == 0 && PlSqlDeclaredNames.EndsItem(_tokens.AsSpan()[directive..(i + 1)], isFirst) : isFirst)
                         return i + 1;
                     break;
                 case Semicolon when depth == 0 || isSql: return i + 1;

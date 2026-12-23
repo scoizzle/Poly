@@ -146,7 +146,9 @@ internal sealed partial class PlSqlReader {
     /// <summary>One past a SQL statement outside a unit: its semicolon, or what ends any unit.</summary>
     private int EndOfSql() {
         var end = _pos;
-        while (++end < _tokens.Length - 1 && !EndsUnit(At(end).Kind)) {
+        // GRANT CREATE VIEW, CREATE PROCEDURE TO u: a privilege, not the next unit.
+        var listsPrivileges = Current.Kind is Grant or Revoke;
+        while (++end < _tokens.Length - 1 && (!EndsUnit(At(end).Kind) || (listsPrivileges && At(end).Kind == Create && At(end - 1).Kind is Grant or Revoke or Comma))) {
             if (At(end).Kind == Semicolon)
                 return end + 1;
         }

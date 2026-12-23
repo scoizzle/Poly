@@ -101,6 +101,8 @@ internal sealed class DomainTypeSystem(DomainTypeMap typeMaps, ITypeSystem targe
     public bool IsAssignableWithoutConversion(ITypeDefinition destination, ITypeDefinition source) =>
         target.IsAssignableWithoutConversion(destination, source);
     public ITypeConversion? Conversion(ITypeDefinition source, ITypeDefinition destination) => target.Conversion(source, destination);
+    public int CompareConversionTargets(ITypeDefinition first, ITypeDefinition second) =>
+        target.CompareConversionTargets(first, second);
     public ITypeOperator? Operator(OperatorKind kind, ITypeDefinition left, ITypeDefinition? right) => target.Operator(kind, left, right);
 
     /// <summary>The domain language has no null literal, so it states no null-literal conversion instead of borrowing

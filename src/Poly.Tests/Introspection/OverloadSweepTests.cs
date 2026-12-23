@@ -56,7 +56,13 @@ public class OverloadSweepTests {
         + "local is never registered: its declaration stays an error (the unit is still refused) and the receiver now binds "
         + "System.Math. CSharpScript wraps top-level statements in a block, where the local wins (LocalNamedLikeANamespace_Wins)";
 
-    private static readonly (string Key, string Before, string After, string Why)[] ExplainedDeltas = [];
+    private static readonly (string Key, string Before, string After, string Why)[] ExplainedDeltas = [
+        ("csharp src/Poly.Tests/Interpretation/CSharpQualifiedNameTests.cs #4",
+         "  errors: 1\n",
+         "  errors: 1\n  System.Numerics.BitOperations.PopCount(System.UInt32)\n",
+         "#847: the CLR overload resolver now lets a constant-converted candidate compete, so this already-refused "
+         + "shadowed-receiver unit records the PopCount(uint) site too; its error count and refusal are unchanged"),
+    ];
 
     /// <summary>
     /// Identities a slice adds at new call sites, where nothing rebinds: each method has exactly one overload, so the

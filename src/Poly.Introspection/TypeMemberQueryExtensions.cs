@@ -141,26 +141,6 @@ public static class TypeMemberQueryExtensions {
         var exactSecond = TypeDefinitionExtensions.IsSameType(second, argument);
         if (exactFirst != exactSecond)
             return exactFirst ? 1 : -1;
-        return CompareConversionTarget(system, first, second);
+        return system.CompareConversionTargets(first, second);
     }
-
-    /// <summary>T1 is a better conversion target than T2 when T1 converts implicitly to T2 and not back
-    /// (§12.6.4.7).</summary>
-    private static int CompareConversionTarget(ITypeSystem system, ITypeDefinition first, ITypeDefinition second) {
-        if (TypeDefinitionExtensions.IsSameType(first, second))
-            return 0;
-        var firstToSecond = HasImplicitConversion(system, first, second);
-        var secondToFirst = HasImplicitConversion(system, second, first);
-        if (firstToSecond && !secondToFirst)
-            return 1;
-        if (secondToFirst && !firstToSecond)
-            return -1;
-        return 0;
-    }
-
-    private static bool HasImplicitConversion(ITypeSystem system, ITypeDefinition source, ITypeDefinition destination) =>
-        TypeDefinitionExtensions.IsSameType(source, destination)
-        || system.IsAssignableWithoutConversion(destination, source)
-        || TypeDefinitionExtensions.ConversionInto(destination, source, system)
-            is { Kind: ConversionOperatorKind.Implicit };
 }

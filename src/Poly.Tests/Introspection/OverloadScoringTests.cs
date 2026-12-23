@@ -957,4 +957,29 @@ internal static class CSharpCallOracle {
         var method = (Microsoft.CodeAnalysis.IMethodSymbol)Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetSymbolInfo(compilation.GetSemanticModel(tree), invocation).Symbol!;
         return method.Parameters[0].Type.ToDisplayString();
     }
+
+    /// <summary>The parameter type of the overload C# picks for <c>M(expression)</c>.</summary>
+    public static string ChosenExpression(Type[] parameters, string expression) {
+        var members = string.Concat(parameters.Select(static p => $"static void M({Spell(p)} p) {{}}\n")) + $"static void Call() => M({expression});";
+        var compilation = Compile(members);
+        if (HasErrors(compilation))
+            return "error";
+        var tree = compilation.SyntaxTrees.Single();
+        var invocation = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Last();
+        var method = (Microsoft.CodeAnalysis.IMethodSymbol)Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetSymbolInfo(compilation.GetSemanticModel(tree), invocation).Symbol!;
+        return method.Parameters[0].Type.ToDisplayString();
+    }
+
+    /// <summary>The parameter type of the constructor C# picks for <c>new target(argument)</c>.</summary>
+    public static string ChosenConstructor(Type target, Type argument) {
+        var members = $"static void Call({Spell(argument)} a) => new {Spell(target)}(a);";
+        var compilation = Compile(members);
+        if (HasErrors(compilation))
+            return "error";
+        var tree = compilation.SyntaxTrees.Single();
+        var creation = tree.GetRoot().DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().Last();
+        var constructor = (Microsoft.CodeAnalysis.IMethodSymbol)Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetSymbolInfo(compilation.GetSemanticModel(tree), creation).Symbol!;
+        return constructor.Parameters[0].Type.ToDisplayString();
+    }
 }

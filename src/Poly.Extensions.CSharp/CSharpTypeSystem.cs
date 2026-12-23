@@ -215,6 +215,49 @@ public sealed class CSharpTypeSystem : ITypeSystem,
 
     public string? KeywordOf(ITypeDefinition definition) => CSharpTypeNames.SpellingOf(definition);
 
+    /// <summary>C#'s better conversion target (§12.6.4.7): an implicit conversion between the targets first, otherwise
+    /// between numeric targets (nullable forms unwrapped) the signed integral target wins when its width does not
+    /// exceed the unsigned one's (long over ulong, int over uint).</summary>
+    int ITypeSystem.CompareConversionTargets(ITypeDefinition first, ITypeDefinition second) {
+        ArgumentNullException.ThrowIfNull(first);
+        ArgumentNullException.ThrowIfNull(second);
+        if (IsSame(first, second))
+            return 0;
+        var firstToSecond = IsAssignableWithoutConversion(second, first)
+            || Conversion(first, second) is { Kind: ConversionOperatorKind.Implicit };
+        var secondToFirst = IsAssignableWithoutConversion(first, second)
+            || Conversion(second, first) is { Kind: ConversionOperatorKind.Implicit };
+        if (firstToSecond && !secondToFirst)
+            return 1;
+        if (secondToFirst && !firstToSecond)
+            return -1;
+        if (firstToSecond || secondToFirst)
+            return 0;
+        var firstShape = SimpleTypeOf(NullableOf(first) ?? first);
+        var secondShape = SimpleTypeOf(NullableOf(second) ?? second);
+        if (IsSignedIntegral(firstShape) && IsUnsignedIntegral(secondShape)
+            && IntegralWidth(firstShape) <= IntegralWidth(secondShape))
+            return 1;
+        if (IsUnsignedIntegral(firstShape) && IsSignedIntegral(secondShape)
+            && IntegralWidth(secondShape) <= IntegralWidth(firstShape))
+            return -1;
+        return 0;
+    }
+
+    private static bool IsSignedIntegral(SimpleType? type) =>
+        type is SimpleType.SByte or SimpleType.Short or SimpleType.Int or SimpleType.Long or SimpleType.NInt;
+
+    private static bool IsUnsignedIntegral(SimpleType? type) =>
+        type is SimpleType.Byte or SimpleType.UShort or SimpleType.UInt or SimpleType.ULong or SimpleType.NUInt;
+
+    private static int IntegralWidth(SimpleType? type) => type switch {
+        SimpleType.SByte or SimpleType.Byte => 1,
+        SimpleType.Short or SimpleType.UShort or SimpleType.Char => 2,
+        SimpleType.Int or SimpleType.UInt => 4,
+        SimpleType.Long or SimpleType.ULong or SimpleType.NInt or SimpleType.NUInt => 8,
+        _ => 0,
+    };
+
     public bool IsWiderIntegerCount(ITypeDefinition definition) =>
         CSharpBuiltIns.IsPolicyShiftCount(SimpleTypeOf(definition));
 

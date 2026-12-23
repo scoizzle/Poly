@@ -173,6 +173,7 @@ Poly.Introspection.IQualifiedNameSource.ByQualifiedName(string! name) -> Poly.In
 Poly.Introspection.ITypeDefinition.Conversions.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeConversion!>!
 Poly.Introspection.ITypeNameLookup
 Poly.Introspection.ITypeNameLookup.Lookup(string! name) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ITypeSystem.CompareConversionTargets(Poly.Introspection.ITypeDefinition! first, Poly.Introspection.ITypeDefinition! second) -> int
 Poly.Introspection.OperatorShape
 Poly.Introspection.TypeDefinitionOperatorExtensions
 Poly.Introspection.TypeDefinitionOperatorExtensions.extension(Poly.Introspection.ITypeDefinition!)

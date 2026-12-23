@@ -434,6 +434,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
         if (context.GetResolvedMember(created) is ITypeConstructor)
             return;
+        if (context.GetMetadata<ConstructorInvocationSemanticResolver.AmbiguousConstructorMarker>(created) is not null)
+            return;
         if (created.Arguments.Length == 0
             && typeDef is IClrTypeDefinition { RuntimeType.IsValueType: true }) {
             var replacement = new Default(created.Type);

@@ -788,8 +788,8 @@ Poly.Interpretation.Analysis.Semantics.INumericConversionRules.ImplicitConversio
 Poly.Interpretation.Analysis.Semantics.IShiftCountRules
 Poly.Interpretation.Analysis.Semantics.IShiftCountRules.IsWiderIntegerCount(Poly.Introspection.ITypeDefinition! definition) -> bool
 Poly.Interpretation.Analysis.Semantics.ITypeShapeRules
-Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.HasValueSemantics(Poly.Introspection.ITypeDefinition! definition) -> bool
 Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.AcceptsTextForEnumeration(Poly.Introspection.ITypeDefinition! definition) -> bool
+Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.HasValueSemantics(Poly.Introspection.ITypeDefinition! definition) -> bool
 Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.IsEnumType(Poly.Introspection.ITypeDefinition! definition) -> bool
 Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.KeywordOf(Poly.Introspection.ITypeDefinition! definition) -> string?
 Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.ShapeOf(Poly.Introspection.ITypeDefinition! definition) -> Poly.Interpretation.Analysis.Semantics.PrimitiveShape?

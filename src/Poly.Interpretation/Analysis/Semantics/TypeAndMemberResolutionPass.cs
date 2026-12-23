@@ -65,6 +65,10 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
 
     internal sealed record ReturnSlotMetadata(ITypeDefinition Type) : IAnalysisMetadata;
 
+    private sealed record AmbiguousIndexerMarker : IAnalysisMetadata {
+        public static readonly AmbiguousIndexerMarker Instance = new();
+    }
+
     private static ITypeDefinition? DeclaredReturnType(AnalysisContext context, MethodDefinitionNode method) {
         var declared = ResolveNodeType(context, method.ReturnType);
         return method.IsAsync && declared is not null && AwaitPattern.TryBind(declared) is { } awaitable
@@ -831,7 +835,17 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
 
         // Also store the resolved indexer member (merged from MemberResolver)
         if (argumentTypes.All(static type => type is not null)) {
-            var matchedIndexer = instanceType.FindMatchingIndexers(argumentTypes!, context.TypeSystem).FirstOrDefault();
+            var matchedIndexers = instanceType.FindMatchingIndexers(argumentTypes!, context.TypeSystem).ToList();
+            if (matchedIndexers.Count > 1) {
+                if (context.GetMetadata<AmbiguousIndexerMarker>(indexAccess) is null) {
+                    context.SetMetadata(indexAccess, AmbiguousIndexerMarker.Instance);
+                    context.ReportError(indexAccess,
+                        $"the indexer access on '{instanceType.Name}' is ambiguous between {matchedIndexers.Count} overloads (C# CS0121).",
+                        "CS0121");
+                }
+                return null;
+            }
+            var matchedIndexer = matchedIndexers.FirstOrDefault();
             if (matchedIndexer is not null)
                 context.SetResolvedMember(indexAccess, matchedIndexer);
             // An array's synthetic indexer takes Int32, but C# accepts any integral
@@ -1457,18 +1471,10 @@ internal static class MethodInvocationSemanticResolver {
         var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
         foreach (var method in targetType.Methods.WithName(memberAccess.MemberName)) {
             var forms = new List<CallCandidate>();
-            foreach (var candidate in method is AstMethodDefinition astMethod
-                ? CSharpMethodCandidates(context, astMethod, methodInv, argumentTypes)
-                : TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var normal)
-                    ? [normal]
-                    : []) {
-                // A module method does not bind an argument that only a constant conversion fits (#1290),
-                // and a non-params call keeps the prior type-only applicability for constant-only candidates.
-                var needsConstant = !hasParamsOverload && Enumerable.Range(0, methodInv.Arguments.Length).Any(i =>
-                    NeedsConstantConversion(context, methodInv.Arguments[i], candidate.ArgumentParameterTypes[i], argumentTypes[i]));
-                if (!needsConstant)
-                    forms.Add(candidate);
-            }
+            if (method is AstMethodDefinition astMethod)
+                forms.AddRange(CSharpMethodCandidates(context, astMethod, methodInv, argumentTypes));
+            else if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var normal))
+                forms.Add(normal);
             if (forms.Count > 0)
                 candidatesByMethod.Add((method, forms));
         }
@@ -1484,6 +1490,12 @@ internal static class MethodInvocationSemanticResolver {
                     csharpCandidates.Add(candidate);
             }
         }
+        // A module-method call whose every applicable candidate needs a constant conversion stays refused as on
+        // master (#1290); with another non-constant candidate the constant-converted candidates compete as C# does.
+        if (!hasParamsOverload && csharpCandidates.Count > 0
+            && csharpCandidates.All(candidate => candidate.Method is AstMethodDefinition
+                && CandidateRequiresConstantConversion(context, methodInv, argumentTypes, candidate)))
+            csharpCandidates.Clear();
         var winners = BestCSharpCandidates(context, methodInv, argumentTypes, csharpCandidates);
         // A type-name receiver (`Person.Create(name)`) binds the static factory.
         // An instance host job of the same arity stays for `this.Create(...)`.
@@ -1730,69 +1742,13 @@ internal static class MethodInvocationSemanticResolver {
     /// implicit conversion T1 → T2 exists but not T2 → T1, or for two numeric targets
     /// by the signed/unsigned ordering (§12.6.4.7).</summary>
     internal static int BetterConversionTarget(
-        AnalysisContext context, ITypeDefinition first, ITypeDefinition second) {
-        if (TypeDefinitionExtensions.IsSameType(first, second))
-            return 0;
-        var firstToSecond = HasImplicitConversion(context, first, second);
-        var secondToFirst = HasImplicitConversion(context, second, first);
-        if (firstToSecond && !secondToFirst)
-            return 1;
-        if (secondToFirst && !firstToSecond)
-            return -1;
-        return CompareNumericBetterConversionTarget(context, first, second);
-    }
+        AnalysisContext context, ITypeDefinition first, ITypeDefinition second) =>
+        context.TypeSystem.CompareConversionTargets(first, second);
 
-    /// <summary>C#'s better conversion target (§12.6.4.7) for numeric targets only: an
-    /// implicit conversion T1 → T2 (through <see cref="ConversionRules"/>) makes T1 better,
-    /// and between a signed and an unsigned integral target the signed one wins when its
-    /// width does not exceed the unsigned one's (long over ulong, int over uint).</summary>
-    private static int CompareNumericBetterConversionTarget(
-        AnalysisContext context, ITypeDefinition first, ITypeDefinition second) {
-        var system = context.TypeSystem;
-        if (system.NullableOf(first) is not null || system.NullableOf(second) is not null)
-            return 0;
-        if (system.Rule<ITypeShapeRules>() is not { } shapes)
-            return 0;
-        var firstShape = shapes.ShapeOf(first);
-        var secondShape = shapes.ShapeOf(second);
-        if (!IsNumericTargetShape(firstShape) || !IsNumericTargetShape(secondShape))
-            return 0;
-        var firstToSecond = ConversionRules.Classify(system, first, second, explicitAllowed: false).Exists;
-        var secondToFirst = ConversionRules.Classify(system, second, first, explicitAllowed: false).Exists;
-        if (firstToSecond && !secondToFirst)
-            return 1;
-        if (secondToFirst && !firstToSecond)
-            return -1;
-        if (!firstToSecond && !secondToFirst) {
-            if (IsSignedIntegralShape(firstShape) && IsUnsignedIntegralShape(secondShape)
-                && IntegralWidth(firstShape) <= IntegralWidth(secondShape))
-                return 1;
-            if (IsUnsignedIntegralShape(firstShape) && IsSignedIntegralShape(secondShape)
-                && IntegralWidth(secondShape) <= IntegralWidth(firstShape))
-                return -1;
-        }
-        return 0;
-    }
-
-    private static bool IsNumericTargetShape(PrimitiveShape? shape) => shape is
-        PrimitiveShape.Character or PrimitiveShape.SByte or PrimitiveShape.Byte
-        or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
-        or PrimitiveShape.Int64 or PrimitiveShape.UInt64 or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt
-        or PrimitiveShape.Float32 or PrimitiveShape.Float64 or PrimitiveShape.Decimal;
-
-    private static bool IsSignedIntegralShape(PrimitiveShape? shape) =>
-        shape is PrimitiveShape.SByte or PrimitiveShape.Int16 or PrimitiveShape.Int32 or PrimitiveShape.Int64;
-
-    private static bool IsUnsignedIntegralShape(PrimitiveShape? shape) =>
-        shape is PrimitiveShape.Byte or PrimitiveShape.UInt16 or PrimitiveShape.UInt32 or PrimitiveShape.UInt64;
-
-    private static int IntegralWidth(PrimitiveShape? shape) => shape switch {
-        PrimitiveShape.SByte or PrimitiveShape.Byte => 1,
-        PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Character => 2,
-        PrimitiveShape.Int32 or PrimitiveShape.UInt32 => 4,
-        PrimitiveShape.Int64 or PrimitiveShape.UInt64 => 8,
-        _ => 0,
-    };
+    private static bool CandidateRequiresConstantConversion(
+        AnalysisContext context, Invoke invoke, ITypeDefinition?[] argumentTypes, CallCandidate candidate) =>
+        Enumerable.Range(0, invoke.Arguments.Length).Any(i =>
+            NeedsConstantConversion(context, invoke.Arguments[i], candidate.ArgumentParameterTypes[i], argumentTypes[i]));
 
     private static int CompareArgumentConversion(
         AnalysisContext context, Node argument, ITypeDefinition? argumentType,
@@ -2189,7 +2145,7 @@ internal static class ConstructorInvocationSemanticResolver {
     private sealed record ConstructorCandidate(
         ITypeConstructor Constructor, bool Expanded, ITypeDefinition[] ArgumentParameterTypes,
         int DeclaredParameterCount, bool UsesDefaultArguments);
-    private sealed record AmbiguousConstructorMarker : IAnalysisMetadata {
+    internal sealed record AmbiguousConstructorMarker : IAnalysisMetadata {
         public static readonly AmbiguousConstructorMarker Instance = new();
     }
 

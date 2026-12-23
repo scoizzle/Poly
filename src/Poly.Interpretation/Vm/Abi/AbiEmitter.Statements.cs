@@ -281,15 +281,15 @@ public static partial class AbiEmitter {
         if (Nullable.GetUnderlyingType(destType) is not null)
             return AsNullableOperand(value, emitted, destType, ctx);
         var valueClr = ctx.StaticClrTypeOf(value);
-        var destinationClr = ctx.ClrTypeOf(destination);
-        if (valueClr is not null && destinationClr is not null
-            && valueClr != destinationClr && valueClr.IsValueType && !destinationClr.IsValueType) {
+        var boxingTarget = ctx.ClrTypeOf(destination);
+        if (valueClr is not null && boxingTarget is not null
+            && valueClr != boxingTarget && valueClr.IsValueType && !boxingTarget.IsValueType) {
             var source = Value.WithForm(
                 LocalType.Of(valueClr),
                 Expression.Empty(),
                 emitted,
                 new SlotLocation.Ring(valueIndex, RingCodec.SlotTypeOf(compiled.Type)));
-            return ConvertBoundary(source, valueClr, destinationClr, value, ctx);
+            return ConvertBoundary(source, valueClr, boxingTarget, value, ctx);
         }
         var valueType = ctx.SlotTypeOf(value);
         var decoded = valueType == emitted.Type ? emitted : RingCodec.FromWord(emitted, valueType);

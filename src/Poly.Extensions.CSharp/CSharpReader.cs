@@ -391,8 +391,14 @@ public static class CSharpReader {
             return new Parameter(Capture(match, "name"), type, defaultValue);
         }
 
-        private static IReadOnlyList<Parameter> FoldGenericParams(MatchResult<CSharpToken, CSharpTokenKind> match) =>
-            [.. Children(match, "generic-param").Select(p => new Parameter(Capture(p, "name")))];
+        private static IReadOnlyList<Parameter> FoldGenericParams(MatchResult<CSharpToken, CSharpTokenKind> match) {
+            var list = Child(match, "generic-param-list");
+            var first = Child(list, "generic-param");
+            var parameters = new List<Parameter> { new(Capture(first, "name")) };
+            foreach (var tail in Children(list, "generic-param-tail"))
+                parameters.Add(new Parameter(Capture(Child(tail, "generic-param"), "name")));
+            return parameters;
+        }
 
         private static (Node? BaseType, IReadOnlyList<Node>? Interfaces) FoldLineage(
             MatchResult<CSharpToken, CSharpTokenKind>? match) {

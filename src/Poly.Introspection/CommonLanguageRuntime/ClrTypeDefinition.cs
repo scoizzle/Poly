@@ -214,6 +214,15 @@ public sealed class ClrTypeDefinition : IClrTypeDefinition {
         return stated;
     }
 
+    /// <summary>A method view for <paramref name="methodInfo"/>, including a closed generic method constructed from this
+    /// type's open method definition; null when the method is not declared on this definition's runtime type.</summary>
+    public ClrMethod? GetMethod(MethodInfo methodInfo) {
+        ArgumentNullException.ThrowIfNull(methodInfo);
+        return methodInfo.DeclaringType is { } declaring && declaring == RuntimeType
+            ? CreateMethod(methodInfo)
+            : null;
+    }
+
     private ClrMethod CreateMethod(MethodInfo methodInfo) {
         var declaringType = methodInfo.DeclaringType == RuntimeType
             ? this

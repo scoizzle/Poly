@@ -289,6 +289,9 @@ internal sealed partial class RoslynLowering {
             Fields: fields.Count > 0 ? fields : null,
             BaseType: baseType,
             Interfaces: interfaces.Length > 0 ? interfaces : null,
+            GenericParameters: declaration.TypeParameterList is { } declaredTypeParameters
+                ? [.. declaredTypeParameters.Parameters.Select(parameter => new Parameter(parameter.Identifier.ValueText))]
+                : null,
             PrimaryConstructorParameters: primaryParameters is { Length: > 0 } ? primaryParameters : null,
             Form: form,
             AccessModifier: access) {
@@ -461,6 +464,9 @@ internal sealed partial class RoslynLowering {
                 IsStatic: declaration.Modifiers.Any(SyntaxKind.StaticKeyword),
                 IsAsync: declaration.Modifiers.Any(SyntaxKind.AsyncKeyword),
                 IsOverride: declaration.Modifiers.Any(SyntaxKind.OverrideKeyword),
+                GenericParameters: declaration.TypeParameterList is { } typeParameters
+                    ? [.. typeParameters.Parameters.Select(parameter => new Parameter(parameter.Identifier.ValueText))]
+                    : null,
                 AccessModifier: RoslynMethod.AccessModifierOf(symbol));
             return (MethodDefinitionNode)Stamp(method, declaration, ConversionSites.Operand, type: symbol.ReturnType);
         }
@@ -1054,8 +1060,13 @@ internal sealed partial class RoslynLowering {
             return Unsupported(invocation, "arguments", [.. operands]);
         }
         var returnType = _model.GetTypeInfo(invocation, _cancellationToken).Type ?? symbol?.ReturnType;
+        var explicitTypeArguments = invocation.Expression is GenericNameSyntax genericName
+            ? genericName.TypeArgumentList.Arguments
+                .Select(argument => LowerType(argument, _model.GetTypeInfo(argument, _cancellationToken).Type))
+                .ToArray()
+            : [];
         var invoke = new Invoke(target, [.. arguments]) {
-            TypeArguments = [],
+            TypeArguments = explicitTypeArguments,
         };
         ITypeMember? resolved = method is null ? null : new RoslynMethod(method, _types);
         return Stamp(invoke, invocation, site, type: returnType, resolvedMember: resolved);

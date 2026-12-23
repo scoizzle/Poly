@@ -1984,3 +1984,11 @@ Poly.AbstractSyntax.IImplicitConversionNode.TargetType.get -> Poly.AbstractSynta
 Poly.AbstractSyntax.IImplicitConversionNode.Value.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.IArgumentConversionNode
 Poly.AbstractSyntax.IArgumentConversionNode.Arguments.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.ClosedTypeArguments.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>?
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.Close(System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>! arguments) -> Poly.AbstractSyntax.Analysis.AstMethodDefinition!
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.GenericParameterTypes.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>!
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.GenericParameters.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.IParameter!>!
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.IsClosedGeneric.get -> bool
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.TryResolveType(Poly.AbstractSyntax.Node! typeNode) -> Poly.Introspection.ITypeDefinition?
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.TypeIdentity.get -> string!
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.CloseType(Poly.Introspection.ITypeDefinition! type) -> Poly.Introspection.ITypeDefinition!

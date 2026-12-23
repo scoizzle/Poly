@@ -462,6 +462,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
 
     private void CheckInvokeTarget(AnalysisContext context, Invoke invoke) {
         if (invoke.Delegate is Member member) {
+            if (MethodInvocationSemanticResolver.HasResolutionFailure(context, invoke))
+                return;
             // Unmatched Member invoke must Error so Interpreter.Compile rejects (F12).
             // Preserve late-bind for numeric widening the overload scorer misses
             // (DateTime.AddDays(double) with a long arg) — only reject when no

@@ -525,7 +525,7 @@ public static partial class AbiEmitter {
 
     private static Expression EmitMember(Member m, Context ctx) {
         var ring = ctx.OpenRing();
-        var resolved = ctx.Analysis?.GetResolvedMember(m);
+        var resolved = ctx.ResolvedMember(m);
 
         // Type-name receiver (`DateTime.UtcNow`): the left side is a type, not a value.
         if (IsTypeNameReceiver(m.Value, ctx)) {
@@ -1364,13 +1364,13 @@ public static partial class AbiEmitter {
     /// <summary>Default of the resolved type (0 / false / ABI null / heap default struct).</summary>
     private static Expression EmitDefault(Default d, Context ctx) {
         var system = ctx.Analysis?.TypeSystem;
-        var ownerType = OwnerGenericParameterOf(d.TargetType, ctx.ClosedOwnerType, system);
+        var ownerType = OwnerGenericParameterOf(d.TargetType, ctx.ClosedOwnerType, system, ctx.ClosedMethodType);
         var target = ownerType.IsErased
             ? ownerType.ClosedClr
             : ResolveClrType(d.TargetType, d, ctx);
         if (target is null && ownerType.IsErased) {
             if (d.TargetType is OptionalTypeReference optional
-                && OwnerGenericParameterOf(optional.InnerType, ctx.ClosedOwnerType, system).ClosedClr is { } inner)
+                && OwnerGenericParameterOf(optional.InnerType, ctx.ClosedOwnerType, system, ctx.ClosedMethodType).ClosedClr is { } inner)
                 target = inner;
         }
         if (target is null)

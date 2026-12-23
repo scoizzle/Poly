@@ -1320,21 +1320,34 @@ public static partial class AbiEmitter {
             return source;
         if (Nullable.GetUnderlyingType(target) is { } targetUnderlying) {
             if (Nullable.GetUnderlyingType(source.Type) is not null)
-                return Convert(source, target);
-            var scalar = ConvertScalar(source, targetUnderlying);
+                return AsNullableOperand(node, source, target, ctx);
+            var scalar = ConvertScalar(source, targetUnderlying, node);
             return Convert(scalar, target);
         }
         if (Nullable.GetUnderlyingType(source.Type) is not null) {
             var inner = Property(source, "Value");
-            return ConvertScalar(inner, target);
+            return ConvertScalar(inner, target, node);
         }
-        return ConvertScalar(source, target);
+        return ConvertScalar(source, target, node);
     }
 
-    private static Expression ConvertScalar(Expression value, Type target) {
+    /// <summary>A scalar converted through its word type: a native integer has no expression-tree
+    /// coercion to or from another numeric type, so both sides meet at <see cref="LocalType.WordTypeOf"/>.
+    /// A pair with no coercion fails closed with the node position.</summary>
+    private static Expression ConvertScalar(Expression value, Type target, Node? at) {
         if (value.Type == target)
             return value;
-        return Convert(value, target);
+        try {
+            var sourceWord = LocalType.WordTypeOf(value.Type);
+            var targetWord = LocalType.WordTypeOf(target);
+            var from = value.Type == sourceWord ? value : LocalType.AsWordType(value);
+            Expression converted = from.Type == targetWord ? from : Convert(from, targetWord);
+            return targetWord == target ? converted : Convert(converted, target);
+        }
+        catch (InvalidOperationException exception) {
+            throw new VmCompileRejectedException(
+                $"cannot convert '{value.Type.Name}' to '{target.Name}'.", exception, at: at);
+        }
     }
 
     /// <summary>An integer width or an enum. The unchecked cast between two of

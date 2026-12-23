@@ -500,4 +500,45 @@ public class ConversionMetadataTests {
             && c.Traits is ConversionTraits.None)).IsTrue();
     }
 
+    [Test]
+    public async Task ConstantNonNegativeInt_ToUIntPtrAndNullable_RecordsNumericConstantConversions() {
+        const string source = """
+            public class P {
+                public P() { }
+                public System.UIntPtr Direct() => 5;
+                public System.UIntPtr? Nullable() => 5;
+            }
+            """;
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var conversions = analysis.GetConversions()
+            .Where(static c => c.SourceType.FullName == "System.Int32" && c.TargetType.FullName.Contains("UIntPtr"))
+            .ToArray();
+        await Assert.That(conversions.Length).IsEqualTo(2);
+
+        var direct = conversions.Single(static c => c.TargetType.FullName == "System.UIntPtr");
+        await Assert.That(direct.IsImplicit).IsTrue();
+        await Assert.That(direct.Kind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(direct.InnerKind).IsEqualTo(ConversionKind.None);
+        await Assert.That(direct.Method).IsNull();
+        await Assert.That(direct.Category).IsEqualTo("csharp.numeric.constant");
+        await Assert.That(direct.Traits).IsEqualTo(ConversionTraits.None);
+
+        var nullable = conversions.Single(static c => c.TargetType.FullName.Contains("Nullable"));
+        await Assert.That(nullable.IsImplicit).IsTrue();
+        await Assert.That(nullable.Kind).IsEqualTo(ConversionKind.NullableLifted);
+        await Assert.That(nullable.InnerKind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(nullable.Method).IsNull();
+        await Assert.That(nullable.Category).IsEqualTo("csharp.nullable.lifted");
+        await Assert.That(nullable.Traits).IsEqualTo(ConversionTraits.None);
+    }
+
+    [Test]
+    [Arguments("public class P { public P() { } public System.UIntPtr M() { System.UIntPtr n = -1; return n; } }")]
+    [Arguments("public class P { public P() { } public System.UIntPtr? M() { System.UIntPtr? n = -1; return n; } }")]
+    public async Task ConstantNegativeInt_ToUIntPtrAndNullable_IsRejected(string source) {
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error)).IsTrue();
+    }
+
 }

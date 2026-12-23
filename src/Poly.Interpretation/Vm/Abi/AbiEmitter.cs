@@ -1243,13 +1243,18 @@ public static partial class AbiEmitter {
         if (value.Type == nullable)
             return value;
         var underlying = Nullable.GetUnderlyingType(nullable)!;
-        if (Nullable.GetUnderlyingType(value.Type) is not null)
-            return Convert(LocalType.AsWordType(value), nullable);
+        if (Nullable.GetUnderlyingType(value.Type) is not null) {
+            var local = Variable(value.Type, "_nullable");
+            var present = ConvertScalar(Property(local, "Value"), underlying, node);
+            return Block([local],
+                Assign(local, value),
+                Condition(Property(local, "HasValue"), Convert(present, nullable), Default(nullable)));
+        }
         var sourceClr = ctx.ClrTypeOf(node);
         if (sourceClr is not null && Nullable.GetUnderlyingType(sourceClr) is not null)
             return RingCodec.FromFrame(value, sourceClr, nullable, ctx.HeapLocal);
         if (value.Type == underlying)
-            return Convert(LocalType.AsWordType(value), nullable);
+            return Convert(ConvertScalar(value, underlying, node), nullable);
         value = RingCodec.FromFrame(value, UnderlyingOf(node, value, ctx) ?? value.Type, underlying, ctx.HeapLocal);
         return value.Type == nullable ? value : Convert(value, nullable);
     }
@@ -1603,8 +1608,8 @@ public static partial class AbiEmitter {
             var resultType = AnalysisClrOf(n, ctx) ?? Nullable.GetUnderlyingType(leftAnalysis!)!;
             var right = ConvertOperandTo(n.RightHandValue, rightRead, resultType, ctx);
             Expression whenPresent = Nullable.GetUnderlyingType(resultType) is { } resultUnderlying
-                ? Convert(ConvertScalar(Property(tmp, "Value"), resultUnderlying), resultType)
-                : ConvertScalar(Property(tmp, "Value"), resultType);
+                ? Convert(ConvertScalar(Property(tmp, "Value"), resultUnderlying, n), resultType)
+                : ConvertScalar(Property(tmp, "Value"), resultType, n);
             return Block(
                 leftCompiled.Code,
                 Assign(tmp, leftTyped),
@@ -1642,8 +1647,8 @@ public static partial class AbiEmitter {
             using var coal = ctx.LeaseHelper(leftAnalysis, "_coal");
             var leftLocal = coal.Local;
             Expression whenPresent = Nullable.GetUnderlyingType(resultType) is { } resultUnderlying
-                ? Convert(ConvertScalar(Property(leftLocal, "Value"), resultUnderlying), resultType)
-                : ConvertScalar(Property(leftLocal, "Value"), resultType);
+                ? Convert(ConvertScalar(Property(leftLocal, "Value"), resultUnderlying, n), resultType)
+                : ConvertScalar(Property(leftLocal, "Value"), resultType, n);
             return Block(Assign(leftLocal, leftTyped),
                 Condition(Property(leftLocal, "HasValue"), whenPresent, right));
         }

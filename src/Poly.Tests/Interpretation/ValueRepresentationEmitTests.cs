@@ -706,8 +706,8 @@ public class ValueRepresentationEmitTests {
         await Assert.That(longSeen!.GetType()).IsEqualTo(typeof(long));
     }
 
-    /// <summary>The overload tie measured end to end: the better conversion target selects <c>long?</c> over
-    /// <c>decimal?</c>, as C# binds.</summary>
+    /// <summary>The overload tie measured end to end: <c>long?</c> is the better conversion target because it converts
+    /// implicitly to <c>decimal?</c> and not back, so a <c>decimal?</c>-first declaration still binds <c>long?</c>.</summary>
     [Test]
     public async Task OverloadTie_NullableDecimalDeclaredFirst_BindsLong_AsCSharp() {
         var asObject = TypeReference.To(typeof(object));

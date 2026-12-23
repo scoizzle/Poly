@@ -954,6 +954,8 @@ internal sealed partial class RoslynLowering {
                 or IMethodSymbol or ITypeSymbol or INamespaceSymbol))
             return Stamp(new Variable(identifier.Identifier.ValueText), identifier, site, type: rangeType);
         switch (symbol) {
+            case ILocalSymbol local when local.IsConst && local.HasConstantValue && local.ConstantValue is not null:
+                return Stamp(new Constant(local.ConstantValue), identifier, site, type: type ?? local.Type);
             case ILocalSymbol local:
                 return Stamp(new Variable(local.Name), identifier, site, type: type ?? local.Type);
             case IParameterSymbol parameter:

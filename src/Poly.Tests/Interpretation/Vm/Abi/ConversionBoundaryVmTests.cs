@@ -306,6 +306,8 @@ public class ConversionBoundaryVmTests {
     // Constant-expression conversions accept literals and real const locals/fields, never mutable locals.
     [Arguments("const int c = 5; short s = c; return s;", 5L)]
     [Arguments("return new ConstHost().ConstReturn();", 5L)]
+    [Arguments("System.UIntPtr n = 5; return (int)n;", 5L)]
+    [Arguments("System.UIntPtr? n = 5; return n.HasValue ? (int)n.Value : -1;", 5L)]
     public async Task ConversionBoundary_MatchesCSharp(string body, long expected) =>
         await AssertBothSides(Typed(body), expected);
 
@@ -337,6 +339,8 @@ public class ConversionBoundaryVmTests {
     [Arguments("System.Func<byte, int> f = (byte x) => (int)x; return f(-1);")]
     [Arguments("System.Func<short, int> f = (short x) => (int)x; return f(40000);")]
     [Arguments("return new K().TakeB(-1);")]
+    [Arguments("System.UIntPtr n = -1; return (int)n;")]
+    [Arguments("System.UIntPtr? n = -1; return n.HasValue ? (int)n.Value : -1;")]
     public async Task ConstantConversion_OutOfRange_FailsClosed(string body) =>
         await AssertFailsClosed(Typed(body));
 

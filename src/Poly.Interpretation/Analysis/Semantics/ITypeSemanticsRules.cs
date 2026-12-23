@@ -74,6 +74,18 @@ public interface INullLiteralConversionRules : ITypeSystemRule {
 }
 
 /// <summary>
+/// The language's implicit constant-expression conversions: a constant of <paramref name="source"/> may convert to
+/// <paramref name="target"/> as a standard implicit conversion because its value fits. A system with no such rule
+/// answers null rather than inheriting another language's constant-expression rules.
+/// </summary>
+public interface IConstantConversionRules : ITypeSystemRule {
+    /// <summary>The implicit conversion kind from a constant of <paramref name="source"/> to
+    /// <paramref name="target"/>, or null when no constant-expression conversion applies.</summary>
+    Poly.Interpretation.Analysis.Semantics.ConversionKind? ConstantConversion(
+        ITypeDefinition source, ITypeDefinition target, object constant, ITypeSystem system);
+}
+
+/// <summary>
 /// The language's own name for a conversion the shared rule table already classified, and what that conversion can do to
 /// a value. The category set is open: each language prefixes its own (<c>csharp.numeric.lossy</c>,
 /// <c>plsql.char-to-number</c>). The rule describes; it never decides whether a conversion exists or its kind.

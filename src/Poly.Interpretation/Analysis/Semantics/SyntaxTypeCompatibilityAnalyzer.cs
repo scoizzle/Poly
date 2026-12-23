@@ -510,6 +510,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             argTypes[i] = argType;
         }
         foreach (var candidate in targetType.Methods.WithName(member.MemberName)) {
+            if (candidate is ClrTypeMember { AccessModifier: not AccessModifier.Public })
+                continue;
             var parameters = candidate.Parameters?.ToArray() ?? [];
             if (!CallFits(parameters, invoke.Arguments.Length))
                 continue;
@@ -571,6 +573,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     internal static bool AcceptsNull(ITypeDefinition type) {
         if (!type.TryGetRuntimeType(out var runtimeType))
             return true;
+        if (runtimeType.IsByRef)
+            return false;
         if (!runtimeType.IsValueType)
             return true;
         return Nullable.GetUnderlyingType(runtimeType) is not null;

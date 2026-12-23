@@ -1435,6 +1435,9 @@ public static class TypeResolutionMetadataExtensions {
 internal sealed record ParamsExpansionMetadata(bool Expanded) : IAnalysisMetadata;
 
 internal static class MethodInvocationSemanticResolver {
+    internal static bool IsAccessibleMember(ITypeMember member) =>
+        member is not ClrTypeMember clr || clr.AccessModifier == AccessModifier.Public;
+
     public static ITypeMethod? ResolveMethod(AnalysisContext context, Invoke methodInv) {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(methodInv);
@@ -1457,8 +1460,12 @@ internal static class MethodInvocationSemanticResolver {
             argumentTypes[i] = argumentType;
         }
 
+        var candidateMethods = targetType.Methods.WithName(memberAccess.MemberName)
+            .Where(method => IsAccessibleMember(method)
+                && method is not ClrMethod { MethodInfo.ContainsGenericParameters: true })
+            .ToList();
         if (hasUnresolved) {
-            var outApplicable = targetType.Methods.WithName(memberAccess.MemberName)
+            var outApplicable = candidateMethods
                 .Where(candidate => OutAwareArgumentsFit(context, candidate, methodInv, argumentTypes));
             return MostDerivedApplicableMethods(outApplicable, context.TypeSystem).FirstOrDefault();
         }
@@ -1466,10 +1473,9 @@ internal static class MethodInvocationSemanticResolver {
         var completeArgumentTypes = new ITypeDefinition[argumentTypes.Length];
         for (var i = 0; i < argumentTypes.Length; i++)
             completeArgumentTypes[i] = argumentTypes[i]!;
-        var hasParamsOverload = targetType.Methods.WithName(memberAccess.MemberName)
-            .Any(method => IsAstParamsMethod(method, out _));
+        var hasParamsOverload = candidateMethods.Any(method => IsAstParamsMethod(method, out _));
         var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
-        foreach (var method in targetType.Methods.WithName(memberAccess.MemberName)) {
+        foreach (var method in candidateMethods) {
             var forms = new List<CallCandidate>();
             if (method is AstMethodDefinition astMethod)
                 forms.AddRange(CSharpMethodCandidates(context, astMethod, methodInv, argumentTypes));
@@ -2043,6 +2049,9 @@ internal static class MethodInvocationSemanticResolver {
         IReadOnlyList<Node> arguments) {
         var applicable = new List<(ITypeMethod Candidate, int Score)>();
         foreach (var candidate in targetType.Methods.WithName(name)) {
+            if (!MethodInvocationSemanticResolver.IsAccessibleMember(candidate)
+                || candidate is ClrMethod { MethodInfo.ContainsGenericParameters: true })
+                continue;
             if (LambdaOverloadScore(context, candidate, arguments) is { } score)
                 applicable.Add((candidate, score));
         }
@@ -2179,26 +2188,17 @@ internal static class ConstructorInvocationSemanticResolver {
             argumentTypes[i] = context.GetResolvedType(arguments[i]);
         }
 
-        var hasParamsConstructor = targetType.Constructors.OfType<AstConstructorDefinition>()
-            .Any(constructor => constructor.Definition.Parameters is { Count: > 0 } syntax
-                && syntax[^1].Modifier == ParameterModifier.Params);
-        var baseline = ResolveNormalConstructor(context, targetType, arguments, argumentTypes,
-            hasParamsConstructor ? null : at);
-        if (!hasParamsConstructor)
-            return baseline;
+        var astConstructors = targetType.Constructors.OfType<AstConstructorDefinition>().ToArray();
+        if (astConstructors.Length == 0 || argumentTypes.Any(static type => type is null))
+            return ResolveNormalConstructor(context, targetType, arguments, argumentTypes, at);
 
         var candidates = new List<ConstructorCandidate>();
-        foreach (var constructor in targetType.Constructors.OfType<AstConstructorDefinition>()) {
+        foreach (var constructor in astConstructors) {
             foreach (var item in CSharpConstructorCandidates(context, constructor, arguments, argumentTypes)) {
                 if (!candidates.Any(existing =>
                     ReferenceEquals(existing.Constructor, constructor) && existing.Expanded == item.Expanded))
                     candidates.Add(item);
             }
-        }
-        if (baseline is not null && baseline is not AstConstructorDefinition
-            && TryBuildNormalConstructorCandidate(context, baseline, arguments, argumentTypes, out var normal)
-            && !candidates.Any(existing => ReferenceEquals(existing.Constructor, baseline) && !existing.Expanded)) {
-            candidates.Add(normal);
         }
 
         var winners = candidates
@@ -2348,6 +2348,8 @@ internal static class ConstructorInvocationSemanticResolver {
         var bestScore = int.MaxValue;
         var ties = 0;
         foreach (var constructor in targetType.Constructors) {
+            if (!MethodInvocationSemanticResolver.IsAccessibleMember(constructor))
+                continue;
             if (!TryScoreConstructor(system, constructor, arguments, argumentTypes, out var score))
                 continue;
             if (score < bestScore) {

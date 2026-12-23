@@ -1,3 +1,5 @@
+using Poly.Introspection.CommonLanguageRuntime;
+
 namespace Poly.Introspection;
 
 public static class TypeMemberQueryExtensions {
@@ -27,6 +29,10 @@ public static class TypeMemberQueryExtensions {
             var arguments = parameterTypes.ToList();
             var applicable = new List<(T Member, ITypeDefinition[] ParameterTypes, bool UsesDefaultArguments)>();
             foreach (var member in members) {
+                if (member is ClrTypeMember { AccessModifier: not AccessModifier.Public })
+                    continue;
+                if (member is ClrMethod { MethodInfo.ContainsGenericParameters: true })
+                    continue;
                 if (!TryMatchParameters(member, arguments, system, out var parameterTypeDefinitions, out var usesDefaultArguments))
                     continue;
                 if (applicable.Any(existing => SameDeclaredSignature(system, existing.Member, member)))

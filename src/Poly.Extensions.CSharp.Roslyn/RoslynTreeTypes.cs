@@ -338,31 +338,8 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
             return -1;
         if (firstToSecond || secondToFirst)
             return 0;
-        var firstShape = ShapeOf(NullableOf(first) ?? first);
-        var secondShape = ShapeOf(NullableOf(second) ?? second);
-        if (IsSignedIntegral(firstShape) && IsUnsignedIntegral(secondShape)
-            && IntegralWidth(firstShape) <= IntegralWidth(secondShape))
-            return 1;
-        if (IsUnsignedIntegral(firstShape) && IsSignedIntegral(secondShape)
-            && IntegralWidth(secondShape) <= IntegralWidth(firstShape))
-            return -1;
-        return 0;
-
-        static bool IsSignedIntegral(PrimitiveShape? shape) =>
-            shape is PrimitiveShape.SByte or PrimitiveShape.Int16 or PrimitiveShape.Int32 or PrimitiveShape.Int64
-                or PrimitiveShape.NativeInt;
-
-        static bool IsUnsignedIntegral(PrimitiveShape? shape) =>
-            shape is PrimitiveShape.Byte or PrimitiveShape.UInt16 or PrimitiveShape.UInt32 or PrimitiveShape.UInt64
-                or PrimitiveShape.NativeUInt;
-
-        static int IntegralWidth(PrimitiveShape? shape) => shape switch {
-            PrimitiveShape.SByte or PrimitiveShape.Byte => 1,
-            PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Character => 2,
-            PrimitiveShape.Int32 or PrimitiveShape.UInt32 => 4,
-            PrimitiveShape.Int64 or PrimitiveShape.UInt64 or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt => 8,
-            _ => 0,
-        };
+        return CSharpTypeSystem.CompareIntegralTargets(
+            ShapeOf(NullableOf(first) ?? first), ShapeOf(NullableOf(second) ?? second));
     }
 
     // ── ITypeShapeRules ──

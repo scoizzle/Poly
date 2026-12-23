@@ -97,6 +97,11 @@ internal static class CSharpBuiltIns {
             return ConversionOperatorKind.Implicit;
         if (source is SimpleType.Decimal && IsNativeInteger(target))
             return ConversionOperatorKind.Explicit;
+        if (from is not null && to is not null
+            && Nullable.GetUnderlyingType(from) is { } underlying
+            && !to.IsValueType
+            && to.IsAssignableFrom(underlying))
+            return ConversionOperatorKind.Implicit;
         return to == typeof(object) ? ConversionOperatorKind.Implicit : null;
     }
 

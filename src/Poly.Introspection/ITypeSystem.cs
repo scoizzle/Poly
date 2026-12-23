@@ -43,10 +43,10 @@ public interface ITypeSystem {
     ITypeConversion? Conversion(ITypeDefinition source, ITypeDefinition destination);
 
     /// <summary>
-    /// C#'s better conversion target ordering (§12.6.4.7): positive when <paramref name="first"/> is a better conversion
-    /// target than <paramref name="second"/>, negative when <paramref name="second"/> is better, and zero when neither is
-    /// better. The default compares implicit conversions; a language system overrides the numeric tie-break it states
-    /// (a nullable target is unwrapped before that comparison).
+    /// Compares two conversion targets: positive when <paramref name="first"/> is a better conversion target than
+    /// <paramref name="second"/>, negative when <paramref name="second"/> is better, and zero when neither is better.
+    /// The default compares implicit conversions; a language system overrides the tie-breaks it states (C# adds its
+    /// signed-over-unsigned integral rule with nullable targets unwrapped).
     /// </summary>
     int CompareConversionTargets(ITypeDefinition first, ITypeDefinition second) {
         ArgumentNullException.ThrowIfNull(first);

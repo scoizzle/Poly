@@ -170,7 +170,11 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
 
     private static object? CastConstantValue(INodeMetadataProvider provider, TypeCast cast, object value) {
         var target = CastTargetOf(provider, cast);
-        if (target is null || TypeContextOf(provider) is not var (system, _))
+        return target is null ? null : ConvertConstantValue(provider, target, value);
+    }
+
+    internal static object? ConvertConstantValue(INodeMetadataProvider provider, ITypeDefinition target, object value) {
+        if (TypeContextOf(provider) is not var (system, _))
             return null;
         var targetType = system.NullableOf(target) ?? target;
         var shape = system.Rule<ITypeShapeRules>()?.ShapeOf(targetType);

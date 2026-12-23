@@ -1243,7 +1243,12 @@ public static partial class AbiEmitter {
         if (value.Type == nullable)
             return value;
         var underlying = Nullable.GetUnderlyingType(nullable)!;
-        if (Nullable.GetUnderlyingType(value.Type) is not null || value.Type == underlying)
+        if (Nullable.GetUnderlyingType(value.Type) is not null)
+            return Convert(LocalType.AsWordType(value), nullable);
+        var sourceClr = ctx.ClrTypeOf(node);
+        if (sourceClr is not null && Nullable.GetUnderlyingType(sourceClr) is not null)
+            return RingCodec.FromFrame(value, sourceClr, nullable, ctx.HeapLocal);
+        if (value.Type == underlying)
             return Convert(LocalType.AsWordType(value), nullable);
         value = RingCodec.FromFrame(value, UnderlyingOf(node, value, ctx) ?? value.Type, underlying, ctx.HeapLocal);
         return value.Type == nullable ? value : Convert(value, nullable);

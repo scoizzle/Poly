@@ -639,6 +639,11 @@ public static partial class AbiEmitter {
                 var value = assignment.Value;
                 while (value is NullForgiving { Operand: { } operand })
                     value = operand;
+                if (value is Lambda direct && ReferenceEquals(direct, lambda)
+                    && assignment.Destination is Variable { DeclaredType: not null }) {
+                    found = true;
+                    return;
+                }
                 if (value is TypeCast { Operand: Lambda candidate } && ReferenceEquals(candidate, lambda)) {
                     found = true;
                     return;

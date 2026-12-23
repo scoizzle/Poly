@@ -325,12 +325,13 @@ public class CSharpReaderTests {
     }
 
     [Test]
-    public async Task Read_TypedLocal_HonorsDeclaredTypeByCast() {
+    public async Task Read_TypedLocal_CarriesDeclaredTypeOnTheVariable() {
         var unit = CSharpLanguage.Read("class C { void M() { double x = 1; } }");
         var body = (Block)unit.Types[0].Methods![0].Body!;
         var assignment = (Assignment)body.Nodes[0];
-        await Assert.That(assignment.Destination).IsTypeOf<Variable>();
-        await Assert.That(assignment.Value).IsTypeOf<TypeCast>();
+        var variable = (Variable)assignment.Destination;
+        await Assert.That(variable.DeclaredType).IsNotNull();
+        await Assert.That(assignment.Value).IsTypeOf<Constant>();
         await Assert.That(body.Variables).Count().IsEqualTo(1);
     }
 
@@ -474,5 +475,25 @@ public class CSharpReaderTests {
         await Assert.That(((Constant)block.Nodes[2]).Value).IsTypeOf<ulong>();
         await Assert.That(((Constant)block.Nodes[3]).Value).IsTypeOf<long>();
         await Assert.That(((Constant)block.Nodes[4]).Value).IsTypeOf<uint>();
+    }
+    [Test]
+    public async Task Read_ExplicitCast_StaysExplicitCast() {
+        var unit = CSharpLanguage.Read("class C { long M(int x) => (long)x; }");
+        var body = (Block)unit.Types[0].Methods![0].Body!;
+        var cast = (TypeCast)((Return)body.Nodes[0]).Value!;
+        await Assert.That(cast.Operand).IsTypeOf<Variable>();
+    }
+
+    [Test]
+    [Arguments("byte b = 7;")]
+    [Arguments("const int c = 5; short s = c;")]
+    [Arguments("int x = 5; long y = x;")]
+    [Arguments("int x = 5; long y = (long)x;")]
+    [Arguments("for (int i = 0; i < 3; i = i + 1) { }")]
+    public async Task Read_TypedDeclarations_RoundTrip(string statement) {
+        var text = "class C { void M() { " + statement + " } }";
+        var once = CSharpLanguage.Write(CSharpLanguage.Read(text));
+        var twice = CSharpLanguage.Write(CSharpLanguage.Read(once));
+        await Assert.That(twice).IsEqualTo(once);
     }
 }

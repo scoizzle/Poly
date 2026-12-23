@@ -536,8 +536,10 @@ internal sealed partial class RoslynLowering {
                 var isConst = local.Modifiers.Any(SyntaxKind.ConstKeyword);
                 foreach (var variable in local.Declaration.Variables) {
                     var symbol = _model.GetDeclaredSymbol(variable, _cancellationToken) as ILocalSymbol;
+                    var declaredType = local.Declaration.Type is IdentifierNameSyntax { Identifier.ValueText: "var" }
+                        ? null : LowerType(local.Declaration.Type, symbol?.Type);
                     var variableNode = (Variable)Stamp(
-                        new Variable(variable.Identifier.ValueText) { IsConst = isConst },
+                        new Variable(variable.Identifier.ValueText) { IsConst = isConst, DeclaredType = declaredType },
                         variable, ConversionSites.Operand, type: symbol?.Type);
                     variables.Add(variableNode);
                     if (variable.Initializer is { } initializer) {
@@ -596,8 +598,10 @@ internal sealed partial class RoslynLowering {
                         var declaredNodes = new List<Node>();
                         foreach (var variable in declaration.Variables) {
                             var symbol = _model.GetDeclaredSymbol(variable, _cancellationToken) as ILocalSymbol;
+                            var declaredType = declaration.Type is IdentifierNameSyntax { Identifier.ValueText: "var" }
+                                ? null : LowerType(declaration.Type, symbol?.Type);
                             var variableNode = (Variable)Stamp(
-                                new Variable(variable.Identifier.ValueText),
+                                new Variable(variable.Identifier.ValueText) { DeclaredType = declaredType },
                                 variable, ConversionSites.Operand, type: symbol?.Type);
                             declared.Add(variableNode);
                             if (variable.Initializer is { } init) {
@@ -775,8 +779,10 @@ internal sealed partial class RoslynLowering {
         var nodes = new List<Node>();
         foreach (var variable in declaration.Variables) {
             var symbol = _model.GetDeclaredSymbol(variable, _cancellationToken) as ILocalSymbol;
+            var declaredType = declaration.Type is IdentifierNameSyntax { Identifier.ValueText: "var" }
+                ? null : LowerType(declaration.Type, symbol?.Type);
             var variableNode = (Variable)Stamp(
-                new Variable(variable.Identifier.ValueText) { IsConst = isConst },
+                new Variable(variable.Identifier.ValueText) { IsConst = isConst, DeclaredType = declaredType },
                 variable, ConversionSites.Operand, type: symbol?.Type);
             variables.Add(variableNode);
             if (variable.Initializer is { } initializer) {

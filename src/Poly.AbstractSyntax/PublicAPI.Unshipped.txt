@@ -974,6 +974,8 @@ Poly.AbstractSyntax.Nodes.UsingStatement.Resource.get -> Poly.AbstractSyntax.Nod
 Poly.AbstractSyntax.Nodes.UsingStatement.Resource.init -> void
 Poly.AbstractSyntax.Nodes.UsingStatement.UsingStatement(Poly.AbstractSyntax.Node! Resource, Poly.AbstractSyntax.Node! Body) -> void
 Poly.AbstractSyntax.Nodes.Variable
+Poly.AbstractSyntax.Nodes.Variable.DeclaredType.get -> Poly.AbstractSyntax.Node?
+Poly.AbstractSyntax.Nodes.Variable.DeclaredType.init -> void
 Poly.AbstractSyntax.Nodes.Variable.Deconstruct(out string! Name) -> void
 Poly.AbstractSyntax.Nodes.Variable.Equals(Poly.AbstractSyntax.Nodes.Variable? other) -> bool
 Poly.AbstractSyntax.Nodes.Variable.Name.get -> string!

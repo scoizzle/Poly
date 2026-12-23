@@ -685,6 +685,15 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
 
         var prior = context.GetMetadata<VariableAssignedTypeMetadata>(binding);
+        var declaredPrior = false;
+        // A declared local's written type is its prior for every write, including the
+        // declaration initializer, so that conversion is checked implicit-only.
+        if (prior is null
+            && binding is Variable { DeclaredType: not null } declaredVariable
+            && ClrTypeOf(context, declaredVariable) is { } declaredClrType) {
+            prior = new VariableAssignedTypeMetadata(declaredClrType);
+            declaredPrior = true;
+        }
         // A parameter's declared type is its prior, even on the first write. It is
         // not stored on the parameter so every write is checked against the signature.
         if (prior is null
@@ -707,7 +716,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (rhsType is null) {
             if (prior is null)
                 context.SetMetadata(binding, new VariableAssignedTypeMetadata(null));
-            else
+            else if (!declaredPrior)
                 Report(context, assignment,
                     $"cannot assign an unresolved value to variable '{variable.Name}' (incompatible with prior '{TypeLabel(prior.ClrType)}')");
             return;

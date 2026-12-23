@@ -888,25 +888,21 @@ public static class CSharpReader {
         /// <summary>
         /// A local declaration folds to an assignment to a fresh <see cref="Variable"/>.
         /// <c>var x = e;</c> infers from <c>e</c>; <c>T x = e;</c> and <c>const T x = e;</c>
-        /// cast the initializer so the variable <em>is</em> the declared type
-        /// (<c>double x = 1;</c> divides as double). Later plain assignments are
-        /// converted to that representation by the emitter, so the type holds across
-        /// reassignment. The caller keeps the returned variable so the block declares
-        /// the same instance.
+        /// carry the declared type on the <see cref="Variable"/> and keep the initializer
+        /// as written, so shared analysis checks the declaration conversion as implicit
+        /// (<c>double x = 1;</c> divides as double). The caller keeps the returned variable
+        /// so the block declares the same instance.
         /// </summary>
         private (Variable Variable, Node Value) FoldDeclaration(
             MatchResult<CSharpToken, CSharpTokenKind> statement) {
+            var isTyped = statement.PatternName is "typed-decl" or "const-decl";
             var variable = new Variable(Capture(statement, "name")) {
                 IsConst = statement.PatternName == "const-decl",
+                DeclaredType = isTyped ? FoldType(statement.Children[0]) : null,
                 Location = LocationOfToken(CapturedToken(statement, "name")),
             };
             // var-decl children = [expr]; typed-decl / const-decl children = [type, expr].
-            var value = statement.PatternName is "typed-decl" or "const-decl"
-                ? (Node)LocatedNode(
-                    new TypeCast(FoldExpr(statement.Children[^1]), FoldType(statement.Children[0])),
-                    LocationOf(statement))
-                : FoldExpr(statement.Children[^1]);
-            return (variable, value);
+            return (variable, FoldExpr(statement.Children[^1]));
         }
 
         /// <summary>
@@ -916,11 +912,14 @@ public static class CSharpReader {
         /// normalization gives the local the type's default value instead — the declared
         /// type is what the form has to carry, and the writer/reader cycle is stable.
         /// </summary>
-        private static (Variable Variable, Node Value) FoldBareDeclaration(
-            MatchResult<CSharpToken, CSharpTokenKind> statement) =>
-            (new Variable(Capture(statement, "name")) {
+        private (Variable Variable, Node Value) FoldBareDeclaration(
+            MatchResult<CSharpToken, CSharpTokenKind> statement) {
+            var declaredType = FoldType(statement.Children[0]);
+            return (new Variable(Capture(statement, "name")) {
+                DeclaredType = declaredType,
                 Location = LocationOfToken(CapturedToken(statement, "name")),
-            }, new Default(FoldType(statement.Children[0])) { Location = LocationOf(statement) });
+            }, new Default(declaredType) { Location = LocationOf(statement) });
+        }
 
         /// <summary>
         /// Folds a for-loop initializer. A <c>var</c> or typed declaration declares a
@@ -934,14 +933,11 @@ public static class CSharpReader {
             if (match.PatternName == "init")
                 return (FoldExpr(match.Children[0]), null);
             var variable = new Variable(Capture(match, "name")) {
+                DeclaredType = match.PatternName == "typed-decl" ? FoldType(match.Children[0]) : null,
                 Location = LocationOfToken(CapturedToken(match, "name")),
             };
             // var-decl children = [expr]; typed-decl children = [type, expr].
-            var value = match.PatternName == "typed-decl"
-                ? (Node)LocatedNode(
-                    new TypeCast(FoldExpr(match.Children[^1]), FoldType(match.Children[0])),
-                    LocationOf(match))
-                : FoldExpr(match.Children[^1]);
+            var value = FoldExpr(match.Children[^1]);
             return (Located(new Assignment(variable, value), match), [variable]);
         }
 

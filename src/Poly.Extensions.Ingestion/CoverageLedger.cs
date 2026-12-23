@@ -21,7 +21,7 @@ public enum CoverageEntryKind {
 /// <param name="Construct">What it is: a language construct, a reference or a document role.</param>
 /// <param name="Code">The stable reason: a compiler error code or the front end's own.</param>
 /// <param name="Document">The package-relative document, or null when it belongs to none (an unresolved reference).</param>
-/// <param name="Span">Where it is, when it has a position.</param>
+/// <param name="Span">Where it is, when it has a position: a text <see cref="SourceSpan"/> or a byte <see cref="SourceRange"/>.</param>
 /// <param name="Member">The enclosing member, qualified.</param>
 public sealed record CoverageLedgerEntry(
     CoverageEntryKind Kind,

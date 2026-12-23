@@ -102,26 +102,7 @@ internal static partial class ConversionReport {
                 byCategory = Count(matched.Select(static fact => fact.Category ?? Uncategorized)),
                 byTrait = Count(matched.SelectMany(TraitsOf)),
             },
-            conversions = listed.Select(static fact => new {
-                id = fact.Id,
-                file = fact.Span.Document,
-                line = fact.Span.Line,
-                column = fact.Span.Column,
-                endLine = fact.Span.EndLine,
-                endColumn = fact.Span.EndColumn,
-                source = fact.SourceType,
-                target = fact.TargetType,
-                kind = fact.Kind.ToString(),
-                innerKind = fact.InnerKind.ToString(),
-                category = fact.Category,
-                @implicit = fact.IsImplicit,
-                site = fact.Site,
-                method = fact.Method,
-                traits = TraitsOf(fact),
-                member = fact.Member,
-                constant = fact.Constant,
-                occurrence = fact.Occurrence,
-            }),
+            conversions = listed.Select(ConversionJson),
             coverage = new {
                 complete = result.Coverage.IsComplete,
                 totals = new {
@@ -131,20 +112,72 @@ internal static partial class ConversionReport {
                     members = result.Totals.Members,
                     membersCovered = result.Totals.MembersCovered,
                 },
-                entries = result.Coverage.Entries.Select(static entry => new {
-                    kind = entry.Kind.ToString(),
-                    construct = entry.Construct,
-                    code = entry.Code,
-                    file = entry.Document,
-                    line = entry.Span?.Line,
-                    column = entry.Span?.Column,
-                    endLine = entry.Span?.EndLine,
-                    endColumn = entry.Span?.EndColumn,
-                    member = entry.Member,
-                }),
+                entries = result.Coverage.Entries.Select(EntryJson),
             },
         };
     }
+
+    private static object ConversionJson(ConversionFact fact) => fact.Span is SourceRange range
+        ? new {
+            id = fact.Id,
+            file = range.Document,
+            offset = range.Offset,
+            length = range.Length,
+            source = fact.SourceType,
+            target = fact.TargetType,
+            kind = fact.Kind.ToString(),
+            innerKind = fact.InnerKind.ToString(),
+            category = fact.Category,
+            @implicit = fact.IsImplicit,
+            site = fact.Site,
+            method = fact.Method,
+            traits = TraitsOf(fact),
+            member = fact.Member,
+            constant = fact.Constant,
+            occurrence = fact.Occurrence,
+        }
+        : new {
+            id = fact.Id,
+            file = fact.Span.Document,
+            line = fact.Span.Line,
+            column = fact.Span.Column,
+            endLine = fact.Span.EndLine,
+            endColumn = fact.Span.EndColumn,
+            source = fact.SourceType,
+            target = fact.TargetType,
+            kind = fact.Kind.ToString(),
+            innerKind = fact.InnerKind.ToString(),
+            category = fact.Category,
+            @implicit = fact.IsImplicit,
+            site = fact.Site,
+            method = fact.Method,
+            traits = TraitsOf(fact),
+            member = fact.Member,
+            constant = fact.Constant,
+            occurrence = fact.Occurrence,
+        };
+
+    private static object EntryJson(CoverageLedgerEntry entry) => entry.Span is SourceRange range
+        ? new {
+            kind = entry.Kind.ToString(),
+            construct = entry.Construct,
+            code = entry.Code,
+            file = entry.Document,
+            offset = range.Offset,
+            length = range.Length,
+            member = entry.Member,
+        }
+        : new {
+            kind = entry.Kind.ToString(),
+            construct = entry.Construct,
+            code = entry.Code,
+            file = entry.Document,
+            line = entry.Span?.Line,
+            column = entry.Span?.Column,
+            endLine = entry.Span?.EndLine,
+            endColumn = entry.Span?.EndColumn,
+            member = entry.Member,
+        };
 
     /// <summary>Names come from the source: one that holds a line break or a terminal's control code must not write a line of its own.</summary>
     private static string Printable(string line) => line.Any(IsControl)
@@ -153,8 +186,9 @@ internal static partial class ConversionReport {
 
     private static bool IsControl(char character) => char.IsControl(character) || character is '\u2028' or '\u2029';
 
-    private static string Position(SourceSpan span) =>
-        $"{span.Document}:{span.Line}:{span.Column}-{span.EndLine}:{span.EndColumn}";
+    private static string Position(SourceSpan span) => span is SourceRange range
+        ? $"{range.Document}@{range.Offset}+{range.Length}"
+        : $"{span.Document}:{span.Line}:{span.Column}-{span.EndLine}:{span.EndColumn}";
 
     private static IEnumerable<string> TraitsOf(ConversionFact fact) => Enum.GetValues<ConversionTraits>()
         .Where(trait => trait != ConversionTraits.None && fact.Traits.HasFlag(trait))

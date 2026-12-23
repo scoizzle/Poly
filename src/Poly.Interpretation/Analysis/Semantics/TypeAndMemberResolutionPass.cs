@@ -2189,7 +2189,14 @@ internal static class ConstructorInvocationSemanticResolver {
         }
 
         var astConstructors = targetType.Constructors.OfType<AstConstructorDefinition>().ToArray();
-        if (astConstructors.Length == 0 || argumentTypes.Any(static type => type is null))
+        var hasUntypedNonLiteral = false;
+        for (var i = 0; i < argumentTypes.Length; i++) {
+            if (argumentTypes[i] is null && arguments[i] is not Constant { Value: null }) {
+                hasUntypedNonLiteral = true;
+                break;
+            }
+        }
+        if (astConstructors.Length == 0 || hasUntypedNonLiteral)
             return ResolveNormalConstructor(context, targetType, arguments, argumentTypes, at);
 
         var candidates = new List<ConstructorCandidate>();

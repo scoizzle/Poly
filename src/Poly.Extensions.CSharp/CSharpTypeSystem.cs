@@ -216,8 +216,8 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     public string? KeywordOf(ITypeDefinition definition) => CSharpTypeNames.SpellingOf(definition);
 
     /// <summary>C#'s better conversion target (§12.6.4.7): an implicit conversion between the targets first, otherwise
-    /// between numeric targets (nullable forms unwrapped) the signed integral target wins when its width does not
-    /// exceed the unsigned one's (long over ulong, int over uint).</summary>
+    /// between integral targets (nullable forms unwrapped) the signed target wins (long over ulong, int over uint,
+    /// nint over nuint).</summary>
     int ITypeSystem.CompareConversionTargets(ITypeDefinition first, ITypeDefinition second) {
         ArgumentNullException.ThrowIfNull(first);
         ArgumentNullException.ThrowIfNull(second);

@@ -11,8 +11,8 @@ using Poly.Introspection;
 
 namespace Poly.Extensions.CSharp.Roslyn;
 
-/// <summary>A construct the internal C# lowering did not map to a Poly node. Kept outside the public coverage ledger so
-/// the front end's published facts and coverage stay as they were while the gap is stated for reviewers and tests.</summary>
+/// <summary>A construct the internal C# lowering did not map to a Poly node. The front end copies every gap into the
+/// public coverage ledger, so a skipped construct or conversion is never silently missing.</summary>
 internal sealed record RoslynGap(string Construct, string Code, string? Document, SourceSpan? Span, string? Member);
 
 /// <summary>What the shared conversion report calls a conversion recorded at one node.</summary>
@@ -259,10 +259,11 @@ internal sealed partial class RoslynLowering {
                 _currentMember = CSharpSpelling.MemberOf(primaryBase, _model);
                 try {
                     var targetConstructor = _model.GetSymbolInfo(primaryBase, _cancellationToken).Symbol as IMethodSymbol;
-                    var arguments = primaryBase.ArgumentList.Arguments
-                        .Select(argument => LowerExpression(argument.Expression, ConversionSites.Argument))
-                        .ToArray();
-                    _extraNodes.Add(Stamp(new RoslynConstructorInitializerNode(primaryBase.Kind().ToString(), arguments),
+                    if (!TryLowerArguments(primaryBase.ArgumentList.Arguments, targetConstructor, [], out var arguments)) {
+                        _extraNodes.Add(Unsupported(primaryBase, "arguments", [.. arguments]));
+                        continue;
+                    }
+                    _extraNodes.Add(Stamp(new RoslynConstructorInitializerNode(primaryBase.Kind().ToString(), [.. arguments]),
                         primaryBase, ConversionSites.Argument,
                         resolvedMember: targetConstructor is null ? null : new RoslynConstructor(targetConstructor, _types)));
                 }
@@ -486,12 +487,14 @@ internal sealed partial class RoslynLowering {
             var children = new List<Node>();
             if (declaration.Initializer is { } initializerSyntax) {
                 var targetConstructor = _model.GetSymbolInfo(initializerSyntax, _cancellationToken).Symbol as IMethodSymbol;
-                var arguments = initializerSyntax.ArgumentList.Arguments
-                    .Select(argument => LowerExpression(argument.Expression, ConversionSites.Argument))
-                    .ToArray();
-                children.Add(Stamp(new RoslynConstructorInitializerNode(initializerSyntax.Kind().ToString(), arguments),
-                    initializerSyntax, ConversionSites.Argument,
-                    resolvedMember: targetConstructor is null ? null : new RoslynConstructor(targetConstructor, _types)));
+                if (!TryLowerArguments(initializerSyntax.ArgumentList.Arguments, targetConstructor, [], out var arguments)) {
+                    children.Add(Unsupported(initializerSyntax, "arguments", [.. arguments]));
+                }
+                else {
+                    children.Add(Stamp(new RoslynConstructorInitializerNode(initializerSyntax.Kind().ToString(), [.. arguments]),
+                        initializerSyntax, ConversionSites.Argument,
+                        resolvedMember: targetConstructor is null ? null : new RoslynConstructor(targetConstructor, _types)));
+                }
             }
             if (body is not null)
                 children.Add(body);
@@ -1006,12 +1009,12 @@ internal sealed partial class RoslynLowering {
             : symbol;
         var isExtension = reducedFrom is not null;
         Node target;
-        var arguments = new List<Node>();
+        var receiverArguments = new List<Node>();
         var constant = _model.GetConstantValue(invocation, _cancellationToken);
         if (symbol is null && constant.HasValue)
             return Stamp(new Constant(constant.Value), invocation, site, type: _model.GetTypeInfo(invocation, _cancellationToken).Type);
         if (method is not null && isExtension && invocation.Expression is MemberAccessExpressionSyntax extensionAccess) {
-            arguments.Add(LowerExpression(extensionAccess.Expression, ConversionSites.Argument));
+            receiverArguments.Add(LowerExpression(extensionAccess.Expression, ConversionSites.Argument));
             target = Stamp(new Member(new TypeReference(SpellType(method.ContainingType)), method.Name),
                 invocation.Expression, ConversionSites.Operand, resolvedMember: new RoslynMethod(method, _types));
         }
@@ -1033,12 +1036,11 @@ internal sealed partial class RoslynLowering {
         else {
             target = Unsupported(invocation.Expression, "invocation-target");
         }
-        foreach (var argument in invocation.ArgumentList.Arguments) {
-            if (argument.NameColon is not null || argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)
-                || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)) {
-                Gap(argument, "argument-modifier");
-            }
-            arguments.Add(LowerExpression(argument.Expression, ConversionSites.Argument));
+        if (!TryLowerArguments(invocation.ArgumentList.Arguments, symbol, receiverArguments, out var arguments)) {
+            var operands = new List<Node> { target };
+            operands.AddRange(receiverArguments);
+            operands.AddRange(arguments);
+            return Unsupported(invocation, "arguments", [.. operands]);
         }
         var returnType = _model.GetTypeInfo(invocation, _cancellationToken).Type ?? symbol?.ReturnType;
         var invoke = new Invoke(target, [.. arguments]) {
@@ -1281,16 +1283,10 @@ internal sealed partial class RoslynLowering {
     private Node LowerObjectCreation(ObjectCreationExpressionSyntax creation, string site) {
         var type = _model.GetTypeInfo(creation, _cancellationToken).Type;
         var typeNode = LowerType(creation.Type, type);
-        var arguments = new List<Node>();
-        foreach (var argument in creation.ArgumentList?.Arguments ?? []) {
-            if (argument.NameColon is not null || argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)
-                || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)) {
-                Gap(argument, "argument-modifier");
-            }
-            arguments.Add(LowerExpression(argument.Expression, ConversionSites.Argument));
-        }
         var constructor = _model.GetSymbolInfo(creation, _cancellationToken).Symbol as IMethodSymbol
             ?? (_model.GetOperation(creation, _cancellationToken) as IObjectCreationOperation)?.Constructor;
+        if (!TryLowerArguments(creation.ArgumentList?.Arguments ?? [], constructor, [], out var arguments))
+            return Unsupported(creation, "arguments", [.. arguments]);
         var created = new New(typeNode, [.. arguments]);
         ITypeMember? resolved = constructor is null ? null : new RoslynConstructor(constructor, _types);
         var newNode = Stamp(created, creation, site, type: type, resolvedMember: resolved);
@@ -1303,16 +1299,10 @@ internal sealed partial class RoslynLowering {
         var type = _model.GetTypeInfo(creation, _cancellationToken).Type
             ?? _model.GetTypeInfo(creation, _cancellationToken).ConvertedType;
         var typeNode = type is null ? new TypeReference("unknown") : LowerTypeFromSymbol(type, creation, ConversionSites.Operand);
-        var arguments = new List<Node>();
-        foreach (var argument in creation.ArgumentList.Arguments) {
-            if (argument.NameColon is not null || argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword)
-                || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword)) {
-                Gap(argument, "argument-modifier");
-            }
-            arguments.Add(LowerExpression(argument.Expression, ConversionSites.Argument));
-        }
         var constructor = _model.GetSymbolInfo(creation, _cancellationToken).Symbol as IMethodSymbol
             ?? (_model.GetOperation(creation, _cancellationToken) as IObjectCreationOperation)?.Constructor;
+        if (!TryLowerArguments(creation.ArgumentList.Arguments, constructor, [], out var arguments))
+            return Unsupported(creation, "arguments", [.. arguments]);
         var created = new New(typeNode, [.. arguments]);
         ITypeMember? resolved = constructor is null ? null : new RoslynConstructor(constructor, _types);
         var newNode = Stamp(created, creation, site, resolvedMember: resolved, typeDefinition: _types.Form(RoslynFormKind.TargetTypedNew));
@@ -1344,6 +1334,83 @@ internal sealed partial class RoslynLowering {
             return new NamedTypeReference(named.Name, @namespace, [.. named.TypeArguments.Select(TypeNodeFor)]);
         }
         return new TypeReference(symbol.ToDisplayString(CSharpSpelling.Type));
+    }
+
+    /// <summary>
+    /// Lowers an argument list and places each argument at its parameter's position. A named argument whose parameter
+    /// can be resolved is matched to it, so the shared pass reads the right target type; a call whose named argument
+    /// cannot be matched, or whose arguments would leave a hole before a provided parameter, is refused rather than
+    /// lowered positionally. Ref and out arguments keep their explicit gap.
+    /// </summary>
+    private bool TryLowerArguments(
+        IReadOnlyList<ArgumentSyntax> syntaxArguments,
+        IMethodSymbol? method,
+        IReadOnlyList<Node> prefix,
+        out List<Node> arguments) {
+        var lowered = new List<Node>(syntaxArguments.Count);
+        var hasNamed = false;
+        foreach (var argument in syntaxArguments) {
+            if (argument.NameColon is not null)
+                hasNamed = true;
+            if (argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword))
+                Gap(argument, "argument-modifier");
+            lowered.Add(LowerExpression(argument.Expression, ConversionSites.Argument));
+        }
+        if (!hasNamed) {
+            arguments = [.. prefix, .. lowered];
+            return true;
+        }
+        if (method is null) {
+            var named = syntaxArguments.First(static argument => argument.NameColon is not null);
+            Gap(named, "argument-name");
+            arguments = lowered;
+            return false;
+        }
+        var parameters = method.Parameters;
+        var slots = new Node?[parameters.Length];
+        for (var i = 0; i < syntaxArguments.Count; i++) {
+            var argument = syntaxArguments[i];
+            int parameterIndex;
+            if (argument.NameColon is { } nameColon) {
+                var name = nameColon.Name.Identifier.ValueText;
+                parameterIndex = -1;
+                for (var j = 0; j < parameters.Length; j++) {
+                    if (string.Equals(parameters[j].Name, name, StringComparison.Ordinal)) {
+                        parameterIndex = j;
+                        break;
+                    }
+                }
+                if (parameterIndex < 0) {
+                    Gap(argument, "argument-name");
+                    arguments = lowered;
+                    return false;
+                }
+            }
+            else {
+                parameterIndex = i;
+                if (parameterIndex >= parameters.Length) {
+                    Gap(argument, "argument-name");
+                    arguments = lowered;
+                    return false;
+                }
+            }
+            if (slots[parameterIndex] is not null) {
+                Gap(argument, "argument-name");
+                arguments = lowered;
+                return false;
+            }
+            slots[parameterIndex] = lowered[i];
+        }
+        var last = Array.FindLastIndex(slots, static slot => slot is not null);
+        for (var i = 0; i <= last; i++) {
+            if (slots[i] is null) {
+                Gap(syntaxArguments[0], "argument-name");
+                arguments = lowered;
+                return false;
+            }
+        }
+        arguments = [.. prefix, .. slots.Take(last + 1).Select(static slot => slot!)];
+        return true;
     }
 
     private Node Unsupported(SyntaxNode syntax, string role, params Node[] operands) {

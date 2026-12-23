@@ -51,7 +51,7 @@ internal static class RoslynTreeAnalyzer {
         var types = new RoslynTypeSystem(compilation);
         var lowering = new RoslynLowering(document, tree, model, compilation, types, cancellationToken);
         var lowered = lowering.Lower();
-        // Local wiring until Poly.Extensions.Ingestion's shared post-lowering seam lands; see the reported gap.
+        // Local wiring until Poly.Extensions.Ingestion's shared post-lowering seam lands.
         var analyzer = new AnalyzerBuilder()
             .AddAnalyzer(new RoslynBinder(lowered.Types, lowered.Members))
             .UseConversionMetadata()

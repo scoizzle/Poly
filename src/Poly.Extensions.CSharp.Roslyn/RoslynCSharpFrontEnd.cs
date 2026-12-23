@@ -87,8 +87,6 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             var facts = new List<ConversionFact>();
             var members = 0;
             var report = new RoslynTreeReport();
-            report.Gaps.Add(new RoslynGap(
-                "AnalyzerBuilder", "local-wiring-until-shared-post-lowering-seam", null, null, null));
             foreach (var tree in trees) {
                 var coverage = new RoslynCoverage(tree.FilePath, compilation.GetSemanticModel(tree));
                 coverage.Walk(cancellationToken);
@@ -111,6 +109,10 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 facts.AddRange(lowered.TreeFacts);
                 report.TreeDerivedFacts.AddRange(lowered.TreeFacts);
                 report.Gaps.AddRange(lowered.Gaps);
+            }
+            foreach (var gap in report.Gaps) {
+                ledger.Add(new CoverageLedgerEntry(
+                    CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member));
             }
             return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
                 new CoverageLedger(ledger), members), report);

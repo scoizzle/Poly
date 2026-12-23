@@ -737,18 +737,14 @@ internal sealed partial class RoslynLowering {
                     CasePatternSwitchLabelSyntax patternLabel => LowerPattern(patternLabel.Pattern, subjectType, ConversionSites.Operand),
                     _ => Unsupported(label, "pattern"),
                 };
-                if (label is CasePatternSwitchLabelSyntax { WhenClause: { } when })
-                    pattern = Stamp(new Block([pattern, LowerExpression(when.Condition, ConversionSites.Operand)]), label, ConversionSites.Operand);
-                cases.Add(new SwitchCase(pattern, body));
+                Node? guard = label is CasePatternSwitchLabelSyntax { WhenClause: { } when }
+                    ? LowerExpression(when.Condition, ConversionSites.Operand)
+                    : null;
+                cases.Add(new SwitchCase(pattern, body, guard));
             }
         }
         return Stamp(new SwitchStatement(value, cases, defaultCase), statement, ConversionSites.Operand);
     }
-
-    private Node LowerPattern(PatternSyntax pattern) => pattern switch {
-        ConstantPatternSyntax constant => LowerExpression(constant.Expression, ConversionSites.Operand),
-        _ => Unsupported(pattern, "pattern", LowerNestedChildren(pattern)),
-    };
 
     private Node[] LowerNestedChildren(SyntaxNode syntax) {
         var nodes = new List<Node>();

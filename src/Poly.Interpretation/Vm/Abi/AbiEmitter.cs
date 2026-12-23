@@ -503,6 +503,11 @@ public static partial class AbiEmitter {
             PopCount pc => EmitPopCount(pc, ctx),
             Member m => EmitMember(m, ctx),
             TypeIs t => EmitTypeIs(t, ctx),
+            IsPattern ip => EmitIsPattern(ip, ctx),
+            Poly.AbstractSyntax.Nodes.SwitchExpression se => EmitSwitchExpression(se, ctx),
+            DiscardPattern or ConstantPattern or RelationalPattern or TypePattern or VarPattern
+                or LogicalPattern or PropertyPattern or SlicePattern or ListPattern =>
+                throw new VmCompileRejectedException($"pattern node '{node.GetType().Name}' is only valid inside a pattern match.", at: node),
             Return r => Statement(ctx, () => EmitReturn(r, ctx)),
             IfStatement ifStmt => Statement(ctx, () => EmitIfStatement(ifStmt, ctx)),
             WhileLoop wl => Statement(ctx, () => EmitWhileLoop(wl, ctx)),
@@ -1693,10 +1698,12 @@ public static partial class AbiEmitter {
             GreaterThan n => CompileCompareTest(n.LeftHandValue, n.RightHandValue, GreaterThan, ctx),
             GreaterThanOrEqual n => CompileCompareTest(n.LeftHandValue, n.RightHandValue, GreaterThanOrEqual, ctx),
             Not n => Not(CompileConditionAsBool(n.Value, ctx)),
-            And n => AndAlso(CompileConditionAsBool(n.LeftHandValue, ctx),
-                CompileConditionAsBool(n.RightHandValue, ctx)),
-            Or n => OrElse(CompileConditionAsBool(n.LeftHandValue, ctx),
-                CompileConditionAsBool(n.RightHandValue, ctx)),
+            And n => WithPatternVariables(n, ctx, () => AndAlso(
+                CompileConditionAsBool(n.LeftHandValue, ctx),
+                CompileConditionAsBool(n.RightHandValue, ctx))),
+            Or n => WithPatternVariables(n, ctx, () => OrElse(
+                CompileConditionAsBool(n.LeftHandValue, ctx),
+                CompileConditionAsBool(n.RightHandValue, ctx))),
             _ => IsNonZero(ValueOf(node, ctx))
         };
 

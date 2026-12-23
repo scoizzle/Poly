@@ -103,6 +103,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
     public void Analyze(AnalysisContext context, Node node) {
         if (Checks.TryGetValue(node.GetType(), out var check))
             check(this, context, node);
+        else if (node is SwitchExpression switchExpression)
+            CheckSwitchExpression(context, switchExpression);
         this.AnalyzeChildren(context, node);
     }
 
@@ -135,6 +137,28 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (!changed)
             return;
         var rewritten = CopyReplacement(context, swt, swt with { Cases = cases, DefaultCase = fallback });
+        context.SetResolvedType(rewritten, target);
+        Replace(context, swt, rewritten);
+    }
+
+    private void CheckSwitchExpression(AnalysisContext context, SwitchExpression swt) {
+        if (context.GetResolvedType(swt) is not { } target)
+            return;
+        Node Convert(Node arm) {
+            if (DefinitionOf(context, arm) is not { } armType || TypeDefinitionExtensions.IsSameType(armType, target))
+                return arm;
+            return ConvertOperand(context, arm, target) ?? arm;
+        }
+        var changed = false;
+        var arms = new List<SwitchExpressionArm>(swt.Arms.Count);
+        foreach (var arm in swt.Arms) {
+            var value = Convert(arm.Value);
+            changed |= !ReferenceEquals(value, arm.Value);
+            arms.Add(ReferenceEquals(value, arm.Value) ? arm : new SwitchExpressionArm(arm.Pattern, arm.Guard, value));
+        }
+        if (!changed)
+            return;
+        var rewritten = CopyReplacement(context, swt, new SwitchExpression(swt.Subject, arms));
         context.SetResolvedType(rewritten, target);
         Replace(context, swt, rewritten);
     }

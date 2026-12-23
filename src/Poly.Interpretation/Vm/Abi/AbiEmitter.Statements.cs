@@ -552,16 +552,13 @@ public static partial class AbiEmitter {
             || string.Equals(use.Name, variable.Name, StringComparison.Ordinal));
 
     private static Expression EmitIfStatement(IfStatement ifStmt, Context ctx) {
-        // A declaration pattern's synthetic variable lives only across the then-branch.
-        Variable? pattern = ifStmt.Condition is TypeIs typeIs
-            ? ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(typeIs)?.Declaration
-            : null;
-        Expression? patternCellInit = null;
-        if (pattern is not null) {
+        // Pattern declaration variables live across the condition's true region and the then-branch.
+        var declarations = PatternVariablesIn(ifStmt.Condition, ctx);
+        var pushed = declarations.Count > 0;
+        List<Expression> patternCellInit = [];
+        if (pushed) {
             ctx.PushScope();
-            ctx.DeclareVariable(pattern);
-            if (ctx.NeedsCell(pattern))
-                patternCellInit = EmitUpvalueCellInit(pattern, ctx);
+            patternCellInit = DeclarePatternVariables(declarations, ctx);
         }
         try {
             // Every arm starts from the same depth and its slots are dead afterwards, so
@@ -581,16 +578,29 @@ public static partial class AbiEmitter {
                 }
             }
             var ifThen = IfThenElse(test, thenBody, elseBody);
-            return patternCellInit is null ? ifThen : Block(patternCellInit, ifThen);
+            return patternCellInit.Count == 0 ? ifThen : Block([.. patternCellInit, ifThen]);
         }
         finally {
-            if (pattern is not null)
+            if (pushed)
                 ctx.PopScope();
         }
     }
 
-    private static Expression EmitConditional(Conditional c, Context ctx) =>
-        SpillToRing(EmitConditionalValue(c, ctx), ctx);
+    private static Expression EmitConditional(Conditional c, Context ctx) {
+        var declarations = PatternVariablesIn(c.Condition, ctx);
+        var pushed = declarations.Any(declaration => !ctx.IsDeclared(declaration));
+        if (pushed) {
+            ctx.PushScope();
+            DeclarePatternVariables(declarations, ctx);
+        }
+        try {
+            return SpillToRing(EmitConditionalValue(c, ctx), ctx);
+        }
+        finally {
+            if (pushed)
+                ctx.PopScope();
+        }
+    }
 
     private static Expression EmitCoalesce(Coalesce n, Context ctx) =>
         SpillToRing(EmitCoalesceValue(n, ctx), ctx);
@@ -599,11 +609,17 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         var val = ring.AddValue(CompileNode(sw.Value, ctx));
         int savedDepth = val.RingSlot + 1;
+        var subjectWord = val.Read;
+        var subjectClr = StaticPatternClr(sw.Value, ctx)
+            ?? throw new VmCompileRejectedException(
+                $"cannot resolve the switch subject's type in '{sw}'.");
+        var subjectDef = ctx.Analysis?.GetResolvedType(sw.Value);
 
         var outValue = ctx.Reserve();
-        // Every arm is compiled from the slot after the value, and a scope restores to
-        // it, so one write bases the whole switch on the same region.
-        ctx.RingDepth = savedDepth;
+        // Every arm compiles above the value and the result slot; the slot after those is
+        // the base for pattern bindings and arm temporaries, so they cannot clobber either.
+        var armDepth = outValue.RingSlot + 1;
+        ctx.RingDepth = armDepth;
 
         Expression rest;
         if (sw.DefaultCase != null) {
@@ -621,25 +637,40 @@ public static partial class AbiEmitter {
 
         for (int i = sw.Cases.Count - 1; i >= 0; i--) {
             var c = sw.Cases[i];
-            // The arm's value is a named location, so the cursor never has to be
-            // read back as "the slot the last compile left".
-            CompiledNode pattern;
-            using (ctx.OpenRingScope()) {
-                pattern = Compile(c.Pattern, ctx);
-            }
-            CompiledNode body;
-            using (ctx.OpenRingScope()) {
-                body = Compile(c.Body, ctx);
-            }
-            rest = Block(
-                pattern.Code,
-                IfThenElse(
-                    Equal(val.Read,
-                        RingCodec.ToWord(pattern.RequireResult(c.Pattern).Read(ctx))),
+            var declarations = PatternVariablesIn(c.Pattern, ctx);
+            ctx.PushScope();
+            try {
+                ctx.RingDepth = armDepth;
+                var cellInits = DeclarePatternVariables(declarations, ctx);
+                var testDepth = ctx.RingDepth;
+                Expression patternTest;
+                using (ctx.OpenRingScope()) {
+                    var subject = new PatternSubject(subjectWord, subjectClr, subjectDef);
+                    patternTest = c.Pattern is Pattern typedPattern
+                        ? EmitPatternMatch(typedPattern, subject, ctx)
+                        : EmitExpressionPattern(c.Pattern, subject, ctx);
+                    if (c.Guard is { } guard)
+                        patternTest = AndAlso(patternTest, CompileConditionAsBool(guard, ctx));
+                }
+                ctx.RingDepth = testDepth;
+                CompiledNode body;
+                using (ctx.OpenRingScope()) {
+                    body = Compile(c.Body, ctx);
+                }
+                var armSteps = new List<Expression>(cellInits.Count + 1);
+                armSteps.AddRange(cellInits);
+                armSteps.Add(IfThenElse(
+                    patternTest,
                     Block(body.Code,
                         Assign(outValue.Read,
                             RingCodec.ToWord(body.RequireResult(c.Body).Read(ctx)))),
                     rest));
+                ctx.RingDepth = armDepth;
+                rest = Block(armSteps);
+            }
+            finally {
+                ctx.PopScope();
+            }
         }
 
         ctx.RingDepth = outValue.RingSlot + 1;

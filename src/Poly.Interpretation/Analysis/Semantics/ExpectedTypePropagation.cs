@@ -240,9 +240,23 @@ internal sealed partial class TypeAndMemberResolver {
                         context.SetResolvedType(block, yieldType);
                     return;
                 }
+            case SwitchExpression switchExpression: {
+                    VisitExpected(context, switchExpression.Subject, default, returnExpected, yieldExpected, enclosing);
+                    var armExpected = KnownType(context, switchExpression) is { } switchType
+                        ? new ExpectedType(switchType, null) : expected;
+                    foreach (var arm in switchExpression.Arms) {
+                        VisitExpected(context, arm.Pattern, default, returnExpected, yieldExpected, enclosing);
+                        if (arm.Guard is not null)
+                            VisitExpected(context, arm.Guard, NamedExpected(context, "System.Boolean"), returnExpected, yieldExpected, enclosing);
+                        VisitExpected(context, arm.Value, armExpected, returnExpected, yieldExpected, enclosing);
+                    }
+                    return;
+                }
             case SwitchStatement switchStatement: {
                     foreach (var item in switchStatement.Cases) {
                         VisitExpected(context, item.Pattern, default, returnExpected, yieldExpected, enclosing);
+                        if (item.Guard is not null)
+                            VisitExpected(context, item.Guard, NamedExpected(context, "System.Boolean"), returnExpected, yieldExpected, enclosing);
                         VisitExpected(context, item.Body, default, returnExpected, yieldExpected, enclosing);
                     }
                     if (switchStatement.Value is not null)

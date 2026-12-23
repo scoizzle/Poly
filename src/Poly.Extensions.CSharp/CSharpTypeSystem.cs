@@ -15,7 +15,8 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     Poly.Interpretation.Analysis.Semantics.ITypeShapeRules,
     Poly.Interpretation.Analysis.Semantics.IShiftCountRules,
     Poly.Interpretation.Analysis.Semantics.INumericConversionRules,
-    Poly.Interpretation.Analysis.Semantics.IImplicitUsings {
+    Poly.Interpretation.Analysis.Semantics.IImplicitUsings,
+    Poly.Interpretation.Analysis.Semantics.IPatternRules {
     public static CSharpTypeSystem Shared { get; } = new();
 
     internal CSharpTypeSystem() {
@@ -270,4 +271,100 @@ public sealed class CSharpTypeSystem : ITypeSystem,
 
     public ConversionOperatorKind? ImplicitConversion(ITypeDefinition destination, ITypeDefinition source, ITypeSystem system) =>
         CSharpBuiltIns.NativeIntegerConversionFrom(destination, source, system);
+
+    // ── Pattern rules (#1395 Wave 3: broadened pattern matching) ──
+
+    bool Poly.Interpretation.Analysis.Semantics.IPatternRules.TypePatternCanMatch(
+        ITypeSystem system, ITypeDefinition subject, ITypeDefinition target) {
+        if (system.IsSame(subject, target))
+            return true;
+        var subjectUnderlying = system.NullableOf(subject) ?? subject;
+        var targetUnderlying = system.NullableOf(target) ?? target;
+        if (system.IsSame(subjectUnderlying, targetUnderlying))
+            return true;
+        if (system.IsAssignableWithoutConversion(targetUnderlying, subjectUnderlying)
+            || system.IsAssignableWithoutConversion(target, subject))
+            return true;
+        if (subjectUnderlying.IsAssignableFrom(targetUnderlying, system)
+            || targetUnderlying.IsAssignableFrom(subjectUnderlying, system))
+            return true;
+        var subjectClr = subjectUnderlying.GetRuntimeType();
+        var targetClr = targetUnderlying.GetRuntimeType();
+        if (targetClr is { IsValueType: true } && subjectClr is not null
+            && (!subjectClr.IsValueType
+                || subjectClr == typeof(object) || subjectClr == typeof(ValueType) || subjectClr == typeof(Enum)))
+            return true;
+        if (subjectClr == typeof(object) || subjectClr == typeof(ValueType))
+            return true;
+        if (subjectClr is not null && targetClr is not null
+            && !subjectClr.IsValueType && !targetClr.IsValueType
+            && (subjectClr.IsAssignableFrom(targetClr) || targetClr.IsAssignableFrom(subjectClr)))
+            return true;
+        return false;
+    }
+
+    bool Poly.Interpretation.Analysis.Semantics.IPatternRules.ConstantPatternCompatible(
+        ITypeSystem system, ITypeDefinition subject, ITypeDefinition constantType, object? constant) {
+        var subjectUnderlying = system.NullableOf(subject) ?? subject;
+        if (constant is null)
+            return !system.IsSame(subject, system.Bind("bool") ?? subject)
+                && (!(subject.GetRuntimeType() is { IsValueType: true } rt)
+                    || Nullable.GetUnderlyingType(rt) is not null
+                    || system.NullableOf(subject) is not null);
+        var constantUnderlying = system.NullableOf(constantType) ?? constantType;
+        if (system.IsSame(subjectUnderlying, constantUnderlying))
+            return true;
+        if (system.IsAssignableWithoutConversion(subject, constantType)
+            || system.IsAssignableWithoutConversion(subjectUnderlying, constantUnderlying))
+            return true;
+        if (system.Conversion(constantType, subject) is { Kind: ConversionOperatorKind.Implicit })
+            return true;
+        if (constant is not null
+            && system.Rule<Poly.Interpretation.Analysis.Semantics.IConstantConversionRules>() is { } constantRules
+            && constantRules.ConstantConversion(constantType, subjectUnderlying, constant, system) is { } kind
+            && kind is not Poly.Interpretation.Analysis.Semantics.ConversionKind.None)
+            return true;
+        var subjectClr = subjectUnderlying.GetRuntimeType();
+        var constantClr = constantUnderlying.GetRuntimeType();
+        if (subjectClr == typeof(object) || subjectClr == typeof(ValueType))
+            return true;
+        if (subjectClr is not null && constantClr is not null && subjectClr.IsAssignableFrom(constantClr))
+            return true;
+        return false;
+    }
+
+    bool Poly.Interpretation.Analysis.Semantics.IPatternRules.RelationalPatternSupported(
+        ITypeSystem system, OperatorKind kind, ITypeDefinition subject, ITypeDefinition value, object? constant) {
+        var subjectUnderlying = system.NullableOf(subject) ?? subject;
+        var valueUnderlying = system.NullableOf(value) ?? value;
+        if (system.Operator(kind, subjectUnderlying, valueUnderlying) is not null)
+            return true;
+        if (system.Operator(kind, subjectUnderlying, subjectUnderlying) is not null) {
+            if (system.IsSame(subjectUnderlying, valueUnderlying)
+                || system.IsAssignableWithoutConversion(subjectUnderlying, valueUnderlying)
+                || system.Conversion(valueUnderlying, subjectUnderlying) is { Kind: ConversionOperatorKind.Implicit }
+                || (constant is not null
+                    && system.Rule<Poly.Interpretation.Analysis.Semantics.IConstantConversionRules>() is { } rules
+                    && rules.ConstantConversion(valueUnderlying, subjectUnderlying, constant, system) is { } converted
+                    && converted is not Poly.Interpretation.Analysis.Semantics.ConversionKind.None))
+                return true;
+        }
+        return false;
+    }
+
+    ITypeDefinition? Poly.Interpretation.Analysis.Semantics.IPatternRules.ListElementType(
+        ITypeSystem system, ITypeDefinition subject) {
+        var underlying = system.NullableOf(subject) ?? subject;
+        var runtime = underlying.GetRuntimeType();
+        if (runtime == typeof(string))
+            return system.Bind("char");
+        if (runtime is { IsArray: true })
+            return system.ElementType(underlying);
+        if (underlying is Poly.AbstractSyntax.Analysis.AstCollectionTypeDefinition collection
+            && collection.Kind == Poly.AbstractSyntax.Nodes.CollectionKind.List)
+            return collection.ElementType;
+        if (runtime is not null && typeof(System.Collections.IList).IsAssignableFrom(runtime))
+            return system.ElementType(underlying);
+        return null;
+    }
 }

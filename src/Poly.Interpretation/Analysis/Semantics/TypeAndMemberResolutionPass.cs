@@ -99,6 +99,18 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             ApplyForLoopStoredLambdas(context, loop);
         if (node is Lambda declaring)
             MarkLambdaParameters(context, declaring);
+        if (node is IsPattern isPattern) {
+            ResolveIsPattern(context, isPattern);
+            return;
+        }
+        if (node is SwitchStatement switchStatement) {
+            ResolveSwitchStatement(context, switchStatement);
+            return;
+        }
+        if (node is SwitchExpression switchExpression) {
+            ResolveSwitchExpression(context, switchExpression);
+            return;
+        }
 
         var resolvedType = ResolveNodeType(context, node);
 
@@ -367,6 +379,8 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             UsingStatement => null,
             TryCatchFinally tcf => ResolveNodeType(context, tcf.TryBlock),
             SwitchStatement swt => ResolveSwitchType(context, swt),
+            IsPattern ip => context.GetResolvedType(ip) ?? ResolveNodeType(context, new Constant(true)),
+            SwitchExpression sw => context.GetResolvedType(sw),
             Await aw => ResolveAwaitType(context, aw),
             Return r => r.Value is null ? null : ResolveNodeType(context, r.Value),
             _ => null

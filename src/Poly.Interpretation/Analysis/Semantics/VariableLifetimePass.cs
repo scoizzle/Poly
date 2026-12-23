@@ -77,7 +77,10 @@ internal sealed record ScopeState(
     Dictionary<string, Stack<Node>> VariablesByName
 ,
     // The type declarations enclosing the node, innermost last: a member of one is a name in scope, never a type name.
-    List<TypeDefinitionNode> EnclosingTypes
+    List<TypeDefinitionNode> EnclosingTypes,
+    // Pattern declarations registered in the current success region: the condition of an if, a switch
+    // case/arm, or the left side of a logical and. Unregistered when the region ends.
+    Stack<List<Variable>> PatternScopes
 );
 
 internal sealed class ScopeValidator : INodeAnalyzer {
@@ -88,7 +91,8 @@ internal sealed class ScopeValidator : INodeAnalyzer {
             Meta: new(),
             ScopeStack: [],
             VariablesByName: [],
-            EnclosingTypes: []
+            EnclosingTypes: [],
+            PatternScopes: new()
         );
         // The root node carries the metadata so any consumer (e.g. lowering)
         // can find it via analysis.GetMetadata<>(rootNode) or FindAnyVariable.
@@ -138,8 +142,44 @@ internal sealed class ScopeValidator : INodeAnalyzer {
                 AnalyzeTryCatchFinally(context, state, tcf);
                 break;
 
-            case IfStatement ifStatement when ifStatement.Condition is TypeIs { VariableName: { Length: > 0 } patternName } typeIs:
-                AnalyzePatternIf(context, state, ifStatement, typeIs, patternName);
+            case IfStatement ifStatement:
+                AnalyzePatternIf(context, state, ifStatement);
+                break;
+
+            case WhileLoop whileLoop:
+                AnalyzePatternWhile(context, state, whileLoop);
+                break;
+
+            case DoWhileLoop doWhile:
+                AnalyzePatternDoWhile(context, state, doWhile);
+                break;
+
+            case SwitchStatement switchStatement:
+                AnalyzePatternSwitchStatement(context, state, switchStatement);
+                break;
+
+            case SwitchExpression switchExpression:
+                AnalyzePatternSwitchExpression(context, state, switchExpression);
+                break;
+
+            case Conditional conditional:
+                AnalyzePatternConditional(context, state, conditional);
+                break;
+
+            case And and:
+                AnalyzePatternAnd(context, state, and);
+                break;
+
+            case Or or:
+                AnalyzePatternOr(context, state, or);
+                break;
+
+            case IsPattern isPattern:
+                AnalyzePatternExpression(context, state, isPattern);
+                break;
+
+            case TypeIs typeIs:
+                AnalyzeTypeIsPattern(context, state, typeIs);
                 break;
 
             case Lambda lambda:
@@ -213,18 +253,241 @@ internal sealed class ScopeValidator : INodeAnalyzer {
         }
     }
 
-    private void AnalyzePatternIf(
-        AnalysisContext context, ScopeState state, IfStatement ifStatement, TypeIs typeIs, string patternName) {
-        AnalyzeNode(context, state, ifStatement.Condition);
-        var declaration = new Variable(patternName);
-        RegisterScopedVariable(context, state, declaration);
-        state.Meta.VariableDeclarationScope[declaration] =
-            state.ScopeStack.Count > 0 ? state.ScopeStack[^1] : ifStatement;
-        context.SetMetadata(typeIs, new TypeIsPatternMetadata(declaration));
-        AnalyzeNode(context, state, ifStatement.ThenBranch);
-        UnregisterVariable(state, patternName);
+    private void AnalyzePatternIf(AnalysisContext context, ScopeState state, IfStatement ifStatement) {
+        state.PatternScopes.Push(new List<Variable>());
+        try {
+            AnalyzeNode(context, state, ifStatement.Condition);
+            AnalyzeNode(context, state, ifStatement.ThenBranch);
+        }
+        finally {
+            PopPatternScope(state);
+        }
         if (ifStatement.ElseBranch is not null)
             AnalyzeNode(context, state, ifStatement.ElseBranch);
+    }
+
+    private void AnalyzePatternWhile(AnalysisContext context, ScopeState state, WhileLoop whileLoop) {
+        state.PatternScopes.Push(new List<Variable>());
+        try {
+            AnalyzeNode(context, state, whileLoop.Condition);
+            AnalyzeNode(context, state, whileLoop.Body);
+        }
+        finally {
+            PopPatternScope(state);
+        }
+    }
+
+    private void AnalyzePatternDoWhile(AnalysisContext context, ScopeState state, DoWhileLoop doWhile) {
+        AnalyzeNode(context, state, doWhile.Body);
+        state.PatternScopes.Push(new List<Variable>());
+        try {
+            AnalyzeNode(context, state, doWhile.Condition);
+        }
+        finally {
+            PopPatternScope(state);
+        }
+    }
+
+    private void AnalyzePatternSwitchStatement(AnalysisContext context, ScopeState state, SwitchStatement switchStatement) {
+        AnalyzeNode(context, state, switchStatement.Value);
+        foreach (var c in switchStatement.Cases) {
+            state.PatternScopes.Push(new List<Variable>());
+            try {
+                PreparePatternDeclarations(context, c.Pattern);
+                RegisterPatternDeclarations(context, state, c.Pattern, c.Pattern);
+                AnalyzeNode(context, state, c.Pattern);
+                if (c.Guard is not null)
+                    AnalyzeNode(context, state, c.Guard);
+                AnalyzeNode(context, state, c.Body);
+            }
+            finally {
+                PopPatternScope(state);
+            }
+        }
+        if (switchStatement.DefaultCase is not null)
+            AnalyzeNode(context, state, switchStatement.DefaultCase);
+    }
+
+    private void AnalyzePatternSwitchExpression(AnalysisContext context, ScopeState state, SwitchExpression switchExpression) {
+        AnalyzeNode(context, state, switchExpression.Subject);
+        foreach (var arm in switchExpression.Arms) {
+            state.PatternScopes.Push(new List<Variable>());
+            try {
+                PreparePatternDeclarations(context, arm.Pattern);
+                RegisterPatternDeclarations(context, state, arm.Pattern, arm.Pattern);
+                AnalyzeNode(context, state, arm.Pattern);
+                if (arm.Guard is not null)
+                    AnalyzeNode(context, state, arm.Guard);
+                AnalyzeNode(context, state, arm.Value);
+            }
+            finally {
+                PopPatternScope(state);
+            }
+        }
+    }
+
+    private void AnalyzePatternConditional(AnalysisContext context, ScopeState state, Conditional conditional) {
+        state.PatternScopes.Push(new List<Variable>());
+        try {
+            AnalyzeNode(context, state, conditional.Condition);
+            AnalyzeNode(context, state, conditional.IfTrue);
+        }
+        finally {
+            PopPatternScope(state);
+        }
+        AnalyzeNode(context, state, conditional.IfFalse);
+    }
+
+    private void AnalyzePatternAnd(AnalysisContext context, ScopeState state, And and) {
+        var own = state.PatternScopes.Count == 0;
+        if (own)
+            state.PatternScopes.Push(new List<Variable>());
+        try {
+            AnalyzeNode(context, state, and.LeftHandValue);
+            AnalyzeNode(context, state, and.RightHandValue);
+        }
+        finally {
+            if (own)
+                PopPatternScope(state);
+        }
+    }
+
+    private void AnalyzePatternOr(AnalysisContext context, ScopeState state, Or or) {
+        var own = state.PatternScopes.Count == 0;
+        if (own)
+            state.PatternScopes.Push(new List<Variable>());
+        try {
+            AnalyzeNode(context, state, or.LeftHandValue);
+            AnalyzeNode(context, state, or.RightHandValue);
+        }
+        finally {
+            if (own)
+                PopPatternScope(state);
+        }
+    }
+
+    private void AnalyzePatternExpression(AnalysisContext context, ScopeState state, IsPattern isPattern) {
+        AnalyzeNode(context, state, isPattern.Operand);
+        var own = state.PatternScopes.Count == 0;
+        if (own)
+            state.PatternScopes.Push(new List<Variable>());
+        try {
+            PreparePatternDeclarations(context, isPattern.Pattern);
+            RegisterPatternDeclarations(context, state, isPattern.Pattern, isPattern);
+            AnalyzeNode(context, state, isPattern.Pattern);
+        }
+        finally {
+            if (own)
+                PopPatternScope(state);
+        }
+    }
+
+    private void AnalyzeTypeIsPattern(AnalysisContext context, ScopeState state, TypeIs typeIs) {
+        var own = state.PatternScopes.Count == 0;
+        if (typeIs.VariableName is { Length: > 0 } && typeIs.VariableName != "_" && own)
+            state.PatternScopes.Push(new List<Variable>());
+        try {
+            PrepareTypeIsDeclaration(context, typeIs);
+            if (state.PatternScopes.Count > 0 && PatternDeclarations.DeclarationOf(context, typeIs) is { } declaration)
+                RegisterPatternDeclaration(context, state, declaration, typeIs);
+            AnalyzeNode(context, state, typeIs.Operand);
+            AnalyzeNode(context, state, typeIs.TargetTypeReference);
+        }
+        finally {
+            if (own && state.PatternScopes.Count > 0)
+                PopPatternScope(state);
+        }
+    }
+
+    private void PrepareTypeIsDeclaration(AnalysisContext context, TypeIs typeIs) {
+        if (typeIs.VariableName is not { Length: > 0 } name || name == "_")
+            return;
+        if (PatternDeclarations.DeclarationOf(context, typeIs) is not null)
+            return;
+        var declaration = new Variable(name) { Location = typeIs.Location };
+        context.SetMetadata(typeIs, new TypeIsPatternMetadata(declaration));
+    }
+
+    private List<Variable> PreparePatternDeclarations(AnalysisContext context, Node pattern) {
+        var created = new List<Variable>();
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        void Visit(Node node) {
+            if (node is Pattern or TypeIs) {
+                var name = node switch {
+                    TypePattern typePattern => typePattern.VariableName is "_" ? null : typePattern.VariableName,
+                    VarPattern varPattern => varPattern.VariableName == "_" ? null : varPattern.VariableName,
+                    PropertyPattern propertyPattern => propertyPattern.VariableName is "_" ? null : propertyPattern.VariableName,
+                    SlicePattern slicePattern => slicePattern.VariableName is "_" ? null : slicePattern.VariableName,
+                    TypeIs typeIs when typeIs.VariableName is { Length: > 0 } and not "_" => typeIs.VariableName,
+                    _ => null,
+                };
+                var isPatternNode = node is not TypeIs;
+                if (name is { Length: > 0 } && (isPatternNode || node is TypeIs)) {
+                    if (PatternDeclarations.DeclarationOf(context, node) is null) {
+                        if (!names.Add(name))
+                            context.ReportError(node, $"A pattern cannot declare the variable '{name}' more than once.");
+                        var declaration = new Variable(name) { Location = node.Location };
+                        if (node is TypeIs)
+                            context.SetMetadata(node, new TypeIsPatternMetadata(declaration));
+                        else
+                            context.SetMetadata(node, new PatternDeclarationMetadata(declaration));
+                        created.Add(declaration);
+                    }
+                }
+                foreach (var child in node.Children) {
+                    if (child is Pattern or TypeIs)
+                        Visit(child);
+                    else if (child is not null && child is not (Pattern or TypeIs) && ContainsPatternChild(child))
+                        Visit(child);
+                }
+                return;
+            }
+        }
+        Visit(pattern);
+        return created;
+    }
+
+    private static bool ContainsPatternChild(Node node) =>
+        node.Children.Any(static child => child is Pattern or TypeIs);
+
+    private void RegisterPatternDeclarations(
+        AnalysisContext context, ScopeState state, Node root, Node declarationScope) {
+        foreach (var node in PatternDepthFirst(root)) {
+            if (node is not (Pattern or TypeIs))
+                continue;
+            if (PatternDeclarations.DeclarationOf(context, node) is not { } declaration)
+                continue;
+            RegisterPatternDeclaration(context, state, declaration, declarationScope);
+        }
+    }
+
+    private static IEnumerable<Node> PatternDepthFirst(Node node) {
+        yield return node;
+        foreach (var child in node.Children) {
+            if (child is null)
+                continue;
+            if (child is Pattern or TypeIs) {
+                foreach (var inner in PatternDepthFirst(child))
+                    yield return inner;
+            }
+        }
+    }
+
+    private void RegisterPatternDeclaration(
+        AnalysisContext context, ScopeState state, Variable declaration, Node declarationScope) {
+        if (state.VariablesByName.TryGetValue(declaration.Name, out var stack) && stack.Contains(declaration))
+            return;
+        RegisterScopedVariable(context, state, declaration);
+        state.Meta.VariableDeclarationScope[declaration] =
+            state.ScopeStack.Count > 0 ? state.ScopeStack[^1] : declarationScope;
+        if (state.PatternScopes.Count > 0)
+            state.PatternScopes.Peek().Add(declaration);
+    }
+
+    private static void PopPatternScope(ScopeState state) {
+        var declarations = state.PatternScopes.Pop();
+        for (var i = declarations.Count - 1; i >= 0; i--)
+            UnregisterVariable(state, declarations[i].Name);
     }
 
     private void AnalyzeTryCatchFinally(AnalysisContext context, ScopeState state, TryCatchFinally tcf) {

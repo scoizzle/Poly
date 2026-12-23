@@ -31,6 +31,22 @@ public class PolyConversionsByteRangeTests {
     }
 
     [Test]
+    public async Task Sarif_ByteRange_HasByteOffsetAndByteLengthRegion() {
+        var sarif = JsonNode.Parse(ConversionReport.Sarif(Answer()))!;
+        var run = sarif["runs"]![0]!;
+        var region = run["results"]![0]!["locations"]![0]!["physicalLocation"]!["region"]!.AsObject();
+        await Assert.That((long)region["byteOffset"]!).IsEqualTo(16);
+        await Assert.That((long)region["byteLength"]!).IsEqualTo(4);
+        await Assert.That(region.ContainsKey("startLine")).IsFalse();
+
+        var entryRegion = run["invocations"]![0]!["toolExecutionNotifications"]![0]!["locations"]![0]!
+            ["physicalLocation"]!["region"]!.AsObject();
+        await Assert.That((long)entryRegion["byteOffset"]!).IsEqualTo(24);
+        await Assert.That((long)entryRegion["byteLength"]!).IsEqualTo(1);
+        await Assert.That(entryRegion.ContainsKey("startLine")).IsFalse();
+    }
+
+    [Test]
     public async Task Json_CarriesOffsetAndLength() {
         var json = JsonNode.Parse(ConversionReport.Json(Answer()))!;
         var fact = json["conversions"]!.AsArray().Single()!.AsObject();

@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Poly.Extensions.Ingestion;
 
 /// <summary>
@@ -22,6 +24,13 @@ public sealed record SourceRange : SourceSpan {
     public override int Column => throw NoTextPosition();
     public override int EndLine => throw NoTextPosition();
     public override int EndColumn => throw NoTextPosition();
+
+    protected override bool PrintMembers(StringBuilder builder) {
+        builder.Append("Document = ").Append(Document)
+            .Append(", Offset = ").Append(Offset)
+            .Append(", Length = ").Append(Length);
+        return true;
+    }
 
     public void Deconstruct(out string Document, out long Offset, out long Length) {
         Document = this.Document;

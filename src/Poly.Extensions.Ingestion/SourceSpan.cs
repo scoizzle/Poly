@@ -20,7 +20,7 @@ public record SourceSpan {
     }
 
     /// <summary>The base of a byte-range form: it has a document and no line or column.</summary>
-    protected SourceSpan(string document) {
+    private protected SourceSpan(string document) {
         Document = PackagePath.Normalize(document);
     }
 

@@ -122,7 +122,6 @@ Poly.Extensions.Ingestion.SourceRange.Length.get -> long
 Poly.Extensions.Ingestion.SourceRange.Offset.get -> long
 Poly.Extensions.Ingestion.SourceRange.SourceRange(string! document, long offset, long length) -> void
 Poly.Extensions.Ingestion.SourceSpan.SourceSpan(Poly.Extensions.Ingestion.SourceSpan! original) -> void
-Poly.Extensions.Ingestion.SourceSpan.SourceSpan(string! document) -> void
 override Poly.Extensions.Ingestion.SourceRange.<Clone>$() -> Poly.Extensions.Ingestion.SourceRange!
 override Poly.Extensions.Ingestion.SourceRange.Column.get -> int
 override Poly.Extensions.Ingestion.SourceRange.EndColumn.get -> int

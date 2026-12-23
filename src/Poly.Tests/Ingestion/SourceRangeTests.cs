@@ -44,6 +44,43 @@ public class SourceRangeTests {
     }
 
     [Test]
+    public async Task SourceSpan_TextToString_IsUnchanged() {
+        var span = new SourceSpan("a.cs", 1, 2, 1, 3);
+
+        await Assert.That(span.ToString()).IsEqualTo("SourceSpan { Document = a.cs, Line = 1, Column = 2, EndLine = 1, EndColumn = 3 }");
+    }
+
+    [Test]
+    public async Task SourceRange_ToString_DoesNotReadASharedTextPosition() {
+        var range = new SourceRange("bin/a.o", 8, 2);
+
+        var text = range.ToString();
+
+        await Assert.That(text).Contains("SourceRange");
+        await Assert.That(text).Contains("Document = bin/a.o");
+        await Assert.That(text).Contains("Offset = 8");
+        await Assert.That(text).Contains("Length = 2");
+    }
+
+    [Test]
+    public async Task BinaryRecords_ToString_DoNotThrow() {
+        var fact = BinaryFact();
+        var entry = new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "opcode", "x86-unknown-byte",
+            "bin/a.o", new SourceRange("bin/a.o", 24, 1), "F");
+        var result = new IngestResult(Package(documents: "bin/a.o"), "x86_64-poly@1", [fact], new CoverageLedger([entry]), members: 1);
+
+        await Assert.That(fact.ToString()).Contains("bin/a.o");
+        await Assert.That(entry.ToString()).Contains("bin/a.o");
+        await Assert.That(result.ToString()).IsNotNull();
+        await Assert.That(result.Conversions[0].ToString()).Contains("bin/a.o");
+    }
+
+    [Test]
+    public async Task BinaryConversionFact_Id_IsPinned() {
+        await Assert.That(BinaryFact().Id).IsEqualTo("6cce68788b6f934c983d9ae7a1387aed637b728c572ac2902eb7b0a8a9cb2f36");
+    }
+
+    [Test]
     public async Task BinaryConversionFact_Id_IsStableAcrossRootsRevisionsAndKnowledge() {
         var fact = BinaryFact();
         var again = new IngestResult(Package("/other", "r2", "bin/a.o"), "x86_64-poly@1", [BinaryFact(category: "x86.zero-extend", traits: ConversionTraits.UnsoundRegion)], CoverageLedger.Complete)

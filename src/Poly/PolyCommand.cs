@@ -5,6 +5,7 @@ using Poly.Compilation;
 using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.PlSql;
+using Poly.Extensions.X86_64;
 using Poly.Extensions.Product;
 using Poly.Hosting.Conversions;
 using Poly.Hosting.Lsp;
@@ -27,7 +28,7 @@ internal static class PolyCommand {
     ];
 
     /// <summary>The one place that knows every source language.</summary>
-    internal static ConversionQueries Conversions() => new(new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd());
+    internal static ConversionQueries Conversions() => new(new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd(), new X86_64PackageFrontEnd());
 
     internal static Command CreateRoot(PolyIo io) {
         var root = new Command("poly", "The Poly compiler: check and build .poly domains, serve them over LSP and MCP, and list the type conversions in C# and PL/SQL source.");

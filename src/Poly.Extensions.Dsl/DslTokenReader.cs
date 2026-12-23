@@ -23,7 +23,11 @@ public sealed record TokenReadFailure(FormatException Error);
 public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind> {
     private readonly string _text;
     private int _pos;
+    private int _line = 1;
+    private int _col = 1;
     private int _startPos;
+    private int _startLine;
+    private int _startCol;
 
     public DslTokenReader(string text) : this(new SourceText(text), text) {
     }
@@ -50,7 +54,11 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
     /// </summary>
     public static TokenReadResult TryReadAll(string text) {
         ArgumentNullException.ThrowIfNull(text);
-        var tokens = new List<DslToken>();
+        // Average .poly text runs about five characters per token; sizing the list from the
+        // text length avoids growth copies, and the spare slots absorb dense punctuation runs
+        // that would otherwise double the whole buffer. Capped so a large comment- or string-heavy
+        // document cannot pre-allocate a token list far larger than its real token count.
+        var tokens = new List<DslToken>(Math.Min((text.Length / 5) + 20, 4096));
         try {
             var reader = new DslTokenReader(text);
             while (true) {
@@ -83,6 +91,8 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
     protected override DslToken ScanNextToken() {
         SkipWhitespaceAndComments();
         _startPos = _pos;
+        _startLine = _line;
+        _startCol = _col;
 
         if (_pos >= _text.Length)
             return Make(DslTokenKind.EndOfFile);
@@ -123,18 +133,17 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
             return ScanNumber();
 
         if (char.GetUnicodeCategory(ch) == UnicodeCategory.DecimalDigitNumber) {
-            var (digitLine, digitCol) = Source.GetLineColumn(_pos);
-            throw GrammarError.Error($"Numeric literal contains non-ASCII digit 'U+{(int)ch:X4}'; use 0-9.", digitLine, digitCol);
+            throw GrammarError.Error($"Numeric literal contains non-ASCII digit 'U+{(int)ch:X4}'; use 0-9.", _line, _col);
         }
 
         if (IsWordStart(ch)) {
             while (_pos < _text.Length && IsWordPart(_text[_pos]))
                 _pos++;
+            _col += _pos - _startPos;
             return Make(WordToKind(_text.AsSpan(_startPos, _pos - _startPos)));
         }
 
-        var (line, col) = Source.GetLineColumn(_pos);
-        throw GrammarError.Error($"Unexpected character {Describe(ch)}", line, col);
+        throw GrammarError.Error($"Unexpected character {Describe(ch)}", _line, _col);
     }
 
     /// <summary>
@@ -150,24 +159,29 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
         || char.GetUnicodeCategory(ch) is UnicodeCategory.Format or UnicodeCategory.OtherNotAssigned
             or UnicodeCategory.PrivateUse;
 
-    private DslToken Make(DslTokenKind kind) => new(kind, _startPos, _pos - _startPos, Source);
+    private DslToken Make(DslTokenKind kind) => new(kind, _startPos, _pos - _startPos, Source, _startLine, _startCol);
 
     private DslToken Advance(DslTokenKind kind) {
         _pos++;
+        _col++;
         return Make(kind);
     }
 
     private DslToken TwoChar(DslTokenKind kind) {
         _pos += 2;
+        _col += 2;
         return Make(kind);
     }
 
     private void SkipWhitespaceAndComments() {
         while (_pos < _text.Length) {
             var ch = PeekChar();
-            if (ch == '\n' || ch == '\r' || ch is ' ' or '\t') { _pos++; continue; }
+            if (ch == '\n') { _pos++; _line++; _col = 1; continue; }
+            if (ch is '\r' or ' ' or '\t') { _pos++; _col++; continue; }
             if (ch == '/' && PeekChar(1) == '/') {
+                var start = _pos;
                 while (_pos < _text.Length && PeekChar() != '\n') _pos++;
+                _col += _pos - start;
                 continue;
             }
             break;
@@ -177,14 +191,18 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
     // Raw range only: the quotes and escapes stay in the slice; DslToken.Unescape decodes them.
     private DslToken ScanString() {
         _pos++; // skip opening "
+        _col++;
         while (_pos < _text.Length) {
             var ch = PeekChar();
-            if (ch == '"') { _pos++; break; }
+            if (ch == '"') { _pos++; _col++; break; }
             if (ch == '\\' && _pos + 1 < _text.Length && PeekChar(1) is '"' or '\\') {
                 _pos += 2;
+                _col += 2;
                 continue;
             }
             _pos++;
+            if (ch == '\n') { _line++; _col = 1; }
+            else _col++;
         }
         return Make(DslTokenKind.StringLiteral);
     }
@@ -199,6 +217,7 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
             while (_pos < _text.Length && char.IsAsciiDigit(PeekChar()))
                 _pos++;
         }
+        _col += _pos - _startPos;
         return Make(DslTokenKind.Number);
     }
 

@@ -266,8 +266,9 @@ Host-neutral types/members in the BCL-only module project `src/Poly.Introspectio
 
 | Piece | Location |
 |-------|----------|
-| Host | `src/Poly/` — the `poly` composition root: `poly build`, `poly check`, `poly lsp` (stdio) and `poly mcp` (stdio, the only MCP host); `src/Poly.Mcp/` is a class library with no entry point |
-| Tools / sessions | `src/Poly.Mcp/` — `PolySurfaceTools` is the only `[McpServerToolType]`; the v1 tool classes in `src/Poly.Mcp/Tools/` are internal adapters it delegates to, not registered as MCP tools |
+| Host | `src/Poly/` — the `poly` composition root: `poly build`, `poly check`, `poly conversions`, `poly lsp` (stdio) and `poly mcp` (stdio, the only MCP host); `src/Poly.Mcp/` is a class library with no entry point |
+| Source queries | `src/Poly/Conversions/` — `ConversionQueries` runs one front end over one `PackageInput` and filters its facts; `poly conversions` and the MCP tool `poly_conversions` both call it and share the JSON writer (`ConversionReport`). `PolyCommand.Conversions()` is the only registration of source front ends. `poly_conversions` exists only with `poly mcp --code-root <directory>`: the host passes `PolyMcpHost` a delegate, and `CodeRoot` is the one check that a path, its links followed, stays in that directory; a `.csproj` is refused there, because evaluating it runs its build logic |
+| Tools / sessions | `src/Poly.Mcp/` — `PolySurfaceTools` is the only `[McpServerToolType]`; `ConversionsMcpTool` is built by hand for a host with a code root; the v1 tool classes in `src/Poly.Mcp/Tools/` are internal adapters it delegates to, not registered as MCP tools |
 | Compile session | `DomainSession` in `src/Poly.DomainModeling/` (MCP holds it) |
 | Libraries | `IDomainLibrary` — `uses` loads analyzers/maps/contributors |
 | Project requirements | A library that emits C# registers what compiling it needs as session extensions: `PackageRequirement` and `HostProjectRequirement` (`src/Poly.DomainModeling/Compile/ProjectRequirement.cs`). `CSharpHostDependencies` reads them for both the project file and the text advice; no file name or library id is interpreted |

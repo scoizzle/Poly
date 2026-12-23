@@ -1750,22 +1750,18 @@ internal static class MethodInvocationSemanticResolver {
         var system = context.TypeSystem;
         if (system.Rule<ITypeShapeRules>() is not { } shapes)
             return 0;
-        var firstNullable = system.NullableOf(first) is not null;
-        var secondNullable = system.NullableOf(second) is not null;
         var firstShape = shapes.ShapeOf(system.NullableOf(first) ?? first);
         var secondShape = shapes.ShapeOf(system.NullableOf(second) ?? second);
         if (!IsNumericTargetShape(firstShape) || !IsNumericTargetShape(secondShape))
             return 0;
-        if (!firstNullable && !secondNullable) {
-            var firstToSecond = ConversionRules.Classify(system, first, second, explicitAllowed: false).Exists;
-            var secondToFirst = ConversionRules.Classify(system, second, first, explicitAllowed: false).Exists;
-            if (firstToSecond && !secondToFirst)
-                return 1;
-            if (secondToFirst && !firstToSecond)
-                return -1;
-            if (firstToSecond || secondToFirst)
-                return 0;
-        }
+        var firstToSecond = ConversionRules.Classify(system, first, second, explicitAllowed: false).Exists;
+        var secondToFirst = ConversionRules.Classify(system, second, first, explicitAllowed: false).Exists;
+        if (firstToSecond && !secondToFirst)
+            return 1;
+        if (secondToFirst && !firstToSecond)
+            return -1;
+        if (firstToSecond || secondToFirst)
+            return 0;
         return system.Rule<IBetterConversionTargetRules>()
             ?.CompareConversionTargets(first, second, system) ?? 0;
     }

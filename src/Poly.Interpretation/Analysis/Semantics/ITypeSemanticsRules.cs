@@ -125,3 +125,28 @@ public interface IConversionCategoryRule : ITypeSystemRule {
     /// text-to-number conversion), so shared analysis can emit the conversion diagnostic.</summary>
     bool IsCrossFamilyConversion(ConversionMetadata conversion) => false;
 }
+
+/// <summary>
+/// The language's generic-method type-argument inference (C# §12.6.3.2): given the method's type-parameter markers and
+/// its declared parameter types (expressed over those markers), infer one concrete type argument per marker from the
+/// argument types. The shared analysis pass asks this rule and owns candidate selection and diagnostics; the language
+/// owns unification and bound selection.
+/// </summary>
+public interface IGenericMethodInferenceRules : ITypeSystemRule {
+    /// <summary>The inferred type arguments in declaration order, or null when inference fails (with
+    /// <paramref name="failureMessage"/> naming why).</summary>
+    IReadOnlyList<ITypeDefinition>? InferTypeArguments(
+        ITypeSystem system,
+        IReadOnlyList<ITypeDefinition> typeParameters,
+        IReadOnlyList<ITypeDefinition> parameterTypes,
+        IReadOnlyList<ITypeDefinition?> argumentTypes,
+        out string? failureMessage);
+
+    /// <summary>Closes a generic method over <paramref name="typeArguments"/>, or returns null with a reason when the
+    /// language/platform rejects the instantiation (for example a violated constraint).</summary>
+    ITypeMethod? CloseGenericMethod(
+        ITypeSystem system,
+        ITypeMethod method,
+        IReadOnlyList<ITypeDefinition> typeArguments,
+        out string? failureMessage);
+}

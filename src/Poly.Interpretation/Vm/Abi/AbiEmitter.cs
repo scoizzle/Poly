@@ -596,14 +596,33 @@ public static partial class AbiEmitter {
         EmitNewCore(n, n.Arguments, n.Type, ctx);
 
     private static Expression EmitNewCore(Node n, IReadOnlyList<Node> arguments, Node? typeSyntax, Context ctx) {
-        if (ctx.Analysis?.GetResolvedType(n) is AstTypeDefinition { Form: TypeDeclarationForm.Class } created
+        var created = ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition;
+        if (created is not null
+            && created.HasOpenTypeArguments
+            && ctx.ClosedMethodType is { IsClosedGeneric: true } closedMethod
+            && typeSyntax is not null) {
+            try {
+                if (closedMethod.TryResolveType(typeSyntax) is AstTypeDefinition substituted
+                    && !substituted.HasOpenTypeArguments)
+                    created = substituted;
+            }
+            catch (InvalidOperationException) { }
+            catch (ArgumentException) { }
+        }
+        if (created is { Form: TypeDeclarationForm.Class }
             && (created.HasForeignOpenTypeArguments
                 || (created.HasOpenTypeArguments && !IsOwnGenericFactoryForwarding(n, arguments, created, ctx))))
             throw new VmCompileRejectedException(
                 $"cannot construct '{created.FullName}' over an open type parameter.", at: n);
         var resolved = ctx.Analysis?.GetResolvedMember(n);
-        if (resolved is AstConstructorDefinition astCtor)
+        if (resolved is AstConstructorDefinition astCtor) {
+            if (created is not null
+                && !ReferenceEquals(astCtor.DeclaringTypeDefinition, created)
+                && created.Constructors.OfType<AstConstructorDefinition>()
+                    .FirstOrDefault(candidate => ReferenceEquals(candidate.Definition, astCtor.Definition)) is { } closedCtor)
+                astCtor = closedCtor;
             return EmitAstNew(n, typeSyntax, arguments, astCtor, ctx);
+        }
         if (resolved is AstCollectionParameterlessConstructor or AstCollectionCopyConstructor)
             return EmitSyntheticCollection(n, arguments, (AstCollectionTypeDefinition)resolved.DeclaringTypeDefinition, ctx);
 
@@ -775,7 +794,8 @@ public static partial class AbiEmitter {
         var seq = new List<Expression>();
         var ctorExpanded = ctx.Analysis?.GetMetadata<ParamsExpansionMetadata>(n)?.Expanded ?? false;
         var argumentPlan = EmitAstArguments(n, arguments, parameters, astCtor.Parameters.ToArray(),
-            "constructor", seq, ctx, astCtor.DeclaringTypeDefinition as AstTypeDefinition, ctorExpanded);
+            "constructor", seq, ctx, astCtor.DeclaringTypeDefinition as AstTypeDefinition, ctorExpanded,
+            ctx.ClosedMethodType);
         var args = argumentPlan.Words;
 
         int slot = ctx.AllocSlot();

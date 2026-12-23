@@ -25,6 +25,7 @@ public sealed class CSharpTypeSystem : ITypeSystem,
         Rules.Add<Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules>(CSharpNullLiteralRules.Instance);
         Rules.Add<Poly.Interpretation.Analysis.Semantics.IConstantConversionRules>(CSharpConstantConversionRules.Instance);
         Rules.Add<Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules>(CSharpCompoundAssignmentRules.Instance);
+        Rules.Add<Poly.Interpretation.Analysis.Semantics.IGenericMethodInferenceRules>(CSharpGenericMethodInferenceRules.Instance);
     }
 
     public TypeSystemRules Rules { get; } = new();

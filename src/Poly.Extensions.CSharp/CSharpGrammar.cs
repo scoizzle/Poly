@@ -238,9 +238,13 @@ public static class CSharpGrammar {
         b.Define("modifiers")
             .Pattern("list").Repeat("modifier", min: 1).Commit();
         b.Define("generic-params")
-            .Pattern("list").Value(CSharpTokenKind.Lt, "open").Repeat("generic-param", min: 1).Value(CSharpTokenKind.Gt, "close").Commit();
+            .Pattern("list").Value(CSharpTokenKind.Lt, "open").Ref("generic-param-list").Value(CSharpTokenKind.Gt, "close").Commit();
+        b.Define("generic-param-list")
+            .Pattern("list").Ref("generic-param").Repeat("generic-param-tail").Commit();
         b.Define("generic-param")
             .Pattern("param").Value(CSharpTokenKind.Identifier, "name").Commit();
+        b.Define("generic-param-tail")
+            .Pattern("tail").Kind(CSharpTokenKind.Comma).Ref("generic-param").Commit();
         b.Define("lineage")
             .Pattern("list").Kind(CSharpTokenKind.Colon).Ref("type").Repeat("lineage-tail").Commit();
         b.Define("lineage-tail")

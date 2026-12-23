@@ -31,15 +31,32 @@ public static partial class AbiEmitter {
     internal readonly record struct OwnerGenericParameter(bool IsErased, Type? ClosedClr);
 
     internal static OwnerGenericParameter OwnerGenericParameterOf(
-        Node? syntaxType, AstTypeDefinition? owner, ITypeSystem? system = null) {
-        var genericParameters = owner?.Syntax.GenericParameters;
-        if (owner is null || genericParameters is not { Count: > 0 })
+        Node? syntaxType, AstTypeDefinition? owner, ITypeSystem? system = null,
+        AstMethodDefinition? method = null) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var ownerParameters = owner?.Syntax.GenericParameters;
+        if (ownerParameters is { Count: > 0 })
+            foreach (var parameter in ownerParameters)
+                names.Add(parameter.Name);
+        var methodParameters = method?.DefinitionNode.GenericParameters;
+        if (methodParameters is { Count: > 0 })
+            foreach (var parameter in methodParameters)
+                names.Add(parameter.Name);
+        if (names.Count == 0 || !ReferencesOwnerGeneric(syntaxType, names))
             return default;
-        var names = new HashSet<string>(
-            genericParameters.Select(static parameter => parameter.Name), StringComparer.Ordinal);
-        if (!ReferencesOwnerGeneric(syntaxType, names))
-            return default;
-        return new OwnerGenericParameter(true, ClosedOwnerGenericType(syntaxType, owner, system));
+        if (method is { IsClosedGeneric: true } && syntaxType is not null
+            && methodParameters is { Count: > 0 }
+            && ReferencesOwnerGeneric(syntaxType,
+                new HashSet<string>(methodParameters.Select(static parameter => parameter.Name), StringComparer.Ordinal))) {
+            try {
+                if (method.TryResolveType(syntaxType)?.GetRuntimeType() is { } methodResolved)
+                    return new OwnerGenericParameter(true, methodResolved);
+            }
+            catch (InvalidOperationException) { }
+            catch (ArgumentException) { }
+        }
+        var closed = owner is not null ? ClosedOwnerGenericType(syntaxType, owner, system) : null;
+        return new OwnerGenericParameter(true, closed);
     }
 
     private static bool ReferencesOwnerGeneric(Node? node, HashSet<string> names) {

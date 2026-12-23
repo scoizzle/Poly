@@ -264,6 +264,7 @@ public static partial class AbiEmitter {
         /// <summary>The per-program static state (storage and callable cache), shared by nested bodies.</summary>
         internal StaticState? StaticState { get; set; }
         internal AstTypeDefinition? ClosedOwnerType { get; set; }
+        internal AstMethodDefinition? ClosedMethodType { get; set; }
         internal Dictionary<Lambda, int> LambdaIndexMap { get; set; } = new(ReferenceEqualityComparer.Instance);
         /// <summary>The resolved return type of the AST caller being compiled; a nullable
         /// return normalizes its word to the boxed-handle shape in <c>EmitReturn</c>.</summary>
@@ -940,7 +941,7 @@ public static partial class AbiEmitter {
 
         private Type? ClosedParameterClr(Parameter declared) =>
             declared.TypeReference is { } typeReference
-                ? OwnerGenericParameterOf(typeReference, ClosedOwnerType).ClosedClr
+                ? OwnerGenericParameterOf(typeReference, ClosedOwnerType, null, ClosedMethodType).ClosedClr
                 : null;
 
         /// <summary>Wrap non-out parameters that are passed as <c>out</c> targets into the
@@ -1009,7 +1010,7 @@ public static partial class AbiEmitter {
         }
 
         private bool IsGenericParameterTypeReference(Node? typeRef) =>
-            OwnerGenericParameterOf(typeRef, ClosedOwnerType).IsErased;
+            OwnerGenericParameterOf(typeRef, ClosedOwnerType, null, ClosedMethodType).IsErased;
 
         /// <summary>Collect every binding passed as an <c>out</c> argument in this subtree,
         /// so its declaration allocates a shared cell before any call uses it.</summary>
@@ -1203,6 +1204,76 @@ public static partial class AbiEmitter {
 
         private readonly Dictionary<Parameter, int> _parameters = new(ReferenceEqualityComparer.Instance);
         private int _nextParamSlot;
+
+        /// <summary>The member analysis resolved for <paramref name="member"/>, mapped onto the closed type when an
+        /// enclosing generic method substituted a type-parameter receiver (for example <c>List&lt;T&gt;.Count</c> in a
+        /// closed body).</summary>
+        internal ITypeMember? ResolvedMember(Member member) {
+            var resolved = Analysis?.GetResolvedMember(member);
+            if (resolved is null || ClosedMethodType is not { IsClosedGeneric: true } method)
+                return resolved;
+            if (Analysis?.GetResolvedType(member.Value) is not { } receiverType)
+                return resolved;
+            var closedType = method.CloseType(receiverType);
+            if (ReferenceEquals(closedType, receiverType))
+                return resolved;
+            return closedType.Members.WithName(member.MemberName).FirstOrDefault(candidate =>
+                candidate.Kind == resolved.Kind
+                && candidate.IsStatic == resolved.IsStatic
+                && (resolved is not ITypeMethod resolvedMethod
+                    || candidate is ITypeMethod candidateMethod
+                    && candidateMethod.Parameters.Count() == resolvedMethod.Parameters.Count())) ?? resolved;
+        }
+
+        /// <summary>The method analysis resolved for an invoke, mapped onto the closed receiver type when an
+        /// enclosing generic method substituted its type-parameter receiver.</summary>
+        internal ITypeMember? ResolvedInvokeMember(Invoke invoke) {
+            var resolved = Analysis?.GetResolvedMember(invoke);
+            if (resolved is null || ClosedMethodType is not { IsClosedGeneric: true } method)
+                return resolved;
+            if (invoke.Delegate is not Member member || Analysis?.GetResolvedType(member.Value) is not { } receiverType)
+                return resolved;
+            var closedType = method.CloseType(receiverType);
+            if (ReferenceEquals(closedType, receiverType))
+                return resolved;
+            return closedType.Members.WithName(member.MemberName).FirstOrDefault(candidate =>
+                candidate.Kind == resolved.Kind
+                && candidate.IsStatic == resolved.IsStatic
+                && (resolved is not ITypeMethod resolvedMethod
+                    || candidate is ITypeMethod candidateMethod
+                    && candidateMethod.Parameters.Count() == resolvedMethod.Parameters.Count())) ?? resolved;
+        }
+
+        /// <summary>True when a storage-backed value travels in the erased heap-handle shape because its declared
+        /// type syntax references a generic parameter still expressed as erased storage in this closed body.</summary>
+        internal bool IsErasedGenericStorage(Node node) {
+            Node? declaredType = node switch {
+                Parameter parameter => parameter.TypeReference,
+                Variable variable => BoundParameter(variable) is { } bound
+                    ? bound.TypeReference
+                    : variable.DeclaredType,
+                Member member => ResolvedMember(member) switch {
+                    AstFieldDefinition field => field.Definition.FieldType,
+                    AstPropertyDefinition property => property.Definition.MemberType,
+                    _ => null,
+                },
+                Default target => target.TargetType,
+                _ => null,
+            };
+            return declaredType is not null
+                && OwnerGenericParameterOf(declaredType, ClosedOwnerType, null, ClosedMethodType).IsErased;
+        }
+
+        /// <summary>A node's resolved type with a closed generic method's type arguments substituted through it.</summary>
+        internal Type? ClosedClrTypeOf(Node node) {
+            var effective = Analysis?.GetNodeReplacement(node) ?? node;
+            var resolved = Analysis?.GetResolvedType(effective);
+            if (resolved is null)
+                return null;
+            if (ClosedMethodType is { IsClosedGeneric: true } method)
+                resolved = method.CloseType(resolved);
+            return resolved.GetRuntimeType();
+        }
 
         /// <summary>A node's CLR type, from the analysis only: the type pass owns
         /// resolution, and emit never peels a type-reference node by shape.</summary>

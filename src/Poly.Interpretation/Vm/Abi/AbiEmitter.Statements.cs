@@ -22,7 +22,7 @@ public static partial class AbiEmitter {
             return EmitIndexAssignment(a, indexAccess, compoundKind, ctx);
 
         if (a.Destination is Member member) {
-            var resolved = ctx.Analysis?.GetResolvedMember(member);
+            var resolved = ctx.ResolvedMember(member);
             if (resolved is null)
                 throw new NotSupportedException(
                     $"Assignment to unresolved member '{member.MemberName}'");
@@ -113,7 +113,7 @@ public static partial class AbiEmitter {
             ? (ctx.BoundDeclaredParameter(parameter) ?? parameter).TypeReference
             : null,
         Parameter parameter => (ctx.BoundDeclaredParameter(parameter) ?? parameter).TypeReference,
-        Member member => ctx.Analysis?.GetResolvedMember(member) switch {
+        Member member => ctx.ResolvedMember(member) switch {
             AstFieldDefinition field => field.Definition.FieldType,
             AstPropertyDefinition property => property.Definition.MemberType,
             _ => null,
@@ -126,7 +126,7 @@ public static partial class AbiEmitter {
     private static Type? SourceClrTypeOrErased(Node value, Context ctx) =>
         ctx.StaticClrTypeOf(value)
         ?? (DeclaredTypeReference(value, ctx) is { } typeReference
-            && OwnerGenericParameterOf(typeReference, ctx.ClosedOwnerType).IsErased
+            && OwnerGenericParameterOf(typeReference, ctx.ClosedOwnerType, null, ctx.ClosedMethodType).IsErased
                 ? typeof(object)
                 : null);
 
@@ -1516,7 +1516,22 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         var result = ring.AddValue(CompileNode(ret.Value, ctx));
         Expression value = result.Read;
-        if (ctx.DeclaredReturnType is { } declaredReturn) {
+        if (ctx.DeclaredReturnType is null
+            && ctx.DeclaredReturnSyntax is { } erasedReturnSyntax
+            && OwnerGenericParameterOf(erasedReturnSyntax, ctx.ClosedOwnerType, null, ctx.ClosedMethodType)
+                is { IsErased: true, ClosedClr: { IsValueType: true } erasedReturnClr }
+            && Nullable.GetUnderlyingType(erasedReturnClr) is null
+            && ctx.ClosedClrTypeOf(ret.Value) is { IsValueType: true } erasedSourceClr
+            && Nullable.GetUnderlyingType(erasedSourceClr) is null
+            && !ctx.IsErasedGenericStorage(ret.Value)) {
+            // A closed generic method's value-type type parameter returns in the erased handle shape: box the scalar.
+            var rawWord = result.Read.Type == typeof(long) ? result.Read : Convert(result.Read, typeof(long));
+            var scalar = LocalType.Of(erasedSourceClr).FromWord(rawWord, erasedSourceClr, ctx.HeapLocal);
+            value = Convert(
+                Call(ctx.HeapLocal, HeapAllocate, Convert(scalar, typeof(object))),
+                typeof(long));
+        }
+        else if (ctx.DeclaredReturnType is { } declaredReturn) {
             if (ret.Value is Constant { Value: null }) {
                 value = Nullable.GetUnderlyingType(declaredReturn) is not null
                     ? LocalType.Encode(Default(declaredReturn), declaredReturn, ctx.HeapLocal)
@@ -1525,14 +1540,14 @@ public static partial class AbiEmitter {
             else {
                 var sourceClr = SourceClrTypeOrErased(ret.Value, ctx);
                 if (sourceClr is null && ret.Value is Invoke { Delegate: Member member })
-                    sourceClr = ctx.Analysis?.GetResolvedMember(member)?.MemberTypeDefinition.GetRuntimeType();
+                    sourceClr = ctx.ResolvedMember(member)?.MemberTypeDefinition.GetRuntimeType();
                 if (sourceClr is null)
                     throw new VmCompileRejectedException(
                         $"cannot resolve the type of the returned value '{ret.Value}'.", at: ret.Value);
                 var explicitAllowed = sourceClr == typeof(object)
                     && declaredReturn != typeof(object)
                     && ctx.DeclaredReturnSyntax is { } returnSyntax
-                    && OwnerGenericParameterOf(returnSyntax, ctx.ClosedOwnerType).IsErased;
+                    && OwnerGenericParameterOf(returnSyntax, ctx.ClosedOwnerType, null, ctx.ClosedMethodType).IsErased;
                 value = sourceClr == declaredReturn
                     ? result.Read
                     : ConvertCompiledWord(result, sourceClr, declaredReturn, ret.Value, ctx, explicitAllowed);

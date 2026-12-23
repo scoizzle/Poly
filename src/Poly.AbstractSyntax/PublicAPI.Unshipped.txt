@@ -2209,3 +2209,11 @@ static Poly.AbstractSyntax.Nodes.TargetTypedNew.operator !=(Poly.AbstractSyntax.
 static Poly.AbstractSyntax.Nodes.TargetTypedNew.operator ==(Poly.AbstractSyntax.Nodes.TargetTypedNew? left, Poly.AbstractSyntax.Nodes.TargetTypedNew? right) -> bool
 override sealed Poly.AbstractSyntax.Nodes.CollectionExpression.Equals(Poly.AbstractSyntax.Nodes.Expression? other) -> bool
 override sealed Poly.AbstractSyntax.Nodes.TargetTypedNew.Equals(Poly.AbstractSyntax.Nodes.Expression? other) -> bool
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.ClosedTypeArguments.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>?
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.Close(System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>! arguments) -> Poly.AbstractSyntax.Analysis.AstMethodDefinition!
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.GenericParameterTypes.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>!
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.GenericParameters.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.IParameter!>!
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.IsClosedGeneric.get -> bool
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.TryResolveType(Poly.AbstractSyntax.Node! typeNode) -> Poly.Introspection.ITypeDefinition?
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.TypeIdentity.get -> string!
+Poly.AbstractSyntax.Analysis.AstMethodDefinition.CloseType(Poly.Introspection.ITypeDefinition! type) -> Poly.Introspection.ITypeDefinition!

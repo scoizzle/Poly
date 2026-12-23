@@ -19,11 +19,17 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
 
     private sealed class EnclosingTypeStack {
         public Stack<AstTypeDefinition> Types { get; } = new();
+        public Stack<AstMethodDefinition> Methods { get; } = new();
     }
 
     private static AstTypeDefinition? CurrentEnclosing(AnalysisContext context) =>
         context.GetState<EnclosingTypeStack>() is { Types.Count: > 0 } stack
             ? stack.Types.Peek()
+            : null;
+
+    private static AstMethodDefinition? CurrentMethod(AnalysisContext context) =>
+        context.GetState<EnclosingTypeStack>() is { Methods.Count: > 0 } stack
+            ? stack.Methods.Peek()
             : null;
 
     private sealed class WalkState {
@@ -57,6 +63,20 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             }
             finally {
                 stack.Types.Pop();
+            }
+            return;
+        }
+        if (node is MethodDefinitionNode methodNode
+            && CurrentEnclosing(context) is { } enclosing
+            && enclosing.Methods.OfType<AstMethodDefinition>()
+                .FirstOrDefault(method => ReferenceEquals(method.DefinitionNode, methodNode)) is { } methodDefinition) {
+            var stack = context.GetOrAddState(static () => new EnclosingTypeStack());
+            stack.Methods.Push(methodDefinition);
+            try {
+                AnalyzeNode(context, node);
+            }
+            finally {
+                stack.Methods.Pop();
             }
             return;
         }
@@ -358,7 +378,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             NamedTypeReference named => ResolveNamedReference(context, named),
             CollectionTypeReference collection => ResolveCollectionReference(context, collection),
             OptionalTypeReference optional => ResolveOptionalType(context, optional),
-            TypeReference typeRef => context.TypeSystem.Resolve(typeRef.TypeName),
+            TypeReference typeRef => ResolveTypeReference(context, typeRef),
             TypeCast cast => ResolveCastType(context, cast),
             Default d => d.TargetType is null ? null : ResolveNodeType(context, d.TargetType),
             TypeIs => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
@@ -409,6 +429,8 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private static ITypeDefinition? ResolveCollectionReference(AnalysisContext context, CollectionTypeReference collection) {
+        if (CurrentMethod(context) is { } method && method.TryResolveType(collection) is { } methodCollection)
+            return methodCollection;
         var element = ResolveNodeType(context, collection.ElementType);
         if (element is null)
             return null;
@@ -420,13 +442,26 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         }
     }
 
+    private static ITypeDefinition? ResolveTypeReference(AnalysisContext context, TypeReference typeRef) {
+        if (CurrentMethod(context) is { } method
+            && method.DefinitionNode.GenericParameters?.Any(parameter =>
+                string.Equals(parameter.Name, typeRef.TypeName, StringComparison.Ordinal)) == true
+            && method.TryResolveType(typeRef) is { } methodType)
+            return methodType;
+        return context.TypeSystem.Resolve(typeRef.TypeName);
+    }
+
     private static ITypeDefinition? ResolveNamedReference(AnalysisContext context, NamedTypeReference named) {
         ITypeDefinition? resolved;
         try {
-            resolved = AstTypeReferenceResolver.TryResolve(named, context.Layer, context.TypeSystem, CurrentEnclosing(context));
+            var method = CurrentMethod(context);
+            resolved = (method is not null && named.Namespace is null ? method.TryResolveType(named) : null)
+                ?? AstTypeReferenceResolver.TryResolve(named, context.Layer, context.TypeSystem, CurrentEnclosing(context));
             if (resolved is not null && named.TypeArguments is { Count: > 0 } arguments) {
                 resolved = ClrGenericErasure.Erase(
-                    resolved, arguments, argument => ResolveNodeType(context, argument));
+                    resolved, arguments, argument =>
+                        (CurrentMethod(context) is { } currentMethod ? currentMethod.TryResolveType(argument) : null)
+                        ?? ResolveNodeType(context, argument));
             }
         }
         catch (ArgumentException ex) {
@@ -684,6 +719,11 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                 return calleeType;
         }
 
+        foreach (var typeArgument in invoke.TypeArguments) {
+            var resolvedTypeArgument = ResolveNodeType(context, typeArgument);
+            if (resolvedTypeArgument != null)
+                context.SetResolvedType(typeArgument, resolvedTypeArgument);
+        }
         foreach (var argument in invoke.Arguments) {
             var argumentType = ResolveNodeType(context, argument);
             if (argumentType != null) {
@@ -713,10 +753,26 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         }
         if (method is null)
             return null;
-        return EraseSyntaxType(
-            context,
-            method is AstMethodDefinition astMethod ? astMethod.DefinitionNode.ReturnType : null,
-            method.MemberTypeDefinition);
+        if (method is AstMethodDefinition astClosedMethod)
+            return EraseMethodReturnType(context, astClosedMethod);
+        return EraseSyntaxType(context, null, method.MemberTypeDefinition);
+    }
+
+    /// <summary>Erases a CLR generic return type whose syntax argument is a method type parameter using the closed
+    /// method's substituted type, never the call-site scope (which does not know the callee's type parameters).</summary>
+    private static ITypeDefinition? EraseMethodReturnType(
+        AnalysisContext context, AstMethodDefinition method) {
+        var definition = method.MemberTypeDefinition;
+        if (method.DefinitionNode.ReturnType is not NamedTypeReference { TypeArguments: { Count: > 0 } arguments })
+            return definition;
+        try {
+            return ClrGenericErasure.Erase(
+                definition, arguments,
+                argument => method.TryResolveType(argument) ?? ResolveNodeType(context, argument));
+        }
+        catch (ArgumentException) {
+            return definition;
+        }
     }
 
     private static ITypeDefinition? ResolveWithExpressionType(
@@ -1461,11 +1517,14 @@ internal static class MethodInvocationSemanticResolver {
     internal static bool IsAccessibleMember(ITypeMember member) =>
         member is not ClrTypeMember clr || clr.AccessModifier == AccessModifier.Public;
 
-    /// <summary>The one candidate-eligibility rule for method overloads: a CLR member must be public, and a CLR
-    /// method must be closed (the analysis does not infer generic type arguments).</summary>
-    internal static bool IsCallableMethod(ITypeMethod method) =>
-        IsAccessibleMember(method)
-        && method is not ClrMethod { MethodInfo.ContainsGenericParameters: true };
+    /// <summary>The one candidate-eligibility rule for method overloads: a CLR member must be public. An open
+    /// generic CLR method or a generic AST method is closed by inference or explicit type arguments before
+    /// applicability is judged.</summary>
+    internal static bool IsCallableMethod(ITypeMethod method) => IsAccessibleMember(method);
+
+    private sealed record CallResolutionFailureMarker : IAnalysisMetadata {
+        public static readonly CallResolutionFailureMarker Instance = new();
+    }
 
     public static ITypeMethod? ResolveMethod(AnalysisContext context, Invoke methodInv) {
         ArgumentNullException.ThrowIfNull(context);
@@ -1477,6 +1536,21 @@ internal static class MethodInvocationSemanticResolver {
         var targetType = context.GetResolvedType(memberAccess.Value);
         if (targetType == null)
             return null;
+
+        ITypeDefinition[]? explicitTypeArguments = null;
+        if (methodInv.TypeArguments.Count > 0) {
+            explicitTypeArguments = new ITypeDefinition[methodInv.TypeArguments.Count];
+            for (var i = 0; i < methodInv.TypeArguments.Count; i++) {
+                var resolved = context.GetResolvedType(methodInv.TypeArguments[i]);
+                if (resolved is null) {
+                    ReportResolutionFailure(context, methodInv,
+                        $"cannot resolve type argument '{methodInv.TypeArguments[i]}' of the call to '{memberAccess.MemberName}'.",
+                        "CS0246");
+                    return null;
+                }
+                explicitTypeArguments[i] = resolved;
+            }
+        }
 
         var argumentTypes = new ITypeDefinition?[methodInv.Arguments.Length];
         var hasUnresolved = false;
@@ -1494,7 +1568,8 @@ internal static class MethodInvocationSemanticResolver {
             .ToList();
         if (hasUnresolved) {
             var outApplicable = candidateMethods
-                .Where(candidate => OutAwareArgumentsFit(context, candidate, methodInv, argumentTypes));
+                .Where(candidate => !IsGenericMethod(candidate)
+                    && OutAwareArgumentsFit(context, candidate, methodInv, argumentTypes));
             return MostDerivedApplicableMethods(outApplicable, context.TypeSystem).FirstOrDefault();
         }
 
@@ -1503,14 +1578,38 @@ internal static class MethodInvocationSemanticResolver {
             completeArgumentTypes[i] = argumentTypes[i]!;
         var hasParamsOverload = candidateMethods.Any(method => IsAstParamsMethod(method, out _));
         var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
+        string? genericFailure = null;
+        string? genericFailureCode = null;
         foreach (var method in candidateMethods) {
             var forms = new List<CallCandidate>();
+            if (IsGenericMethod(method)) {
+                if (!TryResolveGenericCandidate(context, method, methodInv, argumentTypes, explicitTypeArguments,
+                        forms, out var failure, out var failureCode)) {
+                    genericFailure ??= failure;
+                    genericFailureCode ??= failureCode;
+                    continue;
+                }
+                if (forms.Count > 0) {
+                    var closed = forms[0].Method;
+                    candidatesByMethod.Add((closed, forms));
+                }
+                continue;
+            }
+            if (explicitTypeArguments is { Length: > 0 }) {
+                genericFailure ??= $"method '{method.Name}' is not generic but {explicitTypeArguments.Length} type argument(s) were supplied.";
+                genericFailureCode ??= "CS0308";
+                continue;
+            }
             if (method is AstMethodDefinition astMethod)
                 forms.AddRange(CSharpMethodCandidates(context, astMethod, methodInv, argumentTypes));
             else if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var normal))
                 forms.Add(normal);
             if (forms.Count > 0)
                 candidatesByMethod.Add((method, forms));
+        }
+        if (candidatesByMethod.Count == 0 && genericFailure is not null && candidateMethods.Count > 0) {
+            ReportResolutionFailure(context, methodInv, genericFailure, genericFailureCode);
+            return null;
         }
         var mostDerived = MostDerivedApplicableMethods(
             candidatesByMethod.Select(static item => item.Method), context.TypeSystem);
@@ -1601,6 +1700,151 @@ internal static class MethodInvocationSemanticResolver {
                 context.SetMetadata(methodInv, new ParamsExpansionMetadata(true));
             return method;
         }
+    }
+
+    internal static bool HasResolutionFailure(AnalysisContext context, Node node) =>
+        context.GetMetadata<CallResolutionFailureMarker>(node) is not null;
+
+    private static void ReportResolutionFailure(
+        AnalysisContext context, Node node, string message, string? code) {
+        if (context.GetMetadata<CallResolutionFailureMarker>(node) is not null)
+            return;
+        context.SetMetadata(node, CallResolutionFailureMarker.Instance);
+        context.ReportError(node, message, code);
+    }
+
+    /// <summary>Closes a generic method candidate with explicit type arguments or inferred ones, then builds its
+    /// applicable call forms. A generic candidate whose type arguments cannot be closed contributes no forms and
+    /// records why; the caller reports that reason only when no candidate survives.</summary>
+    private static bool TryResolveGenericCandidate(
+        AnalysisContext context, ITypeMethod method, Invoke invoke, ITypeDefinition?[] argumentTypes,
+        ITypeDefinition[]? explicitTypeArguments, List<CallCandidate> forms,
+        out string? failure, out string? failureCode) {
+        failure = null;
+        failureCode = null;
+        var markers = GenericParameterMarkers(context, method);
+        if (markers is null) {
+            failure = $"cannot resolve the generic parameters of method '{method.Name}'.";
+            failureCode = "CS0411";
+            return false;
+        }
+        if (explicitTypeArguments is { Length: > 0 }) {
+            if (explicitTypeArguments.Length != markers.Count) {
+                failure = $"method '{method.Name}' has {markers.Count} type parameter(s) but {explicitTypeArguments.Length} type argument(s) were supplied.";
+                failureCode = "CS0305";
+                return false;
+            }
+            if (CloseGenericCandidate(context, method, invoke, argumentTypes, explicitTypeArguments,
+                    forms, expandedOnly: false, out failure))
+                return true;
+            failureCode = method is ClrMethod ? "CS0452" : "CS0305";
+            return false;
+        }
+        var parameters = method.Parameters.ToArray();
+        var isParams = method is AstMethodDefinition && IsAstParamsMethod(method, out var syntaxParameters)
+            && syntaxParameters.Count > 0;
+        var shapeTried = false;
+        string? lastFailure = null;
+        var normalShapeValid = invoke.Arguments.Length <= parameters.Length;
+        if (normalShapeValid) {
+            shapeTried = true;
+            var normalParameterTypes = new ITypeDefinition[invoke.Arguments.Length];
+            for (var i = 0; i < invoke.Arguments.Length; i++)
+                normalParameterTypes[i] = parameters[i].ParameterTypeDefinition;
+            if (TryInfer(context, markers, normalParameterTypes, argumentTypes, out var inferred, out var failureReason)) {
+                if (CloseGenericCandidate(context, method, invoke, argumentTypes, inferred!, forms,
+                        expandedOnly: false, out var closeFailure)) {
+                    if (forms.Count > 0 || !isParams)
+                        return true;
+                }
+                else {
+                    lastFailure = closeFailure;
+                }
+            }
+            else {
+                lastFailure = failureReason;
+            }
+        }
+        if (isParams) {
+            shapeTried = true;
+            var fixedCount = parameters.Length - 1;
+            var paramsType = parameters[^1].ParameterTypeDefinition;
+            var elementType = context.TypeSystem.ElementType(paramsType);
+            if (elementType is not null) {
+                var expandedTypes = new ITypeDefinition[invoke.Arguments.Length];
+                for (var i = 0; i < invoke.Arguments.Length; i++)
+                    expandedTypes[i] = i < fixedCount && i < parameters.Length
+                        ? parameters[i].ParameterTypeDefinition
+                        : elementType;
+                if (TryInfer(context, markers, expandedTypes, argumentTypes, out var inferredExpanded, out var failureReason)) {
+                    if (CloseGenericCandidate(context, method, invoke, argumentTypes, inferredExpanded!, forms,
+                            expandedOnly: true, out var closeFailure))
+                        return true;
+                    lastFailure = closeFailure;
+                }
+                else {
+                    lastFailure = failureReason;
+                }
+            }
+        }
+        if (!shapeTried)
+            return true;
+        failure = lastFailure ?? $"type arguments for method '{method.Name}' could not be inferred from the given arguments.";
+        failureCode = "CS0411";
+        return false;
+    }
+
+    private static IReadOnlyList<ITypeDefinition>? GenericParameterMarkers(AnalysisContext context, ITypeMethod method) {
+        if (method is AstMethodDefinition ast)
+            return ast.GenericParameterTypes;
+        if (method is ClrMethod clr && clr.MethodInfo.IsGenericMethod) {
+            var arguments = clr.MethodInfo.GetGenericArguments();
+            var markers = new ITypeDefinition[arguments.Length];
+            for (var i = 0; i < arguments.Length; i++) {
+                if (context.TypeSystem.ClrDefinitionOf(arguments[i]) is not { } marker)
+                    return null;
+                markers[i] = marker;
+            }
+            return markers;
+        }
+        return null;
+    }
+
+    private static bool TryInfer(
+        AnalysisContext context, IReadOnlyList<ITypeDefinition> markers,
+        IReadOnlyList<ITypeDefinition> parameterTypes, IReadOnlyList<ITypeDefinition?> argumentTypes,
+        out IReadOnlyList<ITypeDefinition>? inferred, out string? failure) {
+        inferred = null;
+        failure = null;
+        if (context.TypeSystem.Rule<IGenericMethodInferenceRules>() is not { } rules) {
+            failure = "the target type system has no generic method type-argument inference rule.";
+            return false;
+        }
+        inferred = rules.InferTypeArguments(context.TypeSystem, markers, parameterTypes, argumentTypes, out failure);
+        return inferred is not null;
+    }
+
+    private static bool CloseGenericCandidate(
+        AnalysisContext context, ITypeMethod method, Invoke invoke, ITypeDefinition?[] argumentTypes,
+        IReadOnlyList<ITypeDefinition> typeArguments, List<CallCandidate> forms, bool expandedOnly,
+        out string? failure) {
+        failure = null;
+        if (context.TypeSystem.Rule<IGenericMethodInferenceRules>() is not { } rules) {
+            failure = "the target type system has no generic method type-argument inference rule.";
+            return false;
+        }
+        var closed = rules.CloseGenericMethod(context.TypeSystem, method, typeArguments, out failure);
+        if (closed is null)
+            return false;
+        if (closed is AstMethodDefinition astClosed) {
+            foreach (var candidate in CSharpMethodCandidates(context, astClosed, invoke, argumentTypes))
+                if (!expandedOnly || candidate.Expanded)
+                    forms.Add(candidate);
+            return true;
+        }
+        if (!expandedOnly && TryBuildNormalMethodCandidate(context, closed, invoke, argumentTypes, out var normal))
+            forms.Add(normal);
+        return true;
     }
 
     /// <summary>C# method invocation (§12.8.10.2): the applicable candidate methods from
@@ -2077,7 +2321,8 @@ internal static class MethodInvocationSemanticResolver {
         IReadOnlyList<Node> arguments) {
         var applicable = new List<(ITypeMethod Candidate, int Score)>();
         foreach (var candidate in targetType.Methods.WithName(name)) {
-            if (!MethodInvocationSemanticResolver.IsCallableMethod(candidate))
+            if (!MethodInvocationSemanticResolver.IsCallableMethod(candidate)
+                || candidate is ClrMethod { MethodInfo.ContainsGenericParameters: true })
                 continue;
             if (LambdaOverloadScore(context, candidate, arguments) is { } score)
                 applicable.Add((candidate, score));

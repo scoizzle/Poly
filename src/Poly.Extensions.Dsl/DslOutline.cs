@@ -189,8 +189,9 @@ public sealed class DslOutline {
     }
 
     private sealed class Builder(string text, List<DslToken> tokens) {
+        private static readonly HashSet<string> TopKinds = ["entity", "enum", "value", "contract", "bind"];
+
         private readonly int[] _match = MatchBraces(tokens);
-        private readonly HashSet<string> _topKinds = ["entity", "enum", "value", "contract", "bind"];
 
         /// <summary>Top-level declarations outside the edit surface; <see cref="BuildDocument"/> records them here.</summary>
         public List<OutlineNode> Declarations { get; } = [];
@@ -414,7 +415,7 @@ public sealed class DslOutline {
 #pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
             var word = start + 2 < tokens.Count ? DslTokenText.Word(tokens[start + 2]) : "";
 #pragma warning restore POLYTOK002
-            var kind = _topKinds.Contains(word) ? word : "unknown";
+            var kind = TopKinds.Contains(word) ? word : "unknown";
             var end = start + 1;
             var open = -1;
             var close = -1;
@@ -641,25 +642,22 @@ public sealed class DslOutline {
                 children);
         }
 
-        private static IReadOnlyList<OutlineNode> MarkLines(IReadOnlyList<OutlineNode> siblings) {
-            var result = new List<OutlineNode>(siblings.Count);
+        private static void MarkLines(List<OutlineNode> siblings) {
             for (var i = 0; i < siblings.Count; i++) {
                 var node = siblings[i];
+                if (node.Children is List<OutlineNode> children)
+                    MarkLines(children);
                 var shared = 0;
                 if (i > 0 && siblings[i - 1].EndLine == node.StartLine)
                     shared = node.StartLine;
                 else if (i + 1 < siblings.Count && siblings[i + 1].StartLine == node.EndLine)
                     shared = node.EndLine;
-                result.Add((node with { Children = MarkLines(node.Children) }) with { SharedLine = shared });
+                if (shared != 0)
+                    siblings[i] = node with { SharedLine = shared };
             }
-            return result;
         }
 
-        private void MarkSharedLines(List<OutlineNode> nodes) {
-            var marked = MarkLines(nodes);
-            nodes.Clear();
-            nodes.AddRange(marked);
-        }
+        private void MarkSharedLines(List<OutlineNode> nodes) => MarkLines(nodes);
 
         private static int[] MatchBraces(List<DslToken> tokens) {
             var match = new int[tokens.Count];

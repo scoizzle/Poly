@@ -172,6 +172,19 @@ internal static class PolyProcess {
         if (OperatingSystem.IsLinux()) {
             files = File.ReadLines($"/proc/{pid}/maps").Where(static line => line.Contains('/')).Select(static line => line[line.IndexOf('/')..]);
         }
+        else if (OperatingSystem.IsMacOS()) {
+            // Process.Modules on macOS omits managed assembly loads; lsof reports every mapped file.
+            using var lsof = Process.Start(new ProcessStartInfo("lsof", $"-p {pid} -Fn") {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+            }) ?? throw new InvalidOperationException("Could not start lsof to inspect loaded assemblies.");
+            files = lsof.StandardOutput.ReadToEnd()
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Where(static line => line.StartsWith("n/", StringComparison.Ordinal))
+                .Select(static line => line[1..]);
+            lsof.WaitForExit();
+        }
         else {
             using var process = Process.GetProcessById(pid);
             files = [.. process.Modules.Cast<ProcessModule>().Select(static module => module.FileName)];

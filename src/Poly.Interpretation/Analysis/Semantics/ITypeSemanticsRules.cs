@@ -76,6 +76,25 @@ public interface INullLiteralConversionRules : ITypeSystemRule {
     /// <summary>The implicit conversion kind from a bare null literal to <paramref name="target"/>, or null when the
     /// target accepts no null literal.</summary>
     Poly.Interpretation.Analysis.Semantics.ConversionKind? NullLiteralConversion(ITypeDefinition target);
+
+    /// <summary>True when <paramref name="definition"/> is this system's null-literal source form. A system that
+    /// states its own null form overrides this; the shared bare-null definition is the default.</summary>
+    bool IsNullLiteral(ITypeDefinition definition) => definition is NullLiteralTypeDefinition;
+}
+
+/// <summary>
+/// The language's compound-assignment verdict (C# §12.21.4): which operators may compound-assign, and which
+/// operators are predefined so the explicit-result branch may apply. Shared analysis asks this rule and owns only the
+/// generic conversion checks.
+/// </summary>
+public interface ICompoundAssignmentRules : ITypeSystemRule {
+    /// <summary>True when <paramref name="kind"/> is a compound-assignable binary operator in this language.</summary>
+    bool IsCompoundAssignable(OperatorKind kind);
+
+    /// <summary>True when the operator is predefined for this destination and right operand, so a language may apply
+    /// its explicit-result conversion rule.</summary>
+    bool IsPredefinedOperator(
+        ITypeSystem system, OperatorKind kind, ITypeDefinition destinationType, ITypeDefinition rightType);
 }
 
 /// <summary>

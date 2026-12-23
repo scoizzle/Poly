@@ -33,9 +33,12 @@ internal static class CompoundAssignmentConversion {
         ArgumentNullException.ThrowIfNull(system);
         if (!assignment.IsCompound)
             return CompoundConversionKind.None;
+        if (system.Rule<ICompoundAssignmentRules>() is not { } rules)
+            return CompoundConversionKind.None;
         var destination = assignment.Destination;
         if (assignment.Value is not BinaryOperation binary
             || OperatorKindOf(binary) is not { } operatorKind
+            || !rules.IsCompoundAssignable(operatorKind)
             || !SameTarget(binary.LeftHandValue, destination))
             return CompoundConversionKind.None;
         if (DestinationType(destination, provider) is not { } destinationType)
@@ -51,14 +54,14 @@ internal static class CompoundAssignmentConversion {
             return CompoundConversionKind.Unresolved;
         if (ConversionRules.Classify(system, resultType, destinationType, explicitAllowed: false).Exists)
             return CompoundConversionKind.Implicit;
-        if (!IsPredefinedOperator(system, operatorKind, destinationType, rightType))
+        if (!rules.IsPredefinedOperator(system, operatorKind, destinationType, rightType))
             return CompoundConversionKind.None;
         if (!ConversionRules.Classify(system, resultType, destinationType, explicitAllowed: true).Exists)
             return CompoundConversionKind.None;
         if (binary is ShiftLeft)
             return CompoundConversionKind.Explicit;
         if (right is Constant { Value: null })
-            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(destinationType)
+            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(system, destinationType)
                 ? CompoundConversionKind.Explicit
                 : CompoundConversionKind.None;
         return ConversionRules.Classify(system, rightType, destinationType, explicitAllowed: false,
@@ -88,21 +91,6 @@ internal static class CompoundAssignmentConversion {
         ShiftLeft => OperatorKind.ShiftLeft,
         _ => null,
     };
-
-    /// <summary>C# §12.21.4 allows the explicit-result branch only for a predefined operator.
-    /// A built-in operator has no declared method; decimal's CLR <c>op_*</c> members are the
-    /// predefined decimal operators; enum bitwise operators are language-defined.</summary>
-    private static bool IsPredefinedOperator(
-        ITypeSystem system, OperatorKind kind, ITypeDefinition destinationType, ITypeDefinition rightType) {
-        var leftUnderlying = system.NullableOf(destinationType) ?? destinationType;
-        var rightUnderlying = system.NullableOf(rightType) ?? rightType;
-        var resolution = system.Operator(kind, leftUnderlying, rightUnderlying);
-        if (resolution is null)
-            return EnumBitwiseRule.Of(kind, leftUnderlying, rightUnderlying) is not null;
-        if (resolution.Method is null)
-            return true;
-        return system.Rule<ITypeShapeRules>()?.ShapeOf(resolution.DeclaringTypeDefinition) is PrimitiveShape.Decimal;
-    }
 
     private static bool SameTarget(Node left, Node destination) => (left, destination) switch {
         (Member candidate, Member target) => SameMemberAccess(candidate, target),

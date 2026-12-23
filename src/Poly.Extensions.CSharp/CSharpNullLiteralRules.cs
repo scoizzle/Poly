@@ -1,5 +1,6 @@
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
+using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Extensions.CSharp;
 
@@ -9,6 +10,8 @@ internal sealed class CSharpNullLiteralRules : INullLiteralConversionRules {
 
     public ConversionKind? NullLiteralConversion(ITypeDefinition target) {
         ArgumentNullException.ThrowIfNull(target);
+        if (target.TryGetRuntimeType(out var runtimeType) && runtimeType.IsByRef)
+            return null;
         var system = CSharpTypeSystem.Shared;
         if (system.NullableOf(target) is not null)
             return ConversionKind.BuiltIn;

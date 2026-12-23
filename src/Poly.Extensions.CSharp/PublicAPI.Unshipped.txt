@@ -131,3 +131,8 @@ static Poly.Extensions.CSharp.CSharpConversionNames.Numeric(Poly.Interpretation.
 static Poly.Extensions.CSharp.CSharpConversionNames.EnumTraits(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? source, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? target, bool appliedImplicitly) -> Poly.Interpretation.Analysis.Semantics.ConversionTraits
 static Poly.Extensions.CSharp.CSharpConversionNames.NumericTraits(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? source, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? target) -> Poly.Interpretation.Analysis.Semantics.ConversionTraits
 static Poly.Extensions.CSharp.CSharpTypeSystem.CompareIntegralTargets(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? first, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? second) -> int
+Poly.Extensions.CSharp.CSharpCompoundAssignmentRules
+Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.CSharpCompoundAssignmentRules() -> void
+static Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.Instance.get -> Poly.Extensions.CSharp.CSharpCompoundAssignmentRules!
+Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.IsCompoundAssignable(Poly.Introspection.OperatorKind kind) -> bool
+Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.IsPredefinedOperator(Poly.Introspection.ITypeSystem! system, Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! destinationType, Poly.Introspection.ITypeDefinition! rightType) -> bool

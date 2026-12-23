@@ -562,7 +562,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
             return true; // projected/modeled enums are string-valued consts (BuildEnumTypeDef)
         if (arg is Constant { Value: null })
-            return AcceptsNull(paramType);
+            return AcceptsNull(context.TypeSystem, paramType);
         if (NullableValueAccepts(paramType, argType))
             return true;
         if (CollectionsMatch(context.TypeSystem, paramType, argType))
@@ -570,7 +570,11 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         return OptionalNullBoxMatches(context, parameter, paramType, argType, arg);
     }
 
-    internal static bool AcceptsNull(ITypeDefinition type) {
+    internal static bool AcceptsNull(ITypeSystem system, ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(system);
+        ArgumentNullException.ThrowIfNull(type);
+        if (system.Rule<INullLiteralConversionRules>() is { } rule)
+            return rule.NullLiteralConversion(type) is not null;
         if (!type.TryGetRuntimeType(out var runtimeType))
             return true;
         if (runtimeType.IsByRef)
@@ -631,7 +635,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             return false;
         if (paramType is not (AstTypeDefinition or AstCollectionTypeDefinition))
             return false;
-        if (!AcceptsNull(paramType))
+        if (!AcceptsNull(context.TypeSystem, paramType))
             return false;
         if (!argType.TryGetRuntimeType(out var runtimeType) || runtimeType != typeof(object))
             return false;
@@ -813,7 +817,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var srcDef = context.GetResolvedType(context.GetEffectiveNode(assignment.Value))
             ?? (rhs is null ? null : context.TypeSystem.ClrDefinitionOf(rhs));
         if (destDef is null || srcDef is null) return;
-        if (assignment.Value is Constant { Value: null } && AcceptsNull(destDef))
+        if (assignment.Value is Constant { Value: null } && AcceptsNull(context.TypeSystem, destDef))
             return;
         if (destDef.IsAssignableFrom(srcDef, context.TypeSystem)) {
             RewriteAssignmentConversion(context, assignment, destDef, srcDef);

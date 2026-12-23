@@ -109,6 +109,9 @@ internal sealed class DomainTypeSystem(DomainTypeMap typeMaps, ITypeSystem targe
     /// the target's rule.</summary>
     public Poly.Interpretation.Analysis.Semantics.ConversionKind? NullLiteralConversion(ITypeDefinition target) => null;
 
+    /// <summary>The domain language has no null literal form.</summary>
+    public bool IsNullLiteral(ITypeDefinition definition) => false;
+
     public TRule? Rule<TRule>() where TRule : class, ITypeSystemRule =>
         Rules.Find<TRule>() ?? this as TRule ?? target.Rule<TRule>();
 

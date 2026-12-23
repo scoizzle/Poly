@@ -14,7 +14,7 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// questions the shared conversion rule table asks, and names the resulting conversions with
 /// <see cref="CSharpConversionNames"/> so the vocabulary is the one Poly's C# surface already publishes.
 /// </summary>
-internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, INullLiteralConversionRules, IConstantConversionRules, IConversionCategoryRule {
+internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, INullLiteralConversionRules, IConstantConversionRules, IConversionCategoryRule, ICompoundAssignmentRules {
     private readonly Dictionary<ITypeSymbol, RoslynTypeDefinition> _definitions = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<RoslynFormKind, RoslynFormType> _forms = [];
 
@@ -371,6 +371,9 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
 
     // ── INullLiteralConversionRules ──
 
+    public bool IsNullLiteral(ITypeDefinition definition) =>
+        definition is RoslynFormType { Kind: RoslynFormKind.Null };
+
     public ConversionKind? NullLiteralConversion(ITypeDefinition target) {
         ArgumentNullException.ThrowIfNull(target);
         if (target is not RoslynTypeDefinition roslyn)
@@ -381,6 +384,16 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
             return null;
         return roslyn.Symbol.IsReferenceType ? ConversionKind.ReferenceOrBoxing : null;
     }
+
+    // ── ICompoundAssignmentRules ──
+
+    public bool IsCompoundAssignable(OperatorKind kind) =>
+        Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.Instance.IsCompoundAssignable(kind);
+
+    public bool IsPredefinedOperator(
+        ITypeSystem system, OperatorKind kind, ITypeDefinition destinationType, ITypeDefinition rightType) =>
+        Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.Instance.IsPredefinedOperator(
+            system, kind, destinationType, rightType);
 
     // ── IConstantConversionRules ──
 

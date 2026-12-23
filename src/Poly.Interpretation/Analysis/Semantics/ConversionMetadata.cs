@@ -123,7 +123,7 @@ internal static class ConversionRecorder {
         // A platform may already state its own null form (e.g. the Roslyn lowerer's null form); keep it.
         // Otherwise a bare null literal has no type of its own, so the shared null type names the conversion source.
         if (constantSource is not null && context.GetEffectiveNode(constantSource) is Constant { Value: null }
-            && !IsNullForm(sourceType))
+            && !IsNullForm(context.TypeSystem, sourceType))
             sourceType = NullLiteralTypeDefinition.For(context.TypeSystem);
         else if (sourceType is null)
             return;
@@ -275,8 +275,8 @@ internal static class ConversionRecorder {
             context.SetMetadata(effective, metadata);
     }
 
-    private static bool IsNullForm(ITypeDefinition? definition) =>
-        definition is not null && definition.Namespace is null && definition.Name == "null";
+    private static bool IsNullForm(ITypeSystem system, ITypeDefinition? definition) =>
+        definition is not null && system.Rule<INullLiteralConversionRules>()?.IsNullLiteral(definition) == true;
 
     public static void Publish(AnalysisContext context) {
         var state = context.GetState<ConversionCatalogState>();

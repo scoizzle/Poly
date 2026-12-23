@@ -744,7 +744,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             if (valueType is not null) {
                 var destination = member.MemberTypeDefinition;
                 if (assignment.Value is Constant { Value: null }) {
-                    if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(destination))
+                    if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, destination))
                         context.ReportError(withExpression,
                             $"cannot assign 'null' to '{member.Name}' in a 'with' expression.");
                 }
@@ -1149,7 +1149,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
         var other = cond.IfTrue is Constant { Value: null } ? ifFalse
             : cond.IfFalse is Constant { Value: null } ? ifTrue : null;
-        if (other is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(other)) {
+        if (other is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, other)) {
             if (cond.IfTrue is Constant { Value: null }) ifTrue = other; else ifFalse = other;
             return other;
         }
@@ -1741,7 +1741,7 @@ internal static class MethodInvocationSemanticResolver {
     internal static bool IsApplicableArgument(
         AnalysisContext context, Node argument, ITypeDefinition parameterType, ITypeDefinition? argumentType) {
         if (argument is Constant { Value: null })
-            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(parameterType);
+            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, parameterType);
         if (argumentType is null)
             return false;
         return HasImplicitConversion(context, argumentType, parameterType)
@@ -2390,7 +2390,7 @@ internal static class ConstructorInvocationSemanticResolver {
         for (var i = 0; i < argumentTypes.Length; i++) {
             var paramType = parameters[i].ParameterTypeDefinition;
             if (arguments[i] is Constant { Value: null }) {
-                if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(paramType))
+                if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(system, paramType))
                     return false;
                 score++;
                 continue;

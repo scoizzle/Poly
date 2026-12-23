@@ -11,4 +11,6 @@ internal sealed class OracleNullLiteralConversionRule : INullLiteralConversionRu
     public static OracleNullLiteralConversionRule Instance { get; } = new();
 
     public ConversionKind? NullLiteralConversion(ITypeDefinition target) => null;
+
+    public bool IsNullLiteral(ITypeDefinition definition) => false;
 }

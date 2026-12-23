@@ -573,7 +573,7 @@ internal sealed partial class TypeAndMemberResolver {
                 trueExpected = new ExpectedType(ifFalse, null);
             }
             else if (trueArm is Constant { Value: null } && ifFalse is not null
-                && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(ifFalse)) {
+                && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, ifFalse)) {
                 targetType = ifFalse;
             }
             else if (TryTargetConditional(context, conditional, expected, enclosing, out targetType)) {
@@ -593,7 +593,7 @@ internal sealed partial class TypeAndMemberResolver {
                 falseExpected = new ExpectedType(ifTrue, null);
             }
             else if (falseArm is Constant { Value: null } && ifTrue is not null
-                && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(ifTrue)) {
+                && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, ifTrue)) {
                 targetType = ifTrue;
             }
             else if (TryTargetConditional(context, conditional, expected, enclosing, out targetType)) {
@@ -655,7 +655,7 @@ internal sealed partial class TypeAndMemberResolver {
             return TargetSoundForArm(context, nested.IfTrue, target)
                 && TargetSoundForArm(context, nested.IfFalse, target);
         if (unwrapped is Constant { Value: null })
-            return target.Type is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(target.Type);
+            return target.Type is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, target.Type);
         if (target.Type is null)
             return false;
         var source = KnownType(context, arm);
@@ -676,10 +676,10 @@ internal sealed partial class TypeAndMemberResolver {
         if (IsTypelessArm(cond.IfTrue) && IsTypelessArm(cond.IfFalse))
             return null;
         if (IsTypelessArm(cond.IfFalse) && cond.IfFalse is Constant { Value: null }) {
-            return ifTrue is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(ifTrue) ? ifTrue : null;
+            return ifTrue is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, ifTrue) ? ifTrue : null;
         }
         if (IsTypelessArm(cond.IfTrue) && cond.IfTrue is Constant { Value: null }) {
-            return ifFalse is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(ifFalse) ? ifFalse : null;
+            return ifFalse is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, ifFalse) ? ifFalse : null;
         }
         if (IsTypelessArm(cond.IfTrue))
             return ifFalse;

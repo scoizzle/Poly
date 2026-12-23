@@ -1052,3 +1052,7 @@ Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Po
 static Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.UseConversionMetadata(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
 Poly.Interpretation.Analysis.Semantics.IConstantConversionRules
 Poly.Interpretation.Analysis.Semantics.IConstantConversionRules.ConstantConversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! target, object! constant, Poly.Introspection.ITypeSystem! system) -> Poly.Interpretation.Analysis.Semantics.ConversionKind?
+Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules
+Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules.IsCompoundAssignable(Poly.Introspection.OperatorKind kind) -> bool
+Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules.IsPredefinedOperator(Poly.Introspection.ITypeSystem! system, Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! destinationType, Poly.Introspection.ITypeDefinition! rightType) -> bool
+Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules.IsNullLiteral(Poly.Introspection.ITypeDefinition! definition) -> bool

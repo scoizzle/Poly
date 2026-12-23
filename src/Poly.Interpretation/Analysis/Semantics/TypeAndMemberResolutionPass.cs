@@ -135,8 +135,12 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             || !variableMeta.AssignmentCount.TryGetValue(variable, out var writes)
             || writes != 1)
             return;
-        if (ConstantFoldingPass.EvaluateConstant(context, initializer) is { } constantValue)
+        if (ConstantFoldingPass.EvaluateConstant(context, initializer) is { } constantValue) {
+            if (context.GetResolvedType(variable) is { } declared
+                && ConstantFoldingPass.ConvertConstantValue(context, declared, constantValue) is { } declaredValue)
+                constantValue = declaredValue;
             context.SetMetadata(variable, new ConstantValueMetadata(constantValue));
+        }
     }
 
     /// <summary>Stamp the catch variable's synthetic declaration from the resolved
@@ -169,6 +173,12 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     private static ITypeDefinition? ResolveVariableType(AnalysisContext context, Variable variable) {
         if (context.GetResolvedType(variable) is { } existing)
             return existing;
+        if (variable.DeclaredType is { } declaredType
+            && ResolveNodeType(context, declaredType) is { } declared) {
+            context.SetResolvedType(declaredType, declared);
+            context.SetResolvedType(variable, declared);
+            return declared;
+        }
         var binding = StoredLambdaBinding.BindingOf(context, variable);
         return ReferenceEquals(binding, variable) ? null : ResolveNodeType(context, binding);
     }
@@ -195,11 +205,11 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     /// declared type's cast; the binding still holds that lambda when the cast targets a
     /// delegate shape. Only the parameterless shape is recognized here; parameterized stored
     /// delegate bindings stay refused by analysis as on master (#1304).</summary>
-    private static Lambda? LambdaValueOf(AnalysisContext context, Node value) {
+    private static Lambda? LambdaValueOf(AnalysisContext context, Node value, Variable? declaration = null) {
         while (value is NullForgiving { Operand: { } operand })
             value = operand;
         if (value is Lambda lambda)
-            return lambda;
+            return declaration is { DeclaredType: not null } && lambda.Parameters.Count != 0 ? null : lambda;
         if (value is TypeCast { Operand: Lambda parameterless } cast
             && parameterless.Parameters.Count == 0
             && ResolveNodeType(context, cast.TargetTypeReference) is { } target
@@ -235,7 +245,8 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                 && ReferenceEquals(StoredLambdaBinding.BindingOf(context, destination), declaration)) {
                 assignments++;
                 direct |= isDirectStatement;
-                if (LambdaValueOf(context, assignment.Value) is { } assigned) {
+                if (LambdaValueOf(context, assignment.Value,
+                    ReferenceEquals(destination, declaration) ? destination : null) is { } assigned) {
                     singleLambda = assigned;
                     singleValueIsLambda = true;
                 }
@@ -897,17 +908,22 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             // A write to a bound local takes the declaration's type; the use projects
             // through the binding. Only the declaration's own initializer stamps the
             // declared shape.
-            // The declaration's type is its initializer's type. A later write to the
-            // same binding projects through the resolved declaration; it must not
-            // overwrite the declared shape with the value it happens to store.
-            if (valueType != null && ReferenceEquals(StoredLambdaBinding.BindingOf(context, variable), variable)
+            // The declaration's type is its declared type when one is written; otherwise its
+            // initializer's type. A later write to the same binding projects through the resolved
+            // declaration; it must not overwrite the declared shape with the value it stores.
+            var binding = StoredLambdaBinding.BindingOf(context, variable);
+            if (ReferenceEquals(binding, variable) && variable.DeclaredType is { } declaredType
+                && ResolveNodeType(context, declaredType) is { } declared) {
+                context.SetResolvedType(declaredType, declared);
+                context.SetResolvedType(variable, declared);
+            }
+            if (valueType != null && ReferenceEquals(binding, variable)
                 && context.GetResolvedType(variable) is null)
                 context.SetResolvedType(variable, valueType);
             // The shape and its quotability live on the binding, never on this write's
             // destination node. A closure produced or copied by the value keeps the
             // shape for the delegate adapter but is not the AST at this position.
-            var binding = StoredLambdaBinding.BindingOf(context, variable);
-            if (LambdaValueOf(context, assignment.Value) is { } assignedLambda) {
+            if (LambdaValueOf(context, assignment.Value, ReferenceEquals(binding, variable) ? variable : null) is { } assignedLambda) {
                 context.SetMetadata(binding, new StoredLambdaMetadata(assignedLambda));
             }
             else if (StoredLambdaBinding.TryGet(context, assignment.Value, out var produced)
@@ -931,6 +947,11 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         int n = nodes.Count;
         foreach (var variable in block.Variables) {
             if (variable is not Variable v) continue;
+            if (v.DeclaredType is { } declaredType
+                && ResolveNodeType(context, declaredType) is { } declared) {
+                context.SetResolvedType(declaredType, declared);
+                context.SetResolvedType(v, declared);
+            }
             ITypeDefinition? resolved = null;
             Node? initializer = null;
             for (int i = 0; i < n; i++) {
@@ -942,7 +963,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                     break;
                 }
             }
-            if (resolved != null)
+            if (resolved != null && v.DeclaredType is null && context.GetResolvedType(v) is null)
                 context.SetResolvedType(v, resolved);
             if (initializer is not null)
                 StampConstLocal(context, v, initializer);

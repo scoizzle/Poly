@@ -78,7 +78,7 @@ public class ConversionMetadataTests {
 
         var takeDeclaration = body.Nodes.OfType<Assignment>()
             .Single(a => a.Destination is Variable v && v.Name == "r");
-        var takeInvoke = (Invoke)((TypeCast)takeDeclaration.Value).Operand;
+        var takeInvoke = (Invoke)takeDeclaration.Value;
         var argumentMeta = analysis.GetConversionMetadata(takeInvoke.Arguments[0]);
         await Assert.That(argumentMeta).IsNotNull();
         await Assert.That(argumentMeta!.IsImplicit).IsTrue();
@@ -188,7 +188,7 @@ public class ConversionMetadataTests {
     }
 
     [Test]
-    public async Task TypedDeclaration_SyntheticReaderCast_RecordsExplicit() {
+    public async Task TypedDeclaration_UserExplicitCast_RecordsTheExplicitCast() {
         const string source = """
             public class P {
                 public P() { }
@@ -199,19 +199,74 @@ public class ConversionMetadataTests {
         var method = unit.Types.Single(t => t.Name == "P").Methods!.Single(m => m.Name == "M");
         var body = (Block)method.Body!;
         var declaration = body.Nodes.OfType<Assignment>().First();
-        // Until #1288's reader change stops emitting a synthetic typed-declaration cast,
-        // it is an AST TypeCast and records as explicit identity.
-        var outer = (TypeCast)declaration.Value;
-        var outerMeta = analysis.GetConversionMetadata(outer);
-        await Assert.That(outerMeta).IsNotNull();
-        await Assert.That(outerMeta!.IsExplicit).IsTrue();
-        await Assert.That(outerMeta.Kind).IsEqualTo(ConversionKind.Identity);
-        var inner = (TypeCast)outer.Operand;
-        var meta = analysis.GetConversionMetadata(inner);
+        await Assert.That(((Variable)declaration.Destination).DeclaredType).IsNotNull();
+        var cast = (TypeCast)declaration.Value;
+        var meta = analysis.GetConversionMetadata(cast);
         await Assert.That(meta).IsNotNull();
         await Assert.That(meta!.IsExplicit).IsTrue();
         await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int64");
         await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int32");
+    }
+
+    [Test]
+    public async Task TypedDeclaration_Initializer_RecordsImplicit() {
+        const string source = """
+            public class P {
+                public P() { }
+                public double M(long l) { double d = l; return d; }
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        var method = unit.Types.Single(t => t.Name == "P").Methods!.Single(m => m.Name == "M");
+        var body = (Block)method.Body!;
+        var declaration = body.Nodes.OfType<Assignment>().First();
+        await Assert.That(((Variable)declaration.Destination).DeclaredType).IsNotNull();
+        await Assert.That(declaration.Value).IsTypeOf<Variable>();
+        var meta = analysis.GetConversionMetadata(declaration);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.IsImplicit).IsTrue();
+        await Assert.That(meta.Kind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int64");
+        await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Double");
+        await Assert.That(meta.Span).IsNotNull();
+    }
+
+    [Test]
+    public async Task TypedDeclaration_WrittenAndReread_StaysImplicit() {
+        const string source = """
+            public class P {
+                public P() { }
+                public long M(int x) { long y = x; return y; }
+            }
+            """;
+        var written = CSharpLanguage.Write(CSharpScript.ReadUnit(source));
+        await Assert.That(written).Contains("long y = x;");
+        var reread = CSharpScript.ReadUnit(written);
+        var analysis = CSharpInterpreter.Analyze(reread);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var body = (Block)reread.Types.Single(t => t.Name == "P").Methods!.Single(m => m.Name == "M").Body!;
+        var declaration = body.Nodes.OfType<Assignment>().First();
+        await Assert.That(((Variable)declaration.Destination).DeclaredType).IsNotNull();
+        await Assert.That(declaration.Value).IsTypeOf<Variable>();
+        var meta = analysis.GetConversionMetadata(declaration);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.IsImplicit).IsTrue();
+        await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int64");
+    }
+
+    [Test]
+    public async Task TypedDeclaration_InvalidConversion_WrittenAndReread_StaysRefused() {
+        const string source = """
+            public class P {
+                public P() { }
+                public void M() { int x = 5; short s = x; }
+            }
+            """;
+        var written = CSharpLanguage.Write(CSharpScript.ReadUnit(source));
+        await Assert.That(written).Contains("short s = x;");
+        var analysis = CSharpInterpreter.Analyze(CSharpScript.ReadUnit(written));
+        await Assert.That(analysis.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error)).IsTrue();
     }
 
     [Test]

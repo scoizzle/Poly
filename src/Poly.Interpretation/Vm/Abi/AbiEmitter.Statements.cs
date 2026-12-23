@@ -231,6 +231,17 @@ public static partial class AbiEmitter {
         // Convert(long, bool) does not exist; the nullable operand does the 0/1 test.
         if (Nullable.GetUnderlyingType(destType) is not null)
             return AsNullableOperand(value, emitted, destType, ctx);
+        var valueClr = ctx.StaticClrTypeOf(value);
+        var destinationClr = ctx.ClrTypeOf(destination);
+        if (valueClr is not null && destinationClr is not null
+            && valueClr != destinationClr && valueClr.IsValueType && !destinationClr.IsValueType) {
+            var source = Value.WithForm(
+                LocalType.Of(valueClr),
+                Expression.Empty(),
+                emitted,
+                new SlotLocation.Ring(valueIndex, RingCodec.SlotTypeOf(compiled.Type)));
+            return ConvertBoundary(source, valueClr, destinationClr, value, ctx);
+        }
         var valueType = ctx.SlotTypeOf(value);
         var decoded = valueType == emitted.Type ? emitted : RingCodec.FromWord(emitted, valueType);
         return RingCodec.NumericTo(decoded, destType);

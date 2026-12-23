@@ -511,10 +511,20 @@ public sealed class CSharpWriter {
         return inner.ToString();
     }
 
-    private string DeclaredLocalText(Variable variable, Block block, string printed) =>
-        $"var {EscapeIdent(printed)} = default({TypeNameForVariable(variable, block)});";
+    private string DeclaredLocalText(Variable variable, Block block, string printed) {
+        if (variable.DeclaredType is { } declared) {
+            var type = TypeText(declared);
+            return Render("statement", variable.IsConst ? "const-decl" : "typed-decl",
+                Fills.Of(("name", EscapeIdent(printed))), type, $"default({type})");
+        }
+        return $"var {EscapeIdent(printed)} = default({TypeNameForVariable(variable, block)});";
+    }
 
     private string FusedDeclarationText(Variable variable, string printed, Node value) {
+        if (variable.DeclaredType is { } declared) {
+            return Render("statement", variable.IsConst ? "const-decl" : "typed-decl",
+                Fills.Of(("name", EscapeIdent(printed))), TypeText(declared), Expr(value));
+        }
         if (variable.IsConst) {
             if (value is Constant { Value: { } literal }) {
                 return Render("statement", "const-decl", Fills.Of(("name", EscapeIdent(printed))),
@@ -690,8 +700,11 @@ public sealed class CSharpWriter {
             if (forLoop.DeclaredVariables is { Count: > 0 } declared
                 && forLoop.Initializer is Assignment { Destination: Variable v } declaration
                 && declared.Any(d => ReferenceEquals(d, v))) {
-                init = Render("for-init", "var-decl",
-                    Fills.Of(("name", EscapeIdent(DeclareLocal(v.Name)))), Expr(declaration.Value));
+                init = v.DeclaredType is { } declaredType
+                    ? Render("for-init", "typed-decl",
+                        Fills.Of(("name", EscapeIdent(DeclareLocal(v.Name)))), TypeText(declaredType), Expr(declaration.Value))
+                    : Render("for-init", "var-decl",
+                        Fills.Of(("name", EscapeIdent(DeclareLocal(v.Name)))), Expr(declaration.Value));
             }
             else {
                 init = forLoop.Initializer != null && (_analysisResult is null || !_analysisResult.CanElide(forLoop.Initializer))

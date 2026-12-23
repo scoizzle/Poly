@@ -826,14 +826,16 @@ internal sealed partial class TypeAndMemberResolver {
         switch (assignment.Destination) {
             case Variable variable: {
                     var binding = StoredLambdaBinding.BindingOf(context, variable);
-                    if (ReferenceEquals(binding, variable))
-                        return default;
+                    if (ReferenceEquals(binding, variable)) {
+                        return variable.DeclaredType is { } declared
+                            ? ExpectedFromTypeSyntax(context, declared, enclosing)
+                            : default;
+                    }
                     var type = ResolveNodeType(context, variable);
                     if (type is null)
                         return default;
-                    Node? syntax = null;
-                    if (variable.OutType is { } outType)
-                        syntax = outType;
+                    Node? syntax = variable.OutType
+                        ?? (binding is Variable { DeclaredType: { } bindingDeclared } ? bindingDeclared : null);
                     return new ExpectedType(type, syntax);
                 }
             case Parameter parameter:

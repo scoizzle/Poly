@@ -436,11 +436,20 @@ public class ConversionBoundaryVmTests {
         await AssertFailsClosed(NonConstTypes + "\n" + Typed(body));
 
     [Test]
-    public async Task NonConstTypedDeclaration_ReaderExplicitCast_RunsAsMaster() {
-        // The C# reader normalizes `short s = x;` to the explicit cast `s = (short)x`; that
-        // pre-existing rewrite is outside the implicit constant expression conversion row.
-        await Assert.That(Convert.ToInt64(RunVm(Typed("int x = 5; short s = x; return s;")))).IsEqualTo(5L);
-    }
+    [Arguments("byte b = -1; return b;")]
+    [Arguments("byte b = 256; return b;")]
+    [Arguments("int x = 5; short s = x; return s;")]
+    [Arguments("const long k = -1; ulong u = k; return (long)u;")]
+    public async Task TypedDeclaration_ImplicitOnlyConversion_FailsClosedAtDeclaration(string body) =>
+        await AssertTypeRefusalAtPosition(Typed(body));
+
+    [Test]
+    [Arguments("byte b = 7; return b;", 7L)]
+    [Arguments("int x = 5; long y = x; return y;", 5L)]
+    [Arguments("const int c = 5; short s = c; return s;", 5L)]
+    [Arguments("double d = 5; return (int)d;", 5L)]
+    public async Task TypedDeclaration_ImplicitConversion_Runs(string body, long expected) =>
+        await Assert.That(Convert.ToInt64(RunVm(Typed(body)))).IsEqualTo(expected);
 
     [Test]
     [Arguments("return new KAlt().ValueFirst() ?? -1;")]

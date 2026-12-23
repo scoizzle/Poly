@@ -80,8 +80,11 @@ internal sealed record PackageInput(string Path) {
         System.IO.Path.GetExtension(file).ToLowerInvariant() is ".pks" or ".pkb" or ".pls" or ".plb" or ".prc" or ".fnc";
 
     // The relative path knows whether the platform's names differ by case.
-    private static bool IsOneOf(List<string> files, string file) =>
-        files.Exists(other => System.IO.Path.GetRelativePath(other, file) == ".");
+    private bool IsOneOf(List<string> schemas, string file) {
+        // Within a root, the schemas are named by what their links lead to.
+        var real = Within?.Resolve(file) ?? file;
+        return schemas.Exists(schema => System.IO.Path.GetRelativePath(schema, real) == ".");
+    }
 
     private SourcePackageRequest PlSqlRequest(string full, bool isDirectory, List<string> schemas) {
         if (Framework is not null || References.Count > 0 || LangVersion is not null || Defines.Count > 0)
@@ -144,7 +147,14 @@ internal sealed record PackageInput(string Path) {
     private SourcePackageRequest Request(
         string id, string root, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options, string kind) {
         options["IncludeExplicit"] = "true";
-        var request = new SourcePackageRequest(id, root, documents, references: references, options: options);
+        SourcePackageRequest request;
+        try {
+            request = new(id, root, documents, references: references, options: options);
+        }
+        catch (ArgumentException ex) {
+            // A name that this file system allows and a package path does not, such as C:a.cs.
+            throw new PackageInputException(ex.Message);
+        }
         // As the front end opens them.
         foreach (var document in request.Documents)
             Allowed(System.IO.Path.Combine(root, document));

@@ -5,6 +5,7 @@ using ModelContextProtocol.Server;
 
 using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.PlSql;
+using Poly.Hosting;
 using Poly.Hosting.Conversions;
 using Poly.Mcp;
 using Poly.Mcp.Surface;
@@ -179,6 +180,33 @@ public class PolyConversionsToolTests {
 
         await Assert.That(await RefusalOf(root, Request("."))).IsEqualTo("INVALID_ARGUMENT");
         await Assert.That(await RefusalOf(root, Request(name))).IsEqualTo("INVALID_ARGUMENT");
+    }
+
+    [Test]
+    [Arguments("C:a.cs")]
+    [Arguments("C:db/a.cs")]
+    [Arguments(" /a.cs")]
+    public async Task Name_NoPackagePathCanHold_IsTheCallersError(string name) {
+        if (OperatingSystem.IsWindows())
+            return; // no name there is like these
+        var root = Tree((name, "class C { }"));
+
+        await Assert.That(await RefusalOf(root, Request(name.StartsWith(' ') ? " /../ " : "."))).IsEqualTo("INVALID_ARGUMENT");
+        var stderr = new StringWriter();
+        await Assert.That(PolyApp.Run(["conversions", name.StartsWith(' ') ? Path.Combine(root, " ") : root], TextReader.Null, false, new StringWriter(), stderr)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Schema_ThatIsALinkInTheListedDirectory_IsNoDocument() {
+        if (OperatingSystem.IsWindows())
+            return; // creating a link there needs a privilege
+        var root = Tree(("db/demo_pkg.pkb", PlSqlFixtures.Demo), ("tables.sql", PlSqlSchemaFixture.Ddl));
+        File.CreateSymbolicLink(Path.Combine(root, "db", "s.sql"), "../tables.sql");
+
+        var answer = await Answer(root, Request("db", "db/s.sql"));
+
+        await Assert.That((int)answer["coverage"]!["totals"]!["documents"]!).IsEqualTo(1);
+        await Assert.That((int)answer["summary"]!["found"]!).IsEqualTo(11);
     }
 
     [Test]

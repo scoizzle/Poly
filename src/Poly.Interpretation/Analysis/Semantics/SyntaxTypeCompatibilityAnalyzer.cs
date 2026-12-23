@@ -554,8 +554,9 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (ConversionRules.Classify(context.TypeSystem, argType, paramType, explicitAllowed: false,
                 allowConstantConversion ? ConversionRules.ConstantValueOf(context, arg) : null).Exists)
             return true;
-        if (IsEnumType(context.TypeSystem, paramType) && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
-            return true; // projected enums are string-valued consts (BuildEnumTypeDef)
+        if (ShapeRules(context.TypeSystem)?.AcceptsTextForEnumeration(paramType) == true
+            && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
+            return true; // projected/modeled enums are string-valued consts (BuildEnumTypeDef)
         if (arg is Constant { Value: null })
             return AcceptsNull(paramType);
         if (NullableValueAccepts(paramType, argType))

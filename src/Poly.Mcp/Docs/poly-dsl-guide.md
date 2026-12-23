@@ -2588,8 +2588,6 @@ What the id does not cover, and what that costs:
   and publishing the `id` as a body member is P-12.
 - **An action called with `{}`, or with a `null` Number or Boolean argument** (simulator and HTTP): it stores `0` or
   `false`. Over HTTP an explicit JSON `null` is a `400` with an empty body. Removed by X-05.
-- **Overloads, `M(decimal?)` declared before `M(long?)`** (C# surface only): an `int` argument binds `decimal?` where C#
-  binds `long?`. Removed by #847.
 - **A natural key containing `/`** (HTTP): a root create answers `400` with a message instead of storing a row whose
   `Location` no route can read back, because ASP.NET leaves `%2F` encoded in a route value. That 400 is the permanent
   shape for a root create. Every other key is `Uri.EscapeDataString`-escaped in its `Location` and reads back. An entity

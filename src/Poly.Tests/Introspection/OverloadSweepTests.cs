@@ -67,6 +67,9 @@ public class OverloadSweepTests {
         ("System.Object.GetType()",
          "16d: the generated RuntimeSupport ActionScope.Touch failure path names the unsupported instance's runtime type; "
          + "support-scaffold-only (no module-level site emits get_Type)"),
+        ("System.IFormattable.ToString(System.String,System.IFormatProvider)",
+         "#847: the C#-aligned overload resolver binds the null-literal format argument in RuntimeSupport PortSupport's "
+         + "IFormattable key-part formatting; support-scaffold-only (no module-level site emits IFormattable.ToString)"),
     ];
 
     /// <summary>

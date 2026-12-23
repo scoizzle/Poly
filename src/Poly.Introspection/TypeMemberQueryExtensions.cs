@@ -17,92 +17,150 @@ public static class TypeMemberQueryExtensions {
         }
 
         /// <summary>
-        /// Filters the given members to those whose parameter types best match the specified argument types, ranked by
-        /// <paramref name="system"/>'s assignability and conversions (#998 T4b, T9).
+        /// Filters the given members to the best parameter matches for the specified argument types, using
+        /// <paramref name="system"/>'s implicit conversions and better-conversion-target ordering (#998 T4b, T9, #847).
         /// </summary>
         public IEnumerable<T> WithParameterTypes(ITypeSystem system, IEnumerable<ITypeDefinition> parameterTypes) {
             ArgumentNullException.ThrowIfNull(members);
             ArgumentNullException.ThrowIfNull(parameterTypes);
 
-            var bestScore = int.MaxValue;
-            var bestMethods = new List<T>();
             var arguments = parameterTypes.ToList();
-
+            var applicable = new List<(T Member, ITypeDefinition[] ParameterTypes, bool UsesDefaultArguments)>();
             foreach (var member in members) {
-                switch (CalculateParameterScore(member, arguments, system)) {
-                    case null:
-                        continue;
-                    case int score when score > bestScore:
-                        continue;
-                    case int score when score < bestScore:
-                        bestScore = score;
-                        bestMethods = [member];
-                        break;
-                    case int score when score == bestScore:
-                        bestMethods.Add(member);
-                        break;
-                }
+                if (!TryMatchParameters(member, arguments, system, out var parameterTypeDefinitions, out var usesDefaultArguments))
+                    continue;
+                if (applicable.Any(existing => SameDeclaredSignature(system, existing.Member, member)))
+                    continue;
+                applicable.Add((member, parameterTypeDefinitions, usesDefaultArguments));
             }
 
-            return bestMethods;
-        }
-
-        /// <summary>
-        /// Tries to calculate a score for how well the member's parameters match the given argument types.
-        /// Lower scores indicate better matches. Returns false if the member is not compatible.
-        /// </summary>
-        /// <typeparam name="T">The type of the type member.</typeparam>
-        /// <param name="member">The member to evaluate.</param>
-        /// <param name="arguments">The argument types to match against.</param>
-        /// <param name="score">The calculated score if compatible.</param>
-        /// <returns>True if the member is compatible; otherwise, false.</returns>
-        private static int? CalculateParameterScore(T member, List<ITypeDefinition> arguments, ITypeSystem system) {
-            var score = 0;
-            var parameters = member.Parameters ?? [];
-
-            foreach (var (parameter, argument) in ZipAll(parameters, arguments)) {
-                switch (parameter, argument) {
-                    case (null, _):
-                        return null; // Too many arguments
-                    case (_, null) when parameter is not null && !parameter.IsOptional:
-                        return null; // Missing required argument
-                    case (_, null):
-                        continue; // Skip optional parameters when no argument provided
-                    case (_, _) when TypeDefinitionExtensions.IsSameType(parameter.ParameterTypeDefinition, argument):
+            var best = new List<T>();
+            foreach (var (member, parameterTypeDefinitions, usesDefaultArguments) in applicable) {
+                var beaten = false;
+                foreach (var (otherMember, otherParameterTypes, otherUsesDefaultArguments) in applicable) {
+                    if (EqualityComparer<T>.Default.Equals(otherMember, member))
                         continue;
-                    case (_, _) when parameter.ParameterTypeDefinition.IsAssignableFrom(argument, system):
-                        score++; // Assignable but not exact match
-                        continue;
-                    case (_, _) when TypeDefinitionExtensions.ConversionInto(parameter.ParameterTypeDefinition, argument, system) is { Kind: ConversionOperatorKind.Implicit }:
-                        score += 2; // A conversion the platform applies itself ranks below assignable (a declared one is assignable)
-                        continue;
-                    default:
-                        return null; // Incompatible types
+                    if (IsBetterMember(system, arguments, otherParameterTypes, parameterTypeDefinitions,
+                            otherUsesDefaultArguments, usesDefaultArguments)) {
+                        beaten = true;
+                        break;
+                    }
                 }
+                if (!beaten)
+                    best.Add(member);
             }
 
-            return score;
+            return best;
         }
     }
 
-    private static IEnumerable<ValueTuple<T1?, T2?>> ZipAll<T1, T2>(IEnumerable<T1> first, IEnumerable<T2> second) {
-        ArgumentNullException.ThrowIfNull(first);
-        ArgumentNullException.ThrowIfNull(second);
-
-        using var enum1 = first.GetEnumerator();
-        using var enum2 = second.GetEnumerator();
-
-        var firstHasNext = enum1.MoveNext();
-        var secondHasNext = enum2.MoveNext();
-
-        while (firstHasNext || secondHasNext) {
-            var value1 = firstHasNext ? enum1.Current : default;
-            var value2 = secondHasNext ? enum2.Current : default;
-
-            yield return (value1, value2);
-
-            firstHasNext = firstHasNext && enum1.MoveNext();
-            secondHasNext = secondHasNext && enum2.MoveNext();
+    /// <summary>A declaration cannot carry two members with the same parameter types; a reflected set that lists
+    /// the same signature twice (a non-public and a public constructor, say) behaves as one declaration and the
+    /// first stays, as before.</summary>
+    private static bool SameDeclaredSignature<T>(ITypeSystem system, T first, T second) where T : ITypeMember {
+        var firstParameters = first.Parameters?.ToArray() ?? [];
+        var secondParameters = second.Parameters?.ToArray() ?? [];
+        if (firstParameters.Length != secondParameters.Length)
+            return false;
+        for (var i = 0; i < firstParameters.Length; i++) {
+            if (!TypeDefinitionExtensions.IsSameType(
+                    firstParameters[i].ParameterTypeDefinition,
+                    secondParameters[i].ParameterTypeDefinition))
+                return false;
         }
+        return true;
     }
+
+    /// <summary>
+    /// True when every supplied argument converts implicitly to its parameter and every remaining required
+    /// parameter is supplied; returns the parameter type matched to each argument.
+    /// </summary>
+    private static bool TryMatchParameters<T>(
+        T member, IReadOnlyList<ITypeDefinition> arguments, ITypeSystem system,
+        out ITypeDefinition[] parameterTypeDefinitions, out bool usesDefaultArguments) where T : ITypeMember {
+        parameterTypeDefinitions = new ITypeDefinition[arguments.Count];
+        var parameters = member.Parameters?.ToArray() ?? [];
+        usesDefaultArguments = arguments.Count < parameters.Length;
+        if (arguments.Count > parameters.Length)
+            return false;
+        for (var i = 0; i < parameters.Length; i++) {
+            var parameter = parameters[i];
+            if (i >= arguments.Count) {
+                if (parameter is null || !parameter.IsOptional)
+                    return false;
+                continue;
+            }
+            var parameterType = parameter.ParameterTypeDefinition;
+            var argument = arguments[i];
+            if (TypeDefinitionExtensions.IsSameType(parameterType, argument)
+                || parameterType.IsAssignableFrom(argument, system)
+                || TypeDefinitionExtensions.ConversionInto(parameterType, argument, system)
+                    is { Kind: ConversionOperatorKind.Implicit }) {
+                parameterTypeDefinitions[i] = parameterType;
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>C#'s better function member over argument conversions (§12.6.4): better per argument,
+    /// never worse on any.</summary>
+    private static bool IsBetterMember(
+        ITypeSystem system, IReadOnlyList<ITypeDefinition> arguments,
+        ITypeDefinition[] firstParameterTypes, ITypeDefinition[] secondParameterTypes,
+        bool firstUsesDefaultArguments, bool secondUsesDefaultArguments) {
+        var firstBetter = false;
+        var secondBetter = false;
+        for (var i = 0; i < arguments.Count; i++) {
+            var comparison = CompareArgumentConversion(
+                system, arguments[i], firstParameterTypes[i], secondParameterTypes[i]);
+            if (comparison > 0)
+                firstBetter = true;
+            else if (comparison < 0)
+                secondBetter = true;
+        }
+        if (firstBetter && !secondBetter)
+            return true;
+        if (secondBetter && !firstBetter)
+            return false;
+        if (firstBetter && secondBetter)
+            return false;
+        if (firstUsesDefaultArguments != secondUsesDefaultArguments)
+            return !firstUsesDefaultArguments;
+        return false;
+    }
+
+    /// <summary>Compares converting <paramref name="argument"/> to two parameter types: an exact match beats a
+    /// conversion, otherwise the better conversion target (§12.6.4.7) wins.</summary>
+    private static int CompareArgumentConversion(
+        ITypeSystem system, ITypeDefinition argument, ITypeDefinition first, ITypeDefinition second) {
+        if (TypeDefinitionExtensions.IsSameType(first, second))
+            return 0;
+        var exactFirst = TypeDefinitionExtensions.IsSameType(first, argument);
+        var exactSecond = TypeDefinitionExtensions.IsSameType(second, argument);
+        if (exactFirst != exactSecond)
+            return exactFirst ? 1 : -1;
+        return CompareConversionTarget(system, first, second);
+    }
+
+    /// <summary>T1 is a better conversion target than T2 when T1 converts implicitly to T2 and not back
+    /// (§12.6.4.7).</summary>
+    private static int CompareConversionTarget(ITypeSystem system, ITypeDefinition first, ITypeDefinition second) {
+        if (TypeDefinitionExtensions.IsSameType(first, second))
+            return 0;
+        var firstToSecond = HasImplicitConversion(system, first, second);
+        var secondToFirst = HasImplicitConversion(system, second, first);
+        if (firstToSecond && !secondToFirst)
+            return 1;
+        if (secondToFirst && !firstToSecond)
+            return -1;
+        return 0;
+    }
+
+    private static bool HasImplicitConversion(ITypeSystem system, ITypeDefinition source, ITypeDefinition destination) =>
+        TypeDefinitionExtensions.IsSameType(source, destination)
+        || system.IsAssignableWithoutConversion(destination, source)
+        || TypeDefinitionExtensions.ConversionInto(destination, source, system)
+            is { Kind: ConversionOperatorKind.Implicit };
 }

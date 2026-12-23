@@ -175,6 +175,11 @@ public sealed class CSharpTypeSystem : ITypeSystem,
         _ => false,
     };
 
+    /// <summary>An enum written as a declaration (the projected/modeled enumerations) accepts text values of its
+    /// member names; a CLR enum parameter does not (C# CS1503).</summary>
+    bool Poly.Interpretation.Analysis.Semantics.ITypeShapeRules.AcceptsTextForEnumeration(ITypeDefinition definition) =>
+        definition is Poly.AbstractSyntax.Analysis.AstTypeDefinition { Form: Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum };
+
     /// <summary>A CLR value type, or a declaration written as a struct (a declared enum states no value semantics, as
     /// before).</summary>
     public bool HasValueSemantics(ITypeDefinition definition) => definition switch {

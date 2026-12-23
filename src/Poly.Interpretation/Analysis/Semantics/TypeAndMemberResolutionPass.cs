@@ -1452,68 +1452,65 @@ internal static class MethodInvocationSemanticResolver {
         var completeArgumentTypes = new ITypeDefinition[argumentTypes.Length];
         for (var i = 0; i < argumentTypes.Length; i++)
             completeArgumentTypes[i] = argumentTypes[i]!;
-        List<ITypeMethod> matches;
-        bool paramsExpansion = false;
         var hasParamsOverload = targetType.Methods.WithName(memberAccess.MemberName)
             .Any(method => IsAstParamsMethod(method, out _));
-        if (!hasParamsOverload) {
-            // Non-params calls keep the existing target-type-system resolver, over the
-            // applicable methods from the most derived declaring type first (§12.8.10.2).
-            var applicable = new List<ITypeMethod>();
-            foreach (var method in targetType.Methods.WithName(memberAccess.MemberName)) {
-                if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out _))
-                    applicable.Add(method);
+        var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
+        foreach (var method in targetType.Methods.WithName(memberAccess.MemberName)) {
+            var forms = new List<CallCandidate>();
+            foreach (var candidate in method is AstMethodDefinition astMethod
+                ? CSharpMethodCandidates(context, astMethod, methodInv, argumentTypes)
+                : TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var normal)
+                    ? [normal]
+                    : []) {
+                // A module method does not bind an argument that only a constant conversion fits (#1290),
+                // and a non-params call keeps the prior type-only applicability for constant-only candidates.
+                var needsConstant = !hasParamsOverload && Enumerable.Range(0, methodInv.Arguments.Length).Any(i =>
+                    NeedsConstantConversion(context, methodInv.Arguments[i], candidate.ArgumentParameterTypes[i], argumentTypes[i]));
+                if (!needsConstant)
+                    forms.Add(candidate);
             }
-            var mostDerived = MostDerivedApplicableMethods(applicable, context.TypeSystem);
-            var comparable = new List<CallCandidate>();
-            foreach (var method in mostDerived) {
-                if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var candidate)
-                    && LegacyParameterScore(context, candidate, methodInv.Arguments, argumentTypes) is not null)
-                    comparable.Add(candidate);
+            if (forms.Count > 0)
+                candidatesByMethod.Add((method, forms));
+        }
+        var mostDerived = MostDerivedApplicableMethods(
+            candidatesByMethod.Select(static item => item.Method), context.TypeSystem);
+        var csharpCandidates = new List<CallCandidate>();
+        foreach (var (method, forms) in candidatesByMethod) {
+            if (!mostDerived.Any(surviving => ReferenceEquals(surviving, method)))
+                continue;
+            foreach (var candidate in forms) {
+                if (!csharpCandidates.Any(existing =>
+                    ReferenceEquals(existing.Method, candidate.Method) && existing.Expanded == candidate.Expanded))
+                    csharpCandidates.Add(candidate);
             }
-            var narrowed = PreferNumericBetterConversionTargets(context, argumentTypes, comparable);
-            matches = SelectNormalMatches(context, methodInv.Arguments, argumentTypes, narrowed);
+        }
+        var winners = BestCSharpCandidates(context, methodInv, argumentTypes, csharpCandidates);
+        // A type-name receiver (`Person.Create(name)`) binds the static factory.
+        // An instance host job of the same arity stays for `this.Create(...)`.
+        // When no static overload matches, the instance method remains so the
+        // VM still rejects an instance call on a type name.
+        if (winners.Count > 1 && IsTypeName(context.GetNodeReplacement(memberAccess.Value) ?? memberAccess.Value)) {
+            var staticWinners = winners.Where(static candidate => candidate.Method.IsStatic).ToList();
+            if (staticWinners.Count > 0)
+                winners = staticWinners;
+        }
+        List<ITypeMethod> matches;
+        bool paramsExpansion = false;
+        if (winners.Count == 1) {
+            matches = [winners[0].Method];
+            paramsExpansion = winners[0].Expanded;
+        }
+        else if (winners.Count > 1) {
+            if (context.GetMetadata<AmbiguousCallMarker>(methodInv) is null) {
+                context.SetMetadata(methodInv, AmbiguousCallMarker.Instance);
+                context.ReportError(methodInv,
+                    $"the call to '{memberAccess.MemberName}' is ambiguous between {winners.Count} overloads (C# CS0121).",
+                    "CS0121");
+            }
+            return null;
         }
         else {
-            var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
-            foreach (var method in targetType.Methods.WithName(memberAccess.MemberName)) {
-                var forms = new List<CallCandidate>();
-                if (method is AstMethodDefinition astMethod)
-                    forms.AddRange(CSharpMethodCandidates(context, astMethod, methodInv, argumentTypes));
-                else if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var normal))
-                    forms.Add(normal);
-                if (forms.Count > 0)
-                    candidatesByMethod.Add((method, forms));
-            }
-            var mostDerived = MostDerivedApplicableMethods(
-                candidatesByMethod.Select(static item => item.Method), context.TypeSystem);
-            var csharpCandidates = new List<CallCandidate>();
-            foreach (var (method, forms) in candidatesByMethod) {
-                if (!mostDerived.Any(surviving => ReferenceEquals(surviving, method)))
-                    continue;
-                foreach (var candidate in forms) {
-                    if (!csharpCandidates.Any(existing =>
-                        ReferenceEquals(existing.Method, candidate.Method) && existing.Expanded == candidate.Expanded))
-                        csharpCandidates.Add(candidate);
-                }
-            }
-            var winners = BestCSharpCandidates(context, methodInv, argumentTypes, csharpCandidates);
-            if (winners.Count == 1) {
-                matches = [winners[0].Method];
-                paramsExpansion = winners[0].Expanded;
-            }
-            else if (winners.Count > 1) {
-                if (context.GetMetadata<AmbiguousCallMarker>(methodInv) is null) {
-                    context.SetMetadata(methodInv, AmbiguousCallMarker.Instance);
-                    context.ReportError(methodInv,
-                        $"the call to '{memberAccess.MemberName}' is ambiguous between {winners.Count} overloads (C# CS0121).",
-                        "CS0121");
-                }
-                return null;
-            }
-            else {
-                matches = [];
-            }
+            matches = [];
         }
 
         // A lambda argument's natural type is its Func/Action shape, not the
@@ -1711,6 +1708,13 @@ internal static class MethodInvocationSemanticResolver {
             is { Kind: ConversionOperatorKind.Implicit };
     }
 
+    private static bool NeedsConstantConversion(
+        AnalysisContext context, Node argument, ITypeDefinition parameterType, ITypeDefinition? argumentType) =>
+        argumentType is not null
+        && !HasImplicitConversion(context, argumentType, parameterType)
+        && ConversionRules.Classify(context.TypeSystem, argumentType, parameterType, explicitAllowed: false,
+            ConversionRules.ConstantValueOf(context, argument)).Exists;
+
     internal static bool IsApplicableArgument(
         AnalysisContext context, Node argument, ITypeDefinition parameterType, ITypeDefinition? argumentType) {
         if (argument is Constant { Value: null })
@@ -1723,7 +1727,8 @@ internal static class MethodInvocationSemanticResolver {
     }
 
     /// <summary>C#'s better conversion target (§12.6.4): T1 is better than T2 when an
-    /// implicit conversion T1 → T2 exists but not T2 → T1.</summary>
+    /// implicit conversion T1 → T2 exists but not T2 → T1, or for two numeric targets
+    /// by the signed/unsigned ordering (§12.6.4.7).</summary>
     internal static int BetterConversionTarget(
         AnalysisContext context, ITypeDefinition first, ITypeDefinition second) {
         if (TypeDefinitionExtensions.IsSameType(first, second))
@@ -1734,7 +1739,7 @@ internal static class MethodInvocationSemanticResolver {
             return 1;
         if (secondToFirst && !firstToSecond)
             return -1;
-        return 0;
+        return CompareNumericBetterConversionTarget(context, first, second);
     }
 
     /// <summary>C#'s better conversion target (§12.6.4.7) for numeric targets only: an
@@ -1788,116 +1793,6 @@ internal static class MethodInvocationSemanticResolver {
         PrimitiveShape.Int64 or PrimitiveShape.UInt64 => 8,
         _ => 0,
     };
-
-    /// <summary>Drops a candidate when another applicable candidate's numeric parameter
-    /// targets are better by §12.6.4.7 for every differing argument and equal for the rest.</summary>
-    private static List<CallCandidate> PreferNumericBetterConversionTargets(
-        AnalysisContext context, ITypeDefinition?[] argumentTypes, List<CallCandidate> candidates) {
-        if (candidates.Count <= 1)
-            return candidates;
-        var kept = new List<CallCandidate>(candidates.Count);
-        foreach (var candidate in candidates) {
-            var dominated = false;
-            foreach (var other in candidates) {
-                if (ReferenceEquals(other, candidate))
-                    continue;
-                if (NumericCandidateBetter(context, argumentTypes, other, candidate)) {
-                    dominated = true;
-                    break;
-                }
-            }
-            if (!dominated)
-                kept.Add(candidate);
-        }
-        return kept.Count == 0 ? candidates : kept;
-    }
-
-    private static bool NumericCandidateBetter(
-        AnalysisContext context, ITypeDefinition?[] argumentTypes,
-        CallCandidate first, CallCandidate second) {
-        var firstTypes = first.ArgumentParameterTypes;
-        var secondTypes = second.ArgumentParameterTypes;
-        if (firstTypes.Length != secondTypes.Length)
-            return false;
-        var better = false;
-        for (var i = 0; i < firstTypes.Length; i++) {
-            var firstType = firstTypes[i];
-            var secondType = secondTypes[i];
-            if (TypeDefinitionExtensions.IsSameType(firstType, secondType))
-                continue;
-            if (!IsNumericTargetType(context, firstType) || !IsNumericTargetType(context, secondType))
-                return false;
-            var comparison = 0;
-            if (argumentTypes[i] is { } argumentType) {
-                var firstExact = TypeDefinitionExtensions.IsSameType(firstType, argumentType);
-                var secondExact = TypeDefinitionExtensions.IsSameType(secondType, argumentType);
-                if (firstExact != secondExact)
-                    comparison = firstExact ? 1 : -1;
-            }
-            if (comparison == 0)
-                comparison = CompareNumericBetterConversionTarget(context, firstType, secondType);
-            if (comparison <= 0)
-                return false;
-            better = true;
-        }
-        return better;
-    }
-
-    private static bool IsNumericTargetType(AnalysisContext context, ITypeDefinition type) =>
-        context.TypeSystem.NullableOf(type) is null
-        && context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(type) is { } shape
-        && IsNumericTargetShape(shape);
-
-    /// <summary>The existing tier score (0 exact, 1 assignable or declared implicit, 2 a
-    /// conversion with no method or a constant conversion) over the surviving candidates.</summary>
-    private static List<ITypeMethod> SelectNormalMatches(
-        AnalysisContext context, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes,
-        List<CallCandidate> candidates) {
-        if (candidates.Count == 0)
-            return [];
-        var bestScore = int.MaxValue;
-        var best = new List<ITypeMethod>();
-        foreach (var candidate in candidates) {
-            if (LegacyParameterScore(context, candidate, arguments, argumentTypes) is not { } score)
-                continue;
-            if (score < bestScore) {
-                bestScore = score;
-                best = [candidate.Method];
-            }
-            else if (score == bestScore) {
-                best.Add(candidate.Method);
-            }
-        }
-        return best;
-    }
-
-    private static int? LegacyParameterScore(
-        AnalysisContext context, CallCandidate candidate, IReadOnlyList<Node> arguments,
-        ITypeDefinition?[] argumentTypes) {
-        var system = context.TypeSystem;
-        var score = 0;
-        for (var i = 0; i < candidate.ArgumentParameterTypes.Length && i < arguments.Count; i++) {
-            var parameter = candidate.ArgumentParameterTypes[i];
-            var argumentType = argumentTypes[i];
-            if (argumentType is null)
-                return null;
-            if (TypeDefinitionExtensions.IsSameType(parameter, argumentType))
-                continue;
-            if (parameter.IsAssignableFrom(argumentType, system)) {
-                score++;
-                continue;
-            }
-            if (TypeDefinitionExtensions.ConversionInto(parameter, argumentType, system) is { Kind: ConversionOperatorKind.Implicit }) {
-                score += 2;
-                continue;
-            }
-            // The tier score keeps the old applicability: a constant-only conversion (int constant
-            // into uint/byte) does not score here, module methods included (#1290); the numeric
-            // better-target rule ranks the candidates that survive this score.
-            return null;
-        }
-        return score;
-    }
 
     private static int CompareArgumentConversion(
         AnalysisContext context, Node argument, ITypeDefinition? argumentType,
@@ -2328,10 +2223,11 @@ internal static class ConstructorInvocationSemanticResolver {
             argumentTypes[i] = context.GetResolvedType(arguments[i]);
         }
 
-        var baseline = ResolveNormalConstructor(context, targetType, arguments, argumentTypes);
         var hasParamsConstructor = targetType.Constructors.OfType<AstConstructorDefinition>()
             .Any(constructor => constructor.Definition.Parameters is { Count: > 0 } syntax
                 && syntax[^1].Modifier == ParameterModifier.Params);
+        var baseline = ResolveNormalConstructor(context, targetType, arguments, argumentTypes,
+            hasParamsConstructor ? null : at);
         if (!hasParamsConstructor)
             return baseline;
 
@@ -2376,13 +2272,25 @@ internal static class ConstructorInvocationSemanticResolver {
     }
 
     private static ITypeConstructor? ResolveNormalConstructor(
-        AnalysisContext context, ITypeDefinition targetType, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes) {
+        AnalysisContext context, ITypeDefinition targetType, IReadOnlyList<Node> arguments,
+        ITypeDefinition?[] argumentTypes, Node? at) {
         var incomplete = argumentTypes.Any(type => type is null);
         if (!incomplete) {
             var complete = new ITypeDefinition[argumentTypes.Length];
             for (var i = 0; i < argumentTypes.Length; i++)
                 complete[i] = argumentTypes[i]!;
-            return targetType.FindMatchingConstructors(complete, context.TypeSystem).FirstOrDefault();
+            var matches = targetType.FindMatchingConstructors(complete, context.TypeSystem).ToList();
+            if (matches.Count == 1)
+                return matches[0];
+            if (matches.Count > 1 && at is not null) {
+                if (context.GetMetadata<AmbiguousConstructorMarker>(at) is null) {
+                    context.SetMetadata(at, AmbiguousConstructorMarker.Instance);
+                    context.ReportError(at,
+                        $"the constructor call on '{targetType.Name}' is ambiguous between {matches.Count} overloads (C# CS0121).",
+                        "CS0121");
+                }
+            }
+            return null;
         }
         return MatchIncompleteConstructor(context.TypeSystem, targetType, arguments, argumentTypes);
     }

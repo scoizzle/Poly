@@ -1,5 +1,6 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.Introspection;
 
 namespace Poly.Interpretation.Analysis.Semantics;
@@ -117,7 +118,14 @@ internal static class ConversionRecorder {
         SourceLocation? span = null,
         bool allowExplicitPair = false,
         Node? preOperandNode = null) {
-        if (sourceType is null || targetType is null)
+        if (targetType is null)
+            return;
+        // A platform may already state its own null form (e.g. the Roslyn lowerer's null form); keep it.
+        // Otherwise a bare null literal has no type of its own, so the shared null type names the conversion source.
+        if (constantSource is not null && context.GetEffectiveNode(constantSource) is Constant { Value: null }
+            && !IsNullForm(sourceType))
+            sourceType = NullLiteralTypeDefinition.For(context.TypeSystem);
+        else if (sourceType is null)
             return;
         if (isImplicit && context.TypeSystem.IsSame(sourceType, targetType))
             return;
@@ -225,6 +233,9 @@ internal static class ConversionRecorder {
         if (!ReferenceEquals(effective, node) && context.GetMetadata<ConversionMetadata>(effective) is null)
             context.SetMetadata(effective, metadata);
     }
+
+    private static bool IsNullForm(ITypeDefinition? definition) =>
+        definition is not null && definition.Namespace is null && definition.Name == "null";
 
     public static void Publish(AnalysisContext context) {
         var state = context.GetState<ConversionCatalogState>();

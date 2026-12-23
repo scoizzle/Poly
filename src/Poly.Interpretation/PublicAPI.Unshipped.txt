@@ -781,6 +781,8 @@ static Poly.Interpretation.VmCompileRejectedException.ReasonOf(System.Exception!
 ~override Poly.Interpretation.InterpreterResult.ToString() -> string
 Poly.Interpretation.Analysis.Semantics.IImplicitUsings
 Poly.Interpretation.Analysis.Semantics.IImplicitUsings.Namespaces.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules
+Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules.NullLiteralConversion(Poly.Introspection.ITypeDefinition! target) -> Poly.Interpretation.Analysis.Semantics.ConversionKind?
 Poly.Interpretation.Analysis.Semantics.INumericConversionRules
 Poly.Interpretation.Analysis.Semantics.INumericConversionRules.ImplicitConversion(Poly.Introspection.ITypeDefinition! destination, Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeSystem! system) -> Poly.Introspection.ConversionOperatorKind?
 Poly.Interpretation.Analysis.Semantics.IShiftCountRules

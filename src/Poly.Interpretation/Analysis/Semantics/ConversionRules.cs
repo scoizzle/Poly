@@ -35,6 +35,13 @@ internal static class ConversionRules {
         if (system.IsSame(source, target))
             return new(ConversionKind.Identity);
 
+        // A bare null literal has no runtime type; the language system owns whether it converts and as what kind.
+        if (source is NullLiteralTypeDefinition)
+            return system.Rule<INullLiteralConversionRules>()?.NullLiteralConversion(target) is { } nullKind
+                && nullKind is not ConversionKind.None
+                ? new ConversionClassification(nullKind)
+                : ConversionClassification.None;
+
         var sourceUnderlying = system.NullableOf(source);
         var targetUnderlying = system.NullableOf(target);
 

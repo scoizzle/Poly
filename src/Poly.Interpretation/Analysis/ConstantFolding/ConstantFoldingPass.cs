@@ -16,6 +16,20 @@ namespace Poly.Interpretation.Analysis.ConstantFolding;
 /// </summary>
 public sealed record ConstantValueMetadata(object? Value) : IAnalysisMetadata;
 
+/// <summary>The outcome of converting a constant to a target type: the value converted, the constant is
+/// outside the target's constant range, or this evaluator does not implement that conversion at all.</summary>
+internal enum ConstantConversionOutcome {
+    Unsupported,
+    OutOfRange,
+    Converted,
+}
+
+internal readonly record struct ConstantConversionResult(ConstantConversionOutcome Outcome, object? Value) {
+    public static ConstantConversionResult Unsupported => new(ConstantConversionOutcome.Unsupported, null);
+    public static ConstantConversionResult OutOfRange => new(ConstantConversionOutcome.OutOfRange, null);
+    public static ConstantConversionResult Converted(object? value) => new(ConstantConversionOutcome.Converted, value);
+}
+
 /// <summary>
 /// Performs constant folding optimization by evaluating constant expressions at analysis time.
 /// This pass identifies nodes that can be computed at compile time and stores their values.
@@ -85,26 +99,32 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
     private static object? CastConstantValue(AnalysisContext context, TypeCast cast, object value) =>
         CastConstantValue((INodeMetadataProvider)context, cast, value);
 
-    /// <summary>C#'s explicit constant conversion to an integral type: truncate toward zero, then fail as not
-    /// constant when the value is outside the target range (the checked constant context §12.23).</summary>
-    private static object? CastConstantToIntegral(PrimitiveShape shape, object value) {
-        var truncated = value switch {
-            sbyte v => (decimal)v,
-            byte v => v,
-            short v => v,
-            ushort v => v,
-            int v => v,
-            uint v => v,
-            long v => v,
-            ulong v => v,
-            char v => v,
-            Enum e => Convert.ToDecimal(Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), CultureInfo.InvariantCulture)),
-            float v => decimal.Truncate(Convert.ToDecimal(v)),
-            double v => decimal.Truncate(Convert.ToDecimal(v)),
-            decimal v => decimal.Truncate(v),
-            _ => throw new InvalidCastException(),
-        };
-        var (min, max) = shape switch {
+    /// <summary>C#'s explicit constant conversion to an integral type: truncate toward zero, then reject a value
+    /// outside the target range (the checked constant context §12.23). Native integer targets use the constant
+    /// ranges Roslyn gives them (32-bit signed for <c>nint</c>, 32-bit unsigned for <c>nuint</c>).</summary>
+    private static ConstantConversionResult CastConstantToIntegral(PrimitiveShape shape, object value) {
+        decimal truncated;
+        switch (value) {
+            case sbyte v: truncated = v; break;
+            case byte v: truncated = v; break;
+            case short v: truncated = v; break;
+            case ushort v: truncated = v; break;
+            case int v: truncated = v; break;
+            case uint v: truncated = v; break;
+            case long v: truncated = v; break;
+            case ulong v: truncated = v; break;
+            case char v: truncated = v; break;
+            case IntPtr v: truncated = (long)v; break;
+            case UIntPtr v: truncated = (ulong)v; break;
+            case Enum e:
+                truncated = Convert.ToDecimal(Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), CultureInfo.InvariantCulture));
+                break;
+            case float v: truncated = decimal.Truncate(Convert.ToDecimal(v)); break;
+            case double v: truncated = decimal.Truncate(Convert.ToDecimal(v)); break;
+            case decimal v: truncated = decimal.Truncate(v); break;
+            default: return ConstantConversionResult.Unsupported;
+        }
+        (decimal Min, decimal Max)? range = shape switch {
             PrimitiveShape.SByte => ((decimal)sbyte.MinValue, (decimal)sbyte.MaxValue),
             PrimitiveShape.Byte => ((decimal)byte.MinValue, (decimal)byte.MaxValue),
             PrimitiveShape.Int16 => ((decimal)short.MinValue, (decimal)short.MaxValue),
@@ -114,11 +134,16 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             PrimitiveShape.Int64 => ((decimal)long.MinValue, (decimal)long.MaxValue),
             PrimitiveShape.UInt64 => ((decimal)ulong.MinValue, (decimal)ulong.MaxValue),
             PrimitiveShape.Character => ((decimal)char.MinValue, (decimal)char.MaxValue),
-            _ => throw new InvalidCastException(),
+            PrimitiveShape.NativeInt => ((decimal)int.MinValue, (decimal)int.MaxValue),
+            PrimitiveShape.NativeUInt => ((decimal)uint.MinValue, (decimal)uint.MaxValue),
+            _ => null,
         };
+        if (range is not { } bounds)
+            return ConstantConversionResult.Unsupported;
+        var (min, max) = bounds;
         if (truncated < min || truncated > max)
-            return null;
-        return shape switch {
+            return ConstantConversionResult.OutOfRange;
+        object converted = shape switch {
             PrimitiveShape.SByte => (sbyte)truncated,
             PrimitiveShape.Byte => (byte)truncated,
             PrimitiveShape.Int16 => (short)truncated,
@@ -128,8 +153,11 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             PrimitiveShape.Int64 => (long)truncated,
             PrimitiveShape.UInt64 => (ulong)truncated,
             PrimitiveShape.Character => (char)truncated,
+            PrimitiveShape.NativeInt => (nint)(int)truncated,
+            PrimitiveShape.NativeUInt => (nuint)(uint)truncated,
             _ => throw new InvalidCastException(),
         };
+        return ConstantConversionResult.Converted(converted);
     }
 
     /// <summary>The folded value of a constant expression, one lookup shared by resolution and the emitter in the
@@ -174,24 +202,38 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
     }
 
     internal static object? ConvertConstantValue(INodeMetadataProvider provider, ITypeDefinition target, object value) {
+        var result = ConvertConstant(provider, target, value);
+        return result.Outcome is ConstantConversionOutcome.Converted ? result.Value : null;
+    }
+
+    /// <summary>Convert <paramref name="value"/> to <paramref name="target"/>, keeping "this evaluator does not
+    /// support the conversion" distinct from "the constant is outside the target's range".</summary>
+    internal static ConstantConversionResult ConvertConstant(INodeMetadataProvider provider, ITypeDefinition target, object value) {
         if (TypeContextOf(provider) is not var (system, _))
-            return null;
+            return ConstantConversionResult.Unsupported;
         var targetType = system.NullableOf(target) ?? target;
         var shape = system.Rule<ITypeShapeRules>()?.ShapeOf(targetType);
         try {
             if (shape is PrimitiveShape.SByte or PrimitiveShape.Byte or PrimitiveShape.Int16 or PrimitiveShape.UInt16
                 or PrimitiveShape.Int32 or PrimitiveShape.UInt32 or PrimitiveShape.Int64 or PrimitiveShape.UInt64
-                or PrimitiveShape.Character)
+                or PrimitiveShape.Character or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt)
                 return CastConstantToIntegral(shape.Value, value);
             if (system.Rule<ITypeShapeRules>()?.IsEnumType(targetType) == true) {
-                if (value is Enum enumValue)
-                    return Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture);
-                return value is sbyte or byte or short or ushort or int or uint or long or ulong or char ? value : null;
+                if (value is Enum enumValue) {
+                    var enumValueConverted = Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture);
+                    return enumValueConverted is null ? ConstantConversionResult.Unsupported : ConstantConversionResult.Converted(enumValueConverted);
+                }
+                return value is sbyte or byte or short or ushort or int or uint or long or ulong or char
+                    ? ConstantConversionResult.Converted(value) : ConstantConversionResult.Unsupported;
             }
-            return TryConvert(value, target, out var converted) ? converted : null;
+            return TryConvert(value, target, out var converted)
+                ? ConstantConversionResult.Converted(converted) : ConstantConversionResult.Unsupported;
         }
-        catch (Exception ex) when (ex is InvalidCastException or OverflowException or FormatException) {
-            return null;
+        catch (OverflowException) {
+            return ConstantConversionResult.OutOfRange;
+        }
+        catch (Exception ex) when (ex is InvalidCastException or FormatException) {
+            return ConstantConversionResult.Unsupported;
         }
     }
 

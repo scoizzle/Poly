@@ -56,6 +56,7 @@ internal sealed class RoslynLoweredDocument {
     public required CompilationUnitNode Root { get; init; }
     public required IReadOnlyList<(Node Node, ITypeDefinition Type)> Types { get; init; }
     public required IReadOnlyList<(Node Node, ITypeMember Member)> Members { get; init; }
+    public required IReadOnlyList<(Node Node, object? Value)> Constants { get; init; }
     public required IReadOnlyDictionary<(NodeId Node, bool IsImplicit), RoslynSite> Sites { get; init; }
     public required IReadOnlyList<RoslynGap> Gaps { get; init; }
 }
@@ -74,6 +75,7 @@ internal sealed partial class RoslynLowering {
     private readonly CancellationToken _cancellationToken;
     private readonly List<(Node Node, ITypeDefinition Type)> _typeFacts = [];
     private readonly List<(Node Node, ITypeMember Member)> _memberFacts = [];
+    private readonly List<(Node Node, object? Value)> _constantFacts = [];
     private readonly Dictionary<(NodeId Node, bool IsImplicit), RoslynSite> _sites = [];
     private readonly List<RoslynGap> _gaps = [];
     private readonly List<Node> _extraNodes = [];
@@ -116,6 +118,7 @@ internal sealed partial class RoslynLowering {
             Root = (CompilationUnitNode)located,
             Types = _typeFacts,
             Members = _memberFacts,
+            Constants = _constantFacts,
             Sites = _sites,
             Gaps = _gaps,
         };
@@ -1182,6 +1185,9 @@ internal sealed partial class RoslynLowering {
         var targetType = _model.GetTypeInfo(cast.Type, _cancellationToken).Type;
         var target = LowerType(cast.Type, targetType);
         var operand = LowerExpression(cast.Expression, ConversionSites.Cast);
+        var constant = _model.GetConstantValue(cast.Expression, _cancellationToken);
+        if (constant.HasValue)
+            _constantFacts.Add((operand, constant.Value));
         var isChecked = cast.Parent is CheckedExpressionSyntax;
         var node = new TypeCast(operand, target, isChecked);
         var type = _model.GetTypeInfo(cast, _cancellationToken).Type ?? targetType;

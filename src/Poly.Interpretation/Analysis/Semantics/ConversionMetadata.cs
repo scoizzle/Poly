@@ -129,7 +129,10 @@ internal static class ConversionRecorder {
             return;
         if (isImplicit && context.TypeSystem.IsSame(sourceType, targetType))
             return;
-        var constant = constantSource is null ? null : ConversionRules.ConstantValueOf(context, constantSource);
+        var constant = constantSource is null ? null
+            : constantSource is TypeCast
+                ? ConstantFolding.ConstantFoldingPass.EvaluateConstant(context, constantSource)
+                : ConversionRules.ConstantValueOf(context, constantSource);
         if (DecomposeDeclared(context, node, sourceType, targetType, isImplicit, constantSource, constant, span, preOperandNode))
             return;
         if (DecomposeConstantNullableCast(context, node, sourceType, targetType, isImplicit, constant, span))
@@ -139,7 +142,8 @@ internal static class ConversionRecorder {
 
     /// <summary>A written cast of a constant to a nullable type can be two conversions: the constant converts to the
     /// nullable type's underlying type, and that value lifts to the nullable target. The system's constant-conversion
-    /// and nullable rules decide whether both steps exist; identity needs no inner step.</summary>
+    /// and nullable rules decide whether both steps exist; identity needs no inner step. An out-of-range constant gets
+    /// only the cast to the nullable target; an unsupported constant conversion still states both steps.</summary>
     private static bool DecomposeConstantNullableCast(
         AnalysisContext context,
         Node node,
@@ -160,7 +164,8 @@ internal static class ConversionRecorder {
         if (!inner.Exists || inner.Kind is ConversionKind.Identity or ConversionKind.NullableLift)
             return false;
         if (!innerImplicit.Exists
-            && ConstantFolding.ConstantFoldingPass.ConvertConstantValue(context, underlying, constant) is null)
+            && ConstantFolding.ConstantFoldingPass.ConvertConstant(context, underlying, constant).Outcome
+                is ConstantFolding.ConstantConversionOutcome.OutOfRange)
             return false;
         var outer = ConversionRules.Classify(system, underlying, targetType, explicitAllowed: true);
         if (outer.Kind is not ConversionKind.NullableLift)

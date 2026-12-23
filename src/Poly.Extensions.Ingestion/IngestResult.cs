@@ -50,14 +50,18 @@ public sealed class IngestResult {
 
     private static readonly Comparer<ConversionFact> ContentOrder = Comparer<ConversionFact>.Create(static (left, right) => {
         var order = SourceSpan.Compare(left.Span, right.Span);
+        // At one span an implicit conversion is applied before the explicit conversion that contains it
+        // (a constant cast to a nullable type states the inner conversion first).
+        if (order == 0)
+            order = right.IsImplicit.CompareTo(left.IsImplicit);
         if (order == 0)
             order = CompareText(
                 (left.SourceType, right.SourceType), (left.TargetType, right.TargetType), (left.Site, right.Site),
                 (left.Member, right.Member), (left.Constant, right.Constant), (left.Method, right.Method),
                 (left.Category, right.Category));
         return order != 0 ? order
-            : (left.Kind, left.InnerKind, left.IsImplicit, left.Traits, left.Occurrence)
-                .CompareTo((right.Kind, right.InnerKind, right.IsImplicit, right.Traits, right.Occurrence));
+            : (left.Kind, left.InnerKind, left.Traits, left.Occurrence)
+                .CompareTo((right.Kind, right.InnerKind, right.Traits, right.Occurrence));
     });
 
     private static int CompareText(params ReadOnlySpan<(string? Left, string? Right)> pairs) {

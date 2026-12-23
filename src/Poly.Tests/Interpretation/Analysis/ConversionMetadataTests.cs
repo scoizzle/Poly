@@ -604,4 +604,16 @@ public class ConversionMetadataTests {
         await Assert.That(identityFacts[0].IsImplicit).IsFalse();
     }
 
+    [Test]
+    [Arguments("System.UIntPtr?", "(-1)")]
+    [Arguments("System.IntPtr?", "3000000000")]
+    public async Task ConstantCastToNullable_OutOfRange_RecordsOnlyTheNullableCast(string target, string constant) {
+        var source = $"public class P {{ public P() {{ }} public {target} M() => ({target}){constant}; }}";
+        var analysis = CSharpInterpreter.Analyze(CSharpScript.ReadUnit(source));
+        var facts = analysis.GetConversions().Where(static conversion => conversion.Kind is not ConversionKind.Identity).ToArray();
+        await Assert.That(facts.Length).IsEqualTo(1);
+        await Assert.That(facts[0].IsExplicit).IsTrue();
+        await Assert.That(facts[0].Kind).IsEqualTo(ConversionKind.NullableLifted);
+    }
+
 }

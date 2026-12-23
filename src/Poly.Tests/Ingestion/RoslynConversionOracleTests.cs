@@ -267,7 +267,7 @@ public class RoslynConversionOracleTests {
             .. from isCast in new[] { false, true } from source in types from target in types where source != target select (source, target, isCast),
             .. types.Where(static type => type is not ("int" or "int?")).Select(static target => ("5", target, false)),
             .. Numbers.Where(static type => type is not "int").Select(static target => ("5", target, true)),
-            // A constant cast to a nullable type is two facts when the constant converts implicitly to the underlying type.
+            // A constant cast to a nullable type is two facts when the compiler accepts a constant conversion to the underlying type; an out-of-range constant is one.
             .. Numbers.Select(static type => type + "?").Select(static target => ("5", target, true)),
         ];
         var result = RoslynPackage.Read(string.Concat(pairs.Select(static (pair, index) =>

@@ -5,6 +5,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
+using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
@@ -17,7 +18,8 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// </summary>
 internal sealed class RoslynBinder(
     IReadOnlyList<(Node Node, ITypeDefinition Type)> types,
-    IReadOnlyList<(Node Node, ITypeMember Member)> members) : INodeAnalyzer {
+    IReadOnlyList<(Node Node, ITypeMember Member)> members,
+    IReadOnlyList<(Node Node, object? Value)> constants) : INodeAnalyzer {
     public const string Id = "RoslynBinder";
     public string PassName => Id;
 
@@ -26,6 +28,8 @@ internal sealed class RoslynBinder(
             context.SetResolvedMember(member, resolved);
         foreach (var (typed, type) in types)
             context.SetResolvedType(typed, type);
+        foreach (var (constantNode, constant) in constants)
+            context.SetMetadata(constantNode, new ConstantValueMetadata(constant));
     }
 }
 
@@ -53,7 +57,7 @@ internal static class RoslynTreeAnalyzer {
         var lowered = lowering.Lower();
         // Local wiring until Poly.Extensions.Ingestion's shared post-lowering seam lands.
         var analyzer = new AnalyzerBuilder()
-            .AddAnalyzer(new RoslynBinder(lowered.Types, lowered.Members))
+            .AddAnalyzer(new RoslynBinder(lowered.Types, lowered.Members, lowered.Constants))
             .UseConversionMetadata()
             .Build();
         var analysis = analyzer.Analyze(

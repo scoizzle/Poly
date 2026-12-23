@@ -598,6 +598,19 @@ public class RoslynCSharpFrontEndTests {
             new SourcePackageRequest("Demo", package.Root, package.Documents), new CancellationToken(canceled: true))).Throws<OperationCanceledException>();
     }
 
+    [Test]
+    public async Task ConstantCastToNullable_OutOfRange_StaysOneFact() {
+        var uncheckedResult = RoslynPackage.Read("class C { nuint? M() => unchecked((nuint?)(-1)); }");
+        await Assert.That(uncheckedResult.Conversions.Count).IsEqualTo(1);
+        await Assert.That(uncheckedResult.Conversions[0].IsImplicit).IsFalse();
+        await Assert.That(uncheckedResult.Conversions[0].TargetType).IsEqualTo("nuint?");
+
+        var wideResult = RoslynPackage.Read("class C { nint? M() => (nint?)3000000000; }");
+        await Assert.That(wideResult.Conversions.Count).IsEqualTo(1);
+        await Assert.That(wideResult.Conversions[0].IsImplicit).IsFalse();
+        await Assert.That(wideResult.Conversions[0].TargetType).IsEqualTo("nint?");
+    }
+
     // Internal, because no program can contain an operation kind the next compiler adds.
     [Test]
     public async Task OperationCoverage_WalkedAndExcluded_PartitionEveryKind() {

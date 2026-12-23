@@ -456,22 +456,21 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
     private (string Category, ConversionTraits Traits) Numeric(
         ITypeDefinition source, ITypeDefinition target, ConversionMetadata conversion, ITypeSystem system) {
         var pairIsImplicit = system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit };
-        var constantIsImplicit = conversion.Constant is { } constant
-            && system.Rule<IConstantConversionRules>()?.ConstantConversion(source, target, constant, system)
-                is { } kind && kind is not ConversionKind.None;
-        var appliedImplicitly = conversion.IsImplicit && (pairIsImplicit || constantIsImplicit);
+        var appliedImplicitly = conversion.IsImplicit
+            && (pairIsImplicit || ConstantAppliesImplicitly(conversion, source, target, system));
         return CSharpConversionNames.Numeric(ShapeOf(source), ShapeOf(target), pairIsImplicit, appliedImplicitly);
     }
 
-    private bool AppliedImplicitly(
-        ConversionMetadata conversion, ITypeDefinition source, ITypeDefinition target, ITypeSystem system) {
-        if (!conversion.IsImplicit)
-            return false;
-        if (conversion.Constant is not { } constant)
-            return true;
-        return system.Rule<IConstantConversionRules>()?.ConstantConversion(source, target, constant, system)
+    private static bool AppliedImplicitly(
+        ConversionMetadata conversion, ITypeDefinition source, ITypeDefinition target, ITypeSystem system) =>
+        conversion.IsImplicit
+        && (conversion.Constant is null || ConstantAppliesImplicitly(conversion, source, target, system));
+
+    private static bool ConstantAppliesImplicitly(
+        ConversionMetadata conversion, ITypeDefinition source, ITypeDefinition target, ITypeSystem system) =>
+        conversion.Constant is { } constant
+        && system.Rule<IConstantConversionRules>()?.ConstantConversion(source, target, constant, system)
             is { } kind && kind is not ConversionKind.None;
-    }
 
     private ConversionTraits EnumTraits(ITypeDefinition source, ITypeDefinition target, bool isImplicit) =>
         CSharpConversionNames.EnumTraits(IntegerShapeOf(source), IntegerShapeOf(target), isImplicit);

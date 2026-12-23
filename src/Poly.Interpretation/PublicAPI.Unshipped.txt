@@ -1051,3 +1051,5 @@ Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.extension(Po
 static Poly.Interpretation.Analysis.Semantics.ConversionMetadataExtensions.UseConversionMetadata(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
 Poly.Interpretation.Analysis.Semantics.IConstantConversionRules
 Poly.Interpretation.Analysis.Semantics.IConstantConversionRules.ConstantConversion(Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! target, object! constant, Poly.Introspection.ITypeSystem! system) -> Poly.Interpretation.Analysis.Semantics.ConversionKind?
+Poly.Interpretation.Analysis.Semantics.IBetterConversionTargetRules
+Poly.Interpretation.Analysis.Semantics.IBetterConversionTargetRules.CompareConversionTargets(Poly.Introspection.ITypeDefinition! first, Poly.Introspection.ITypeDefinition! second, Poly.Introspection.ITypeSystem! system) -> int

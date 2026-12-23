@@ -86,6 +86,17 @@ public interface IConstantConversionRules : ITypeSystemRule {
 }
 
 /// <summary>
+/// The language's better-conversion-target tie rule between two applicable conversion targets when neither converts
+/// implicitly to the other: positive when <paramref name="first"/> is the better target, negative when
+/// <paramref name="second"/> is, and zero when the language states no preference. A system with no rule answers zero.
+/// </summary>
+public interface IBetterConversionTargetRules : ITypeSystemRule {
+    /// <summary>The language's comparison of <paramref name="first"/> and <paramref name="second"/> as conversion
+    /// targets: positive for the first, negative for the second, zero for a tie.</summary>
+    int CompareConversionTargets(ITypeDefinition first, ITypeDefinition second, ITypeSystem system);
+}
+
+/// <summary>
 /// The language's own name for a conversion the shared rule table already classified, and what that conversion can do to
 /// a value. The category set is open: each language prefixes its own (<c>csharp.numeric.lossy</c>,
 /// <c>plsql.char-to-number</c>). The rule describes; it never decides whether a conversion exists or its kind.

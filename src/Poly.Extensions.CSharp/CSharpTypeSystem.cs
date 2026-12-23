@@ -23,6 +23,7 @@ public sealed class CSharpTypeSystem : ITypeSystem,
         Rules.Add<Poly.Interpretation.Analysis.Semantics.IConversionCategoryRule>(CSharpConversionCategories.Instance);
         Rules.Add<Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules>(CSharpNullLiteralRules.Instance);
         Rules.Add<Poly.Interpretation.Analysis.Semantics.IConstantConversionRules>(CSharpConstantConversionRules.Instance);
+        Rules.Add<Poly.Interpretation.Analysis.Semantics.IBetterConversionTargetRules>(CSharpBetterConversionTargetRules.Instance);
     }
 
     public TypeSystemRules Rules { get; } = new();

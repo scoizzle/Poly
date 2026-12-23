@@ -367,7 +367,7 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
 
     public ConversionKind? ConstantConversion(
         ITypeDefinition source, ITypeDefinition target, object constant, ITypeSystem system) =>
-        CSharpConstantConversionRules.Instance.ConstantConversion(source, target, constant, system);
+        CSharpTypeSystem.Shared.Rule<IConstantConversionRules>()!.ConstantConversion(source, target, constant, system);
 
     // ── IConversionCategoryRule ──
 

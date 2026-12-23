@@ -79,6 +79,7 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("float? M(long? x) => x;", "long? -> float?: NullableLifted/Numeric csharp.nullable.lifted [Lossy] return implicit")]
     [Arguments("byte? M() => 5;", "int -> byte?: NullableLifted/Numeric csharp.nullable.lifted return implicit")]
     [Arguments("nuint M() => 5;", "int -> nuint: Numeric csharp.numeric.constant return implicit")]
+    [Arguments("nuint M() { const int c = 7; return c; }", "int -> nuint: Numeric csharp.numeric.constant return implicit")]
     [Arguments("nuint? M() => 5;", "int -> nuint?: NullableLifted/Numeric csharp.nullable.lifted return implicit")]
     [Arguments("long M(W x) => x;", "W -> long: Declared csharp.user-defined return implicit")]
     [Arguments("long? M(W? x) => x;", "W? -> long?: NullableLifted/Declared csharp.nullable.lifted return implicit")]

@@ -13,7 +13,6 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Poly.Tests" />
     <InternalsVisibleTo Include="Poly.IntegrationTests" />
-    <InternalsVisibleTo Include="Poly.Extensions.CSharp.Roslyn" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1723,7 +1723,8 @@ internal static class MethodInvocationSemanticResolver {
     }
 
     /// <summary>C#'s better conversion target (§12.6.4): T1 is better than T2 when an
-    /// implicit conversion T1 → T2 exists but not T2 → T1.</summary>
+    /// implicit conversion T1 → T2 exists but not T2 → T1, or the language's
+    /// <see cref="IBetterConversionTargetRules"/> prefers T1 as a tie-breaker.</summary>
     internal static int BetterConversionTarget(
         AnalysisContext context, ITypeDefinition first, ITypeDefinition second) {
         if (TypeDefinitionExtensions.IsSameType(first, second))
@@ -1734,39 +1735,39 @@ internal static class MethodInvocationSemanticResolver {
             return 1;
         if (secondToFirst && !firstToSecond)
             return -1;
-        return 0;
+        if (firstToSecond || secondToFirst)
+            return 0;
+        return context.TypeSystem.Rule<IBetterConversionTargetRules>()
+            ?.CompareConversionTargets(first, second, context.TypeSystem) ?? 0;
     }
 
     /// <summary>C#'s better conversion target (§12.6.4.7) for numeric targets only: an
     /// implicit conversion T1 → T2 (through <see cref="ConversionRules"/>) makes T1 better,
-    /// and between a signed and an unsigned integral target the signed one wins when its
-    /// width does not exceed the unsigned one's (long over ulong, int over uint).</summary>
+    /// and the language's <see cref="IBetterConversionTargetRules"/> breaks a signed-versus-
+    /// unsigned tie (including native and nullable target forms).</summary>
     private static int CompareNumericBetterConversionTarget(
         AnalysisContext context, ITypeDefinition first, ITypeDefinition second) {
         var system = context.TypeSystem;
-        if (system.NullableOf(first) is not null || system.NullableOf(second) is not null)
-            return 0;
         if (system.Rule<ITypeShapeRules>() is not { } shapes)
             return 0;
-        var firstShape = shapes.ShapeOf(first);
-        var secondShape = shapes.ShapeOf(second);
+        var firstNullable = system.NullableOf(first) is not null;
+        var secondNullable = system.NullableOf(second) is not null;
+        var firstShape = shapes.ShapeOf(system.NullableOf(first) ?? first);
+        var secondShape = shapes.ShapeOf(system.NullableOf(second) ?? second);
         if (!IsNumericTargetShape(firstShape) || !IsNumericTargetShape(secondShape))
             return 0;
-        var firstToSecond = ConversionRules.Classify(system, first, second, explicitAllowed: false).Exists;
-        var secondToFirst = ConversionRules.Classify(system, second, first, explicitAllowed: false).Exists;
-        if (firstToSecond && !secondToFirst)
-            return 1;
-        if (secondToFirst && !firstToSecond)
-            return -1;
-        if (!firstToSecond && !secondToFirst) {
-            if (IsSignedIntegralShape(firstShape) && IsUnsignedIntegralShape(secondShape)
-                && IntegralWidth(firstShape) <= IntegralWidth(secondShape))
+        if (!firstNullable && !secondNullable) {
+            var firstToSecond = ConversionRules.Classify(system, first, second, explicitAllowed: false).Exists;
+            var secondToFirst = ConversionRules.Classify(system, second, first, explicitAllowed: false).Exists;
+            if (firstToSecond && !secondToFirst)
                 return 1;
-            if (IsUnsignedIntegralShape(firstShape) && IsSignedIntegralShape(secondShape)
-                && IntegralWidth(secondShape) <= IntegralWidth(firstShape))
+            if (secondToFirst && !firstToSecond)
                 return -1;
+            if (firstToSecond || secondToFirst)
+                return 0;
         }
-        return 0;
+        return system.Rule<IBetterConversionTargetRules>()
+            ?.CompareConversionTargets(first, second, system) ?? 0;
     }
 
     private static bool IsNumericTargetShape(PrimitiveShape? shape) => shape is
@@ -1774,20 +1775,6 @@ internal static class MethodInvocationSemanticResolver {
         or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
         or PrimitiveShape.Int64 or PrimitiveShape.UInt64 or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt
         or PrimitiveShape.Float32 or PrimitiveShape.Float64 or PrimitiveShape.Decimal;
-
-    private static bool IsSignedIntegralShape(PrimitiveShape? shape) =>
-        shape is PrimitiveShape.SByte or PrimitiveShape.Int16 or PrimitiveShape.Int32 or PrimitiveShape.Int64;
-
-    private static bool IsUnsignedIntegralShape(PrimitiveShape? shape) =>
-        shape is PrimitiveShape.Byte or PrimitiveShape.UInt16 or PrimitiveShape.UInt32 or PrimitiveShape.UInt64;
-
-    private static int IntegralWidth(PrimitiveShape? shape) => shape switch {
-        PrimitiveShape.SByte or PrimitiveShape.Byte => 1,
-        PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Character => 2,
-        PrimitiveShape.Int32 or PrimitiveShape.UInt32 => 4,
-        PrimitiveShape.Int64 or PrimitiveShape.UInt64 => 8,
-        _ => 0,
-    };
 
     /// <summary>Drops a candidate when another applicable candidate's numeric parameter
     /// targets are better by §12.6.4.7 for every differing argument and equal for the rest.</summary>
@@ -1844,8 +1831,7 @@ internal static class MethodInvocationSemanticResolver {
     }
 
     private static bool IsNumericTargetType(AnalysisContext context, ITypeDefinition type) =>
-        context.TypeSystem.NullableOf(type) is null
-        && context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(type) is { } shape
+        context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(context.TypeSystem.NullableOf(type) ?? type) is { } shape
         && IsNumericTargetShape(shape);
 
     /// <summary>The existing tier score (0 exact, 1 assignable or declared implicit, 2 a

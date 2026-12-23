@@ -56,8 +56,9 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
         ArgumentNullException.ThrowIfNull(text);
         // Average .poly text runs about five characters per token; sizing the list from the
         // text length avoids growth copies, and the spare slots absorb dense punctuation runs
-        // that would otherwise double the whole buffer.
-        var tokens = new List<DslToken>((text.Length / 5) + 20);
+        // that would otherwise double the whole buffer. Capped so a large comment- or string-heavy
+        // document cannot pre-allocate a token list far larger than its real token count.
+        var tokens = new List<DslToken>(Math.Min((text.Length / 5) + 20, 4096));
         try {
             var reader = new DslTokenReader(text);
             while (true) {

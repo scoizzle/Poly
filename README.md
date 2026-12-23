@@ -130,8 +130,9 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   so `uses posix` is refused there until they forward one.
 - **`poly lsp`** serves diagnostics, hover, go-to-definition and document symbols over stdio;
   its diagnostics are the `check --format json` records. A malformed notification is reported and
-  the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the seven tools below.
-- **`poly conversions <path>`** lists the type conversions in C# source; see below.
+  the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the seven tools below,
+  and with `--code-root <directory>` also `poly_conversions`.
+- **`poly conversions <path>`** lists the type conversions in C# or PL/SQL source; see below.
 - **Install:** from the repo root, pack the local tool and install only that package; a
   temporary `nuget.config` with `<clear/>` keeps nuget.org's older `Poly` package out of
   resolution. This is a throwaway smoke install in a temp directory; for a lasting install,
@@ -157,18 +158,33 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
   Or `dotnet publish src/Poly/Poly.csproj -c Release -p:PublishSingleFile=true` for a single file.
   Framework-dependent is enough; there is no native AOT build.
 
-### List the type conversions in C# source
+### List the type conversions in C# or PL/SQL source
 
 ```bash
 dotnet run --project src/Poly/Poly.csproj -- conversions ./src --implicit-only --lossy
+dotnet run --project src/Poly/Poly.csproj -- conversions ./db --schema ./db/tables.sql --site sql-predicate-column
 ```
 
-`<path>` is a `.cs` file, a directory (recursive, without `bin`, `obj`, `node_modules` and dot
-directories) or a `.csproj`. A project is evaluated with MSBuild, which runs that project's build
-logic; restore it and build its references first. Filter with `--implicit-only`, `--lossy`,
-`--category <name>` and `--trait <name>`; `--json` prints one JSON document. The output always ends
-with what was not covered, whatever the filters. Exit codes: `0` complete, `1` usage, bad path or
-failed evaluation, `2` unexpected failure, `3` partial coverage.
+`<path>` is a file or a directory (recursive, without `bin`, `obj`, `node_modules` and dot directories):
+
+- **C#:** a `.cs` file, a directory or a `.csproj`. A project is evaluated with MSBuild, which runs that project's build
+  logic; restore it and build its references first.
+- **PL/SQL:** `.pks`, `.pkb`, `.pls`, `.plb`, `.prc`, `.fnc`, or a directory with those and no `.cs` file. `--schema <file>`
+  (repeatable) states the tables: DDL (`.sql`) or an export of `ALL_TAB_COLUMNS` (`.csv`, `.json`). Without it, what a column or
+  `%TYPE` is stays unknown and is reported as not covered. `--length-semantics byte|char` is the database's `NLS_LENGTH_SEMANTICS`.
+- A `.sql` file, a directory of PL/SQL with `.sql` files that are not `--schema`, and a directory with both languages need
+  `--lang csharp` or `--lang plsql`; with `plsql`, `.sql` files are read too. An option of the other language is an error.
+
+Filter with `--implicit-only`, `--lossy`, `--category <name>`, `--trait <name>`, `--site <site>`, `--from <type>` and `--to <type>`.
+A type matches its whole spelling or its family: `--from VARCHAR2` finds `VARCHAR2(10)`, `--to List` finds `List<int>`.
+
+`--format` is `text`, `json` (or `--json`) or `sarif` (2.1.0). Text output counts unproven narrowings, a value of unknown size into a
+sized type, on one line; `--all`, or a `--category`, `--site`, `--trait` or `--lossy` filter, lists them. JSON and SARIF always do. A
+SARIF level is `warning` when the conversion can fail or converts a predicate's column, else `note`; what was not covered is
+`toolExecutionNotifications`.
+
+The output always ends with, or holds, what was not covered, whatever the filters. Exit codes: `0` complete, `1` usage, bad path,
+bad schema file or failed evaluation, `2` unexpected failure, `3` partial coverage. Finding conversions changes none.
 
 ### Run the sample
 
@@ -217,6 +233,8 @@ The MCP server (`poly mcp`, stdio) provides **seven outcome tools** for agents t
 - **Prove:** `poly_check` (`proven` / `violated` / `unknown`): `proven` only when every write is verified against its range, length, pattern and equals constraints, `unknown` while any is not.
 - **Read:** `poly_inspect`.
 - **Produce:** `poly_export` (dsl, JSON Schema, C#, Markdown, HTML, JSON-LD, SHACL, or `project`: the runnable project `poly build` writes) and `poly_simulate` (ordered scenario with a trace).
+
+`poly mcp --code-root <directory>` adds an eighth, read-only tool: `poly_conversions`, the `poly conversions` query over files in that directory and nowhere else.
 
 See [`src/Poly.Mcp/README.md`](src/Poly.Mcp/README.md) for the full tool surface and usage details.
 

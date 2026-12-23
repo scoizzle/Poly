@@ -85,4 +85,67 @@ public class PolyConversionsProcessTests {
         await Assert.That(fact["traits"]!.ToJsonString()).IsEqualTo("""["Lossy"]""");
         await Assert.That(((int)fact["line"]!, (int)fact["column"]!, (int)fact["endLine"]!, (int)fact["endColumn"]!)).IsEqualTo((1, 30, 1, 31));
     }
+
+    private static string FactsOf(string json) => string.Join('\n', JsonNode.Parse(json)!["conversions"]!.AsArray().Select(static fact =>
+        $"{fact!["line"]}:{fact["column"]}-{fact["endLine"]}:{fact["endColumn"]} {fact["source"]} -> {fact["target"]} {fact["site"]}"));
+
+    [Test]
+    public async Task PlSql_WithItsSchema_ListsTheElevenConversionsAndIsPartial() {
+        var directory = DemoPackage.Write();
+
+        var run = await Conversions(directory, "--schema", Path.Combine(directory, "schema.sql"), "--json");
+
+        await Assert.That(run.ExitCode).IsEqualTo(3).Because(run.Stderr);
+        await Assert.That(FactsOf(run.Stdout)).IsEqualTo(DemoPackage.Conversions);
+        var entry = JsonNode.Parse(run.Stdout)!["coverage"]!["entries"]!.AsArray().Single()!;
+        await Assert.That(((string)entry["code"]!, (int)entry["line"]!, (string)entry["member"]!)).IsEqualTo(("PLSQL0201", 30, "DEMO_PKG.DYN"));
+    }
+
+    [Test]
+    public async Task PlSql_WithoutDynamicSql_IsComplete() {
+        var directory = DemoPackage.Write(dynamicSql: false);
+
+        var run = await Conversions(directory, "--schema", Path.Combine(directory, "schema.sql"), "--json");
+
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
+        await Assert.That(FactsOf(run.Stdout).Split('\n').Length).IsEqualTo(9);
+    }
+
+    [Test]
+    public async Task PlSql_MissingOrMalformedSchemaOrMixedDirectory_ExitsOne() {
+        var directory = DemoPackage.Write();
+        var malformed = Path.Combine(directory, "columns.json");
+        await File.WriteAllTextAsync(malformed, "[{");
+        var mixed = DemoPackage.Write();
+        await File.WriteAllTextAsync(Path.Combine(mixed, "C.cs"), "class C { }");
+        string[][] invocations = [
+            [directory, "--lang", "plsql", "--schema", Path.Combine(directory, "none.sql")],
+            [directory, "--lang", "plsql", "--schema", malformed],
+            [mixed, "--schema", Path.Combine(mixed, "schema.sql")],
+        ];
+        foreach (var args in invocations) {
+            var run = await Conversions([.. args, "--json"]);
+            await Assert.That(run.ExitCode).IsEqualTo(1).Because(string.Join(' ', args));
+            await Assert.That(run.Stdout).IsEmpty();
+            await Assert.That(run.Stderr).StartsWith("poly: ");
+        }
+    }
+
+    [Test]
+    [Arguments("text")]
+    [Arguments("json")]
+    [Arguments("sarif")]
+    public async Task PlSql_FromTwoDirectories_IsTheSameApartFromTheRoot(string format) {
+        var outputs = new List<string>();
+        foreach (var _ in Enumerable.Range(0, 2)) {
+            var directory = DemoPackage.Write();
+            var run = await Conversions(directory, "--schema", Path.Combine(directory, "schema.sql"), "--format", format);
+            await Assert.That(run.ExitCode).IsEqualTo(3);
+            var root = format == "sarif" ? new Uri(directory + "/").AbsoluteUri : directory;
+            await Assert.That(run.Stdout.Split(root).Length - 1).IsEqualTo(format == "text" ? 0 : 1).Because("the root is stated once");
+            outputs.Add(run.Stdout.Replace(root, "ROOT"));
+        }
+
+        await Assert.That(outputs[1]).IsEqualTo(outputs[0]);
+    }
 }

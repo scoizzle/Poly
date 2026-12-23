@@ -6,14 +6,13 @@ using Poly.Interpretation.Analysis.Semantics;
 
 namespace Poly.Hosting.Conversions;
 
-/// <summary>A path or project the command cannot turn into a package: reported on stderr with exit code 1.</summary>
-internal sealed class PackageInputException(string message) : Exception(message);
-
 /// <summary>The <c>conversions</c> command: every type conversion in a source package, and what was not covered.</summary>
 internal static class ConversionsCommand {
-    internal static Command Create(ISourcePackageFrontEnd frontEnd) {
+    internal static Command Create(params IEnumerable<ISourcePackageFrontEnd> frontEnds) => Create(new ConversionQueries(frontEnds));
+
+    internal static Command Create(ConversionQueries queries) {
         var command = new Command("conversions",
-            "List every type conversion in C# source, and what was not covered. "
+            "List every type conversion in C# or PL/SQL source, and what was not covered. "
             + "A project is evaluated with MSBuild, which runs that project's build logic; "
             + "it must be restored and its references built. "
             + "Exit codes: 0 complete, 1 usage, bad path or failed evaluation, 2 unexpected failure, "
@@ -21,12 +20,17 @@ internal static class ConversionsCommand {
         command.Options.Add(new HelpOption());
 
         var path = new Argument<string>("path") {
-            Description = "A .cs file, a directory (every *.cs below it, except in bin, obj, node_modules and dot directories; no process is started) or a .csproj.",
+            Description = "A .cs file, a .csproj, a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc) or a directory (every such source file below it, except in bin, obj, node_modules and dot directories; no process is started).",
         };
         command.Arguments.Add(path);
 
+        var language = PolyCommand.ValueOption("--lang", "csharp or plsql. Needed for a .sql file and a directory that holds .sql files or both languages; with plsql, .sql files count.");
+        language.OneOf(PackageInput.CSharp, PackageInput.PlSql);
+        var schemas = PolyCommand.ValueOption("--schema", "Schema file that types PL/SQL's tables: DDL (.sql), or an ALL_TAB_COLUMNS export (.csv, .json) (repeatable).");
+        var lengthSemantics = PolyCommand.ValueOption("--length-semantics", "What a PL/SQL character length without a unit counts: byte or char (default byte).");
+        lengthSemantics.OneOf("byte", "char");
         var framework = PolyCommand.ValueOption("--framework", "Target framework to evaluate a .csproj for; needed when it has several.");
-        var references = PolyCommand.ValueOption("--reference", "Assembly, or directory of assemblies, a file or directory compiles against besides the .NET runtime (repeatable).");
+        var references = PolyCommand.ValueOption("--reference", "Assembly, or directory of assemblies, a C# file or directory compiles against besides the .NET runtime (repeatable).");
         var langVersion = PolyCommand.ValueOption("--lang-version", "C# language version of a file or directory.");
         var defines = PolyCommand.ValueOption("--define", "Preprocessor symbol for a file or directory (repeatable).");
         var implicitOnly = new Option<bool>("--implicit-only") { Description = "Only conversions the source does not write." };
@@ -41,41 +45,54 @@ internal static class ConversionsCommand {
                     result.AddError($"Unknown trait '{value}'. Use {string.Join(", ", ConversionFilter.TraitNames)}.");
             }
         });
-        var format = PolyCommand.FormatOption("Output format: text or json (default text).");
+        var sites = PolyCommand.ValueOption("--site", "Only conversions at this site, for example assignment or sql-predicate-column (repeatable; any may match).");
+        var from = PolyCommand.ValueOption("--from", "Only conversions from this type: its whole spelling, or its family (VARCHAR2 for VARCHAR2(10)).");
+        var to = PolyCommand.ValueOption("--to", "Only conversions to this type, matched like --from.");
+        var all = new Option<bool>("--all") { Description = "List unproven narrowings in text output too; it counts them unless --category, --site or --trait asks." };
+        var format = PolyCommand.FormatOption("Output format: text, json or sarif (default text).", "sarif");
         var json = new Option<bool>("--json") { Description = "Same as --format json." };
-        foreach (var option in (Option[])[framework, references, langVersion, defines, implicitOnly, lossy, categories, traits, format, json])
+        foreach (var option in (Option[])[
+            language, schemas, lengthSemantics, framework, references, langVersion, defines,
+            implicitOnly, lossy, categories, traits, sites, from, to, all, format, json,
+        ])
             command.Options.Add(option);
+        command.Validators.Add(result => {
+            if (result.GetValue(json) && result.GetValue(format) is [.., not "json"])
+                result.AddError("--json and another --format exclude each other.");
+        });
 
         command.SetAction(async (parseResult, cancellationToken) => {
             var stdout = parseResult.InvocationConfiguration.Output;
             var stderr = parseResult.InvocationConfiguration.Error;
-            var filter = new ConversionFilter(
-                parseResult.GetValue(implicitOnly),
-                parseResult.GetValue(categories) ?? [],
-                (parseResult.GetValue(traits) ?? []).Aggregate(
+            var filter = new ConversionFilter {
+                ImplicitOnly = parseResult.GetValue(implicitOnly),
+                Categories = parseResult.GetValue(categories) ?? [],
+                Traits = (parseResult.GetValue(traits) ?? []).Aggregate(
                     parseResult.GetValue(lossy) ? ConversionTraits.Lossy : ConversionTraits.None,
-                    static (all, name) => all | ConversionFilter.ParseTrait(name)!.Value));
+                    static (all, name) => all | ConversionFilter.ParseTrait(name)!.Value),
+                Sites = parseResult.GetValue(sites) ?? [],
+                From = PolyCommand.LastValue(parseResult, from),
+                To = PolyCommand.LastValue(parseResult, to),
+            };
+            var input = new PackageInput(parseResult.GetValue(path)!) {
+                Language = PolyCommand.LastValue(parseResult, language),
+                Framework = PolyCommand.LastValue(parseResult, framework),
+                References = parseResult.GetValue(references) ?? [],
+                LangVersion = PolyCommand.LastValue(parseResult, langVersion),
+                Defines = parseResult.GetValue(defines) ?? [],
+                Schemas = parseResult.GetValue(schemas) ?? [],
+                LengthSemantics = PolyCommand.LastValue(parseResult, lengthSemantics),
+            };
             try {
-                var input = new PackageInput(
-                    parseResult.GetValue(path)!,
-                    PolyCommand.LastValue(parseResult, framework),
-                    parseResult.GetValue(references) ?? [],
-                    PolyCommand.LastValue(parseResult, langVersion),
-                    parseResult.GetValue(defines) ?? []);
-                var request = await input.ToRequestAsync(cancellationToken);
-                var result = frontEnd.Ingest(request, cancellationToken);
-                var matched = result.Conversions.Where(filter.Matches).ToList();
-                stdout.Write(parseResult.GetValue(json) || PolyCommand.LastValue(parseResult, format) == "json"
-                    ? ConversionReport.Json(result, matched)
-                    : ConversionReport.Text(result, matched));
-                return result.Coverage.IsComplete ? 0 : 3;
+                var answer = await queries.RunAsync(input, filter, cancellationToken);
+                stdout.Write((parseResult.GetValue(json) ? "json" : PolyCommand.LastValue(parseResult, format)) switch {
+                    "json" => ConversionReport.Json(answer),
+                    "sarif" => ConversionReport.Sarif(answer),
+                    _ => ConversionReport.Text(answer, filter, parseResult.GetValue(all)),
+                });
+                return answer.Result.Coverage.IsComplete ? 0 : 3;
             }
             catch (PackageInputException ex) {
-                stderr.WriteLine($"poly: {ex.Message}");
-                return 1;
-            }
-            catch (ArgumentException ex) when (ex.ParamName == "request") {
-                // The front end refuses an option value it does not know, such as a language version.
                 stderr.WriteLine($"poly: {ex.Message}");
                 return 1;
             }
@@ -86,21 +103,4 @@ internal static class ConversionsCommand {
         });
         return command;
     }
-}
-
-/// <summary>Which conversions are listed. It never changes what the coverage says.</summary>
-internal sealed record ConversionFilter(bool ImplicitOnly, IReadOnlyList<string> Categories, ConversionTraits Traits) {
-    internal static IReadOnlyList<string> TraitNames { get; } =
-        [.. Enum.GetNames<ConversionTraits>().Where(static name => name != nameof(ConversionTraits.None))];
-
-    internal static ConversionTraits? ParseTrait(string text) =>
-        TraitNames.FirstOrDefault(name => name.Equals(text.Replace("-", ""), StringComparison.OrdinalIgnoreCase)) is { } name
-            ? Enum.Parse<ConversionTraits>(name)
-            : null;
-
-    internal bool Matches(ConversionFact fact) =>
-        (!ImplicitOnly || fact.IsImplicit)
-        && (fact.Traits & Traits) == Traits
-        && (Categories.Count == 0 || Categories.Any(category => fact.Category is { } actual
-            && (actual == category || actual.StartsWith(category + ".", StringComparison.Ordinal))));
 }

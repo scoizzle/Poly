@@ -35,10 +35,10 @@ internal static class PolyEnvelopeText {
 
     /// <summary>
     /// Replaces the content of a result that carries a structured envelope with the text
-    /// projection. Results without structured content pass through untouched.
+    /// projection. Results without structured content, or with content that is no envelope, pass through untouched.
     /// </summary>
     public static CallToolResult Apply(CallToolResult result) {
-        if (result.StructuredContent is not { } envelope || envelope.ValueKind != JsonValueKind.Object)
+        if (result.StructuredContent is not { } envelope || envelope.ValueKind != JsonValueKind.Object || !envelope.TryGetProperty("ok", out _))
             return result;
         result.Content = [new TextContentBlock { Text = ProjectText(envelope) }];
         return result;

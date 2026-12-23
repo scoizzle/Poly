@@ -106,10 +106,11 @@ internal static class PolyProcess {
     }
 
     /// <summary>The one MCP host: <c>poly mcp</c>. It holds a gate slot and is killed as a tree on dispose.</summary>
-    public static async Task<McpClient> McpAsync(TimeSpan? readTimeout = null, CancellationToken ct = default, TimeSpan? lifetime = null) {
+    public static async Task<McpClient> McpAsync(
+        TimeSpan? readTimeout = null, CancellationToken ct = default, TimeSpan? lifetime = null, IReadOnlyList<string>? options = null) {
         var (dll, _) = HostFiles("Poly");
         using var linked = Link(ct);
-        var child = await ManagedChild.StartAsync(new ChildSpec(dll, ["mcp"]) { Env = Children.Env(null) }, linked.Token);
+        var child = await ManagedChild.StartAsync(new ChildSpec(dll, ["mcp", .. options ?? []]) { Env = Children.Env(null) }, linked.Token);
         try {
             return new McpClient(child, readTimeout ?? TimeSpan.FromSeconds(60), lifetime);
         }

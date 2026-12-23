@@ -38,41 +38,41 @@ public class DecisionTableAgreementTests {
     static DomainTable Table(string domainName) =>
         Tables.Value.Single(table => string.Equals(table.Golden.Name, domainName, StringComparison.Ordinal));
 
-    internal static IReadOnlyList<DecisionTableResult> RunRows(string domainName) {
-        var table = Table(domainName);
-        return table.Scenario.RunRows(table.Rows);
-    }
-
-    internal static IReadOnlyList<DecisionTableResult> RunRowsTraced(string domainName) {
-        var table = Table(domainName);
-        using var capture = VmTraceCapture.Start();
-        var results = table.Scenario.RunRows(table.Rows);
-        if (!capture.All.Any(activity => activity.Name == "vm.run"))
-            throw new InvalidOperationException($"decision table for '{domainName}' produced no vm.run activity.");
-        return results;
-    }
-
     [Test]
     [MethodDataSource(nameof(DomainNames))]
     public async Task DecisionTable_RowsAgreeBetweenSimulationAndPrintedModule(string domainName) {
-        var problems = new List<string>();
-        foreach (var result in RunRows(domainName))
-            problems.AddRange(DecisionTable.DivergenceProblems(result));
-        await Assert.That(string.Join("\n", problems)).IsEmpty()
-            .Because($"decision table for '{domainName}' diverged:\n"
-                + string.Join("\n", problems));
+        var table = Table(domainName);
+        using var plain = table.Scenario.OpenSession();
+        using var traced = table.Scenario.OpenSession(traced: true);
+        var cases = new List<TestCase>(table.Rows.Count * 2 + 1);
+        foreach (var row in table.Rows) {
+            cases.Add(RowCase(row, "plain", () => plain.Run(row)));
+            cases.Add(RowCase(row, "traced", () => traced.Run(row)));
+        }
+        cases.Add(new TestCase(
+            $"{domainName}/traced-vm-run-activity",
+            $"domain={domainName} mode=traced",
+            "the traced decision table observes vm.run activity",
+            () => traced.SawVmRun
+                ? CaseObservation.Pass("observed vm.run")
+                : CaseObservation.Fail("no vm.run activity observed")));
+
+        await CaseRunner.RunAsync(
+            $"decision-table/{domainName}", cases, expectedCount: table.Rows.Count * 2 + 1);
     }
 
-    [Test]
-    [MethodDataSource(nameof(DomainNames))]
-    public async Task DecisionTable_RowsAgreeBetweenSimulationAndPrintedModule_WithTraceListener(string domainName) {
-        var problems = new List<string>();
-        foreach (var result in RunRowsTraced(domainName))
-            problems.AddRange(DecisionTable.DivergenceProblems(result));
-        await Assert.That(string.Join("\n", problems)).IsEmpty()
-            .Because($"decision table with trace listener for '{domainName}' diverged:\n"
-                + string.Join("\n", problems));
-    }
+    static TestCase RowCase(DecisionTableRow row, string mode, Func<DecisionTableResult> run) =>
+        new(
+            $"{row.Scenario}/{mode}",
+            $"domain={row.Scenario.Split('/')[1]} entity={row.Entity} row={row.Row} kind={row.Kind} mode={mode}",
+            "simulate and printed agree on typed outcome fields",
+            () => {
+                var result = run();
+                var problems = DecisionTable.DivergenceProblems(result);
+                return problems.Count == 0
+                    ? CaseObservation.Pass("agreed")
+                    : CaseObservation.Fail(string.Join("; ", problems), problems);
+            });
 
     [Test]
     public async Task Coverage_EveryEntityAndAction_HasARowOrStatedExclusion() {

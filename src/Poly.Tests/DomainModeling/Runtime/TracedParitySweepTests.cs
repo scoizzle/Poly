@@ -52,25 +52,6 @@ public class TracedParitySweepTests {
     }
 
     [Test]
-    public async Task DecisionTable_Rows_RunUnderVmTraceCapture_AgreeOnBothHosts() {
-        var failures = new List<string>();
-        foreach (var domainName in DecisionTableAgreementTests.DomainNames()) {
-            try {
-                var results = DecisionTableAgreementTests.RunRowsTraced(domainName);
-                var problems = results.SelectMany(DecisionTable.DivergenceProblems).ToList();
-                if (problems.Count > 0)
-                    failures.Add($"{domainName}: {string.Join(" | ", problems)}");
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException) {
-                failures.Add($"{domainName}: {exception.GetType().Name}: {exception.Message}");
-            }
-        }
-
-        await Assert.That(string.Join("\n", failures)).IsEmpty()
-            .Because("traced decision-table rows diverged:\n" + string.Join("\n", failures));
-    }
-
-    [Test]
     public async Task MutationMatrix_Rows_RunUnderVmTraceCapture_AgreeOnBothHosts() {
         var failures = new List<string>();
         foreach (var row in MutationInvariantMatrixTests.Rows()) {
@@ -100,25 +81,5 @@ public class TracedParitySweepTests {
 
         await Assert.That(string.Join("\n", failures)).IsEmpty()
             .Because("traced mutation-matrix rows diverged:\n" + string.Join("\n", failures));
-    }
-
-    [Test]
-    public async Task ScenarioFuzz_DefaultScripts_RunUnderVmTraceCapture_AgreeOnBothHosts() {
-        var scenario = ParityScenario.FromDsl(ScenarioFuzzTests.DeskDsl, "ScenarioFuzzClean");
-        var failures = new List<string>();
-        foreach (var script in ScenarioFuzzTests.DefaultSet()) {
-            try {
-                var (simulate, printed) = scenario.RunTraced(side => ScenarioGenerator.Apply(side, script));
-                var differences = ParityScenario.Differences(simulate, printed);
-                if (differences.Count > 0)
-                    failures.Add($"{script.Text}\n  {string.Join("\n  ", differences)}");
-            }
-            catch (Exception exception) when (exception is not OutOfMemoryException) {
-                failures.Add($"{script.Text}: {exception.GetType().Name}: {exception.Message}");
-            }
-        }
-
-        await Assert.That(string.Join("\n", failures)).IsEmpty()
-            .Because("traced fuzz scripts diverged:\n" + string.Join("\n", failures.Take(3)));
     }
 }

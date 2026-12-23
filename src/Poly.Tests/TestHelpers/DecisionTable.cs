@@ -70,32 +70,73 @@ public sealed class DecisionTableScenario {
         return new(domain, outcome.Analysis, assembly);
     }
 
-    /// <summary>Runs every row on one pair of parity sides and returns each row's own outcome slice.</summary>
-    public IReadOnlyList<DecisionTableResult> RunRows(IReadOnlyList<DecisionTableRow> rows) {
-        ArgumentNullException.ThrowIfNull(rows);
-        var simulate = new SimulateSide(Domain);
-        var printed = new PrintedSide(Domain, _assembly);
-        var results = new List<DecisionTableResult>(rows.Count);
-        foreach (var row in rows) {
+    /// <summary>One pair of parity sides for a sequential run; rows share the sides as they always have.</summary>
+    public sealed class RowSession : IDisposable {
+        readonly SimulateSide _simulate;
+        readonly PrintedSide _printed;
+        readonly VmTraceCapture? _capture;
+
+        internal RowSession(Domain domain, Assembly assembly, bool traced) {
+            _simulate = new SimulateSide(domain);
+            _printed = new PrintedSide(domain, assembly);
+            if (traced)
+                _capture = VmTraceCapture.Start();
+        }
+
+        public bool SawVmRun => _capture?.All.Any(static activity => activity.Name == "vm.run") ?? false;
+
+        public DecisionTableResult Run(DecisionTableRow row) {
+            ArgumentNullException.ThrowIfNull(row);
             try {
-                var simulated = RunIsolated(simulate, row.Steps);
-                var printedOutcomes = RunIsolated(printed, row.Steps);
-                results.Add(new(row, simulated, printedOutcomes));
+                return new(row, RunIsolated(_simulate, row.Steps), RunIsolated(_printed, row.Steps));
             }
             catch (Exception ex) {
                 throw new InvalidOperationException($"Row '{row.Scenario}' threw: {ex.Message}", ex);
             }
         }
-        return results;
+
+        public void Dispose() => _capture?.Dispose();
+    }
+
+    public RowSession OpenSession(bool traced = false) => new(Domain, _assembly, traced);
+
+    /// <summary>Runs every row on one pair of parity sides and returns each row's own outcome slice.</summary>
+    public IReadOnlyList<DecisionTableResult> RunRows(IReadOnlyList<DecisionTableRow> rows) {
+        ArgumentNullException.ThrowIfNull(rows);
+        using var session = OpenSession();
+        return [.. rows.Select(session.Run)];
+    }
+
+    /// <summary>Runs one row on its own fresh sides.</summary>
+    public DecisionTableResult RunRow(DecisionTableRow row) {
+        ArgumentNullException.ThrowIfNull(row);
+        using var session = OpenSession();
+        return session.Run(row);
+    }
+
+    /// <summary>Runs one row under a VM trace capture and requires the trace to observe a <c>vm.run</c>.</summary>
+    public DecisionTableResult RunRowTraced(DecisionTableRow row) {
+        using var session = OpenSession(traced: true);
+        var result = session.Run(row);
+        if (!session.SawVmRun)
+            throw new InvalidOperationException($"decision-table row '{row.Scenario}' produced no vm.run activity.");
+        return result;
     }
 
     static IReadOnlyList<ParityOutcome> RunIsolated(ParitySide side, Action<ParitySide> steps) {
         var before = side.Outcomes.Count;
-        steps(side);
-        var count = side.Outcomes.Count - before;
-        var outcomes = side.Outcomes.GetRange(before, count);
-        side.Outcomes.RemoveRange(before, count);
-        return outcomes;
+        try {
+            steps(side);
+            var count = side.Outcomes.Count - before;
+            var outcomes = side.Outcomes.GetRange(before, count);
+            side.Outcomes.RemoveRange(before, count);
+            return outcomes;
+        }
+        catch {
+            if (side.Outcomes.Count > before)
+                side.Outcomes.RemoveRange(before, side.Outcomes.Count - before);
+            throw;
+        }
     }
 }
 

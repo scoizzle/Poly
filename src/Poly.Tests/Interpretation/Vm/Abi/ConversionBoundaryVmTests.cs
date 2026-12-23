@@ -177,140 +177,297 @@ public class ConversionBoundaryVmTests {
         await Assert.That(Convert.ToInt64(RunVm(source))).IsEqualTo(expected).Because("VM");
     }
 
+    public sealed record BoundaryRow(string Body, long Expected);
+
+    public static readonly BoundaryRow[] BoundaryRows = [
+        // #1220: lambda call boundaries convert arguments. One inline-callee row stays on the inline path;
+        // the other shapes store the lambda in a typed delegate first.
+        new("return ((double p) => (int)(p * 2))(5);", 10L),
+        new("return ((int? p) => p ?? -9)(5);", 5L),
+        new("return ((object o) => o == null ? 1 : 0)(5);", 0L),
+        // #1221: declared returns convert from the expression type to the declared type.
+        new("var p = new P(); return (int)(p.GetLit() * 2);", 10L),
+        new("var p = new P(); return (int)(p.GetFloat() * 2);", 10L),
+        new("var p = new P(); return (int)(p.GetDecimal() * 2);", 10L),
+        new("var p = new P(); return (int)(p.Prop * 2);", 10L),
+        new("IGet g = new Getter(); return (int)(g.Get() * 2);", 10L),
+        // #1222: member writes decode the assigned word by the source's analysis type.
+        new("var p = new P(); p.D = 2.5; return (int)(p.D * 2);", 5L),
+        new("var p = new P(); p.F = 2.5f; return (int)(p.F * 2);", 5L),
+        new("var p = new P(1.5); return p.ReadD();", 3L),
+        new("var p = new P(); p.PD = 2.5; return (int)(p.PD * 2);", 5L),
+        // #1225: closed generic method arguments convert to the substituted parameter type.
+        new("var b = new Box<double>(); return (int)(b.Echo(2) * 2);", 4L),
+        new("var b = new Box<long>(); return (int)b.Echo(2);", 2L),
+        new("var b = new Box<float>(); return (int)b.Echo(2);", 2L),
+        // #1284 review: async returns and erased generic owner returns.
+        new("var h = new AsyncHost(); return (int)(h.AD(5).Result * 2);", 10L),
+        new("var h = new AsyncHost(); return h.AI(5).Result ?? -1;", 5L),
+        new("var h = new AsyncHost(); return (int)h.AL(5).Result;", 5L),
+        new("var h = new AsyncHost(); return (int)(h.VD(5).Result * 2);", 10L),
+        new("return (int)new Ob<int>().Obj(5);", 5L),
+        new("return new Ob<int>().Obj(5) == null ? 0 : 1;", 1L),
+        new("return new Ob<int>().Arrow(5) == null ? 0 : 1;", 1L),
+        new("return (string)new Ob<string>().Obj(\"s\") == \"s\" ? 1 : 0;", 1L),
+        new("var o = new Om<int>(); o.Value = 5; return (int)o.Obj();", 5L),
+        // #1284 review: untyped default remains master's raw word at returns and member writes,
+        // and a null conditional arm against a value-type arm takes the target type's nullable lift.
+        new("return default!;", 0L),
+        new("return (default)!;", 0L),
+        new("return new D().RetBang() == null ? 1 : 0;", 1L),
+        new("return new D().ExprBang() == null ? 1 : 0;", 1L),
+        new("return new D().GetBang == null ? 1 : 0;", 1L),
+        new("var d = new D(); d.S = \"x\"; d.S = default!; return d.S == null ? 1 : 0;", 1L),
+        new("var d = new D(); d.I = 4; d.I = default!; return d.I;", 0L),
+        new("var d = new D(); d.PS = \"x\"; d.PS = default!; return d.PS == null ? 1 : 0;", 1L),
+        new("return new D().CondNull(false) ?? -1;", 5L),
+        new("return new D().CondNull(true) ?? -1;", -1L),
+        new("bool b = false; int? n = b ? null : 5; return n ?? -1;", 5L),
+        new("var h = new AsyncHost(); return h.CondNull(true).Result ?? -1;", -1L),
+        new("var h = new AsyncHost(); return h.CondNull(false).Result ?? -1;", 5L),
+        new("var h = new AsyncHost(); return h.ArrowNull(true).Result ?? -1;", -1L),
+        new("var h = new AsyncHost(); return h.ArrowNull(false).Result ?? -1;", 5L),
+        new("var h = new AsyncHost(); return h.DayNull(true).Result == null ? -1 : 0;", -1L),
+        new("var h = new AsyncHost(); return h.DayNull(false).Result == System.DayOfWeek.Monday ? 1 : 0;", 1L),
+        new("return new D().Nested1(true, false) ?? -1;", -1L),
+        new("return new D().Nested1(false, true) ?? -1;", -1L),
+        new("return new D().Nested1(false, false) ?? -1;", 7L),
+        new("return new D().Nested2(true, true) ?? -1;", -1L),
+        new("return new D().Nested2(true, false) ?? -1;", 7L),
+        new("return new D().Nested2(false, true) ?? -1;", 8L),
+        new("return (int)(new D().LongNull(true) ?? -1);", -1L),
+        new("return (int)(new D().LongNull(false) ?? -1);", 5L),
+        new("return new D().Cmp(true) == null ? 1 : 0;", 1L),
+        new("return new D().Cmp(false).CompareTo(5);", 0L),
+        new("return (int)new D().Vt(false);", 5L),
+        new("return new D().Vt(true) == null ? 1 : 0;", 1L),
+        new("return new D().CmpGet == null ? 1 : 0;", 1L),
+        new("var h = new D(); h.I = 1; return h.CmpGet.CompareTo(5);", 0L),
+        new("return new D().Bang(false) ?? -1;", 5L),
+        new("return new D().Bang(true) ?? -1;", -1L),
+        new("return new D().Obj(true) == null ? 1 : 0;", 1L),
+        new("return new D().Obj(false) == null ? 0 : 1;", 1L),
+        new("return new D().ConstNull() ?? -1;", -1L),
+        new("return new D().ConstNullGet ?? -1;", -1L),
+        new("return (int)(new D().ConstLongGet ?? -1);", -1L),
+        new("return new D().ConstInt() ?? -1;", -1L),
+        new("object o = false ? 5 : null; return o == null ? -1 : (int)o;", -1L),
+        new("var o = new D().ConstObj(); return o == null ? -1 : (int)o;", -1L),
+        new("int? n = true ? null : (int?)5; return n == null ? -1 : (int)n;", -1L),
+        new("return new D().TakeN(true ? null : 5);", -1L),
+        new("var b = new Box<int?>(); return b.Echo(true ? null : 5) ?? -1;", -1L),
+        new("var h = new D(); h.ObjField = 3; h.ObjField = true ? null : 5; return h.ObjField == null ? 1 : 0;", 1L),
+        new("return new K().S();", 5L),
+        new("return new K().By();", 7L),
+        new("return (int)new K().Ui();", 5L),
+        new("return new K().NS() ?? -1;", 5L),
+        new("return new K().Prop;", 5L),
+        new("return new K().AS().Result;", 5L),
+        new("return new K().CastNull() ?? -1;", -1L),
+        new("return new K().ANull().Result ?? -1;", -1L),
+        new("return new K().AValue().Result ?? -1;", -1L),
+        new("var k = new K(); k.F = 5; return k.F;", 5L),
+        new("var k = new K(); k.U = 5; return (int)k.U;", 5L),
+        new("var k = new K(); k.UL = 5; return (int)k.UL;", 5L),
+        new("var k = new K(); k.B = 7; return k.B;", 7L),
+        new("var k = new K(); k.PS = 5; return k.PS;", 5L),
+        new("var g = new Gk<short>(); g.V = 5; return g.V;", 5L),
+        new("return new Sw().RSb();", 5L),
+        new("return new Sw().RB();", 7L),
+        new("return new Sw().RS();", 5L),
+        new("return new Sw().RUs();", 5L),
+        new("return (int)new Sw().RU();", 5L),
+        new("return (int)new Sw().RUl();", 5L),
+        new("return new Sw().RSbN() ?? -1;", 5L),
+        new("return new Sw().RBN() ?? -1;", 7L),
+        new("return new Sw().RSN() ?? -1;", 5L),
+        new("return new Sw().RUsN() ?? -1;", 5L),
+        new("var v = new Sw().RUN(); return v.HasValue ? (int)v.Value : -1;", 5L),
+        new("var v = new Sw().RUlN(); return v.HasValue ? (int)v.Value : -1;", 5L),
+        new("return new Sw().Fold();", 5L),
+        new("return (int)new Sw().E0();", 0L),
+        new("var v = new Sw().EN0(); return v.HasValue ? (int)v.Value : -1;", 0L),
+        new("return new Sw().CU();", 97L),
+        new("return new Sw().CI();", 97L),
+        new("return (int)new Sw().CL();", 97L),
+        new("return (int)new Sw().CF();", 97L),
+        new("return (int)new Sw().CD();", 97L),
+        new("return new Sw().CUN() ?? -1;", 97L),
+        new("return new Sw().CIN() ?? -1;", 97L),
+        new("return (int)(new Sw().CLN() ?? -1);", 97L),
+        new("return (int)(new Sw().CFN() ?? -1);", 97L),
+        new("return (int)(new Sw().CDN() ?? -1);", 97L),
+        new("return (int)new Sw().L2U();", 5L),
+        new("return (int)new Sw().DInt();", 5L),
+        new("return (int)new Sw().FInt();", 5L),
+        new("return (int)(new Sw().DFloat() * 2);", 3L),
+        new("return (int)(new Sw().FN() ?? -1);", 1L),
+        new("return (int)(new Sw().DN() ?? -1);", 1L),
+        new("var s = new Sw(); s.SB = 5; return s.SB;", 5L),
+        new("var s = new Sw(); s.B = 7; return s.B;", 7L),
+        new("var s = new Sw(); s.S = 5; return s.S;", 5L),
+        new("var s = new Sw(); s.US = 5; return s.US;", 5L),
+        new("var s = new Sw(); s.SB = -5; return s.SB;", -5L),
+        new("var s = new Sw(); s.S = -5; return s.S;", -5L),
+        new("var s = new Sw(); s.U = 5; return (int)s.U;", 5L),
+        new("var s = new Sw(); s.UL = 5; return (int)s.UL;", 5L),
+        new("var s = new Sw(); s.SBN = 5; return s.SBN ?? -1;", 5L),
+        new("var s = new Sw(); s.BN = 7; return s.BN ?? -1;", 7L),
+        new("var s = new Sw(); s.SN = 5; return s.SN ?? -1;", 5L),
+        new("var s = new Sw(); s.USN = 5; return s.USN ?? -1;", 5L),
+        new("var s = new Sw(); s.UN = 5; var v = s.UN; return v.HasValue ? (int)v.Value : -1;", 5L),
+        new("var s = new Sw(); s.ULN = 5; var v = s.ULN; return v.HasValue ? (int)v.Value : -1;", 5L),
+        new("var s = new Sw(); s.E = 0; return (int)s.E;", 0L),
+        new("var s = new Sw(); s.NE = 0; var v = s.NE; return v.HasValue ? (int)v.Value : -1;", 0L),
+        new("var s = new Sw(); s.B = 2 + 3; return s.B;", 5L),
+        new("var o = new D().RetObj(false); return o == null ? -1 : (int)o;", -1L),
+        new("return (int)new D().RetObj(true);", 5L),
+        new("return new D().RetCmp(false) == null ? -1 : 0;", -1L),
+        new("var o = new D().RetDay(false); return o == null ? -1 : 1;", -1L),
+        // Getters and their field/list backing shapes.
+        new("var p = new GetterP(); return (int)p.P;", 3L),
+        new("var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;", 2L),
+        new("var o = new Ord(); o.Add(3); o.Add(4); return o.Raw.Count;", 2L),
+        new("var o = new Ord(); o.Add(3); o.Add(4); return o.RawI.Count;", 2L),
+        // Constant-expression conversions accept literals and real const locals/fields, never mutable locals.
+        new("const int c = 5; short s = c; return s;", 5L),
+        new("return new ConstHost().ConstReturn();", 5L),
+        new("System.UIntPtr n = 5; return (int)n;", 5L),
+        new("System.UIntPtr? n = 5; return n.HasValue ? (int)n.Value : -1;", 5L),
+        new("byte? b = (byte?)5; return b ?? -1;", 5L),
+    ];
+
     [Test]
-    // #1220: lambda call boundaries convert arguments. One inline-callee row stays on the inline path;
-    // the other shapes store the lambda in a typed delegate first.
-    [Arguments("return ((double p) => (int)(p * 2))(5);", 10L)]
-    [Arguments("return ((int? p) => p ?? -9)(5);", 5L)]
-    [Arguments("return ((object o) => o == null ? 1 : 0)(5);", 0L)]
-    // #1221: declared returns convert from the expression type to the declared type.
-    [Arguments("var p = new P(); return (int)(p.GetLit() * 2);", 10L)]
-    [Arguments("var p = new P(); return (int)(p.GetFloat() * 2);", 10L)]
-    [Arguments("var p = new P(); return (int)(p.GetDecimal() * 2);", 10L)]
-    [Arguments("var p = new P(); return (int)(p.Prop * 2);", 10L)]
-    [Arguments("IGet g = new Getter(); return (int)(g.Get() * 2);", 10L)]
-    // #1222: member writes decode the assigned word by the source's analysis type.
-    [Arguments("var p = new P(); p.D = 2.5; return (int)(p.D * 2);", 5L)]
-    [Arguments("var p = new P(); p.F = 2.5f; return (int)(p.F * 2);", 5L)]
-    [Arguments("var p = new P(1.5); return p.ReadD();", 3L)]
-    [Arguments("var p = new P(); p.PD = 2.5; return (int)(p.PD * 2);", 5L)]
-    // #1225: closed generic method arguments convert to the substituted parameter type.
-    [Arguments("var b = new Box<double>(); return (int)(b.Echo(2) * 2);", 4L)]
-    [Arguments("var b = new Box<long>(); return (int)b.Echo(2);", 2L)]
-    [Arguments("var b = new Box<float>(); return (int)b.Echo(2);", 2L)]
-    // #1284 review: async returns and erased generic owner returns.
-    [Arguments("var h = new AsyncHost(); return (int)(h.AD(5).Result * 2);", 10L)]
-    [Arguments("var h = new AsyncHost(); return h.AI(5).Result ?? -1;", 5L)]
-    [Arguments("var h = new AsyncHost(); return (int)h.AL(5).Result;", 5L)]
-    [Arguments("var h = new AsyncHost(); return (int)(h.VD(5).Result * 2);", 10L)]
-    [Arguments("return (int)new Ob<int>().Obj(5);", 5L)]
-    [Arguments("return new Ob<int>().Obj(5) == null ? 0 : 1;", 1L)]
-    [Arguments("return new Ob<int>().Arrow(5) == null ? 0 : 1;", 1L)]
-    [Arguments("return (string)new Ob<string>().Obj(\"s\") == \"s\" ? 1 : 0;", 1L)]
-    [Arguments("var o = new Om<int>(); o.Value = 5; return (int)o.Obj();", 5L)]
-    // #1284 review: untyped default remains master's raw word at returns and member writes,
-    // and a null conditional arm against a value-type arm takes the target type's nullable lift.
-    [Arguments("return default!;", 0L)]
-    [Arguments("return (default)!;", 0L)]
-    [Arguments("return new D().RetBang() == null ? 1 : 0;", 1L)]
-    [Arguments("return new D().ExprBang() == null ? 1 : 0;", 1L)]
-    [Arguments("return new D().GetBang == null ? 1 : 0;", 1L)]
-    [Arguments("var d = new D(); d.S = \"x\"; d.S = default!; return d.S == null ? 1 : 0;", 1L)]
-    [Arguments("var d = new D(); d.I = 4; d.I = default!; return d.I;", 0L)]
-    [Arguments("var d = new D(); d.PS = \"x\"; d.PS = default!; return d.PS == null ? 1 : 0;", 1L)]
-    [Arguments("return new D().CondNull(false) ?? -1;", 5L)]
-    [Arguments("return new D().CondNull(true) ?? -1;", -1L)]
-    [Arguments("bool b = false; int? n = b ? null : 5; return n ?? -1;", 5L)]
-    [Arguments("var h = new AsyncHost(); return h.CondNull(true).Result ?? -1;", -1L)]
-    [Arguments("var h = new AsyncHost(); return h.CondNull(false).Result ?? -1;", 5L)]
-    [Arguments("var h = new AsyncHost(); return h.ArrowNull(true).Result ?? -1;", -1L)]
-    [Arguments("var h = new AsyncHost(); return h.ArrowNull(false).Result ?? -1;", 5L)]
-    [Arguments("var h = new AsyncHost(); return h.DayNull(true).Result == null ? -1 : 0;", -1L)]
-    [Arguments("var h = new AsyncHost(); return h.DayNull(false).Result == System.DayOfWeek.Monday ? 1 : 0;", 1L)]
-    [Arguments("return new D().Nested1(true, false) ?? -1;", -1L)]
-    [Arguments("return new D().Nested1(false, true) ?? -1;", -1L)]
-    [Arguments("return new D().Nested1(false, false) ?? -1;", 7L)]
-    [Arguments("return new D().Nested2(true, true) ?? -1;", -1L)]
-    [Arguments("return new D().Nested2(true, false) ?? -1;", 7L)]
-    [Arguments("return new D().Nested2(false, true) ?? -1;", 8L)]
-    [Arguments("return (int)(new D().LongNull(true) ?? -1);", -1L)]
-    [Arguments("return (int)(new D().LongNull(false) ?? -1);", 5L)]
-    [Arguments("return new D().Cmp(true) == null ? 1 : 0;", 1L)]
-    [Arguments("return new D().Cmp(false).CompareTo(5);", 0L)]
-    [Arguments("return (int)new D().Vt(false);", 5L)]
-    [Arguments("return new D().Vt(true) == null ? 1 : 0;", 1L)]
-    [Arguments("return new D().CmpGet == null ? 1 : 0;", 1L)]
-    [Arguments("var h = new D(); h.I = 1; return h.CmpGet.CompareTo(5);", 0L)]
-    [Arguments("return new D().Bang(false) ?? -1;", 5L)]
-    [Arguments("return new D().Bang(true) ?? -1;", -1L)]
-    [Arguments("return new D().Obj(true) == null ? 1 : 0;", 1L)]
-    [Arguments("return new D().Obj(false) == null ? 0 : 1;", 1L)]
-    [Arguments("return new D().ConstNull() ?? -1;", -1L)]
-    [Arguments("return new D().ConstNullGet ?? -1;", -1L)]
-    [Arguments("return (int)(new D().ConstLongGet ?? -1);", -1L)]
-    [Arguments("return new D().ConstInt() ?? -1;", -1L)]
-    [Arguments("object o = false ? 5 : null; return o == null ? -1 : (int)o;", -1L)]
-    [Arguments("var o = new D().ConstObj(); return o == null ? -1 : (int)o;", -1L)]
-    [Arguments("int? n = true ? null : (int?)5; return n == null ? -1 : (int)n;", -1L)]
-    [Arguments("return new D().TakeN(true ? null : 5);", -1L)]
-    [Arguments("var b = new Box<int?>(); return b.Echo(true ? null : 5) ?? -1;", -1L)]
-    [Arguments("var h = new D(); h.ObjField = 3; h.ObjField = true ? null : 5; return h.ObjField == null ? 1 : 0;", 1L)]
-    [Arguments("return new K().S();", 5L)]
-    [Arguments("return new K().By();", 7L)]
-    [Arguments("return (int)new K().Ui();", 5L)]
-    [Arguments("return new K().NS() ?? -1;", 5L)]
-    [Arguments("return new K().Prop;", 5L)]
-    [Arguments("return new K().AS().Result;", 5L)]
-    [Arguments("return new K().CastNull() ?? -1;", -1L)]
-    [Arguments("return new K().ANull().Result ?? -1;", -1L)]
-    [Arguments("return new K().AValue().Result ?? -1;", -1L)]
-    [Arguments("var k = new K(); k.F = 5; return k.F;", 5L)]
-    [Arguments("var k = new K(); k.U = 5; return (int)k.U;", 5L)]
-    [Arguments("var k = new K(); k.UL = 5; return (int)k.UL;", 5L)]
-    [Arguments("var k = new K(); k.B = 7; return k.B;", 7L)]
-    [Arguments("var k = new K(); k.PS = 5; return k.PS;", 5L)]
-    [Arguments("var g = new Gk<short>(); g.V = 5; return g.V;", 5L)]
-    [Arguments("return new Sw().RSb();", 5L)] [Arguments("return new Sw().RB();", 7L)]
-    [Arguments("return new Sw().RS();", 5L)] [Arguments("return new Sw().RUs();", 5L)]
-    [Arguments("return (int)new Sw().RU();", 5L)] [Arguments("return (int)new Sw().RUl();", 5L)]
-    [Arguments("return new Sw().RSbN() ?? -1;", 5L)] [Arguments("return new Sw().RBN() ?? -1;", 7L)]
-    [Arguments("return new Sw().RSN() ?? -1;", 5L)] [Arguments("return new Sw().RUsN() ?? -1;", 5L)]
-    [Arguments("var v = new Sw().RUN(); return v.HasValue ? (int)v.Value : -1;", 5L)] [Arguments("var v = new Sw().RUlN(); return v.HasValue ? (int)v.Value : -1;", 5L)]
-    [Arguments("return new Sw().Fold();", 5L)]
-    [Arguments("return (int)new Sw().E0();", 0L)] [Arguments("var v = new Sw().EN0(); return v.HasValue ? (int)v.Value : -1;", 0L)]
-    [Arguments("return new Sw().CU();", 97L)] [Arguments("return new Sw().CI();", 97L)] [Arguments("return (int)new Sw().CL();", 97L)]
-    [Arguments("return (int)new Sw().CF();", 97L)] [Arguments("return (int)new Sw().CD();", 97L)]
-    [Arguments("return new Sw().CUN() ?? -1;", 97L)] [Arguments("return new Sw().CIN() ?? -1;", 97L)] [Arguments("return (int)(new Sw().CLN() ?? -1);", 97L)]
-    [Arguments("return (int)(new Sw().CFN() ?? -1);", 97L)] [Arguments("return (int)(new Sw().CDN() ?? -1);", 97L)]
-    [Arguments("return (int)new Sw().L2U();", 5L)]
-    [Arguments("return (int)new Sw().DInt();", 5L)] [Arguments("return (int)new Sw().FInt();", 5L)]
-    [Arguments("return (int)(new Sw().DFloat() * 2);", 3L)] [Arguments("return (int)(new Sw().FN() ?? -1);", 1L)] [Arguments("return (int)(new Sw().DN() ?? -1);", 1L)]
-    [Arguments("var s = new Sw(); s.SB = 5; return s.SB;", 5L)] [Arguments("var s = new Sw(); s.B = 7; return s.B;", 7L)]
-    [Arguments("var s = new Sw(); s.S = 5; return s.S;", 5L)] [Arguments("var s = new Sw(); s.US = 5; return s.US;", 5L)]
-    [Arguments("var s = new Sw(); s.SB = -5; return s.SB;", -5L)] [Arguments("var s = new Sw(); s.S = -5; return s.S;", -5L)]
-    [Arguments("var s = new Sw(); s.U = 5; return (int)s.U;", 5L)] [Arguments("var s = new Sw(); s.UL = 5; return (int)s.UL;", 5L)]
-    [Arguments("var s = new Sw(); s.SBN = 5; return s.SBN ?? -1;", 5L)] [Arguments("var s = new Sw(); s.BN = 7; return s.BN ?? -1;", 7L)]
-    [Arguments("var s = new Sw(); s.SN = 5; return s.SN ?? -1;", 5L)] [Arguments("var s = new Sw(); s.USN = 5; return s.USN ?? -1;", 5L)]
-    [Arguments("var s = new Sw(); s.UN = 5; var v = s.UN; return v.HasValue ? (int)v.Value : -1;", 5L)] [Arguments("var s = new Sw(); s.ULN = 5; var v = s.ULN; return v.HasValue ? (int)v.Value : -1;", 5L)]
-    [Arguments("var s = new Sw(); s.E = 0; return (int)s.E;", 0L)] [Arguments("var s = new Sw(); s.NE = 0; var v = s.NE; return v.HasValue ? (int)v.Value : -1;", 0L)]
-    [Arguments("var s = new Sw(); s.B = 2 + 3; return s.B;", 5L)]
-    [Arguments("var o = new D().RetObj(false); return o == null ? -1 : (int)o;", -1L)]
-    [Arguments("return (int)new D().RetObj(true);", 5L)]
-    [Arguments("return new D().RetCmp(false) == null ? -1 : 0;", -1L)]
-    [Arguments("var o = new D().RetDay(false); return o == null ? -1 : 1;", -1L)]
-    // Getters and their field/list backing shapes.
-    [Arguments("var p = new GetterP(); return (int)p.P;", 3L)]
-    [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Lines.Count;", 2L)]
-    [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.Raw.Count;", 2L)]
-    [Arguments("var o = new Ord(); o.Add(3); o.Add(4); return o.RawI.Count;", 2L)]
-    // Constant-expression conversions accept literals and real const locals/fields, never mutable locals.
-    [Arguments("const int c = 5; short s = c; return s;", 5L)]
-    [Arguments("return new ConstHost().ConstReturn();", 5L)]
-    [Arguments("System.UIntPtr n = 5; return (int)n;", 5L)]
-    [Arguments("System.UIntPtr? n = 5; return n.HasValue ? (int)n.Value : -1;", 5L)]
-    [Arguments("byte? b = (byte?)5; return b ?? -1;", 5L)]
-    public async Task ConversionBoundary_MatchesCSharp(string body, long expected) =>
-        await AssertBothSides(Typed(body), expected);
+    public Task ConversionBoundary_MatchesCSharp() =>
+        RunBoundaryCases("conversion-boundary", Types, BoundaryRows, Typed);
+
+    async Task RunBoundaryCases(
+        string suite, string types, BoundaryRow[] rows, Func<string, string> fallbackSource,
+        string usings = "", bool useWriter = true) {
+        ConversionBatch? batch = null;
+        try {
+            batch = ConversionBatch.Create(usings + types, rows, useWriter);
+        }
+        catch (Exception) {
+            batch = null;
+        }
+
+        var cases = rows.Select((row, index) => new TestCase(
+            $"boundary/{index}/{StableId(row.Body)}",
+            row.Body,
+            $"printed C# and VM both return {row.Expected}",
+            () => {
+                if (batch is null) {
+                    try {
+                        var source = usings + fallbackSource(row.Body);
+                        long printed;
+                        if (useWriter) {
+                            printed = Convert.ToInt64(RunPrinted(source));
+                        }
+                        else {
+                            var assembly = ExportedCSharp.CompileAndLoad(source, "BoundaryFallback" + StableId(row.Body));
+                            var method = assembly.GetType("Ops")!.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)!;
+                            printed = Convert.ToInt64(method.Invoke(null, null));
+                        }
+                        var vm = Convert.ToInt64(RunVm(source));
+                        var problems = new List<string>();
+                        if (printed != row.Expected) problems.Add($"printed={printed}, expected={row.Expected}");
+                        if (vm != row.Expected) problems.Add($"vm={vm}, expected={row.Expected}");
+                        return problems.Count == 0
+                            ? CaseObservation.Pass($"printed={printed} vm={vm}")
+                            : CaseObservation.Fail(string.Join("; ", problems), problems);
+                    }
+                    catch (Exception exception) {
+                        return CaseObservation.Fail(
+                            $"{exception.GetType().Name}: {exception.Message}",
+                            [$"single-row fallback after batch failure: {exception}"]);
+                    }
+                }
+
+                var (printedValue, vmValue, fault) = batch.Evaluate(index);
+                if (fault is not null)
+                    return CaseObservation.Fail(fault, [fault]);
+                var differences = new List<string>();
+                if (printedValue != row.Expected) differences.Add($"printed={printedValue}, expected={row.Expected}");
+                if (vmValue != row.Expected) differences.Add($"vm={vmValue}, expected={row.Expected}");
+                return differences.Count == 0
+                    ? CaseObservation.Pass($"printed={printedValue} vm={vmValue}")
+                    : CaseObservation.Fail(string.Join("; ", differences), differences);
+            })).ToList();
+
+        await CaseRunner.RunAsync(suite, cases, expectedCount: rows.Length);
+    }
+
+    static string StableId(string text) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..12];
+
+    sealed class ConversionBatch {
+        readonly Assembly _assembly;
+        readonly CompilationUnitNode _vmUnit;
+        readonly AnalysisResult _vmAnalysis;
+
+        ConversionBatch(Assembly assembly, CompilationUnitNode vmUnit, AnalysisResult vmAnalysis) {
+            _assembly = assembly;
+            _vmUnit = vmUnit;
+            _vmAnalysis = vmAnalysis;
+        }
+
+        public static ConversionBatch Create(string types, IReadOnlyList<BoundaryRow> rows, bool useWriter) {
+            var combined = types + "\n" + string.Join("\n", rows.Select((row, i) =>
+                $"public class BatchOps{i} {{ public BatchOps{i}() {{ }} public static long Run() {{ {row.Body} }} }}"));
+            string printed;
+            if (useWriter) {
+                var printedUnit = CSharpLanguage.Read(combined);
+                var printedAnalysis = CSharpInterpreter.Analyze(printedUnit);
+                var printedErrors = printedAnalysis.Diagnostics
+                    .Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+                if (printedErrors.Length > 0)
+                    throw new InvalidOperationException(string.Join("; ", printedErrors.Select(d => d.Message)));
+                printed = new CSharpWriter(printedAnalysis).Write(printedUnit);
+            }
+            else {
+                printed = combined;
+            }
+            var assembly = ExportedCSharp.CompileAndLoad(printed, "ConversionBoundaryBatch");
+
+            var vmUnit = CSharpScript.ReadUnit(combined);
+            var vmAnalysis = CSharpInterpreter.Analyze(vmUnit);
+            var vmErrors = vmAnalysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
+            if (vmErrors.Length > 0)
+                throw new InvalidOperationException(string.Join("; ", vmErrors.Select(d => d.Message)));
+            return new(assembly, vmUnit, vmAnalysis);
+        }
+
+        public (long? Printed, long? Vm, string? Fault) Evaluate(int index) {
+            long printed;
+            try {
+                var type = _assembly.GetType($"BatchOps{index}")
+                    ?? throw new InvalidOperationException($"No compiled type BatchOps{index}.");
+                var method = type.GetMethod("Run", BindingFlags.Public | BindingFlags.Static)
+                    ?? throw new InvalidOperationException($"No compiled method BatchOps{index}.Run.");
+                try {
+                    printed = Convert.ToInt64(method.Invoke(null, null));
+                }
+                catch (TargetInvocationException exception) when (exception.InnerException is { } inner) {
+                    throw new InvalidOperationException($"{inner.GetType().Name}: {inner.Message}", inner);
+                }
+            }
+            catch (Exception exception) {
+                return (null, null, $"printed threw {exception.GetType().Name}: {exception.Message}");
+            }
+
+            try {
+                var type = _vmUnit.Types.Single(t => t.Name == $"BatchOps{index}");
+                var run = type.Methods!.Single(m => m.Name == "Run");
+                var program = CSharpInterpreter.Compile(run.Body!, _vmAnalysis, CompilationMode.Normal);
+                using var execution = CSharpInterpreter.Execute(program);
+                return (printed, Convert.ToInt64(execution.Result.Value), null);
+            }
+            catch (Exception exception) {
+                return (printed, null, $"VM threw {exception.GetType().Name}: {exception.Message}");
+            }
+        }
+    }
 
     [Test]
     [Arguments("int? n = false ? 5 : null; return n == null ? -1 : (int)n;")]
@@ -823,35 +980,44 @@ public class ConversionBoundaryVmTests {
     public async Task NumericOverloadValue_MatchesCSharp(string body, long expected) =>
         await AssertSourceAndVm(WideTyped(body), expected);
 
+    public static readonly BoundaryRow[] UIntLiteralArithmeticRows = [
+        new("var x = 3000000000; return x + 1;", 3000000001L),
+        new("var x = 3000000000; return x - 1;", 2999999999L),
+        new("var x = 3000000000; return x * 2;", 1705032704L),
+        new("var x = 3000000000; var r = x + (-1); return r.GetType() == typeof(long) ? 1 : 0;", 1L),
+        new("var x = 3000000000; int i = 1; var r = x + i; return r.GetType() == typeof(long) ? 1 : 0;", 1L),
+        new("uint u = 4000000000; return (long)(u + 300000000);", 5032704L),
+        new("ulong y = 10; return (long)(y + 1);", 11L),
+        new("var x = 3000000000; return x == 1 ? 1 : 0;", 0L),
+        new("var x = 3000000000; return x > 1 ? 1 : 0;", 1L),
+        new("var x = 3000000000; var a = x & 1; return a.GetType() == typeof(uint) ? 1 : 0;", 1L),
+        new("var x = 3000000000; return (long)(x << 1);", 1705032704L),
+        new("var x = 3000000000; x = x + 1; return (int)(x - 3000000000);", 1L),
+        new("var x = 3000000000; x += 1; return (int)(x - 3000000000);", 1L),
+        new("uint u = 4000000000; var r = u + (int)300000000; return r > 4294967295L ? 1 : 0;", 0L),
+        new("uint u = 4000000000; return u + (int)300000000;", 5032704L),
+        new("uint u = 1; var r = u + int.MaxValue; return r.GetType() == typeof(uint) ? 1 : 0;", 1L),
+        new("uint u = 4294967295; return (long)(u + (int)1);", 0L),
+        new("uint u = 4294967295; var r = u + (int)1; return r.GetType() == typeof(uint) ? 1 : 0;", 1L),
+        new("uint u = 4294967295; return (long)(u + (int)(1 + 0));", 0L),
+        new("uint u = 4294967295; return (long)(u + (int)5L);", 4L),
+        new("return (int)1.9;", 1L),
+        new("uint u = 4294967295; var r = u + (int)System.DayOfWeek.Monday; return r - 1u;", 4294967295L),
+        new("uint u = 4294967295; return (long)(u + (int)System.DayOfWeek.Monday);", 0L),
+        new("uint u = 1; var r = u + (int)System.DayOfWeek.Monday; return r.GetType() == typeof(uint) ? 1 : 0;", 1L),
+        new("uint u = 4294967295; return (long)(u + (Int32)1);", 0L),
+        new("uint u = 4294967295; return (long)(u + (int)(System.DayOfWeek)1);", 0L),
+    ];
+
     [Test]
-    [Arguments("var x = 3000000000; return x + 1;", 3000000001L)]
-    [Arguments("var x = 3000000000; return x - 1;", 2999999999L)]
-    [Arguments("var x = 3000000000; return x * 2;", 1705032704L)]
-    [Arguments("var x = 3000000000; var r = x + (-1); return r.GetType() == typeof(long) ? 1 : 0;", 1L)]
-    [Arguments("var x = 3000000000; int i = 1; var r = x + i; return r.GetType() == typeof(long) ? 1 : 0;", 1L)]
-    [Arguments("uint u = 4000000000; return (long)(u + 300000000);", 5032704L)]
-    [Arguments("ulong y = 10; return (long)(y + 1);", 11L)]
-    [Arguments("var x = 3000000000; return x == 1 ? 1 : 0;", 0L)]
-    [Arguments("var x = 3000000000; return x > 1 ? 1 : 0;", 1L)]
-    [Arguments("var x = 3000000000; var a = x & 1; return a.GetType() == typeof(uint) ? 1 : 0;", 1L)]
-    [Arguments("var x = 3000000000; return (long)(x << 1);", 1705032704L)]
-    [Arguments("var x = 3000000000; x = x + 1; return (int)(x - 3000000000);", 1L)]
-    [Arguments("var x = 3000000000; x += 1; return (int)(x - 3000000000);", 1L)]
-    [Arguments("uint u = 4000000000; var r = u + (int)300000000; return r > 4294967295L ? 1 : 0;", 0L)]
-    [Arguments("uint u = 4000000000; return u + (int)300000000;", 5032704L)]
-    [Arguments("uint u = 1; var r = u + int.MaxValue; return r.GetType() == typeof(uint) ? 1 : 0;", 1L)]
-    [Arguments("uint u = 4294967295; return (long)(u + (int)1);", 0L)]
-    [Arguments("uint u = 4294967295; var r = u + (int)1; return r.GetType() == typeof(uint) ? 1 : 0;", 1L)]
-    [Arguments("uint u = 4294967295; return (long)(u + (int)(1 + 0));", 0L)]
-    [Arguments("uint u = 4294967295; return (long)(u + (int)5L);", 4L)]
-    [Arguments("return (int)1.9;", 1L)]
-    [Arguments("uint u = 4294967295; var r = u + (int)System.DayOfWeek.Monday; return r - 1u;", 4294967295L)]
-    [Arguments("uint u = 4294967295; return (long)(u + (int)System.DayOfWeek.Monday);", 0L)]
-    [Arguments("uint u = 1; var r = u + (int)System.DayOfWeek.Monday; return r.GetType() == typeof(uint) ? 1 : 0;", 1L)]
-    [Arguments("uint u = 4294967295; return (long)(u + (Int32)1);", 0L)]
-    [Arguments("uint u = 4294967295; return (long)(u + (int)(System.DayOfWeek)1);", 0L)]
-    public async Task UIntLiteralArithmetic_MatchesCSharp(string body, long expected) =>
-        await AssertSourceAndVm(WideTyped(body), expected);
+    public Task UIntLiteralArithmetic_MatchesCSharp() =>
+        RunBoundaryCases(
+            "uint-literal-arithmetic",
+            ReviewTypes,
+            UIntLiteralArithmeticRows,
+            body => ReviewTypes + "\n" + WideProgram.Replace("BODY", body),
+            usings: "using System;\n",
+            useWriter: false);
 
     private const string ReturnConversionProbeTypes = """
         public class ReturnMoney { public int V; public ReturnMoney() { }

@@ -439,6 +439,8 @@ internal sealed partial class PlSqlLowering {
             return ReferenceEquals(actual.Type, target) || (actual.Type is PlSqlCursorType && target is PlSqlCursorType) ? Match.Family : Match.None;
         if (IsOneFamily(from, to))
             return Match.Family;
+        // Remaining conformance gap: overload selection asks whether a conversion exists before the call's node exists;
+        // the selected overload decides the lowered tree, so this check cannot run after lowering.
         var goesIn = formal.Mode is PlSqlParameterMode.Out || OracleConversions.Find(from, to) is not null;
         var goesOut = formal.Mode is PlSqlParameterMode.In || OracleConversions.Find(to, from) is not null;
         return goesIn && goesOut ? Match.Converted : Match.None;

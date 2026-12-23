@@ -355,8 +355,7 @@ internal sealed partial class PlSqlLowering {
             operand.Type = IsWhole(operand) && target is OracleType integer && OracleNumerics.IntegerRange(integer) is not null ? Integer : Number;
         var node = new TypeCast(operand.Node, TypeNode(target));
         // The cast is written, so a literal is not judged by its value: it stays what it is until it converts.
-        CheckPair(operand, target, "CAST");
-        _sites[(node.Id, false)] = new(ConversionSites.Cast, scope.Document, operand.Range, scope.Member);
+        _sites[(node.Id, false)] = new(ConversionSites.Cast, scope.Document.SpanOf(operand.Range), scope.Member);
         return target is PlSqlUnresolved
             ? Unresolved(scope, cast.Range, node, operand)
             : Add(new(node, target, scope, cast.Range) { IsNeverNull = HoldsText(operand), Depth = DepthOver(operand) });
@@ -368,32 +367,19 @@ internal sealed partial class PlSqlLowering {
 
     // Where a value meets a type.
 
-    private void CheckCondition(PlSqlOperand operand) => Check(operand, Boolean, "condition");
+    private void CheckCondition(PlSqlOperand operand) {
+        if (!operand.IsShared)
+            Adapt(operand, Boolean);
+        if (operand is { IsNull: false, Type: not null and not PlSqlUnresolved })
+            _sites[(operand.Node.Id, true)] = new("condition", operand.Scope.Document.SpanOf(operand.Range), operand.Scope.Member);
+    }
 
     /// <summary>A value becomes a value of <paramref name="target"/>. <paramref name="at"/> is the node the shared pass
     /// records the conversion on.</summary>
     private void Convert(PlSqlOperand operand, ITypeDefinition target, string site, Node at) {
         SetSite(at, operand, site);
-        Check(operand, target, site);
-    }
-
-    private void Check(PlSqlOperand operand, ITypeDefinition target, string construct) {
         if (!operand.IsShared)
             Adapt(operand, target);
-        CheckPair(operand, target, construct);
-    }
-
-    /// <summary>The shared pass records nothing for a pair that neither converts nor is assignable, so it is an entry.</summary>
-    private void CheckPair(PlSqlOperand operand, ITypeDefinition target, string construct) {
-        if (operand.IsNull || operand.Type is not { } source || source is PlSqlUnresolved || target is PlSqlUnresolved)
-            return;
-        var system = OracleTypeSystem.Shared;
-        if (system.IsAssignableWithoutConversion(target, source) || system.Conversion(source, target) is not null
-            // Any cursor variable can hold what a weak one does, and the other way round.
-            || (source is PlSqlCursorType from && target is PlSqlCursorType to && (from.Row is null || to.Row is null || ReferenceEquals(from.Row, to.Row))))
-            return;
-        Report(operand.Scope, operand.Range, source is OracleType one && target is OracleType other && OracleContested.Conversion(one, other)
-            ? PlSqlReason.ContestedConversion(construct) : PlSqlReason.NoConversion(construct));
     }
 
     /// <summary>
@@ -401,6 +387,8 @@ internal sealed partial class PlSqlLowering {
     /// An expression that is never NULL says so where the target refuses NULL.
     /// </summary>
     private void Adapt(PlSqlOperand operand, ITypeDefinition target) {
+        // Remaining conformance gap: literal and NOT NULL typing still asks Oracle's conversion rules here, because the
+        // type it settles decides the node type the shared pass reads; moving it after lowering would change facts.
         if (operand.IsNull || target is not OracleType to)
             return;
         if (!operand.Results.IsEmpty)

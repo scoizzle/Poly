@@ -4,10 +4,10 @@ using System.Text;
 
 using Poly.AbstractSyntax.Analysis;
 using Poly.Extensions.Ingestion;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.PlSql.Binding;
 using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
-using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql;
@@ -71,12 +71,14 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             var set = PlSqlSourceSet.Read(texts);
             cancellationToken.ThrowIfCancellationRequested();
             var lowered = PlSqlLowering.Lower(set, schema, session, cancellationToken);
-            var analysis = new AnalyzerBuilder().AddAnalyzer(new PlSqlBinder(lowered.Types, lowered.Members)).UseConversionMetadata().Build()
-                .Analyze(lowered.Root, settings: AnalysisSettings.Default.With<ITypeSystem>(OracleTypeSystem.Shared));
             ledger.AddRange(set.Coverage.Entries);
             ledger.AddRange(lowered.Entries);
-            return new IngestResult(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer,
-                Facts(analysis.GetConversions(), lowered, includeExplicit), new CoverageLedger(ledger), CountMembers(set, ledger));
+            var package = new SourcePackage(request.Id, Language, request.Root, request.Revision, documents);
+            return PostLoweringIngestion.Ingest(lowered.Root, OracleTypeSystem.Shared, [
+                    new PlSqlBinder(lowered.Types, lowered.Members),
+                    new PlSqlConversionAnalyzer(lowered.Sites, lowered.Reported, ledger),
+                ], lowered.Sites, package, Producer, ledger, coverage => CountMembers(set, coverage.Entries), includeExplicit,
+                includeConversion: static conversion => conversion.Kind is not (ConversionKind.Identity or ConversionKind.ReferenceOrBoxing));
         });
     }
 
@@ -133,24 +135,13 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
         return (session, includeExplicit);
     }
 
-    private static IEnumerable<ConversionFact> Facts(IReadOnlyList<ConversionMetadata> conversions, PlSqlLowered lowered, bool includeExplicit) {
-        foreach (var conversion in conversions) {
-            // Neither changes a value: the same type, or a constraint that admits every source value.
-            if (conversion.Kind is ConversionKind.Identity or ConversionKind.ReferenceOrBoxing || (conversion.IsExplicit && !includeExplicit))
-                continue;
-            if (!lowered.Sites.TryGetValue((conversion.Node.Id, conversion.IsImplicit), out var site))
-                throw new InvalidOperationException($"The conversion from {conversion.SourceType.Name} to {conversion.TargetType.Name} has no site.");
-            yield return ConversionFactAdapter.From(conversion, OracleTypeSystem.Shared, LanguageName, site.Document.SpanOf(site.Range), site.Name, site.Member);
-        }
-    }
-
     /// <summary>The subprograms with a body, and whatever else an entry names: package initialization, or a subprogram that is
     /// only declared.</summary>
-    private static int CountMembers(PlSqlSourceSet set, List<CoverageLedgerEntry> ledger) {
+    private static int CountMembers(PlSqlSourceSet set, IReadOnlyList<CoverageLedgerEntry> entries) {
         var members = set.Documents.SelectMany(static document => document.Subprograms.Where(static site => site.Subprogram.Body is not null)
             .Select(site => (Document: (string?)document.Path, Member: (string?)(site.Package?.Name is { } package ? $"{package.Folded}.{site.Name}" : site.Name)))).ToList();
         var known = members.ToHashSet();
-        return members.Count + ledger.Where(entry => entry.Member is not null && !known.Contains((entry.Document, entry.Member)))
+        return members.Count + entries.Where(entry => entry.Member is not null && !known.Contains((entry.Document, entry.Member)))
             .Select(static entry => (entry.Document, entry.Member)).Distinct().Count();
     }
 }

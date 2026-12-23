@@ -15,7 +15,8 @@ internal sealed record PlSqlLowered(
     CompilationUnitNode Root,
     IReadOnlyList<(Node Node, ITypeDefinition Type)> Types,
     IReadOnlyList<(Node Node, ITypeMember Member)> Members,
-    IReadOnlyDictionary<(NodeId Node, bool IsImplicit), PlSqlSite> Sites,
+    IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite> Sites,
+    IReadOnlySet<(SourceSpan Span, string Code)> Reported,
     IReadOnlyList<CoverageLedgerEntry> Entries);
 
 /// <summary>
@@ -43,9 +44,9 @@ internal sealed partial class PlSqlLowering {
     private readonly List<PlSqlOperand> _operands = [];
     private readonly List<(Node, ITypeDefinition)> _types = [];
     private readonly List<(Node, ITypeMember)> _members = [];
-    private readonly Dictionary<(NodeId, bool), PlSqlSite> _sites = [];
+    private readonly Dictionary<(NodeId, bool), ConversionSite> _sites = [];
     private readonly List<CoverageLedgerEntry> _entries = [];
-    private readonly HashSet<(PlSqlDocument, TokenRange, string)> _reported = [];
+    private readonly HashSet<(PlSqlDocument Document, TokenRange Range, string Code)> _reported = [];
     /// <summary>The expressions that are lowered, or that a type or literal took as its own.</summary>
     private readonly HashSet<PlSqlSyntax> _visited = new(ReferenceEqualityComparer.Instance);
 
@@ -101,7 +102,9 @@ internal sealed partial class PlSqlLowering {
         var root = new CompilationUnitNode([], null, types, statements);
         _entries.AddRange(PlSqlSafetyNet.Check(root, _operands, [.. _set.Coverage.Entries, .. _entries]));
         _entries.AddRange(PlSqlSafetyNet.CheckVisited(_set.Documents, _visited, [.. _set.Coverage.Entries, .. _entries]));
-        return new(root, _types, _members, _sites, _entries);
+        var reported = _reported.Select(static reported => (reported.Document.SpanOf(reported.Range), reported.Code))
+            .ToHashSet();
+        return new(root, _types, _members, _sites, reported, _entries);
     }
 
     /// <summary>A unit outside any package.</summary>
@@ -208,7 +211,7 @@ internal sealed partial class PlSqlLowering {
     }
 
     private void SetSite(Node node, PlSqlOperand source, string site) =>
-        _sites[(node.Id, true)] = new(site, source.Scope.Document, source.Range, source.Scope.Member);
+        _sites[(node.Id, true)] = new(site, source.Scope.Document.SpanOf(source.Range), source.Scope.Member);
 
     private Node TypeNode(ITypeDefinition type) {
         var node = new TypeDefinitionReference(type);

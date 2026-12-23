@@ -85,40 +85,38 @@ public class RoslynTreeLoweringTests {
     public async Task Lowering_UnsupportedConstructs_AreListedAsGaps() {
         const string source = """
             class C {
-                System.Func<int> L() => () => 1;
-                int[] A() => new[] { 1 };
+                long M(int x) => x;
+                object N(int x) {
+                    return new { Value = x };
+                }
             }
             """;
         var (result, report) = Read(source);
         var lowered = report.Documents.Single(static document => document.Document == "A.cs");
         var gaps = lowered.Gaps.Select(static gap => $"{gap.Construct} {gap.Code}").ToArray();
-        await Assert.That(gaps.Any(static gap => gap.Contains("LambdaExpression", StringComparison.Ordinal))).IsTrue();
-        await Assert.That(gaps.Any(static gap => gap.Contains("ImplicitArrayCreationExpression", StringComparison.Ordinal))).IsTrue();
-        // Unsupported constructs do not invent or remove public facts/coverage: the existing walker answer stands.
-        await Assert.That(result.Coverage.IsComplete).IsTrue();
+        await Assert.That(gaps.Any(static gap => gap.Contains("AnonymousObjectCreationExpression", StringComparison.Ordinal))).IsTrue();
+        // A construct the tree does not represent publishes no fact; the shared tree path is the only authority.
         await Assert.That(result.Conversions.Select(static fact => (fact.SourceType, fact.TargetType, fact.Site)))
-            .IsEquivalentTo([("lambda", "System.Func<int>", "return")]);
+            .IsEquivalentTo([("int", "long", "return")]);
     }
 
     [Test]
-    public async Task Lowering_RepeatedUnsupportedConstructs_KeepEachFallbackGapSpan() {
+    public async Task Lowering_RepeatedUnsupportedConstructs_KeepEachGapSpan() {
         const string source = """
             class C {
-                int M() {
-                    System.Func<int> a = () => 1;
-                    System.Func<int> b = () => 2;
-                    return a() + b();
+                object M(int x) {
+                    var a = new { Value = x };
+                    var b = new { Value = x };
+                    return a;
                 }
             }
             """;
         var (_, report) = Read(source);
         var lowered = report.Documents.Single(static document => document.Document == "A.cs");
-        var lambdaGaps = lowered.Gaps.Where(static gap => gap.Construct.Contains("LambdaExpression", StringComparison.Ordinal)).ToArray();
-        await Assert.That(lambdaGaps.Length).IsEqualTo(2);
-        await Assert.That(lambdaGaps.Select(static gap => gap.Span).Distinct().Count()).IsEqualTo(2);
-        var fallbacks = report.Gaps.Where(static gap => gap.Code == "walker-fallback").ToArray();
-        await Assert.That(fallbacks.Length).IsEqualTo(2);
-        await Assert.That(fallbacks.Select(static gap => gap.Span).Distinct().Count()).IsEqualTo(2);
+        var gaps = lowered.Gaps.Where(static gap => gap.Construct.Contains("AnonymousObjectCreationExpression", StringComparison.Ordinal)).ToArray();
+        await Assert.That(gaps.Length).IsEqualTo(2);
+        await Assert.That(gaps.Select(static gap => gap.Span).Distinct().Count()).IsEqualTo(2);
+        await Assert.That(report.Gaps.Any(static gap => gap.Code == "walker-fallback")).IsFalse();
     }
 
     [Test]
@@ -230,8 +228,8 @@ public class RoslynTreeLoweringTests {
             var total = result.Conversions.Count;
             var shared = report.TreeDerivedFacts.Count;
             await Assert.That(total).IsGreaterThan(0).Because($"{project} must publish conversions");
-            await Assert.That(shared * 2).IsGreaterThan(total)
-                .Because($"{project}: {shared} of {total} published facts must come from the shared pass on the lowered tree");
+            await Assert.That(shared).IsEqualTo(total)
+                .Because($"{project}: every published fact comes from the shared pass on the lowered tree");
         }
     }
 }

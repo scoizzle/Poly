@@ -395,7 +395,9 @@ public class RoslynCSharpFrontEndTests {
             "using System; unsafe class C { void M(byte b, short i) { Span<int> x = stackalloc int[b]; long* y = stackalloc long[] { i }; Span<long> z = stackalloc[] { i, 1L }; } }");
         await Assert.That(result.Coverage.Entries).IsEmpty();
         await Assert.That(result.Conversions.Select(static fact => $"{fact.SourceType} {fact.TargetType}")).IsEquivalentTo([
-            "stackalloc System.Span<int>", "byte int", "short long", "stackalloc System.Span<long>", "short long",
+            "stackalloc System.Span<int>", "byte int",
+            "stackalloc System.Span<long>", "short long",
+            "stackalloc System.Span<long>", "short long",
         ]);
     }
 

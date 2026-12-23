@@ -26,14 +26,14 @@ internal sealed class CSharpConversionCategories : IConversionCategoryRule {
             ConversionKind.NullableUnwrap =>
                 (CSharpConversionNames.NullableUnwrap, ConversionTraits.MayFail | UnderlyingTraits(conversion, system)),
             ConversionKind.NullableLifted => (CSharpConversionNames.NullableLifted, UnderlyingTraits(conversion, system)),
-            ConversionKind.Numeric or ConversionKind.NativeInteger => Numeric(source, target, conversion.IsImplicit, system),
+            ConversionKind.Numeric or ConversionKind.NativeInteger => Numeric(source, target, conversion, system),
             ConversionKind.EnumNumeric => (CSharpConversionNames.Enumeration, EnumTraits(source, target, conversion.IsImplicit)),
             // Nullable<T>'s own op_Explicit is how the platform states T? to T; C# defines it as the unwrap.
             ConversionKind.Declared when system.NullableOf(source) is { } underlying && system.IsSame(underlying, target) =>
                 (CSharpConversionNames.NullableUnwrap, ConversionTraits.MayFail),
             // decimal's numeric conversions are the CLR's op_* members, and still C#'s numeric conversions.
             ConversionKind.Declared => IsNumeric(source) && IsNumeric(target)
-                ? Numeric(source, target, conversion.IsImplicit, system)
+                ? Numeric(source, target, conversion, system)
                 : (CSharpConversionNames.UserDefined, ConversionTraits.None),
             ConversionKind.BuiltIn => (CSharpConversionNames.BuiltIn, ConversionTraits.None),
             _ => throw new UnreachableException($"no conversion of kind '{conversion.Kind}' is recorded."),
@@ -44,19 +44,20 @@ internal sealed class CSharpConversionCategories : IConversionCategoryRule {
         var source = system.NullableOf(conversion.SourceType) ?? conversion.SourceType;
         var target = system.NullableOf(conversion.TargetType) ?? conversion.TargetType;
         return conversion.InnerKind switch {
-            ConversionKind.Numeric or ConversionKind.NativeInteger => Numeric(source, target, conversion.IsImplicit, system).Traits,
+            ConversionKind.Numeric or ConversionKind.NativeInteger => Numeric(source, target, conversion, system).Traits,
             ConversionKind.Declared when IsNumeric(source) && IsNumeric(target) =>
-                Numeric(source, target, conversion.IsImplicit, system).Traits,
+                Numeric(source, target, conversion, system).Traits,
             ConversionKind.EnumNumeric => EnumTraits(source, target, conversion.IsImplicit),
             _ => ConversionTraits.None,
         };
     }
 
     private static (string Category, ConversionTraits Traits) Numeric(
-        ITypeDefinition source, ITypeDefinition target, bool isImplicit, ITypeSystem system) =>
-        CSharpConversionNames.Numeric(
-            ShapeOf(source), ShapeOf(target),
-            pairIsImplicit: system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit }, isImplicit);
+        ITypeDefinition source, ITypeDefinition target, ConversionMetadata conversion, ITypeSystem system) {
+        var pairIsImplicit = system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit };
+        var appliedImplicitly = conversion.IsImplicit && (pairIsImplicit || conversion.Constant is not null);
+        return CSharpConversionNames.Numeric(ShapeOf(source), ShapeOf(target), pairIsImplicit, appliedImplicitly);
+    }
 
     private static ConversionTraits EnumTraits(ITypeDefinition source, ITypeDefinition target, bool isImplicit) =>
         CSharpConversionNames.EnumTraits(IntegerShapeOf(source), IntegerShapeOf(target), isImplicit);

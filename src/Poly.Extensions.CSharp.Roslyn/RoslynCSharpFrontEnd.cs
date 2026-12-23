@@ -90,15 +90,14 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             report.Gaps.Add(new RoslynGap(
                 "AnalyzerBuilder", "local-wiring-until-shared-post-lowering-seam", null, null, null));
             foreach (var tree in trees) {
-                var walker = new ConversionWalker(
-                    tree.FilePath, compilation.GetSemanticModel(tree), compilation, membersWithErrors[tree], settings.IncludeExplicit);
-                walker.Walk(cancellationToken);
-                ledger.AddRange(walker.Ledger);
-                members += walker.Members.Count;
+                var coverage = new RoslynCoverage(tree.FilePath, compilation.GetSemanticModel(tree));
+                coverage.Walk(cancellationToken);
+                ledger.AddRange(coverage.Ledger);
+                members += coverage.Members.Count;
                 RoslynTreeDocument? lowered = null;
                 try {
                     lowered = RoslynTreeAnalyzer.Analyze(
-                        tree.FilePath, tree, compilation, settings.IncludeExplicit, cancellationToken);
+                        tree.FilePath, tree, compilation, settings.IncludeExplicit, membersWithErrors[tree], cancellationToken);
                     report.Documents.Add(lowered);
                 }
                 catch (InsufficientExecutionStackException) {
@@ -107,14 +106,11 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 catch (Exception exception) when (exception is not OperationCanceledException) {
                     report.Gaps.Add(new RoslynGap("document", "lowering-failed:" + exception.GetType().Name, tree.FilePath, null, null));
                 }
-                if (lowered is null) {
-                    facts.AddRange(walker.Facts);
+                if (lowered is null)
                     continue;
-                }
-                var (documentFacts, treeDerived, gaps) = RoslynFactReconciler.Reconcile(tree.FilePath, walker.Facts, lowered);
-                facts.AddRange(documentFacts);
-                report.TreeDerivedFacts.AddRange(treeDerived);
-                report.Gaps.AddRange(gaps);
+                facts.AddRange(lowered.TreeFacts);
+                report.TreeDerivedFacts.AddRange(lowered.TreeFacts);
+                report.Gaps.AddRange(lowered.Gaps);
             }
             return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
                 new CoverageLedger(ledger), members), report);
@@ -158,7 +154,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 ledger.Add(tree is null
                     ? new(CoverageEntryKind.ConstructNotWalked, "compilation", error.Id)
                     : new(CoverageEntryKind.DocumentHasErrors, "compilation", error.Id,
-                        Span: ConversionWalker.SpanOf(tree.FilePath, error.Location)));
+                        Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
             if (tree is null)
                 continue;
             var root = tree.GetRoot(cancellationToken);

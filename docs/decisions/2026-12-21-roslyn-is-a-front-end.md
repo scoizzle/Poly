@@ -19,9 +19,10 @@ references `Microsoft.CodeAnalysis`, and only `poly` and the tests reference it.
 - **It lowers internally to Poly's AST for analysis only.** Each document is lowered to the existing `Poly.AbstractSyntax`
   `Node` tree (an internal extension node only where C# has no existing form), and Poly's shared analysis pass runs over
   that tree with the shared resolved-type, resolved-member and conversion metadata. C#'s conversion vocabulary comes
-  through the shared type-system and category-rule interfaces (`CSharpConversionNames`). Anything the lowered tree cannot
-  yet match to the existing walker fact is kept from the existing implementation and recorded as a gap in the internal
-  gap list; unsupported constructs are explicit gaps, never silently skipped. There is no new public tree API.
+  through the shared type-system and category-rule interfaces (`CSharpConversionNames`). The lowered tree plus the
+  shared pass is the only source of published conversion facts: no parallel walker or classifier remains. Constructs the
+  tree cannot yet represent are recorded as explicit gaps in the internal gap list and publish no facts; they are never
+  silently skipped. There is no new public tree API.
 - **Nothing it produces is executed or generated.** The internal tree feeds no artifact and is not compiled or run, so it
   is not a second interpreter and not a second route to a program's meaning. The lowered Syntax module stays the only
   executable one. Wiring the local `AnalyzerBuilder` is a temporary gap until the shared post-lowering seam exists.
@@ -42,11 +43,12 @@ references `Microsoft.CodeAnalysis`, and only `poly` and the tests reference it.
   construct is a ledger entry even when no conversion is possible there.
 - A conversion the compiler applies without stating it in its public API is reported only where the operation tree implies
   it: the boxing of a value receiver is, `using` to `IDisposable` and the receiver of a type parameter's member are not.
-- Where the lowered tree expresses a conversion — including null literals, plain reference conversions on arguments,
-  returns and operands, properties, collection expressions, and the bodies of `foreach`, `try`, `switch` and `using` —
-  the shared analysis pass over the tree is the source of the published fact. A fact the shared pass cannot yet match
-  fact-for-fact stays with the existing conversion walker and is recorded as a `walker-fallback` gap; a fact only the
-  shared pass finds is not published and is recorded as a `tree-only` gap. Remaining gaps include lambdas, switch
-  expressions, `is` patterns, foreach element conversions, null-to-nullable-value conversions (a shared rule-table
-  limitation), and constructs with no lowered node form. The shared post-lowering ingestion seam (owned by the
-  Ingestion branch) replaces this module's local `AnalyzerBuilder` wiring when it lands.
+- Every published fact comes from the shared conversion pass over the lowered tree: literals, reference and boxing
+  conversions, lambdas, constructor initializers, conditional access, `is`/`is not` patterns, switch expressions,
+  collection expressions, tuples, deconstruction, compound assignments, increments, interpolated strings, query
+  clauses, attributes, local functions and the bodies of `foreach`, `try`, `switch`, `using`, `lock` and operators.
+  Constructs the lowering cannot yet represent — currently argument modifiers (`ref`, `out`, named arguments) and
+  constructs with no lowered node form — are explicit gaps in the internal gap list and publish no facts. The narrow
+  operation walk still records excluded operation kinds, invalid conversion operations and error-typed conversion sites
+  in the public coverage ledger, and counts members; it publishes no conversion fact. The shared post-lowering ingestion
+  seam (owned by the Ingestion branch) replaces this module's local `AnalyzerBuilder` wiring when it lands.

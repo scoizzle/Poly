@@ -45,7 +45,8 @@ internal sealed class RoslynTreeReport {
 
 internal static class RoslynTreeAnalyzer {
     public static RoslynTreeDocument Analyze(
-        string document, SyntaxTree tree, CSharpCompilation compilation, bool includeExplicit, CancellationToken cancellationToken) {
+        string document, SyntaxTree tree, CSharpCompilation compilation, bool includeExplicit,
+        IReadOnlySet<string>? errorMembers, CancellationToken cancellationToken) {
         var model = compilation.GetSemanticModel(tree);
         var types = new RoslynTypeSystem(compilation);
         var lowering = new RoslynLowering(document, tree, model, compilation, types, cancellationToken);
@@ -74,8 +75,13 @@ internal static class RoslynTreeAnalyzer {
                     null));
                 continue;
             }
-            facts.Add(ConversionFactAdapter.From(
-                conversion, analysis.TypeSystem, RoslynCSharpFrontEnd.LanguageName, site.Span, site.Name, site.Member));
+            var fact = ConversionFactAdapter.From(
+                conversion, analysis.TypeSystem, RoslynCSharpFrontEnd.LanguageName, site.Span, site.Name, site.Member);
+            if (site.Member is not null && errorMembers?.Contains(site.Member) == true)
+                fact = new ConversionFact(fact.Language, fact.Span, fact.SourceType, fact.TargetType, fact.Kind,
+                    fact.IsImplicit, fact.Site, fact.InnerKind, fact.Category,
+                    fact.Traits | ConversionTraits.UnsoundRegion, fact.Method, fact.Member, fact.Constant, fact.Occurrence);
+            facts.Add(fact);
         }
         return new RoslynTreeDocument {
             Document = document,
@@ -85,53 +91,4 @@ internal static class RoslynTreeAnalyzer {
             TreeFacts = facts,
         };
     }
-}
-
-internal static class RoslynFactReconciler {
-    public static (List<ConversionFact> Facts, List<ConversionFact> TreeDerived, List<RoslynGap> Gaps) Reconcile(
-        string document, IReadOnlyList<ConversionFact> walked, RoslynTreeDocument tree) {
-        var remaining = tree.TreeFacts.ToList();
-        var facts = new List<ConversionFact>(walked.Count);
-        var treeDerived = new List<ConversionFact>();
-        var gaps = new List<RoslynGap>(tree.Gaps);
-        var gapKeys = new HashSet<(string Construct, string Code, SourceSpan? Span, string? Member)>();
-        foreach (var gap in tree.Gaps)
-            gapKeys.Add((gap.Construct, gap.Code, gap.Span, gap.Member));
-        foreach (var fact in walked) {
-            var index = remaining.FindIndex(candidate => SameFact(candidate, fact));
-            if (index >= 0) {
-                var candidate = remaining[index];
-                remaining.RemoveAt(index);
-                facts.Add(candidate);
-                treeDerived.Add(candidate);
-                continue;
-            }
-            facts.Add(fact);
-            RecordGap($"walker-fallback:{fact.Site}:{fact.Kind}:{fact.Category ?? "none"}", "walker-fallback", fact.Span, fact.Member);
-        }
-        foreach (var extra in remaining)
-            RecordGap($"tree-only:{extra.Site}:{extra.Kind}:{extra.Category ?? "none"}", "tree-only", extra.Span, extra.Member);
-        return (facts, treeDerived, gaps);
-
-        void RecordGap(string construct, string code, SourceSpan span, string? member) {
-            if (!gapKeys.Add((construct, code, span, member)))
-                return;
-            gaps.Add(new RoslynGap(construct, code, document, span, member));
-        }
-    }
-
-    private static bool SameFact(ConversionFact left, ConversionFact right) =>
-        left.Language == right.Language
-        && left.Span == right.Span
-        && left.SourceType == right.SourceType
-        && left.TargetType == right.TargetType
-        && left.Kind == right.Kind
-        && left.IsImplicit == right.IsImplicit
-        && left.Site == right.Site
-        && left.InnerKind == right.InnerKind
-        && left.Category == right.Category
-        && left.Traits == right.Traits
-        && left.Method == right.Method
-        && left.Member == right.Member
-        && left.Constant == right.Constant;
 }

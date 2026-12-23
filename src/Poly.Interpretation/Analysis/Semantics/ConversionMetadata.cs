@@ -114,14 +114,96 @@ internal static class ConversionRecorder {
         ITypeDefinition? targetType,
         bool isImplicit,
         Node? constantSource = null,
-        SourceLocation? span = null) {
+        SourceLocation? span = null,
+        bool allowExplicitPair = false,
+        Node? preOperandNode = null) {
         if (sourceType is null || targetType is null)
             return;
         if (isImplicit && context.TypeSystem.IsSame(sourceType, targetType))
             return;
         var constant = constantSource is null ? null : ConversionRules.ConstantValueOf(context, constantSource);
+        if (DecomposeDeclared(context, node, sourceType, targetType, isImplicit, constantSource, constant, span, preOperandNode))
+            return;
+        RecordCore(context, node, sourceType, targetType, isImplicit, constant, span, allowExplicitPair);
+    }
+
+    private static bool DecomposeDeclared(
+        AnalysisContext context,
+        Node node,
+        ITypeDefinition sourceType,
+        ITypeDefinition targetType,
+        bool isImplicit,
+        Node? constantSource,
+        object? constant,
+        SourceLocation? span,
+        Node? preOperandNode) {
+        if (constantSource is null && constant is null)
+            constant = ConversionRules.ConstantValueOf(context, constantSource);
         var classification = ConversionRules.Classify(
-            context.TypeSystem, sourceType, targetType, explicitAllowed: !isImplicit, constant);
+            context.TypeSystem, sourceType, targetType, explicitAllowed: true, constant);
+        if (classification.Kind is not ConversionKind.Declared || classification.Method is not { } method
+            || method.Parameters.ToArray() is not [var parameter])
+            return false;
+        var system = context.TypeSystem;
+        var parameterType = parameter.ParameterTypeDefinition;
+        var resultType = method.MemberTypeDefinition;
+        if (system.NullableOf(sourceType) is not null || system.NullableOf(targetType) is not null
+            || system.NullableOf(parameterType) is not null || system.NullableOf(resultType) is not null)
+            return false;
+        var parts = new List<(ITypeDefinition Source, ITypeDefinition Target, bool Implicit, bool AllowExplicit, object? Constant, Node Node)>();
+        var source = sourceType;
+        if (!system.IsSame(sourceType, parameterType)) {
+            var pre = ConversionRules.Classify(system, sourceType, parameterType, explicitAllowed: true, constant);
+            if (!pre.Exists || pre.Kind is ConversionKind.Declared or ConversionKind.Identity)
+                return false;
+            parts.Add((sourceType, parameterType, true, true, (object?)constant, preOperandNode ?? node));
+            source = parameterType;
+        }
+        var result = resultType;
+        if (!system.IsSame(source, result)) {
+            var op = ConversionRules.Classify(system, source, result, explicitAllowed: true, constant: null);
+            if (!op.Exists)
+                return false;
+            var opKind = system.Conversion(source, result)?.Kind;
+            var opImplicit = opKind is not ConversionOperatorKind.Explicit && op.Kind is not ConversionKind.ExplicitReference;
+            parts.Add((source, result, opImplicit, !opImplicit, null, node));
+        }
+        else {
+            var op = ConversionRules.Classify(system, source, result, explicitAllowed: true, constant: null);
+            if (!op.Exists)
+                return false;
+        }
+        if (!system.IsSame(result, targetType)) {
+            var postExplicit = ConversionRules.Classify(system, result, targetType, explicitAllowed: false, constant: null);
+            var postAny = ConversionRules.Classify(system, result, targetType, explicitAllowed: true, constant: null);
+            if (!postAny.Exists)
+                return false;
+            var postImplicit = postExplicit.Exists;
+            parts.Add((result, targetType, postImplicit, true, null, node));
+        }
+        if (parts.Count == 0) {
+            var opKind = system.Conversion(sourceType, targetType)?.Kind;
+            var opImplicit = opKind is not ConversionOperatorKind.Explicit;
+            RecordCore(context, node, sourceType, targetType, opImplicit, constant, span, !opImplicit);
+            return true;
+        }
+        foreach (var part in parts)
+            RecordCore(context, part.Node, part.Source, part.Target, part.Implicit, part.Constant,
+                part.Node.Location ?? span, part.AllowExplicit);
+        return true;
+    }
+
+    private static void RecordCore(
+        AnalysisContext context,
+        Node node,
+        ITypeDefinition sourceType,
+        ITypeDefinition targetType,
+        bool isImplicit,
+        object? constant,
+        SourceLocation? span,
+        bool allowExplicitPair) {
+        var classification = ConversionRules.Classify(
+            context.TypeSystem, sourceType, targetType, explicitAllowed: !isImplicit || allowExplicitPair, constant);
         if (!classification.Exists
             || (isImplicit && classification.Kind is ConversionKind.Identity))
             return;

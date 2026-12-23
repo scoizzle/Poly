@@ -34,6 +34,23 @@ internal sealed record RoslynExpressionFormNode(
     public override string ToString() => $"<{Form}>";
 }
 
+/// <summary>One implicit conversion site the lowering states explicitly, using the shared conversion rules to
+/// classify it. The target (and optionally the source, for a spread's element type) is a node carrying the resolved
+/// type; the operand stays a child so conversions inside it are still seen.</summary>
+internal sealed record RoslynConversionFormNode(
+    string Form, Node Value, Node? SourceType, Node TargetType) : ExtensionNode, IImplicitConversionNode {
+    public override IEnumerable<Node> Children => [Value];
+    public override string ToString() => $"<conversion:{Form}>";
+}
+
+/// <summary>A constructor initializer (<c>: this(...)</c> or <c>: base(...)</c>) with lowered argument nodes. The
+/// resolved constructor supplies the parameter types to the shared conversion pass.</summary>
+internal sealed record RoslynConstructorInitializerNode(
+    string Kind, IReadOnlyList<Node> Arguments) : ExtensionNode, IArgumentConversionNode {
+    public override IEnumerable<Node> Children => Arguments;
+    public override string ToString() => $"<constructor-initializer {Kind}>";
+}
+
 internal sealed class RoslynLoweredDocument {
     public required string Document { get; init; }
     public required CompilationUnitNode Root { get; init; }
@@ -48,7 +65,7 @@ internal sealed class RoslynLoweredDocument {
 /// analysis-only: it carries source locations, resolved Roslyn types and members, and explicit gaps for constructs that
 /// have no Poly node form yet.
 /// </summary>
-internal sealed class RoslynLowering {
+internal sealed partial class RoslynLowering {
     private readonly string _document;
     private readonly SyntaxTree _tree;
     private readonly SemanticModel _model;
@@ -59,8 +76,13 @@ internal sealed class RoslynLowering {
     private readonly List<(Node Node, ITypeMember Member)> _memberFacts = [];
     private readonly Dictionary<(NodeId Node, bool IsImplicit), RoslynSite> _sites = [];
     private readonly List<RoslynGap> _gaps = [];
+    private readonly List<Node> _extraNodes = [];
     private readonly HashSet<(string? Member, string Construct, string Code, int Start, int End)> _gapKeys = [];
     private string? _currentMember;
+    private Node? _conditionalReceiver;
+    private ITypeSymbol? _localFunctionReturnType;
+    private bool _inLocalFunction;
+    private Dictionary<string, ITypeSymbol> _queryVariables = new(StringComparer.Ordinal);
 
     public RoslynLowering(
         string document, SyntaxTree tree, SemanticModel model, CSharpCompilation compilation, RoslynTypeSystem types,
@@ -76,6 +98,7 @@ internal sealed class RoslynLowering {
     public RoslynLoweredDocument Lower() {
         _cancellationToken.ThrowIfCancellationRequested();
         var root = (CompilationUnitSyntax)_tree.GetRoot(_cancellationToken);
+        LowerAttributes(root.AttributeLists);
         var usings = new List<string>();
         foreach (var directive in root.Usings)
             usings.Add(directive.Name?.ToString() ?? directive.ToString());
@@ -84,6 +107,8 @@ internal sealed class RoslynLowering {
         var firstNamespace = default(string);
         foreach (var member in root.Members)
             LowerTopLevel(member, null, types, statements, ref firstNamespace);
+        if (_extraNodes.Count > 0)
+            statements.AddRange(_extraNodes);
         var unit = new CompilationUnitNode(usings, firstNamespace, types, statements.Count > 0 ? statements : null);
         var located = Stamp(unit, root, ConversionSites.Operand);
         return new RoslynLoweredDocument {
@@ -124,6 +149,9 @@ internal sealed class RoslynLowering {
                     }
                     return;
                 }
+            case EnumDeclarationSyntax @enum:
+                LowerEnumDeclaration(@enum, @namespace, types);
+                return;
             case BaseTypeDeclarationSyntax other:
                 Gap(other, other.Kind().ToString(), "type-declaration");
                 return;
@@ -139,6 +167,20 @@ internal sealed class RoslynLowering {
         if (symbol is null) {
             Gap(declaration, "unbound-type");
             return;
+        }
+        LowerAttributes(declaration.AttributeLists);
+        if (declaration.TypeParameterList is { } typeParameters) {
+            var outer = CSharpSpelling.MemberOf(declaration, _model);
+            foreach (var parameter in typeParameters.Parameters) {
+                var previous = _currentMember;
+                _currentMember = outer;
+                try {
+                    LowerAttributes(parameter.AttributeLists);
+                }
+                finally {
+                    _currentMember = previous;
+                }
+            }
         }
         var fields = new List<FieldDefinitionNode>();
         var methods = new List<MethodDefinitionNode>();
@@ -166,6 +208,30 @@ internal sealed class RoslynLowering {
                     if (LowerIndexer(indexer) is { } loweredIndexer)
                         properties.Add(loweredIndexer);
                     break;
+                case OperatorDeclarationSyntax @operator:
+                    if (LowerFunctionDeclaration(@operator, @namespace, types) is { } loweredOperator)
+                        methods.Add(loweredOperator);
+                    break;
+                case ConversionOperatorDeclarationSyntax conversionOperator:
+                    if (LowerFunctionDeclaration(conversionOperator, @namespace, types) is { } loweredConversion)
+                        methods.Add(loweredConversion);
+                    break;
+                case DestructorDeclarationSyntax destructor:
+                    if (LowerFunctionDeclaration(destructor, @namespace, types) is { } loweredDestructor)
+                        methods.Add(loweredDestructor);
+                    break;
+                case EventDeclarationSyntax @event:
+                    LowerEvent(@event, methods);
+                    break;
+                case EventFieldDeclarationSyntax eventField:
+                    LowerEventField(eventField);
+                    break;
+                case DelegateDeclarationSyntax @delegate:
+                    LowerDelegate(@delegate, methods);
+                    break;
+                case EnumDeclarationSyntax @enum:
+                    LowerEnumDeclaration(@enum, @namespace, types);
+                    break;
                 case TypeDeclarationSyntax nested:
                     LowerTypeDeclaration(nested, @namespace, types);
                     break;
@@ -187,6 +253,24 @@ internal sealed class RoslynLowering {
             .Where(static item => item.TypeKind is not TypeKind.Error)
             .Select(item => LowerTypeFromSymbol(item, declaration, "operand"))
             .ToArray();
+        if (declaration.BaseList is { } baseList) {
+            foreach (var primaryBase in baseList.Types.OfType<PrimaryConstructorBaseTypeSyntax>()) {
+                var previous = _currentMember;
+                _currentMember = CSharpSpelling.MemberOf(primaryBase, _model);
+                try {
+                    var targetConstructor = _model.GetSymbolInfo(primaryBase, _cancellationToken).Symbol as IMethodSymbol;
+                    var arguments = primaryBase.ArgumentList.Arguments
+                        .Select(argument => LowerExpression(argument.Expression, ConversionSites.Argument))
+                        .ToArray();
+                    _extraNodes.Add(Stamp(new RoslynConstructorInitializerNode(primaryBase.Kind().ToString(), arguments),
+                        primaryBase, ConversionSites.Argument,
+                        resolvedMember: targetConstructor is null ? null : new RoslynConstructor(targetConstructor, _types)));
+                }
+                finally {
+                    _currentMember = previous;
+                }
+            }
+        }
         var modifiers = declaration.Modifiers;
         var access = RoslynMethod.AccessModifierOf(symbol);
         var primaryParameters = declaration.ParameterList is { } parameterList
@@ -216,6 +300,7 @@ internal sealed class RoslynLowering {
         var isStatic = modifiers.Any(SyntaxKind.StaticKeyword);
         var isReadOnly = modifiers.Any(SyntaxKind.ReadOnlyKeyword);
         var isVolatile = modifiers.Any(SyntaxKind.VolatileKeyword);
+        LowerAttributes(declaration.AttributeLists);
         foreach (var variable in declaration.Declaration.Variables) {
             _cancellationToken.ThrowIfCancellationRequested();
             var previous = _currentMember;
@@ -249,6 +334,7 @@ internal sealed class RoslynLowering {
         var previous = _currentMember;
         _currentMember = CSharpSpelling.MemberOf(declaration, _model);
         try {
+            LowerAttributes(declaration.AttributeLists);
             var type = LowerType(declaration.Type, symbol.Type);
             var initializerValue = declaration.Initializer is { } init
                 ? LowerExpression(init.Value, ConversionSites.Initializer)
@@ -287,6 +373,7 @@ internal sealed class RoslynLowering {
         var previous = _currentMember;
         _currentMember = CSharpSpelling.MemberOf(declaration, _model);
         try {
+            LowerAttributes(declaration.AttributeLists);
             var type = LowerType(declaration.Type, symbol.Type);
             var parameters = declaration.ParameterList.Parameters.Select(parameter => LowerParameter(parameter)).ToArray();
             PropertyGetterDefinitionNode? getter = null;
@@ -340,6 +427,7 @@ internal sealed class RoslynLowering {
         var previous = _currentMember;
         _currentMember = CSharpSpelling.MemberOf(declaration, _model);
         try {
+            LowerAttributes(declaration.AttributeLists);
             var returnType = LowerType(declaration.ReturnType, symbol.ReturnType);
             var parameters = declaration.ParameterList.Parameters
                 .Select(parameter => LowerParameter(parameter))
@@ -354,7 +442,8 @@ internal sealed class RoslynLowering {
                 body = Stamp(ret, valueSyntax, ConversionSites.Return, type: symbol.ReturnType, conversionSyntax: valueSyntax);
             }
             else if (declaration.Modifiers.Any(SyntaxKind.PartialKeyword) || declaration.Modifiers.Any(SyntaxKind.AbstractKeyword)
-                || declaration.Modifiers.Any(SyntaxKind.ExternKeyword)) {
+                || declaration.Modifiers.Any(SyntaxKind.ExternKeyword) || symbol.IsAbstract || symbol.IsExtern
+                || symbol.ContainingType.TypeKind is TypeKind.Interface) {
                 // A declaration without a body has nothing to lower; the syntax form itself is represented.
             }
             else {
@@ -385,17 +474,30 @@ internal sealed class RoslynLowering {
         var previous = _currentMember;
         _currentMember = CSharpSpelling.MemberOf(declaration, _model);
         try {
-            if (declaration.Initializer is not null) {
-                Gap(declaration.Initializer, "constructor-initializer");
-            }
+            LowerAttributes(declaration.AttributeLists);
             var parameters = declaration.ParameterList.Parameters.Select(parameter => LowerParameter(parameter)).ToArray();
             Node? body = null;
             if (declaration.Body is { } block)
                 body = LowerBlock(block);
-            else
+            else if (declaration.ExpressionBody is { } expressionBody)
+                body = LowerExpression(expressionBody.Expression, ConversionSites.Operand);
+            else if (!symbol.IsExtern && !symbol.IsAbstract)
                 Gap(declaration, "constructor-without-body");
+            var children = new List<Node>();
+            if (declaration.Initializer is { } initializerSyntax) {
+                var targetConstructor = _model.GetSymbolInfo(initializerSyntax, _cancellationToken).Symbol as IMethodSymbol;
+                var arguments = initializerSyntax.ArgumentList.Arguments
+                    .Select(argument => LowerExpression(argument.Expression, ConversionSites.Argument))
+                    .ToArray();
+                children.Add(Stamp(new RoslynConstructorInitializerNode(initializerSyntax.Kind().ToString(), arguments),
+                    initializerSyntax, ConversionSites.Argument,
+                    resolvedMember: targetConstructor is null ? null : new RoslynConstructor(targetConstructor, _types)));
+            }
+            if (body is not null)
+                children.Add(body);
             var constructor = new ConstructorDefinitionNode(
-                parameters, body, AccessModifier: RoslynMethod.AccessModifierOf(symbol));
+                parameters, children.Count > 0 ? new RoslynExpressionFormNode("ConstructorBody", children) : null,
+                AccessModifier: RoslynMethod.AccessModifierOf(symbol));
             return (ConstructorDefinitionNode)Stamp(constructor, declaration, ConversionSites.Operand);
         }
         finally {
@@ -404,6 +506,7 @@ internal sealed class RoslynLowering {
     }
 
     private Parameter LowerParameter(ParameterSyntax syntax) {
+        LowerAttributes(syntax.AttributeLists);
         var symbol = _model.GetDeclaredSymbol(syntax, _cancellationToken) as IParameterSymbol;
         var type = symbol?.Type ?? (syntax.Type is { } parameterType ? _model.GetTypeInfo(parameterType, _cancellationToken).Type : null);
         var typeNode = syntax.Type is not null ? LowerType(syntax.Type, type) : null;
@@ -435,7 +538,8 @@ internal sealed class RoslynLowering {
                         variable, ConversionSites.Operand, type: symbol?.Type);
                     variables.Add(variableNode);
                     if (variable.Initializer is { } initializer) {
-                        var value = LowerExpression(initializer.Value, ConversionSites.Initializer);
+                        var value = WrapNaturalDelegate(
+                            LowerExpression(initializer.Value, ConversionSites.Initializer), initializer.Value, symbol?.Type);
                         var assignment = new Assignment(variableNode, value);
                         nodes.Add(Stamp(
                             assignment, initializer, ConversionSites.Initializer, type: symbol?.Type,
@@ -462,6 +566,11 @@ internal sealed class RoslynLowering {
             case ReturnStatementSyntax ret: {
                     var valueSyntax = ret.Expression;
                     var value = valueSyntax is null ? null : LowerExpression(valueSyntax, ConversionSites.Return);
+                    if (_inLocalFunction) {
+                        if (value is not null && valueSyntax is not null)
+                            value = WrapConversion(value, null, _localFunctionReturnType, valueSyntax, ConversionSites.Return);
+                        return Stamp(new RoslynExpressionFormNode("LocalReturn", value is null ? [] : [value]), ret, ConversionSites.Return);
+                    }
                     var node = new Return(value);
                     return Stamp(node, ret, ConversionSites.Return, conversionSyntax: valueSyntax);
                 }
@@ -517,15 +626,18 @@ internal sealed class RoslynLowering {
                     return Stamp(node, loop, ConversionSites.Operand);
                 }
             case ForEachStatementSyntax loop: {
-                    var collection = LowerExpression(loop.Expression, ConversionSites.Operand);
+                    var collection = LowerExpression(loop.Expression, ConversionSites.ForEach);
                     var symbol = _model.GetDeclaredSymbol(loop, _cancellationToken) as ILocalSymbol;
                     var loopVariable = (Variable)Stamp(
                         new Variable(loop.Identifier.ValueText), loop, ConversionSites.Operand, type: symbol?.Type);
                     Node? declaredType = loop.Type is IdentifierNameSyntax { Identifier.ValueText: "var" }
                         ? null : LowerType(loop.Type, symbol?.Type);
                     var body = LowerStatement(loop.Statement);
-                    return Stamp(new ForEachLoop(loopVariable, collection, body, DeclaredType: declaredType), loop, ConversionSites.Operand);
+                    return Stamp(new ForEachLoop(loopVariable, collection, body, DeclaredType: declaredType), loop,
+                        ConversionSites.ForEach, conversionSyntax: loop.Type);
                 }
+            case ForEachVariableStatementSyntax loop:
+                return LowerForEachVariableStatement(loop);
             case CommonForEachStatementSyntax loop:
                 return Unsupported(statement, "statement",
                     LowerExpression(loop.Expression, ConversionSites.Operand), LowerStatement(loop.Statement));
@@ -568,7 +680,8 @@ internal sealed class RoslynLowering {
                     var value = yield.IsKind(SyntaxKind.YieldReturnStatement) && yield.Expression is { } expression
                         ? LowerExpression(expression, ConversionSites.Operand)
                         : null;
-                    return Stamp(new YieldStatement(value), yield, ConversionSites.Operand);
+                    return Stamp(new YieldStatement(value), yield, ConversionSites.Return,
+                        conversionSyntax: yield.Expression ?? (SyntaxNode)yield);
                 }
             case CheckedStatementSyntax checkedBlock:
                 return LowerBlock(checkedBlock.Block);
@@ -578,8 +691,15 @@ internal sealed class RoslynLowering {
                     var expression = @throw.Expression is { } e ? LowerThrowOperand(e) : new Constant(null);
                     return Stamp(new ThrowStatement(expression), @throw, ConversionSites.Operand);
                 }
+            case LockStatementSyntax lockStatement:
+                return Stamp(new RoslynExpressionFormNode(lockStatement.Kind().ToString(), [
+                    LowerExpression(lockStatement.Expression, ConversionSites.Operand),
+                    LowerStatement(lockStatement.Statement),
+                ]), lockStatement, ConversionSites.Operand);
             case EmptyStatementSyntax:
                 return Stamp(new Block([]), statement, ConversionSites.Operand);
+            case LocalFunctionStatementSyntax localFunction:
+                return LowerLocalFunction(localFunction);
             default:
                 return Unsupported(statement, "statement", LowerNestedChildren(statement));
         }
@@ -587,6 +707,8 @@ internal sealed class RoslynLowering {
 
     private Node LowerSwitchStatement(SwitchStatementSyntax statement) {
         var value = LowerExpression(statement.Expression, ConversionSites.Operand);
+        var subjectType = _model.GetTypeInfo(statement.Expression, _cancellationToken).Type
+            ?? _model.GetTypeInfo(statement.Expression, _cancellationToken).ConvertedType;
         var cases = new List<SwitchCase>();
         Node? defaultCase = null;
         foreach (var section in statement.Sections) {
@@ -599,8 +721,10 @@ internal sealed class RoslynLowering {
                     continue;
                 }
                 Node pattern = label switch {
-                    CaseSwitchLabelSyntax constant => LowerExpression(constant.Value, ConversionSites.Operand),
-                    CasePatternSwitchLabelSyntax patternLabel => LowerPattern(patternLabel.Pattern),
+                    CaseSwitchLabelSyntax constant => WrapConversion(
+                        LowerExpression(constant.Value, ConversionSites.Operand), null, subjectType,
+                        constant.Value, ConversionSites.Operand),
+                    CasePatternSwitchLabelSyntax patternLabel => LowerPattern(patternLabel.Pattern, subjectType, ConversionSites.Operand),
                     _ => Unsupported(label, "pattern"),
                 };
                 if (label is CasePatternSwitchLabelSyntax { WhenClause: { } when })
@@ -653,7 +777,8 @@ internal sealed class RoslynLowering {
                 variable, ConversionSites.Operand, type: symbol?.Type);
             variables.Add(variableNode);
             if (variable.Initializer is { } initializer) {
-                var value = LowerExpression(initializer.Value, ConversionSites.Initializer);
+                var value = WrapNaturalDelegate(
+                    LowerExpression(initializer.Value, ConversionSites.Initializer), initializer.Value, symbol?.Type);
                 nodes.Add(Stamp(
                     new Assignment(variableNode, value), initializer, ConversionSites.Initializer, type: symbol?.Type,
                     conversionSyntax: initializer.Value));
@@ -678,7 +803,7 @@ internal sealed class RoslynLowering {
             case DefaultExpressionSyntax @default: {
                     var type = _model.GetTypeInfo(@default, _cancellationToken).Type;
                     var target = LowerType(@default.Type, type);
-                    return Stamp(new Default(target), @default, site, typeDefinition: _types.Form(RoslynFormKind.Default));
+                    return Stamp(new Default(target), @default, site, type: type);
                 }
             case IdentifierNameSyntax identifier:
                 return LowerIdentifier(identifier, site);
@@ -714,40 +839,73 @@ internal sealed class RoslynLowering {
                 }
             case ElementAccessExpressionSyntax access:
                 return LowerElementAccess(access, site);
+            case RangeExpressionSyntax range: {
+                    var left = range.LeftOperand is { } l
+                        ? WrapConversion(LowerExpression(l, ConversionSites.Operand), null,
+                            _model.GetTypeInfo(l, _cancellationToken).ConvertedType, l, ConversionSites.Operand)
+                        : Stamp(new RoslynExpressionFormNode("Omitted", []), range, ConversionSites.Operand);
+                    var right = range.RightOperand is { } r
+                        ? WrapConversion(LowerExpression(r, ConversionSites.Operand), null,
+                            _model.GetTypeInfo(r, _cancellationToken).ConvertedType, r, ConversionSites.Operand)
+                        : Stamp(new RoslynExpressionFormNode("Omitted", []), range, ConversionSites.Operand);
+                    return Stamp(new RoslynExpressionFormNode(range.Kind().ToString(), [left, right]),
+                        range, site, type: _model.GetTypeInfo(range, _cancellationToken).Type);
+                }
             case AwaitExpressionSyntax awaitExpression:
                 return Stamp(new Await(LowerExpression(awaitExpression.Expression, ConversionSites.Operand)),
                     awaitExpression, site, type: _model.GetTypeInfo(awaitExpression, _cancellationToken).Type);
             case CollectionExpressionSyntax collection:
                 return LowerCollectionExpression(collection, site);
-            case AnonymousObjectCreationExpressionSyntax or QueryExpressionSyntax or LambdaExpressionSyntax
-                or SimpleLambdaExpressionSyntax or ParenthesizedLambdaExpressionSyntax or SwitchExpressionSyntax
-                or InterpolatedStringExpressionSyntax or IsPatternExpressionSyntax
-                or StackAllocArrayCreationExpressionSyntax or ImplicitStackAllocArrayCreationExpressionSyntax
-                or ArrayCreationExpressionSyntax or ImplicitArrayCreationExpressionSyntax:
+            case TypeOfExpressionSyntax typeOf: {
+                    var type = LowerType(typeOf.Type, _model.GetTypeInfo(typeOf, _cancellationToken).Type);
+                    return Stamp(new TypeOf(type), typeOf, site,
+                        type: _model.GetTypeInfo(typeOf, _cancellationToken).Type);
+                }
+            case InterpolatedStringExpressionSyntax interpolated:
+                return LowerInterpolatedString(interpolated, site);
+            case SimpleLambdaExpressionSyntax simpleLambda:
+                return LowerLambda(simpleLambda, site);
+            case ParenthesizedLambdaExpressionSyntax parenthesizedLambda:
+                return LowerLambda(parenthesizedLambda, site);
+            case AnonymousMethodExpressionSyntax anonymousMethod:
+                return LowerLambda(anonymousMethod, site);
+            case SwitchExpressionSyntax switchExpression:
+                return LowerSwitchExpression(switchExpression, site);
+            case IsPatternExpressionSyntax isPattern:
+                return LowerIsPattern(isPattern, site);
+            case ConditionalAccessExpressionSyntax conditionalAccess:
+                return LowerConditionalAccess(conditionalAccess, site);
+            case TupleExpressionSyntax tuple:
+                return LowerTuple(tuple, site);
+            case StackAllocArrayCreationExpressionSyntax stackAlloc:
+                return LowerStackAlloc(stackAlloc, site);
+            case ImplicitStackAllocArrayCreationExpressionSyntax implicitStackAlloc:
+                return LowerStackAlloc(implicitStackAlloc, site);
+            case ArrayCreationExpressionSyntax arrayCreation:
+                return LowerArrayCreation(arrayCreation, site);
+            case ImplicitArrayCreationExpressionSyntax implicitArray:
+                return LowerArrayCreation(implicitArray, site);
+            case MemberBindingExpressionSyntax memberBinding:
+                return LowerConditionalMember(memberBinding, site);
+            case ElementBindingExpressionSyntax elementBinding:
+                return LowerConditionalElement(elementBinding, site);
+            case DeclarationExpressionSyntax declaration:
+                return LowerDeclarationExpression(declaration, site);
+            case CheckedExpressionSyntax checkedExpression:
+                return LowerExpression(checkedExpression.Expression, site);
+            case TypeSyntax typeSyntax:
+                return LowerType(typeSyntax, _model.GetTypeInfo(typeSyntax, _cancellationToken).Type);
+            case WithExpressionSyntax withExpression:
+                return LowerWithExpression(withExpression, site);
+            case QueryExpressionSyntax query:
+                return LowerQueryExpression(query, site);
+            case AnonymousObjectCreationExpressionSyntax:
                 return Unsupported(expression, "expression");
             default:
                 return Unsupported(expression, "expression");
         }
     }
 
-    private Node LowerCollectionExpression(CollectionExpressionSyntax collection, string site) {
-        var operands = new List<Node>();
-        foreach (var element in collection.Elements) {
-            switch (element) {
-                case ExpressionElementSyntax expression:
-                    operands.Add(LowerExpression(expression.Expression, ConversionSites.Operand));
-                    break;
-                case SpreadElementSyntax spread:
-                    operands.Add(LowerExpression(spread.Expression, ConversionSites.Operand));
-                    break;
-                default:
-                    operands.AddRange(LowerNestedChildren(element));
-                    break;
-            }
-        }
-        var node = new RoslynExpressionFormNode(collection.Kind().ToString(), operands);
-        return Stamp(node, collection, site, typeDefinition: _types.Form(RoslynFormKind.CollectionExpression));
-    }
 
     private Node LowerLiteral(LiteralExpressionSyntax literal, string site) {
         if (literal.IsKind(SyntaxKind.NullLiteralExpression))
@@ -763,6 +921,10 @@ internal sealed class RoslynLowering {
 
     private Node LowerPostfix(PostfixUnaryExpressionSyntax postfix, string site) {
         var operand = LowerExpression(postfix.Operand, ConversionSites.Operand);
+        if (postfix.Kind() is SyntaxKind.PostIncrementExpression or SyntaxKind.PostDecrementExpression) {
+            var type = _model.GetTypeInfo(postfix, _cancellationToken).Type;
+            return Stamp(new RoslynExpressionFormNode(postfix.Kind().ToString(), [operand]), postfix, site, type: type);
+        }
         if (postfix.IsKind(SyntaxKind.SuppressNullableWarningExpression)) {
             var type = _model.GetTypeInfo(postfix, _cancellationToken).Type;
             if (postfix.Operand is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression })
@@ -778,6 +940,10 @@ internal sealed class RoslynLowering {
         var info = _model.GetSymbolInfo(identifier, _cancellationToken);
         var symbol = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
         var type = _model.GetTypeInfo(identifier, _cancellationToken).Type;
+        if (_queryVariables.TryGetValue(identifier.Identifier.ValueText, out var rangeType)
+            && symbol is not (ILocalSymbol or IParameterSymbol or IFieldSymbol or IPropertySymbol
+                or IMethodSymbol or ITypeSymbol or INamespaceSymbol))
+            return Stamp(new Variable(identifier.Identifier.ValueText), identifier, site, type: rangeType);
         switch (symbol) {
             case ILocalSymbol local:
                 return Stamp(new Variable(local.Name), identifier, site, type: type ?? local.Type);
@@ -805,6 +971,10 @@ internal sealed class RoslynLowering {
                         resolvedMember: new RoslynMethod(method, _types),
                         typeDefinition: _types.Form(RoslynFormKind.MethodGroup));
                 }
+            case ITypeSymbol typeSymbol:
+                return Stamp(TypeNodeFor(typeSymbol), identifier, site, type: typeSymbol);
+            case INamespaceSymbol:
+                return Stamp(new TypeReference(identifier.Identifier.ValueText), identifier, site);
             default:
                 if (type is not null)
                     return Stamp(new Variable(identifier.Identifier.ValueText), identifier, site, type: type);
@@ -837,17 +1007,26 @@ internal sealed class RoslynLowering {
         var isExtension = reducedFrom is not null;
         Node target;
         var arguments = new List<Node>();
+        var constant = _model.GetConstantValue(invocation, _cancellationToken);
+        if (symbol is null && constant.HasValue)
+            return Stamp(new Constant(constant.Value), invocation, site, type: _model.GetTypeInfo(invocation, _cancellationToken).Type);
         if (method is not null && isExtension && invocation.Expression is MemberAccessExpressionSyntax extensionAccess) {
             arguments.Add(LowerExpression(extensionAccess.Expression, ConversionSites.Argument));
             target = Stamp(new Member(new TypeReference(SpellType(method.ContainingType)), method.Name),
                 invocation.Expression, ConversionSites.Operand, resolvedMember: new RoslynMethod(method, _types));
         }
         else if (symbol is not null) {
-            var receiver = symbol.IsStatic
-                ? (Node)Stamp(new TypeReference(SpellType(symbol.ContainingType)), invocation.Expression, ConversionSites.Operand)
-                : new ThisReference();
+            Node receiver;
             if (invocation.Expression is MemberAccessExpressionSyntax access)
                 receiver = LowerExpression(access.Expression, ConversionSites.Operand);
+            else if (invocation.Expression is MemberBindingExpressionSyntax)
+                receiver = _conditionalReceiver ?? Unsupported(invocation.Expression, "conditional-receiver");
+            else if (symbol.IsStatic)
+                receiver = Stamp(new TypeReference(SpellType(symbol.ContainingType)), invocation.Expression, ConversionSites.Operand);
+            else if (_model.GetSymbolInfo(invocation.Expression, _cancellationToken).Symbol is IMethodSymbol)
+                receiver = new ThisReference();
+            else
+                receiver = LowerExpression(invocation.Expression, ConversionSites.Operand);
             target = Stamp(new Member(receiver, symbol.Name), invocation.Expression, ConversionSites.Operand,
                 resolvedMember: new RoslynMethod(symbol, _types));
         }
@@ -893,55 +1072,86 @@ internal sealed class RoslynLowering {
                 }
             case SyntaxKind.AsExpression: {
                     var left = LowerExpression(binary.Left, ConversionSites.Cast);
-                    var targetSymbol = _model.GetTypeInfo(binary.Right, _cancellationToken).Type;
-                    var target = LowerType((TypeSyntax)binary.Right, targetSymbol);
+                    var targetSymbol = _model.GetTypeInfo(binary.Right, _cancellationToken).Type
+                        ?? _model.GetSymbolInfo(binary.Right, _cancellationToken).Symbol as ITypeSymbol;
+                    var targetTypeSyntax = (TypeSyntax)binary.Right;
+                    var target = LowerType(targetTypeSyntax, targetSymbol);
                     return Stamp(new TypeAs(left, target), binary, ConversionSites.Cast, type: targetSymbol);
                 }
             case SyntaxKind.IsExpression: {
                     var left = LowerExpression(binary.Left, ConversionSites.Operand);
-                    var targetSymbol = _model.GetTypeInfo(binary.Right, _cancellationToken).Type;
-                    var target = LowerType((TypeSyntax)binary.Right, targetSymbol);
+                    var targetSymbol = _model.GetTypeInfo(binary.Right, _cancellationToken).Type
+                        ?? _model.GetSymbolInfo(binary.Right, _cancellationToken).Symbol as ITypeSymbol;
+                    var targetTypeSyntax = (TypeSyntax)binary.Right;
+                    var target = LowerType(targetTypeSyntax, targetSymbol);
                     return Stamp(new TypeIs(left, target), binary, ConversionSites.Operand,
                         type: _compilation.GetSpecialType(SpecialType.System_Boolean));
                 }
         }
-        var leftOperand = LowerExpression(binary.Left, ConversionSites.Operand);
-        var rightOperand = LowerExpression(binary.Right, ConversionSites.Operand);
-        var operandType = _model.GetTypeInfo(binary, _cancellationToken).Type;
-        Node? node = binary.Kind() switch {
-            SyntaxKind.AddExpression => new Add(leftOperand, rightOperand),
-            SyntaxKind.SubtractExpression => new Subtract(leftOperand, rightOperand),
-            SyntaxKind.MultiplyExpression => new Multiply(leftOperand, rightOperand),
-            SyntaxKind.DivideExpression => new Divide(leftOperand, rightOperand),
-            SyntaxKind.ModuloExpression => new Modulo(leftOperand, rightOperand),
-            SyntaxKind.BitwiseAndExpression => new BitwiseAnd(leftOperand, rightOperand),
-            SyntaxKind.BitwiseOrExpression => new BitwiseOr(leftOperand, rightOperand),
-            SyntaxKind.ExclusiveOrExpression => new BitwiseXor(leftOperand, rightOperand),
-            SyntaxKind.LeftShiftExpression => new ShiftLeft(leftOperand, rightOperand),
-            SyntaxKind.RightShiftExpression => new ShiftRight(leftOperand, rightOperand),
-            SyntaxKind.EqualsExpression => new Equal(leftOperand, rightOperand),
-            SyntaxKind.NotEqualsExpression => new NotEqual(leftOperand, rightOperand),
-            SyntaxKind.LessThanExpression => new LessThan(leftOperand, rightOperand),
-            SyntaxKind.LessThanOrEqualExpression => new LessThanOrEqual(leftOperand, rightOperand),
-            SyntaxKind.GreaterThanExpression => new GreaterThan(leftOperand, rightOperand),
-            SyntaxKind.GreaterThanOrEqualExpression => new GreaterThanOrEqual(leftOperand, rightOperand),
-            SyntaxKind.LogicalAndExpression => new And(leftOperand, rightOperand),
-            SyntaxKind.LogicalOrExpression => new Or(leftOperand, rightOperand),
-            _ => null,
-        };
-        if (node is null)
-            return Unsupported(binary, "binary-operator", leftOperand, rightOperand);
-        return Stamp(node, binary, site, type: operandType);
+        var chain = new Stack<BinaryExpressionSyntax>();
+        ExpressionSyntax leftmost = binary;
+        while (leftmost is BinaryExpressionSyntax candidate && IsSimpleBinary(candidate.Kind())) {
+            chain.Push(candidate);
+            leftmost = candidate.Left;
+        }
+        var built = LowerExpression(leftmost, ConversionSites.Operand);
+        while (chain.TryPop(out var operation)) {
+            var rightOperand = LowerExpression(operation.Right, ConversionSites.Operand);
+            var kind = TryCreateBinary(operation.Kind(), built, rightOperand);
+            if (kind is null)
+                return Unsupported(operation, "binary-operator", built, rightOperand);
+            var type = _model.GetTypeInfo(operation, _cancellationToken).Type;
+            var nodeSite = chain.Count == 0 ? site : ConversionSites.Operand;
+            built = Stamp(kind, operation, nodeSite, type: type);
+        }
+        return built;
     }
+
+    private static bool IsSimpleBinary(SyntaxKind kind) => kind is
+        SyntaxKind.AddExpression or SyntaxKind.SubtractExpression or SyntaxKind.MultiplyExpression
+        or SyntaxKind.DivideExpression or SyntaxKind.ModuloExpression or SyntaxKind.BitwiseAndExpression
+        or SyntaxKind.BitwiseOrExpression or SyntaxKind.ExclusiveOrExpression or SyntaxKind.LeftShiftExpression
+        or SyntaxKind.RightShiftExpression or SyntaxKind.EqualsExpression or SyntaxKind.NotEqualsExpression
+        or SyntaxKind.LessThanExpression or SyntaxKind.LessThanOrEqualExpression or SyntaxKind.GreaterThanExpression
+        or SyntaxKind.GreaterThanOrEqualExpression or SyntaxKind.LogicalAndExpression or SyntaxKind.LogicalOrExpression;
+
+    private static Node? TryCreateBinary(SyntaxKind kind, Node left, Node right) => kind switch {
+        SyntaxKind.AddExpression => new Add(left, right),
+        SyntaxKind.SubtractExpression => new Subtract(left, right),
+        SyntaxKind.MultiplyExpression => new Multiply(left, right),
+        SyntaxKind.DivideExpression => new Divide(left, right),
+        SyntaxKind.ModuloExpression => new Modulo(left, right),
+        SyntaxKind.BitwiseAndExpression => new BitwiseAnd(left, right),
+        SyntaxKind.BitwiseOrExpression => new BitwiseOr(left, right),
+        SyntaxKind.ExclusiveOrExpression => new BitwiseXor(left, right),
+        SyntaxKind.LeftShiftExpression => new ShiftLeft(left, right),
+        SyntaxKind.RightShiftExpression => new ShiftRight(left, right),
+        SyntaxKind.EqualsExpression => new Equal(left, right),
+        SyntaxKind.NotEqualsExpression => new NotEqual(left, right),
+        SyntaxKind.LessThanExpression => new LessThan(left, right),
+        SyntaxKind.LessThanOrEqualExpression => new LessThanOrEqual(left, right),
+        SyntaxKind.GreaterThanExpression => new GreaterThan(left, right),
+        SyntaxKind.GreaterThanOrEqualExpression => new GreaterThanOrEqual(left, right),
+        SyntaxKind.LogicalAndExpression => new And(left, right),
+        SyntaxKind.LogicalOrExpression => new Or(left, right),
+        _ => null,
+    };
 
     private Node LowerPrefix(PrefixUnaryExpressionSyntax prefix, string site) {
         var operand = LowerExpression(prefix.Operand, ConversionSites.Operand);
         var type = _model.GetTypeInfo(prefix, _cancellationToken).Type;
+        if (prefix.Kind() is SyntaxKind.PreIncrementExpression or SyntaxKind.PreDecrementExpression
+            or SyntaxKind.PointerIndirectionExpression)
+            return Stamp(new RoslynExpressionFormNode(prefix.Kind().ToString(), [operand]), prefix, site, type: type);
+        if (prefix.Kind() is SyntaxKind.IndexExpression)
+            return Stamp(new RoslynExpressionFormNode(prefix.Kind().ToString(), [operand]), prefix, site, type: type);
         Node? node = prefix.Kind() switch {
             SyntaxKind.UnaryMinusExpression => new UnaryMinus(operand),
             SyntaxKind.BitwiseNotExpression => new BitwiseNot(operand),
             SyntaxKind.LogicalNotExpression => new Not(operand),
             SyntaxKind.UnaryPlusExpression => operand,
+            SyntaxKind.AddressOfExpression => Stamp(new RoslynExpressionFormNode("AddressOf", [operand]), prefix, site,
+                typeDefinition: _types.Form(RoslynFormKind.MethodGroup)),
             _ => null,
         };
         if (node is null)
@@ -963,22 +1173,110 @@ internal sealed class RoslynLowering {
         var condition = LowerExpression(conditional.Condition, ConversionSites.Operand);
         var ifTrue = LowerExpression(conditional.WhenTrue, site);
         var ifFalse = LowerExpression(conditional.WhenFalse, site);
-        var type = _model.GetTypeInfo(conditional, _cancellationToken).Type
-            ?? _model.GetTypeInfo(conditional, _cancellationToken).ConvertedType;
-        return Stamp(new Conditional(condition, ifTrue, ifFalse), conditional, site, type: type);
+        var info = _model.GetTypeInfo(conditional, _cancellationToken);
+        var type = info.Type ?? info.ConvertedType;
+        var inner = Stamp(new Conditional(condition, ifTrue, ifFalse), conditional, site,
+            type: info.Type ?? type);
+        if (info.Type is null) {
+            return Stamp(new RoslynExpressionFormNode("ConditionalExpression", [inner]), conditional, site,
+                typeDefinition: _types.Form(RoslynFormKind.Conditional));
+        }
+        return inner;
     }
 
     private Node LowerAssignment(AssignmentExpressionSyntax assignment, string site) {
-        if (!assignment.IsKind(SyntaxKind.SimpleAssignmentExpression))
-            return Unsupported(assignment, "compound-assignment",
-                LowerExpression(assignment.Left, ConversionSites.Operand),
-                LowerExpression(assignment.Right, ConversionSites.Operand));
-        var destination = LowerExpression(assignment.Left, ConversionSites.Operand);
-        var value = LowerExpression(assignment.Right, ConversionSites.Assignment);
-        var type = _model.GetTypeInfo(assignment.Left, _cancellationToken).Type;
-        var node = new Assignment(destination, value);
-        return Stamp(node, assignment, ConversionSites.Assignment, type: type, conversionSyntax: assignment.Right);
+        if (assignment.Left is TupleExpressionSyntax || assignment.Left is DeclarationExpressionSyntax)
+            return LowerDeconstructionAssignment(assignment, site);
+        if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) {
+            var destination = LowerExpression(assignment.Left, ConversionSites.Operand);
+            var value = LowerExpression(assignment.Right, ConversionSites.Assignment);
+            var type = _model.GetTypeInfo(assignment.Left, _cancellationToken).Type;
+            value = WrapNaturalDelegate(value, assignment.Right, type);
+            var node = new Assignment(destination, value);
+            return Stamp(node, assignment, ConversionSites.Assignment, type: type, conversionSyntax: assignment.Right);
+        }
+        var targetType = _model.GetTypeInfo(assignment.Left, _cancellationToken).Type;
+        if (assignment.Kind() is SyntaxKind.AddAssignmentExpression or SyntaxKind.SubtractAssignmentExpression
+            && targetType is INamedTypeSymbol { TypeKind: TypeKind.Delegate }) {
+            var combineTarget = LowerExpression(assignment.Left, ConversionSites.Operand);
+            var combineValue = LowerExpression(assignment.Right, ConversionSites.Assignment);
+            var wrappedValue = WrapConversion(combineValue, null, targetType, assignment.Right, ConversionSites.Assignment);
+            return Stamp(new RoslynExpressionFormNode("DelegateCombine", [combineTarget, wrappedValue]),
+                assignment, ConversionSites.Assignment, type: targetType);
+        }
+        var destinationNode = LowerExpression(assignment.Left, ConversionSites.Operand);
+        Node valueNode = LowerExpression(assignment.Right, ConversionSites.Operand);
+        if (assignment.IsKind(SyntaxKind.CoalesceAssignmentExpression)) {
+            var rightType = _model.GetTypeInfo(assignment.Right, _cancellationToken).Type;
+            if (targetType is not null) {
+                var underlying = targetType is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
+                    ? nullable.TypeArguments[0] : targetType;
+                if (rightType is null || rightType is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T }) {
+                    var targetNode = TypeSymbolNode(underlying, assignment.Right);
+                    valueNode = Stamp(new RoslynConversionFormNode("CoalesceAssignment", valueNode, null, targetNode),
+                        assignment.Right, ConversionSites.Assignment, type: underlying);
+                }
+            }
+            var assigned = new Assignment(destinationNode, valueNode);
+            return Stamp(assigned, assignment, ConversionSites.Assignment, type: targetType, conversionSyntax: assignment.Right);
+        }
+        var binary = CompoundOperator(assignment.Kind(), destinationNode, valueNode);
+        if (binary is null)
+            return Unsupported(assignment, "compound-assignment", destinationNode, valueNode);
+        var operatorKind = CompoundOperatorKind(assignment.Kind());
+        var leftType = _model.GetTypeInfo(assignment.Left, _cancellationToken).Type;
+        var rightOperandType = _model.GetTypeInfo(assignment.Right, _cancellationToken).Type;
+        ITypeSymbol? resultType = null;
+        if (leftType?.TypeKind is TypeKind.Dynamic)
+            resultType = leftType;
+        else if (rightOperandType?.TypeKind is TypeKind.Dynamic)
+            resultType = rightOperandType;
+        if (resultType is null && leftType is not null && rightOperandType is not null && operatorKind is { } kind) {
+            var leftDef = _types.Define(leftType);
+            var rightDef = _types.Define(rightOperandType);
+            if (leftDef is not null && rightDef is not null && _types.Operator(kind, leftDef, rightDef) is { } resolution
+                && resolution.ResultTypeDefinition is RoslynTypeDefinition declaredResult)
+                resultType = declaredResult.Symbol;
+        }
+        if (resultType is not null && ((leftType is not null && IsNullable(leftType)) || (rightOperandType is not null && IsNullable(rightOperandType)))
+            && resultType.IsValueType && resultType is not INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+            resultType = _compilation.GetSpecialType(SpecialType.System_Nullable_T).Construct(resultType);
+        resultType ??= targetType;
+        var stampedBinary = Stamp(binary, assignment, ConversionSites.Operand, type: resultType);
+        var compound = new Assignment(destinationNode, stampedBinary) { IsCompound = true };
+        return Stamp(compound, assignment, ConversionSites.Assignment, type: targetType, conversionSyntax: assignment);
     }
+
+    private static OperatorKind? CompoundOperatorKind(SyntaxKind kind) => kind switch {
+        SyntaxKind.AddAssignmentExpression => OperatorKind.Add,
+        SyntaxKind.SubtractAssignmentExpression => OperatorKind.Subtract,
+        SyntaxKind.MultiplyAssignmentExpression => OperatorKind.Multiply,
+        SyntaxKind.DivideAssignmentExpression => OperatorKind.Divide,
+        SyntaxKind.ModuloAssignmentExpression => OperatorKind.Modulo,
+        SyntaxKind.AndAssignmentExpression => OperatorKind.BitwiseAnd,
+        SyntaxKind.OrAssignmentExpression => OperatorKind.BitwiseOr,
+        SyntaxKind.ExclusiveOrAssignmentExpression => OperatorKind.BitwiseXor,
+        SyntaxKind.LeftShiftAssignmentExpression => OperatorKind.ShiftLeft,
+        SyntaxKind.RightShiftAssignmentExpression => OperatorKind.ShiftRight,
+        _ => null,
+    };
+
+    private static bool IsNullable(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
+
+    private static Node? CompoundOperator(SyntaxKind kind, Node left, Node right) => kind switch {
+        SyntaxKind.AddAssignmentExpression => new Add(left, right),
+        SyntaxKind.SubtractAssignmentExpression => new Subtract(left, right),
+        SyntaxKind.MultiplyAssignmentExpression => new Multiply(left, right),
+        SyntaxKind.DivideAssignmentExpression => new Divide(left, right),
+        SyntaxKind.ModuloAssignmentExpression => new Modulo(left, right),
+        SyntaxKind.ExclusiveOrAssignmentExpression => new BitwiseXor(left, right),
+        SyntaxKind.LeftShiftAssignmentExpression => new ShiftLeft(left, right),
+        SyntaxKind.RightShiftAssignmentExpression => new ShiftRight(left, right),
+        SyntaxKind.AndAssignmentExpression => new And(left, right),
+        SyntaxKind.OrAssignmentExpression => new Or(left, right),
+        _ => null,
+    };
 
     private Node LowerObjectCreation(ObjectCreationExpressionSyntax creation, string site) {
         var type = _model.GetTypeInfo(creation, _cancellationToken).Type;
@@ -995,7 +1293,10 @@ internal sealed class RoslynLowering {
             ?? (_model.GetOperation(creation, _cancellationToken) as IObjectCreationOperation)?.Constructor;
         var created = new New(typeNode, [.. arguments]);
         ITypeMember? resolved = constructor is null ? null : new RoslynConstructor(constructor, _types);
-        return Stamp(created, creation, site, type: type, resolvedMember: resolved);
+        var newNode = Stamp(created, creation, site, type: type, resolvedMember: resolved);
+        return creation.Initializer is { } initializer
+            ? LowerObjectCreationInitializer(newNode, initializer, type, creation, site)
+            : newNode;
     }
 
     private Node LowerImplicitObjectCreation(ImplicitObjectCreationExpressionSyntax creation, string site) {
@@ -1014,7 +1315,10 @@ internal sealed class RoslynLowering {
             ?? (_model.GetOperation(creation, _cancellationToken) as IObjectCreationOperation)?.Constructor;
         var created = new New(typeNode, [.. arguments]);
         ITypeMember? resolved = constructor is null ? null : new RoslynConstructor(constructor, _types);
-        return Stamp(created, creation, site, resolvedMember: resolved, typeDefinition: _types.Form(RoslynFormKind.TargetTypedNew));
+        var newNode = Stamp(created, creation, site, resolvedMember: resolved, typeDefinition: _types.Form(RoslynFormKind.TargetTypedNew));
+        return creation.Initializer is { } initializer
+            ? LowerObjectCreationInitializer(newNode, initializer, type, creation, site)
+            : newNode;
     }
 
     private Node LowerTypeFromSymbol(ITypeSymbol symbol, SyntaxNode anchor, string site) {
@@ -1056,7 +1360,7 @@ internal sealed class RoslynLowering {
         if (!_gapKeys.Add((member, construct, code, span.Start, span.End)))
             return;
         _gaps.Add(new RoslynGap(construct, code, _document,
-            ConversionWalker.SpanOf(_document, syntax.GetLocation()), member));
+            RoslynSourceSpan.Of(_document, syntax.GetLocation()), member));
     }
 
     private T Stamp<T>(
@@ -1064,7 +1368,7 @@ internal sealed class RoslynLowering {
         SyntaxNode? conversionSyntax = null, ITypeDefinition? typeDefinition = null) where T : Node {
         var location = LocationOf(syntax);
         var stamped = node.Location is null ? node with { Location = location } : node;
-        var conversionSpan = ConversionWalker.SpanOf(
+        var conversionSpan = RoslynSourceSpan.Of(
             _document, ConversionSyntax(conversionSyntax ?? syntax).GetLocation());
         var member = _currentMember ?? CSharpSpelling.MemberOf(syntax, _model);
         if (typeDefinition is not null)

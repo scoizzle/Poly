@@ -751,7 +751,10 @@ public sealed class CSharpWriter {
         foreach (var caseNode in switchStmt.Cases) {
             cases.Append('\n');
             cases.Append(Pad(indent + 1));
-            cases.Append(CaseText("case", "case-break", Expr(caseNode.Pattern), caseNode.Body, indent));
+            var label = " " + PatternNodeText(caseNode.Pattern);
+            if (caseNode.Guard is { } guard)
+                label += " " + Render("switch-when", "when", " " + Expr(guard));
+            cases.Append(CaseText("case", "case-break", label, caseNode.Body, indent));
         }
         if (switchStmt.DefaultCase != null) {
             cases.Append('\n');
@@ -1223,11 +1226,6 @@ public sealed class CSharpWriter {
                 return Render("expr-primary", "collection",
                     Fills.Of(("open", "["), ("close", "]")),
                     CollectionElementsText(collectionExpression.Elements));
-            case SwitchExpression switchExpression:
-                return ReceiverText(switchExpression.Value)
-                    + " " + Render("postfix-tail", "switch-expression",
-                        Fills.Of(("open", " {"), ("close", "}")),
-                        SwitchArmsText(switchExpression.Arms));
             case TypeCast cast:
                 var operand = Expr(cast.Operand);
                 var type = TypeText(cast.TargetTypeReference);
@@ -1246,6 +1244,15 @@ public sealed class CSharpWriter {
             case TypeIs typeIs:
                 return Expr(typeIs.Operand) + " is " + TypeText(typeIs.TargetTypeReference)
                     + (typeIs.VariableName != null ? " " + EscapeIdent(typeIs.VariableName) : "");
+            case IsPattern isPattern:
+                return Expr(isPattern.Operand) + " is " + PatternText(isPattern.Pattern);
+            case SwitchExpression switchExpression: {
+                    var arms = switchExpression.Arms.Count == 0
+                        ? ""
+                        : " " + string.Join(", ", switchExpression.Arms.Select(ArmText)) + " ";
+                    var body = Render("postfix-tail", "switch", Fills.Of(("open", " {"), ("close", "}")), arms);
+                    return "(" + ReceiverText(switchExpression.Subject) + " " + body + ")";
+                }
             case TypeAs typeAs:
                 // `as` is a runtime try-cast in the VM; on a value-typed operand it only compiles
                 // once the value is boxed, and then yields null where the cast cannot succeed.
@@ -1314,6 +1321,82 @@ public sealed class CSharpWriter {
         if (member.Value is ParameterReference)
             return IdentText(member.MemberName);
         return ReceiverText(member.Value) + Render("postfix-tail", "member", Fills.Of(("name", EscapeIdent(member.MemberName))));
+    }
+
+    private string ArmText(SwitchExpressionArm arm) {
+        var pattern = PatternText(arm.Pattern);
+        var guard = arm.Guard is null
+            ? null
+            : Render("switch-when", "when", " " + Expr(arm.Guard));
+        return Render("switch-arm", "arm", pattern, guard, Expr(arm.Value));
+    }
+
+    private string PatternNodeText(Node pattern) => pattern is Pattern node ? PatternText(node) : Expr(pattern);
+
+    private string PatternText(Pattern pattern) => pattern switch {
+        DiscardPattern => Render("pattern-primary", "discard"),
+        ConstantPattern constant => Render("pattern-primary", "constant", Expr(constant.Value)),
+        RelationalPattern relational => Render("pattern-primary", relational.Operator switch {
+            RelationalPatternOperator.LessThan => "relational-lt",
+            RelationalPatternOperator.LessThanOrEqual => "relational-le",
+            RelationalPatternOperator.GreaterThan => "relational-gt",
+            RelationalPatternOperator.GreaterThanOrEqual => "relational-ge",
+            _ => throw new ArgumentOutOfRangeException(nameof(pattern), relational.Operator, "Unknown relational pattern operator."),
+        }, " " + Expr(relational.Value)),
+        TypePattern typePattern when typePattern.VariableName is { Length: > 0 } name =>
+            Render("pattern-primary", "type-decl", Fills.Of(("name", EscapeIdent(name))), TypeText(typePattern.TargetTypeReference)),
+        TypePattern typePattern => Render("pattern-primary", "type-only", TypeText(typePattern.TargetTypeReference)),
+        VarPattern varPattern => Render("pattern-primary", "var", Fills.Of(("name", EscapeIdent(varPattern.VariableName)))),
+        LogicalPattern logical => LogicalPatternText(logical),
+        PropertyPattern property => PropertyPatternText(property),
+        SlicePattern slice => slice.VariableName is { Length: > 0 } rest
+            ? Render("list-pattern-item", "slice-var", " " + Render("pattern-primary", "var", Fills.Of(("name", EscapeIdent(rest)))))
+            : Render("list-pattern-item", "slice"),
+        ListPattern list => Render("pattern-primary", "list",
+            list.Elements.Count == 0 ? null : string.Join(", ", list.Elements.Select(PatternText))),
+        _ => throw UnprintableError(pattern, "no C# pattern form"),
+    };
+
+    private string LogicalPatternText(LogicalPattern logical) {
+        if (logical.Kind == LogicalPatternKind.Not) {
+            var inner = PatternText(logical.Left);
+            if (logical.Left is LogicalPattern { Kind: LogicalPatternKind.And or LogicalPatternKind.Or })
+                inner = Render("pattern-primary", "parenthesized", inner);
+            return Render("pattern-not", "not", " " + inner);
+        }
+        var left = PatternText(logical.Left);
+        if (logical.Left is LogicalPattern leftLogical && Precedence(leftLogical.Kind) < Precedence(logical.Kind))
+            left = Render("pattern-primary", "parenthesized", left);
+        var right = PatternText(logical.Right!);
+        if (logical.Right is LogicalPattern rightLogical && Precedence(rightLogical.Kind) <= Precedence(logical.Kind))
+            right = Render("pattern-primary", "parenthesized", right);
+        var tail = Render(logical.Kind == LogicalPatternKind.And ? "pattern-and-tail" : "pattern-or-tail", "tail", " " + right);
+        return left + " " + tail;
+    }
+
+    private static int Precedence(LogicalPatternKind kind) => kind switch {
+        LogicalPatternKind.Or => 1,
+        LogicalPatternKind.And => 2,
+        LogicalPatternKind.Not => 3,
+        _ => 0,
+    };
+
+    private string PropertyPatternText(PropertyPattern property) {
+        var clause = Render("property-clause", "list",
+            property.Properties.Count == 0
+                ? " "
+                : " " + string.Join(", ", property.Properties.Select(p =>
+                    p.Name + ": " + PatternText(p.Pattern))) + " ");
+        var name = property.VariableName is { Length: > 0 } binding ? EscapeIdent(binding) : null;
+        if (property.TargetTypeReference is not null) {
+            var type = TypeText(property.TargetTypeReference);
+            return name is not null
+                ? Render("pattern-primary", "type-property-var", Fills.Of(("name", " " + name)), type, " " + clause)
+                : Render("pattern-primary", "type-property", type, " " + clause);
+        }
+        return name is not null
+            ? Render("pattern-primary", "property-var", Fills.Of(("name", " " + name)), clause)
+            : Render("pattern-primary", "property", clause);
     }
 
     private string LambdaText(Lambda lambda) {
@@ -1493,14 +1576,14 @@ public sealed class CSharpWriter {
             or LessThan or LessThanOrEqual or GreaterThan or GreaterThanOrEqual
             or Equal or NotEqual or BitwiseAnd or BitwiseOr or BitwiseXor
             or And or Or or Coalesce or Conditional => BinaryNodePrecedence(node) + 80,
-        TypeIs or TypeAs => 86,
+        TypeIs or TypeAs or IsPattern => 86,
         Assignment or Lambda or ThrowExpression => 77,
         SuspendNode suspend => ExpressionPrecedence(suspend.Inner),
         Constant or InterpolatedString or Variable or Parameter or ThisReference or TypeOf
             or TypeDefinitionReference or TypeReference or NamedTypeReference or OptionalTypeReference
             or CollectionTypeReference or MapTypeReference or Default or NullForgiving or Member
             or IndexAccess or Invoke or New or TargetTypedNew or NewArray or CollectionExpression
-            or SwitchExpression or PopCount or BaseConstructorInvocationNode
+            or PopCount or BaseConstructorInvocationNode or SwitchExpression
             => PrimaryPrecedence,
         _ => throw UnprintableError(node, "no expression form as a primary receiver"),
     };
@@ -1839,14 +1922,6 @@ public sealed class CSharpWriter {
             ? ""
             : string.Join(", ", elements.Select(element =>
                 (element.IsSpread ? ".. " : "") + Expr(element.Value)));
-
-    private string SwitchArmsText(IReadOnlyList<SwitchExpressionArm> arms) =>
-        arms.Count == 0
-            ? ""
-            : " " + string.Join(", ", arms.Select(arm =>
-                (arm.Pattern is null ? "_" : Expr(arm.Pattern))
-                + (arm.When is null ? "" : " when " + Expr(arm.When))
-                + " => " + Expr(arm.Value))) + " ";
 
     private string GenericParamsText(IReadOnlyList<Parameter>? parameters) =>
         parameters is { Count: > 0 }

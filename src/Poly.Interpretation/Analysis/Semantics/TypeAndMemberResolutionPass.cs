@@ -99,6 +99,18 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             ApplyForLoopStoredLambdas(context, loop);
         if (node is Lambda declaring)
             MarkLambdaParameters(context, declaring);
+        if (node is IsPattern isPattern) {
+            ResolveIsPattern(context, isPattern);
+            return;
+        }
+        if (node is SwitchStatement switchStatement) {
+            ResolveSwitchStatement(context, switchStatement);
+            return;
+        }
+        if (node is SwitchExpression switchExpression) {
+            ResolveSwitchExpression(context, switchExpression);
+            return;
+        }
 
         var resolvedType = ResolveNodeType(context, node);
 
@@ -338,7 +350,6 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             New @new => ResolveConstructorInvocationType(context, @new),
             TargetTypedNew => null,
             CollectionExpression collectionExpression => ResolveCollectionExpressionType(context, collectionExpression),
-            SwitchExpression switchExpression => ResolveSwitchExpressionType(context, switchExpression),
             WithExpression withExpression => ResolveWithExpressionType(context, withExpression),
             NewArray newArr => ResolveNewArrayType(context, newArr),
             IndexAccess indexAccess => ResolveIndexAccessType(context, indexAccess),
@@ -370,6 +381,8 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             UsingStatement => null,
             TryCatchFinally tcf => ResolveNodeType(context, tcf.TryBlock),
             SwitchStatement swt => ResolveSwitchType(context, swt),
+            IsPattern ip => context.GetResolvedType(ip) ?? ResolveNodeType(context, new Constant(true)),
+            SwitchExpression sw => context.GetResolvedType(sw),
             Await aw => ResolveAwaitType(context, aw),
             Return r => r.Value is null ? null : ResolveNodeType(context, r.Value),
             _ => null
@@ -816,25 +829,6 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         CollectionExpression collectionExpression) {
         _ = collectionExpression;
         return null;
-    }
-
-    /// <summary>The natural type of a switch expression: its arms' common type, lifted when any arm
-    /// is nullable. A target-typed arm has no type yet; the expected-type pass supplies the target.</summary>
-    private static ITypeDefinition? ResolveSwitchExpressionType(
-        AnalysisContext context,
-        SwitchExpression switchExpression) {
-        var arms = new List<ITypeDefinition>();
-        foreach (var arm in switchExpression.Arms) {
-            var valueType = ResolveNodeType(context, arm.Value);
-            if (valueType is not null)
-                arms.Add(valueType);
-        }
-        if (arms.Count == 0)
-            return null;
-        var lift = arms.Any(IsNullableType);
-        var peeled = arms.Select(arm => PeelNullable(context, arm)).ToList();
-        var common = peeled.GetCommonType(context.TypeSystem);
-        return common is null ? arms[0] : Lift(context, common, lift);
     }
 
     private static ITypeDefinition? ResolveNewArrayType(AnalysisContext context, NewArray newArr) {

@@ -252,6 +252,8 @@ internal sealed partial class TypeAndMemberResolver {
             case SwitchStatement switchStatement: {
                     foreach (var item in switchStatement.Cases) {
                         VisitExpected(context, item.Pattern, default, returnExpected, yieldExpected, enclosing);
+                        if (item.Guard is not null)
+                            VisitExpected(context, item.Guard, NamedExpected(context, "System.Boolean"), returnExpected, yieldExpected, enclosing);
                         VisitExpected(context, item.Body, default, returnExpected, yieldExpected, enclosing);
                     }
                     if (switchStatement.Value is not null)
@@ -607,16 +609,15 @@ internal sealed partial class TypeAndMemberResolver {
         ExpectedType returnExpected,
         ExpectedType yieldExpected,
         AstTypeDefinition? enclosing) {
-        VisitExpected(context, switchExpression.Value, default, returnExpected, yieldExpected, enclosing);
+        VisitExpected(context, switchExpression.Subject, default, returnExpected, yieldExpected, enclosing);
         var targetType = ExpectedTargetType(context, expected, enclosing);
         if (!IsUsableTargetType(targetType))
             targetType = NaturalSwitchExpressionType(context, switchExpression);
         var armExpectation = targetType is null ? default : new ExpectedType(targetType, null);
         foreach (var arm in switchExpression.Arms) {
-            if (arm.Pattern is not null)
-                VisitExpected(context, arm.Pattern, default, returnExpected, yieldExpected, enclosing);
-            if (arm.When is not null)
-                VisitExpected(context, arm.When, NamedExpected(context, "System.Boolean"),
+            VisitExpected(context, arm.Pattern, default, returnExpected, yieldExpected, enclosing);
+            if (arm.Guard is not null)
+                VisitExpected(context, arm.Guard, NamedExpected(context, "System.Boolean"),
                     returnExpected, yieldExpected, enclosing);
             VisitExpected(context, arm.Value, armExpectation, returnExpected, yieldExpected, enclosing);
         }
@@ -650,11 +651,11 @@ internal sealed partial class TypeAndMemberResolver {
     private static bool IsExhaustiveSwitchExpression(SwitchExpression switchExpression) {
         if (switchExpression.Arms.Count == 0)
             return false;
-        if (switchExpression.Arms.Any(static arm => arm.Pattern is null))
+        if (switchExpression.Arms.Any(static arm => arm.Pattern is DiscardPattern or VarPattern))
             return true;
         var constants = switchExpression.Arms
-            .Where(static arm => arm.When is null && arm.Pattern is Constant)
-            .Select(static arm => ((Constant)arm.Pattern!).Value)
+            .Where(static arm => arm.Guard is null && arm.Pattern is ConstantPattern)
+            .Select(static arm => ((ConstantPattern)arm.Pattern).Value is Constant { Value: var value } ? value : null)
             .ToArray();
         return constants.Length == switchExpression.Arms.Count
             && constants.Contains(true) && constants.Contains(false)

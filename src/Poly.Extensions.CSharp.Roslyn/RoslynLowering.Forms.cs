@@ -179,21 +179,19 @@ internal sealed partial class RoslynLowering {
         var info = _model.GetTypeInfo(switchExpression, _cancellationToken);
         var targetType = info.ConvertedType ?? info.Type;
         var governingType = _model.GetTypeInfo(switchExpression.GoverningExpression, _cancellationToken).Type;
-        var governing = LowerExpression(switchExpression.GoverningExpression, ConversionSites.Operand);
+        var subject = LowerExpression(switchExpression.GoverningExpression, ConversionSites.Operand);
         var arms = new List<SwitchExpressionArm>();
         foreach (var arm in switchExpression.Arms) {
-            Node? pattern = arm.Pattern is DiscardPatternSyntax
-                ? null
-                : LowerPattern(arm.Pattern, governingType, ConversionSites.Operand);
-            var when = arm.WhenClause is { } whenClause
-                ? LowerExpression(whenClause.Condition, ConversionSites.Operand)
+            var pattern = LowerPattern(arm.Pattern, governingType, ConversionSites.Operand);
+            var guard = arm.WhenClause is { } when
+                ? LowerExpression(when.Condition, ConversionSites.Operand)
                 : null;
             var value = LowerExpression(arm.Expression, site);
             var sourceType = _model.GetTypeInfo(arm.Expression, _cancellationToken).Type;
-            var converted = WrapConversion(value, null, targetType ?? sourceType, arm.Expression, site);
-            arms.Add(new SwitchExpressionArm(pattern, converted, when));
+            arms.Add(new SwitchExpressionArm(
+                pattern, guard, WrapConversion(value, null, targetType ?? sourceType, arm.Expression, site)));
         }
-        var node = new SwitchExpression(governing, arms);
+        var node = new SwitchExpression(subject, arms);
         if (info.Type is not null)
             return Stamp(node, switchExpression, site, type: info.Type);
         return Stamp(node, switchExpression, site, typeDefinition: _types.Form(RoslynFormKind.Switch));
@@ -204,68 +202,117 @@ internal sealed partial class RoslynLowering {
             ?? _model.GetTypeInfo(isPattern.Expression, _cancellationToken).ConvertedType;
         var subject = LowerExpression(isPattern.Expression, ConversionSites.Operand);
         var pattern = LowerPattern(isPattern.Pattern, subjectType, site);
-        var node = new RoslynExpressionFormNode(isPattern.Kind().ToString(), [subject, pattern]);
+        var node = new IsPattern(subject, pattern);
         return Stamp(node, isPattern, site, type: _compilation.GetSpecialType(SpecialType.System_Boolean));
     }
 
-    private Node LowerPattern(PatternSyntax pattern, ITypeSymbol? subjectType, string site) => pattern switch {
-        ConstantPatternSyntax constant => ConstantPattern(
-            constant, subjectType),
-        RelationalPatternSyntax relational => WrapConversion(
-            LowerExpression(relational.Expression, ConversionSites.Operand), null, subjectType,
-            relational.Expression, ConversionSites.Operand),
-        UnaryPatternSyntax unary => LowerPattern(unary.Pattern, subjectType, site),
+    private Pattern LowerPattern(PatternSyntax pattern, ITypeSymbol? subjectType, string site) => pattern switch {
+        ConstantPatternSyntax constant => Stamp(
+            new ConstantPattern(ConstantPatternValue(constant, subjectType)), constant, ConversionSites.Operand),
+        RelationalPatternSyntax relational => Stamp(
+            new RelationalPattern(RelationalOperator(relational), WrapConversion(
+                LowerExpression(relational.Expression, ConversionSites.Operand), null, subjectType,
+                relational.Expression, ConversionSites.Operand)),
+            relational, ConversionSites.Operand),
+        UnaryPatternSyntax unary when unary.IsKind(SyntaxKind.NotPattern) => Stamp(
+            new LogicalPattern(LogicalPatternKind.Not, LowerPattern(unary.Pattern, subjectType, site)),
+            unary, ConversionSites.Operand),
+        UnaryPatternSyntax unary => UnsupportedPattern(unary, subjectType, site),
         ParenthesizedPatternSyntax parenthesized => LowerPattern(parenthesized.Pattern, subjectType, site),
         BinaryPatternSyntax binary => Stamp(
-            new RoslynExpressionFormNode(binary.Kind().ToString(), [
+            new LogicalPattern(
+                binary.IsKind(SyntaxKind.AndPattern) ? LogicalPatternKind.And : LogicalPatternKind.Or,
                 LowerPattern(binary.Left, subjectType, site),
-                LowerPattern(binary.Right, subjectType, site),
-            ]), binary, ConversionSites.Operand),
-        DiscardPatternSyntax discard => Stamp(new RoslynExpressionFormNode(discard.Kind().ToString(), []), discard, ConversionSites.Operand),
-        TypePatternSyntax typePattern => Stamp(new RoslynExpressionFormNode(typePattern.Kind().ToString(), [
-            LowerType(typePattern.Type, _model.GetTypeInfo(typePattern.Type, _cancellationToken).Type),
-        ]), typePattern, ConversionSites.Operand),
-        DeclarationPatternSyntax declaration => Stamp(new RoslynExpressionFormNode(declaration.Kind().ToString(), [
-            LowerType(declaration.Type, _model.GetTypeInfo(declaration.Type, _cancellationToken).Type),
-        ]), declaration, ConversionSites.Operand),
+                LowerPattern(binary.Right, subjectType, site)),
+            binary, ConversionSites.Operand),
+        DiscardPatternSyntax discard => Stamp(new DiscardPattern(), discard, ConversionSites.Operand),
+        TypePatternSyntax typePattern => Stamp(
+            new TypePattern(LowerType(typePattern.Type, _model.GetTypeInfo(typePattern.Type, _cancellationToken).Type)),
+            typePattern, ConversionSites.Operand),
+        DeclarationPatternSyntax declaration => Stamp(
+            new TypePattern(
+                LowerType(declaration.Type, _model.GetTypeInfo(declaration.Type, _cancellationToken).Type),
+                DesignationName(declaration.Designation, declaration)),
+            declaration, ConversionSites.Operand),
+        VarPatternSyntax varPattern => Stamp(
+            DesignationName(varPattern.Designation, varPattern) is { Length: > 0 } name
+                ? (Pattern)new VarPattern(name)
+                : new DiscardPattern(),
+            varPattern, ConversionSites.Operand),
         RecursivePatternSyntax recursive => LowerRecursivePattern(recursive, subjectType, site),
-        ListPatternSyntax list => Stamp(new RoslynExpressionFormNode(list.Kind().ToString(), [
-            .. list.Patterns.Select(item => LowerPattern(item, null, site)),
-        ]), list, ConversionSites.Operand),
-        SlicePatternSyntax slice => Stamp(new RoslynExpressionFormNode(slice.Kind().ToString(), slice.Pattern is { } inner
-            ? [LowerPattern(inner, null, site)] : []), slice, ConversionSites.Operand),
-        _ => Stamp(new RoslynExpressionFormNode(pattern.Kind().ToString(), LowerNestedChildren(pattern)), pattern, ConversionSites.Operand),
+        ListPatternSyntax list => Stamp(
+            new ListPattern([.. list.Patterns.Select(item => LowerPattern(item, subjectType, site))]),
+            list, ConversionSites.Operand),
+        SlicePatternSyntax slice => Stamp(
+            LowerSlicePattern(slice, subjectType, site), slice, ConversionSites.Operand),
+        _ => UnsupportedPattern(pattern, subjectType, site),
     };
 
-    private Node ConstantPattern(ConstantPatternSyntax constant, ITypeSymbol? subjectType) {
-        var value = LowerExpression(constant.Expression, ConversionSites.Operand);
-        if (constant.Expression is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression })
-            return WrapConversion(value, null, subjectType, constant.Expression, ConversionSites.Operand);
-        if (subjectType is { IsReferenceType: true })
-            return value;
-        return WrapConversion(value, null, subjectType, constant.Expression, ConversionSites.Operand);
+    private Pattern UnsupportedPattern(PatternSyntax pattern, ITypeSymbol? subjectType, string site) {
+        Gap(pattern, $"{pattern.Kind()}:pattern");
+        return Stamp(new DiscardPattern(), pattern, ConversionSites.Operand);
     }
 
-    private Node LowerRecursivePattern(RecursivePatternSyntax recursive, ITypeSymbol? subjectType, string site) {
-        var children = new List<Node>();
-        if (recursive.Type is { } type)
-            children.Add(LowerType(type, _model.GetTypeInfo(type, _cancellationToken).Type));
-        var positionalTypes = subjectType is INamedTypeSymbol { IsTupleType: true } tupleType
-            ? tupleType.TupleElements.Select(static element => (ITypeSymbol?)element.Type).ToArray()
-            : [];
-        var positionalIndex = 0;
-        foreach (var positional in recursive.PositionalPatternClause?.Subpatterns ?? []) {
-            if (positional.Pattern is not null) {
-                var target = positionalIndex < positionalTypes.Length ? positionalTypes[positionalIndex] : null;
-                children.Add(LowerPattern(positional.Pattern, target, site));
-            }
-            positionalIndex++;
+    private static RelationalPatternOperator RelationalOperator(RelationalPatternSyntax relational) =>
+        relational.OperatorToken.Kind() switch {
+            SyntaxKind.LessThanToken => RelationalPatternOperator.LessThan,
+            SyntaxKind.LessThanEqualsToken => RelationalPatternOperator.LessThanOrEqual,
+            SyntaxKind.GreaterThanToken => RelationalPatternOperator.GreaterThan,
+            SyntaxKind.GreaterThanEqualsToken => RelationalPatternOperator.GreaterThanOrEqual,
+            _ => throw new InvalidOperationException($"Unknown relational pattern operator '{relational.OperatorToken.Kind()}'."),
+        };
+
+    private string? DesignationName(VariableDesignationSyntax? designation, SyntaxNode at) {
+        switch (designation) {
+            case null:
+                return null;
+            case SingleVariableDesignationSyntax single:
+                return single.Identifier.ValueText;
+            case DiscardDesignationSyntax:
+                return null;
+            default:
+                Gap(at, "pattern-designation");
+                return null;
         }
+    }
+
+    private Pattern LowerSlicePattern(SlicePatternSyntax slice, ITypeSymbol? subjectType, string site) {
+        if (slice.Pattern is null)
+            return new SlicePattern(null);
+        var inner = LowerPattern(slice.Pattern, subjectType, site);
+        return inner switch {
+            VarPattern varPattern => new SlicePattern(varPattern.VariableName),
+            DiscardPattern => new SlicePattern(null),
+            _ => UnsupportedSlicePattern(slice, inner),
+        };
+    }
+
+    private Pattern UnsupportedSlicePattern(SlicePatternSyntax slice, Pattern inner) {
+        Gap(slice, "slice-pattern-inner");
+        return new SlicePattern(null);
+    }
+
+    private ConstantPattern ConstantPatternValue(ConstantPatternSyntax constant, ITypeSymbol? subjectType) {
+        var value = LowerExpression(constant.Expression, ConversionSites.Operand);
+        if (constant.Expression is LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression })
+            return new ConstantPattern(WrapConversion(value, null, subjectType, constant.Expression, ConversionSites.Operand));
+        if (subjectType is { IsReferenceType: true })
+            return new ConstantPattern(value);
+        return new ConstantPattern(WrapConversion(value, null, subjectType, constant.Expression, ConversionSites.Operand));
+    }
+
+    private Pattern LowerRecursivePattern(RecursivePatternSyntax recursive, ITypeSymbol? subjectType, string site) {
+        if (recursive.PositionalPatternClause is { Subpatterns.Count: > 0 })
+            Gap(recursive, "recursive-pattern-positional");
+        var typeNode = recursive.Type is { } type
+            ? LowerType(type, _model.GetTypeInfo(type, _cancellationToken).Type)
+            : null;
+        var properties = new List<PatternProperty>();
         foreach (var property in recursive.PropertyPatternClause?.Subpatterns ?? []) {
             ExpressionSyntax? nameExpression = property.ExpressionColon?.Expression;
             ITypeSymbol? propertyType = null;
+            var name = nameExpression?.ToString();
             if (nameExpression is not null) {
-                children.Add(LowerExpression(nameExpression, ConversionSites.Operand));
                 var symbol = _model.GetSymbolInfo(nameExpression, _cancellationToken).Symbol;
                 propertyType = symbol switch {
                     IPropertySymbol propertySymbol => propertySymbol.Type,
@@ -273,10 +320,11 @@ internal sealed partial class RoslynLowering {
                     _ => _model.GetTypeInfo(nameExpression, _cancellationToken).Type,
                 };
             }
-            if (property.Pattern is not null)
-                children.Add(LowerPattern(property.Pattern, propertyType, site));
+            if (property.Pattern is not null && name is { Length: > 0 })
+                properties.Add(new PatternProperty(name, LowerPattern(property.Pattern, propertyType, site)));
         }
-        return Stamp(new RoslynExpressionFormNode(recursive.Kind().ToString(), children), recursive, ConversionSites.Operand);
+        var variableName = DesignationName(recursive.Designation, recursive);
+        return Stamp(new PropertyPattern(typeNode, variableName, properties), recursive, ConversionSites.Operand);
     }
 
     private Node LowerConditionalAccess(ConditionalAccessExpressionSyntax access, string site) {

@@ -143,21 +143,6 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     }
                     return;
                 }
-            case SwitchExpression switchExpression: {
-                    Visit(context, switchExpression.Value, span, returnTarget, yieldTarget);
-                    var target = TypeOf(context, switchExpression);
-                    foreach (var arm in switchExpression.Arms) {
-                        if (arm.Pattern is not null)
-                            Visit(context, arm.Pattern, arm.Pattern.Location ?? span, returnTarget, yieldTarget);
-                        if (arm.When is not null)
-                            Visit(context, arm.When, arm.When.Location ?? span, returnTarget, yieldTarget);
-                        Visit(context, arm.Value, arm.Value.Location ?? span, returnTarget, yieldTarget);
-                        if (target is not null)
-                            Record(context, arm.Value, TypeOf(context, arm.Value), target, isImplicit: true,
-                                arm.Value, arm.Value.Location ?? span);
-                    }
-                    return;
-                }
             case BaseConstructorInvocationNode baseInvocation: {
                     foreach (var argument in baseInvocation.Arguments)
                         Visit(context, argument, span, returnTarget, yieldTarget);
@@ -243,6 +228,8 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     var target = TypeOf(context, switchStatement);
                     foreach (var item in switchStatement.Cases) {
                         Visit(context, item.Pattern, span, returnTarget, yieldTarget);
+                        if (item.Guard is not null)
+                            Visit(context, item.Guard, span, returnTarget, yieldTarget);
                         Visit(context, item.Body, span, returnTarget, yieldTarget);
                         Record(context, item.Body, TypeOf(context, item.Body), target, isImplicit: true,
                             item.Body, span);
@@ -251,6 +238,30 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                         Visit(context, switchStatement.DefaultCase, span, returnTarget, yieldTarget);
                         Record(context, switchStatement.DefaultCase, TypeOf(context, switchStatement.DefaultCase),
                             target, isImplicit: true, switchStatement.DefaultCase, span);
+                    }
+                    return;
+                }
+            case SwitchExpression switchExpression: {
+                    Visit(context, switchExpression.Subject, span, returnTarget, yieldTarget);
+                    var target = TypeOf(context, switchExpression);
+                    foreach (var arm in switchExpression.Arms) {
+                        Visit(context, arm.Pattern, span, returnTarget, yieldTarget);
+                        if (arm.Guard is not null)
+                            Visit(context, arm.Guard, span, returnTarget, yieldTarget);
+                        Visit(context, arm.Value, span, returnTarget, yieldTarget);
+                        Record(context, arm.Value, TypeOf(context, arm.Value), target, isImplicit: true,
+                            arm.Value, span);
+                    }
+                    return;
+                }
+            case ConstantPattern or RelationalPattern: {
+                    var value = node is ConstantPattern cp ? cp.Value : ((RelationalPattern)node).Value;
+                    Visit(context, value, span, returnTarget, yieldTarget);
+                    if (value is not IImplicitConversionNode
+                        && context.GetMetadata<PatternSubjectMetadata>(node)?.SubjectType is { } subjectType
+                        && TypeOf(context, value) is { } sourceType) {
+                        Record(context, value, sourceType, subjectType, isImplicit: true,
+                            value, span);
                     }
                     return;
                 }

@@ -533,14 +533,10 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var changed = false;
         for (var i = 0; i < arms.Length; i++) {
             var arm = expression.Arms[i];
-            if (arm.Pattern is not null && !IsSupportedSwitchPattern(context, arm.Pattern)) {
-                Report(context, arm.Pattern,
-                    "unsupported switch expression pattern: only constant patterns and '_' are supported.");
-            }
-            if (arm.When is not null
-                && DefinitionOf(context, arm.When) is { } guardType
+            if (arm.Guard is not null
+                && DefinitionOf(context, arm.Guard) is { } guardType
                 && !IsBool(context.TypeSystem, guardType)) {
-                Report(context, arm.When, "a switch expression guard requires a Boolean expression.");
+                Report(context, arm.Guard, "a switch expression guard requires a Boolean expression.");
             }
             if (!TryCoerceTo(context, arm.Value, target, out var converted)) {
                 var source = context.GetResolvedType(arm.Value);
@@ -551,7 +547,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             }
             if (!ReferenceEquals(converted, arm.Value)) {
                 changed = true;
-                arms[i] = arm with { Value = converted };
+                arms[i] = new SwitchExpressionArm(arm.Pattern, arm.Guard, converted);
             }
             else {
                 arms[i] = arm;
@@ -559,18 +555,10 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
         if (!changed)
             return;
-        var rewritten = CopyReplacement(context, expression, expression with { Arms = arms });
+        var rewritten = CopyReplacement(context, expression, new SwitchExpression(expression.Subject, arms));
         context.SetResolvedType(rewritten, target);
         Replace(context, expression, rewritten);
     }
-
-    private static bool IsSupportedSwitchPattern(AnalysisContext context, Node pattern) => pattern switch {
-        Constant or Member or Variable => true,
-        UnaryMinus unary => IsSupportedSwitchPattern(context, unary.Operand),
-        TypeCast cast => IsSupportedSwitchPattern(context, cast.Operand),
-        NullForgiving forgiving => IsSupportedSwitchPattern(context, forgiving.Operand),
-        _ => false,
-    };
 
     /// <summary>State an implicit conversion of <paramref name="value"/> to <paramref name="target"/> as a
     /// cast or declared-conversion call. Returns false when no implicit conversion exists (fail closed).</summary>

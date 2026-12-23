@@ -328,10 +328,10 @@ public sealed class MermaidAstGenerator {
                 .Concat(@new.Arguments.Select((arg, i) => ((Node)arg, $"arg{i}"))),
             TargetTypedNew targetNew => targetNew.Arguments.Select((arg, i) => ((Node)arg, $"arg{i}")),
             CollectionExpression collection => collection.Elements.Select((element, i) => (element.Value, element.IsSpread ? $"spread{i}" : $"element{i}")),
-            SwitchExpression switchExpression => new[] { (switchExpression.Value, "value") }
+            SwitchExpression switchExpression => new[] { (switchExpression.Subject, "subject") }
                 .Concat(switchExpression.Arms.SelectMany((arm, i) =>
-                    (arm.Pattern is null ? [] : new[] { (arm.Pattern, $"arm{i}_pattern") })
-                    .Concat(arm.When is null ? [] : new[] { (arm.When, $"arm{i}_when") })
+                    new[] { ((Node)arm.Pattern, $"arm{i}_pattern") }
+                    .Concat(arm.Guard is null ? [] : new[] { (arm.Guard, $"arm{i}_guard") })
                     .Concat(new[] { (arm.Value, $"arm{i}_value") }))),
 
             PropertyGetterDefinitionNode getter when getter.Body != null => [(getter.Body, "body")],

@@ -827,7 +827,9 @@ public static class CSharpReader {
                                 defaultCase = FoldStatement(caseMatch.Children[0]);
                                 continue;
                             }
-                            cases.Add(new SwitchCase(FoldExpr(caseMatch.Children[0]), FoldStatement(caseMatch.Children[1])));
+                            var label = Child(caseMatch, "switch-label");
+                            var (pattern, guard) = FoldSwitchLabel(label);
+                            cases.Add(new SwitchCase(pattern, FoldStatement(Child(caseMatch, "statement")), guard));
                         }
                         return new SwitchStatement(value, cases, defaultCase);
                     }
@@ -1098,7 +1100,7 @@ public static class CSharpReader {
                     or "expr-bitand" or "expr-equality":
                     return FoldLeftAssoc(match);
                 case "expr-relational" or "guard-relational":
-                    return match.PatternName is "type-is" or "type-as" ? FoldTypeTest(match) : FoldLeftAssoc(match);
+                    return match.PatternName is "type-is" or "type-as" or "is-pattern" ? FoldTypeTest(match) : FoldLeftAssoc(match);
                 case "expr-shift" or "guard-shift": {
                         var acc = FoldExpr(match.Children[0]);
                         foreach (var tail in match.Children.Skip(1)) {
@@ -1124,12 +1126,17 @@ public static class CSharpReader {
 
         private Node FoldTypeTest(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var operand = FoldExpr(match.Children[0]);
-            var type = FoldType(match.Children[1]);
+            if (match.PatternName == "is-pattern")
+                return LocatedNode(new IsPattern(operand, FoldPattern(Child(match, "pattern"))), LocationOf(match));
+            var type = FoldType(Child(match, "type"));
             if (match.PatternName == "type-as")
                 return new TypeAs(operand, type);
-            return new TypeIs(operand, type) {
-                VariableName = HasCapture(match, "var") ? Capture(match, "var") : null,
-            };
+            var variable = HasCapture(match, "var") ? Capture(match, "var") : null;
+            if (variable == "_")
+                variable = null;
+            if (variable is null && type is TypeReference { TypeName: "_" })
+                return LocatedNode(new IsPattern(operand, new DiscardPattern()), LocationOf(match));
+            return new TypeIs(operand, type) { VariableName = variable };
         }
 
         private Node FoldLeftAssoc(MatchResult<CSharpToken, CSharpTokenKind> match) {
@@ -1245,10 +1252,6 @@ public static class CSharpReader {
                     return FoldConditionalMember(acc, head, tails, index, tail);
                 case "conditional-index":
                     return FoldConditionalIndex(acc, head, tails, index, tail);
-                case "switch-expression":
-                    return FoldPostfixTails(
-                        LocatedNode(new SwitchExpression(acc, FoldSwitchArms(MaybeChild(tail, "switch-arm-list"))), anchor),
-                        head, tails, index + 1);
                 case "with": {
                         if (index + 1 < tails.Count) {
                             var next = tails[index + 1];
@@ -1259,6 +1262,12 @@ public static class CSharpReader {
                         }
                         return FoldPostfixTails(
                             LocatedNode(new WithExpression(acc, FoldWithAssignments(MaybeChild(tail, "with-list"))), anchor),
+                            head, tails, index + 1);
+                    }
+                case "switch": {
+                        var arms = FoldSwitchArms(MaybeChild(tail, "switch-arms"));
+                        return FoldPostfixTails(
+                            LocatedNode(new Poly.AbstractSyntax.Nodes.SwitchExpression(acc, arms), anchor),
                             head, tails, index + 1);
                     }
                 default:
@@ -1296,33 +1305,6 @@ public static class CSharpReader {
                     IsSpread: element.PatternName == "spread"));
             }
             return elements;
-        }
-
-        private IReadOnlyList<SwitchExpressionArm> FoldSwitchArms(
-            MatchResult<CSharpToken, CSharpTokenKind>? list) {
-            if (list is null)
-                return [];
-            var arms = new List<SwitchExpressionArm>();
-            foreach (var child in list.Children) {
-                var arm = string.Equals(child.RuleName, "switch-arm", StringComparison.Ordinal)
-                    ? child
-                    : child.Children[0];
-                Node? pattern = null;
-                if (arm.PatternName == "discard") {
-                    var discard = Capture(arm, "discard");
-                    if (discard != "_")
-                        throw GrammarError.Error("A switch expression arm pattern supports only a constant or '_' in the exported subset.");
-                }
-                else {
-                    pattern = FoldExpr(arm.Children[0]);
-                }
-                var when = MaybeChild(arm, "switch-when") is { } whenMatch
-                    ? FoldExpr(whenMatch.Children[0])
-                    : null;
-                var value = FoldExpr(arm.Children[^1]);
-                arms.Add(new SwitchExpressionArm(pattern, value, when));
-            }
-            return arms;
         }
 
         private static Node ChainNameof(Node acc) =>
@@ -1427,6 +1409,214 @@ public static class CSharpReader {
                 or BreakStatement or ContinueStatement or GotoStatement or LabelDeclaration or YieldStatement => false,
             _ => node.Children.All(IsSideEffectFreeReceiver),
         };
+
+        private (Node Pattern, Node? Guard) FoldSwitchLabel(MatchResult<CSharpToken, CSharpTokenKind> label) {
+            Node pattern;
+            if (label.PatternName == "expr") {
+                var expression = FoldExpr(Child(label, "expr"));
+                pattern = expression is Variable { Name: "_", IsOut: false }
+                    ? LocatedNode(new DiscardPattern(), LocationOf(label))
+                    : expression;
+            }
+            else {
+                pattern = FoldPattern(Child(label, "pattern"));
+            }
+            var guard = MaybeChild(label, "switch-when") is { } when
+                ? FoldExpr(Child(when, "guard-expr"))
+                : null;
+            return (pattern, guard);
+        }
+
+        private IReadOnlyList<SwitchExpressionArm> FoldSwitchArms(
+            MatchResult<CSharpToken, CSharpTokenKind>? armsMatch) {
+            if (armsMatch is null)
+                return [];
+            var arms = new List<SwitchExpressionArm>();
+            if (armsMatch.Children.Count == 0)
+                return arms;
+            arms.Add(FoldSwitchArm(armsMatch.Children[0]));
+            foreach (var tail in armsMatch.Children.Skip(1))
+                arms.Add(FoldSwitchArm(Child(tail, "switch-arm")));
+            return arms;
+        }
+
+        private SwitchExpressionArm FoldSwitchArm(MatchResult<CSharpToken, CSharpTokenKind> arm) {
+            var pattern = FoldPattern(Child(arm, "pattern"));
+            var guard = MaybeChild(arm, "switch-when") is { } when
+                ? FoldExpr(Child(when, "guard-expr"))
+                : null;
+            var value = FoldExpr(Child(arm, "expr"));
+            return new SwitchExpressionArm(pattern, guard, value);
+        }
+
+        private Pattern FoldPattern(MatchResult<CSharpToken, CSharpTokenKind> match) {
+            Pattern result = match.RuleName switch {
+                "pattern" => FoldPattern(Child(match, "pattern-or")),
+                "pattern-or" => FoldLogicalChain(match, "pattern-or-tail", LogicalPatternKind.Or),
+                "pattern-and" => FoldLogicalChain(match, "pattern-and-tail", LogicalPatternKind.And),
+                "pattern-not" => match.PatternName == "not"
+                    ? new LogicalPattern(LogicalPatternKind.Not, FoldPattern(Child(match, "pattern-not")))
+                    : FoldPattern(Child(match, "pattern-primary")),
+                "pattern-primary" => FoldPatternPrimary(match),
+                _ => throw new InvalidOperationException($"Cannot fold pattern rule '{match.RuleName}'.")
+            };
+            return (Pattern)LocatedNode(result, LocationOf(match));
+        }
+
+        private Pattern FoldLogicalChain(
+            MatchResult<CSharpToken, CSharpTokenKind> match, string tailRule, LogicalPatternKind kind) {
+            var left = FoldPattern(match.Children[0]);
+            foreach (var tail in match.Children.Skip(1)) {
+                if (!string.Equals(tail.RuleName, tailRule, StringComparison.Ordinal))
+                    continue;
+                var right = FoldPattern(tail.Children[0]);
+                left = new LogicalPattern(kind, left, right);
+            }
+            return left;
+        }
+
+        private Pattern FoldPatternPrimary(MatchResult<CSharpToken, CSharpTokenKind> match) {
+            switch (match.PatternName) {
+                case "parenthesized":
+                    return FoldPattern(Child(match, "pattern"));
+                case "discard":
+                    return new DiscardPattern();
+                case "var": {
+                        var name = Capture(match, "name");
+                        return name == "_" ? new DiscardPattern() : new VarPattern(name);
+                    }
+                case "relational-lt":
+                    return new RelationalPattern(RelationalPatternOperator.LessThan, FoldExpr(Child(match, "expr-shift")));
+                case "relational-le":
+                    return new RelationalPattern(RelationalPatternOperator.LessThanOrEqual, FoldExpr(Child(match, "expr-shift")));
+                case "relational-gt":
+                    return new RelationalPattern(RelationalPatternOperator.GreaterThan, FoldExpr(Child(match, "expr-shift")));
+                case "relational-ge":
+                    return new RelationalPattern(RelationalPatternOperator.GreaterThanOrEqual, FoldExpr(Child(match, "expr-shift")));
+                case "list": {
+                        var items = MaybeChild(match, "list-pattern-items");
+                        if (items is null)
+                            return new ListPattern([]);
+                        var elements = new List<Pattern> { FoldListItem(items.Children[0]) };
+                        foreach (var tail in items.Children.Skip(1))
+                            elements.Add(FoldListItem(Child(tail, "list-pattern-item")));
+                        return new ListPattern(elements);
+                    }
+                case "property":
+                    return new PropertyPattern(null, null, FoldPropertyClause(Child(match, "property-clause")));
+                case "property-var":
+                    return new PropertyPattern(null, PatternName(match), FoldPropertyClause(Child(match, "property-clause")));
+                case "type-property":
+                    return new PropertyPattern(FoldType(Child(match, "type")), null, FoldPropertyClause(Child(match, "property-clause")));
+                case "type-property-var":
+                    return new PropertyPattern(FoldType(Child(match, "type")), PatternName(match), FoldPropertyClause(Child(match, "property-clause")));
+                case "type-decl":
+                    return new TypePattern(FoldType(Child(match, "type")), PatternName(match));
+                case "type-only":
+                    return new TypePattern(FoldType(Child(match, "type")));
+                case "constant":
+                    return new ConstantPattern(FoldPatternConstant(Child(match, "pattern-constant")));
+                default:
+                    throw new InvalidOperationException($"Cannot fold pattern-primary '{match.PatternName}'.");
+            }
+        }
+
+        private Node FoldPatternConstant(MatchResult<CSharpToken, CSharpTokenKind> constant) {
+            switch (constant.PatternName) {
+                case "number": {
+                        var token = CapturedToken(constant, "value");
+                        return new Constant(TryFoldNumber(token.Text) switch {
+                            FoldedNumber folded => folded.Value,
+                            NumberOutOfRange => throw GrammarError.Error(
+                                $"Numeric literal '{token.Text}' is outside the supported range or malformed.",
+                                token.Line, token.Col),
+                        });
+                    }
+                case "string":
+                    return new Constant(Capture(constant, "value"));
+                case "char": {
+                        var value = Capture(constant, "value");
+                        if (value.Length != 1) {
+                            var token = CapturedToken(constant, "value");
+                            throw GrammarError.Error("Char literal must contain exactly one UTF-16 code unit.", token.Line, token.Col);
+                        }
+                        return new Constant(value[0]);
+                    }
+                case "true":
+                    return new Constant(true);
+                case "false":
+                    return new Constant(false);
+                case "null":
+                    return new Constant(null);
+                case "negative": {
+                        var token = CapturedToken(constant, "value");
+                        var digits = token.Text.Replace("_", "", StringComparison.Ordinal);
+                        if (digits == "2147483648")
+                            return new Constant(int.MinValue);
+                        if (digits == "9223372036854775808")
+                            return new Constant(long.MinValue);
+                        var value = TryFoldNumber(token.Text) switch {
+                            FoldedNumber folded => folded.Value,
+                            NumberOutOfRange => throw GrammarError.Error(
+                                $"Numeric literal '-{token.Text}' is outside the supported range or malformed.",
+                                token.Line, token.Col),
+                        };
+                        return LocatedNode(new UnaryMinus(new Constant(value)), LocationOf(constant));
+                    }
+                case "qualified": {
+                        var full = Capture(constant, "head") + "." + FoldName(Child(constant, "name"));
+                        var parts = full.Split('.', StringSplitOptions.RemoveEmptyEntries);
+                        Node expression = new Variable(parts[0]);
+                        for (var i = 1; i < parts.Length; i++)
+                            expression = new Member(expression, parts[i]);
+                        return LocationOf(constant) is { } location ? LocatedNode(expression, location) : expression;
+                    }
+                default:
+                    throw new InvalidOperationException($"Cannot fold pattern constant '{constant.PatternName}'.");
+            }
+        }
+
+        private static string? PatternName(MatchResult<CSharpToken, CSharpTokenKind> match) {
+            if (!HasCapture(match, "name"))
+                return null;
+            var name = Capture(match, "name");
+            return name == "_" ? null : name;
+        }
+
+        private Pattern FoldListItem(MatchResult<CSharpToken, CSharpTokenKind> item) {
+            switch (item.PatternName) {
+                case "slice":
+                    return (Pattern)LocatedNode(new SlicePattern(null), LocationOf(item));
+                case "element":
+                    return FoldPattern(Child(item, "pattern"));
+                case "slice-var": {
+                        var inner = FoldPattern(Child(item, "pattern"));
+                        if (inner is VarPattern varPattern)
+                            return (Pattern)LocatedNode(new SlicePattern(varPattern.VariableName), LocationOf(item));
+                        if (inner is DiscardPattern)
+                            return (Pattern)LocatedNode(new SlicePattern(null), LocationOf(item));
+                        var token = item.Tokens.Count > 0 ? item.Tokens[0] : Current;
+                        throw GrammarError.Error(
+                            "A slice pattern only supports '..' or '.. var name' in the exported C# subset.",
+                            token.Line, token.Col);
+                    }
+                default:
+                    throw new InvalidOperationException($"Cannot fold list pattern item '{item.PatternName}'.");
+            }
+        }
+
+        private IReadOnlyList<PatternProperty> FoldPropertyClause(MatchResult<CSharpToken, CSharpTokenKind> clause) {
+            var list = MaybeChild(clause, "property-list");
+            if (list is null)
+                return [];
+            var properties = new List<PatternProperty> { FoldPropertyPattern(list.Children[0]) };
+            foreach (var tail in list.Children.Skip(1))
+                properties.Add(FoldPropertyPattern(Child(tail, "property-pattern")));
+            return properties;
+        }
+
+        private PatternProperty FoldPropertyPattern(MatchResult<CSharpToken, CSharpTokenKind> property) =>
+            new(FoldName(Child(property, "name")), FoldPattern(Child(property, "pattern")));
 
         private Node FoldPrimary(MatchResult<CSharpToken, CSharpTokenKind> match) {
             switch (match.PatternName) {

@@ -196,6 +196,11 @@ public class LoweredTreeOperandCoverageTests {
                 vd], [vd, vn]);
         }, [0m, 0L, 1L, 2L, 1.5m], typeof(decimal), 1.5m), // operand common type: none, not an operand pair (none merged, the bodies are statements; the variable reads back as decimal)
 
+        // SwitchExpression in value position: one arm matches and yields its value; the subject is an operand.
+        Row(typeof(SwitchExpression), "DiscardArmNumber", Accepts, () => Wrap(new SwitchExpression(Num("key"), [
+            new SwitchExpressionArm(new DiscardPattern(), null, new Constant(3L)),
+        ])), [2L], typeof(long), 3L),
+
         // Return, If, While, For, DoWhile, ForEach: a returned value agrees with the others, a condition is Boolean.
         Row(typeof(Return), "DecimalThenText", Rejects, () => Wrap(new IfStatement(Flag(), new Return(Dec())), new Return(Txt())), [true, 1.5m, "a"]), // operand common type: none, the returns share no type
         Row(typeof(Return), "DecimalThenNumber", Converts, () => Wrap(new IfStatement(Flag(), new Return(Dec())), new Return(Num())), [false, 1.5m, 2L], typeof(decimal), 2m, operandType: typeof(decimal)), // operand common type decimal: the integral return widens to decimal
@@ -253,12 +258,12 @@ public class LoweredTreeOperandCoverageTests {
                 new CollectionElement(new Constant(1L)), new CollectionElement(new Constant(2L))]))], [xs]);
         }, []),
         Row(typeof(SwitchExpression), "NonExhaustive", Rejects, () => Wrap(new SwitchExpression(new Constant(1L),
-            [new SwitchExpressionArm(new Constant(1L), new Constant(2L))])), []), // operand common type: none, a switch expression needs an exhaustive arm set
+            [new SwitchExpressionArm(new ConstantPattern(new Constant(1L)), null, new Constant(2L))])), []), // operand common type: none, a switch expression needs an exhaustive arm set
         Row(typeof(SwitchExpression), "ConstantAndDiscard", Accepts, () => {
             var x = new Variable("x") { DeclaredType = TypeReference.To(typeof(long)) };
             return new Block([new Assignment(x, new SwitchExpression(new Constant(1L),
-                [new SwitchExpressionArm(new Constant(1L), new Constant(2L)),
-                    new SwitchExpressionArm(null, new Constant(3L))]))], [x]);
+                [new SwitchExpressionArm(new ConstantPattern(new Constant(1L)), null, new Constant(2L)),
+                    new SwitchExpressionArm(new DiscardPattern(), null, new Constant(3L))]))], [x]);
         }, [], typeof(long), 2L),
         Row(typeof(NewArray), "LengthText", Rejects, () => Wrap(new NewArray(TypeReference.To<long>(), Txt())), ["a"]), // operand common type: none, a length is integral
         Row(typeof(NewArray), "LengthDecimal", Rejects, () => Wrap(new NewArray(TypeReference.To<long>(), Dec())), [1.5m]), // operand common type: none, a decimal length narrows only by cast
@@ -351,6 +356,16 @@ public class LoweredTreeOperandCoverageTests {
         [typeof(ThisReference)] = "leaf: the current instance",
         [typeof(TryCatchFinally)] = "blocks only: no operand pair",
         [typeof(TypeIs)] = "one operand tested against a type: yields Boolean, nothing to merge",
+        [typeof(IsPattern)] = "one operand tested against a pattern: yields Boolean, nothing to merge",
+        [typeof(DiscardPattern)] = "matches any value: no operand pair",
+        [typeof(ConstantPattern)] = "one constant value tested against the subject: no operand pair",
+        [typeof(RelationalPattern)] = "one value and one operator tested against the subject: no operand pair",
+        [typeof(TypePattern)] = "a type test and optional binding: holds no operand pair",
+        [typeof(VarPattern)] = "a declaration binding: holds no operand",
+        [typeof(LogicalPattern)] = "logical pattern combination: combines patterns, not values",
+        [typeof(PropertyPattern)] = "member checks on a subject: holds no operand pair",
+        [typeof(SlicePattern)] = "a list-pattern slice marker: holds no operand",
+        [typeof(ListPattern)] = "element checks on a sequence: holds no operand pair",
         [typeof(TypeOf)] = "the Type object of one type: no operand",
         [typeof(Variable)] = "leaf: a named binding",
         [typeof(YieldStatement)] = "one operand: yields it",

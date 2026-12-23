@@ -50,6 +50,40 @@ public class RoslynTreeLoweringTests {
     }
 
     [Test]
+    public async Task Lowering_Patterns_UseTheSharedNodesAndNoMarkers() {
+        const string source = """
+            class C {
+                bool M(object o, long x, long[] a) {
+                    if (o is string t && t.Length > 0) return true;
+                    if (x is > 5 and < 10) return true;
+                    if (x is not 7) return true;
+                    if (o is _) return true;
+                    if (o is var v) return v is not null;
+                    if (a is [1, .., 3]) return true;
+                    bool b = x switch { > 0 => true, _ => false };
+                    return o is C { };
+                }
+            }
+            """;
+        var (_, report) = Read(source);
+        var lowered = report.Documents.Single(static document => document.Document == "A.cs");
+        var nodes = Descendants(lowered.Root).ToArray();
+        await Assert.That(nodes.OfType<IsPattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<TypePattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<ConstantPattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<RelationalPattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<LogicalPattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<DiscardPattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<VarPattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<ListPattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<SlicePattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<PropertyPattern>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<SwitchExpression>().Any()).IsTrue();
+        await Assert.That(nodes.OfType<RoslynExpressionFormNode>().Any()).IsFalse();
+        await Assert.That(lowered.Gaps).IsEmpty();
+    }
+
+    [Test]
     public async Task Lowering_RealDocument_ProducesPolyNodeTreeWithLocationsAndTypes() {
         const string source = """
             class C {

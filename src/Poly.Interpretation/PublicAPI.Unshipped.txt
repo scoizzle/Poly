@@ -1057,3 +1057,8 @@ Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules.IsCompoundAssign
 Poly.Interpretation.Analysis.Semantics.ICompoundAssignmentRules.IsPredefinedOperator(Poly.Introspection.ITypeSystem! system, Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! destinationType, Poly.Introspection.ITypeDefinition! rightType) -> bool
 Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules.IsNullLiteral(Poly.Introspection.ITypeDefinition! definition) -> bool
 Poly.Interpretation.Analysis.Semantics.IConversionCategoryRule.IsCrossFamilyConversion(Poly.Interpretation.Analysis.Semantics.ConversionMetadata! conversion) -> bool
+Poly.Interpretation.Analysis.Semantics.IPatternRules
+Poly.Interpretation.Analysis.Semantics.IPatternRules.TypePatternCanMatch(Poly.Introspection.ITypeSystem! system, Poly.Introspection.ITypeDefinition! subject, Poly.Introspection.ITypeDefinition! target) -> bool
+Poly.Interpretation.Analysis.Semantics.IPatternRules.ConstantPatternCompatible(Poly.Introspection.ITypeSystem! system, Poly.Introspection.ITypeDefinition! subject, Poly.Introspection.ITypeDefinition! constantType, object? constant) -> bool
+Poly.Interpretation.Analysis.Semantics.IPatternRules.RelationalPatternSupported(Poly.Introspection.ITypeSystem! system, Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! subject, Poly.Introspection.ITypeDefinition! value, object? constant) -> bool
+Poly.Interpretation.Analysis.Semantics.IPatternRules.ListElementType(Poly.Introspection.ITypeSystem! system, Poly.Introspection.ITypeDefinition! subject) -> Poly.Introspection.ITypeDefinition?

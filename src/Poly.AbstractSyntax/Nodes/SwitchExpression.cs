@@ -1,33 +1,40 @@
 namespace Poly.AbstractSyntax.Nodes;
 
-/// <summary>One arm of a <see cref="SwitchExpression"/>. A null <see cref="Pattern"/> is the
-/// discard pattern (<c>_</c>), which matches any value.</summary>
-/// <param name="Pattern">The constant pattern expression, or null for a discard.</param>
-/// <param name="Value">The result expression.</param>
-/// <param name="When">An optional guard expression.</param>
-public sealed record SwitchExpressionArm(Node? Pattern, Node Value, Node? When = null) {
-    public IEnumerable<Node> Children {
-        get {
-            if (Pattern is not null)
-                yield return Pattern;
-            if (When is not null)
-                yield return When;
-            yield return Value;
-        }
+/// <summary>Represents a C# switch expression: <c>subject switch { pattern [when guard] => value, ... }</c>.</summary>
+public sealed record SwitchExpression : Expression {
+    public SwitchExpression(Node subject, IReadOnlyList<SwitchExpressionArm> arms) {
+        Subject = subject ?? throw new ArgumentNullException(nameof(subject));
+        Arms = arms ?? throw new ArgumentNullException(nameof(arms));
     }
 
+    public Node Subject { get; }
+    public IReadOnlyList<SwitchExpressionArm> Arms { get; }
+    public override IEnumerable<Node> Children {
+        get {
+            yield return Subject;
+            foreach (var arm in Arms) {
+                yield return arm.Pattern;
+                if (arm.Guard is not null)
+                    yield return arm.Guard;
+                yield return arm.Value;
+            }
+        }
+    }
     public override string ToString() =>
-        $"{(Pattern is null ? "_" : Pattern.ToString())}{(When is null ? "" : $" when {When}")} => {Value}";
+        $"{Subject} switch {{ {string.Join(", ", Arms.Select(static arm => arm.ToString()))} }}";
 }
 
-/// <summary>Represents a switch expression <c>value switch { pattern =&gt; result, ... }</c>.
-/// Its type is the expected target type when one is supplied and every arm converts to it, or
-/// otherwise the arms' common type.</summary>
-/// <param name="Value">The governing expression.</param>
-/// <param name="Arms">The arms in source order.</param>
-public sealed record SwitchExpression(Node Value, IReadOnlyList<SwitchExpressionArm> Arms) : Expression {
-    public override IEnumerable<Node> Children => [Value, .. Arms.SelectMany(static arm => arm.Children)];
+/// <summary>One arm of a <see cref="SwitchExpression"/>.</summary>
+public sealed record SwitchExpressionArm {
+    public SwitchExpressionArm(Pattern pattern, Node? guard, Node value) {
+        Pattern = pattern ?? throw new ArgumentNullException(nameof(pattern));
+        Guard = guard;
+        Value = value ?? throw new ArgumentNullException(nameof(value));
+    }
 
+    public Pattern Pattern { get; }
+    public Node? Guard { get; }
+    public Node Value { get; }
     public override string ToString() =>
-        $"({Value} switch {{ {string.Join(", ", Arms.Select(static arm => arm.ToString()))} }})";
+        $"{Pattern}{(Guard is null ? "" : $" when {Guard}")} => {Value}";
 }

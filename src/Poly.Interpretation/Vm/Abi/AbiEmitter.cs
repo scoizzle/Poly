@@ -503,6 +503,11 @@ public static partial class AbiEmitter {
             PopCount pc => EmitPopCount(pc, ctx),
             Member m => EmitMember(m, ctx),
             TypeIs t => EmitTypeIs(t, ctx),
+            IsPattern ip => EmitIsPattern(ip, ctx),
+            Poly.AbstractSyntax.Nodes.SwitchExpression se => EmitSwitchExpression(se, ctx),
+            DiscardPattern or ConstantPattern or RelationalPattern or TypePattern or VarPattern
+                or LogicalPattern or PropertyPattern or SlicePattern or ListPattern =>
+                throw new VmCompileRejectedException($"pattern node '{node.GetType().Name}' is only valid inside a pattern match.", at: node),
             Return r => Statement(ctx, () => EmitReturn(r, ctx)),
             IfStatement ifStmt => Statement(ctx, () => EmitIfStatement(ifStmt, ctx)),
             WhileLoop wl => Statement(ctx, () => EmitWhileLoop(wl, ctx)),
@@ -535,7 +540,6 @@ public static partial class AbiEmitter {
             New n => EmitNew(n, ctx),
             TargetTypedNew n => EmitNewCore(n, n.Arguments, null, ctx),
             CollectionExpression n => EmitCollectionExpression(n, ctx),
-            Poly.AbstractSyntax.Nodes.SwitchExpression n => EmitSwitchExpression(n, ctx),
             NewArray n => EmitNewArray(n, ctx),
             IndexAccess n => EmitIndexAccess(n, ctx),
             StridedSetBits ssb => EmitStridedSetBits(ssb, ctx),
@@ -1070,46 +1074,6 @@ public static partial class AbiEmitter {
         ctx.RingDepth = slot + 1;
         var handle = Call(ctx.HeapLocal, HeapAllocate, Convert(built, typeof(object)));
         return ring.Then(Assign(ctx.RingVar(slot), Convert(handle, typeof(long))));
-    }
-
-    private static Expression EmitSwitchExpression(Poly.AbstractSyntax.Nodes.SwitchExpression sw, Context ctx) {
-        var ring = ctx.OpenRing();
-        var value = ring.AddValue(CompileNode(sw.Value, ctx));
-        var savedDepth = value.RingSlot + 1;
-        var outValue = ctx.Reserve();
-        ctx.RingDepth = savedDepth;
-        Expression rest = Assign(outValue.Read, Constant(0L));
-        for (var i = sw.Arms.Count - 1; i >= 0; i--) {
-            var arm = sw.Arms[i];
-            Expression armBody;
-            using (ctx.OpenRingScope()) {
-                var body = Compile(arm.Value, ctx);
-                armBody = Block(body.Code, Assign(outValue.Read, RingCodec.ToWord(body.RequireResult(arm.Value).Read(ctx))));
-            }
-            Expression matched = armBody;
-            if (arm.When is not null) {
-                var guardLocal = Variable(typeof(bool), "_guard");
-                using (ctx.OpenRingScope()) {
-                    var guard = CompileConditionAsBool(arm.When, ctx);
-                    matched = Block([guardLocal], Assign(guardLocal, guard),
-                        IfThenElse(guardLocal, armBody, rest));
-                }
-            }
-            if (arm.Pattern is null) {
-                rest = matched;
-                continue;
-            }
-            Expression patternCode;
-            Expression test;
-            using (ctx.OpenRingScope()) {
-                var pattern = Compile(arm.Pattern, ctx);
-                patternCode = pattern.Code;
-                test = Equal(value.Read, RingCodec.ToWord(pattern.RequireResult(arm.Pattern).Read(ctx)));
-            }
-            rest = Block(patternCode, IfThenElse(test, matched, rest));
-        }
-        ctx.RingDepth = outValue.RingSlot + 1;
-        return ring.Then(Block(rest, outValue.Read));
     }
 
     private static Expression EmitNewArray(NewArray n, Context ctx) =>
@@ -1883,10 +1847,12 @@ public static partial class AbiEmitter {
             GreaterThan n => CompileCompareTest(n.LeftHandValue, n.RightHandValue, GreaterThan, ctx),
             GreaterThanOrEqual n => CompileCompareTest(n.LeftHandValue, n.RightHandValue, GreaterThanOrEqual, ctx),
             Not n => Not(CompileConditionAsBool(n.Value, ctx)),
-            And n => AndAlso(CompileConditionAsBool(n.LeftHandValue, ctx),
-                CompileConditionAsBool(n.RightHandValue, ctx)),
-            Or n => OrElse(CompileConditionAsBool(n.LeftHandValue, ctx),
-                CompileConditionAsBool(n.RightHandValue, ctx)),
+            And n => WithPatternVariables(n, ctx, () => AndAlso(
+                CompileConditionAsBool(n.LeftHandValue, ctx),
+                CompileConditionAsBool(n.RightHandValue, ctx))),
+            Or n => WithPatternVariables(n, ctx, () => OrElse(
+                CompileConditionAsBool(n.LeftHandValue, ctx),
+                CompileConditionAsBool(n.RightHandValue, ctx))),
             _ => IsNonZero(ValueOf(node, ctx))
         };
 

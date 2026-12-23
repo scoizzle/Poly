@@ -710,20 +710,20 @@ internal static class ContributedMethods {
     }
 
     private static SwitchExpression RewriteSwitchExpression(SwitchExpression s, Func<Node, Node> map) {
-        var value = map(s.Value);
-        var same = ReferenceEquals(value, s.Value);
+        var subject = map(s.Subject);
+        var same = ReferenceEquals(subject, s.Subject);
         var arms = new SwitchExpressionArm[s.Arms.Count];
         for (var i = 0; i < arms.Length; i++) {
             var arm = s.Arms[i];
-            var pattern = arm.Pattern is null ? null : map(arm.Pattern);
-            var when = arm.When is null ? null : map(arm.When);
+            var pattern = (Pattern)map(arm.Pattern);
+            var guard = arm.Guard is null ? null : map(arm.Guard);
             var armValue = map(arm.Value);
-            var armSame = ReferenceEquals(pattern, arm.Pattern) && ReferenceEquals(when, arm.When)
+            var armSame = ReferenceEquals(pattern, arm.Pattern) && ReferenceEquals(guard, arm.Guard)
                 && ReferenceEquals(armValue, arm.Value);
             same &= armSame;
-            arms[i] = armSame ? arm : arm with { Pattern = pattern, When = when, Value = armValue };
+            arms[i] = armSame ? arm : new SwitchExpressionArm(pattern, guard, armValue);
         }
-        return same ? s : new SwitchExpression(value, arms);
+        return same ? s : new SwitchExpression(subject, arms);
     }
 
     private static New RewriteNew(New n, Func<Node, Node> map) {

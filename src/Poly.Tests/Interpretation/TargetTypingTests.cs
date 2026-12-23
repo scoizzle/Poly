@@ -127,10 +127,10 @@ public class TargetTypingTests {
 
     [Test]
     public async Task SwitchExpression_UnsupportedPatternAndNonBooleanGuard_FailClosed() {
-        var pattern = Analyze("class C { long M(long x) => x switch { int => 1L, _ => 2L }; }");
+        var pattern = Analyze("class C { long M(long x) => x switch { string s => 1L, _ => 2L }; }");
         await Assert.That(pattern.HasErrors).IsTrue();
         await Assert.That(pattern.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error
-            && d.Message.Contains("unsupported switch expression pattern", StringComparison.Ordinal))).IsTrue();
+            && d.Message.Contains("can never match", StringComparison.Ordinal))).IsTrue();
 
         var guard = Analyze("class C { long M(long x) => x switch { 1L when x + 1 => 1L, _ => 2L }; }");
         await Assert.That(guard.HasErrors).IsTrue();

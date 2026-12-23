@@ -378,7 +378,10 @@ public static partial class AbiEmitter {
 
     /// <summary>Short-circuit AND: if left is false, skip right. Answers in the left
     /// operand's ring slot — an in-place shape, not a spill of a value form.</summary>
-    private static Expression EmitLogicalAnd(And and, Context ctx) {
+    private static Expression EmitLogicalAnd(And and, Context ctx) =>
+        WithPatternVariables(and, ctx, () => EmitLogicalAndCore(and, ctx));
+
+    private static Expression EmitLogicalAndCore(And and, Context ctx) {
         var ring = ctx.OpenRing();
         var left = ctx.RingVar(ring.AddValue(TruthWord(and.LeftHandValue, CompileNode(and.LeftHandValue, ctx), ctx)));
 
@@ -396,7 +399,10 @@ public static partial class AbiEmitter {
 
     /// <summary>Short-circuit OR: if left is true, skip right. Answers in the left
     /// operand's ring slot — an in-place shape, not a spill of a value form.</summary>
-    private static Expression EmitLogicalOr(Or or, Context ctx) {
+    private static Expression EmitLogicalOr(Or or, Context ctx) =>
+        WithPatternVariables(or, ctx, () => EmitLogicalOrCore(or, ctx));
+
+    private static Expression EmitLogicalOrCore(Or or, Context ctx) {
         var ring = ctx.OpenRing();
         var left = ctx.RingVar(ring.AddValue(TruthWord(or.LeftHandValue, CompileNode(or.LeftHandValue, ctx), ctx)));
 
@@ -1039,8 +1045,14 @@ public static partial class AbiEmitter {
                         throw new VmCompileRejectedException(
                             $"cannot resolve the static type of '{t.Operand}' in '{t}'.");
                     }
-                    var answer = Poly.AbstractSyntax.Nodes.TypeIs.StaticTypeIsMatch(operandStatic, targetType) ? 1L : 0L;
-                    return ring.Then(Assign(resultSlot.Read, Constant(answer)));
+                    var matches = Poly.AbstractSyntax.Nodes.TypeIs.StaticTypeIsMatch(operandStatic, targetType);
+                    var scalarPattern = ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(t)?.Declaration;
+                    if (matches && scalarPattern is not null) {
+                        var subject = new PatternSubject(resultSlot.Read, operandStatic, ctx.Analysis?.GetResolvedType(t.Operand));
+                        var bind = ctx.VariableWrite(scalarPattern, BindingValue(subject, operandStatic, ctx));
+                        return ring.Then(Block(bind, Assign(resultSlot.Read, Constant(1L))));
+                    }
+                    return ring.Then(Assign(resultSlot.Read, Constant(matches ? 1L : 0L)));
                 }
             case ValueRepresentationKind.HeapRef: {
                     var heapObj = Call(ctx.HeapLocal,

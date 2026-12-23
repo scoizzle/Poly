@@ -63,6 +63,17 @@ public interface INumericConversionRules : ITypeSystemRule {
 }
 
 /// <summary>
+/// The target's verdict for a bare null-literal conversion: a null literal has no runtime type, so only the language
+/// system says whether (and as what kind) it converts to <paramref name="target"/>. A system with no null literal
+/// answers null rather than inheriting another language's rule.
+/// </summary>
+public interface INullLiteralConversionRules : ITypeSystemRule {
+    /// <summary>The implicit conversion kind from a bare null literal to <paramref name="target"/>, or null when the
+    /// target accepts no null literal.</summary>
+    Poly.Interpretation.Analysis.Semantics.ConversionKind? NullLiteralConversion(ITypeDefinition target);
+}
+
+/// <summary>
 /// The language's own name for a conversion the shared rule table already classified, and what that conversion can do to
 /// a value. The category set is open: each language prefixes its own (<c>csharp.numeric.lossy</c>,
 /// <c>plsql.char-to-number</c>). The rule describes; it never decides whether a conversion exists or its kind.

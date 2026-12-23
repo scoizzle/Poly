@@ -21,6 +21,7 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     internal CSharpTypeSystem() {
         Rules.Add<Poly.DomainModeling.Analysis.IReservedNameProvider>(CSharpReservedNames.Instance);
         Rules.Add<Poly.Interpretation.Analysis.Semantics.IConversionCategoryRule>(CSharpConversionCategories.Instance);
+        Rules.Add<Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules>(CSharpNullLiteralRules.Instance);
     }
 
     public TypeSystemRules Rules { get; } = new();

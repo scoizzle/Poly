@@ -14,7 +14,7 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// questions the shared conversion rule table asks, and names the resulting conversions with
 /// <see cref="CSharpConversionNames"/> so the vocabulary is the one Poly's C# surface already publishes.
 /// </summary>
-internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, IConversionCategoryRule {
+internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, INullLiteralConversionRules, IConversionCategoryRule {
     private readonly Dictionary<ITypeSymbol, RoslynTypeDefinition> _definitions = new(SymbolEqualityComparer.Default);
     private readonly Dictionary<RoslynFormKind, RoslynFormType> _forms = [];
 
@@ -348,6 +348,19 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
             return null;
         var conversion = system.Conversion(source, destination);
         return conversion?.Kind;
+    }
+
+    // ── INullLiteralConversionRules ──
+
+    public ConversionKind? NullLiteralConversion(ITypeDefinition target) {
+        ArgumentNullException.ThrowIfNull(target);
+        if (target is not RoslynTypeDefinition roslyn)
+            return null;
+        if (roslyn.Symbol is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T })
+            return ConversionKind.BuiltIn;
+        if (roslyn.Symbol.IsValueType)
+            return null;
+        return roslyn.Symbol.IsReferenceType ? ConversionKind.ReferenceOrBoxing : null;
     }
 
     // ── IConversionCategoryRule ──

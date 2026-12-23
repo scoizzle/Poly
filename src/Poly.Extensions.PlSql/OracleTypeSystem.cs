@@ -59,6 +59,7 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
 
         Sources = [new Definitions(predefined)];
         _rules.Add<IConversionCategoryRule>(new OracleConversionCategoryRule());
+        _rules.Add<INullLiteralConversionRules>(OracleNullLiteralConversionRule.Instance);
     }
 
     public ITypeSystem? Target => null;

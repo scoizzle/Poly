@@ -3,6 +3,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Tests.Interpretation.Analysis;
 
@@ -400,6 +401,26 @@ public class ConversionMetadataTests {
             && c.Kind is ConversionKind.ReferenceOrBoxing
             && c.Category == "csharp.null"
             && c.Traits is ConversionTraits.None)).IsTrue();
+    }
+
+    [Test]
+    public async Task NullLiteral_ToValueTypeTarget_RecordsNoConversion() {
+        const string source = """
+            public class P {
+                public P() { }
+                public int M() { int x = null; return x; }
+            }
+            """;
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.GetConversions().Where(static c => c.SourceType.FullName == "null").ToArray()).IsEmpty();
+        var rule = CSharpTypeSystem.Shared.Rule<INullLiteralConversionRules>();
+        await Assert.That(rule).IsNotNull();
+        var stringType = CSharpTypeSystem.Shared.Resolve("System.String")!;
+        var intType = CSharpTypeSystem.Shared.Resolve("System.Int32")!;
+        await Assert.That(rule!.NullLiteralConversion(stringType)).IsEqualTo(ConversionKind.ReferenceOrBoxing);
+        var nullableInt = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(int?));
+        await Assert.That(rule.NullLiteralConversion(nullableInt)).IsEqualTo(ConversionKind.BuiltIn);
+        await Assert.That(rule.NullLiteralConversion(intType)).IsNull();
     }
 
     [Test]

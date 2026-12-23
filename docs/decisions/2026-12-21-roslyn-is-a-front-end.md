@@ -42,7 +42,11 @@ references `Microsoft.CodeAnalysis`, and only `poly` and the tests reference it.
   construct is a ledger entry even when no conversion is possible there.
 - A conversion the compiler applies without stating it in its public API is reported only where the operation tree implies
   it: the boxing of a value receiver is, `using` to `IDisposable` and the receiver of a type parameter's member are not.
-- Constructs with no lowered Poly node form yet (for example properties, lambdas, collection expressions and pattern
-  matching) remain in the internal gap list; their reported facts stay with the existing operation walker until the
-  shared analysis pass produces the same fact. The shared post-lowering ingestion seam (owned by the Ingestion branch)
-  replaces this module's local `AnalyzerBuilder` wiring when it lands.
+- Where the lowered tree expresses a conversion — including null literals, plain reference conversions on arguments,
+  returns and operands, properties, collection expressions, and the bodies of `foreach`, `try`, `switch` and `using` —
+  the shared analysis pass over the tree is the source of the published fact. A fact the shared pass cannot yet match
+  fact-for-fact stays with the existing conversion walker and is recorded as a `walker-fallback` gap; a fact only the
+  shared pass finds is not published and is recorded as a `tree-only` gap. Remaining gaps include lambdas, switch
+  expressions, `is` patterns, foreach element conversions, null-to-nullable-value conversions (a shared rule-table
+  limitation), and constructs with no lowered node form. The shared post-lowering ingestion seam (owned by the
+  Ingestion branch) replaces this module's local `AnalyzerBuilder` wiring when it lands.

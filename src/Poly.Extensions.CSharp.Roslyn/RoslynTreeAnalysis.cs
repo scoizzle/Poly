@@ -22,10 +22,10 @@ internal sealed class RoslynBinder(
     public string PassName => Id;
 
     public void Analyze(AnalysisContext context, Node node) {
-        foreach (var (typed, type) in types)
-            context.SetResolvedType(typed, type);
         foreach (var (member, resolved) in members)
             context.SetResolvedMember(member, resolved);
+        foreach (var (typed, type) in types)
+            context.SetResolvedType(typed, type);
     }
 }
 
@@ -59,19 +59,28 @@ internal static class RoslynTreeAnalyzer {
             lowered.Root,
             settings: AnalysisSettings.Default.With<ITypeSystem>(types));
         var facts = new List<ConversionFact>();
+        var gaps = lowered.Gaps.ToList();
         foreach (var conversion in analysis.GetConversions()) {
             cancellationToken.ThrowIfCancellationRequested();
             if (!conversion.IsImplicit && !includeExplicit)
                 continue;
-            if (!lowered.Sites.TryGetValue((conversion.Node.Id, conversion.IsImplicit), out var site))
+            if (!lowered.Sites.TryGetValue((conversion.Node.Id, conversion.IsImplicit), out var site)) {
+                var location = conversion.Span ?? conversion.Node.Location;
+                gaps.Add(new RoslynGap(
+                    $"conversion-node:{conversion.Node.GetType().Name}", "tree-unsited", document,
+                    location is { } located
+                        ? new SourceSpan(document, located.Line, located.Column, located.EndLine, located.EndColumn)
+                        : null,
+                    null));
                 continue;
+            }
             facts.Add(ConversionFactAdapter.From(
                 conversion, analysis.TypeSystem, RoslynCSharpFrontEnd.LanguageName, site.Span, site.Name, site.Member));
         }
         return new RoslynTreeDocument {
             Document = document,
             Root = lowered.Root,
-            Gaps = lowered.Gaps,
+            Gaps = gaps,
             Analysis = analysis,
             TreeFacts = facts,
         };
@@ -85,9 +94,9 @@ internal static class RoslynFactReconciler {
         var facts = new List<ConversionFact>(walked.Count);
         var treeDerived = new List<ConversionFact>();
         var gaps = new List<RoslynGap>(tree.Gaps);
-        var gapKeys = new HashSet<(string Construct, string Code)>();
+        var gapKeys = new HashSet<(string Construct, string Code, SourceSpan? Span, string? Member)>();
         foreach (var gap in tree.Gaps)
-            gapKeys.Add((gap.Construct, gap.Code));
+            gapKeys.Add((gap.Construct, gap.Code, gap.Span, gap.Member));
         foreach (var fact in walked) {
             var index = remaining.FindIndex(candidate => SameFact(candidate, fact));
             if (index >= 0) {
@@ -105,7 +114,7 @@ internal static class RoslynFactReconciler {
         return (facts, treeDerived, gaps);
 
         void RecordGap(string construct, string code, SourceSpan span, string? member) {
-            if (!gapKeys.Add((construct, code)))
+            if (!gapKeys.Add((construct, code, span, member)))
                 return;
             gaps.Add(new RoslynGap(construct, code, document, span, member));
         }

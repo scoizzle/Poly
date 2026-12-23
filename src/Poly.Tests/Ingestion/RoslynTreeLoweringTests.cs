@@ -7,6 +7,8 @@ using Poly.Interpretation.Analysis.Semantics;
 namespace Poly.Tests.Ingestion;
 
 public class RoslynTreeLoweringTests {
+    private static readonly string Repo = FindRepo();
+
     private static (IngestResult Result, RoslynTreeReport Report) Read(string source, bool includeExplicit = true) {
         using var package = new RoslynPackage(("A.cs", source));
         var request = new SourcePackageRequest(
@@ -28,6 +30,24 @@ public class RoslynTreeLoweringTests {
         $"{fact.SourceType} -> {fact.TargetType}: {fact.Kind}"
         + (fact.InnerKind is ConversionKind.None ? "" : $"/{fact.InnerKind}")
         + $" {fact.Category} return {(fact.IsImplicit ? "implicit" : "explicit")}";
+
+    private static string FindRepo() {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent) {
+            if (File.Exists(Path.Combine(directory.FullName, "Poly.slnx")))
+                return directory.FullName;
+        }
+        throw new DirectoryNotFoundException("Poly.slnx is not above the test output.");
+    }
+
+    private static (string Path, string Text)[] RepoSources(string project) {
+        var root = Path.Combine(Repo, "src", project);
+        return [
+            .. Directory.EnumerateFiles(root, "*.cs", SearchOption.AllDirectories)
+                .Select(file => (Path: Path.GetRelativePath(root, file).Replace('\\', '/'), Text: File.ReadAllText(file)))
+                .Where(static file => !file.Path.StartsWith("obj/", StringComparison.Ordinal)
+                    && !file.Path.StartsWith("bin/", StringComparison.Ordinal)),
+        ];
+    }
 
     [Test]
     public async Task Lowering_RealDocument_ProducesPolyNodeTreeWithLocationsAndTypes() {
@@ -65,19 +85,59 @@ public class RoslynTreeLoweringTests {
     public async Task Lowering_UnsupportedConstructs_AreListedAsGaps() {
         const string source = """
             class C {
-                string P => "x";
-                int[] A() => [1];
+                System.Func<int> L() => () => 1;
+                int[] A() => new[] { 1 };
             }
             """;
         var (result, report) = Read(source);
         var lowered = report.Documents.Single(static document => document.Document == "A.cs");
         var gaps = lowered.Gaps.Select(static gap => $"{gap.Construct} {gap.Code}").ToArray();
-        await Assert.That(gaps.Any(static gap => gap.Contains("PropertyDeclaration", StringComparison.Ordinal))).IsTrue();
-        await Assert.That(gaps.Any(static gap => gap.Contains("CollectionExpression", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(gaps.Any(static gap => gap.Contains("LambdaExpression", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(gaps.Any(static gap => gap.Contains("ImplicitArrayCreationExpression", StringComparison.Ordinal))).IsTrue();
         // Unsupported constructs do not invent or remove public facts/coverage: the existing walker answer stands.
         await Assert.That(result.Coverage.IsComplete).IsTrue();
         await Assert.That(result.Conversions.Select(static fact => (fact.SourceType, fact.TargetType, fact.Site)))
-            .IsEquivalentTo([("collection expression", "int[]", "return")]);
+            .IsEquivalentTo([("lambda", "System.Func<int>", "return")]);
+    }
+
+    [Test]
+    public async Task Lowering_RepeatedUnsupportedConstructs_KeepEachFallbackGapSpan() {
+        const string source = """
+            class C {
+                int M() {
+                    System.Func<int> a = () => 1;
+                    System.Func<int> b = () => 2;
+                    return a() + b();
+                }
+            }
+            """;
+        var (_, report) = Read(source);
+        var lowered = report.Documents.Single(static document => document.Document == "A.cs");
+        var lambdaGaps = lowered.Gaps.Where(static gap => gap.Construct.Contains("LambdaExpression", StringComparison.Ordinal)).ToArray();
+        await Assert.That(lambdaGaps.Length).IsEqualTo(2);
+        await Assert.That(lambdaGaps.Select(static gap => gap.Span).Distinct().Count()).IsEqualTo(2);
+        var fallbacks = report.Gaps.Where(static gap => gap.Code == "walker-fallback").ToArray();
+        await Assert.That(fallbacks.Length).IsEqualTo(2);
+        await Assert.That(fallbacks.Select(static gap => gap.Span).Distinct().Count()).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Lowering_ParameterReferencesAndStaticFields_AreNotDeclarationsOrThis() {
+        const string source = """
+            class C {
+                static int S = 1;
+                int M(int p) => S + p;
+            }
+            """;
+        var (_, report) = Read(source);
+        var lowered = report.Documents.Single(static document => document.Document == "A.cs");
+        var method = lowered.Root.Types.Single().Methods!.Single();
+        var body = method.Body!;
+        var nodes = Descendants(body).ToArray();
+        await Assert.That(nodes.OfType<Variable>().Any(static variable => variable.Name == "p")).IsTrue();
+        await Assert.That(nodes.OfType<Parameter>().Any(static parameter => parameter.Name == "p")).IsFalse();
+        var fieldMember = nodes.OfType<Member>().Single(static member => member.MemberName == "S");
+        await Assert.That(fieldMember.Value).IsNotTypeOf<ThisReference>();
     }
 
     [Test]
@@ -96,6 +156,51 @@ public class RoslynTreeLoweringTests {
     }
 
     [Test]
+    public async Task SharedAnalysis_CoversNullReferenceAndStatementBodies() {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            class Disposable : IDisposable { public void Dispose() { } }
+            class C {
+                string? Null() => null;
+                object Reference(string s) => s;
+                void Accept(IEnumerable<string> values) { }
+                void Call(List<string> values) { Accept(values); }
+                long Bodies(List<int> values) {
+                    long total = 0;
+                    foreach (int value in values) { total = value; }
+                    try { total = (long)values[0]; }
+                    catch (Exception) { total = 1; }
+                    finally { total = 2; }
+                    switch (total) {
+                        case 1: total = 3; break;
+                        default: total = 4; break;
+                    }
+                    using (var disposable = new Disposable()) { total = 5; }
+                    return total;
+                }
+            }
+            """;
+        var (result, report) = Read(source);
+        var derived = report.TreeDerivedFacts.ToArray();
+        var expected = new[] {
+            ("null", "string", ConversionSites.Return, "csharp.null"),
+            ("string", "object", ConversionSites.Return, "csharp.reference"),
+            ("System.Collections.Generic.List<string>", "System.Collections.Generic.IEnumerable<string>",
+                ConversionSites.Argument, "csharp.reference"),
+        };
+        foreach (var (sourceType, targetType, site, category) in expected)
+            await Assert.That(derived.Any(fact => fact.SourceType == sourceType && fact.TargetType == targetType
+                && fact.Site == site && fact.Category == category)).IsTrue();
+        // Every conversion inside foreach, try/catch/finally, switch and using is on the tree.
+        await Assert.That(derived.Any(static fact => fact.SourceType == "int" && fact.TargetType == "long"
+            && fact.Site == ConversionSites.Assignment)).IsTrue();
+        await Assert.That(derived.Any(static fact => fact.SourceType == "int" && fact.TargetType == "long"
+            && fact.Site == ConversionSites.Cast)).IsTrue();
+        await Assert.That(result.Conversions.Count).IsGreaterThanOrEqualTo(derived.Length);
+    }
+
+    [Test]
     public async Task RepresentativeFacts_FromTreeAnalysis_MatchExistingOutputAndArePinned() {
         const string source = "class C { long M(int x) => x; byte N() => 5; object O(int x) => x; }";
         var (result, report) = Read(source);
@@ -110,5 +215,23 @@ public class RoslynTreeLoweringTests {
             .Because("every representative conversion is produced by the shared conversion pass on the lowered tree");
         await Assert.That(report.TreeDerivedFacts.Select(static fact => fact.Id).Order(StringComparer.Ordinal)
             .SequenceEqual(facts.Select(static fact => fact.Id).Order(StringComparer.Ordinal))).IsTrue();
+    }
+
+    [Test]
+    public async Task RealRepoSources_MostPublishedFacts_ComeFromSharedPass() {
+        const string usings = "System;System.Collections.Generic;System.IO;System.Linq;System.Net.Http;System.Threading;System.Threading.Tasks;";
+        var references = RoslynPackage.Platform.Concat(Directory.GetFiles(AppContext.BaseDirectory, "Poly.*.dll")).ToArray();
+        foreach (var project in new[] { "Poly.Introspection", "Poly.Grammar", "Poly.Extensions.Ingestion" }) {
+            var sources = RepoSources(project);
+            using var package = new RoslynPackage(sources);
+            var request = new SourcePackageRequest("Demo", package.Root, package.Documents, references: references,
+                options: new Dictionary<string, string> { [RoslynCSharpFrontEnd.GlobalUsingsOption] = usings });
+            var (result, report) = new RoslynCSharpFrontEnd().IngestWithTreeReport(request);
+            var total = result.Conversions.Count;
+            var shared = report.TreeDerivedFacts.Count;
+            await Assert.That(total).IsGreaterThan(0).Because($"{project} must publish conversions");
+            await Assert.That(shared * 2).IsGreaterThan(total)
+                .Because($"{project}: {shared} of {total} published facts must come from the shared pass on the lowered tree");
+        }
     }
 }

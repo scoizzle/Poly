@@ -16,6 +16,15 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// </summary>
 internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, IConversionCategoryRule {
     private readonly Dictionary<ITypeSymbol, RoslynTypeDefinition> _definitions = new(SymbolEqualityComparer.Default);
+    private readonly Dictionary<RoslynFormKind, RoslynFormType> _forms = [];
+
+    internal RoslynFormType Form(RoslynFormKind kind) {
+        if (_forms.TryGetValue(kind, out var existing))
+            return existing;
+        var created = new RoslynFormType(kind, this);
+        _forms[kind] = created;
+        return created;
+    }
 
     public ITypeSystem? Target => null;
 
@@ -39,12 +48,17 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
     internal RoslynTypeDefinition ObjectDefinition =>
         DefineCore(compilation.GetSpecialType(SpecialType.System_Object));
 
-    public string? Spell(ITypeDefinition definition) =>
-        definition is RoslynTypeDefinition roslyn ? roslyn.Symbol.ToDisplayString(CSharpSpelling.Type) : null;
+    public string? Spell(ITypeDefinition definition) => definition switch {
+        RoslynTypeDefinition roslyn => roslyn.Symbol.ToDisplayString(CSharpSpelling.Type),
+        RoslynFormType form => form.Spell,
+        _ => null,
+    };
 
     public bool IsSame(ITypeDefinition a, ITypeDefinition b) =>
-        a is RoslynTypeDefinition left && b is RoslynTypeDefinition right
-        && SymbolEqualityComparer.Default.Equals(left.Symbol, right.Symbol);
+        a is RoslynFormType leftForm && b is RoslynFormType rightForm
+            ? leftForm.Kind == rightForm.Kind
+            : a is RoslynTypeDefinition left && b is RoslynTypeDefinition right
+                && SymbolEqualityComparer.Default.Equals(left.Symbol, right.Symbol);
 
     public ITypeDefinition? NullableOf(ITypeDefinition definition) =>
         definition is RoslynTypeDefinition roslyn
@@ -58,7 +72,11 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
     public bool IsAssignableWithoutConversion(ITypeDefinition destination, ITypeDefinition source) {
         ArgumentNullException.ThrowIfNull(destination);
         ArgumentNullException.ThrowIfNull(source);
-        if (destination is not RoslynTypeDefinition to || source is not RoslynTypeDefinition from)
+        if (destination is not RoslynTypeDefinition to)
+            return false;
+        if (source is RoslynFormType form)
+            return form.Kind is RoslynFormKind.Null && to.Symbol.IsReferenceType;
+        if (source is not RoslynTypeDefinition from)
             return false;
         if (IsSame(to, from))
             return true;
@@ -78,6 +96,11 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
     public ITypeConversion? Conversion(ITypeDefinition source, ITypeDefinition destination) {
         ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(destination);
+        if (source is RoslynFormType form) {
+            if (form.Kind is RoslynFormKind.Null || destination is not RoslynTypeDefinition)
+                return null;
+            return new RoslynTypeConversion(ConversionOperatorKind.Implicit, form, destination, null);
+        }
         if (source is not RoslynTypeDefinition from || destination is not RoslynTypeDefinition to)
             return null;
         // Nullable forms are unwrapped and lifted by the shared table, so this answers the non-nullable pair only.
@@ -181,8 +204,7 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
     public bool HasValueSemantics(ITypeDefinition definition) =>
         definition is RoslynTypeDefinition { Symbol.IsValueType: true };
 
-    public string? KeywordOf(ITypeDefinition definition) =>
-        definition is RoslynTypeDefinition roslyn ? roslyn.Symbol.ToDisplayString(CSharpSpelling.Type) : null;
+    public string? KeywordOf(ITypeDefinition definition) => Spell(definition);
 
     // ── INumericConversionRules ──
 
@@ -204,6 +226,8 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
         ArgumentNullException.ThrowIfNull(conversion);
         ArgumentNullException.ThrowIfNull(system);
         var (source, target) = (conversion.SourceType, conversion.TargetType);
+        if (source is RoslynFormType form)
+            return (form.Category, ConversionTraits.None);
         return conversion.Kind switch {
             ConversionKind.Identity => (CSharpConversionNames.Identity, ConversionTraits.None),
             ConversionKind.ReferenceOrBoxing =>
@@ -343,6 +367,77 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
         }
         return PrimitiveShape.Int32;
     }
+}
+
+/// <summary>A C# expression form that has no CLR type of its own but is a conversion source in the compiler's model
+/// (a lambda, a method group, a null literal, a target-typed new, ...). The shared conversion rule table sees these
+/// through the type-system interfaces, so the classification stays in the shared pass.</summary>
+internal enum RoslynFormKind {
+    Null,
+    Lambda,
+    MethodGroup,
+    CollectionExpression,
+    TargetTypedNew,
+    Conditional,
+    Switch,
+    Throw,
+    Default,
+    InterpolatedString,
+    InterpolatedStringHandler,
+    StackAlloc,
+    Span,
+    Union,
+}
+
+internal sealed class RoslynFormType(RoslynFormKind kind, RoslynTypeSystem system) : ITypeDefinition {
+    public RoslynFormKind Kind { get; } = kind;
+    public ITypeSystem System => system;
+    public string Name => Spell;
+    public string? Namespace => null;
+    public string FullName => Spell;
+    public ITypeDefinition? BaseType => null;
+    public IEnumerable<ITypeDefinition> Interfaces => [];
+    public IEnumerable<IParameter> GenericParameters => [];
+    public IEnumerable<ITypeMember> Members => [];
+    public IEnumerable<ITypeOperator> Operators => [];
+    public IEnumerable<ITypeConversion> Conversions => [];
+
+    internal string Spell => Kind switch {
+        RoslynFormKind.Null => "null",
+        RoslynFormKind.Lambda => "lambda",
+        RoslynFormKind.MethodGroup => "method group",
+        RoslynFormKind.CollectionExpression => "collection expression",
+        RoslynFormKind.TargetTypedNew => "new()",
+        RoslynFormKind.Conditional => "conditional expression",
+        RoslynFormKind.Switch => "switch expression",
+        RoslynFormKind.Throw => "throw",
+        RoslynFormKind.Default => "default",
+        RoslynFormKind.InterpolatedString => "interpolated string",
+        RoslynFormKind.InterpolatedStringHandler => "interpolated string",
+        RoslynFormKind.StackAlloc => "stackalloc",
+        RoslynFormKind.Span => "span",
+        RoslynFormKind.Union => "union",
+        _ => "expression",
+    };
+
+    internal string Category => Kind switch {
+        RoslynFormKind.Null => CSharpConversionNames.Null,
+        RoslynFormKind.Lambda => CSharpConversionNames.Lambda,
+        RoslynFormKind.MethodGroup => CSharpConversionNames.MethodGroup,
+        RoslynFormKind.CollectionExpression => CSharpConversionNames.CollectionExpression,
+        RoslynFormKind.TargetTypedNew => CSharpConversionNames.TargetTypedNew,
+        RoslynFormKind.Conditional => CSharpConversionNames.Conditional,
+        RoslynFormKind.Switch => CSharpConversionNames.Switch,
+        RoslynFormKind.Throw => CSharpConversionNames.Throw,
+        RoslynFormKind.Default => CSharpConversionNames.Default,
+        RoslynFormKind.InterpolatedString or RoslynFormKind.InterpolatedStringHandler => CSharpConversionNames.InterpolatedString,
+        RoslynFormKind.StackAlloc => CSharpConversionNames.StackAlloc,
+        RoslynFormKind.Span => CSharpConversionNames.Span,
+        RoslynFormKind.Union => CSharpConversionNames.Union,
+        _ => CSharpConversionNames.BuiltIn,
+    };
+
+    public override string ToString() => Spell;
 }
 
 internal sealed class RoslynTypeDefinition(ITypeSymbol symbol, RoslynTypeSystem system) : ITypeDefinition {

@@ -104,7 +104,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 catch (InsufficientExecutionStackException) {
                     report.Gaps.Add(new RoslynGap("document", "too-complex", tree.FilePath, null, null));
                 }
-                catch (Exception exception) when (exception is InvalidOperationException or ArgumentException) {
+                catch (Exception exception) when (exception is not OperationCanceledException) {
                     report.Gaps.Add(new RoslynGap("document", "lowering-failed:" + exception.GetType().Name, tree.FilePath, null, null));
                 }
                 if (lowered is null) {

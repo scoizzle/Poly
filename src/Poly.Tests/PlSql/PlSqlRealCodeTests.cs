@@ -168,6 +168,15 @@ public sealed class PlSqlRealCodeTests {
     public async Task Ingest_ModOperatorWhereTheNameIsDeclared_IsNotDecided() =>
         await HoldsOnly(Package("FUNCTION mod(a DATE, b DATE) RETURN DATE;", "n := n MOD '2';"), "", "2:1-2:42 PLSQL0110 K.MOD\n5:6-5:15 PLSQL0302 K.P");
 
+    // STANDARD's names are found before a schema's, so a standalone function takes neither form over.
+    [Test]
+    public async Task Ingest_ModBesideAStandaloneFunctionOfTheName_IsThePredefinedOne() {
+        const string Standalone = "CREATE FUNCTION mod(a DATE, b DATE) RETURN DATE IS BEGIN RETURN a; END;\n/\n";
+        var result = Read(Standalone + Package("", "n := n MOD '2'; n := MOD(n, '2');"));
+        await Assert.That(result.Conversions.Select(Brief)).IsEquivalentTo(["CHAR(1) -> NUMBER argument", "CHAR(1) -> NUMBER operand"]);
+        await Assert.That(result.Coverage.Entries.Select(Line)).IsEmpty();
+    }
+
     [Test]
     public async Task Ingest_GrantOfACreatePrivilege_IsOneStatement() {
         var result = Read("""

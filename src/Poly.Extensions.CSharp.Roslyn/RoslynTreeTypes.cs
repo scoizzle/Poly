@@ -25,16 +25,8 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
 
     public ITypeDefinition? Bind(string word) => null;
 
-    public ITypeDefinition? Define(ITypeSymbol? symbol) {
-        if (symbol is null || symbol.TypeKind is TypeKind.Error)
-            return null;
-        if (symbol is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable
-            && Define(nullable.TypeArguments[0]) is { } underlying) {
-            // The definition for T? is its own symbol; the nullable relation is answered by NullableOf.
-            return DefineCore(symbol);
-        }
-        return DefineCore(symbol);
-    }
+    public ITypeDefinition? Define(ITypeSymbol? symbol) =>
+        symbol is null || symbol.TypeKind is TypeKind.Error ? null : DefineCore(symbol);
 
     private RoslynTypeDefinition DefineCore(ITypeSymbol symbol) {
         if (_definitions.TryGetValue(symbol, out var existing))
@@ -427,6 +419,36 @@ internal sealed class RoslynMethod : ITypeMethod {
         Microsoft.CodeAnalysis.Accessibility.Protected or Microsoft.CodeAnalysis.Accessibility.ProtectedAndInternal => AccessModifier.Protected,
         _ => AccessModifier.Internal,
     };
+}
+
+internal sealed class RoslynField(IFieldSymbol symbol, RoslynTypeSystem system) : ITypeField {
+    public MemberKind Kind => MemberKind.Field;
+    public string Name => symbol.Name;
+    public ITypeDefinition MemberTypeDefinition => system.Define(symbol.Type) ?? system.ObjectDefinition;
+    public ITypeDefinition DeclaringTypeDefinition => system.Define(symbol.ContainingType) ?? system.ObjectDefinition;
+    public IEnumerable<IParameter> Parameters => [];
+    public AccessModifier AccessModifier => RoslynMethod.AccessModifierOf(symbol);
+    public LifetimeModifier LifetimeModifier =>
+        symbol.IsStatic ? LifetimeModifier.Static : LifetimeModifier.Instance;
+    public Mutability Mutability => symbol switch {
+        { IsConst: true } => Mutability.CompileTimeConst,
+        { IsReadOnly: true } => Mutability.ReadOnlyAfterInit,
+        { IsVolatile: true } => Mutability.VolatileAccess,
+        _ => Mutability.Mutable,
+    };
+}
+
+internal sealed class RoslynProperty(IPropertySymbol symbol, RoslynTypeSystem system) : ITypeProperty {
+    public MemberKind Kind => symbol.Parameters.Length > 0 ? MemberKind.Indexer : MemberKind.Property;
+    public string Name => symbol.Name;
+    public ITypeDefinition MemberTypeDefinition => system.Define(symbol.Type) ?? system.ObjectDefinition;
+    public ITypeDefinition DeclaringTypeDefinition => system.Define(symbol.ContainingType) ?? system.ObjectDefinition;
+    public IEnumerable<IParameter> Parameters =>
+        [.. symbol.Parameters.Select(parameter => new RoslynParameter(parameter, system))];
+    public AccessModifier AccessModifier => RoslynMethod.AccessModifierOf(symbol);
+    public LifetimeModifier LifetimeModifier =>
+        symbol.IsStatic ? LifetimeModifier.Static : LifetimeModifier.Instance;
+    public Mutability Mutability => symbol.SetMethod is null ? Mutability.ReadOnlyAfterInit : Mutability.Mutable;
 }
 
 /// <summary>A method Roslyn states as an operator but whose declaration is a compiler built-in (decimal's operators).</summary>

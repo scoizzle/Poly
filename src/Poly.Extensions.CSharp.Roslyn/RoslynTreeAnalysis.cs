@@ -22,10 +22,10 @@ internal sealed class RoslynBinder(
     public string PassName => Id;
 
     public void Analyze(AnalysisContext context, Node node) {
-        foreach (var (member, resolved) in members)
-            context.SetResolvedMember(member, resolved);
         foreach (var (typed, type) in types)
             context.SetResolvedType(typed, type);
+        foreach (var (member, resolved) in members)
+            context.SetResolvedMember(member, resolved);
     }
 }
 

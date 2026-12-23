@@ -117,10 +117,10 @@ internal sealed class RoslynLowering {
                     return;
                 }
             case BaseTypeDeclarationSyntax other:
-                Gap(other, "type-declaration");
+                Gap(other, other.Kind().ToString(), "type-declaration");
                 return;
             default:
-                Gap(member, "top-level-member");
+                Gap(member, member.Kind().ToString(), "top-level-member");
                 return;
         }
     }
@@ -133,6 +133,7 @@ internal sealed class RoslynLowering {
         }
         var fields = new List<FieldDefinitionNode>();
         var methods = new List<MethodDefinitionNode>();
+        var constructors = new List<ConstructorDefinitionNode>();
         foreach (var member in declaration.Members) {
             _cancellationToken.ThrowIfCancellationRequested();
             switch (member) {
@@ -143,16 +144,14 @@ internal sealed class RoslynLowering {
                 case FieldDeclarationSyntax field:
                     fields.AddRange(LowerFields(field));
                     break;
+                case ConstructorDeclarationSyntax constructorDeclaration:
+                    if (LowerConstructor(constructorDeclaration) is { } constructor)
+                        constructors.Add(constructor);
+                    break;
                 default:
                     Gap(member, member.Kind().ToString());
                     break;
             }
-        }
-        // Constructors are collected separately so the type node carries them in its own slot.
-        var constructors = new List<ConstructorDefinitionNode>();
-        foreach (var member in declaration.Members.OfType<ConstructorDeclarationSyntax>()) {
-            if (LowerConstructor(member) is { } constructor)
-                constructors.Add(constructor);
         }
         var form = declaration switch {
             StructDeclarationSyntax => TypeDeclarationForm.Struct,
@@ -501,9 +500,11 @@ internal sealed class RoslynLowering {
                 return Stamp(new Parameter(parameter.Name, LowerTypeFromSymbol(parameter.Type, identifier, site)), identifier, site,
                     type: parameter.Type);
             case IFieldSymbol field:
-                return Stamp(new Member(new ThisReference(), field.Name), identifier, site, type: field.Type);
+                return Stamp(new Member(new ThisReference(), field.Name), identifier, site, type: field.Type,
+                    resolvedMember: new RoslynField(field, _types));
             case IPropertySymbol property:
-                return Stamp(new Member(new ThisReference(), property.Name), identifier, site, type: property.Type);
+                return Stamp(new Member(new ThisReference(), property.Name), identifier, site, type: property.Type,
+                    resolvedMember: new RoslynProperty(property, _types));
             default:
                 if (type is not null)
                     return Stamp(new Variable(identifier.Identifier.ValueText), identifier, site, type: type);
@@ -514,8 +515,15 @@ internal sealed class RoslynLowering {
     private Node LowerMemberAccess(MemberAccessExpressionSyntax access, string site) {
         var receiver = LowerExpression(access.Expression, ConversionSites.Operand);
         var type = _model.GetTypeInfo(access, _cancellationToken).Type;
+        var symbol = _model.GetSymbolInfo(access, _cancellationToken).Symbol;
+        var resolved = symbol switch {
+            IFieldSymbol field => (ITypeMember?)new RoslynField(field, _types),
+            IPropertySymbol property => new RoslynProperty(property, _types),
+            IMethodSymbol method => new RoslynMethod(method, _types),
+            _ => null,
+        };
         var member = new Member(receiver, access.Name.Identifier.ValueText);
-        return Stamp(member, access, site, type: type);
+        return Stamp(member, access, site, type: type, resolvedMember: resolved);
     }
 
     private Node LowerInvocation(InvocationExpressionSyntax invocation, string site) {
@@ -527,7 +535,8 @@ internal sealed class RoslynLowering {
                 : new ThisReference();
             if (invocation.Expression is MemberAccessExpressionSyntax access)
                 receiver = LowerExpression(access.Expression, ConversionSites.Operand);
-            target = Stamp(new Member(receiver, symbol.Name), invocation.Expression, ConversionSites.Operand);
+            target = Stamp(new Member(receiver, symbol.Name), invocation.Expression, ConversionSites.Operand,
+                resolvedMember: new RoslynMethod(symbol, _types));
         }
         else {
             target = Unsupported(invocation.Expression, "invocation-target");

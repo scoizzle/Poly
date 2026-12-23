@@ -11,6 +11,8 @@ using Microsoft.CodeAnalysis.Text;
 
 using Poly.Extensions.Ingestion;
 
+using ExecutionStack = Poly.AbstractSyntax.Analysis.ExecutionStack;
+
 namespace Poly.Extensions.CSharp.Roslyn;
 
 /// <summary>
@@ -46,6 +48,13 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
     private (IngestResult Result, RoslynTreeReport Report) IngestCore(
         SourcePackageRequest request, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(request);
+        // The compiler's parser and the shared analysis recurse; the parse stack keeps malformed and deeply nested source
+        // from aborting the process instead of becoming a ledger entry.
+        return ExecutionStack.RunOnParseStack(() => IngestOnParseStack(request, cancellationToken));
+    }
+
+    private static (IngestResult Result, RoslynTreeReport Report) IngestOnParseStack(
+        SourcePackageRequest request, CancellationToken cancellationToken) {
         var settings = CompilationSettings.Read(request);
         var ledger = new List<CoverageLedgerEntry>();
         var documents = new List<SourceDocument>();
@@ -107,7 +116,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 report.TreeDerivedFacts.AddRange(treeDerived);
                 report.Gaps.AddRange(gaps);
             }
-            return (new IngestResult(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer, facts,
+            return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
                 new CoverageLedger(ledger), members), report);
         }
         finally {

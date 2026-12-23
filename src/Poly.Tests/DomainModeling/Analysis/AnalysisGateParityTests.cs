@@ -31,6 +31,27 @@ public class AnalysisGateParityTests {
         SimStep.Evaluate("Cust", "Exact", "c"),
     ];
 
+    private sealed record GateCase(
+        string Id, string Input, string Expected, Func<Task<CaseObservation>> Run);
+
+    private static async Task RunGateCases(string suite, params GateCase[] cases) {
+        var tests = cases.Select(c => new TestCase(c.Id, c.Input, c.Expected, async _ => await c.Run())).ToList();
+        await CaseRunner.RunAsync(suite, tests, expectedCount: cases.Length);
+    }
+
+    private static CaseObservation GateVerdict(GateParityResult result, string expected) {
+        var problems = new List<string>();
+        if (result.Analysis != expected.StartsWith("accepted", StringComparison.Ordinal))
+            problems.Add($"analysis={result.Analysis}");
+        if (expected.StartsWith("accepted", StringComparison.Ordinal) && !result.Holds)
+            problems.Add($"doors disagree: {result}");
+        if (expected.StartsWith("refused", StringComparison.Ordinal) && result.AnalysisSummary.Length == 0)
+            problems.Add("refusal has no summary");
+        return problems.Count == 0
+            ? CaseObservation.Pass(result.ToString())
+            : CaseObservation.Fail($"{result}; {string.Join("; ", problems)}", [result.ToString(), .. problems]);
+    }
+
     private static string Bank(string balanceType, string exact) => $$"""
         domain T
         Cust: entity {
@@ -170,17 +191,25 @@ public class AnalysisGateParityTests {
     /// DMSEM003, where it used to pass analysis and fail the generated C# (CS0019).
     /// </summary>
     [Test]
-    [Arguments("Text", "P: policy { S < U }", "Text")]
-    [Arguments("Boolean", "P: policy { F >= G }", "Boolean")]
-    [Arguments("Binary", "Blob: Binary\n  Blob2: Binary\n  P: policy { Blob > Blob2 }", "Binary")]
-    [Arguments("enum", "P: policy { L > M }", "enum Level")]
-    [Arguments("entity", "P: policy { peer <= peer }", "entity Other")]
-    [Arguments("value type", "Cmp: action (a: Money, b: Money) { if (a < b) { assign A to 1 } }", "value Money")]
-    public async Task Ordering_OfAFamilyWithNoOrdering_IsDmsem003(string shape, string members, string described) {
-        var result = GateParity.Check(OrderingDomain.Replace("MEMBERS", members, StringComparison.Ordinal));
+    public async Task Ordering_OfAFamilyWithNoOrdering_IsDmsem003() =>
+        await RunGateCases("analysis-gate/ordering-refused",
+            new("Text", "P: policy { S < U }", "refused for Text", () => Run("Text", "P: policy { S < U }", "Text")),
+            new("Boolean", "P: policy { F >= G }", "refused for Boolean", () => Run("Boolean", "P: policy { F >= G }", "Boolean")),
+            new("Binary", "Blob: Binary\n  Blob2: Binary\n  P: policy { Blob > Blob2 }", "refused for Binary",
+                () => Run("Binary", "Blob: Binary\n  Blob2: Binary\n  P: policy { Blob > Blob2 }", "Binary")),
+            new("enum", "P: policy { L > M }", "refused for enum Level", () => Run("enum", "P: policy { L > M }", "enum Level")),
+            new("entity", "P: policy { peer <= peer }", "refused for entity Other", () => Run("entity", "P: policy { peer <= peer }", "entity Other")),
+            new("value type", "Cmp: action (a: Money, b: Money) { if (a < b) { assign A to 1 } }", "refused for value Money",
+                () => Run("value type", "Cmp: action (a: Money, b: Money) { if (a < b) { assign A to 1 } }", "value Money")));
 
-        await Assert.That(result.Analysis).IsFalse().Because($"{shape}: {result}");
-        await Assert.That(result.AnalysisSummary).Contains($"ordering is not defined for '{described}'").Because($"{shape}: {result}");
+    static Task<CaseObservation> Run(string shape, string members, string described) {
+        var result = GateParity.Check(OrderingDomain.Replace("MEMBERS", members, StringComparison.Ordinal));
+        if (result.Analysis)
+            return Task.FromResult(CaseObservation.Fail(result.ToString(), [$"analysis accepted; expected refusal for '{described}'"]));
+        var ok = result.AnalysisSummary.Contains($"ordering is not defined for '{described}'", StringComparison.Ordinal);
+        return Task.FromResult(ok
+            ? CaseObservation.Pass(result.ToString())
+            : CaseObservation.Fail(result.ToString(), [$"{shape}: summary did not name '{described}': {result.AnalysisSummary}"]));
     }
 
     /// <summary>
@@ -189,22 +218,28 @@ public class AnalysisGateParityTests {
     /// values). Every row is accepted and runs on every door.
     /// </summary>
     [Test]
-    [Arguments("Number", "P: policy { A < B and A >= B }", true)]
-    [Arguments("Decimal against Number", "P: policy { Dc > A }", true)]
-    [Arguments("Date", "P: policy { Due > Due }", true)]
-    [Arguments("Date against Today", "P: policy { Due < Today }", true)]
-    [Arguments("Time", "P: policy { Tm <= Tm }", true)]
-    [Arguments("DateTime against Now", "P: policy { Stamp < Now }", true)]
-    [Arguments("Duration", "P: policy { Gap <= Gap }", true)]
-    [Arguments("Uuid", "P: policy { U1 < U2 }", true)]
-    [Arguments("optional operand", "P: policy { Opt > A }", true)]
-    [Arguments("match result", "P: policy { (match { A > 1 -> 1, else -> 2 }) > B }", true)]
-    public async Task Ordering_WhatTheProviderOrders_StaysAcceptedByEveryDoor(string shape, string members, bool accepted) {
+    public async Task Ordering_WhatTheProviderOrders_StaysAcceptedByEveryDoor() =>
+        await RunGateCases("analysis-gate/ordering-accepted",
+            new("Number", "P: policy { A < B and A >= B }", "accepted by analysis and agrees on every door", () => RunAccepted("Number", "P: policy { A < B and A >= B }")),
+            new("Decimal against Number", "P: policy { Dc > A }", "accepted by analysis and agrees on every door", () => RunAccepted("Decimal against Number", "P: policy { Dc > A }")),
+            new("Date", "P: policy { Due > Due }", "accepted by analysis and agrees on every door", () => RunAccepted("Date", "P: policy { Due > Due }")),
+            new("Date against Today", "P: policy { Due < Today }", "accepted by analysis and agrees on every door", () => RunAccepted("Date against Today", "P: policy { Due < Today }")),
+            new("Time", "P: policy { Tm <= Tm }", "accepted by analysis and agrees on every door", () => RunAccepted("Time", "P: policy { Tm <= Tm }")),
+            new("DateTime against Now", "P: policy { Stamp < Now }", "accepted by analysis and agrees on every door", () => RunAccepted("DateTime against Now", "P: policy { Stamp < Now }")),
+            new("Duration", "P: policy { Gap <= Gap }", "accepted by analysis and agrees on every door", () => RunAccepted("Duration", "P: policy { Gap <= Gap }")),
+            new("Uuid", "P: policy { U1 < U2 }", "accepted by analysis and agrees on every door", () => RunAccepted("Uuid", "P: policy { U1 < U2 }")),
+            new("optional operand", "P: policy { Opt > A }", "accepted by analysis and agrees on every door", () => RunAccepted("optional operand", "P: policy { Opt > A }")),
+            new("match result", "P: policy { (match { A > 1 -> 1, else -> 2 }) > B }", "accepted by analysis and agrees on every door", () => RunAccepted("match result", "P: policy { (match { A > 1 -> 1, else -> 2 }) > B }")));
+
+    static Task<CaseObservation> RunAccepted(string shape, string members) {
         var result = GateParity.Check(OrderingDomain.Replace("MEMBERS", members, StringComparison.Ordinal),
             SimStep.Create("Item", """{"A":1,"B":2,"S":"a","U":"b","F":true,"G":false,"L":"Low","M":"High","Due":"2026-01-01","Dc":1.5,"Tm":"10:00:00","Stamp":"2026-01-01T00:00:00Z","U1":"00000000-0000-0000-0000-000000000001","U2":"00000000-0000-0000-0000-000000000002"}""", "i"));
-
-        await Assert.That(result.Analysis).IsEqualTo(accepted).Because($"{shape}: {result}");
-        await Assert.That(result.Holds).IsTrue().Because($"{shape}: {result}");
+        var problems = new List<string>();
+        if (!result.Analysis) problems.Add("analysis rejected");
+        if (!result.Holds) problems.Add("doors disagree");
+        return Task.FromResult(problems.Count == 0
+            ? CaseObservation.Pass(result.ToString())
+            : CaseObservation.Fail(result.ToString(), [result.ToString(), .. problems]));
     }
 
     /// <summary>
@@ -212,10 +247,13 @@ public class AnalysisGateParityTests {
     /// absent and the ordering's answer when it is present, on the simulator and on the generated C#.
     /// </summary>
     [Test]
-    [Arguments(null, "False")]
-    [Arguments(5L, "True")]
-    [Arguments(0L, "False")]
-    public async Task Ordering_OfAnOptionalOperand_IsFalseWhenAbsent_OnBothHosts(long? opt, string answer) {
+    public async Task Ordering_OfAnOptionalOperand_IsFalseWhenAbsent_OnBothHosts() =>
+        await RunGateCases("analysis-gate/optional-ordering",
+            new("absent", "Opt absent", "P=False", () => RunOptionalOrdering(null, "False")),
+            new("present 5", "Opt=5", "P=True", () => RunOptionalOrdering(5L, "True")),
+            new("present 0", "Opt=0", "P=False", () => RunOptionalOrdering(0L, "False")));
+
+    static async Task<CaseObservation> RunOptionalOrdering(long? opt, string answer) {
         var outcomes = await ParityScenario.FromDsl("""
             domain T
             OptOrderItem: entity {
@@ -230,7 +268,10 @@ public class AnalysisGateParityTests {
                 side.Create("OptOrderItem", ("A", 1L));
             side.EvaluatePolicy("P");
         });
-        await Assert.That(outcomes[^1].State["P"]).IsEqualTo(answer);
+        var actual = outcomes[^1].State["P"];
+        return actual == answer
+            ? CaseObservation.Pass($"P={actual}")
+            : CaseObservation.Fail($"P={actual}", [$"expected P={answer}, got P={actual}"]);
     }
 
     private const string ValueEqualityDomain = """
@@ -282,14 +323,23 @@ public class AnalysisGateParityTests {
     /// <c>poly_simulate</c> door) and on the generated C# (a record).
     /// </summary>
     [Test]
-    [Arguments("EqM", 2L, 2L, true)]
-    [Arguments("EqM", 2L, 3L, false)]
-    [Arguments("NeM", 2L, 2L, false)]
-    [Arguments("NeM", 2L, 3L, true)]
-    public async Task ValueType_Equality_TakesTheBranchByValueOnEveryDoor(string action, long left, long right, bool taken) {
-        await Assert.That(GateParity.Check(ValueEqualityDomain).Holds).IsTrue();
-        await Assert.That(SimulatedHit(action, "{\"a\":{\"Amount\":" + left + "},\"b\":{\"Amount\":" + right + "}}")).IsEqualTo(taken);
-        await Assert.That(PrintedN(action, Amount(left), Amount(right))).IsEqualTo(taken ? "1" : "0");
+    public async Task ValueType_Equality_TakesTheBranchByValueOnEveryDoor() =>
+        await RunGateCases("analysis-gate/value-equality",
+            new("EqM 2 2", "EqM 2 == 2", "taken=True", () => RunValueEquality("EqM", 2L, 2L, true)),
+            new("EqM 2 3", "EqM 2 == 3", "taken=False", () => RunValueEquality("EqM", 2L, 3L, false)),
+            new("NeM 2 2", "NeM 2 != 2", "taken=False", () => RunValueEquality("NeM", 2L, 2L, false)),
+            new("NeM 2 3", "NeM 2 != 3", "taken=True", () => RunValueEquality("NeM", 2L, 3L, true)));
+
+    static Task<CaseObservation> RunValueEquality(string action, long left, long right, bool taken) {
+        var problems = new List<string>();
+        if (!GateParity.Check(ValueEqualityDomain).Holds) problems.Add("GateParity doors disagree");
+        var simulated = SimulatedHit(action, "{\"a\":{\"Amount\":" + left + "},\"b\":{\"Amount\":" + right + "}}");
+        if (simulated != taken) problems.Add($"simulated={simulated}");
+        var printed = PrintedN(action, Amount(left), Amount(right));
+        if (printed != (taken ? "1" : "0")) problems.Add($"printed={printed}");
+        return Task.FromResult(problems.Count == 0
+            ? CaseObservation.Pass($"simulated={simulated} printed={printed}")
+            : CaseObservation.Fail(string.Join("; ", problems), problems));
     }
 
     /// <summary>

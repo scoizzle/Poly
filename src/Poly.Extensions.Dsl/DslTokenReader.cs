@@ -50,7 +50,10 @@ public sealed class DslTokenReader : BufferedTokenReader<DslToken, DslTokenKind>
     /// </summary>
     public static TokenReadResult TryReadAll(string text) {
         ArgumentNullException.ThrowIfNull(text);
-        var tokens = new List<DslToken>();
+        // Average .poly text runs about five characters per token; sizing the list from the
+        // text length avoids growth copies, and the spare slots absorb dense punctuation runs
+        // that would otherwise double the whole buffer.
+        var tokens = new List<DslToken>((text.Length / 5) + 20);
         try {
             var reader = new DslTokenReader(text);
             while (true) {

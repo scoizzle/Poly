@@ -308,6 +308,7 @@ public class ConversionBoundaryVmTests {
     [Arguments("return new ConstHost().ConstReturn();", 5L)]
     [Arguments("System.UIntPtr n = 5; return (int)n;", 5L)]
     [Arguments("System.UIntPtr? n = 5; return n.HasValue ? (int)n.Value : -1;", 5L)]
+    [Arguments("byte? b = (byte?)5; return b ?? -1;", 5L)]
     public async Task ConversionBoundary_MatchesCSharp(string body, long expected) =>
         await AssertBothSides(Typed(body), expected);
 

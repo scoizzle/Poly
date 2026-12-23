@@ -78,9 +78,15 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("int M(int? x) => (int)x!;", "int? -> int: NullableUnwrap/Identity csharp.nullable.unwrap [MayFail] cast explicit")]
     [Arguments("float? M(long? x) => x;", "long? -> float?: NullableLifted/Numeric csharp.nullable.lifted [Lossy] return implicit")]
     [Arguments("byte? M() => 5;", "int -> byte?: NullableLifted/Numeric csharp.nullable.lifted return implicit")]
+    [Arguments("byte? M() => (byte?)5;", "int -> byte: Numeric csharp.numeric.constant cast implicit", "byte -> byte?: NullableLift csharp.nullable.lift cast explicit")]
+    [Arguments("int? M() => (int?)5;", "int -> int?: NullableLift csharp.nullable.lift cast explicit")]
+    [Arguments("long? M() => (long?)5;", "int -> long: Numeric csharp.numeric.widening cast implicit", "long -> long?: NullableLift csharp.nullable.lift cast explicit")]
+    [Arguments("char? M() => (char?)5;", "int -> char: Numeric csharp.numeric.explicit [Lossy] cast implicit", "char -> char?: NullableLift csharp.nullable.lift cast explicit")]
+    [Arguments("decimal? M() => (decimal?)5;", "int -> decimal: Declared csharp.numeric.widening cast implicit", "decimal -> decimal?: NullableLift csharp.nullable.lift cast explicit")]
     [Arguments("nuint M() => 5;", "int -> nuint: Numeric csharp.numeric.constant return implicit")]
     [Arguments("nuint M() { const int c = 7; return c; }", "int -> nuint: Numeric csharp.numeric.constant return implicit")]
     [Arguments("nuint? M() => 5;", "int -> nuint?: NullableLifted/Numeric csharp.nullable.lifted return implicit")]
+    [Arguments("nuint? M() => (nuint?)5;", "int -> nuint: Numeric csharp.numeric.constant cast implicit", "nuint -> nuint?: NullableLift csharp.nullable.lift cast explicit")]
     [Arguments("long M(W x) => x;", "W -> long: Declared csharp.user-defined return implicit")]
     [Arguments("long? M(W? x) => x;", "W? -> long?: NullableLifted/Declared csharp.nullable.lifted return implicit")]
     [Arguments("string? M() => null;", "null -> string: ReferenceOrBoxing csharp.null return implicit")]
@@ -590,6 +596,19 @@ public class RoslynCSharpFrontEndTests {
         using var package = new RoslynPackage(("A.cs", "class C { }"));
         await Assert.That(() => new RoslynCSharpFrontEnd().Ingest(
             new SourcePackageRequest("Demo", package.Root, package.Documents), new CancellationToken(canceled: true))).Throws<OperationCanceledException>();
+    }
+
+    [Test]
+    public async Task ConstantCastToNullable_OutOfRange_StaysOneFact() {
+        var uncheckedResult = RoslynPackage.Read("class C { nuint? M() => unchecked((nuint?)(-1)); }");
+        await Assert.That(uncheckedResult.Conversions.Count).IsEqualTo(1);
+        await Assert.That(uncheckedResult.Conversions[0].IsImplicit).IsFalse();
+        await Assert.That(uncheckedResult.Conversions[0].TargetType).IsEqualTo("nuint?");
+
+        var wideResult = RoslynPackage.Read("class C { nint? M() => (nint?)3000000000; }");
+        await Assert.That(wideResult.Conversions.Count).IsEqualTo(1);
+        await Assert.That(wideResult.Conversions[0].IsImplicit).IsFalse();
+        await Assert.That(wideResult.Conversions[0].TargetType).IsEqualTo("nint?");
     }
 
     // Internal, because no program can contain an operation kind the next compiler adds.

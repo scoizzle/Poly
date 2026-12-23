@@ -316,14 +316,17 @@ public class PlSqlReaderTests {
                 .IsEquivalentTo([false, false, false, word != "return", false, false], TUnit.Assertions.Enums.CollectionOrdering.Matching).Because(word);
         }
         await Assert.That(Read(InProcedure("elsif := 1; x := elsif(1);")).Entries).IsEmpty();
-        // A reserved word is a name only after a dot.
+        // A reserved word is a name only after a dot, except that TYPE in a value can be nothing else.
         await Assert.That(Read(InProcedure("x := r.type;")).Entries).IsEmpty();
-        await Assert.That(Codes(Read(InProcedure("x := type;")))).IsEqualTo("PLSQL0101");
+        await Assert.That(Codes(Read(InProcedure("x := size;")))).IsEqualTo("PLSQL0101");
+        await Assert.That(Read(InProcedure("x := type;")).Entries).IsEmpty();
     }
 
     [Test]
     [Arguments("a OR b AND NOT c = d", "(A Or (B And (Not (C Equal D))))")]
     [Arguments("a - b - c * d / e", "((A Subtract B) Subtract ((C Multiply D) Divide E))")]
+    [Arguments("a + b * c MOD d / e", "(A Add (((B Multiply C) Modulo D) Divide E))")]
+    [Arguments("-a MOD b ** c", "((Minus A) Modulo (B Power C))")]
     [Arguments("a || b + c", "((A Concatenate B) Add C)")]
     [Arguments("-a ** b * c", "((Minus (A Power B)) Multiply C)")]
     [Arguments("a ** -b ** c", "((A Power (Minus B)) Power C)")]

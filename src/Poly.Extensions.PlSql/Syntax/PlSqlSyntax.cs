@@ -326,7 +326,7 @@ internal enum PlSqlUnaryOperator { Not, Plus, Minus }
 internal sealed record PlSqlUnary(TokenRange Range, PlSqlUnaryOperator Operator, PlSqlExpression Operand) : PlSqlExpression(Range);
 
 internal enum PlSqlBinaryOperator {
-    Or, And, Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual, Add, Subtract, Concatenate, Multiply, Divide, Power,
+    Or, And, Equal, NotEqual, Less, LessOrEqual, Greater, GreaterOrEqual, Add, Subtract, Concatenate, Multiply, Divide, Modulo, Power,
 }
 
 internal sealed record PlSqlBinary(TokenRange Range, PlSqlBinaryOperator Operator, PlSqlExpression Left, PlSqlExpression Right) : PlSqlExpression(Range);

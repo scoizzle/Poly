@@ -130,9 +130,19 @@ internal sealed partial class PlSqlLowering {
         PlSqlBinaryOperator.Subtract => Calculate(OperatorKind.Subtract, new Subtract(left.Node, right.Node), left, right, scope, range),
         PlSqlBinaryOperator.Multiply => Calculate(OperatorKind.Multiply, new Multiply(left.Node, right.Node), left, right, scope, range),
         PlSqlBinaryOperator.Divide => Calculate(OperatorKind.Divide, new Divide(left.Node, right.Node), left, right, scope, range),
+        PlSqlBinaryOperator.Modulo => Remainder(left, right, scope, range),
         PlSqlBinaryOperator.Concatenate => CallPredefined(OracleRoutineRules.Concatenation, [left, right], scope, range, ConversionSites.Operand),
         PlSqlBinaryOperator.Power => CallPredefined(OracleRoutineRules.Exponentiation, [left, right], scope, range, ConversionSites.Operand),
     };
+
+    /// <summary>Oracle compiles <c>a MOD b</c> as the function MOD, though the 19c reference lists no such operator. So nothing says whether
+    /// a declaration of that name changes it, and then it is not decided.</summary>
+    private PlSqlOperand Remainder(PlSqlOperand left, PlSqlOperand right, PlSqlScope scope, TokenRange range) {
+        if (FindInScopes([new(range, "MOD", "MOD")], scope) is { Symbols: [], IsHidden: false })
+            return CallPredefined("MOD", [left, right], scope, range, ConversionSites.Operand);
+        Report(scope, range, PlSqlReason.OverloadUndecided);
+        return Unresolved(scope, range, new Modulo(left.Node, right.Node), left, right);
+    }
 
     private PlSqlOperand Junction(Node node, PlSqlOperand left, PlSqlOperand right, PlSqlScope scope, TokenRange range) {
         CheckCondition(left);

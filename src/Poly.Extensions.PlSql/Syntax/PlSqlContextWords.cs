@@ -71,6 +71,7 @@ internal sealed partial class PlSqlReader {
                     expected = Expected.Continuation;
                     break;
                 case QuotedIdentifier: expected = expected == Expected.EndTail ? Expected.Statement : Expected.Continuation; break;
+                case PlSqlTokenKind.Type or Subtype when expected == Expected.Operand: expected = Expected.Continuation; break;
                 case Identifier when expected == Expected.EndTail: expected = Expected.Statement; break;
                 case Identifier when token.IsWord("LOOP") && IsLoopKeyword(i, expected, isSql, awaitsLoop):
                     _isContextKeyword[i] = true;
@@ -90,7 +91,7 @@ internal sealed partial class PlSqlReader {
                         || token.IsWord("CONTINUE") || token.IsWord("SAVEPOINT") ? Expected.Operand : Expected.Continuation;
                     break;
                 case Identifier:
-                    var isPrefix = expected == Expected.Continuation ? token.IsWord("ESCAPE")
+                    var isPrefix = expected == Expected.Continuation ? token.IsWord("ESCAPE") || token.IsWord("MOD")
                         // FOR i IN REVERSE loop..3, but FOR r IN reverse LOOP.
                         : i > 0 && token.IsWord("REVERSE") && At(i - 1).Kind == In && At(i + 1).IsWord("LOOP") && ContinuesOperand(At(i + 2).Kind);
                     expected = isPrefix ? Expected.Operand : Expected.Continuation;

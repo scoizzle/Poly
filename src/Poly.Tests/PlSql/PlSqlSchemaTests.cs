@@ -171,7 +171,8 @@ public class PlSqlSchemaTests {
     [Arguments("", "a t.c%TYPE; " + Routine, "", "PLSQL0301")]
     [Arguments("CREATE PACKAGE k IS END;\n/\n", "a t.c%TYPE; CURSOR t RETURN t%ROWTYPE;", "VARCHAR2(7) -> VARCHAR2(1) assignment", "")]
     [Arguments("CREATE PACKAGE k IS END;\n/\n", "a t.c%TYPE; bad NUMBER !! t;", "VARCHAR2(7) -> VARCHAR2(1) assignment", "PLSQL0101")]
-    [Arguments("CREATE PACKAGE k IS END;\n/\n", "bad NUMBER !! t; a t.c%TYPE;", "", "PLSQL0101;PLSQL0301")]
+    [Arguments("CREATE PACKAGE k IS END;\n/\n", "bad NUMBER !! t; a t.c%TYPE;", "VARCHAR2(7) -> VARCHAR2(1) assignment", "PLSQL0101")]
+    [Arguments("CREATE PACKAGE k IS END;\n/\n", "$IF $$a $THEN t NUMBER; $END a t.c%TYPE;", "", "PLSQL0103;PLSQL0301")]
     public async Task Ingest_TableAnchorBeforeADeclarationOfItsName_IsTheTable(string specification, string declarations, string conversions, string codes) {
         var result = ReadWith($"{specification}CREATE PACKAGE BODY k IS {declarations} PROCEDURE p IS s VARCHAR2(1); BEGIN s := a; END; END;\n/\n", Script("CREATE TABLE t (c VARCHAR2(7));"));
         await Assert.That(string.Join(";", result.Conversions.Select(Brief))).IsEqualTo(conversions);

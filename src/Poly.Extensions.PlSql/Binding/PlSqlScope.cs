@@ -8,7 +8,7 @@ namespace Poly.Extensions.PlSql.Binding;
 /// </summary>
 internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, string? name, string? member, PlSqlScope? parent) {
     private readonly Dictionary<string, List<PlSqlSymbol>> _symbols = new(StringComparer.Ordinal);
-    private readonly List<TokenRange> _unread = [];
+    private readonly List<(int Start, PlSqlDeclaredNames Names)> _unread = [];
 
     public PlSqlDocument Document { get; } = document;
     /// <summary>A block's or loop's labels. Each can qualify a name declared here, as a package's or subprogram's name can.</summary>
@@ -41,8 +41,11 @@ internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, strin
             ? symbols is [PlSqlCursorSymbol { IsDefined: false } forward] && forward.Formals.Count == definition.Formals.Count ? forward : null
             : ExtendsParent ? Parent!.ForwardOf(definition) : null;
 
-    /// <summary>Says that something declared here is in the ledger, so a name in its text may be what it declares.</summary>
-    public void AddUnread(TokenRange text) => _unread.Add(text);
+    /// <summary>Says that something declared here is in the ledger. The text is whole items, or the header of a subprogram.</summary>
+    public void AddUnread(TokenRange text) => _unread.Add((text.Start, PlSqlDeclaredNames.OfItems(Document.Tokens.AsSpan(text.Start..text.End))));
+
+    /// <summary>Says that the index of the loop this is the scope of is in the ledger.</summary>
+    public void AddUnreadLoopHead(TokenRange text) => _unread.Add((text.Start, PlSqlDeclaredNames.OfLoopHead(Document.Tokens.AsSpan(text.Start..text.End))));
 
     /// <summary>Whether a use at <paramref name="position"/> stands before <paramref name="start"/> of this scope. A use in
     /// another scope or document sees all of this one.</summary>
@@ -51,10 +54,10 @@ internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, strin
 
     /// <summary>
     /// Whether an unread declaration before the use may be what <paramref name="name"/> means. It is the one place that
-    /// decides it. A declaration can only declare a name its text holds, unless that text is not what Oracle compiles.
+    /// decides it. A declaration can only declare a name where its text declares one, unless that text is not what Oracle compiles.
     /// </summary>
     public bool MayDeclareUnread(string name, PlSqlScope from, int position) =>
-        _unread.Exists(text => !IsBefore(from, position, text.Start) && Document.Tokens.AsSpan(text.Start..text.End).ContainsNameOrOpaque(name));
+        _unread.Exists(text => !IsBefore(from, position, text.Start) && text.Names.MayDeclare(name));
 
     /// <summary>Whether a use stands before the declaration of a routine that only the missing specification can make visible there.</summary>
     public bool IsAssumed(PlSqlSymbol symbol, PlSqlScope from, int position) =>
@@ -70,22 +73,6 @@ internal sealed class PlSqlScope(PlSqlDocument document, TokenRange range, strin
             return [.. inherited, .. found];
         return found;
     }
-}
-
-file static class UnreadText {
-    public static bool ContainsNameOrOpaque(this ReadOnlySpan<PlSqlToken> tokens, string name) {
-        foreach (var token in tokens) {
-            if (token.IsName && token.Folded() == name || IsOpaque(token.Kind))
-                return true;
-        }
-        return false;
-    }
-
-    /// <summary>Text that Oracle sees differently, or that the tokenizer did not split into names. A stray mark (Unknown) is not one:
-    /// no name holds it.</summary>
-    private static bool IsOpaque(PlSqlTokenKind kind) => kind is PlSqlTokenKind.Substitution or PlSqlTokenKind.DirectiveIf
-        or PlSqlTokenKind.DirectiveError or PlSqlTokenKind.DirectiveEnd or PlSqlTokenKind.Directive or PlSqlTokenKind.SqlPlusLine
-        or PlSqlTokenKind.ForeignText or PlSqlTokenKind.Unterminated;
 }
 
 /// <summary>What a dotted name means, and how many of its parts say so; the rest are fields. No symbol means that nothing

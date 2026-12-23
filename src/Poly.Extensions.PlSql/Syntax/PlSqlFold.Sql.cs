@@ -70,7 +70,7 @@ internal static partial class PlSqlFold {
     };
 
     private static ImmutableArray<PlSqlQualifiedName> Columns(Match match) =>
-        Find(match, "column-list") is { } list ? List(list, "qualified-name", "next-column", QualifiedName) : [];
+        Find(match, "column-list") is { } list ? List(list, "column-name", "next-column", QualifiedName) : [];
 
     private static PlSqlExpression ColumnValue(Match match) =>
         match.PatternName == "default" ? new PlSqlDefaultValue(RangeOf(match)) : Expression(match.Children[0]);
@@ -98,12 +98,12 @@ internal static partial class PlSqlFold {
     };
 
     private static PlSqlForUpdate ForUpdate(Match match) => new(RangeOf(match),
-        Find(match, "lock-columns") is { } columns ? List(columns, "qualified-name", "next-column", QualifiedName) : [],
+        Find(match, "lock-columns") is { } columns ? List(columns, "column-name", "next-column", QualifiedName) : [],
         Find(match, "lock-wait") is { PatternName: "wait", Tokens: [_, var seconds] } ? new PlSqlNumberLiteral(new(seconds.Index, seconds.Index + 1), seconds.Text.ToString()) : null);
 
     private static PlSqlTableTree TableTree(Match match) =>
         new(RangeOf(match), Table(match.Children[0]), [.. match.Children.Skip(1).Select(static join => new PlSqlJoin(RangeOf(join), JoinKind(join), Table(Child(join, "table")),
-            Optional(join, "expression", Expression), List(join, "name", "next-name", Name)))]);
+            Optional(join, "expression", Expression), List(join, "any-name", "next-name", Name)))]);
 
     private static PlSqlJoinKind JoinKind(Match join) => join.PatternName == "cross" ? PlSqlJoinKind.Cross : Find(join, "join-kind")?.PatternName switch {
         null or "inner" => PlSqlJoinKind.Inner,

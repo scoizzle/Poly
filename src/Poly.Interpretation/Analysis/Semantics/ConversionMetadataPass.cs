@@ -30,13 +30,32 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         ExecutionStack.Ensure();
         span = node.Location ?? span;
         switch (node) {
+            case IArgumentConversionNode argumentNode: {
+                    foreach (var argument in argumentNode.Arguments)
+                        Visit(context, argument, span, returnTarget, yieldTarget);
+                    if (context.GetResolvedMember((Node)argumentNode) is ITypeConstructor constructor) {
+                        var parameters = constructor.Parameters?.Select(static p => p.ParameterTypeDefinition).ToArray() ?? [];
+                        var expanded = context.GetMetadata<ParamsExpansionMetadata>((Node)argumentNode)?.Expanded == true;
+                        RecordArguments(context, (Node)argumentNode, argumentNode.Arguments, parameters, expanded, span);
+                    }
+                    return;
+                }
+            case IImplicitConversionNode conversionNode: {
+                    Visit(context, conversionNode.Value, span, returnTarget, yieldTarget);
+                    var source = conversionNode.SourceType is { } sourceType
+                        ? TypeOf(context, sourceType)
+                        : TypeOf(context, conversionNode.Value);
+                    var target = TypeOf(context, conversionNode.TargetType);
+                    Record(context, (Node)conversionNode, source, target, isImplicit: true, conversionNode.Value, span);
+                    return;
+                }
             case TypeCast cast: {
                     var source = TypeOf(context, cast.Operand);
                     var target = TypeOf(context, cast.TargetTypeReference) ?? TypeOf(context, cast);
                     Visit(context, cast.Operand, span, returnTarget, yieldTarget);
                     Record(context, cast, source, target,
                         isImplicit: context.GetMetadata<InsertedImplicitCastMetadata>(cast) is not null,
-                        cast.Operand, span);
+                        cast.Operand, span, preOperandNode: cast.Operand);
                     return;
                 }
             case Assignment assignment: {
@@ -49,6 +68,13 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                         if (kind is CompoundConversionKind.Implicit or CompoundConversionKind.Explicit) {
                             Record(context, assignment, source, target, isImplicit: kind is CompoundConversionKind.Implicit,
                                 assignment.Value, span);
+                        }
+                        else if (assignment.Destination is not Member && source is not null && target is not null) {
+                            var implicitPair = ConversionRules.Classify(context.TypeSystem, source, target, explicitAllowed: false).Exists;
+                            if (implicitPair)
+                                Record(context, assignment, source, target, isImplicit: true, assignment.Value, span);
+                            else if (ConversionRules.Classify(context.TypeSystem, source, target, explicitAllowed: true).Exists)
+                                Record(context, assignment, source, target, isImplicit: true, null, span, allowExplicitPair: true);
                         }
                     }
                     else {
@@ -70,6 +96,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                         Visit(context, typeArgument, span, returnTarget, yieldTarget);
                     foreach (var argument in invoke.Arguments)
                         Visit(context, argument, span, returnTarget, yieldTarget);
+                    RecordReceiverBoxing(context, invoke.Delegate, context.GetResolvedMember(invoke), span);
                     var parameters = InvokeParameterTypes(context, invoke);
                     var expanded = context.GetMetadata<ParamsExpansionMetadata>(invoke)?.Expanded == true;
                     RecordArguments(context, invoke, invoke.Arguments, parameters, expanded, span);
@@ -134,6 +161,11 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     Visit(context, coalesce.LeftHandValue, span, returnTarget, yieldTarget);
                     Visit(context, coalesce.RightHandValue, span, returnTarget, yieldTarget);
                     var target = TypeOf(context, coalesce) ?? TypeOf(context, coalesce.LeftHandValue);
+                    var leftType = TypeOf(context, coalesce.LeftHandValue);
+                    var leftSource = leftType is null ? null : context.TypeSystem.NullableOf(leftType) ?? leftType;
+                    if (leftSource is not null && target is not null)
+                        Record(context, coalesce.LeftHandValue, leftSource, target, isImplicit: true,
+                            coalesce.LeftHandValue, span);
                     Record(context, coalesce.RightHandValue, TypeOf(context, coalesce.RightHandValue),
                         target, isImplicit: true, coalesce.RightHandValue, span);
                     return;
@@ -142,10 +174,16 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     Visit(context, loop.Collection, span, returnTarget, yieldTarget);
                     Visit(context, loop.DeclaredType, span, returnTarget, yieldTarget);
                     Visit(context, loop.Body, span, returnTarget, yieldTarget);
+                    var collectionType = TypeOf(context, loop.Collection);
+                    if (collectionType is not null && collectionType.FullName.EndsWith("[]", StringComparison.Ordinal)
+                        && context.TypeSystem.Resolve("System.Collections.IEnumerable") is { } enumerable)
+                        Record(context, loop.Collection, collectionType, enumerable, isImplicit: true, null,
+                            loop.Collection.Location ?? span);
                     if (loop.DeclaredType is not null) {
-                        var element = context.GetMetadata<ForEachElementTypeMetadata>(loop)?.ElementType;
+                        var element = context.GetMetadata<ForEachElementTypeMetadata>(loop)?.ElementType
+                            ?? (collectionType is not null ? context.TypeSystem.ElementType(collectionType) : null);
                         var declared = TypeOf(context, loop.DeclaredType);
-                        Record(context, loop, element, declared, isImplicit: true, null, span);
+                        Record(context, loop, element, declared, isImplicit: true, null, span, allowExplicitPair: true);
                     }
                     return;
                 }
@@ -178,7 +216,10 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     if (method.Body is not null) {
                         var yieldElement = method.IsAsync || declared is null
                             ? null : context.TypeSystem.ElementType(declared);
-                        Visit(context, method.Body, span, method.IsAsync ? null : declared, yieldElement);
+                        var bodyReturn = method.IsAsync
+                            ? (declared is null ? null : context.TypeSystem.ElementType(declared))
+                            : declared;
+                        Visit(context, method.Body, span, bodyReturn, yieldElement);
                     }
                     return;
                 }
@@ -219,8 +260,8 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                     var lambdaReturn = LambdaReturnType(context, lambda);
                     Visit(context, lambda.Body, span, lambdaReturn, yieldTarget);
                     if (lambda.Body is not (Block or Return))
-                        Record(context, lambda, TypeOf(context, lambda.Body), lambdaReturn, isImplicit: true,
-                            lambda.Body, span);
+                        Record(context, lambda.Body, TypeOf(context, lambda.Body), lambdaReturn, isImplicit: true,
+                            lambda.Body, lambda.Body.Location ?? span);
                     return;
                 }
             case TypeAs typeAs: {
@@ -236,6 +277,9 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                 or Equal or NotEqual or LessThan or LessThanOrEqual or GreaterThan or GreaterThanOrEqual:
                 VisitBinaryOperator(context, node, span, returnTarget, yieldTarget);
                 return;
+            case And or Or:
+                VisitLogicalOperator(context, node, span, returnTarget, yieldTarget);
+                return;
             case UnaryMinus or BitwiseNot:
                 VisitUnaryOperator(context, node, span, returnTarget, yieldTarget);
                 return;
@@ -245,6 +289,7 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                 return;
             case Member member:
                 Visit(context, member.Value, span, returnTarget, yieldTarget);
+                RecordReceiverBoxing(context, member, context.GetResolvedMember(member), span);
                 return;
             case NullForgiving forgiving:
                 Visit(context, forgiving.Operand, span, returnTarget, yieldTarget);
@@ -292,10 +337,27 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         IReadOnlyList<ITypeDefinition> parameters,
         bool expanded,
         SourceLocation? span) {
+        ITypeDefinition? paramsElement = null;
+        var paramsExpanded = false;
+        if (parameters.Count > 0)
+            paramsElement = context.TypeSystem.ElementType(parameters[^1]);
+        if (paramsElement is not null) {
+            if (expanded) {
+                paramsExpanded = true;
+            }
+            else if (arguments.Count > parameters.Count) {
+                paramsExpanded = true;
+            }
+            else if (arguments.Count == parameters.Count) {
+                var lastArgument = TypeOf(context, arguments[^1]);
+                paramsExpanded = lastArgument is not null
+                    && !ConversionRules.Classify(context.TypeSystem, lastArgument, parameters[^1], explicitAllowed: true).Exists;
+            }
+        }
         for (var i = 0; i < arguments.Count; i++) {
             ITypeDefinition? target;
-            if (expanded && parameters.Count > 0 && i >= parameters.Count - 1)
-                target = context.TypeSystem.ElementType(parameters[^1]);
+            if (paramsExpanded && i >= parameters.Count - 1)
+                target = paramsElement;
             else
                 target = i < parameters.Count ? parameters[i] : null;
             Record(context, arguments[i], TypeOf(context, arguments[i]), target, isImplicit: true,
@@ -346,41 +408,93 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         SourceLocation? span,
         ITypeDefinition? returnTarget,
         ITypeDefinition? yieldTarget) {
-        var (kind, left, right) = node switch {
-            Add n => (OperatorKind.Add, n.LeftHandValue, n.RightHandValue),
-            Subtract n => (OperatorKind.Subtract, n.LeftHandValue, n.RightHandValue),
-            Multiply n => (OperatorKind.Multiply, n.LeftHandValue, n.RightHandValue),
-            Divide n => (OperatorKind.Divide, n.LeftHandValue, n.RightHandValue),
-            Modulo n => (OperatorKind.Modulo, n.LeftHandValue, n.RightHandValue),
-            BitwiseAnd n => (OperatorKind.BitwiseAnd, n.LeftHandValue, n.RightHandValue),
-            BitwiseOr n => (OperatorKind.BitwiseOr, n.LeftHandValue, n.RightHandValue),
-            BitwiseXor n => (OperatorKind.BitwiseXor, n.LeftHandValue, n.RightHandValue),
-            ShiftLeft n => (OperatorKind.ShiftLeft, n.LeftHandValue, n.RightHandValue),
-            ShiftRight n => (OperatorKind.ShiftRight, n.LeftHandValue, n.RightHandValue),
-            Equal n => (OperatorKind.Equal, n.LeftHandValue, n.RightHandValue),
-            NotEqual n => (OperatorKind.NotEqual, n.LeftHandValue, n.RightHandValue),
-            LessThan n => (OperatorKind.LessThan, n.LeftHandValue, n.RightHandValue),
-            LessThanOrEqual n => (OperatorKind.LessThanOrEqual, n.LeftHandValue, n.RightHandValue),
-            GreaterThan n => (OperatorKind.GreaterThan, n.LeftHandValue, n.RightHandValue),
-            GreaterThanOrEqual n => (OperatorKind.GreaterThanOrEqual, n.LeftHandValue, n.RightHandValue),
-            _ => throw new UnreachableException(),
-        };
-        Visit(context, left, span, returnTarget, yieldTarget);
-        Visit(context, right, span, returnTarget, yieldTarget);
-        var leftType = TypeOf(context, left);
-        var rightType = TypeOf(context, right);
-        if (leftType is null || rightType is null)
-            return;
-        var leftUnderlying = context.TypeSystem.NullableOf(leftType) ?? leftType;
-        var rightUnderlying = context.TypeSystem.NullableOf(rightType) ?? rightType;
-        var resolution = context.TypeSystem.Operator(kind, leftUnderlying, rightUnderlying);
-        if (resolution is null)
-            return;
-        var parameters = resolution.Parameters.Select(static p => p.ParameterTypeDefinition).ToArray();
-        if (parameters.Length != 2)
-            return;
-        RecordOperatorOperand(context, left, leftType, parameters[0], span);
-        RecordOperatorOperand(context, right, rightType, parameters[1], span);
+        var chain = new Stack<Node>();
+        var current = node;
+        while (BinaryParts(current) is not null) {
+            chain.Push(current);
+            current = LeftOf(current);
+        }
+        Visit(context, current, span, returnTarget, yieldTarget);
+        while (chain.TryPop(out var operation)) {
+            var (kind, left, right) = BinaryParts(operation)!.Value;
+            Visit(context, right, span, returnTarget, yieldTarget);
+            var leftType = TypeOf(context, left);
+            var rightType = TypeOf(context, right);
+            if (leftType is null || rightType is null)
+                continue;
+            var leftUnderlying = context.TypeSystem.NullableOf(leftType) ?? leftType;
+            var rightUnderlying = context.TypeSystem.NullableOf(rightType) ?? rightType;
+            var resolution = context.TypeSystem.Operator(kind, leftType, rightType);
+            var liftedResolution = resolution is not null;
+            resolution ??= context.TypeSystem.Operator(kind, leftUnderlying, rightUnderlying);
+            if (resolution is null)
+                continue;
+            var parameters = resolution.Parameters.Select(static p => p.ParameterTypeDefinition).ToArray();
+            if (parameters.Length != 2)
+                continue;
+            var lifted = context.TypeSystem.NullableOf(leftType) is not null || context.TypeSystem.NullableOf(rightType) is not null;
+            RecordOperatorOperand(context, left, leftType, parameters[0], lifted && !liftedResolution, span);
+            RecordOperatorOperand(context, right, rightType, parameters[1], lifted && !liftedResolution, span);
+        }
+    }
+
+    private static Node LeftOf(Node node) => node switch {
+        Add add => add.LeftHandValue,
+        Subtract subtract => subtract.LeftHandValue,
+        Multiply multiply => multiply.LeftHandValue,
+        Divide divide => divide.LeftHandValue,
+        Modulo modulo => modulo.LeftHandValue,
+        BitwiseAnd and => and.LeftHandValue,
+        BitwiseOr or => or.LeftHandValue,
+        BitwiseXor xor => xor.LeftHandValue,
+        ShiftLeft left => left.LeftHandValue,
+        ShiftRight right => right.LeftHandValue,
+        Equal equal => equal.LeftHandValue,
+        NotEqual notEqual => notEqual.LeftHandValue,
+        LessThan less => less.LeftHandValue,
+        LessThanOrEqual lessOrEqual => lessOrEqual.LeftHandValue,
+        GreaterThan greater => greater.LeftHandValue,
+        GreaterThanOrEqual greaterOrEqual => greaterOrEqual.LeftHandValue,
+        _ => node,
+    };
+
+    private static (OperatorKind Kind, Node Left, Node Right)? BinaryParts(Node node) => node switch {
+        Add n => (OperatorKind.Add, n.LeftHandValue, n.RightHandValue),
+        Subtract n => (OperatorKind.Subtract, n.LeftHandValue, n.RightHandValue),
+        Multiply n => (OperatorKind.Multiply, n.LeftHandValue, n.RightHandValue),
+        Divide n => (OperatorKind.Divide, n.LeftHandValue, n.RightHandValue),
+        Modulo n => (OperatorKind.Modulo, n.LeftHandValue, n.RightHandValue),
+        BitwiseAnd n => (OperatorKind.BitwiseAnd, n.LeftHandValue, n.RightHandValue),
+        BitwiseOr n => (OperatorKind.BitwiseOr, n.LeftHandValue, n.RightHandValue),
+        BitwiseXor n => (OperatorKind.BitwiseXor, n.LeftHandValue, n.RightHandValue),
+        ShiftLeft n => (OperatorKind.ShiftLeft, n.LeftHandValue, n.RightHandValue),
+        ShiftRight n => (OperatorKind.ShiftRight, n.LeftHandValue, n.RightHandValue),
+        Equal n => (OperatorKind.Equal, n.LeftHandValue, n.RightHandValue),
+        NotEqual n => (OperatorKind.NotEqual, n.LeftHandValue, n.RightHandValue),
+        LessThan n => (OperatorKind.LessThan, n.LeftHandValue, n.RightHandValue),
+        LessThanOrEqual n => (OperatorKind.LessThanOrEqual, n.LeftHandValue, n.RightHandValue),
+        GreaterThan n => (OperatorKind.GreaterThan, n.LeftHandValue, n.RightHandValue),
+        GreaterThanOrEqual n => (OperatorKind.GreaterThanOrEqual, n.LeftHandValue, n.RightHandValue),
+        _ => null,
+    };
+
+    private static void VisitLogicalOperator(
+        AnalysisContext context,
+        Node node,
+        SourceLocation? span,
+        ITypeDefinition? returnTarget,
+        ITypeDefinition? yieldTarget) {
+        var chain = new Stack<Node>();
+        var current = node;
+        while (current is And or Or) {
+            chain.Push(current);
+            current = current is And and ? and.LeftHandValue : ((Or)current).LeftHandValue;
+        }
+        Visit(context, current, span, returnTarget, yieldTarget);
+        while (chain.TryPop(out var operation)) {
+            var right = operation is And and ? and.RightHandValue : ((Or)operation).RightHandValue;
+            Visit(context, right, span, returnTarget, yieldTarget);
+        }
     }
 
     private static void VisitUnaryOperator(
@@ -399,10 +513,13 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         if (operandType is null)
             return;
         var underlying = context.TypeSystem.NullableOf(operandType) ?? operandType;
-        var resolution = context.TypeSystem.Operator(kind, underlying, null);
+        var resolution = context.TypeSystem.Operator(kind, operandType, null);
+        var liftedResolution = resolution is not null;
+        resolution ??= context.TypeSystem.Operator(kind, underlying, null);
         var parameter = resolution?.Parameters.FirstOrDefault()?.ParameterTypeDefinition;
         if (parameter is not null)
-            RecordOperatorOperand(context, operand, operandType, parameter, span);
+            RecordOperatorOperand(context, operand, operandType, parameter,
+                context.TypeSystem.NullableOf(operandType) is not null && !liftedResolution, span);
     }
 
     private static void RecordOperatorOperand(
@@ -410,13 +527,33 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         Node? operand,
         ITypeDefinition? source,
         ITypeDefinition parameter,
+        bool lifted,
         SourceLocation? span) {
         if (operand is null || source is null)
             return;
-        var target = context.TypeSystem.NullableOf(source) is not null
-            ? context.TypeSystem.NullableOf(parameter) ?? parameter
-            : parameter;
+        var target = lifted ? context.TypeSystem.NullableOf(parameter) ?? parameter : parameter;
         Record(context, operand, source, target, isImplicit: true, operand, span);
+    }
+
+    private static void RecordReceiverBoxing(
+        AnalysisContext context, Node receiverOwner, ITypeMember? member, SourceLocation? span) {
+        if (member is null || receiverOwner is not Member memberNode)
+            return;
+        var receiver = memberNode.Value;
+        var source = TypeOf(context, receiver);
+        var target = member.DeclaringTypeDefinition;
+        if (source is null || target is null || ReferenceEquals(source, target))
+            return;
+        var sourceShapes = context.TypeSystem.Rule<ITypeShapeRules>();
+        if (sourceShapes is null || !sourceShapes.HasValueSemantics(source))
+            return;
+        if (sourceShapes.HasValueSemantics(target))
+            return;
+        if (target.BaseType is null && target.FullName != "System.Object")
+            return;
+        if (target.FullName == "System.ValueType")
+            return;
+        Record(context, receiver, source, target, isImplicit: true, receiver, receiver.Location ?? span);
     }
 
     private static void Record(
@@ -426,8 +563,16 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
         ITypeDefinition? target,
         bool isImplicit,
         Node? constantSource,
-        SourceLocation? span) =>
-        ConversionRecorder.Record(context, site, source, target, isImplicit, constantSource, span);
+        SourceLocation? span,
+        bool allowExplicitPair = false,
+        Node? preOperandNode = null) {
+        if (isImplicit && source is not null && target is not null && !allowExplicitPair
+            && !ConversionRules.Classify(context.TypeSystem, source, target, explicitAllowed: false).Exists
+            && ConversionRules.Classify(context.TypeSystem, source, target, explicitAllowed: true).Exists)
+            allowExplicitPair = true;
+        ConversionRecorder.Record(context, site, source, target, isImplicit, constantSource, span,
+            allowExplicitPair, preOperandNode);
+    }
 
     private static ITypeDefinition? TypeOf(AnalysisContext context, Node? node) {
         if (node is null)

@@ -75,6 +75,9 @@ internal static class ConversionRules {
         }
         if (targetUnderlying is not null) {
             if (!IsValueType(system, source)) {
+                // A form that states a conversion of its own (a null literal, a target-typed expression) answers first.
+                if (system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit, Method: null })
+                    return new(ConversionKind.BuiltIn);
                 // A reference unboxes into a nullable value type only when its underlying type is assignable to it.
                 return explicitAllowed && system.IsAssignableWithoutConversion(source, targetUnderlying)
                     ? new(ConversionKind.ExplicitReference)
@@ -104,6 +107,11 @@ internal static class ConversionRules {
 
         if (ConstantConversion(system, source, target, constant) is { } constantKind)
             return constantKind;
+
+        if (explicitAllowed
+            && system.Conversion(source, target) is { Kind: ConversionOperatorKind.Explicit, Method: null }
+            && !IsValueType(system, source) && !IsValueType(system, target))
+            return new(ConversionKind.ExplicitReference);
 
         // The platform's conversion: a declared method, or one it applies itself. The latter is numeric only between
         // two numeric types; anything else (text to a number, a date to text) is a built-in conversion.

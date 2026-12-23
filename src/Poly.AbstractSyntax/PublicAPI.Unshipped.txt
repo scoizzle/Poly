@@ -1976,3 +1976,9 @@ Poly.AbstractSyntax.Analysis.NodeMetadataStore.RemoveAll(Poly.AbstractSyntax.Nod
 Poly.AbstractSyntax.Analysis.NodeMetadataStore.SetForNode<TMetadata>(Poly.AbstractSyntax.Node! node, TMetadata! data) -> void
 Poly.AbstractSyntax.Analysis.NodeMetadataStore.SetModule<TMetadata>(TMetadata! data) -> void
 Poly.AbstractSyntax.Analysis.NodeMetadataStore.RemoveModule<TMetadata>() -> void
+Poly.AbstractSyntax.IImplicitConversionNode
+Poly.AbstractSyntax.IImplicitConversionNode.SourceType.get -> Poly.AbstractSyntax.Node?
+Poly.AbstractSyntax.IImplicitConversionNode.TargetType.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.IImplicitConversionNode.Value.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.IArgumentConversionNode
+Poly.AbstractSyntax.IArgumentConversionNode.Arguments.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!

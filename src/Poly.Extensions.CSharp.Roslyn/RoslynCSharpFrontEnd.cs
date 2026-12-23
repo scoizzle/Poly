@@ -11,6 +11,8 @@ using Microsoft.CodeAnalysis.Text;
 
 using Poly.Extensions.Ingestion;
 
+using ExecutionStack = Poly.AbstractSyntax.Analysis.ExecutionStack;
+
 namespace Poly.Extensions.CSharp.Roslyn;
 
 /// <summary>
@@ -40,8 +42,19 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
 
     public string Language => LanguageName;
 
-    public IngestResult Ingest(SourcePackageRequest request, CancellationToken cancellationToken = default) {
+    public IngestResult Ingest(SourcePackageRequest request, CancellationToken cancellationToken = default) =>
+        IngestCore(request, cancellationToken).Result;
+
+    private (IngestResult Result, RoslynTreeReport Report) IngestCore(
+        SourcePackageRequest request, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(request);
+        // The compiler's parser and the shared analysis recurse; the parse stack keeps malformed and deeply nested source
+        // from aborting the process instead of becoming a ledger entry.
+        return ExecutionStack.RunOnParseStack(() => IngestOnParseStack(request, cancellationToken));
+    }
+
+    private static (IngestResult Result, RoslynTreeReport Report) IngestOnParseStack(
+        SourcePackageRequest request, CancellationToken cancellationToken) {
         var settings = CompilationSettings.Read(request);
         var ledger = new List<CoverageLedgerEntry>();
         var documents = new List<SourceDocument>();
@@ -73,22 +86,47 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             var membersWithErrors = AddErrors(compilation, trees, ledger, cancellationToken);
             var facts = new List<ConversionFact>();
             var members = 0;
+            var report = new RoslynTreeReport();
             foreach (var tree in trees) {
-                var walker = new ConversionWalker(
-                    tree.FilePath, compilation.GetSemanticModel(tree), compilation, membersWithErrors[tree], settings.IncludeExplicit);
-                walker.Walk(cancellationToken);
-                facts.AddRange(walker.Facts);
-                ledger.AddRange(walker.Ledger);
-                members += walker.Members.Count;
+                var coverage = new RoslynCoverage(tree.FilePath, compilation.GetSemanticModel(tree));
+                coverage.Walk(cancellationToken);
+                ledger.AddRange(coverage.Ledger);
+                members += coverage.Members.Count;
+                RoslynTreeDocument? lowered = null;
+                try {
+                    lowered = RoslynTreeAnalyzer.Analyze(
+                        tree.FilePath, tree, compilation, settings.IncludeExplicit, membersWithErrors[tree], cancellationToken);
+                    report.Documents.Add(lowered);
+                }
+                catch (InsufficientExecutionStackException) {
+                    report.Gaps.Add(new RoslynGap("document", "too-complex", tree.FilePath, null, null));
+                }
+                catch (Exception exception) when (exception is not OperationCanceledException) {
+                    report.Gaps.Add(new RoslynGap("document", "lowering-failed:" + exception.GetType().Name, tree.FilePath, null, null));
+                }
+                if (lowered is null)
+                    continue;
+                facts.AddRange(lowered.TreeFacts);
+                report.TreeDerivedFacts.AddRange(lowered.TreeFacts);
+                report.Gaps.AddRange(lowered.Gaps);
             }
-            return new(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer, facts,
-                new CoverageLedger(ledger), members);
+            foreach (var gap in report.Gaps) {
+                ledger.Add(new CoverageLedgerEntry(
+                    CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member));
+            }
+            return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
+                new CoverageLedger(ledger), members), report);
         }
         finally {
             foreach (var metadata in references)
                 metadata.Dispose();
         }
     }
+
+    /// <summary>Runs the same ingest and also returns the internal tree lowering report for conformance tests.</summary>
+    internal (IngestResult Result, RoslynTreeReport Report) IngestWithTreeReport(
+        SourcePackageRequest request, CancellationToken cancellationToken = default) =>
+        IngestCore(request, cancellationToken);
 
     private static CSharpCompilation Compile(
         string id, List<SyntaxTree> trees, List<AssemblyMetadata> references, CompilationSettings settings,
@@ -118,7 +156,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 ledger.Add(tree is null
                     ? new(CoverageEntryKind.ConstructNotWalked, "compilation", error.Id)
                     : new(CoverageEntryKind.DocumentHasErrors, "compilation", error.Id,
-                        Span: ConversionWalker.SpanOf(tree.FilePath, error.Location)));
+                        Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
             if (tree is null)
                 continue;
             var root = tree.GetRoot(cancellationToken);

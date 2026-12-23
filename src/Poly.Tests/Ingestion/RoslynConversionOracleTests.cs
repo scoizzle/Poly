@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -76,7 +77,11 @@ public class RoslynConversionOracleTests {
         using (var package = new RoslynPackage(sources)) {
             // A front end runs no source generator, so the half of the method one writes is missing, and the ledger says so.
             var alone = package.Ingest(references: RoslynPackage.Platform, options: options);
-            await Assert.That(alone.Coverage.Entries.Select(static entry => $"{entry.Code} {entry.Document}")).IsEquivalentTo(["CS8795 MatchFailure.cs"]);
+            await Assert.That(alone.Coverage.Entries.Where(static entry => entry.Kind is CoverageEntryKind.DocumentHasErrors)
+                .Select(static entry => $"{entry.Code} {entry.Document}")).IsEquivalentTo(["CS8795 MatchFailure.cs"]);
+            await Assert.That(alone.Coverage.Entries.All(static entry => entry.Kind is CoverageEntryKind.DocumentHasErrors
+                || entry is { Kind: CoverageEntryKind.ConstructNotWalked, Construct: "argument-modifier", Code: "not-lowered" })).IsTrue();
+            await Assert.That(alone.Coverage.Entries.Count(static entry => entry.Kind is CoverageEntryKind.ConstructNotWalked)).IsGreaterThan(0);
             await Assert.That(alone.Totals.DocumentsRead).IsEqualTo(sources.Length);
         }
 
@@ -88,9 +93,15 @@ public class RoslynConversionOracleTests {
             """)];
         using var whole = new RoslynPackage(sources);
         var result = whole.Ingest(references: RoslynPackage.Platform, options: options);
-        await Assert.That(result.Coverage.IsComplete).IsTrue();
+        await Assert.That(result.Coverage.Entries.All(static entry => entry is {
+            Kind: CoverageEntryKind.ConstructNotWalked, Construct: "argument-modifier", Code: "not-lowered",
+        })).IsTrue();
+        await Assert.That(result.Coverage.Entries).IsNotEmpty();
         await Assert.That(result.Totals.DocumentsRead).IsEqualTo(sources.Length);
-        await Assert.That(result.Totals.MembersCovered).IsEqualTo(result.Totals.Members);
+        var gapMembers = result.Coverage.Entries.Where(static entry => entry.Member is not null)
+            .Select(static entry => (entry.Document, entry.Member)).Distinct().Count();
+        await Assert.That(gapMembers).IsGreaterThan(0);
+        await Assert.That(result.Totals.MembersCovered).IsEqualTo(result.Totals.Members - gapMembers);
         await AssertAgrees(result, sources, atLeast: 200);
     }
 
@@ -99,18 +110,50 @@ public class RoslynConversionOracleTests {
     private static async Task AssertAgrees(IngestResult result, (string Path, string Text)[] sources, int atLeast) {
         var collector = await Collect(sources);
         await Assert.That(collector.Conversions.Count).IsGreaterThanOrEqualTo(atLeast);
-        var facts = result.Conversions.Select(static fact => $"{Position(fact.Span)} {fact.SourceType} -> {fact.TargetType}").ToList();
+        var remaining = result.Conversions.ToList();
         var missing = new List<string>();
         foreach (var conversion in collector.Conversions) {
-            if (!facts.Remove(conversion))
+            var index = remaining.FindIndex(fact => $"{Position(fact.Span)} {fact.SourceType} -> {fact.TargetType}" == conversion);
+            if (index >= 0)
+                remaining.RemoveAt(index);
+            else
                 missing.Add(conversion);
         }
         await Assert.That(string.Join("\n", missing)).IsEmpty();
-        var others = facts.Select(static fact => fact[..fact.IndexOf(' ')]).Order(StringComparer.Ordinal);
+        // The shared pass states the null literal's conversion in a constant pattern (`is null` / `is not null`),
+        // which the analyzer driver's conversion action does not surface. Pin those facts exactly, and require every
+        // other remaining fact to be one of the driver's stated non-conversion operations.
+        var patternNulls = PatternNullPositions(sources);
+        var driverPositions = collector.Conversions.Select(static conversion => conversion[..conversion.IndexOf(' ')]).ToHashSet();
+        var expectedPatternNulls = patternNulls.Except(driverPositions).Order(StringComparer.Ordinal).ToArray();
+        var patternNullFacts = remaining
+            .Where(fact => fact.SourceType == "null" && fact.Site == ConversionSites.Operand && patternNulls.Contains(Position(fact.Span)))
+            .ToArray();
+        await Assert.That(string.Join("\n", patternNullFacts.Select(static fact => Position(fact.Span)).Distinct().Order(StringComparer.Ordinal)))
+            .IsEqualTo(string.Join("\n", expectedPatternNulls));
+        await Assert.That(patternNullFacts.All(static fact => fact.Category == "csharp.null" && fact.IsImplicit)).IsTrue();
+        var others = remaining
+            .Where(fact => !(fact.SourceType == "null" && fact.Site == ConversionSites.Operand && patternNulls.Contains(Position(fact.Span))))
+            .Select(static fact => Position(fact.Span)).Order(StringComparer.Ordinal);
         await Assert.That(string.Join("\n", others)).IsEqualTo(string.Join("\n", collector.Others.Order(StringComparer.Ordinal)));
     }
 
     private static string Position(SourceSpan span) => $"{span.Document}:{span.Line}:{span.Column}-{span.EndLine}:{span.EndColumn}";
+
+    private static HashSet<string> PatternNullPositions((string Path, string Text)[] sources) {
+        var parse = new CSharpParseOptions(LanguageVersion.Preview);
+        var positions = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var source in sources) {
+            var tree = CSharpSyntaxTree.ParseText(source.Text, parse, source.Path);
+            foreach (var pattern in tree.GetRoot().DescendantNodes().OfType<ConstantPatternSyntax>()) {
+                if (pattern.Expression is not LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression })
+                    continue;
+                var span = pattern.Expression.GetLocation().GetLineSpan();
+                positions.Add($"{source.Path}:{span.StartLinePosition.Line + 1}:{span.StartLinePosition.Character + 1}-{span.EndLinePosition.Line + 1}:{span.EndLinePosition.Character + 1}");
+            }
+        }
+        return positions;
+    }
 
     private static async Task<ConversionCollector> Collect((string Path, string Text)[] sources) {
         var parse = new CSharpParseOptions(LanguageVersion.Preview);
@@ -226,8 +269,6 @@ public class RoslynConversionOracleTests {
         // C# 11 ignores IntPtr's and UIntPtr's own operators: these conversions are built in, as the table says without the "?".
         ("long", "nint?", true) or ("nint", "int?", true) => "NullableLifted/Declared/csharp.nullable.lifted/Lossy/System.IntPtr.op_Explicit",
         ("ulong", "nuint?", true) or ("nuint", "uint?", true) => "NullableLifted/Declared/csharp.nullable.lifted/Lossy/System.UIntPtr.op_Explicit",
-        // C# 11 converts an int constant to nuint when it fits; the table has no such conversion.
-        ("5", "nuint" or "nuint?", false) => "",
         _ => null,
     };
 

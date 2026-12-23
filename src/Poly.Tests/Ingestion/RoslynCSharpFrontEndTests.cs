@@ -304,6 +304,143 @@ public class RoslynCSharpFrontEndTests {
     }
 
     [Test]
+    public async Task NamedArguments_OutOfOrder_PublishFactsForTheirParameters() {
+        const string source = """
+            class C {
+                static void M(long a, double b) { }
+                void N(int i, float f) { M(b: f, a: i); }
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("float -> double argument\nint -> long argument");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task NamedIndexerArguments_OutOfOrder_PublishFactsForTheirParameters() {
+        const string source = """
+            class D {
+                public long this[long a, double b] => a;
+            }
+            class C {
+                long N(D d, int i, float f) => d[b: f, a: i];
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("float -> double argument\nint -> long argument");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task NamedConditionalIndexerArguments_PublishFactsOrRecordAGap() {
+        const string source = """
+            class D {
+                public long this[long a, double b] => a;
+            }
+            class C {
+                long? N(D? d, int i, float f) => d?[b: f, a: i];
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        if (result.Coverage.IsComplete) {
+            await Assert.That(string.Join("\n", result.Conversions
+                    .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                    .Order(StringComparer.Ordinal)))
+                .IsEqualTo("float -> double argument\nint -> long argument");
+        }
+        else {
+            await Assert.That(result.Coverage.Entries.Any(static entry =>
+                entry.Kind is CoverageEntryKind.ConstructNotWalked
+                && (entry.Construct == "argument-name" || entry.Construct.Contains("ElementBindingExpression", StringComparison.Ordinal))))
+                .IsTrue();
+            await Assert.That(result.Conversions.Any(static fact =>
+                fact.SourceType == "float" && fact.TargetType == "long"
+                || fact.SourceType == "int" && fact.TargetType == "double")).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task NamedInitializerIndexArguments_PublishFactsForTheirParameters() {
+        const string source = """
+            class D {
+                public long this[long a, double b] { get => a; set { } }
+            }
+            class C {
+                D M(int i, float f) => new D { [b: f, a: i] = 1 };
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("float -> double argument\nint -> long argument\nint -> long initializer");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task PositionalInitializerIndexArguments_PublishArgumentFacts() {
+        const string source = """
+            class D {
+                public long this[long a] { get => a; set { } }
+            }
+            class C {
+                D M(int i) => new D { [i] = 1 };
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("int -> long argument\nint -> long initializer");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task LoweringGap_ReachesPublicCoverageLedger() {
+        const string source = """
+            class C {
+                static void M(long a) { }
+                void N(int i) {
+                    M(a: i);
+                    var o = new { V = i };
+                }
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(result.Coverage.Entries).IsNotEmpty();
+        await Assert.That(result.Coverage.IsComplete).IsFalse();
+        var gap = result.Coverage.Entries.First(static entry =>
+            entry.Construct.Contains("AnonymousObjectCreationExpression", StringComparison.Ordinal));
+        await Assert.That(gap.Kind).IsEqualTo(CoverageEntryKind.ConstructNotWalked);
+        await Assert.That(gap.Code).IsEqualTo("not-lowered");
+        await Assert.That(gap.Document).IsEqualTo("A.cs");
+        await Assert.That(gap.Member).IsEqualTo("C.N(int)");
+        await Assert.That(gap.Span).IsNotNull();
+        await Assert.That(gap.Span!.Document).IsEqualTo("A.cs");
+    }
+
+    [Test]
+    public async Task NamedRefArgument_KeepsItsGapAndMatchesItsParameter() {
+        const string source = """
+            class C {
+                static void M(long a, ref double b) { }
+                void N(int i, double f) { M(b: ref f, a: i); }
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(result.Conversions.Select(static fact => (fact.SourceType, fact.TargetType)))
+            .IsEquivalentTo([("int", "long")], CollectionOrdering.Matching);
+        await Assert.That(result.Coverage.IsComplete).IsFalse();
+        await Assert.That(result.Coverage.Entries.Any(static entry => entry.Construct == "argument-modifier")).IsTrue();
+    }
+
+    [Test]
     public async Task IncludeExplicit_Off_KeepsOnlyWhatTheSourceDoesNotWrite() {
         const string source = "class C { int M(W x) => (int)x; Action N() => (Action)O; void O() { } }";
         await Assert.That(Facts(ReadWithPrelude(source)).Count()).IsEqualTo(3);
@@ -381,8 +518,10 @@ public class RoslynCSharpFrontEndTests {
         await Assert.That(result.Coverage.Entries.Where(static entry => entry.Kind is CoverageEntryKind.ConstructNotWalked)
             .Select(static entry => $"{entry.Construct} {entry.Code} {entry.Member}")).IsEquivalentTo([
                 "PointerIndirectionExpression no-operation C.M(byte, int*)", "FixedStatement no-operation C.M(byte, int*)",
+                "FixedStatement:statement not-lowered C.M(byte, int*)",
                 "ArrayCreationExpression no-operation C.M(byte, int*)", "InvocationExpression invalid C.N(int)",
-                "IdentifierName invalid C.N(int)", "IdentifierName error-type C.N(int)",
+                "IdentifierName invalid C.N(int)", "IdentifierName:invocation-target not-lowered C.N(int)",
+                "IdentifierName error-type C.N(int)",
             ]);
         await Assert.That(result.Conversions.Select(static fact => $"{fact.SourceType} {fact.TargetType} {fact.Member}")).IsEquivalentTo([
             "int long C.M(byte, int*)", "int long C.M(byte, int*)", "byte int C.M(byte, int*)", "int long C.N(int)",
@@ -395,7 +534,9 @@ public class RoslynCSharpFrontEndTests {
             "using System; unsafe class C { void M(byte b, short i) { Span<int> x = stackalloc int[b]; long* y = stackalloc long[] { i }; Span<long> z = stackalloc[] { i, 1L }; } }");
         await Assert.That(result.Coverage.Entries).IsEmpty();
         await Assert.That(result.Conversions.Select(static fact => $"{fact.SourceType} {fact.TargetType}")).IsEquivalentTo([
-            "stackalloc System.Span<int>", "byte int", "short long", "stackalloc System.Span<long>", "short long",
+            "stackalloc System.Span<int>", "byte int",
+            "stackalloc System.Span<long>", "short long",
+            "stackalloc System.Span<long>", "short long",
         ]);
     }
 

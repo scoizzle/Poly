@@ -80,9 +80,9 @@ internal static class CSharpBuiltIns {
 
     /// <summary>
     /// The built-in conversion between two CLR types that C# names a built-in for (null: not one). Identity is not a
-    /// conversion. Any CLR value converts implicitly to object (§10.2.8 reference, §10.2.9 boxing). Int64 to Float64 is
-    /// implicit, lossy above 2^53. Only the kind: the platform applies it, so it names no method, and the caller knows
-    /// the destination type.
+    /// conversion. A non-pointer, non-by-ref CLR value converts implicitly to object (§10.2.8 reference, §10.2.9
+    /// boxing); a pointer converts to no object. Int64 to Float64 is implicit, lossy above 2^53. Only the kind: the
+    /// platform applies it, so it names no method, and the caller knows the destination type.
     /// </summary>
     public static ConversionOperatorKind? Conversion(Type? from, Type? to) {
         if (from == to)
@@ -102,7 +102,10 @@ internal static class CSharpBuiltIns {
             && !to.IsValueType
             && to.IsAssignableFrom(underlying))
             return ConversionOperatorKind.Implicit;
-        return to == typeof(object) ? ConversionOperatorKind.Implicit : null;
+        return to == typeof(object) && from is not null
+            && !from.IsPointer && !from.IsByRef
+            ? ConversionOperatorKind.Implicit
+            : null;
     }
 
     private static bool IsNumeric(SimpleType type) => ImplicitNumeric.ContainsKey(type);

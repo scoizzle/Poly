@@ -510,7 +510,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             argTypes[i] = argType;
         }
         foreach (var candidate in targetType.Methods.WithName(member.MemberName)) {
-            if (candidate is ClrTypeMember { AccessModifier: not AccessModifier.Public })
+            if (!MethodInvocationSemanticResolver.IsCallableMethod(candidate))
                 continue;
             var parameters = candidate.Parameters?.ToArray() ?? [];
             if (!CallFits(parameters, invoke.Arguments.Length))

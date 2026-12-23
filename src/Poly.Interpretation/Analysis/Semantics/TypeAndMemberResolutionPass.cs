@@ -1438,6 +1438,12 @@ internal static class MethodInvocationSemanticResolver {
     internal static bool IsAccessibleMember(ITypeMember member) =>
         member is not ClrTypeMember clr || clr.AccessModifier == AccessModifier.Public;
 
+    /// <summary>The one candidate-eligibility rule for method overloads: a CLR member must be public, and a CLR
+    /// method must be closed (the analysis does not infer generic type arguments).</summary>
+    internal static bool IsCallableMethod(ITypeMethod method) =>
+        IsAccessibleMember(method)
+        && method is not ClrMethod { MethodInfo.ContainsGenericParameters: true };
+
     public static ITypeMethod? ResolveMethod(AnalysisContext context, Invoke methodInv) {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(methodInv);
@@ -1461,8 +1467,7 @@ internal static class MethodInvocationSemanticResolver {
         }
 
         var candidateMethods = targetType.Methods.WithName(memberAccess.MemberName)
-            .Where(method => IsAccessibleMember(method)
-                && method is not ClrMethod { MethodInfo.ContainsGenericParameters: true })
+            .Where(IsCallableMethod)
             .ToList();
         if (hasUnresolved) {
             var outApplicable = candidateMethods
@@ -2049,8 +2054,7 @@ internal static class MethodInvocationSemanticResolver {
         IReadOnlyList<Node> arguments) {
         var applicable = new List<(ITypeMethod Candidate, int Score)>();
         foreach (var candidate in targetType.Methods.WithName(name)) {
-            if (!MethodInvocationSemanticResolver.IsAccessibleMember(candidate)
-                || candidate is ClrMethod { MethodInfo.ContainsGenericParameters: true })
+            if (!MethodInvocationSemanticResolver.IsCallableMethod(candidate))
                 continue;
             if (LambdaOverloadScore(context, candidate, arguments) is { } score)
                 applicable.Add((candidate, score));

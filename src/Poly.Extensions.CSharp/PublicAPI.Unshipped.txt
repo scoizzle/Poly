@@ -137,3 +137,5 @@ static Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.Instance.get -> Poly
 Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.IsCompoundAssignable(Poly.Introspection.OperatorKind kind) -> bool
 Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.IsPredefinedOperator(Poly.Introspection.ITypeSystem! system, Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! destinationType, Poly.Introspection.ITypeDefinition! rightType) -> bool
 Poly.Extensions.CSharp.CSharpTokenKind.DotDot = 117 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTypeSystem.DeclaredNullState(Poly.Introspection.ITypeDefinition! definition, bool annotated) -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Extensions.CSharp.CSharpTypeSystem.IsReferenceType(Poly.Introspection.ITypeDefinition! definition) -> bool

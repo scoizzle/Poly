@@ -1,6 +1,7 @@
 using Poly.Interpretation.Analysis;
 using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.ControlFlow;
+using Poly.Interpretation.Analysis.Nullability;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Interpretation.Vm;
 using Poly.Interpretation.Vm.Abi;
@@ -42,6 +43,7 @@ public static class Interpreter {
         .UseIteratorLegality()
         .UseCallSiteCatalog()
         .UseDefiniteAssignmentAnalysis()
+        .UseNullFlowAnalysis()
         .Build();
 
     /// <summary>

@@ -464,7 +464,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (context.GetMetadata<ConstructorInvocationSemanticResolver.AmbiguousConstructorMarker>(created) is not null)
             return;
         if (created.Arguments.Length == 0
-            && typeDef is IClrTypeDefinition { RuntimeType.IsValueType: true }) {
+            && ShapeRules(context.TypeSystem)?.HasValueSemantics(typeDef) == true) {
             var target = new TypeDefinitionReference(typeDef);
             context.SetResolvedType(target, typeDef);
             var replacement = new Default(target);
@@ -1205,19 +1205,20 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             return true;
         }
 
+        var elementType = allStrings ? typeof(string) : typeof(object);
         if (parts.Count <= 4) {
             // All-string chains use the string overloads; any other part selects the object
             // overloads (string boxes to object too, so `"a" + r + "b"` finds Concat(object, object, object)).
-            var objectDef = context.TypeSystem.ClrDefinitionOf(typeof(object)) ?? stringDef;
+            var objectDef = context.TypeSystem.Resolve("System.Object") ?? stringDef;
             var argTypes = parts
                 .Select(_ => allStrings ? stringDef : objectDef)
                 .ToArray();
             method = stringDef.FindMatchingMethodOverloads("Concat", argTypes, context.TypeSystem).FirstOrDefault();
         }
         else {
-            method = FindConcatEnumerable(stringDef, allStrings ? typeof(string) : typeof(object));
+            method = FindConcatEnumerable(stringDef, elementType);
         }
-        method ??= FindConcatEnumerable(stringDef, allStrings ? typeof(string) : typeof(object));
+        method ??= FindConcatEnumerable(stringDef, elementType);
         if (method is null)
             return false;
         var invoke = StampStaticInvoke(context, method, [.. parts]);

@@ -288,7 +288,7 @@ public class PatternMatchingVmTests {
         await Assert.That(reread).IsEqualTo(printed);
         await Assert.That(printed).Contains("case > 5 when x < 10:");
         await Assert.That(printed).Contains("is [1, .., 3]");
-        await Assert.That(printed).Contains("is not null");
+        await Assert.That(printed).Contains("!= null");
         await Assert.That(printed).Contains("switch {");
         await Assert.That(printed).Contains("X: > 3");
         await Assert.That(printed).Contains("is C { X: > 3 } v");

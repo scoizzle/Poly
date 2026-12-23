@@ -1106,7 +1106,9 @@ public static class CSharpReader {
                     or "expr-bitand" or "expr-equality":
                     return FoldLeftAssoc(match);
                 case "expr-relational" or "guard-relational":
-                    return match.PatternName is "type-is" or "type-as" or "is-pattern" ? FoldTypeTest(match) : FoldLeftAssoc(match);
+                    return match.PatternName is "type-is" or "type-is-null" or "type-is-not-null"
+                        or "type-as" or "is-pattern"
+                        ? FoldTypeTest(match) : FoldLeftAssoc(match);
                 case "expr-shift" or "guard-shift": {
                         var acc = FoldExpr(match.Children[0]);
                         foreach (var tail in match.Children.Skip(1)) {
@@ -1134,6 +1136,10 @@ public static class CSharpReader {
             var operand = FoldExpr(match.Children[0]);
             if (match.PatternName == "is-pattern")
                 return LocatedNode(new IsPattern(operand, FoldPattern(Child(match, "pattern"))), LocationOf(match));
+            if (match.PatternName == "type-is-null")
+                return new Equal(operand, new Constant(null)) { Location = LocationOf(match) };
+            if (match.PatternName == "type-is-not-null")
+                return new NotEqual(operand, new Constant(null)) { Location = LocationOf(match) };
             var type = FoldType(Child(match, "type"));
             if (match.PatternName == "type-as")
                 return new TypeAs(operand, type);

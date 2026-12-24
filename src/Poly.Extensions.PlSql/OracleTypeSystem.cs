@@ -160,6 +160,8 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePat
     public string? ExceptionName(ITypeDefinition? exceptionType) =>
         exceptionType is null or PlSqlUnresolved ? null : Spell(exceptionType) ?? exceptionType.FullName;
 
+    public bool IsDynamicDispatch(ITypeMember? member) => false;
+
     public FailureCallable? CallableOf(ITypeMember? member) =>
         member is OracleRoutine routine ? routine.Callable : null;
 

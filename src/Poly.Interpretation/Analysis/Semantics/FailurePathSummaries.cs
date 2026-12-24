@@ -307,7 +307,7 @@ public static class FailurePathSummarizer {
             changed = false;
             foreach (var id in ids) {
                 var effect = effects[id];
-                if (alwaysRaises[id] || normal[id] || effect.MissingBody)
+                if (alwaysRaises[id] || normal[id] || effect.MissingBody || effect.ContainsUnknown)
                     continue;
                 var proved = effect.RaisePaths.Any(condition => condition.Atoms.All(atom =>
                     atom.Outcome == FailureCallableOutcome.AlwaysRaises
@@ -342,9 +342,10 @@ public static class FailurePathSummarizer {
                 .ThenBy(static transaction => transaction.Savepoint, StringComparer.Ordinal)
                 .ToList();
             var edges = effect.CallEdges.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToList();
+            var raises = alwaysRaises[id] && !normal[id] && !effect.MissingBody && !effect.ContainsUnknown;
             summaries.Add(id, new FailureCallableSummary(
-                effect.Callable, alwaysRaises[id], normal[id],
-                effect.MissingBody || effect.ContainsUnknown || (!normal[id] && !alwaysRaises[id]),
+                effect.Callable, raises, normal[id],
+                effect.MissingBody || effect.ContainsUnknown || (!normal[id] && !raises),
                 [.. exceptions], orderedTransactions, edges));
         }
         return summaries;

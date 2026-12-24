@@ -215,6 +215,7 @@ public interface IFailurePathRules : ITypeSystemRule {
     bool IsCatchAll(ITypeDefinition? exceptionType, bool hasFilter);
     string HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter);
     FailureCallKind ClassifyCall(ITypeMember? member);
+    bool IsDynamicDispatch(ITypeMember? member);
     FailureCallable? CallableOf(ITypeMember? member);
     string? ExceptionName(ITypeDefinition? exceptionType);
     FailureTransactionAction TransactionActionOf(ITypeMember member);

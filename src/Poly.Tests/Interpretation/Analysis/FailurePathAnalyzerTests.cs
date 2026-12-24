@@ -1489,4 +1489,152 @@ public class FailurePathAnalyzerTests {
         await Assert.That(returns.ReturnsNormally).IsTrue();
         await Assert.That(throws.AlwaysRaises).IsTrue();
     }
+
+    [Test]
+    public async Task GenericMethodArity_DistinguishesOverloadsAndIsDeterministic() {
+        const string first = """
+            class C {
+                void A() { try { } catch { H(); } }
+                void B() { try { } catch { H<int>(); } }
+                void H() { }
+                void H<T>() { throw new System.InvalidOperationException(); }
+            }
+            """;
+        const string second = """
+            class C {
+                void H<T>() { throw new System.InvalidOperationException(); }
+                void H() { }
+                void B() { try { } catch { H<int>(); } }
+                void A() { try { } catch { H(); } }
+            }
+            """;
+        var (firstResult, _, _) = Analyze(first);
+        var (secondResult, _, _) = Analyze(second);
+        var firstHelpers = firstResult.Callables
+            .Where(static item => item.Member is "C.H" or "C.H<T>")
+            .ToArray();
+        await Assert.That(firstHelpers.Length).IsEqualTo(2);
+        var plain = firstHelpers.Single(static item => item.Member == "C.H");
+        var generic = firstHelpers.Single(static item => item.Member == "C.H<T>");
+        await Assert.That(plain.Id).IsNotEqualTo(generic.Id);
+        await Assert.That(plain.ReturnsNormally).IsTrue();
+        await Assert.That(plain.Unknown).IsFalse();
+        await Assert.That(generic.AlwaysRaises).IsTrue();
+        await Assert.That(generic.ReturnsNormally).IsFalse();
+        var firstFailure = firstResult.Failures.Single();
+        await Assert.That(firstFailure.Member).IsEqualTo("C.A()");
+        await Assert.That(firstFailure.Crossing!.Callee).IsEqualTo(plain.Id);
+
+        var secondHelpers = secondResult.Callables
+            .Where(static item => item.Member is "C.H" or "C.H<T>")
+            .ToArray();
+        await Assert.That(secondHelpers.Single(static item => item.Member == "C.H").Id).IsEqualTo(plain.Id);
+        await Assert.That(secondHelpers.Single(static item => item.Member == "C.H<T>").Id).IsEqualTo(generic.Id);
+        var secondFailure = secondResult.Failures.Single();
+        await Assert.That(secondFailure.Member).IsEqualTo("C.A()");
+        await Assert.That(secondFailure.Crossing!.Callee).IsEqualTo(plain.Id);
+    }
+
+    [Test]
+    public async Task UnknownPaths_NeverProduceAlwaysRaisesSummary() {
+        const string source = """
+            class C {
+                void M(bool b) { try { } catch { Branched(b); } }
+                void N() { try { } catch { Caught(); } }
+                void O() { try { } catch { Throws(); } }
+                void Branched(bool b) { if (b) throw new System.InvalidOperationException(); else Missing(); }
+                void Caught() { try { Missing(); } catch (System.Exception) { throw; } }
+                void Throws() { throw new System.InvalidOperationException(); }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+        var branched = result.Callables.Single(static item => item.Member == "C.Branched");
+        var caught = result.Callables.Single(static item => item.Member == "C.Caught");
+        var throws = result.Callables.Single(static item => item.Member == "C.Throws");
+        await Assert.That(branched.AlwaysRaises).IsFalse();
+        await Assert.That(branched.Unknown).IsTrue();
+        await Assert.That(caught.AlwaysRaises).IsFalse();
+        await Assert.That(caught.Unknown).IsTrue();
+        await Assert.That(throws.AlwaysRaises).IsTrue();
+        await Assert.That(throws.Unknown).IsFalse();
+        await Assert.That(result.Callables.All(static item => !(item.AlwaysRaises && item.Unknown))).IsTrue();
+    }
+
+    [Test]
+    public async Task ConstructedGenericTypeCall_ResolvesGenericDeclarationSummary() {
+        const string source = """
+            class G<T> { public void H() { } }
+            class C {
+                void M() { try { } catch { new G<int>().H(); } }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var helper = result.Callables.Single(static item => item.Member == "G<T>.H");
+        var failure = result.Failures.Single();
+        await Assert.That(helper.ReturnsNormally).IsTrue();
+        await Assert.That(failure.Member).IsEqualTo("C.M()");
+        await Assert.That(failure.Crossing!.Callee).IsEqualTo(helper.Id);
+        await Assert.That(failure.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+    }
+
+    [Test]
+    public async Task VirtualAbstractAndOverrideHelpers_AreUnknownAndDoNotProduceFinding() {
+        const string source = """
+            abstract class A { public abstract void H(); }
+            class V { public virtual void H() { } }
+            class W : V { public override void H() { throw new System.InvalidOperationException(); } }
+            class C {
+                void M(V v) { try { } catch { v.H(); } }
+                void N(W w) { try { } catch { w.H(); } }
+                void O(A a) { try { } catch { a.H(); } }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+        var helpers = result.Callables.Where(static item => item.Member.EndsWith(".H", StringComparison.Ordinal)).ToArray();
+        await Assert.That(helpers.Length).IsEqualTo(3);
+        await Assert.That(helpers.All(static item =>
+                item.Unknown && !item.ReturnsNormally && !item.AlwaysRaises)).IsTrue();
+        var candidates = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates;
+        await Assert.That(candidates.Count).IsEqualTo(3);
+        await Assert.That(candidates.All(static candidate =>
+                candidate.Clearance == FailurePathClearance.UnknownCallee
+                && candidate.Propagation == FailurePropagation.Unknown)).IsTrue();
+    }
+
+    [Test]
+    public async Task TypedCatchAndNonterminatingLoopHelpers_AreUnknownNotReturnsNormally() {
+        const string source = """
+            class C {
+                void M() { try { } catch { Typed(); } }
+                void N() { try { } catch { Forever(); } }
+                void Typed() { try { throw new System.InvalidOperationException(); } catch (System.ArgumentException) { } }
+                void Forever() { while (true) { } }
+                void ForeverFor() { for (;;) { } }
+                void ForeverDo() { do { } while (true); }
+                void LoopRaises() { while (true) { throw new System.InvalidOperationException(); } }
+                void LoopBreaks() { while (true) { break; } }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures.All(static fact =>
+                fact.Member is not ("C.M()" or "C.N()")
+                && !fact.Traits.HasFlag(FailurePathTraits.Interprocedural))).IsTrue();
+        await Assert.That(analysis.GetFailurePaths().All(static fact =>
+                !fact.Traits.HasFlag(FailurePathTraits.Interprocedural))).IsTrue();
+        var typed = result.Callables.Single(static item => item.Member == "C.Typed");
+        var forever = result.Callables.Single(static item => item.Member == "C.Forever");
+        var foreverFor = result.Callables.Single(static item => item.Member == "C.ForeverFor");
+        var foreverDo = result.Callables.Single(static item => item.Member == "C.ForeverDo");
+        foreach (var callable in new[] { typed, forever, foreverFor, foreverDo }) {
+            await Assert.That(callable.ReturnsNormally).IsFalse();
+            await Assert.That(callable.Unknown).IsTrue();
+            await Assert.That(callable.AlwaysRaises).IsFalse();
+        }
+        await Assert.That(result.Callables.Single(static item => item.Member == "C.LoopRaises").AlwaysRaises).IsTrue();
+        await Assert.That(result.Callables.Single(static item => item.Member == "C.LoopBreaks").ReturnsNormally).IsTrue();
+    }
 }

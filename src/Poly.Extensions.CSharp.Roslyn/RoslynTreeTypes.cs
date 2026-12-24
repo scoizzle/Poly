@@ -384,7 +384,22 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
         if (symbol.GetAttributes().Any(static attribute =>
                 attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute"))
             return FailureCallKind.AlwaysRaises;
+        if (IsDynamicDispatch(symbol))
+            return FailureCallKind.Unknown;
         return symbol.DeclaringSyntaxReferences.Length > 0 ? FailureCallKind.Unknown : FailureCallKind.Returns;
+    }
+
+    private static bool IsDynamicDispatch(IMethodSymbol symbol) =>
+        symbol.IsVirtual || symbol.IsAbstract || symbol.IsOverride
+        || symbol.ContainingType?.TypeKind is TypeKind.Interface;
+
+    public bool IsDynamicDispatch(ITypeMember? member) {
+        var symbol = member switch {
+            RoslynMethod method => method.Symbol,
+            RoslynConstructor constructor => constructor.Symbol,
+            _ => null,
+        };
+        return symbol is not null && IsDynamicDispatch(symbol);
     }
 
     public FailureCallable? CallableOf(ITypeMember? member) {
@@ -393,16 +408,22 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
             RoslynConstructor constructor => constructor.Symbol,
             _ => null,
         };
-        if (symbol is null
-            || !symbol.DeclaringSyntaxReferences.Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree)))
+        if (symbol is null)
             return null;
-        var name = symbol.MethodKind switch {
+        var original = symbol.OriginalDefinition;
+        if (!original.DeclaringSyntaxReferences.Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree)))
+            return null;
+        var name = original.MethodKind switch {
             MethodKind.Constructor => "ctor",
             MethodKind.StaticConstructor => "cctor",
-            _ => symbol.Name,
+            _ => original.Name,
         };
-        var qualified = $"{symbol.ContainingType.ToDisplayString(CSharpSpelling.Type)}.{name}";
-        var parameters = symbol.Parameters.Select(parameter =>
+        if (original.MethodKind is not (MethodKind.Constructor or MethodKind.StaticConstructor)
+            && original.TypeParameters.Length > 0) {
+            name = $"{name}<{string.Join(", ", original.TypeParameters.Select(static parameter => parameter.Name))}>";
+        }
+        var qualified = $"{original.ContainingType.ToDisplayString(CSharpSpelling.Type)}.{name}";
+        var parameters = original.Parameters.Select(parameter =>
             (parameter.RefKind switch {
                 RefKind.Ref => "ref ",
                 RefKind.Out => "out ",

@@ -1230,6 +1230,7 @@ Poly.Interpretation.Analysis.Semantics.IFailurePathRules.ClassifyCall(Poly.Intro
 Poly.Interpretation.Analysis.Semantics.IFailurePathRules.ExceptionName(Poly.Introspection.ITypeDefinition? exceptionType) -> string?
 Poly.Interpretation.Analysis.Semantics.IFailurePathRules.HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) -> string!
 Poly.Interpretation.Analysis.Semantics.IFailurePathRules.IsCatchAll(Poly.Introspection.ITypeDefinition? exceptionType, bool hasFilter) -> bool
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.IsDynamicDispatch(Poly.Introspection.ITypeMember? member) -> bool
 Poly.Interpretation.Analysis.Semantics.IFailurePathRules.IsVoid(Poly.Introspection.ITypeDefinition! type) -> bool
 Poly.Interpretation.Analysis.Semantics.IFailurePathRules.Language.get -> string!
 Poly.Interpretation.Analysis.Semantics.IFailurePathRules.Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> bool

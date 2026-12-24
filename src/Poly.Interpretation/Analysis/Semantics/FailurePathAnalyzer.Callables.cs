@@ -53,6 +53,17 @@ internal sealed partial class FailurePathAnalyzer {
         };
         var declarationMember = context.GetResolvedMember(declaration)
             ?? context.GetResolvedMember(context.GetEffectiveNode(declaration));
+        if (declarationMember is not null && rules.IsDynamicDispatch(declarationMember)) {
+            var dynamicFacts = new CallableFacts();
+            if (body is not null)
+                _ = EvaluateCallableEffect(context, body, rules, dynamicFacts);
+            return new FailureCallableEffect(
+                callable, MissingBody: body is null, ContainsUnknown: true,
+                [], [],
+                [.. dynamicFacts.Exceptions.Distinct(StringComparer.Ordinal)],
+                [.. dynamicFacts.Transactions.Distinct()],
+                [.. dynamicFacts.Calls.Distinct(StringComparer.Ordinal)]);
+        }
         if (declarationMember is not null && rules.ClassifyCall(declarationMember) == FailureCallKind.AlwaysRaises)
             return new FailureCallableEffect(callable, MissingBody: false, ContainsUnknown: false,
                 [], [FailurePathCondition.True], [], [], []);
@@ -112,20 +123,40 @@ internal sealed partial class FailurePathAnalyzer {
                 }
             case WhileLoop loop: {
                     var condition = EvaluateCallableEffect(context, loop.Condition, rules, facts);
-                    var body = loop.Body is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Body, rules, facts);
-                    return Sequence(condition, Branch(body, CallableEffect.True));
+                    if (TryConstantCondition(context, loop.Condition, out var constant)) {
+                        if (!constant)
+                            return condition;
+                        var body = loop.Body is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Body, rules, facts);
+                        return Sequence(condition, EndlessLoopEffect(body, ContainsBreak(loop.Body)));
+                    }
+                    var repeated = loop.Body is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Body, rules, facts);
+                    return Sequence(condition, Branch(repeated, CallableEffect.True));
                 }
             case DoWhileLoop loop: {
                     var body = EvaluateCallableEffect(context, loop.Body, rules, facts);
                     var condition = EvaluateCallableEffect(context, loop.Condition, rules, facts);
+                    if (TryConstantCondition(context, loop.Condition, out var constant)) {
+                        if (!constant)
+                            return Sequence(body, condition);
+                        var loopEffect = EndlessLoopEffect(body, ContainsBreak(loop.Body));
+                        return new CallableEffect(loopEffect.Normal, loopEffect.Raise, loopEffect.Unknown || condition.Unknown);
+                    }
                     return Sequence(body, condition);
                 }
             case ForLoop loop: {
                     var initializer = loop.Initializer is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Initializer, rules, facts);
                     var condition = loop.Condition is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Condition, rules, facts);
-                    var body = loop.Body is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Body, rules, facts);
-                    var increment = loop.Increment is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Increment, rules, facts);
-                    return Sequence(initializer, Sequence(condition, Branch(Sequence(body, increment), CallableEffect.True)));
+                    if (loop.Condition is null || (TryConstantCondition(context, loop.Condition, out var constant) && constant)) {
+                        var body = loop.Body is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Body, rules, facts);
+                        var increment = loop.Increment is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Increment, rules, facts);
+                        var iteration = Sequence(body, increment);
+                        return Sequence(initializer, EndlessLoopEffect(iteration, ContainsBreak(loop.Body)));
+                    }
+                    if (TryConstantCondition(context, loop.Condition, out var falseValue) && !falseValue)
+                        return Sequence(initializer, condition);
+                    var repeated = loop.Body is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Body, rules, facts);
+                    var step = loop.Increment is null ? CallableEffect.True : EvaluateCallableEffect(context, loop.Increment, rules, facts);
+                    return Sequence(initializer, Sequence(condition, Branch(Sequence(repeated, step), CallableEffect.True)));
                 }
             case ForEachLoop loop: {
                     var collection = EvaluateCallableEffect(context, loop.Collection, rules, facts);
@@ -163,10 +194,19 @@ internal sealed partial class FailurePathAnalyzer {
                 }
             case TryCatchFinally tryCatch: {
                     var tried = EvaluateCallableEffect(context, tryCatch.TryBlock, rules, facts);
+                    var clauses = tryCatch.CatchClauses ?? [];
                     var catches = CallableEffect.False;
-                    foreach (var clause in tryCatch.CatchClauses ?? [])
+                    var mayNotCatch = false;
+                    foreach (var clause in clauses) {
+                        if (clause.ExceptionType is not null || clause.Filter is not null)
+                            mayNotCatch = true;
                         catches = Branch(catches, EvaluateCallableEffect(context, clause.Body, rules, facts));
-                    var combined = (tryCatch.CatchClauses?.Count ?? 0) > 0 ? Branch(tried, catches) : tried;
+                    }
+                    var combined = clauses.Count > 0
+                        ? (mayNotCatch ? tried : Branch(tried, catches))
+                        : tried;
+                    if (mayNotCatch)
+                        combined = new CallableEffect(combined.Normal, combined.Raise, true);
                     return tryCatch.FinallyBlock is { } finallyBlock
                         ? Sequence(combined, EvaluateCallableEffect(context, finallyBlock, rules, facts))
                         : combined;
@@ -200,6 +240,24 @@ internal sealed partial class FailurePathAnalyzer {
                     ? EvaluateChildrenCallable(context, node.Children, rules, facts)
                     : CallableEffect.True;
         }
+    }
+
+    private static CallableEffect EndlessLoopEffect(CallableEffect body, bool hasBreak) {
+        if (hasBreak)
+            return body;
+        return body.Normal.Count == 0
+            ? new CallableEffect([], body.Raise, body.Unknown)
+            : new CallableEffect([], [], body.Unknown);
+    }
+
+    private static bool ContainsBreak(Node? node) {
+        if (node is null)
+            return false;
+        return node switch {
+            BreakStatement => true,
+            WhileLoop or DoWhileLoop or ForLoop or ForEachLoop or SwitchStatement or SwitchExpression or Lambda => false,
+            _ => node.Children.Any(static child => ContainsBreak(child)),
+        };
     }
 
     private static CallableEffect EvaluateSequence(

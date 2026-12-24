@@ -143,6 +143,7 @@ Poly.Extensions.CSharp.CSharpTypeSystem.ClassifyCall(Poly.Introspection.ITypeMem
 Poly.Extensions.CSharp.CSharpTypeSystem.ExceptionName(Poly.Introspection.ITypeDefinition? exceptionType) -> string?
 Poly.Extensions.CSharp.CSharpTypeSystem.HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) -> string!
 Poly.Extensions.CSharp.CSharpTypeSystem.IsCatchAll(Poly.Introspection.ITypeDefinition? exceptionType, bool hasFilter) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.IsDynamicDispatch(Poly.Introspection.ITypeMember? member) -> bool
 Poly.Extensions.CSharp.CSharpTypeSystem.IsVoid(Poly.Introspection.ITypeDefinition! type) -> bool
 Poly.Extensions.CSharp.CSharpTypeSystem.Language.get -> string!
 Poly.Extensions.CSharp.CSharpTypeSystem.Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> bool

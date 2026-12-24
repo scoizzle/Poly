@@ -226,6 +226,7 @@ Poly.Extensions.PlSql.OracleTypeSystem.ClassifyCall(Poly.Introspection.ITypeMemb
 Poly.Extensions.PlSql.OracleTypeSystem.ExceptionName(Poly.Introspection.ITypeDefinition? exceptionType) -> string?
 Poly.Extensions.PlSql.OracleTypeSystem.HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) -> string!
 Poly.Extensions.PlSql.OracleTypeSystem.IsCatchAll(Poly.Introspection.ITypeDefinition? exceptionType, bool hasFilter) -> bool
+Poly.Extensions.PlSql.OracleTypeSystem.IsDynamicDispatch(Poly.Introspection.ITypeMember? member) -> bool
 Poly.Extensions.PlSql.OracleTypeSystem.IsVoid(Poly.Introspection.ITypeDefinition! type) -> bool
 Poly.Extensions.PlSql.OracleTypeSystem.Language.get -> string!
 Poly.Extensions.PlSql.OracleTypeSystem.Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> bool

@@ -341,6 +341,9 @@ public sealed class CSharpTypeSystem : ITypeSystem,
         _ => Poly.Interpretation.Analysis.Semantics.FailureCallKind.Unknown,
     };
 
+    public bool IsDynamicDispatch(ITypeMember? member) =>
+        member is ClrMethod method && (method.MethodInfo.IsVirtual || method.MethodInfo.IsAbstract);
+
     public Poly.Interpretation.Analysis.Semantics.FailureCallable? CallableOf(ITypeMember? member) => null;
 
     private static bool HasDoesNotReturn(System.Reflection.MethodInfo method) =>

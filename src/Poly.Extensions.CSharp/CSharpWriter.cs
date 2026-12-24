@@ -1469,7 +1469,7 @@ public sealed class CSharpWriter {
     private string BinaryOperand(Node node, string op, bool isRight) {
         if (isRight && op.Trim() is "/" or "%" && NonConstantZeroDivisor(node) is { } zero)
             return zero;
-        if (node is Coalesce or Conditional or Assignment or Lambda or ThrowExpression)
+        if (node is Coalesce or Conditional or Assignment or Lambda)
             return "(" + Expr(node) + ")";
 
         var parentPrec = BinaryOpPrecedence(op);

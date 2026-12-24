@@ -50,6 +50,27 @@ public class LspPackageDiagnosticsTests {
     }
 
     [Test]
+    public async Task CSharp_UnresolvedCall_ReportsCoverageDiagnostics() {
+        var directory = HostingTestSupport.TempDir();
+        var path = Path.Combine(directory, "C.cs");
+        const string source = "class C { void M() { try { Work(); } catch (System.Exception) { Missing.Handle(); } } }";
+        await File.WriteAllTextAsync(path, source);
+        var uri = UriOf(path);
+        using var client = new PolyLspTests.Client();
+        client.Request("initialize", new JsonObject());
+        client.Notify("initialized", new JsonObject());
+
+        client.Notify("textDocument/didOpen", Open(uri, source, 1));
+        var publish = client.NextPublish();
+        var diagnostics = Published(publish, uri);
+
+        await Assert.That((int)publish["version"]!).IsEqualTo(1);
+        await Assert.That(diagnostics.Any(static diagnostic => diagnostic.Code == "PKG0002" && diagnostic.Severity == "warning")).IsTrue();
+        await Assert.That(diagnostics.Any(static diagnostic => diagnostic.Code == "FLP0001")).IsFalse();
+        await Assert.That(client.Stop()).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task PlSql_UnsavedBuffer_ReportsConversionDiagnostic() {
         var directory = HostingTestSupport.TempDir();
         var path = Path.Combine(directory, "a.prc");

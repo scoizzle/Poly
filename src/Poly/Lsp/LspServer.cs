@@ -175,7 +175,6 @@ public sealed class LspServer {
             var result = (isCSharp ? _csharp.Ingest(request, cancellationToken) : _plsql.Ingest(request, cancellationToken));
             var diagnostics = result.Findings.Select(PackageCheck.FromFinding).ToList();
             diagnostics.AddRange(result.Coverage.Entries
-                .Where(static entry => entry.Kind == CoverageEntryKind.DocumentNotRead)
                 .Select(entry => PackageCheck.FromCoverage(entry, request.Id)));
             return diagnostics;
         }

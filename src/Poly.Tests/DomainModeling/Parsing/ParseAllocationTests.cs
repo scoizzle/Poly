@@ -19,9 +19,11 @@ public sealed class ParseAllocationTests {
     /// level no longer matches the visibility rule for every declaration. Measured 2,155,896 bytes on 2026-11-13 at
     /// <c>54067e82</c>, and again at <c>716214f8</c> run alone and in the Parsing filter; the full suite measures 2,154,808
     /// there (1,088 bytes less). The ceiling is the higher, filtered, measure plus 1,024 bytes of run-to-run noise headroom
-    /// (G-13a saw 56), not a budget.
+    /// (G-13a saw 56), not a budget. The matcher allocation slices lowered it again: lazy row state, no empty failed-kind
+    /// list, per-matcher memo reuse, and indexed pattern/operator loops measured 966,240 bytes in Debug on 2026-12-24, so
+    /// the ceiling is that measure plus the same 1,024 bytes of headroom.
     /// </summary>
-    private const long HotelParseBytesCeiling = 2_156_920;
+    private const long HotelParseBytesCeiling = 967_264;
 
     internal static long MeasureHotelParse() {
         var text = File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, "docs/probes/dogfood/hotel.poly"));

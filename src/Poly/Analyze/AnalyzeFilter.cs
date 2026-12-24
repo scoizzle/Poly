@@ -13,6 +13,9 @@ internal sealed record AnalyzeFilter {
     internal IReadOnlyList<string> Traits { get; init; } = [];
     internal IReadOnlyList<string> Severities { get; init; } = [];
     internal IReadOnlyList<string> Members { get; init; } = [];
+    internal IReadOnlyList<string> Consumers { get; init; } = [];
+    internal IReadOnlyList<string> Providers { get; init; } = [];
+    internal bool BoundaryOnly { get; init; }
 
     internal bool ImplicitOnly { get; init; }
     internal bool Lossy { get; init; }
@@ -49,6 +52,20 @@ internal sealed record AnalyzeFilter {
         if (FactKinds.Count > 0 && !FactKinds.Contains(finding.FactKind, StringComparer.Ordinal))
             return false;
         if (ConversionOnly && finding.FactKind != AnalysisFactKinds.Conversion)
+            return false;
+        var isBoundary = finding.FactKind == AnalysisFactKinds.FailurePath
+            && finding.Kind == nameof(FailurePathKind.BoundaryReachability);
+        if (BoundaryOnly && !isBoundary)
+            return false;
+        if (Consumers.Count > 0 && (!isBoundary
+            || (finding.Member is not { } member
+                || !Consumers.Any(consumer => member == consumer
+                    || member.StartsWith(consumer + "(", StringComparison.Ordinal)))
+                && (finding.Crossing?.Boundary is null || !Consumers.Contains(finding.Crossing.Boundary, StringComparer.Ordinal))))
+            return false;
+        if (Providers.Count > 0 && (!isBoundary
+            || (finding.Crossing?.Callee is null || !Providers.Contains(finding.Crossing.Callee, StringComparer.Ordinal))
+                && (finding.Provider?.Member is null || !Providers.Contains(finding.Provider.Member, StringComparer.Ordinal))))
             return false;
         if (Kinds.Count > 0 && !Kinds.Any(kind => kind.Equals(finding.Kind, StringComparison.OrdinalIgnoreCase)))
             return false;

@@ -187,6 +187,8 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePat
         return ReferenceEquals(type, OracleDefinition.NoValue);
     }
 
+    public BoundarySinkKind BoundarySinkKindOf(ITypeMember? member, int? argumentIndex) => BoundarySinkKind.None;
+
     private sealed class Definitions(IReadOnlyList<ITypeDefinition> types) : ITypeSource {
         public IEnumerable<ITypeDefinition> TypesIn(string? @namespace) => @namespace is null ? types : [];
     }

@@ -64,6 +64,39 @@ public enum FailureCallKind {
     Unknown,
 }
 
+/// <summary>What text a recognized cross-boundary sink sends to an external provider.</summary>
+public enum BoundarySinkKind {
+    None,
+    DbCommandText,
+    StoredProcedureName,
+    OracleCommandConstructor,
+    DapperSql,
+    EntityFrameworkSql,
+}
+
+/// <summary>How a boundary candidate's command text is understood.</summary>
+public enum BoundaryCommandKind {
+    SqlText,
+    ProcedureName,
+    Dynamic,
+}
+
+/// <summary>How the nearest enclosing failure handler handles a failure at a boundary sink.</summary>
+public enum BoundaryCatchContext {
+    None,
+    Swallows,
+    Rethrows,
+    ThrowsReplacement,
+    Unknown,
+}
+
+/// <summary>What evidence connects a consumer boundary site to a provider callable.</summary>
+public enum BoundaryEvidence {
+    None,
+    Inferred,
+    DeclaredMap,
+}
+
 /// <summary>The transaction action a resolved member performs.</summary>
 public enum FailureTransactionAction {
     None,
@@ -208,6 +241,48 @@ public sealed record FailurePathCatalogMetadata : IAnalysisMetadata {
     public IReadOnlyList<FailurePathMetadata> Findings { get; }
 }
 
+/// <summary>One neutral boundary sink candidate published by the shared failure-path pass.</summary>
+public sealed record BoundaryCandidateMetadata(
+    Node Node,
+    string Site,
+    string Member,
+    BoundarySinkKind SinkKind,
+    BoundaryCommandKind CommandKind,
+    string? CommandText,
+    int SinkArgumentCount,
+    bool Awaited,
+    bool Returned,
+    bool DiscardedTask,
+    bool AsyncVoidEnclosing,
+    BoundaryCatchContext CatchContext,
+    FailureHandler? Handler) : IAnalysisMetadata {
+    public Node Node { get; } = Node ?? throw new ArgumentNullException(nameof(Node));
+    public string Site { get; } = Required(Site, nameof(Site));
+    public string Member { get; } = Required(Member, nameof(Member));
+    public BoundarySinkKind SinkKind { get; } = SinkKind;
+    public BoundaryCommandKind CommandKind { get; } = CommandKind;
+    public string? CommandText { get; } = CommandText;
+    public int SinkArgumentCount { get; } = SinkArgumentCount;
+    public bool Awaited { get; } = Awaited;
+    public bool Returned { get; } = Returned;
+    public bool DiscardedTask { get; } = DiscardedTask;
+    public bool AsyncVoidEnclosing { get; } = AsyncVoidEnclosing;
+    public BoundaryCatchContext CatchContext { get; } = CatchContext;
+    public FailureHandler? Handler { get; } = Handler;
+    /// <summary>The consumer source callable that contains the sink, when the package has one.</summary>
+    public FailureCallable? Caller { get; init; }
+
+    private static string Required(string value, string name) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value, name);
+        return value;
+    }
+}
+
+/// <summary>The boundary candidates recorded for one analyzed tree, in traversal order.</summary>
+public sealed record BoundaryCandidateCatalogMetadata(IReadOnlyList<BoundaryCandidateMetadata> Candidates) : IAnalysisMetadata {
+    public IReadOnlyList<BoundaryCandidateMetadata> Candidates { get; } = Candidates ?? throw new ArgumentNullException(nameof(Candidates));
+}
+
 /// <summary>The language verdicts the shared failure-path pass asks its type system.</summary>
 public interface IFailurePathRules : ITypeSystemRule {
     string Language { get; }
@@ -221,6 +296,9 @@ public interface IFailurePathRules : ITypeSystemRule {
     FailureTransactionAction TransactionActionOf(ITypeMember member);
     FailureTaskKind TaskLikeOf(ITypeDefinition type);
     bool IsVoid(ITypeDefinition type);
+    /// <summary>The resolved sink kind of <paramref name="member"/> when the given argument carries command text, or
+    /// null argument index for an assignment to a command-text property. Unrecognized members return None.</summary>
+    BoundarySinkKind BoundarySinkKindOf(ITypeMember? member, int? argumentIndex);
 }
 
 /// <summary>Public queries over recorded failure-path metadata.</summary>
@@ -248,5 +326,9 @@ public static class FailurePathMetadataExtensions {
         /// <summary>Every failure-path finding of <paramref name="kind"/> recorded for the analyzed tree.</summary>
         public IReadOnlyList<FailurePathMetadata> FindFailurePaths(FailurePathKind kind) =>
             [.. provider.GetFailurePaths().Where(path => path.Kind == kind)];
+
+        /// <summary>Every neutral boundary sink candidate recorded for the analyzed tree, in traversal order.</summary>
+        public IReadOnlyList<BoundaryCandidateMetadata> GetBoundaryCandidates() =>
+            provider.GetModuleMetadata<BoundaryCandidateCatalogMetadata>()?.Candidates ?? [];
     }
 }

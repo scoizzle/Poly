@@ -145,9 +145,7 @@ Poly.Extensions.Ingestion.FailurePathFact.<Clone>$() -> Poly.Extensions.Ingestio
 Poly.Extensions.Ingestion.FailurePathFact.Category.get -> string!
 Poly.Extensions.Ingestion.FailurePathFact.Code.get -> string!
 Poly.Extensions.Ingestion.FailurePathFact.Crossing.get -> Poly.Interpretation.Analysis.Semantics.FailureCrossing?
-Poly.Extensions.Ingestion.FailurePathFact.Deconstruct(out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string? Member, out Poly.Interpretation.Analysis.Semantics.FailurePathKind Kind, out string! Site, out string! Category, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out Poly.Interpretation.Analysis.Semantics.FailurePropagation Propagation, out Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, out Poly.Interpretation.Analysis.Semantics.FailurePathTraits Traits, out string! Code, out Poly.Interpretation.Analysis.Semantics.FailurePathSeverity Severity, out string? Message, out Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction, out int Occurrence) -> void
 Poly.Extensions.Ingestion.FailurePathFact.Equals(Poly.Extensions.Ingestion.FailurePathFact? other) -> bool
-Poly.Extensions.Ingestion.FailurePathFact.FailurePathFact(string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member, Poly.Interpretation.Analysis.Semantics.FailurePathKind Kind, string! Site, string! Category, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, Poly.Interpretation.Analysis.Semantics.FailurePropagation Propagation, Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, Poly.Interpretation.Analysis.Semantics.FailurePathTraits Traits, string! Code, Poly.Interpretation.Analysis.Semantics.FailurePathSeverity Severity, string? Message = null, Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction = null, int Occurrence = 0) -> void
 Poly.Extensions.Ingestion.FailurePathFact.Handler.get -> Poly.Interpretation.Analysis.Semantics.FailureHandler?
 Poly.Extensions.Ingestion.FailurePathFact.Id.get -> string!
 Poly.Extensions.Ingestion.FailurePathFact.Kind.get -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
@@ -176,12 +174,10 @@ const Poly.Extensions.Ingestion.AnalysisFactKinds.Conversion = "conversion" -> s
 const Poly.Extensions.Ingestion.AnalysisFactKinds.FailurePath = "failure-path" -> string!
 Poly.Extensions.Ingestion.AnalysisFinding
 Poly.Extensions.Ingestion.AnalysisFinding.<Clone>$() -> Poly.Extensions.Ingestion.AnalysisFinding!
-Poly.Extensions.Ingestion.AnalysisFinding.AnalysisFinding(string! Id, string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member, string! FactKind, string! Kind, string! Site, string? Category, System.Collections.Generic.IReadOnlyList<string!>! Traits, string! Severity, string! Code, string! Message, int Occurrence, string? SourceType = null, string? TargetType = null, string? InnerKind = null, bool? IsImplicit = null, string? Method = null, string? Constant = null, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler = null, Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation = null, Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing = null, Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction = null) -> void
 Poly.Extensions.Ingestion.AnalysisFinding.Category.get -> string?
 Poly.Extensions.Ingestion.AnalysisFinding.Code.get -> string!
 Poly.Extensions.Ingestion.AnalysisFinding.Constant.get -> string?
 Poly.Extensions.Ingestion.AnalysisFinding.Crossing.get -> Poly.Interpretation.Analysis.Semantics.FailureCrossing?
-Poly.Extensions.Ingestion.AnalysisFinding.Deconstruct(out string! Id, out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string? Member, out string! FactKind, out string! Kind, out string! Site, out string? Category, out System.Collections.Generic.IReadOnlyList<string!>! Traits, out string! Severity, out string! Code, out string! Message, out int Occurrence, out string? SourceType, out string? TargetType, out string? InnerKind, out bool? IsImplicit, out string? Method, out string? Constant, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation, out Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, out Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction) -> void
 Poly.Extensions.Ingestion.AnalysisFinding.Equals(Poly.Extensions.Ingestion.AnalysisFinding? other) -> bool
 Poly.Extensions.Ingestion.AnalysisFinding.FactKind.get -> string!
 Poly.Extensions.Ingestion.AnalysisFinding.Handler.get -> Poly.Interpretation.Analysis.Semantics.FailureHandler?
@@ -253,10 +249,178 @@ Poly.Extensions.Ingestion.CallableFact.Transactions.get -> System.Collections.Ge
 Poly.Extensions.Ingestion.CallableFact.Unknown.get -> bool
 Poly.Extensions.Ingestion.CallableFactAdapter
 Poly.Extensions.Ingestion.IngestResult.Callables.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CallableFact!>!
-Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.AnalysisFinding!>? findings = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CallableFact!>? callables = null) -> void
 override Poly.Extensions.Ingestion.CallableFact.Equals(object? obj) -> bool
 override Poly.Extensions.Ingestion.CallableFact.GetHashCode() -> int
 override Poly.Extensions.Ingestion.CallableFact.ToString() -> string!
 static Poly.Extensions.Ingestion.CallableFact.operator !=(Poly.Extensions.Ingestion.CallableFact? left, Poly.Extensions.Ingestion.CallableFact? right) -> bool
 static Poly.Extensions.Ingestion.CallableFact.operator ==(Poly.Extensions.Ingestion.CallableFact? left, Poly.Extensions.Ingestion.CallableFact? right) -> bool
 static Poly.Extensions.Ingestion.CallableFactAdapter.From(Poly.Interpretation.Analysis.Semantics.FailureCallableSummary! summary) -> Poly.Extensions.Ingestion.CallableFact!
+Poly.Extensions.Ingestion.AnalysisFinding.AnalysisFinding(string! Id, string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member, string! FactKind, string! Kind, string! Site, string? Category, System.Collections.Generic.IReadOnlyList<string!>! Traits, string! Severity, string! Code, string! Message, int Occurrence, string? SourceType = null, string? TargetType = null, string? InnerKind = null, bool? IsImplicit = null, string? Method = null, string? Constant = null, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler = null, Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation = null, Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing = null, Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction = null, Poly.Interpretation.Analysis.Semantics.BoundaryEvidence? Evidence = null, Poly.Extensions.Ingestion.FailureProviderReference? Provider = null) -> void
+Poly.Extensions.Ingestion.AnalysisFinding.Deconstruct(out string! Id, out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string? Member, out string! FactKind, out string! Kind, out string! Site, out string? Category, out System.Collections.Generic.IReadOnlyList<string!>! Traits, out string! Severity, out string! Code, out string! Message, out int Occurrence, out string? SourceType, out string? TargetType, out string? InnerKind, out bool? IsImplicit, out string? Method, out string? Constant, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation, out Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, out Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction, out Poly.Interpretation.Analysis.Semantics.BoundaryEvidence? Evidence, out Poly.Extensions.Ingestion.FailureProviderReference? Provider) -> void
+Poly.Extensions.Ingestion.AnalysisFinding.Evidence.get -> Poly.Interpretation.Analysis.Semantics.BoundaryEvidence?
+Poly.Extensions.Ingestion.AnalysisFinding.Provider.get -> Poly.Extensions.Ingestion.FailureProviderReference?
+Poly.Extensions.Ingestion.BoundaryCallResolution
+Poly.Extensions.Ingestion.BoundaryCallResolution.Ambiguous = 2 -> Poly.Extensions.Ingestion.BoundaryCallResolution
+Poly.Extensions.Ingestion.BoundaryCallResolution.Resolved = 0 -> Poly.Extensions.Ingestion.BoundaryCallResolution
+Poly.Extensions.Ingestion.BoundaryCallResolution.Unmapped = 1 -> Poly.Extensions.Ingestion.BoundaryCallResolution
+Poly.Extensions.Ingestion.BoundaryCandidateFact
+Poly.Extensions.Ingestion.BoundaryCandidateFact.<Clone>$() -> Poly.Extensions.Ingestion.BoundaryCandidateFact!
+Poly.Extensions.Ingestion.BoundaryCandidateFact.AsyncVoidEnclosing.get -> bool
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Awaited.get -> bool
+Poly.Extensions.Ingestion.BoundaryCandidateFact.BoundaryCandidateFact(string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string! Site, string! Member, string! ConsumerCallableId, Poly.Interpretation.Analysis.Semantics.BoundarySinkKind SinkKind, Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind CommandKind, string? CommandText, int SinkArgumentCount, bool Awaited, bool Returned, bool DiscardedTask, bool AsyncVoidEnclosing, Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext CatchContext, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, int Occurrence = 0) -> void
+Poly.Extensions.Ingestion.BoundaryCandidateFact.CatchContext.get -> Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext
+Poly.Extensions.Ingestion.BoundaryCandidateFact.CommandKind.get -> Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind
+Poly.Extensions.Ingestion.BoundaryCandidateFact.CommandText.get -> string?
+Poly.Extensions.Ingestion.BoundaryCandidateFact.ConsumerCallableId.get -> string!
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Deconstruct(out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string! Site, out string! Member, out string! ConsumerCallableId, out Poly.Interpretation.Analysis.Semantics.BoundarySinkKind SinkKind, out Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind CommandKind, out string? CommandText, out int SinkArgumentCount, out bool Awaited, out bool Returned, out bool DiscardedTask, out bool AsyncVoidEnclosing, out Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext CatchContext, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out int Occurrence) -> void
+Poly.Extensions.Ingestion.BoundaryCandidateFact.DiscardedTask.get -> bool
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Equals(Poly.Extensions.Ingestion.BoundaryCandidateFact? other) -> bool
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Handler.get -> Poly.Interpretation.Analysis.Semantics.FailureHandler?
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Id.get -> string!
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Language.get -> string!
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Member.get -> string!
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Occurrence.get -> int
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Returned.get -> bool
+Poly.Extensions.Ingestion.BoundaryCandidateFact.SinkArgumentCount.get -> int
+Poly.Extensions.Ingestion.BoundaryCandidateFact.SinkKind.get -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Site.get -> string!
+Poly.Extensions.Ingestion.BoundaryCandidateFact.Span.get -> Poly.Extensions.Ingestion.SourceSpan!
+Poly.Extensions.Ingestion.BoundaryEndpoint
+Poly.Extensions.Ingestion.BoundaryEndpoint.<Clone>$() -> Poly.Extensions.Ingestion.BoundaryEndpoint!
+Poly.Extensions.Ingestion.BoundaryEndpoint.BoundaryEndpoint(string! CallableId, string! Member) -> void
+Poly.Extensions.Ingestion.BoundaryEndpoint.CallableId.get -> string!
+Poly.Extensions.Ingestion.BoundaryEndpoint.Deconstruct(out string! CallableId, out string! Member) -> void
+Poly.Extensions.Ingestion.BoundaryEndpoint.Equals(Poly.Extensions.Ingestion.BoundaryEndpoint? other) -> bool
+Poly.Extensions.Ingestion.BoundaryEndpoint.Member.get -> string!
+Poly.Extensions.Ingestion.BoundaryJoin
+Poly.Extensions.Ingestion.BoundaryJoinRequest
+Poly.Extensions.Ingestion.BoundaryJoinRequest.<Clone>$() -> Poly.Extensions.Ingestion.BoundaryJoinRequest!
+Poly.Extensions.Ingestion.BoundaryJoinRequest.BoundaryJoinRequest(Poly.Extensions.Ingestion.IngestResult! Consumer, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.IngestResult!>! Providers, Poly.Extensions.Ingestion.IBoundaryTextResolver? Resolver = null, Poly.Extensions.Ingestion.BoundaryMap? Map = null) -> void
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Consumer.get -> Poly.Extensions.Ingestion.IngestResult!
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Consumer.init -> void
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Deconstruct(out Poly.Extensions.Ingestion.IngestResult! Consumer, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.IngestResult!>! Providers, out Poly.Extensions.Ingestion.IBoundaryTextResolver? Resolver, out Poly.Extensions.Ingestion.BoundaryMap? Map) -> void
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Equals(Poly.Extensions.Ingestion.BoundaryJoinRequest? other) -> bool
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Map.get -> Poly.Extensions.Ingestion.BoundaryMap?
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Map.init -> void
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Providers.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.IngestResult!>!
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Providers.init -> void
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Resolver.get -> Poly.Extensions.Ingestion.IBoundaryTextResolver?
+Poly.Extensions.Ingestion.BoundaryJoinRequest.Resolver.init -> void
+Poly.Extensions.Ingestion.BoundaryJoinResult
+Poly.Extensions.Ingestion.BoundaryJoinResult.<Clone>$() -> Poly.Extensions.Ingestion.BoundaryJoinResult!
+Poly.Extensions.Ingestion.BoundaryJoinResult.BoundaryJoinResult(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>! Facts, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage) -> void
+Poly.Extensions.Ingestion.BoundaryJoinResult.Coverage.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
+Poly.Extensions.Ingestion.BoundaryJoinResult.Coverage.init -> void
+Poly.Extensions.Ingestion.BoundaryJoinResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>! Facts, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage) -> void
+Poly.Extensions.Ingestion.BoundaryJoinResult.Equals(Poly.Extensions.Ingestion.BoundaryJoinResult? other) -> bool
+Poly.Extensions.Ingestion.BoundaryJoinResult.Facts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>!
+Poly.Extensions.Ingestion.BoundaryJoinResult.Facts.init -> void
+Poly.Extensions.Ingestion.BoundaryJoinResult.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>!
+Poly.Extensions.Ingestion.BoundaryJoinResult.Findings.init -> void
+Poly.Extensions.Ingestion.BoundaryMap
+Poly.Extensions.Ingestion.BoundaryMap.Edges.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryMapEdge!>!
+Poly.Extensions.Ingestion.BoundaryMap.Resolve(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CallableFact!>! providerCallables) -> System.Collections.Generic.IReadOnlyList<(Poly.Extensions.Ingestion.BoundaryMapEdge! Edge, Poly.Extensions.Ingestion.BoundaryEndpoint! Endpoint)>!
+Poly.Extensions.Ingestion.BoundaryMapEdge
+Poly.Extensions.Ingestion.BoundaryMapEdge.<Clone>$() -> Poly.Extensions.Ingestion.BoundaryMapEdge!
+Poly.Extensions.Ingestion.BoundaryMapEdge.BoundaryMapEdge(string? Consumer = null, string? Site = null, string? Provider = null, string? ProviderCallableId = null) -> void
+Poly.Extensions.Ingestion.BoundaryMapEdge.Consumer.get -> string?
+Poly.Extensions.Ingestion.BoundaryMapEdge.Deconstruct(out string? Consumer, out string? Site, out string? Provider, out string? ProviderCallableId) -> void
+Poly.Extensions.Ingestion.BoundaryMapEdge.Equals(Poly.Extensions.Ingestion.BoundaryMapEdge? other) -> bool
+Poly.Extensions.Ingestion.BoundaryMapEdge.Provider.get -> string?
+Poly.Extensions.Ingestion.BoundaryMapEdge.ProviderCallableId.get -> string?
+Poly.Extensions.Ingestion.BoundaryMapEdge.Site.get -> string?
+Poly.Extensions.Ingestion.BoundaryMapException
+Poly.Extensions.Ingestion.BoundaryMapException.BoundaryMapException(string! message) -> void
+Poly.Extensions.Ingestion.BoundaryResolvedCall
+Poly.Extensions.Ingestion.BoundaryResolvedCall.<Clone>$() -> Poly.Extensions.Ingestion.BoundaryResolvedCall!
+Poly.Extensions.Ingestion.BoundaryResolvedCall.BoundaryResolvedCall(Poly.Extensions.Ingestion.BoundaryRoutineRef! Call, Poly.Extensions.Ingestion.BoundaryCallResolution Outcome, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryEndpoint!>! Endpoints) -> void
+Poly.Extensions.Ingestion.BoundaryResolvedCall.Call.get -> Poly.Extensions.Ingestion.BoundaryRoutineRef!
+Poly.Extensions.Ingestion.BoundaryResolvedCall.Call.init -> void
+Poly.Extensions.Ingestion.BoundaryResolvedCall.Deconstruct(out Poly.Extensions.Ingestion.BoundaryRoutineRef! Call, out Poly.Extensions.Ingestion.BoundaryCallResolution Outcome, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryEndpoint!>! Endpoints) -> void
+Poly.Extensions.Ingestion.BoundaryResolvedCall.Endpoints.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryEndpoint!>!
+Poly.Extensions.Ingestion.BoundaryResolvedCall.Endpoints.init -> void
+Poly.Extensions.Ingestion.BoundaryResolvedCall.Equals(Poly.Extensions.Ingestion.BoundaryResolvedCall? other) -> bool
+Poly.Extensions.Ingestion.BoundaryResolvedCall.Outcome.get -> Poly.Extensions.Ingestion.BoundaryCallResolution
+Poly.Extensions.Ingestion.BoundaryResolvedCall.Outcome.init -> void
+Poly.Extensions.Ingestion.BoundaryRoutineRef
+Poly.Extensions.Ingestion.BoundaryRoutineRef.<Clone>$() -> Poly.Extensions.Ingestion.BoundaryRoutineRef!
+Poly.Extensions.Ingestion.BoundaryRoutineRef.ArgumentCount.get -> int
+Poly.Extensions.Ingestion.BoundaryRoutineRef.BoundaryRoutineRef(string! Routine, int ArgumentCount) -> void
+Poly.Extensions.Ingestion.BoundaryRoutineRef.Deconstruct(out string! Routine, out int ArgumentCount) -> void
+Poly.Extensions.Ingestion.BoundaryRoutineRef.Equals(Poly.Extensions.Ingestion.BoundaryRoutineRef? other) -> bool
+Poly.Extensions.Ingestion.BoundaryRoutineRef.Routine.get -> string!
+Poly.Extensions.Ingestion.BoundaryTextResolution
+Poly.Extensions.Ingestion.BoundaryTextResolution.<Clone>$() -> Poly.Extensions.Ingestion.BoundaryTextResolution!
+Poly.Extensions.Ingestion.BoundaryTextResolution.BoundaryTextResolution(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryResolvedCall!>! Calls, bool Unparseable = false) -> void
+Poly.Extensions.Ingestion.BoundaryTextResolution.Calls.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryResolvedCall!>!
+Poly.Extensions.Ingestion.BoundaryTextResolution.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryResolvedCall!>! Calls, out bool Unparseable) -> void
+Poly.Extensions.Ingestion.BoundaryTextResolution.Equals(Poly.Extensions.Ingestion.BoundaryTextResolution? other) -> bool
+Poly.Extensions.Ingestion.BoundaryTextResolution.Unparseable.get -> bool
+Poly.Extensions.Ingestion.FailurePathFact.Deconstruct(out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string? Member, out Poly.Interpretation.Analysis.Semantics.FailurePathKind Kind, out string! Site, out string! Category, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out Poly.Interpretation.Analysis.Semantics.FailurePropagation Propagation, out Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, out Poly.Interpretation.Analysis.Semantics.FailurePathTraits Traits, out string! Code, out Poly.Interpretation.Analysis.Semantics.FailurePathSeverity Severity, out string? Message, out Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction, out int Occurrence, out Poly.Interpretation.Analysis.Semantics.BoundaryEvidence? Evidence, out Poly.Extensions.Ingestion.FailureProviderReference? Provider) -> void
+Poly.Extensions.Ingestion.FailurePathFact.Evidence.get -> Poly.Interpretation.Analysis.Semantics.BoundaryEvidence?
+Poly.Extensions.Ingestion.FailurePathFact.FailurePathFact(string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member, Poly.Interpretation.Analysis.Semantics.FailurePathKind Kind, string! Site, string! Category, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, Poly.Interpretation.Analysis.Semantics.FailurePropagation Propagation, Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, Poly.Interpretation.Analysis.Semantics.FailurePathTraits Traits, string! Code, Poly.Interpretation.Analysis.Semantics.FailurePathSeverity Severity, string? Message = null, Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction = null, int Occurrence = 0, Poly.Interpretation.Analysis.Semantics.BoundaryEvidence? Evidence = null, Poly.Extensions.Ingestion.FailureProviderReference? Provider = null) -> void
+Poly.Extensions.Ingestion.FailurePathFact.Provider.get -> Poly.Extensions.Ingestion.FailureProviderReference?
+Poly.Extensions.Ingestion.FailureProviderReference
+Poly.Extensions.Ingestion.FailureProviderReference.<Clone>$() -> Poly.Extensions.Ingestion.FailureProviderReference!
+Poly.Extensions.Ingestion.FailureProviderReference.CallableId.get -> string!
+Poly.Extensions.Ingestion.FailureProviderReference.Deconstruct(out string! Language, out string! Root, out string? Document, out Poly.Extensions.Ingestion.SourceSpan? Span, out string! Member, out string! CallableId) -> void
+Poly.Extensions.Ingestion.FailureProviderReference.Document.get -> string?
+Poly.Extensions.Ingestion.FailureProviderReference.Equals(Poly.Extensions.Ingestion.FailureProviderReference? other) -> bool
+Poly.Extensions.Ingestion.FailureProviderReference.FailureProviderReference(string! Language, string! Root, string? Document, Poly.Extensions.Ingestion.SourceSpan? Span, string! Member, string! CallableId) -> void
+Poly.Extensions.Ingestion.FailureProviderReference.Language.get -> string!
+Poly.Extensions.Ingestion.FailureProviderReference.Member.get -> string!
+Poly.Extensions.Ingestion.FailureProviderReference.Root.get -> string!
+Poly.Extensions.Ingestion.FailureProviderReference.Span.get -> Poly.Extensions.Ingestion.SourceSpan?
+Poly.Extensions.Ingestion.IBoundaryTextResolver
+Poly.Extensions.Ingestion.IBoundaryTextResolver.Resolve(string! commandText, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CallableFact!>! providerCallables) -> Poly.Extensions.Ingestion.BoundaryTextResolution!
+Poly.Extensions.Ingestion.IngestResult.BoundaryCandidates.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryCandidateFact!>!
+Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.AnalysisFinding!>? findings = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CallableFact!>? callables = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.BoundaryCandidateFact!>? boundaryCandidates = null) -> void
+const Poly.Extensions.Ingestion.BoundaryJoin.BoundaryCode = "FLP0100" -> string!
+override Poly.Extensions.Ingestion.BoundaryCandidateFact.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.BoundaryCandidateFact.GetHashCode() -> int
+override Poly.Extensions.Ingestion.BoundaryCandidateFact.ToString() -> string!
+override Poly.Extensions.Ingestion.BoundaryEndpoint.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.BoundaryEndpoint.GetHashCode() -> int
+override Poly.Extensions.Ingestion.BoundaryEndpoint.ToString() -> string!
+override Poly.Extensions.Ingestion.BoundaryJoinRequest.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.BoundaryJoinRequest.GetHashCode() -> int
+override Poly.Extensions.Ingestion.BoundaryJoinRequest.ToString() -> string!
+override Poly.Extensions.Ingestion.BoundaryJoinResult.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.BoundaryJoinResult.GetHashCode() -> int
+override Poly.Extensions.Ingestion.BoundaryJoinResult.ToString() -> string!
+override Poly.Extensions.Ingestion.BoundaryMapEdge.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.BoundaryMapEdge.GetHashCode() -> int
+override Poly.Extensions.Ingestion.BoundaryMapEdge.ToString() -> string!
+override Poly.Extensions.Ingestion.BoundaryResolvedCall.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.BoundaryResolvedCall.GetHashCode() -> int
+override Poly.Extensions.Ingestion.BoundaryResolvedCall.ToString() -> string!
+override Poly.Extensions.Ingestion.BoundaryRoutineRef.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.BoundaryRoutineRef.GetHashCode() -> int
+override Poly.Extensions.Ingestion.BoundaryRoutineRef.ToString() -> string!
+override Poly.Extensions.Ingestion.BoundaryTextResolution.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.BoundaryTextResolution.GetHashCode() -> int
+override Poly.Extensions.Ingestion.BoundaryTextResolution.ToString() -> string!
+override Poly.Extensions.Ingestion.FailureProviderReference.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.FailureProviderReference.GetHashCode() -> int
+override Poly.Extensions.Ingestion.FailureProviderReference.ToString() -> string!
+static Poly.Extensions.Ingestion.BoundaryCandidateFact.operator !=(Poly.Extensions.Ingestion.BoundaryCandidateFact? left, Poly.Extensions.Ingestion.BoundaryCandidateFact? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryCandidateFact.operator ==(Poly.Extensions.Ingestion.BoundaryCandidateFact? left, Poly.Extensions.Ingestion.BoundaryCandidateFact? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryEndpoint.operator !=(Poly.Extensions.Ingestion.BoundaryEndpoint? left, Poly.Extensions.Ingestion.BoundaryEndpoint? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryEndpoint.operator ==(Poly.Extensions.Ingestion.BoundaryEndpoint? left, Poly.Extensions.Ingestion.BoundaryEndpoint? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryJoin.Join(Poly.Extensions.Ingestion.BoundaryJoinRequest! request) -> Poly.Extensions.Ingestion.BoundaryJoinResult!
+static Poly.Extensions.Ingestion.BoundaryJoinRequest.operator !=(Poly.Extensions.Ingestion.BoundaryJoinRequest? left, Poly.Extensions.Ingestion.BoundaryJoinRequest? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryJoinRequest.operator ==(Poly.Extensions.Ingestion.BoundaryJoinRequest? left, Poly.Extensions.Ingestion.BoundaryJoinRequest? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryJoinResult.operator !=(Poly.Extensions.Ingestion.BoundaryJoinResult? left, Poly.Extensions.Ingestion.BoundaryJoinResult? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryJoinResult.operator ==(Poly.Extensions.Ingestion.BoundaryJoinResult? left, Poly.Extensions.Ingestion.BoundaryJoinResult? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryMap.Parse(string! json) -> Poly.Extensions.Ingestion.BoundaryMap!
+static Poly.Extensions.Ingestion.BoundaryMapEdge.operator !=(Poly.Extensions.Ingestion.BoundaryMapEdge? left, Poly.Extensions.Ingestion.BoundaryMapEdge? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryMapEdge.operator ==(Poly.Extensions.Ingestion.BoundaryMapEdge? left, Poly.Extensions.Ingestion.BoundaryMapEdge? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryResolvedCall.operator !=(Poly.Extensions.Ingestion.BoundaryResolvedCall? left, Poly.Extensions.Ingestion.BoundaryResolvedCall? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryResolvedCall.operator ==(Poly.Extensions.Ingestion.BoundaryResolvedCall? left, Poly.Extensions.Ingestion.BoundaryResolvedCall? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryRoutineRef.operator !=(Poly.Extensions.Ingestion.BoundaryRoutineRef? left, Poly.Extensions.Ingestion.BoundaryRoutineRef? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryRoutineRef.operator ==(Poly.Extensions.Ingestion.BoundaryRoutineRef? left, Poly.Extensions.Ingestion.BoundaryRoutineRef? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryTextResolution.Unresolved(bool unparseable = true) -> Poly.Extensions.Ingestion.BoundaryTextResolution!
+static Poly.Extensions.Ingestion.BoundaryTextResolution.operator !=(Poly.Extensions.Ingestion.BoundaryTextResolution? left, Poly.Extensions.Ingestion.BoundaryTextResolution? right) -> bool
+static Poly.Extensions.Ingestion.BoundaryTextResolution.operator ==(Poly.Extensions.Ingestion.BoundaryTextResolution? left, Poly.Extensions.Ingestion.BoundaryTextResolution? right) -> bool
+static Poly.Extensions.Ingestion.FailureProviderReference.operator !=(Poly.Extensions.Ingestion.FailureProviderReference? left, Poly.Extensions.Ingestion.FailureProviderReference? right) -> bool
+static Poly.Extensions.Ingestion.FailureProviderReference.operator ==(Poly.Extensions.Ingestion.FailureProviderReference? left, Poly.Extensions.Ingestion.FailureProviderReference? right) -> bool

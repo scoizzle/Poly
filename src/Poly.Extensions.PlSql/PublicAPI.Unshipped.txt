@@ -233,3 +233,8 @@ Poly.Extensions.PlSql.OracleTypeSystem.Supports(Poly.Interpretation.Analysis.Sem
 Poly.Extensions.PlSql.OracleTypeSystem.TaskLikeOf(Poly.Introspection.ITypeDefinition! type) -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
 Poly.Extensions.PlSql.OracleTypeSystem.TransactionActionOf(Poly.Introspection.ITypeMember! member) -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
 Poly.Extensions.PlSql.OracleTypeSystem.CallableOf(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallable?
+Poly.Extensions.PlSql.OracleTypeSystem.BoundarySinkKindOf(Poly.Introspection.ITypeMember? member, int? argumentIndex) -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Extensions.PlSql.PlSqlBoundaryTextResolver
+Poly.Extensions.PlSql.PlSqlBoundaryTextResolver.PlSqlBoundaryTextResolver() -> void
+Poly.Extensions.PlSql.PlSqlBoundaryTextResolver.Resolve(string! commandText, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CallableFact!>! providerCallables) -> Poly.Extensions.Ingestion.BoundaryTextResolution!
+static Poly.Extensions.PlSql.PlSqlBoundaryTextResolver.Instance.get -> Poly.Extensions.PlSql.PlSqlBoundaryTextResolver!

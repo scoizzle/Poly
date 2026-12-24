@@ -61,6 +61,24 @@ internal static class SarifWriter {
         logicalLocations = member is null ? null : new[] { new { fullyQualifiedName = member } },
     };
 
+    /// <summary>A related provider location: relative to the consumer package root when possible, otherwise its absolute path.</summary>
+    internal static object RelatedLocation(FailureProviderReference provider, string consumerRoot) {
+        ArgumentNullException.ThrowIfNull(provider);
+        string? uri = null;
+        if (provider.Document is { } document) {
+            var full = Path.GetFullPath(Path.Combine(provider.Root, document));
+            var relative = Path.GetRelativePath(consumerRoot, full);
+            uri = string.Join('/', relative.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
+        }
+        return new {
+            physicalLocation = uri is null ? null : new {
+                artifactLocation = new { uri, uriBaseId = SourceRoot },
+                region = RegionOf(provider.Span),
+            },
+            logicalLocations = new[] { new { fullyQualifiedName = provider.Member } },
+        };
+    }
+
     private static object? RegionOf(SourceSpan? span) => span switch {
         null => null,
         SourceRange range => new { byteOffset = range.Offset, byteLength = range.Length },

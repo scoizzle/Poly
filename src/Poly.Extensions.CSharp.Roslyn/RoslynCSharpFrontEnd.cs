@@ -93,6 +93,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             var failures = new List<FailurePathFact>();
             var findings = new List<AnalysisFinding>();
             var callables = new List<CallableFact>();
+            var boundaryCandidates = new List<BoundaryCandidateFact>();
             var members = 0;
             var report = new RoslynTreeReport();
             foreach (var tree in trees) {
@@ -117,6 +118,8 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 facts.AddRange(lowered.TreeFacts);
                 report.TreeDerivedFacts.AddRange(lowered.TreeFacts);
                 report.Gaps.AddRange(lowered.Gaps);
+                boundaryCandidates.AddRange(lowered.BoundaryCandidates);
+                report.BoundaryCandidates.AddRange(lowered.BoundaryCandidates);
             }
             var catalogs = report.Documents
                 .Select(static document => document.Analysis.GetModuleMetadata<FailurePathCatalogMetadata>())
@@ -173,7 +176,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member));
             }
             return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
-                new CoverageLedger(ledger), members, failures, findings, callables), report);
+                new CoverageLedger(ledger), members, failures, findings, callables, boundaryCandidates), report);
         }
         finally {
             foreach (var metadata in references)

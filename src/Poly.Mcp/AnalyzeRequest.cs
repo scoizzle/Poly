@@ -9,7 +9,12 @@ public sealed record AnalyzeRequest(
     IReadOnlyList<string> Kinds, IReadOnlyList<string> Sites, IReadOnlyList<string> Categories,
     IReadOnlyList<string> Traits, IReadOnlyList<string> Severities, IReadOnlyList<string> Members,
     IReadOnlyList<string> FactKinds, bool ImplicitOnly, bool Lossy, string? From, string? To,
-    int? Limit, string? Cursor);
+    int? Limit, string? Cursor,
+    IReadOnlyList<string>? ProviderPaths = null,
+    string? Boundary = null,
+    bool AcrossBoundary = false,
+    IReadOnlyList<string>? Consumers = null,
+    IReadOnlyList<string>? Providers = null);
 
 /// <summary>One page: the <c>structuredContent</c>, and the text block for a client that reads only text.</summary>
 public sealed record AnalyzeAnswer(JsonElement Json, string Text);

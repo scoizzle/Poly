@@ -30,7 +30,8 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         ArgumentNullException.ThrowIfNull(node);
         var rules = context.TypeSystem.Rule<IFailurePathRules>();
         var candidates = new List<FailurePathMetadata>();
-        var walk = new FailurePathWalk { Rules = rules, Candidates = candidates };
+        var boundaryCandidates = new List<BoundaryCandidateMetadata>();
+        var walk = new FailurePathWalk { Rules = rules, Candidates = candidates, BoundaryCandidates = boundaryCandidates };
         Visit(context, node, walk, rules, candidates);
         var effects = new List<FailureCallableEffect>();
         if (rules is not null) {
@@ -52,6 +53,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         }
         context.SetModuleMetadata(new FailurePathCatalogMetadata(
             candidates, effects, walk.HelperCalls, resolution.Findings));
+        context.SetModuleMetadata(new BoundaryCandidateCatalogMetadata(boundaryCandidates));
     }
 
     partial void OnThrowStatement(AnalysisContext context, ThrowStatement node, FailurePathWalk walk);
@@ -116,6 +118,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             default:
                 break;
         }
+        walk.Ancestors.Push(node);
         OnBoundaryNode(context, node, walk);
         OnAsyncNode(context, node, walk);
         switch (node) {
@@ -126,40 +129,49 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 break;
         }
         switch (node) {
-            case TryCatchFinally tryCatch:
-                VisitChild(context, node, tryCatch.TryBlock, walk, rules, candidates,
-                    FailurePathExpressionPosition.None);
-                foreach (var clause in tryCatch.CatchClauses ?? []) {
-                    var exceptionType = clause.ExceptionType is { } exceptionNode
-                        ? ResolvedType(context, exceptionNode)
-                        : null;
-                    var hasFilter = clause.Filter is not null;
-                    var analyzable = rules is null || IsHandlerAnalyzable(clause, rules, exceptionType);
-                    FailureHandler? handler = null;
-                    FailurePathFlow? flow = null;
-                    if (rules is not null) {
-                        flow = Evaluate(context, clause.Body, rules);
-                        if (analyzable)
-                            handler = DescribeHandler(context, clause, rules, exceptionType, hasFilter, flow.Value);
+            case TryCatchFinally tryCatch: {
+                    var clauseInfo = new List<(CatchClause Clause, ITypeDefinition? ExceptionType, bool HasFilter, bool Analyzable, FailureHandler? Handler, FailurePathFlow Flow)>();
+                    foreach (var clause in tryCatch.CatchClauses ?? []) {
+                        var exceptionType = clause.ExceptionType is { } exceptionNode
+                            ? ResolvedType(context, exceptionNode)
+                            : null;
+                        var hasFilter = clause.Filter is not null;
+                        var analyzable = rules is null || IsHandlerAnalyzable(clause, rules, exceptionType);
+                        FailureHandler? handler = null;
+                        FailurePathFlow? flow = null;
+                        if (rules is not null) {
+                            flow = Evaluate(context, clause.Body, rules);
+                            if (analyzable)
+                                handler = DescribeHandler(context, clause, rules, exceptionType, hasFilter, flow.Value);
+                        }
+                        clauseInfo.Add((clause, exceptionType, hasFilter, analyzable, handler, flow ?? FailurePathFlow.None));
                     }
-                    if (rules is not null && analyzable && rules.Supports(FailurePathKind.SwallowedFailure))
-                        AnalyzeCatchClause(context, clause, rules, handler!, flow!.Value, candidates, walk);
-                    if (clause.ExceptionType is { } typeNode)
-                        VisitChild(context, node, typeNode, walk, rules, candidates, FailurePathExpressionPosition.None);
-                    if (clause.Filter is { } filter)
-                        VisitChild(context, node, filter, walk, rules, candidates, FailurePathExpressionPosition.None);
-                    foreach (var other in clause.AlsoCatches ?? [])
-                        VisitChild(context, node, other, walk, rules, candidates, FailurePathExpressionPosition.None);
-                    var catchScope = new FailurePathCatchScope(clause, exceptionType, handler, flow);
-                    walk.PushScope(catchScope);
-                    walk.PushCatchBinding(catchScope);
-                    VisitChild(context, node, clause.Body, walk, rules, candidates, FailurePathExpressionPosition.None);
-                    walk.PopShadowScope();
-                    walk.PopScope();
+                    if (rules is not null)
+                        walk.PushEnclosingCatch(BoundaryCatchOf(clauseInfo, rules));
+                    VisitChild(context, node, tryCatch.TryBlock, walk, rules, candidates,
+                        FailurePathExpressionPosition.None);
+                    if (rules is not null)
+                        walk.PopEnclosingCatch();
+                    foreach (var (clause, exceptionType, hasFilter, analyzable, handler, flow) in clauseInfo) {
+                        if (rules is not null && analyzable && rules.Supports(FailurePathKind.SwallowedFailure))
+                            AnalyzeCatchClause(context, clause, rules, handler!, flow, candidates, walk);
+                        if (clause.ExceptionType is { } typeNode)
+                            VisitChild(context, node, typeNode, walk, rules, candidates, FailurePathExpressionPosition.None);
+                        if (clause.Filter is { } filter)
+                            VisitChild(context, node, filter, walk, rules, candidates, FailurePathExpressionPosition.None);
+                        foreach (var other in clause.AlsoCatches ?? [])
+                            VisitChild(context, node, other, walk, rules, candidates, FailurePathExpressionPosition.None);
+                        var catchScope = new FailurePathCatchScope(clause, exceptionType, handler, flow);
+                        walk.PushScope(catchScope);
+                        walk.PushCatchBinding(catchScope);
+                        VisitChild(context, node, clause.Body, walk, rules, candidates, FailurePathExpressionPosition.None);
+                        walk.PopShadowScope();
+                        walk.PopScope();
+                    }
+                    if (tryCatch.FinallyBlock is { } finallyBlock)
+                        VisitChild(context, node, finallyBlock, walk, rules, candidates, FailurePathExpressionPosition.None);
+                    break;
                 }
-                if (tryCatch.FinallyBlock is { } finallyBlock)
-                    VisitChild(context, node, finallyBlock, walk, rules, candidates, FailurePathExpressionPosition.None);
-                break;
             case ThrowStatement throwStatement:
                 OnThrowStatement(context, throwStatement, walk);
                 VisitChildren(context, node, walk, rules, candidates);
@@ -179,9 +191,35 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         }
         if (pushedScope)
             walk.PopShadowScope();
+        walk.Ancestors.Pop();
         walk.CurrentCallable = savedCallable;
         walk.CurrentCallableId = savedCallableId;
         walk.Member = savedMember;
+    }
+
+    private static (BoundaryCatchContext Context, FailureHandler? Handler) BoundaryCatchOf(
+        IReadOnlyList<(CatchClause Clause, ITypeDefinition? ExceptionType, bool HasFilter, bool Analyzable, FailureHandler? Handler, FailurePathFlow Flow)> clauses,
+        IFailurePathRules rules) {
+        (BoundaryCatchContext Context, FailureHandler? Handler) Pick(bool catchAllOnly) {
+            foreach (var clause in clauses) {
+                if (clause.Handler is not { } handler)
+                    continue;
+                if (catchAllOnly && !handler.CatchesAll)
+                    continue;
+                var context = OutcomeOf(clause.Flow) switch {
+                    FailureHandlerOutcome.ReturnsNormally or FailureHandlerOutcome.ReturnsValue => BoundaryCatchContext.Swallows,
+                    FailureHandlerOutcome.ReRaises => BoundaryCatchContext.Rethrows,
+                    FailureHandlerOutcome.ThrowsReplacement => BoundaryCatchContext.ThrowsReplacement,
+                    _ => BoundaryCatchContext.Unknown,
+                };
+                return (context, handler);
+            }
+            return (BoundaryCatchContext.None, null);
+        }
+        var all = Pick(catchAllOnly: true);
+        if (all.Context != BoundaryCatchContext.None)
+            return all;
+        return Pick(catchAllOnly: false);
     }
 
     private void VisitChildren(
@@ -861,9 +899,11 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
 internal sealed class FailurePathWalk {
     private readonly Stack<FailurePathCatchScope> _scopes = new();
     private readonly Stack<Dictionary<string, FailurePathCatchScope?>> _bindings = new();
+    private readonly Stack<(BoundaryCatchContext Context, FailureHandler? Handler)> _enclosingCatches = new();
 
     public IReadOnlyCollection<FailurePathCatchScope> Scopes => _scopes;
     public FailurePathCatchScope? CurrentCatch => _scopes.Count == 0 ? null : _scopes.Peek();
+    public Stack<Node> Ancestors { get; } = new();
     public Node? Parent { get; set; }
     public FailurePathExpressionPosition Position { get; set; }
     public Node? CurrentCallable { get; set; }
@@ -874,7 +914,14 @@ internal sealed class FailurePathWalk {
     public string? Member { get; set; }
     public IFailurePathRules? Rules { get; init; }
     public List<FailurePathMetadata> Candidates { get; init; } = [];
+    public List<BoundaryCandidateMetadata> BoundaryCandidates { get; init; } = [];
     public HashSet<NodeId> VisitedCalls { get; } = [];
+
+    public (BoundaryCatchContext Context, FailureHandler? Handler) EnclosingCatch =>
+        _enclosingCatches.Count == 0 ? (BoundaryCatchContext.None, null) : _enclosingCatches.Peek();
+
+    public void PushEnclosingCatch((BoundaryCatchContext Context, FailureHandler? Handler) context) => _enclosingCatches.Push(context);
+    public void PopEnclosingCatch() => _enclosingCatches.Pop();
 
     public void PushScope(FailurePathCatchScope scope) => _scopes.Push(scope);
     public void PopScope() => _scopes.Pop();

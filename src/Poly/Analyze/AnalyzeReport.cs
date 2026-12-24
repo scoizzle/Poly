@@ -164,6 +164,18 @@ internal static class AnalyzeReport {
                 action = transaction.Action.ToString(),
                 savepoint = transaction.Savepoint,
             } : null;
+            json["evidence"] = finding.Evidence?.ToString();
+            json["provider"] = finding.Provider is { } provider ? new {
+                language = provider.Language,
+                root = provider.Root,
+                file = provider.Document,
+                line = provider.Span?.Line,
+                column = provider.Span?.Column,
+                endLine = provider.Span?.EndLine,
+                endColumn = provider.Span?.EndColumn,
+                member = provider.Member,
+                callableId = provider.CallableId,
+            } : null;
         }
         return json;
     }
@@ -221,7 +233,13 @@ internal static class AnalyzeReport {
             level = finding.Severity == "warning" ? "warning" : "note",
             message = SarifWriter.Message(finding.Message),
             locations = new[] { SarifWriter.Location(finding.Span.Document, finding.Span, finding.Member) },
-            partialFingerprints = new Dictionary<string, string> { ["findingId/v1"] = finding.Id },
+            relatedLocations = finding.Provider is { } provider
+                ? new[] { SarifWriter.RelatedLocation(provider, result.Package.Root) }
+                : null,
+            partialFingerprints = new Dictionary<string, string> {
+                ["findingId/v1"] = finding.Id,
+                ["providerCallable/v1"] = finding.Provider?.CallableId ?? "",
+            },
             properties = new {
                 severity = finding.Severity,
                 factKind = finding.FactKind,
@@ -232,6 +250,7 @@ internal static class AnalyzeReport {
                 handler = finding.Handler,
                 propagation = finding.Propagation?.ToString(),
                 crossing = finding.Crossing,
+                evidence = finding.Evidence?.ToString(),
             },
         });
         return SarifWriter.Write(result.Package.Root, result.Producer, rules, results, result.Coverage.Entries);

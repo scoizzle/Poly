@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 
 using Poly.Extensions.Ingestion;
+using Poly.Extensions.PlSql;
 using Poly.Hosting.Conversions;
 using Poly.Mcp;
 
@@ -33,13 +34,27 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
                 Traits = [.. request.Traits.Select(static value => Parse(value, "trait", AnalyzeFilter.ParseTrait, AnalyzeFilter.TraitNames))],
                 Severities = [.. request.Severities.Select(static value => Parse(value, "severity", AnalyzeFilter.ParseSeverity, AnalyzeFilter.SeverityNames))],
                 Members = request.Members,
+                Consumers = request.Consumers ?? [],
+                Providers = request.Providers ?? [],
+                BoundaryOnly = request.AcrossBoundary,
                 ImplicitOnly = request.ImplicitOnly,
                 Lossy = request.Lossy,
                 From = request.From,
                 To = request.To,
             };
+            var providerPaths = request.ProviderPaths ?? [];
+            if (providerPaths.Any(string.IsNullOrWhiteSpace))
+                throw new PackageInputException("a provider path is empty.");
+            if (request.Boundary is not null && string.IsNullOrWhiteSpace(request.Boundary))
+                throw new PackageInputException("boundary is empty.");
             var input = new PackageInput(request.Path) { Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root };
-            var answer = await queries.RunAsync(input, filter, cancellationToken);
+            var providerInputs = providerPaths
+                .Select(provider => new PackageInput(provider) {
+                    Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root,
+                })
+                .ToList();
+            var options = new AnalyzeOptions(providerInputs, request.Boundary, root);
+            var answer = await queries.RunAsync(input, filter, cancellationToken, options);
 
             var (total, state) = (answer.Matched.Count, StateOf(answer));
             var offset = request.Cursor is null ? 0 : OffsetOf(request.Cursor, state, total);

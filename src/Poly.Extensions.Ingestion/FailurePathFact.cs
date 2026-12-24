@@ -22,7 +22,9 @@ public sealed record FailurePathFact(
     FailurePathSeverity Severity,
     string? Message = null,
     FailureTransaction? Transaction = null,
-    int Occurrence = 0) {
+    int Occurrence = 0,
+    BoundaryEvidence? Evidence = null,
+    FailureProviderReference? Provider = null) {
     public string Language { get; } = Required(Language, nameof(Language));
     public SourceSpan Span { get; } = Span ?? throw new ArgumentNullException(nameof(Span));
     public string? Member { get; } = Member is null ? null : Required(Member, nameof(Member));
@@ -40,6 +42,9 @@ public sealed record FailurePathFact(
     public FailureTransaction? Transaction { get; } = Transaction;
     public int Occurrence { get; } = Occurrence >= 0
         ? Occurrence : throw new ArgumentOutOfRangeException(nameof(Occurrence));
+    public BoundaryEvidence? Evidence { get; } = Evidence is null or BoundaryEvidence.None
+        ? null : Evidence;
+    public FailureProviderReference? Provider { get; } = Provider;
 
     /// <summary>A SHA-256 over the fact's identity within its package: language, span, member, kind, site,
     /// handler behavior, propagation, crossing and transaction. Root, revision, code, severity, category,
@@ -49,7 +54,7 @@ public sealed record FailurePathFact(
 
     internal FailurePathFact WithOccurrence(int occurrence) => occurrence == Occurrence ? this : new(
         Language, Span, Member, Kind, Site, Category, Handler, Propagation, Crossing, Traits, Code, Severity,
-        Message, Transaction, occurrence);
+        Message, Transaction, occurrence, Evidence, Provider);
 
     private static string Required(string value, string name) {
         ArgumentException.ThrowIfNullOrWhiteSpace(value, name);

@@ -36,7 +36,9 @@ public sealed record AnalysisFinding(
     FailureHandler? Handler = null,
     FailurePropagation? Propagation = null,
     FailureCrossing? Crossing = null,
-    FailureTransaction? Transaction = null) {
+    FailureTransaction? Transaction = null,
+    BoundaryEvidence? Evidence = null,
+    FailureProviderReference? Provider = null) {
     public string Id { get; } = Required(Id, nameof(Id));
     public string Language { get; } = Required(Language, nameof(Language));
     public SourceSpan Span { get; } = Span ?? throw new ArgumentNullException(nameof(Span));
@@ -63,6 +65,8 @@ public sealed record AnalysisFinding(
     public FailurePropagation? Propagation { get; } = Propagation;
     public FailureCrossing? Crossing { get; } = Crossing;
     public FailureTransaction? Transaction { get; } = Transaction;
+    public BoundaryEvidence? Evidence { get; } = Evidence is null or BoundaryEvidence.None ? null : Evidence;
+    public FailureProviderReference? Provider { get; } = Provider;
 
     /// <summary>Projects a conversion fact and its diagnostic into one finding.</summary>
     public static AnalysisFinding ForConversion(ConversionFact fact, string code, string severity, string message) {
@@ -85,7 +89,8 @@ public sealed record AnalysisFinding(
                 _ => throw new ArgumentOutOfRangeException(nameof(fact), fact.Severity, "Unknown failure-path severity."),
             },
             fact.Code, fact.Message ?? "", fact.Occurrence,
-            Handler: fact.Handler, Propagation: fact.Propagation, Crossing: fact.Crossing, Transaction: fact.Transaction);
+            Handler: fact.Handler, Propagation: fact.Propagation, Crossing: fact.Crossing, Transaction: fact.Transaction,
+            Evidence: fact.Evidence, Provider: fact.Provider);
     }
 
     /// <summary>The trait names of a conversion, in declaration order.</summary>

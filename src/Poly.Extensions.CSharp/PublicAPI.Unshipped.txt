@@ -150,3 +150,4 @@ Poly.Extensions.CSharp.CSharpTypeSystem.Supports(Poly.Interpretation.Analysis.Se
 Poly.Extensions.CSharp.CSharpTypeSystem.TaskLikeOf(Poly.Introspection.ITypeDefinition! type) -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
 Poly.Extensions.CSharp.CSharpTypeSystem.TransactionActionOf(Poly.Introspection.ITypeMember! member) -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
 Poly.Extensions.CSharp.CSharpTypeSystem.CallableOf(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallable?
+Poly.Extensions.CSharp.CSharpTypeSystem.BoundarySinkKindOf(Poly.Introspection.ITypeMember? member, int? argumentIndex) -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind

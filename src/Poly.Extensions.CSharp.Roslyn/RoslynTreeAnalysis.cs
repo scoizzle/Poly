@@ -41,6 +41,7 @@ internal sealed class RoslynTreeDocument {
     public required IReadOnlyList<ConversionFact> TreeFacts { get; init; }
     public IReadOnlyList<FailurePathFact> TreeFailures { get; set; } = [];
     public IReadOnlyList<AnalysisFinding> TreeFindings { get; set; } = [];
+    public IReadOnlyList<BoundaryCandidateFact> BoundaryCandidates { get; set; } = [];
     internal required IReadOnlyDictionary<(NodeId Node, bool IsImplicit), RoslynSite> Sites { get; init; }
     internal required IReadOnlySet<string>? ErrorMembers { get; init; }
 }
@@ -50,6 +51,7 @@ internal sealed class RoslynTreeReport {
     public List<ConversionFact> TreeDerivedFacts { get; } = [];
     public List<FailurePathFact> TreeDerivedFailures { get; } = [];
     public List<AnalysisFinding> TreeDerivedFindings { get; } = [];
+    public List<BoundaryCandidateFact> BoundaryCandidates { get; } = [];
     public List<RoslynGap> Gaps { get; } = [];
 }
 
@@ -129,6 +131,27 @@ internal static class RoslynTreeAnalyzer {
             failures.Add(fact);
             findings.Add(AnalysisFinding.ForFailure(fact));
         }
+        var boundaryCandidates = new List<BoundaryCandidateFact>();
+        foreach (var candidate in analysis.GetBoundaryCandidates()) {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!lowered.Sites.TryGetValue((candidate.Node.Id, true), out var site)) {
+                var location = candidate.Node.Location;
+                gaps.Add(new RoslynGap(
+                    $"boundary-node:{candidate.Node.GetType().Name}", "tree-unsited", document,
+                    location is { } located
+                        ? new SourceSpan(document, located.Line, located.Column, located.EndLine, located.EndColumn)
+                        : null,
+                    candidate.Member));
+                continue;
+            }
+            var callableId = candidate.Caller?.Id
+                ?? new FailureCallable(RoslynCSharpFrontEnd.LanguageName, candidate.Member, []).Id;
+            boundaryCandidates.Add(new BoundaryCandidateFact(
+                RoslynCSharpFrontEnd.LanguageName, site.Span, candidate.Site, site.Member ?? candidate.Member,
+                callableId, candidate.SinkKind, candidate.CommandKind, candidate.CommandText,
+                candidate.SinkArgumentCount, candidate.Awaited, candidate.Returned, candidate.DiscardedTask,
+                candidate.AsyncVoidEnclosing, candidate.CatchContext, candidate.Handler));
+        }
         return new RoslynTreeDocument {
             Document = document,
             Root = lowered.Root,
@@ -137,6 +160,7 @@ internal static class RoslynTreeAnalyzer {
             TreeFacts = facts,
             TreeFailures = failures,
             TreeFindings = findings,
+            BoundaryCandidates = boundaryCandidates,
             Sites = lowered.Sites,
             ErrorMembers = errorMembers,
         };

@@ -18,7 +18,7 @@ public sealed class IngestResult {
     public IngestResult(
         SourcePackage package, string producer, IEnumerable<ConversionFact> conversions, CoverageLedger coverage,
         int? members = null, IEnumerable<FailurePathFact>? failures = null, IEnumerable<AnalysisFinding>? findings = null,
-        IEnumerable<CallableFact>? callables = null) {
+        IEnumerable<CallableFact>? callables = null, IEnumerable<BoundaryCandidateFact>? boundaryCandidates = null) {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(producer);
         ArgumentNullException.ThrowIfNull(conversions);
@@ -30,6 +30,7 @@ public sealed class IngestResult {
         Failures = NumberFailures(package, failures);
         Findings = NumberFindings(package, findings, Conversions, Failures);
         Callables = NumberCallables(package, callables);
+        BoundaryCandidates = NumberBoundaryCandidates(package, boundaryCandidates);
         Diagnostics = [.. Findings.Select(AnalysisDiagnostic.From)];
         Totals = CoverageTotals.Of(package, coverage, members);
     }
@@ -40,6 +41,7 @@ public sealed class IngestResult {
     public IReadOnlyList<FailurePathFact> Failures { get; }
     public IReadOnlyList<AnalysisFinding> Findings { get; }
     public IReadOnlyList<CallableFact> Callables { get; }
+    public IReadOnlyList<BoundaryCandidateFact> BoundaryCandidates { get; }
     /// <summary>The standard diagnostic projection of <see cref="Findings"/>, always the same length and order.</summary>
     public IReadOnlyList<AnalysisDiagnostic> Diagnostics { get; }
     public CoverageLedger Coverage { get; }
@@ -154,6 +156,43 @@ public sealed class IngestResult {
             (left.Language, right.Language), (left.Member, right.Member),
             (string.Join("\u001f", left.ParameterTypes), string.Join("\u001f", right.ParameterTypes)),
             (left.Id, right.Id));
+        return order;
+    });
+
+    private static IReadOnlyList<BoundaryCandidateFact> NumberBoundaryCandidates(
+        SourcePackage package, IEnumerable<BoundaryCandidateFact>? candidates) {
+        if (candidates is null)
+            return [];
+        var documents = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var facts = new List<BoundaryCandidateFact>();
+        foreach (var fact in candidates.Order(BoundaryContentOrder)) {
+            if (fact.Language != package.Language)
+                throw new ArgumentException($"A '{fact.Language}' boundary candidate is not from a '{package.Language}' package.", nameof(candidates));
+            if (!documents.Contains(fact.Span.Document))
+                throw new ArgumentException($"The package does not list '{fact.Span.Document}'.", nameof(candidates));
+            var first = fact.WithOccurrence(0);
+            var occurrence = occurrences.GetValueOrDefault(first.Id);
+            occurrences[first.Id] = occurrence + 1;
+            facts.Add(first.WithOccurrence(occurrence));
+        }
+        return [.. facts];
+    }
+
+    private static readonly Comparer<BoundaryCandidateFact> BoundaryContentOrder = Comparer<BoundaryCandidateFact>.Create(static (left, right) => {
+        var order = SourceSpan.Compare(left.Span, right.Span);
+        if (order != 0)
+            return order;
+        order = CompareText(
+            (left.Language, right.Language), (left.Site, right.Site), (left.Member, right.Member),
+            (left.ConsumerCallableId, right.ConsumerCallableId), (left.SinkKind.ToString(), right.SinkKind.ToString()),
+            (left.CommandKind.ToString(), right.CommandKind.ToString()), (left.CommandText, right.CommandText),
+            (left.SinkArgumentCount.ToString(), right.SinkArgumentCount.ToString()),
+            (left.Awaited.ToString(), right.Awaited.ToString()), (left.Returned.ToString(), right.Returned.ToString()),
+            (left.DiscardedTask.ToString(), right.DiscardedTask.ToString()),
+            (left.AsyncVoidEnclosing.ToString(), right.AsyncVoidEnclosing.ToString()),
+            (left.CatchContext.ToString(), right.CatchContext.ToString()),
+            (left.Occurrence.ToString(), right.Occurrence.ToString()));
         return order;
     });
 

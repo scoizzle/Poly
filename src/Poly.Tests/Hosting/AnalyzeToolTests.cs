@@ -149,7 +149,8 @@ public class AnalyzeToolTests {
         await Assert.That(string.Join(' ', ArgumentSpecCatalog.Map(published.Name, published.InputSchema)
             .Select(static argument => $"{argument.Name}{(argument.Required ? "!" : "")}:{string.Join('|', argument.JsonTypes.Order(StringComparer.Ordinal))}")))
             .IsEqualTo("path!:string lang:null|string schema:array|null lengthSemantics:null|string kind:array|null site:array|null category:array|null trait:array|null "
-                + "severity:array|null member:array|null fact:array|null implicitOnly:boolean lossy:boolean from:null|string to:null|string limit:integer|null cursor:null|string");
+                + "severity:array|null member:array|null fact:array|null implicitOnly:boolean lossy:boolean from:null|string to:null|string limit:integer|null cursor:null|string "
+                + "providerPaths:array|null boundary:null|string acrossBoundary:boolean consumer:array|null provider:array|null");
         await Assert.That(published.Description).Contains("untrusted");
         await Assert.That(PolySurfaceTools.McpTools().Select(static own => own.ProtocolTool.Name)).DoesNotContain(published.Name);
     }

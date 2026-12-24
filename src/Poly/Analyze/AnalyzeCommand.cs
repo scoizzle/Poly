@@ -44,6 +44,13 @@ internal static class AnalyzeCommand {
         var severities = PolyCommand.ValueOption("--severity", "Only findings with this severity: warning, hint or information (repeatable; any may match).");
         severities.Validators.Add(result => Validate(result, severities.Name, AnalyzeFilter.ParseSeverity, AnalyzeFilter.SeverityNames));
         var members = PolyCommand.ValueOption("--member", "Only findings in this qualified member (repeatable; any exact match).");
+        var providerPaths = PolyCommand.ValueOption("--provider-path", "A provider source package (.cs file, .csproj or directory; or PL/SQL file or directory) to join across a boundary; its findings are not listed, only its callable summaries and failure paths feed the join (repeatable).");
+        var boundaryOption = new Option<string?>("--boundary") {
+            Description = "Explicit boundary map JSON file. Strict schema: {\"version\":1,\"edges\":[{\"consumer\":\"C.M\",\"site\":\"csharp.boundary.dbcommand-text\",\"provider\":\"PKG.PROC\"}]}; consumer and site are optional, provider names a provider member, signature or providerCallableId. Malformed, duplicate, missing-provider or conflicting maps are refused or ledgered, never guessed.",
+        };
+        var acrossBoundary = new Option<bool>("--across-boundary") { Description = "Only boundary reachability findings derived across consumer and provider packages." };
+        var consumers = PolyCommand.ValueOption("--consumer", "Only boundary findings for this consumer member or consumer callable id (repeatable; any exact match).");
+        var providers = PolyCommand.ValueOption("--provider", "Only boundary findings for this provider member or provider callable id (repeatable; any exact match).");
         var implicitOnly = new Option<bool>("--implicit-only") { Description = "Only conversions the source does not write." };
         var lossy = new Option<bool>("--lossy") { Description = "Only lossy conversions (same as --trait lossy)." };
         var from = PolyCommand.ValueOption("--from", "Only conversions from this type: its whole spelling, or its family (VARCHAR2 for VARCHAR2(10)).");
@@ -53,6 +60,7 @@ internal static class AnalyzeCommand {
         foreach (var option in (Option[])[
             language, schemas, lengthSemantics, framework, references, langVersion, defines,
             factKinds, kinds, sites, categories, traits, severities, members,
+            providerPaths, boundaryOption, acrossBoundary, consumers, providers,
             implicitOnly, lossy, from, to, format, json,
         ])
             command.Options.Add(option);
@@ -72,6 +80,9 @@ internal static class AnalyzeCommand {
                 Traits = [.. (parseResult.GetValue(traits) ?? []).Select(static value => AnalyzeFilter.ParseTrait(value)!)],
                 Severities = [.. (parseResult.GetValue(severities) ?? []).Select(static value => AnalyzeFilter.ParseSeverity(value)!)],
                 Members = parseResult.GetValue(members) ?? [],
+                Consumers = parseResult.GetValue(consumers) ?? [],
+                Providers = parseResult.GetValue(providers) ?? [],
+                BoundaryOnly = parseResult.GetValue(acrossBoundary),
                 ImplicitOnly = parseResult.GetValue(implicitOnly),
                 Lossy = parseResult.GetValue(lossy),
                 From = PolyCommand.LastValue(parseResult, from),
@@ -86,8 +97,18 @@ internal static class AnalyzeCommand {
                 Schemas = parseResult.GetValue(schemas) ?? [],
                 LengthSemantics = PolyCommand.LastValue(parseResult, lengthSemantics),
             };
+            var providerInputs = (parseResult.GetValue(providerPaths) ?? [])
+                .Select(provider => new PackageInput(provider) {
+                    Schemas = parseResult.GetValue(schemas) ?? [],
+                    LengthSemantics = PolyCommand.LastValue(parseResult, lengthSemantics),
+                })
+                .ToList();
+            var boundary = parseResult.GetValue(boundaryOption);
+            var options = new AnalyzeOptions(providerInputs, boundary);
             try {
-                var answer = await queries.RunAsync(input, filter, cancellationToken);
+                if (boundary is not null && string.IsNullOrWhiteSpace(boundary))
+                    throw new PackageInputException("--boundary needs a file path.");
+                var answer = await queries.RunAsync(input, filter, cancellationToken, options);
                 stdout.Write((parseResult.GetValue(json) ? "json" : PolyCommand.LastValue(parseResult, format)) switch {
                     "json" => AnalyzeReport.Json(answer),
                     "sarif" => AnalyzeReport.Sarif(answer),

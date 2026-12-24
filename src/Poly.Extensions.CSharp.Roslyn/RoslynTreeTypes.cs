@@ -466,6 +466,58 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
         return type is RoslynTypeDefinition { Symbol.SpecialType: SpecialType.System_Void };
     }
 
+    public BoundarySinkKind BoundarySinkKindOf(ITypeMember? member, int? argumentIndex) {
+        switch (member) {
+            case RoslynProperty property when argumentIndex is null: {
+                    var name = property.Name;
+                    var containing = property.Symbol.ContainingType;
+                    if (name == "CommandText" && IsCommandCarrier(containing))
+                        return BoundarySinkKind.DbCommandText;
+                    if (name == "ProcedureName" && IsOracleCommand(containing))
+                        return BoundarySinkKind.StoredProcedureName;
+                    return BoundarySinkKind.None;
+                }
+            case RoslynConstructor constructor when argumentIndex == 0: {
+                    if (!IsOracleCommand(constructor.Symbol.ContainingType)
+                        || constructor.Symbol.Parameters.Length == 0
+                        || !IsStringType(constructor.Symbol.Parameters[0].Type))
+                        return BoundarySinkKind.None;
+                    return BoundarySinkKind.OracleCommandConstructor;
+                }
+            case RoslynMethod method when argumentIndex is { } index && method.Symbol is { } symbol: {
+                    var parameters = symbol.Parameters;
+                    if (index < 0 || index >= parameters.Length)
+                        return BoundarySinkKind.None;
+                    var parameter = parameters[index];
+                    if (parameter.Name != "sql" || !IsStringType(parameter.Type))
+                        return BoundarySinkKind.None;
+                    var containing = symbol.ContainingType.ToDisplayString();
+                    if (containing == "Dapper.SqlMapper")
+                        return BoundarySinkKind.DapperSql;
+                    if (containing.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal)
+                        && symbol.Name is "ExecuteSqlRaw" or "ExecuteSqlInterpolated" or "FromSqlRaw" or "FromSqlInterpolated")
+                        return BoundarySinkKind.EntityFrameworkSql;
+                    return BoundarySinkKind.None;
+                }
+            default:
+                return BoundarySinkKind.None;
+        }
+    }
+
+    private static bool IsStringType(ITypeSymbol type) => type.SpecialType == SpecialType.System_String;
+
+    private bool IsCommandCarrier(INamedTypeSymbol type) {
+        for (var current = type; current is not null; current = current.BaseType) {
+            var name = current.ToDisplayString();
+            if (name is "System.Data.Common.DbCommand" or "System.Data.IDbCommand")
+                return true;
+        }
+        return type.AllInterfaces.Any(static item => item.ToDisplayString() == "System.Data.IDbCommand");
+    }
+
+    private static bool IsOracleCommand(INamedTypeSymbol type) =>
+        type.ToDisplayString() is "Oracle.ManagedDataAccess.Client.OracleCommand" or "Oracle.DataAccess.Client.OracleCommand";
+
     // ── INullabilityRules ──
 
     public bool IsReferenceType(ITypeDefinition definition) {
@@ -983,6 +1035,7 @@ internal sealed class RoslynField(IFieldSymbol symbol, RoslynTypeSystem system) 
 }
 
 internal sealed class RoslynProperty(IPropertySymbol symbol, RoslynTypeSystem system) : ITypeProperty {
+    internal IPropertySymbol Symbol => symbol;
     public MemberKind Kind => symbol.Parameters.Length > 0 ? MemberKind.Indexer : MemberKind.Property;
     public string Name => symbol.Name;
     public ITypeDefinition MemberTypeDefinition => system.Define(symbol.Type) ?? system.ObjectDefinition;

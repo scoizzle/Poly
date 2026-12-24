@@ -1378,3 +1378,63 @@ static Poly.Interpretation.Analysis.Semantics.FailurePathHelperCallSite.operator
 static Poly.Interpretation.Analysis.Semantics.FailurePathResolution.operator !=(Poly.Interpretation.Analysis.Semantics.FailurePathResolution? left, Poly.Interpretation.Analysis.Semantics.FailurePathResolution? right) -> bool
 static Poly.Interpretation.Analysis.Semantics.FailurePathResolution.operator ==(Poly.Interpretation.Analysis.Semantics.FailurePathResolution? left, Poly.Interpretation.Analysis.Semantics.FailurePathResolution? right) -> bool
 static Poly.Interpretation.Analysis.Semantics.FailurePathSummarizer.Resolve(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata!>! catalogs) -> Poly.Interpretation.Analysis.Semantics.FailurePathResolution!
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata!
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.BoundaryCandidateCatalogMetadata(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata!>! Candidates) -> void
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.Candidates.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata!>!
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata!>! Candidates) -> void
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.Equals(Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata!
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.AsyncVoidEnclosing.get -> bool
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Awaited.get -> bool
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.BoundaryCandidateMetadata(Poly.AbstractSyntax.Node! Node, string! Site, string! Member, Poly.Interpretation.Analysis.Semantics.BoundarySinkKind SinkKind, Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind CommandKind, string? CommandText, int SinkArgumentCount, bool Awaited, bool Returned, bool DiscardedTask, bool AsyncVoidEnclosing, Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext CatchContext, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler) -> void
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Caller.get -> Poly.Interpretation.Analysis.Semantics.FailureCallable?
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Caller.init -> void
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.CatchContext.get -> Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.CommandKind.get -> Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.CommandText.get -> string?
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Deconstruct(out Poly.AbstractSyntax.Node! Node, out string! Site, out string! Member, out Poly.Interpretation.Analysis.Semantics.BoundarySinkKind SinkKind, out Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind CommandKind, out string? CommandText, out int SinkArgumentCount, out bool Awaited, out bool Returned, out bool DiscardedTask, out bool AsyncVoidEnclosing, out Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext CatchContext, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler) -> void
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.DiscardedTask.get -> bool
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Equals(Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Handler.get -> Poly.Interpretation.Analysis.Semantics.FailureHandler?
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Member.get -> string!
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Node.get -> Poly.AbstractSyntax.Node!
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Returned.get -> bool
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.SinkArgumentCount.get -> int
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.SinkKind.get -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Site.get -> string!
+Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext
+Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext.None = 0 -> Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext
+Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext.Rethrows = 2 -> Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext
+Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext.Swallows = 1 -> Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext
+Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext.ThrowsReplacement = 3 -> Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext
+Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext.Unknown = 4 -> Poly.Interpretation.Analysis.Semantics.BoundaryCatchContext
+Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind
+Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind.Dynamic = 2 -> Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind
+Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind.ProcedureName = 1 -> Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind
+Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind.SqlText = 0 -> Poly.Interpretation.Analysis.Semantics.BoundaryCommandKind
+Poly.Interpretation.Analysis.Semantics.BoundaryEvidence
+Poly.Interpretation.Analysis.Semantics.BoundaryEvidence.DeclaredMap = 2 -> Poly.Interpretation.Analysis.Semantics.BoundaryEvidence
+Poly.Interpretation.Analysis.Semantics.BoundaryEvidence.Inferred = 1 -> Poly.Interpretation.Analysis.Semantics.BoundaryEvidence
+Poly.Interpretation.Analysis.Semantics.BoundaryEvidence.None = 0 -> Poly.Interpretation.Analysis.Semantics.BoundaryEvidence
+Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.DapperSql = 4 -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.DbCommandText = 1 -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.EntityFrameworkSql = 5 -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.None = 0 -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.OracleCommandConstructor = 3 -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.StoredProcedureName = 2 -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetBoundaryCandidates() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata!>!
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.BoundarySinkKindOf(Poly.Introspection.ITypeMember? member, int? argumentIndex) -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+override Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.ToString() -> string!
+static Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata? left, Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata? left, Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata? left, Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata? left, Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.GetBoundaryCandidates(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata!>!

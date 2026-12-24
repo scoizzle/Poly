@@ -17,7 +17,8 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     Poly.Interpretation.Analysis.Semantics.INumericConversionRules,
     Poly.Interpretation.Analysis.Semantics.INullabilityRules,
     Poly.Interpretation.Analysis.Semantics.IImplicitUsings,
-    Poly.Interpretation.Analysis.Semantics.IPatternRules {
+    Poly.Interpretation.Analysis.Semantics.IPatternRules,
+    Poly.Interpretation.Analysis.Semantics.IFailurePathRules {
     public static CSharpTypeSystem Shared { get; } = new();
 
     internal CSharpTypeSystem() {
@@ -306,6 +307,74 @@ public sealed class CSharpTypeSystem : ITypeSystem,
 
     public ConversionOperatorKind? ImplicitConversion(ITypeDefinition destination, ITypeDefinition source, ITypeSystem system) =>
         CSharpBuiltIns.NativeIntegerConversionFrom(destination, source, system);
+
+    // ── IFailurePathRules (#1419) ──
+
+    public string Language => "csharp";
+
+#pragma warning disable CS8524
+    public bool Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) => kind switch {
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.SwallowedFailure => true,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.ExceptionOriginLost => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.UnobservedTask => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.AsyncVoid => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.TransactionInHandler => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.BoundaryReachability => false,
+    };
+#pragma warning restore CS8524
+
+    public bool IsCatchAll(ITypeDefinition? exceptionType, bool hasFilter) =>
+        !hasFilter && (exceptionType is null
+            || exceptionType.FullName == "System.Exception"
+            || exceptionType.GetRuntimeType() == typeof(Exception));
+
+    public string HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) =>
+        bodyEmpty ? "csharp.catch.empty" : "csharp.catch.returns-normally";
+
+    public Poly.Interpretation.Analysis.Semantics.FailureCallKind ClassifyCall(ITypeMember? member) => member switch {
+        null => Poly.Interpretation.Analysis.Semantics.FailureCallKind.Unknown,
+        ClrMethod method => HasDoesNotReturn(method.MethodInfo)
+            ? Poly.Interpretation.Analysis.Semantics.FailureCallKind.AlwaysRaises
+            : Poly.Interpretation.Analysis.Semantics.FailureCallKind.Returns,
+        ClrConstructor => Poly.Interpretation.Analysis.Semantics.FailureCallKind.Returns,
+        ClrTypeMember => Poly.Interpretation.Analysis.Semantics.FailureCallKind.None,
+        _ => Poly.Interpretation.Analysis.Semantics.FailureCallKind.Unknown,
+    };
+
+    private static bool HasDoesNotReturn(System.Reflection.MethodInfo method) =>
+        method.GetCustomAttributesData().Any(static attribute =>
+            attribute.AttributeType.FullName == "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute");
+
+    public string? ExceptionName(ITypeDefinition? exceptionType) =>
+        exceptionType is null ? null : Spell(exceptionType) ?? exceptionType.FullName;
+
+    public Poly.Interpretation.Analysis.Semantics.FailureTransactionAction TransactionActionOf(ITypeMember member) {
+        ArgumentNullException.ThrowIfNull(member);
+        return Poly.Interpretation.Analysis.Semantics.FailureTransactionAction.None;
+    }
+
+    public Poly.Interpretation.Analysis.Semantics.FailureTaskKind TaskLikeOf(ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(type);
+        if (type.GetRuntimeType() is not { } runtime)
+            return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.None;
+        if (runtime == typeof(Task))
+            return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.Task;
+        if (runtime == typeof(ValueTask))
+            return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.ValueTask;
+        if (runtime.IsGenericType) {
+            var definition = runtime.GetGenericTypeDefinition();
+            if (definition == typeof(Task<>))
+                return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.TaskOfT;
+            if (definition == typeof(ValueTask<>))
+                return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.ValueTaskOfT;
+        }
+        return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.None;
+    }
+
+    public bool IsVoid(ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(type);
+        return type.FullName == "System.Void" || type.GetRuntimeType() == typeof(void);
+    }
 
     // ── Pattern rules (#1395 Wave 3: broadened pattern matching) ──
 

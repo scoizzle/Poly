@@ -71,12 +71,14 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             var set = PlSqlSourceSet.Read(texts);
             cancellationToken.ThrowIfCancellationRequested();
             var lowered = PlSqlLowering.Lower(set, schema, session, cancellationToken);
-            var analysis = new AnalyzerBuilder().AddAnalyzer(new PlSqlBinder(lowered.Types, lowered.Members)).UseConversionMetadata().Build()
-                .Analyze(lowered.Root, settings: AnalysisSettings.Default.With<ITypeSystem>(OracleTypeSystem.Shared));
+            var analysis = SharedPackageAnalysis.Analyze(
+                lowered.Root, OracleTypeSystem.Shared, new PlSqlBinder(lowered.Types, lowered.Members));
             ledger.AddRange(set.Coverage.Entries);
             ledger.AddRange(lowered.Entries);
+            var failures = Failures(analysis.GetFailurePaths(), lowered, ledger);
             return new IngestResult(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer,
-                Facts(analysis.GetConversions(), lowered, includeExplicit), new CoverageLedger(ledger), CountMembers(set, ledger));
+                Facts(analysis.GetConversions(), lowered, includeExplicit), new CoverageLedger(ledger), CountMembers(set, ledger),
+                failures);
         });
     }
 
@@ -142,6 +144,22 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
                 throw new InvalidOperationException($"The conversion from {conversion.SourceType.Name} to {conversion.TargetType.Name} has no site.");
             yield return ConversionFactAdapter.From(conversion, OracleTypeSystem.Shared, LanguageName, site.Document.SpanOf(site.Range), site.Name, site.Member);
         }
+    }
+
+    private static IReadOnlyList<FailurePathFact> Failures(
+        IReadOnlyList<FailurePathMetadata> failures, PlSqlLowered lowered, List<CoverageLedgerEntry> ledger) {
+        if (failures.Count == 0)
+            return [];
+        var facts = new List<FailurePathFact>(failures.Count);
+        foreach (var failure in failures) {
+            if (!lowered.FailureSites.TryGetValue(failure.Node.Id, out var site)) {
+                ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "failure-path-site", "no-site"));
+                continue;
+            }
+            facts.Add(FailurePathFactAdapter.From(
+                failure, LanguageName, site.Document.SpanOf(site.Range), site.Member));
+        }
+        return facts;
     }
 
     /// <summary>The subprograms with a body, and whatever else an entry names: package initialization, or a subprogram that is

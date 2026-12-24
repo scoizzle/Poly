@@ -222,3 +222,12 @@ Poly.Extensions.PlSql.PlSqlPackageFrontEnd.Language.get -> string!
 Poly.Extensions.PlSql.PlSqlPackageFrontEnd.PlSqlPackageFrontEnd() -> void
 const Poly.Extensions.PlSql.PlSqlPackageFrontEnd.IncludeExplicitOption = "IncludeExplicit" -> string!
 const Poly.Extensions.PlSql.PlSqlPackageFrontEnd.LengthSemanticsOption = "NLS_LENGTH_SEMANTICS" -> string!
+Poly.Extensions.PlSql.OracleTypeSystem.ClassifyCall(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallKind
+Poly.Extensions.PlSql.OracleTypeSystem.ExceptionName(Poly.Introspection.ITypeDefinition? exceptionType) -> string?
+Poly.Extensions.PlSql.OracleTypeSystem.HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) -> string!
+Poly.Extensions.PlSql.OracleTypeSystem.IsCatchAll(Poly.Introspection.ITypeDefinition? exceptionType, bool hasFilter) -> bool
+Poly.Extensions.PlSql.OracleTypeSystem.IsVoid(Poly.Introspection.ITypeDefinition! type) -> bool
+Poly.Extensions.PlSql.OracleTypeSystem.Language.get -> string!
+Poly.Extensions.PlSql.OracleTypeSystem.Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> bool
+Poly.Extensions.PlSql.OracleTypeSystem.TaskLikeOf(Poly.Introspection.ITypeDefinition! type) -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Extensions.PlSql.OracleTypeSystem.TransactionActionOf(Poly.Introspection.ITypeMember! member) -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction

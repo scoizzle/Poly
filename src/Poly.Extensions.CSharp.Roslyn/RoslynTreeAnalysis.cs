@@ -39,11 +39,13 @@ internal sealed class RoslynTreeDocument {
     public required IReadOnlyList<RoslynGap> Gaps { get; init; }
     public required AnalysisResult Analysis { get; init; }
     public required IReadOnlyList<ConversionFact> TreeFacts { get; init; }
+    public required IReadOnlyList<FailurePathFact> TreeFailures { get; init; }
 }
 
 internal sealed class RoslynTreeReport {
     public List<RoslynTreeDocument> Documents { get; } = [];
     public List<ConversionFact> TreeDerivedFacts { get; } = [];
+    public List<FailurePathFact> TreeDerivedFailures { get; } = [];
     public List<RoslynGap> Gaps { get; } = [];
 }
 
@@ -55,15 +57,11 @@ internal static class RoslynTreeAnalyzer {
         var types = new RoslynTypeSystem(compilation);
         var lowering = new RoslynLowering(document, tree, model, compilation, types, cancellationToken);
         var lowered = lowering.Lower();
-        // Local wiring until Poly.Extensions.Ingestion's shared post-lowering seam lands.
-        var analyzer = new AnalyzerBuilder()
-            .AddAnalyzer(new RoslynBinder(lowered.Types, lowered.Members, lowered.Constants))
-            .UseConversionMetadata()
-            .Build();
-        var analysis = analyzer.Analyze(
-            lowered.Root,
-            settings: AnalysisSettings.Default.With<ITypeSystem>(types));
+        // The shared post-lowering seam: the binder publishes resolved facts, then the shared passes read them.
+        var analysis = SharedPackageAnalysis.Analyze(
+            lowered.Root, types, new RoslynBinder(lowered.Types, lowered.Members, lowered.Constants));
         var facts = new List<ConversionFact>();
+        var failures = new List<FailurePathFact>();
         var gaps = lowered.Gaps.ToList();
         foreach (var conversion in analysis.GetConversions()) {
             cancellationToken.ThrowIfCancellationRequested();
@@ -87,12 +85,33 @@ internal static class RoslynTreeAnalyzer {
                     fact.Traits | ConversionTraits.UnsoundRegion, fact.Method, fact.Member, fact.Constant, fact.Occurrence);
             facts.Add(fact);
         }
+        foreach (var failure in analysis.GetFailurePaths()) {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!lowered.Sites.TryGetValue((failure.Node.Id, true), out var site)) {
+                var location = failure.Node.Location;
+                gaps.Add(new RoslynGap(
+                    $"failure-node:{failure.Node.GetType().Name}", "tree-unsited", document,
+                    location is { } located
+                        ? new SourceSpan(document, located.Line, located.Column, located.EndLine, located.EndColumn)
+                        : null,
+                    null));
+                continue;
+            }
+            var fact = FailurePathFactAdapter.From(failure, RoslynCSharpFrontEnd.LanguageName, site.Span, site.Member);
+            if (site.Member is not null && errorMembers?.Contains(site.Member) == true) {
+                fact = new FailurePathFact(fact.Language, fact.Span, fact.Member, fact.Kind, fact.Site, fact.Category,
+                    fact.Handler, fact.Propagation, fact.Crossing, fact.Traits | FailurePathTraits.UnsoundRegion,
+                    fact.Code, fact.Severity, fact.Message, fact.Transaction, fact.Occurrence);
+            }
+            failures.Add(fact);
+        }
         return new RoslynTreeDocument {
             Document = document,
             Root = lowered.Root,
             Gaps = gaps,
             Analysis = analysis,
             TreeFacts = facts,
+            TreeFailures = failures,
         };
     }
 }

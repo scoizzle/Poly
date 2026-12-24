@@ -139,3 +139,12 @@ Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.IsPredefinedOperator(Poly.I
 Poly.Extensions.CSharp.CSharpTokenKind.DotDot = 117 -> Poly.Extensions.CSharp.CSharpTokenKind
 Poly.Extensions.CSharp.CSharpTypeSystem.DeclaredNullState(Poly.Introspection.ITypeDefinition! definition, bool annotated) -> Poly.Interpretation.Analysis.Nullability.NullState
 Poly.Extensions.CSharp.CSharpTypeSystem.IsReferenceType(Poly.Introspection.ITypeDefinition! definition) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.ClassifyCall(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallKind
+Poly.Extensions.CSharp.CSharpTypeSystem.ExceptionName(Poly.Introspection.ITypeDefinition? exceptionType) -> string?
+Poly.Extensions.CSharp.CSharpTypeSystem.HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) -> string!
+Poly.Extensions.CSharp.CSharpTypeSystem.IsCatchAll(Poly.Introspection.ITypeDefinition? exceptionType, bool hasFilter) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.IsVoid(Poly.Introspection.ITypeDefinition! type) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.Language.get -> string!
+Poly.Extensions.CSharp.CSharpTypeSystem.Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.TaskLikeOf(Poly.Introspection.ITypeDefinition! type) -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Extensions.CSharp.CSharpTypeSystem.TransactionActionOf(Poly.Introspection.ITypeMember! member) -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction

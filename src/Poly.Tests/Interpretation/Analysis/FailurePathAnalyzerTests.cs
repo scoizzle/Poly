@@ -1,0 +1,334 @@
+using Microsoft.CodeAnalysis.CSharp;
+
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
+using Poly.Extensions.CSharp.Roslyn;
+using Poly.Extensions.Ingestion;
+using Poly.Extensions.PlSql;
+using Poly.Extensions.PlSql.Binding;
+using Poly.Interpretation.Analysis.Semantics;
+using Poly.Tests.Ingestion;
+using Poly.Tests.PlSql;
+using Poly.Tests.TestHelpers;
+
+namespace Poly.Tests.Interpretation.Analysis;
+
+public class FailurePathAnalyzerTests {
+    private static (IngestResult Result, AnalysisResult Analysis, RoslynTreeDocument Document) Analyze(string source) {
+        using var package = new RoslynPackage(("A.cs", source));
+        var request = new SourcePackageRequest("Demo", package.Root, package.Documents, references: RoslynPackage.Core);
+        var (result, report) = new RoslynCSharpFrontEnd().IngestWithTreeReport(request);
+        var document = report.Documents.Single();
+        return (result, document.Analysis, document);
+    }
+
+    private static IEnumerable<Node> Descendants(Node node) {
+        yield return node;
+        foreach (var child in node.Children)
+            foreach (var descendant in Descendants(child))
+                yield return descendant;
+    }
+
+    private static string RepoRoot() {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent) {
+            if (File.Exists(Path.Combine(directory.FullName, "Poly.slnx")))
+                return directory.FullName;
+        }
+        throw new DirectoryNotFoundException("Poly.slnx is not above the test output.");
+    }
+
+    private static CatchClause SingleClause(RoslynTreeDocument document) =>
+        Descendants(document.Root).OfType<TryCatchFinally>().First().CatchClauses!.First();
+
+    [Test]
+    public async Task EmptyCatch_ReportsSwallowedFailureWarningAndMetadata() {
+        const string source = "class C { void M() { try { } catch (System.Exception) { } } }";
+        var (result, analysis, document) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
+        await Assert.That(failure.Code).IsEqualTo("FLP0001");
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Warning);
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.empty");
+        await Assert.That(failure.Category).IsEqualTo("csharp.swallowed-failure");
+        await Assert.That(failure.Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(failure.Member).IsEqualTo("C.M()");
+        await Assert.That(failure.Handler).IsNotNull();
+        await Assert.That(failure.Handler!.CatchesAll).IsTrue();
+        await Assert.That(failure.Handler!.BodyEmpty).IsTrue();
+        await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
+        await Assert.That(failure.Handler!.ExceptionNames.ToArray()).IsEquivalentTo(["System.Exception"]);
+
+        await Assert.That(analysis.GetFailurePaths().Single()).IsEqualTo(analysis.GetFailurePathMetadata(SingleClause(document).Body));
+        await Assert.That(analysis.FindFailurePaths(FailurePathKind.SwallowedFailure).Count).IsEqualTo(1);
+        await Assert.That(analysis.FindFailurePaths(FailurePathKind.ExceptionOriginLost)).IsEmpty();
+        var diagnostic = analysis.Diagnostics.Single(static item => item.Code == "FLP0001");
+        await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Warning);
+        await Assert.That(diagnostic.Node).IsEqualTo(SingleClause(document).Body);
+        var catalog = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!;
+        await Assert.That(catalog.Candidates.Count).IsEqualTo(1);
+        await Assert.That(catalog.Findings.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task CatchAllNonEmptyNormalReturn_IsWarningAtReturnsNormallySite() {
+        const string source = "class C { void M() { try { } catch (System.Exception) { System.Console.WriteLine(\"x\"); } } }";
+        var (result, _, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Warning);
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.returns-normally");
+        await Assert.That(failure.Handler!.BodyEmpty).IsFalse();
+        await Assert.That(failure.Handler!.CatchesAll).IsTrue();
+        await Assert.That(failure.Handler!.HasFilter).IsFalse();
+        await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
+    }
+
+    [Test]
+    public async Task SpecificTypedNonEmptyNormalReturn_IsHint() {
+        const string source = "class C { void M() { try { } catch (System.InvalidOperationException) { System.Console.WriteLine(\"x\"); } } }";
+        var (result, _, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Hint);
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.returns-normally");
+        await Assert.That(failure.Handler!.CatchesAll).IsFalse();
+        await Assert.That(failure.Handler!.ExceptionNames.ToArray()).IsEquivalentTo(["System.InvalidOperationException"]);
+        await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
+    }
+
+    [Test]
+    public async Task ReturnWithValue_IsReturnsValueOutcome() {
+        const string source = "class C { int M() { try { return 0; } catch { return 1; } } }";
+        var (result, _, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsValue);
+        await Assert.That(failure.Handler!.BodyEmpty).IsFalse();
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.returns-normally");
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Warning);
+    }
+
+    [Test]
+    public async Task ReturnWithoutValue_IsReturnsNormallyOutcome() {
+        const string source = "class C { void M() { try { } catch { return; } } }";
+        var (result, _, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
+        await Assert.That(failure.Handler!.BodyEmpty).IsFalse();
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.returns-normally");
+    }
+
+    [Test]
+    public async Task FilteredCatch_IsNotCatchAll() {
+        const string source = "class C { void M(int x) { try { } catch (System.Exception) when (x > 0) { System.Console.WriteLine(\"x\"); } } }";
+        var (result, _, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Hint);
+        await Assert.That(failure.Handler!.HasFilter).IsTrue();
+        await Assert.That(failure.Handler!.CatchesAll).IsFalse();
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.returns-normally");
+    }
+
+    [Test]
+    public async Task FilterExpression_ConversionsAreRecorded() {
+        const string source = """
+            class C {
+                long M() {
+                    long x = 0;
+                    try { return 0; }
+                    catch (System.Exception) when ((x = 1) > 0) { return x; }
+                    return x;
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var line = source.Split('\n').ToList().FindIndex(static text => text.Contains("when", StringComparison.Ordinal)) + 1;
+        var filterConversion = result.Conversions.Single(static conversion =>
+            conversion is { SourceType: "int", TargetType: "long", Site: "assignment" });
+        await Assert.That(filterConversion.Span.Line).IsEqualTo(line);
+    }
+
+    [Test]
+    public async Task LocalSourceHelperCall_ClearsFindingAndRecordsCandidate() {
+        const string source = "class C { void M() { try { } catch (System.Exception) { Helper(); } } void Helper() { } }";
+        var (result, analysis, document) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+        var catalog = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!;
+        await Assert.That(catalog.Findings).IsEmpty();
+        var candidate = catalog.Candidates.Single();
+        await Assert.That(candidate.Propagation).IsEqualTo(FailurePropagation.Unknown);
+        await Assert.That(candidate.Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
+        await Assert.That(candidate.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
+        await Assert.That(candidate.Site).IsEqualTo("csharp.catch.returns-normally");
+        await Assert.That(analysis.Diagnostics.Any(static item => item.Code == "FLP0001")).IsFalse();
+        await Assert.That(analysis.GetFailurePathMetadata(SingleClause(document).Body)!.Clearance)
+            .IsEqualTo(FailurePathClearance.UnknownCallee);
+    }
+
+    [Test]
+    public async Task EmptyStatementAndNestedEmptyBlock_AreBodyEmpty() {
+        const string source = "class C { void A() { try { } catch { ; } } void B() { try { } catch { { } } } }";
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Failures.Count).IsEqualTo(2);
+        await Assert.That(result.Failures.All(static fact =>
+                fact is { Site: "csharp.catch.empty", Severity: FailurePathSeverity.Warning }
+                && fact.Handler is { BodyEmpty: true, Outcome: FailureHandlerOutcome.ReturnsNormally }))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task NestedHandlers_AreIndependentFindings() {
+        const string source = """
+            class C {
+                void M() {
+                    try { }
+                    catch (System.Exception) {
+                        try { }
+                        catch (System.InvalidOperationException) { System.Console.WriteLine("inner"); }
+                    }
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Failures.Count).IsEqualTo(2);
+        await Assert.That(result.Failures[0].Severity).IsEqualTo(FailurePathSeverity.Warning);
+        await Assert.That(result.Failures[0].Site).IsEqualTo("csharp.catch.returns-normally");
+        await Assert.That(result.Failures[1].Severity).IsEqualTo(FailurePathSeverity.Hint);
+        await Assert.That(result.Failures[1].Site).IsEqualTo("csharp.catch.returns-normally");
+        await Assert.That(result.Failures.Select(static fact => fact.Member).Distinct().Single()).IsEqualTo("C.M()");
+    }
+
+    [Test]
+    public async Task OpaqueExtensionNodeOnNormalPath_ClearsFinding() {
+        const string source = "class C { void M() { try { } catch (System.Exception) { lock (this) { } } } }";
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        var candidate = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates.Single();
+        await Assert.That(candidate.Propagation).IsEqualTo(FailurePropagation.Unknown);
+        await Assert.That(candidate.Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
+    }
+
+    [Test]
+    public async Task AllPathsThrow_ProduceNoFindingOrCandidate() {
+        const string source = """
+            class C {
+                void A() { try { } catch { throw; } }
+                void B() { try { } catch { throw new System.InvalidOperationException(); } }
+                void D(bool b) { try { } catch { if (b) throw; else throw new System.InvalidOperationException(); } }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+        var catalog = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!;
+        await Assert.That(catalog.Candidates).IsEmpty();
+    }
+
+    [Test]
+    public async Task PlSqlIngest_StillProducesConversionsAndNoFailureFindings() {
+        const string source = "CREATE PROCEDURE p IS n NUMBER := '1'; BEGIN n := '2'; EXCEPTION WHEN OTHERS THEN NULL; END;\n/\n";
+        using var package = new PlSqlSourcePackage(("a.sql", source));
+        var result = package.Ingest();
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(result.Conversions.Count(static fact => fact is { SourceType: "CHAR(1)", TargetType: "NUMBER" })).IsEqualTo(2);
+        await Assert.That(result.Conversions.All(static fact => fact.Language == "plsql")).IsTrue();
+    }
+
+    [Test]
+    public async Task PublicFixture_DisposeHelper_HasSwallowedCatchAndRecordedCoverage() {
+        var fixture = Path.Combine(RepoRoot(), "src/Poly.Tests/Fixtures/PublicSources/csharp/Polly/DisposeHelper.cs.txt");
+        using var package = new RoslynPackage(("A.cs", ""));
+        File.Copy(fixture, Path.Combine(package.Root, "A.cs"), overwrite: true);
+        var first = package.Ingest();
+        var second = package.Ingest();
+        await Assert.That(first.Failures.Select(static fact => fact.Id).SequenceEqual(second.Failures.Select(static fact => fact.Id))).IsTrue();
+        var failure = first.Failures.Single();
+        await Assert.That(failure.Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
+        await Assert.That(failure.Code).IsEqualTo("FLP0001");
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Warning);
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.empty");
+        await Assert.That(failure.Category).IsEqualTo("csharp.swallowed-failure");
+        await Assert.That(failure.Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(failure.Handler!.CatchesAll).IsTrue();
+        await Assert.That(failure.Handler!.BodyEmpty).IsTrue();
+        await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
+        await Assert.That(failure.Member).IsEqualTo("Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)");
+        await Assert.That(failure.Span.Document).IsEqualTo("A.cs");
+        await Assert.That(failure.Span.Line).IsEqualTo(36);
+        (CoverageEntryKind Kind, string Construct, string Code, string? Document, int? Line, string? Member)[] coverage = [
+            .. first.Coverage.Entries.Select(static entry => (entry.Kind, entry.Construct, entry.Code, entry.Document, entry.Span?.Line, entry.Member)),
+        ];
+        (CoverageEntryKind, string, string, string?, int?, string?)[] expectedCoverage = [
+            (CoverageEntryKind.DocumentHasErrors, "compilation", "CS0246", "A.cs", 7, null),
+            (CoverageEntryKind.DocumentHasErrors, "compilation", "CS0161", "A.cs", 7, null),
+            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression:invocation-target", "not-lowered", "A.cs", 16,
+                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
+            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression:invocation-target", "not-lowered", "A.cs", 20,
+                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
+            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression:invocation-target", "not-lowered", "A.cs", 27,
+                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
+            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression", "no-operation", "A.cs", 31,
+                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
+            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression:invocation-target", "not-lowered", "A.cs", 31,
+                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
+            (CoverageEntryKind.ConstructNotWalked, "InvocationExpression", "invalid", "A.cs", 31,
+                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
+        ];
+        await Assert.That(coverage.SequenceEqual(expectedCoverage)).IsTrue();
+        await Assert.That(first.Coverage.IsComplete).IsFalse();
+        await Assert.That(second.Coverage.Entries.Select(static entry => (entry.Kind, entry.Construct, entry.Code, entry.Document, entry.Span?.Line, entry.Member))
+            .SequenceEqual(expectedCoverage)).IsTrue();
+        await Assert.That(first.Conversions.Count).IsEqualTo(second.Conversions.Count);
+    }
+
+    [Test]
+    public async Task PublicFixture_PlSql_StillIngestsItsConversions() {
+        var fixture = Path.Combine(RepoRoot(), "src/Poly.Tests/Fixtures/PublicSources/plsql/utPLSQL/ut_metadata.pkb.txt");
+        using var package = new PlSqlSourcePackage(("ut_metadata.pkb", File.ReadAllText(fixture)));
+        var first = package.Ingest();
+        var second = package.Ingest();
+        await Assert.That(first.Failures).IsEmpty();
+        await Assert.That(first.Conversions.Count).IsGreaterThan(0);
+        await Assert.That(first.Conversions.Select(static fact => fact.Id).SequenceEqual(second.Conversions.Select(static fact => fact.Id))).IsTrue();
+        await Assert.That(first.Coverage.IsComplete).IsEqualTo(second.Coverage.IsComplete);
+    }
+
+    [Test]
+    public async Task Rules_CSharpAndOracle_AnswerTheContract() {
+        var compilation = CSharpCompilation.Create("Demo", references: RoslynReferences.Core);
+        var types = new RoslynTypeSystem(compilation);
+        var csharp = types.Rule<IFailurePathRules>()!;
+        await Assert.That(csharp.Language).IsEqualTo("csharp");
+        await Assert.That(csharp.Supports(FailurePathKind.SwallowedFailure)).IsTrue();
+        await Assert.That(csharp.Supports(FailurePathKind.ExceptionOriginLost)).IsFalse();
+        await Assert.That(csharp.Supports(FailurePathKind.UnobservedTask)).IsFalse();
+        await Assert.That(csharp.Supports(FailurePathKind.AsyncVoid)).IsFalse();
+        await Assert.That(csharp.Supports(FailurePathKind.TransactionInHandler)).IsFalse();
+        await Assert.That(csharp.Supports(FailurePathKind.BoundaryReachability)).IsFalse();
+        await Assert.That(csharp.IsCatchAll(null, false)).IsTrue();
+        await Assert.That(csharp.IsCatchAll(null, true)).IsFalse();
+        await Assert.That(csharp.HandlerSite(true, false, false)).IsEqualTo("csharp.catch.empty");
+        await Assert.That(csharp.HandlerSite(false, false, false)).IsEqualTo("csharp.catch.returns-normally");
+        await Assert.That(csharp.ClassifyCall(null)).IsEqualTo(FailureCallKind.Unknown);
+        await Assert.That(csharp.TaskLikeOf(types.Resolve("System.Threading.Tasks.Task")!)).IsEqualTo(FailureTaskKind.Task);
+        await Assert.That(csharp.TaskLikeOf(types.Resolve("System.Threading.Tasks.Task`1")!)).IsEqualTo(FailureTaskKind.TaskOfT);
+        await Assert.That(csharp.TaskLikeOf(types.Resolve("System.Threading.Tasks.ValueTask")!)).IsEqualTo(FailureTaskKind.ValueTask);
+        await Assert.That(csharp.TaskLikeOf(types.Resolve("System.Threading.Tasks.ValueTask`1")!)).IsEqualTo(FailureTaskKind.ValueTaskOfT);
+        await Assert.That(csharp.TaskLikeOf(types.Resolve("System.String")!)).IsEqualTo(FailureTaskKind.None);
+        await Assert.That(csharp.IsVoid(types.Resolve("System.Void")!)).IsTrue();
+        await Assert.That(csharp.IsVoid(types.Resolve("System.String")!)).IsFalse();
+
+        var oracle = OracleTypeSystem.Shared.Rule<IFailurePathRules>()!;
+        await Assert.That(oracle.Language).IsEqualTo("plsql");
+        await Assert.That(oracle.Supports(FailurePathKind.SwallowedFailure)).IsFalse();
+        await Assert.That(oracle.IsCatchAll(null, false)).IsTrue();
+        await Assert.That(oracle.IsCatchAll(null, true)).IsFalse();
+        await Assert.That(oracle.HandlerSite(true, true, false)).IsEqualTo("plsql.handler.others-null");
+        await Assert.That(oracle.HandlerSite(true, false, false)).IsEqualTo("plsql.handler.empty-handler");
+        await Assert.That(oracle.ClassifyCall(null)).IsEqualTo(FailureCallKind.Unknown);
+        await Assert.That(oracle.TaskLikeOf(OracleTypeSystem.Shared.Resolve("NUMBER")!)).IsEqualTo(FailureTaskKind.None);
+        await Assert.That(oracle.TransactionActionOf(new OracleTransactionMember(OracleTransactionAction.Commit)))
+            .IsEqualTo(FailureTransactionAction.Commit);
+        await Assert.That(oracle.TransactionActionOf(new OracleTransactionMember(OracleTransactionAction.RollbackToSavepoint)))
+            .IsEqualTo(FailureTransactionAction.RollbackToSavepoint);
+    }
+}

@@ -1115,3 +1115,153 @@ static Poly.Interpretation.Analysis.Nullability.NullStates.IsNotNull(Poly.Interp
 static Poly.Interpretation.Analysis.Nullability.NullStates.Join(Poly.Interpretation.Analysis.Nullability.NullState left, Poly.Interpretation.Analysis.Nullability.NullState right) -> Poly.Interpretation.Analysis.Nullability.NullState
 static Poly.Interpretation.Analysis.Nullability.NullStates.MayBeNull(Poly.Interpretation.Analysis.Nullability.NullState state) -> bool
 static Poly.Interpretation.Analysis.Nullability.NullStates.Normalize(Poly.Interpretation.Analysis.Nullability.NullState state) -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Interpretation.Analysis.Semantics.FailureCallKind
+Poly.Interpretation.Analysis.Semantics.FailureCallKind.AlwaysRaises = 2 -> Poly.Interpretation.Analysis.Semantics.FailureCallKind
+Poly.Interpretation.Analysis.Semantics.FailureCallKind.None = 0 -> Poly.Interpretation.Analysis.Semantics.FailureCallKind
+Poly.Interpretation.Analysis.Semantics.FailureCallKind.Returns = 1 -> Poly.Interpretation.Analysis.Semantics.FailureCallKind
+Poly.Interpretation.Analysis.Semantics.FailureCallKind.Unknown = 3 -> Poly.Interpretation.Analysis.Semantics.FailureCallKind
+Poly.Interpretation.Analysis.Semantics.FailureCrossing
+Poly.Interpretation.Analysis.Semantics.FailureCrossing.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.FailureCrossing!
+Poly.Interpretation.Analysis.Semantics.FailureCrossing.Boundary.get -> string?
+Poly.Interpretation.Analysis.Semantics.FailureCrossing.Callee.get -> string?
+Poly.Interpretation.Analysis.Semantics.FailureCrossing.Condition.get -> string?
+Poly.Interpretation.Analysis.Semantics.FailureCrossing.CrossesCall.get -> bool
+Poly.Interpretation.Analysis.Semantics.FailureCrossing.CrossesCall.init -> void
+Poly.Interpretation.Analysis.Semantics.FailureCrossing.Deconstruct(out bool CrossesCall, out string? Callee, out string? Boundary, out string? Condition) -> void
+Poly.Interpretation.Analysis.Semantics.FailureCrossing.Equals(Poly.Interpretation.Analysis.Semantics.FailureCrossing? other) -> bool
+Poly.Interpretation.Analysis.Semantics.FailureCrossing.FailureCrossing(bool CrossesCall, string? Callee = null, string? Boundary = null, string? Condition = null) -> void
+Poly.Interpretation.Analysis.Semantics.FailureHandler
+Poly.Interpretation.Analysis.Semantics.FailureHandler.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.FailureHandler!
+Poly.Interpretation.Analysis.Semantics.FailureHandler.BodyEmpty.get -> bool
+Poly.Interpretation.Analysis.Semantics.FailureHandler.BodyEmpty.init -> void
+Poly.Interpretation.Analysis.Semantics.FailureHandler.CatchesAll.get -> bool
+Poly.Interpretation.Analysis.Semantics.FailureHandler.CatchesAll.init -> void
+Poly.Interpretation.Analysis.Semantics.FailureHandler.Deconstruct(out System.Collections.Generic.IReadOnlyList<string!>! ExceptionNames, out bool CatchesAll, out bool HasFilter, out bool BodyEmpty, out Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome Outcome) -> void
+Poly.Interpretation.Analysis.Semantics.FailureHandler.Equals(Poly.Interpretation.Analysis.Semantics.FailureHandler? other) -> bool
+Poly.Interpretation.Analysis.Semantics.FailureHandler.ExceptionNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Interpretation.Analysis.Semantics.FailureHandler.FailureHandler(System.Collections.Generic.IReadOnlyList<string!>! ExceptionNames, bool CatchesAll, bool HasFilter, bool BodyEmpty, Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome Outcome) -> void
+Poly.Interpretation.Analysis.Semantics.FailureHandler.HasFilter.get -> bool
+Poly.Interpretation.Analysis.Semantics.FailureHandler.HasFilter.init -> void
+Poly.Interpretation.Analysis.Semantics.FailureHandler.Outcome.get -> Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome
+Poly.Interpretation.Analysis.Semantics.FailureHandler.Outcome.init -> void
+Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome
+Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome.ReRaises = 2 -> Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome
+Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome.ReturnsNormally = 0 -> Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome
+Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome.ReturnsValue = 1 -> Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome
+Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome.ThrowsReplacement = 3 -> Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome
+Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome.Unknown = 4 -> Poly.Interpretation.Analysis.Semantics.FailureHandlerOutcome
+Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata
+Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata!
+Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.Candidates.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!>!
+Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.Equals(Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.FailurePathCatalogMetadata(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!>! candidates) -> void
+Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!>!
+Poly.Interpretation.Analysis.Semantics.FailurePathClearance
+Poly.Interpretation.Analysis.Semantics.FailurePathClearance.None = 0 -> Poly.Interpretation.Analysis.Semantics.FailurePathClearance
+Poly.Interpretation.Analysis.Semantics.FailurePathClearance.ProvenRaises = 1 -> Poly.Interpretation.Analysis.Semantics.FailurePathClearance
+Poly.Interpretation.Analysis.Semantics.FailurePathClearance.UnknownCallee = 2 -> Poly.Interpretation.Analysis.Semantics.FailurePathClearance
+Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.AsyncVoid = 3 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.BoundaryReachability = 5 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.ExceptionOriginLost = 1 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.SwallowedFailure = 0 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.TransactionInHandler = 4 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathKind.UnobservedTask = 2 -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Category.get -> string!
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Clearance.get -> Poly.Interpretation.Analysis.Semantics.FailurePathClearance
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Code.get -> string!
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Crossing.get -> Poly.Interpretation.Analysis.Semantics.FailureCrossing?
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Deconstruct(out Poly.AbstractSyntax.Node! Node, out Poly.Interpretation.Analysis.Semantics.FailurePathKind Kind, out string! Site, out string! Category, out Poly.Interpretation.Analysis.Semantics.FailurePathSeverity Severity, out string! Code, out string! Message, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out Poly.Interpretation.Analysis.Semantics.FailurePropagation Propagation, out Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, out Poly.Interpretation.Analysis.Semantics.FailurePathTraits Traits, out Poly.Interpretation.Analysis.Semantics.FailurePathClearance Clearance, out Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction) -> void
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Equals(Poly.Interpretation.Analysis.Semantics.FailurePathMetadata? other) -> bool
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.FailurePathMetadata(Poly.AbstractSyntax.Node! Node, Poly.Interpretation.Analysis.Semantics.FailurePathKind Kind, string! Site, string! Category, Poly.Interpretation.Analysis.Semantics.FailurePathSeverity Severity, string! Code, string! Message, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, Poly.Interpretation.Analysis.Semantics.FailurePropagation Propagation, Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, Poly.Interpretation.Analysis.Semantics.FailurePathTraits Traits, Poly.Interpretation.Analysis.Semantics.FailurePathClearance Clearance = Poly.Interpretation.Analysis.Semantics.FailurePathClearance.None, Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction = null) -> void
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Handler.get -> Poly.Interpretation.Analysis.Semantics.FailureHandler?
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Kind.get -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Message.get -> string!
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Node.get -> Poly.AbstractSyntax.Node!
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Propagation.get -> Poly.Interpretation.Analysis.Semantics.FailurePropagation
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Severity.get -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Site.get -> string!
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Traits.get -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Transaction.get -> Poly.Interpretation.Analysis.Semantics.FailureTransaction?
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseFailurePathAnalysis() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).FindFailurePaths(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!>!
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetFailurePathMetadata(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Analysis.Semantics.FailurePathMetadata?
+Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetFailurePaths() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!>!
+Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Hint = 1 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.FailurePathSeverity.Warning = 0 -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Interpretation.Analysis.Semantics.FailurePathTraits
+Poly.Interpretation.Analysis.Semantics.FailurePathTraits.Boundary = 4 -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
+Poly.Interpretation.Analysis.Semantics.FailurePathTraits.Conditional = 8 -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
+Poly.Interpretation.Analysis.Semantics.FailurePathTraits.Interprocedural = 2 -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
+Poly.Interpretation.Analysis.Semantics.FailurePathTraits.None = 0 -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
+Poly.Interpretation.Analysis.Semantics.FailurePathTraits.UnsoundRegion = 1 -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
+Poly.Interpretation.Analysis.Semantics.FailurePropagation
+Poly.Interpretation.Analysis.Semantics.FailurePropagation.Escapes = 0 -> Poly.Interpretation.Analysis.Semantics.FailurePropagation
+Poly.Interpretation.Analysis.Semantics.FailurePropagation.Replaced = 2 -> Poly.Interpretation.Analysis.Semantics.FailurePropagation
+Poly.Interpretation.Analysis.Semantics.FailurePropagation.Swallowed = 1 -> Poly.Interpretation.Analysis.Semantics.FailurePropagation
+Poly.Interpretation.Analysis.Semantics.FailurePropagation.Unknown = 4 -> Poly.Interpretation.Analysis.Semantics.FailurePropagation
+Poly.Interpretation.Analysis.Semantics.FailurePropagation.Unobserved = 3 -> Poly.Interpretation.Analysis.Semantics.FailurePropagation
+Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Interpretation.Analysis.Semantics.FailureTaskKind.None = 0 -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Interpretation.Analysis.Semantics.FailureTaskKind.Task = 1 -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Interpretation.Analysis.Semantics.FailureTaskKind.TaskOfT = 2 -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Interpretation.Analysis.Semantics.FailureTaskKind.ValueTask = 3 -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Interpretation.Analysis.Semantics.FailureTaskKind.ValueTaskOfT = 4 -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Interpretation.Analysis.Semantics.FailureTransaction
+Poly.Interpretation.Analysis.Semantics.FailureTransaction.<Clone>$() -> Poly.Interpretation.Analysis.Semantics.FailureTransaction!
+Poly.Interpretation.Analysis.Semantics.FailureTransaction.Action.get -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Interpretation.Analysis.Semantics.FailureTransaction.Deconstruct(out Poly.Interpretation.Analysis.Semantics.FailureTransactionAction Action, out string? Savepoint) -> void
+Poly.Interpretation.Analysis.Semantics.FailureTransaction.Equals(Poly.Interpretation.Analysis.Semantics.FailureTransaction? other) -> bool
+Poly.Interpretation.Analysis.Semantics.FailureTransaction.FailureTransaction(Poly.Interpretation.Analysis.Semantics.FailureTransactionAction Action, string? Savepoint = null) -> void
+Poly.Interpretation.Analysis.Semantics.FailureTransaction.Savepoint.get -> string?
+Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Interpretation.Analysis.Semantics.FailureTransactionAction.Commit = 1 -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Interpretation.Analysis.Semantics.FailureTransactionAction.None = 0 -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Interpretation.Analysis.Semantics.FailureTransactionAction.Rollback = 2 -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Interpretation.Analysis.Semantics.FailureTransactionAction.RollbackToSavepoint = 3 -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Interpretation.Analysis.Semantics.FailureTransactionAction.Savepoint = 4 -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.ClassifyCall(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallKind
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.ExceptionName(Poly.Introspection.ITypeDefinition? exceptionType) -> string?
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) -> string!
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.IsCatchAll(Poly.Introspection.ITypeDefinition? exceptionType, bool hasFilter) -> bool
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.IsVoid(Poly.Introspection.ITypeDefinition! type) -> bool
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.Language.get -> string!
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> bool
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.TaskLikeOf(Poly.Introspection.ITypeDefinition! type) -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Interpretation.Analysis.Semantics.IFailurePathRules.TransactionActionOf(Poly.Introspection.ITypeMember! member) -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+override Poly.Interpretation.Analysis.Semantics.FailureCrossing.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.FailureCrossing.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.FailureCrossing.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.FailureHandler.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.FailureHandler.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.FailureHandler.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.ToString() -> string!
+override Poly.Interpretation.Analysis.Semantics.FailureTransaction.Equals(object? obj) -> bool
+override Poly.Interpretation.Analysis.Semantics.FailureTransaction.GetHashCode() -> int
+override Poly.Interpretation.Analysis.Semantics.FailureTransaction.ToString() -> string!
+static Poly.Interpretation.Analysis.Semantics.FailureCrossing.operator !=(Poly.Interpretation.Analysis.Semantics.FailureCrossing? left, Poly.Interpretation.Analysis.Semantics.FailureCrossing? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailureCrossing.operator ==(Poly.Interpretation.Analysis.Semantics.FailureCrossing? left, Poly.Interpretation.Analysis.Semantics.FailureCrossing? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailureHandler.operator !=(Poly.Interpretation.Analysis.Semantics.FailureHandler? left, Poly.Interpretation.Analysis.Semantics.FailureHandler? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailureHandler.operator ==(Poly.Interpretation.Analysis.Semantics.FailureHandler? left, Poly.Interpretation.Analysis.Semantics.FailureHandler? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata? left, Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata? left, Poly.Interpretation.Analysis.Semantics.FailurePathCatalogMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.FailurePathMetadata? left, Poly.Interpretation.Analysis.Semantics.FailurePathMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailurePathMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.FailurePathMetadata? left, Poly.Interpretation.Analysis.Semantics.FailurePathMetadata? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.FindFailurePaths(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!>!
+static Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.GetFailurePathMetadata(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Analysis.Semantics.FailurePathMetadata?
+static Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.GetFailurePaths(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailurePathMetadata!>!
+static Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.UseFailurePathAnalysis(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+static Poly.Interpretation.Analysis.Semantics.FailureTransaction.operator !=(Poly.Interpretation.Analysis.Semantics.FailureTransaction? left, Poly.Interpretation.Analysis.Semantics.FailureTransaction? right) -> bool
+static Poly.Interpretation.Analysis.Semantics.FailureTransaction.operator ==(Poly.Interpretation.Analysis.Semantics.FailureTransaction? left, Poly.Interpretation.Analysis.Semantics.FailureTransaction? right) -> bool

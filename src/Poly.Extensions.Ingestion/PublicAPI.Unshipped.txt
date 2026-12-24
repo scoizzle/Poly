@@ -49,7 +49,6 @@ Poly.Extensions.Ingestion.ISourcePackageFrontEnd.Language.get -> string!
 Poly.Extensions.Ingestion.IngestResult
 Poly.Extensions.Ingestion.IngestResult.Conversions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ConversionFact!>!
 Poly.Extensions.Ingestion.IngestResult.Coverage.get -> Poly.Extensions.Ingestion.CoverageLedger!
-Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null) -> void
 Poly.Extensions.Ingestion.IngestResult.Package.get -> Poly.Extensions.Ingestion.SourcePackage!
 Poly.Extensions.Ingestion.IngestResult.Producer.get -> string!
 Poly.Extensions.Ingestion.SourceDocument
@@ -141,3 +140,35 @@ virtual Poly.Extensions.Ingestion.SourceSpan.EqualityContract.get -> System.Type
 virtual Poly.Extensions.Ingestion.SourceSpan.Equals(Poly.Extensions.Ingestion.SourceSpan? other) -> bool
 virtual Poly.Extensions.Ingestion.SourceSpan.Line.get -> int
 virtual Poly.Extensions.Ingestion.SourceSpan.PrintMembers(System.Text.StringBuilder! builder) -> bool
+Poly.Extensions.Ingestion.FailurePathFact
+Poly.Extensions.Ingestion.FailurePathFact.<Clone>$() -> Poly.Extensions.Ingestion.FailurePathFact!
+Poly.Extensions.Ingestion.FailurePathFact.Category.get -> string!
+Poly.Extensions.Ingestion.FailurePathFact.Code.get -> string!
+Poly.Extensions.Ingestion.FailurePathFact.Crossing.get -> Poly.Interpretation.Analysis.Semantics.FailureCrossing?
+Poly.Extensions.Ingestion.FailurePathFact.Deconstruct(out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string? Member, out Poly.Interpretation.Analysis.Semantics.FailurePathKind Kind, out string! Site, out string! Category, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out Poly.Interpretation.Analysis.Semantics.FailurePropagation Propagation, out Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, out Poly.Interpretation.Analysis.Semantics.FailurePathTraits Traits, out string! Code, out Poly.Interpretation.Analysis.Semantics.FailurePathSeverity Severity, out string? Message, out Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction, out int Occurrence) -> void
+Poly.Extensions.Ingestion.FailurePathFact.Equals(Poly.Extensions.Ingestion.FailurePathFact? other) -> bool
+Poly.Extensions.Ingestion.FailurePathFact.FailurePathFact(string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member, Poly.Interpretation.Analysis.Semantics.FailurePathKind Kind, string! Site, string! Category, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, Poly.Interpretation.Analysis.Semantics.FailurePropagation Propagation, Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, Poly.Interpretation.Analysis.Semantics.FailurePathTraits Traits, string! Code, Poly.Interpretation.Analysis.Semantics.FailurePathSeverity Severity, string? Message = null, Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction = null, int Occurrence = 0) -> void
+Poly.Extensions.Ingestion.FailurePathFact.Handler.get -> Poly.Interpretation.Analysis.Semantics.FailureHandler?
+Poly.Extensions.Ingestion.FailurePathFact.Id.get -> string!
+Poly.Extensions.Ingestion.FailurePathFact.Kind.get -> Poly.Interpretation.Analysis.Semantics.FailurePathKind
+Poly.Extensions.Ingestion.FailurePathFact.Language.get -> string!
+Poly.Extensions.Ingestion.FailurePathFact.Member.get -> string?
+Poly.Extensions.Ingestion.FailurePathFact.Message.get -> string?
+Poly.Extensions.Ingestion.FailurePathFact.Occurrence.get -> int
+Poly.Extensions.Ingestion.FailurePathFact.Propagation.get -> Poly.Interpretation.Analysis.Semantics.FailurePropagation
+Poly.Extensions.Ingestion.FailurePathFact.Severity.get -> Poly.Interpretation.Analysis.Semantics.FailurePathSeverity
+Poly.Extensions.Ingestion.FailurePathFact.Site.get -> string!
+Poly.Extensions.Ingestion.FailurePathFact.Span.get -> Poly.Extensions.Ingestion.SourceSpan!
+Poly.Extensions.Ingestion.FailurePathFact.Traits.get -> Poly.Interpretation.Analysis.Semantics.FailurePathTraits
+Poly.Extensions.Ingestion.FailurePathFact.Transaction.get -> Poly.Interpretation.Analysis.Semantics.FailureTransaction?
+Poly.Extensions.Ingestion.FailurePathFactAdapter
+Poly.Extensions.Ingestion.IngestResult.Failures.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>!
+Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null) -> void
+Poly.Extensions.Ingestion.SharedPackageAnalysis
+override Poly.Extensions.Ingestion.FailurePathFact.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.FailurePathFact.GetHashCode() -> int
+override Poly.Extensions.Ingestion.FailurePathFact.ToString() -> string!
+static Poly.Extensions.Ingestion.FailurePathFact.operator !=(Poly.Extensions.Ingestion.FailurePathFact? left, Poly.Extensions.Ingestion.FailurePathFact? right) -> bool
+static Poly.Extensions.Ingestion.FailurePathFact.operator ==(Poly.Extensions.Ingestion.FailurePathFact? left, Poly.Extensions.Ingestion.FailurePathFact? right) -> bool
+static Poly.Extensions.Ingestion.FailurePathFactAdapter.From(Poly.Interpretation.Analysis.Semantics.FailurePathMetadata! metadata, string! language, Poly.Extensions.Ingestion.SourceSpan! span, string? member = null) -> Poly.Extensions.Ingestion.FailurePathFact!
+static Poly.Extensions.Ingestion.SharedPackageAnalysis.Analyze(Poly.AbstractSyntax.Node! root, Poly.Introspection.ITypeSystem! typeSystem, params Poly.AbstractSyntax.Analysis.INodeAnalyzer![]! binders) -> Poly.AbstractSyntax.Analysis.AnalysisResult!

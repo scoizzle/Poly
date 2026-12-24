@@ -1,3 +1,5 @@
+using Poly.Interpretation.Analysis.Semantics;
+
 namespace Poly.Extensions.Ingestion;
 
 /// <summary>
@@ -10,9 +12,10 @@ public sealed class IngestResult {
     /// <param name="conversions">Every conversion found, in any order.</param>
     /// <param name="coverage">Everything that was not covered.</param>
     /// <param name="members">How many members were searched, or null when the front end does not count them.</param>
+    /// <param name="failures">Every failure-path finding found, in any order.</param>
     public IngestResult(
         SourcePackage package, string producer, IEnumerable<ConversionFact> conversions, CoverageLedger coverage,
-        int? members = null) {
+        int? members = null, IEnumerable<FailurePathFact>? failures = null) {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(producer);
         ArgumentNullException.ThrowIfNull(conversions);
@@ -21,12 +24,14 @@ public sealed class IngestResult {
         Producer = producer;
         Coverage = coverage;
         Conversions = Number(package, conversions);
+        Failures = NumberFailures(package, failures);
         Totals = CoverageTotals.Of(package, coverage, members);
     }
 
     public SourcePackage Package { get; }
     public string Producer { get; }
     public IReadOnlyList<ConversionFact> Conversions { get; }
+    public IReadOnlyList<FailurePathFact> Failures { get; }
     public CoverageLedger Coverage { get; }
     public CoverageTotals Totals { get; }
 
@@ -70,5 +75,82 @@ public sealed class IngestResult {
                 return order;
         }
         return 0;
+    }
+
+    private static IReadOnlyList<FailurePathFact> NumberFailures(
+        SourcePackage package, IEnumerable<FailurePathFact>? failures) {
+        if (failures is null)
+            return [];
+        var documents = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var facts = new List<FailurePathFact>();
+        foreach (var fact in failures.Order(FailureContentOrder)) {
+            if (fact.Language != package.Language)
+                throw new ArgumentException($"A '{fact.Language}' fact is not from a '{package.Language}' package.", nameof(failures));
+            if (!documents.Contains(fact.Span.Document))
+                throw new ArgumentException($"The package does not list '{fact.Span.Document}'.", nameof(failures));
+            var first = fact.WithOccurrence(0);
+            var occurrence = occurrences.GetValueOrDefault(first.Id);
+            occurrences[first.Id] = occurrence + 1;
+            facts.Add(first.WithOccurrence(occurrence));
+        }
+        return [.. facts];
+    }
+
+    private static readonly Comparer<FailurePathFact> FailureContentOrder = Comparer<FailurePathFact>.Create(static (left, right) => {
+        var order = SourceSpan.Compare(left.Span, right.Span);
+        if (order != 0)
+            return order;
+        order = CompareText(
+            (left.Language, right.Language), (left.Kind.ToString(), right.Kind.ToString()),
+            (left.Site, right.Site), (left.Member, right.Member), (left.Category, right.Category),
+            (left.Propagation.ToString(), right.Propagation.ToString()), (left.Traits.ToString(), right.Traits.ToString()),
+            (left.Code, right.Code), (left.Severity.ToString(), right.Severity.ToString()), (left.Message, right.Message));
+        if (order != 0)
+            return order;
+        order = CompareHandler(left.Handler, right.Handler);
+        if (order != 0)
+            return order;
+        order = CompareCrossing(left.Crossing, right.Crossing);
+        if (order != 0)
+            return order;
+        order = CompareTransaction(left.Transaction, right.Transaction);
+        return order != 0 ? order : left.Occurrence.CompareTo(right.Occurrence);
+    });
+
+    private static int CompareHandler(FailureHandler? left, FailureHandler? right) {
+        if (left is null || right is null)
+            return left is null ? right is null ? 0 : -1 : 1;
+        var order = CompareText(
+            (left.Outcome.ToString(), right.Outcome.ToString()),
+            (left.CatchesAll.ToString(), right.CatchesAll.ToString()),
+            (left.HasFilter.ToString(), right.HasFilter.ToString()),
+            (left.BodyEmpty.ToString(), right.BodyEmpty.ToString()));
+        if (order != 0)
+            return order;
+        order = left.ExceptionNames.Count.CompareTo(right.ExceptionNames.Count);
+        if (order != 0)
+            return order;
+        for (var i = 0; i < left.ExceptionNames.Count; i++) {
+            order = string.CompareOrdinal(left.ExceptionNames[i], right.ExceptionNames[i]);
+            if (order != 0)
+                return order;
+        }
+        return 0;
+    }
+
+    private static int CompareCrossing(FailureCrossing? left, FailureCrossing? right) {
+        if (left is null || right is null)
+            return left is null ? right is null ? 0 : -1 : 1;
+        return CompareText(
+            (left.CrossesCall.ToString(), right.CrossesCall.ToString()),
+            (left.Callee, right.Callee), (left.Boundary, right.Boundary), (left.Condition, right.Condition));
+    }
+
+    private static int CompareTransaction(FailureTransaction? left, FailureTransaction? right) {
+        if (left is null || right is null)
+            return left is null ? right is null ? 0 : -1 : 1;
+        return CompareText(
+            (left.Action.ToString(), right.Action.ToString()), (left.Savepoint, right.Savepoint));
     }
 }

@@ -85,6 +85,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             var compilation = Compile(request.Id, trees, references, settings, cancellationToken);
             var membersWithErrors = AddErrors(compilation, trees, ledger, cancellationToken);
             var facts = new List<ConversionFact>();
+            var failures = new List<FailurePathFact>();
             var members = 0;
             var report = new RoslynTreeReport();
             foreach (var tree in trees) {
@@ -107,7 +108,9 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 if (lowered is null)
                     continue;
                 facts.AddRange(lowered.TreeFacts);
+                failures.AddRange(lowered.TreeFailures);
                 report.TreeDerivedFacts.AddRange(lowered.TreeFacts);
+                report.TreeDerivedFailures.AddRange(lowered.TreeFailures);
                 report.Gaps.AddRange(lowered.Gaps);
             }
             foreach (var gap in report.Gaps) {
@@ -115,7 +118,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member));
             }
             return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
-                new CoverageLedger(ledger), members), report);
+                new CoverageLedger(ledger), members, failures), report);
         }
         finally {
             foreach (var metadata in references)

@@ -199,7 +199,7 @@ public sealed class PlSqlFailurePathTests {
     }
 
     [Test]
-    public async Task SourceHelperCall_ClearsHandlerCandidateAsUnknownCallee() {
+    public async Task SourceHelperCall_ReturningNormally_ReportsInterproceduralFinding() {
         const string source = """
             CREATE PROCEDURE p IS
               PROCEDURE helper IS
@@ -215,14 +215,19 @@ public sealed class PlSqlFailurePathTests {
             /
             """;
         var result = Read(source);
-        await Assert.That(result.Failures).IsEmpty();
+        var failure = result.Failures.Single();
+        var callable = result.Callables.Single(static item => item.Member.EndsWith("P.HELPER", StringComparison.Ordinal));
+        await Assert.That(failure.Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
+        await Assert.That(failure.Site).IsEqualTo("plsql.handler.no-reraise");
+        await Assert.That(failure.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(failure.Crossing!.CrossesCall).IsTrue();
+        await Assert.That(failure.Crossing.Callee).IsEqualTo(callable.Id);
+        await Assert.That(callable.ReturnsNormally).IsTrue();
+        await Assert.That(callable.Unknown).IsFalse();
         var (catalog, analysis) = AnalyzeTree(source);
-        await Assert.That(catalog.Findings).IsEmpty();
-        var candidate = catalog.Candidates.Single();
-        await Assert.That(candidate.Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
-        await Assert.That(candidate.Propagation).IsEqualTo(FailurePropagation.Unknown);
-        await Assert.That(candidate.Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
-        await Assert.That(analysis.Diagnostics.Any(static diagnostic => diagnostic.Code == "FLP0001")).IsFalse();
+        await Assert.That(catalog.Findings.Count).IsEqualTo(1);
+        await Assert.That(catalog.Candidates.Single().Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
+        await Assert.That(analysis.Diagnostics.Any(static diagnostic => diagnostic.Code == "FLP0001")).IsTrue();
     }
 
     [Test]
@@ -574,14 +579,22 @@ public sealed class PlSqlFailurePathTests {
     }
 
     [Test]
-    public async Task PublicFixture_UtRunner_ReRaiseHandlerGivesNoFinding() {
+    public async Task PublicFixture_UtRunner_HelperRollbackIsInterproceduralTransactionFinding() {
         var fixture = Path.Combine(RepoRoot(), "src/Poly.Tests/Fixtures/PublicSources/plsql/utPLSQL/ut_runner.pkb.txt");
         using var package = new PlSqlSourcePackage(("ut_runner.pkb", File.ReadAllText(fixture)));
         var first = package.Ingest();
         var second = package.Ingest();
         await Assert.That(first.Failures.Select(static fact => fact.Id).SequenceEqual(second.Failures.Select(static fact => fact.Id))).IsTrue();
         await Assert.That(first.Failures.Any(static fact => fact is { Site: "plsql.handler.no-reraise" } && (fact.Span.Line is 149 or 150))).IsFalse();
-        await Assert.That(first.Failures.Any(static fact => fact.Kind == FailurePathKind.TransactionInHandler)).IsFalse();
+        var transaction = first.Failures.Single(static fact => fact.Kind == FailurePathKind.TransactionInHandler);
+        var helper = first.Callables.Single(static callable => callable.Member.EndsWith("UT_RUNNER.FINISH_RUN", StringComparison.Ordinal));
+        await Assert.That(transaction.Span.Line).IsEqualTo(150);
+        await Assert.That(transaction.Site).IsEqualTo("plsql.handler.rollback");
+        await Assert.That(transaction.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(transaction.Crossing!.CrossesCall).IsTrue();
+        await Assert.That(transaction.Crossing.Callee).IsEqualTo(helper.Id);
+        await Assert.That(transaction.Transaction!.Action).IsEqualTo(FailureTransactionAction.Rollback);
+        await Assert.That(helper.Transactions.Any(static item => item.Action == FailureTransactionAction.Rollback)).IsTrue();
         await Assert.That(first.Coverage.IsComplete).IsFalse();
     }
 
@@ -632,5 +645,171 @@ public sealed class PlSqlFailurePathTests {
         var result = new Poly.Extensions.CSharp.Roslyn.RoslynCSharpFrontEnd().Ingest(request);
         await Assert.That(result.Failures.Any(static fact => fact.Language == "plsql" || fact.Site.StartsWith("plsql.", StringComparison.Ordinal))).IsFalse();
         await Assert.That(result.Failures.Single().Site).IsEqualTo("csharp.catch.empty");
+    }
+
+
+    // ── S7: interprocedural failure summaries within a package ──
+
+    [Test]
+    public async Task HelperAlwaysRaises_SuppressesSwallowedFinding() {
+        const string source = """
+            CREATE PROCEDURE p IS
+              PROCEDURE helper IS
+              BEGIN
+                raise_application_error(-20001, 'failed');
+              END;
+            BEGIN
+              NULL;
+            EXCEPTION
+              WHEN OTHERS THEN
+                helper;
+            END;
+            /
+            """;
+        var result = Read(source);
+        await Assert.That(result.Failures).IsEmpty();
+        var helper = result.Callables.Single(static item => item.Member.EndsWith("P.HELPER", StringComparison.Ordinal));
+        await Assert.That(helper.AlwaysRaises).IsTrue();
+        await Assert.That(helper.ReturnsNormally).IsFalse();
+        await Assert.That(helper.Unknown).IsFalse();
+    }
+
+    [Test]
+    public async Task HelperBareRaise_SuppressesSwallowedFinding() {
+        const string source = """
+            CREATE PROCEDURE p IS
+              PROCEDURE helper IS
+              BEGIN
+                RAISE;
+              END;
+            BEGIN
+              NULL;
+            EXCEPTION
+              WHEN OTHERS THEN
+                helper;
+            END;
+            /
+            """;
+        var result = Read(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(result.Callables.Single(static item => item.Member.EndsWith("P.HELPER", StringComparison.Ordinal)).AlwaysRaises).IsTrue();
+    }
+
+    [Test]
+    public async Task HelperWithUnknownExternalCall_RemainsCleared() {
+        const string source = """
+            CREATE PROCEDURE p IS
+              PROCEDURE helper IS
+              BEGIN
+                no_such_package.do_thing;
+              END;
+            BEGIN
+              NULL;
+            EXCEPTION
+              WHEN OTHERS THEN
+                helper;
+            END;
+            /
+            """;
+        var result = Read(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(result.Callables.Single(static item => item.Member.EndsWith("P.HELPER", StringComparison.Ordinal)).Unknown).IsTrue();
+    }
+
+    [Test]
+    public async Task RecursiveHelper_TerminatesWithSafeSummary() {
+        const string source = """
+            CREATE PROCEDURE p IS
+              PROCEDURE helper IS
+              BEGIN
+                helper;
+              END;
+            BEGIN
+              NULL;
+            EXCEPTION
+              WHEN OTHERS THEN
+                helper;
+            END;
+            /
+            """;
+        var result = Read(source);
+        await Assert.That(result.Failures).IsEmpty();
+        var helper = result.Callables.Single(static item => item.Member.EndsWith("P.HELPER", StringComparison.Ordinal));
+        await Assert.That(helper.Unknown).IsTrue();
+        await Assert.That(helper.ReturnsNormally).IsFalse();
+        await Assert.That(helper.AlwaysRaises).IsFalse();
+    }
+
+    [Test]
+    [Arguments("COMMIT;", "plsql.handler.commit", FailurePathSeverity.Warning, FailureTransactionAction.Commit, null)]
+    [Arguments("ROLLBACK TO SAVEPOINT sp1;", "plsql.handler.rollback-to-savepoint", FailurePathSeverity.Hint, FailureTransactionAction.RollbackToSavepoint, "SP1")]
+    public async Task HelperTransactionInHandler_ReportsInterproceduralTransaction(
+        string statement, string site, FailurePathSeverity severity, FailureTransactionAction action, string? savepoint) {
+        var result = Read($"""
+            CREATE PROCEDURE p IS
+              PROCEDURE helper IS
+              BEGIN
+                {statement}
+              END;
+            BEGIN
+              NULL;
+            EXCEPTION
+              WHEN OTHERS THEN
+                helper;
+            END;
+            /
+            """);
+        var helper = result.Callables.Single(static item => item.Member.EndsWith("P.HELPER", StringComparison.Ordinal));
+        var transaction = result.Failures.Single(static fact => fact.Kind == FailurePathKind.TransactionInHandler);
+        await Assert.That(transaction.Site).IsEqualTo(site);
+        await Assert.That(transaction.Severity).IsEqualTo(severity);
+        await Assert.That(transaction.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(transaction.Crossing!.CrossesCall).IsTrue();
+        await Assert.That(transaction.Crossing.Callee).IsEqualTo(helper.Id);
+        await Assert.That(transaction.Transaction!.Action).IsEqualTo(action);
+        await Assert.That(transaction.Transaction.Savepoint).IsEqualTo(savepoint);
+        await Assert.That(helper.Transactions.Any(item => item.Action == action && item.Savepoint == savepoint)).IsTrue();
+        var swallowed = result.Failures.Single(static fact => fact.Kind == FailurePathKind.SwallowedFailure);
+        await Assert.That(swallowed.Crossing!.Callee).IsEqualTo(helper.Id);
+    }
+
+    [Test]
+    public async Task PackageSpecAndBody_ShareCallableId_AndOverloadsAreDistinct() {
+        const string source = """
+            CREATE PACKAGE k AS
+              PROCEDURE p(x NUMBER);
+              PROCEDURE p(x VARCHAR2);
+            END;
+            /
+            CREATE PACKAGE BODY k AS
+              PROCEDURE p(x NUMBER) IS
+              BEGIN
+                NULL;
+              END;
+              PROCEDURE p(x VARCHAR2) IS
+              BEGIN
+                NULL;
+              END;
+            END;
+            /
+            CREATE PROCEDURE caller IS
+            BEGIN
+              NULL;
+            EXCEPTION
+              WHEN OTHERS THEN
+                k.p(1);
+            END;
+            /
+            """;
+        var result = Read(source);
+        var overloads = result.Callables.Where(static item => item.Member.EndsWith("K.P", StringComparison.Ordinal)).ToArray();
+        await Assert.That(overloads.Length).IsEqualTo(2);
+        await Assert.That(overloads[0].Id).IsNotEqualTo(overloads[1].Id);
+        await Assert.That(overloads.Select(static item => string.Join(",", item.ParameterTypes)).Order().SequenceEqual(["NUMBER", "VARCHAR2"])).IsTrue();
+        await Assert.That(overloads.All(static item => item.ReturnsNormally && !item.Unknown)).IsTrue();
+        var number = overloads.Single(static item => item.ParameterTypes.SequenceEqual(["NUMBER"]));
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(failure.Crossing!.Callee).IsEqualTo(number.Id);
     }
 }

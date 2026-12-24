@@ -775,7 +775,8 @@ internal sealed partial class RoslynLowering {
             }
             var method = new MethodDefinitionNode(symbol.Name, returnType, parameters, body,
                 IsStatic: symbol.IsStatic, AccessModifier: RoslynMethod.AccessModifierOf(symbol));
-            return (MethodDefinitionNode)Stamp(method, declaration, ConversionSites.Operand, type: symbol.ReturnType);
+            return (MethodDefinitionNode)Stamp(method, declaration, ConversionSites.Operand, type: symbol.ReturnType,
+                resolvedMember: new RoslynMethod(symbol, _types));
         }
         finally {
             _currentMember = previous;

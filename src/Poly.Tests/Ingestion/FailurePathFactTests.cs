@@ -191,4 +191,82 @@ public class FailurePathFactTests {
         await Assert.That(catalog.Findings.Count).IsEqualTo(1);
         await Assert.That(catalog.Findings[0]).IsEqualTo(finding);
     }
+
+
+    private static CallableFact Callable(
+        string language = "csharp",
+        string member = "N.C.M",
+        IReadOnlyList<string>? parameters = null,
+        bool alwaysRaises = false,
+        bool returnsNormally = true,
+        bool unknown = false,
+        IReadOnlyList<string>? exceptions = null,
+        IReadOnlyList<FailureTransaction>? transactions = null,
+        IReadOnlyList<string>? edges = null) =>
+        new(language, member, parameters ?? [], alwaysRaises, returnsNormally, unknown,
+            exceptions ?? [], transactions ?? [], edges ?? []);
+
+    [Test]
+    public async Task CallableFact_IdentityIsStableAndSignatureAware() {
+        var baseline = Callable();
+        await Assert.That(baseline.Id).IsEqualTo(Callable().Id);
+        await Assert.That(baseline.Id).IsEqualTo(new FailureCallable("csharp", "N.C.M", []).Id);
+        await Assert.That(baseline.Signature).IsEqualTo("N.C.M()");
+        CallableFact[] changed = [
+            Callable(language: "plsql"),
+            Callable(member: "N.C.N"),
+            Callable(parameters: ["int"]),
+            Callable(parameters: ["int", "string"]),
+            Callable(parameters: ["long"]),
+        ];
+        await Assert.That(changed.Select(static fact => fact.Id).Distinct().Count()).IsEqualTo(changed.Length);
+        await Assert.That(changed.All(fact => fact.Id != baseline.Id)).IsTrue();
+    }
+
+    [Test]
+    public async Task CallableFact_IdAndOrder_ExcludeRootRevisionAndDiscoveryOrder() {
+        CallableFact[] found = [
+            Callable(member: "N.C.B", parameters: ["int"]),
+            Callable(member: "N.C.A", parameters: ["string"]),
+            Callable(member: "N.C.A", parameters: []),
+        ];
+        var package = new SourcePackage("Demo", "csharp", "/work/a", "r1", [new SourceDocument("src/A.cs", new string('a', 64))]);
+        var other = new SourcePackage("Demo", "csharp", "/other", "r2", [new SourceDocument("src/A.cs", new string('b', 64))]);
+        var first = new IngestResult(package, "test@1", [], CoverageLedger.Complete, callables: found);
+        var second = new IngestResult(other, "test@1", [], CoverageLedger.Complete, callables: found.Reverse());
+        await Assert.That(first.Callables.Select(static item => (item.Member, string.Join(",", item.ParameterTypes)))
+            .SequenceEqual([("N.C.A", ""), ("N.C.A", "string"), ("N.C.B", "int")])).IsTrue();
+        await Assert.That(second.Callables.Select(static item => item.Id).SequenceEqual(first.Callables.Select(static item => item.Id))).IsTrue();
+    }
+
+    [Test]
+    public async Task CallableFact_ValidationRefusesBlankValuesWrongLanguageAndDuplicates() {
+        await Assert.That(() => Callable(language: " ")).Throws<ArgumentException>();
+        await Assert.That(() => Callable(member: " ")).Throws<ArgumentException>();
+        await Assert.That(() => Callable(parameters: [""])).Throws<ArgumentException>();
+        await Assert.That(() => Callable(exceptions: [" "])).Throws<ArgumentException>();
+        var package = new SourcePackage("Demo", "csharp", "/work", null, [new SourceDocument("src/A.cs", new string('a', 64))]);
+        await Assert.That(() => new IngestResult(package, "test@1", [], CoverageLedger.Complete, callables: [Callable(language: "plsql")]))
+            .Throws<ArgumentException>();
+        await Assert.That(() => new IngestResult(package, "test@1", [], CoverageLedger.Complete, callables: [Callable(), Callable()]))
+            .Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task CallableFact_CopiesListsAndCarriesSummaryFields() {
+        var exceptions = new List<string> { "System.Exception" };
+        var transactions = new List<FailureTransaction> { new(FailureTransactionAction.Commit) };
+        var edges = new List<string> { "callee-id" };
+        var fact = Callable(alwaysRaises: false, returnsNormally: false, unknown: true, exceptions: exceptions,
+            transactions: transactions, edges: edges);
+        exceptions.Add("Other");
+        transactions.Add(new FailureTransaction(FailureTransactionAction.Rollback));
+        edges.Add("other");
+        await Assert.That(fact.ExceptionNames.SequenceEqual(["System.Exception"])).IsTrue();
+        await Assert.That(fact.Transactions.Count).IsEqualTo(1);
+        await Assert.That(fact.CallEdges.SequenceEqual(["callee-id"])).IsTrue();
+        await Assert.That(fact.Unknown).IsTrue();
+        await Assert.That(fact.AlwaysRaises).IsFalse();
+        await Assert.That(fact.ReturnsNormally).IsFalse();
+    }
 }

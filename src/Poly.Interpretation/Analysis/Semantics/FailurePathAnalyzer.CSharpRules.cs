@@ -136,11 +136,14 @@ internal sealed partial class FailurePathAnalyzer {
 
     private static void RecordFinding(
         AnalysisContext context, Node node, FailurePathWalk walk, FailurePathMetadata metadata) {
+        if (metadata.Caller is null)
+            metadata = metadata with { Caller = walk.CurrentCallableId };
         walk.AddCandidate(metadata);
         if (context.GetMetadata<FailurePathMetadata>(node) is null)
             context.SetMetadata(node, metadata);
         var severity = metadata.Severity == FailurePathSeverity.Warning
             ? DiagnosticSeverity.Warning : DiagnosticSeverity.Hint;
+        walk.ReportedDiagnostics.Add((node.Id, metadata.Code));
         context.ReportDiagnostic(node, severity, metadata.Message, metadata.Code);
     }
 }

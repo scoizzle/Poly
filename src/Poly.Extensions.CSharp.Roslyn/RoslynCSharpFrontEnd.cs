@@ -10,7 +10,9 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
+using Poly.AbstractSyntax;
 using Poly.Extensions.Ingestion;
+using Poly.Interpretation.Analysis.Semantics;
 
 using ExecutionStack = Poly.AbstractSyntax.Analysis.ExecutionStack;
 
@@ -90,6 +92,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             var facts = new List<ConversionFact>();
             var failures = new List<FailurePathFact>();
             var findings = new List<AnalysisFinding>();
+            var callables = new List<CallableFact>();
             var members = 0;
             var report = new RoslynTreeReport();
             foreach (var tree in trees) {
@@ -112,19 +115,65 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 if (lowered is null)
                     continue;
                 facts.AddRange(lowered.TreeFacts);
-                failures.AddRange(lowered.TreeFailures);
-                findings.AddRange(lowered.TreeFindings);
                 report.TreeDerivedFacts.AddRange(lowered.TreeFacts);
-                report.TreeDerivedFailures.AddRange(lowered.TreeFailures);
-                report.TreeDerivedFindings.AddRange(lowered.TreeFindings);
                 report.Gaps.AddRange(lowered.Gaps);
+            }
+            var catalogs = report.Documents
+                .Select(static document => document.Analysis.GetModuleMetadata<FailurePathCatalogMetadata>())
+                .OfType<FailurePathCatalogMetadata>()
+                .ToList();
+            if (catalogs.Count > 0) {
+                var resolution = FailurePathSummarizer.Resolve(catalogs);
+                var docFailures = report.Documents.ToDictionary(static document => document, static _ => new List<FailurePathFact>());
+                var docFailureFindings = report.Documents.ToDictionary(static document => document, static _ => new List<AnalysisFinding>());
+                var nodeDocuments = new Dictionary<NodeId, RoslynTreeDocument>();
+                foreach (var document in report.Documents) {
+                    foreach (var key in document.Sites.Keys) {
+                        if (key.IsImplicit)
+                            nodeDocuments[key.Node] = document;
+                    }
+                }
+                foreach (var failure in resolution.Findings) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!nodeDocuments.TryGetValue(failure.Node.Id, out var document))
+                        continue;
+                    if (!document.Sites.TryGetValue((failure.Node.Id, true), out var site)) {
+                        var location = failure.Node.Location;
+                        report.Gaps.Add(new RoslynGap(
+                            $"failure-node:{failure.Node.GetType().Name}", "tree-unsited", document.Document,
+                            location is { } located
+                                ? new SourceSpan(document.Document, located.Line, located.Column, located.EndLine, located.EndColumn)
+                                : null,
+                            null));
+                        continue;
+                    }
+                    var fact = FailurePathFactAdapter.From(failure, LanguageName, site.Span, site.Member);
+                    if (site.Member is not null && document.ErrorMembers?.Contains(site.Member) == true) {
+                        fact = new FailurePathFact(fact.Language, fact.Span, fact.Member, fact.Kind, fact.Site, fact.Category,
+                            fact.Handler, fact.Propagation, fact.Crossing, fact.Traits | FailurePathTraits.UnsoundRegion,
+                            fact.Code, fact.Severity, fact.Message, fact.Transaction, fact.Occurrence);
+                    }
+                    docFailures[document].Add(fact);
+                    docFailureFindings[document].Add(AnalysisFinding.ForFailure(fact));
+                }
+                foreach (var document in report.Documents) {
+                    var conversions = document.TreeFindings
+                        .Where(static finding => finding.FactKind == AnalysisFactKinds.Conversion).ToList();
+                    document.TreeFailures = docFailures[document];
+                    document.TreeFindings = [.. conversions, .. docFailureFindings[document]];
+                    findings.AddRange(document.TreeFindings);
+                    failures.AddRange(document.TreeFailures);
+                    report.TreeDerivedFailures.AddRange(document.TreeFailures);
+                    report.TreeDerivedFindings.AddRange(document.TreeFindings);
+                }
+                callables.AddRange(resolution.Callables.Select(CallableFactAdapter.From));
             }
             foreach (var gap in report.Gaps) {
                 ledger.Add(new CoverageLedgerEntry(
                     CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member));
             }
             return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
-                new CoverageLedger(ledger), members, failures, findings), report);
+                new CoverageLedger(ledger), members, failures, findings, callables), report);
         }
         finally {
             foreach (var metadata in references)

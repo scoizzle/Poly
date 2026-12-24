@@ -4,6 +4,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql.Binding;
@@ -107,8 +108,10 @@ internal sealed partial class PlSqlLowering {
         // Its header's types and defaults are found outside it, and belong to it.
         var header = new PlSqlScope(outer.Document, new(subprogram.Range.Start, subprogram.Range.Start), name: null, member, outer);
         var parameters = new List<Parameter>();
+        var oracleParameters = new List<OracleParameter>();
         foreach (var (i, formal) in (symbol?.Formals ?? []).Index()) {
             var type = TypeOf(formal.Variable);
+            oracleParameters.Add(new OracleParameter(i, formal.Variable.Name, type));
             var initializer = FirstDefault(formal, earlier?.Formals[i]);
             var value = initializer is null ? null : Lower(initializer, header);
             var parameter = new Parameter(formal.Variable.Name, TypeNode(type), value?.Node);
@@ -130,7 +133,13 @@ internal sealed partial class PlSqlLowering {
             body = new([LowerDeclarations(code.Declarations, scope), LowerCode(code, scope)]);
             _returned = outerReturn;
         }
-        _methods.Add(new(member ?? "subprogram", TypeNode(returned ?? OracleDefinition.NoValue), parameters, body, IsStatic: true));
+        var method = new MethodDefinitionNode(member ?? "subprogram", TypeNode(returned ?? OracleDefinition.NoValue),
+            parameters, body, IsStatic: true);
+        var callable = CallableOf(subprogram);
+        if (callable is not null)
+            _members.Add((method, new OracleRoutine(callable.QualifiedName, OracleDefinition.Source,
+                oracleParameters, returned ?? OracleDefinition.NoValue, callable)));
+        _methods.Add(method);
         return null;
     }
 

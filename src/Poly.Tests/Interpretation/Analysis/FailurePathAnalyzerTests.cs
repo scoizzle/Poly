@@ -148,21 +148,26 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
-    public async Task LocalSourceHelperCall_ClearsFindingAndRecordsCandidate() {
+    public async Task LocalSourceHelperCall_ReturningNormally_ReportsInterproceduralFinding() {
         const string source = "class C { void M() { try { } catch (System.Exception) { Helper(); } } void Helper() { } }";
         var (result, analysis, document) = Analyze(source);
-        await Assert.That(result.Failures).IsEmpty();
-        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
-        var catalog = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!;
-        await Assert.That(catalog.Findings).IsEmpty();
-        var candidate = catalog.Candidates.Single();
-        await Assert.That(candidate.Propagation).IsEqualTo(FailurePropagation.Unknown);
-        await Assert.That(candidate.Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
-        await Assert.That(candidate.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
-        await Assert.That(candidate.Site).IsEqualTo("csharp.catch.returns-normally");
-        await Assert.That(analysis.Diagnostics.Any(static item => item.Code == "FLP0001")).IsFalse();
-        await Assert.That(analysis.GetFailurePathMetadata(SingleClause(document).Body)!.Clearance)
-            .IsEqualTo(FailurePathClearance.UnknownCallee);
+        var failure = result.Failures.Single();
+        var callable = result.Callables.Single(static item => item.Member == "C.Helper");
+        await Assert.That(failure.Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.returns-normally");
+        await Assert.That(failure.Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(failure.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(failure.Crossing!.CrossesCall).IsTrue();
+        await Assert.That(failure.Crossing.Callee).IsEqualTo(callable.Id);
+        await Assert.That(callable.ReturnsNormally).IsTrue();
+        await Assert.That(callable.AlwaysRaises).IsFalse();
+        await Assert.That(callable.Unknown).IsFalse();
+        await Assert.That(analysis.GetFailurePaths().Single().Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(analysis.Diagnostics.Any(static item =>
+                item.Code == "FLP0001" && item.Severity == DiagnosticSeverity.Warning))
+            .IsTrue();
+        await Assert.That(analysis.GetFailurePathMetadata(SingleClause(document).Body)!.Crossing!.Callee)
+            .IsEqualTo(callable.Id);
     }
 
     [Test]
@@ -266,7 +271,7 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
-    public async Task ClearingCallsInsideLockAndChecked_ClearTheHandler() {
+    public async Task ClearingCallsInsideLockAndChecked_ReportInterproceduralFindings() {
         const string source = """
             class C {
                 object o = new object();
@@ -276,7 +281,11 @@ public class FailurePathAnalyzerTests {
             }
             """;
         var (result, analysis, _) = Analyze(source);
-        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(result.Failures.Count).IsEqualTo(2);
+        await Assert.That(result.Failures.All(static failure =>
+                failure.Traits.HasFlag(FailurePathTraits.Interprocedural)
+                && failure.Crossing is { CrossesCall: true, Callee: not null }))
+            .IsTrue();
         var candidates = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates;
         await Assert.That(candidates.Count).IsEqualTo(2);
         await Assert.That(candidates.All(static candidate =>
@@ -305,7 +314,7 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
-    public async Task AllBranchesClearing_ClearTheHandler() {
+    public async Task AllBranchesClearing_ReportInterproceduralFinding() {
         const string source = """
             class C {
                 int a;
@@ -315,14 +324,19 @@ public class FailurePathAnalyzerTests {
             }
             """;
         var (result, analysis, _) = Analyze(source);
-        await Assert.That(result.Failures).IsEmpty();
+        var failure = result.Failures.Single();
+        var callees = result.Callables.Select(static callable => callable.Id).ToHashSet(StringComparer.Ordinal);
+        await Assert.That(failure.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(failure.Crossing!.CrossesCall).IsTrue();
+        await Assert.That(callees.Contains(failure.Crossing.Callee!)).IsTrue();
         var candidate = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates.Single();
         await Assert.That(candidate.Propagation).IsEqualTo(FailurePropagation.Unknown);
         await Assert.That(candidate.Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
+        await Assert.That(candidate.ClearingPaths!.Count).IsEqualTo(2);
     }
 
     [Test]
-    public async Task DirectUnknownCallThenReturn_ClearsTheHandler() {
+    public async Task DirectUnknownCallThenReturn_ReportsInterproceduralFinding() {
         const string source = """
             class C {
                 void M() { try { } catch { Foo(); return; } }
@@ -330,7 +344,10 @@ public class FailurePathAnalyzerTests {
             }
             """;
         var (result, analysis, _) = Analyze(source);
-        await Assert.That(result.Failures).IsEmpty();
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(failure.Crossing!.CrossesCall).IsTrue();
+        await Assert.That(failure.Crossing.Callee).IsEqualTo(result.Callables.Single(static callable => callable.Member == "C.Foo").Id);
         var candidate = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates.Single();
         await Assert.That(candidate.Propagation).IsEqualTo(FailurePropagation.Unknown);
         await Assert.That(candidate.Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
@@ -1258,5 +1275,217 @@ public class FailurePathAnalyzerTests {
             Handler.Outcome: FailureHandlerOutcome.ReturnsNormally,
         })).IsTrue();
         await Assert.That(analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates.Count).IsEqualTo(3);
+    }
+
+    // ── S7: interprocedural failure summaries within a package ──
+
+    [Test]
+    public async Task HelperAlwaysThrows_SuppressesSwallowedFinding() {
+        const string source = """
+            class C {
+                void M() { try { } catch (System.Exception) { Thrower(); } }
+                void Thrower() { throw new System.InvalidOperationException(); }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+        var callable = result.Callables.Single(static item => item.Member == "C.Thrower");
+        await Assert.That(callable.AlwaysRaises).IsTrue();
+        await Assert.That(callable.ReturnsNormally).IsFalse();
+        await Assert.That(callable.Unknown).IsFalse();
+        await Assert.That(callable.ExceptionNames.SequenceEqual(["System.InvalidOperationException"])).IsTrue();
+    }
+
+    [Test]
+    public async Task HelperDoesNotReturnAttribute_SuppressesSwallowedFinding() {
+        const string source = """
+            class C {
+                void M() { try { } catch (System.Exception) { Thrower(); } }
+                [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+                void Thrower() { while (true) { } }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        var callable = result.Callables.Single(static item => item.Member == "C.Thrower");
+        await Assert.That(callable.AlwaysRaises).IsTrue();
+        await Assert.That(callable.Unknown).IsFalse();
+    }
+
+    [Test]
+    public async Task HelperChain_PropagatesReturnsNormallyAndAlwaysRaises() {
+        const string returnsSource = """
+            class C {
+                void M() { try { } catch (System.Exception) { A(); } }
+                void A() { B(); }
+                void B() { }
+            }
+            """;
+        var (returning, _, _) = Analyze(returnsSource);
+        var failure = returning.Failures.Single();
+        var a = returning.Callables.Single(static item => item.Member == "C.A");
+        var b = returning.Callables.Single(static item => item.Member == "C.B");
+        await Assert.That(failure.Crossing!.Callee).IsEqualTo(a.Id);
+        await Assert.That(a.ReturnsNormally).IsTrue();
+        await Assert.That(b.ReturnsNormally).IsTrue();
+        await Assert.That(a.CallEdges.SequenceEqual([b.Id])).IsTrue();
+
+        const string throwsSource = """
+            class C {
+                void M() { try { } catch (System.Exception) { A(); } }
+                void A() { B(); }
+                void B() { throw new System.InvalidOperationException(); }
+            }
+            """;
+        var (throwing, _, _) = Analyze(throwsSource);
+        await Assert.That(throwing.Failures).IsEmpty();
+        await Assert.That(throwing.Callables.Single(static item => item.Member == "C.A").AlwaysRaises).IsTrue();
+        await Assert.That(throwing.Callables.Single(static item => item.Member == "C.B").AlwaysRaises).IsTrue();
+    }
+
+    [Test]
+    public async Task UnresolvedAndMissingBodyHelpers_RemainCleared() {
+        const string missing = "class C { void M() { try { } catch { Missing(); } } }";
+        var (unresolved, _, _) = Analyze(missing);
+        await Assert.That(unresolved.Failures).IsEmpty();
+
+        const string missingBody = """
+            interface I { void H(); }
+            class C {
+                void M(I i) { try { } catch { i.H(); } }
+            }
+            """;
+        var (declared, _, _) = Analyze(missingBody);
+        await Assert.That(declared.Failures).IsEmpty();
+        await Assert.That(declared.Callables.Single(static item => item.Member == "I.H").Unknown).IsTrue();
+    }
+
+    [Test]
+    public async Task ConditionalHelperWithUnknownCall_RemainsCleared() {
+        const string source = """
+            class C {
+                void M(bool b) { try { } catch { Helper(b); } }
+                void Helper(bool b) { if (b) Missing(); }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(result.Callables.Single(static item => item.Member == "C.Helper").Unknown).IsTrue();
+    }
+
+    [Test]
+    public async Task DirectAndMutualRecursion_TerminateWithSafeUnknownSummary() {
+        const string direct = """
+            class C {
+                void M() { try { } catch { Rec(); } }
+                void Rec() { Rec(); }
+            }
+            """;
+        var (directResult, _, _) = Analyze(direct);
+        await Assert.That(directResult.Failures).IsEmpty();
+        var rec = directResult.Callables.Single(static item => item.Member == "C.Rec");
+        await Assert.That(rec.Unknown).IsTrue();
+        await Assert.That(rec.AlwaysRaises).IsFalse();
+        await Assert.That(rec.ReturnsNormally).IsFalse();
+
+        const string mutual = """
+            class C {
+                void M() { try { } catch { A(); } }
+                void A() { B(); }
+                void B() { A(); }
+            }
+            """;
+        var (mutualResult, _, _) = Analyze(mutual);
+        await Assert.That(mutualResult.Failures).IsEmpty();
+        await Assert.That(mutualResult.Callables.Count(static item => item.Unknown)).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Overloads_HaveDistinctCallableIdsAndAffectHandlersSeparately() {
+        const string source = """
+            class C {
+                void M() { try { } catch { H(); } }
+                void N() { try { } catch { H(1); } }
+                void H() { }
+                void H(int x) { throw new System.InvalidOperationException(); }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        var overloads = result.Callables.Where(static item => item.Member == "C.H").ToArray();
+        await Assert.That(overloads.Length).IsEqualTo(2);
+        await Assert.That(overloads[0].Id).IsNotEqualTo(overloads[1].Id);
+        await Assert.That(overloads[0].ParameterTypes.SequenceEqual([])).IsTrue();
+        await Assert.That(overloads[1].ParameterTypes.SequenceEqual(["int"])).IsTrue();
+        var parameterless = overloads.Single(static item => item.ParameterTypes.Count == 0);
+        var withInt = overloads.Single(static item => item.ParameterTypes.Count == 1);
+        await Assert.That(failure.Member).IsEqualTo("C.M()");
+        await Assert.That(failure.Crossing!.Callee).IsEqualTo(parameterless.Id);
+        await Assert.That(withInt.AlwaysRaises).IsTrue();
+    }
+
+    [Test]
+    public async Task CrossDocumentPackage_ResolvesHelperIdAndAffectsHandler() {
+        const string first = """
+            class C {
+                void Returning() { try { } catch { Other.Returns(); } }
+                void Throwing() { try { } catch { Other.Throws(); } }
+            }
+            """;
+        const string second = """
+            static class Other {
+                public static void Returns() { }
+                public static void Throws() { throw new System.InvalidOperationException(); }
+            }
+            """;
+        using var package = new RoslynPackage(("A.cs", first), ("B.cs", second));
+        var result = package.Ingest();
+        var failure = result.Failures.Single();
+        var returns = result.Callables.Single(static item => item.Member == "Other.Returns");
+        var throws = result.Callables.Single(static item => item.Member == "Other.Throws");
+        await Assert.That(failure.Member).IsEqualTo("C.Returning()");
+        await Assert.That(failure.Crossing!.CrossesCall).IsTrue();
+        await Assert.That(failure.Crossing.Callee).IsEqualTo(returns.Id);
+        await Assert.That(failure.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(returns.ReturnsNormally).IsTrue();
+        await Assert.That(throws.AlwaysRaises).IsTrue();
+    }
+
+    [Test]
+    public async Task GuardedHelperBranch_DoesNotClearPathWithoutCall() {
+        const string source = """
+            class C {
+                int a;
+                void M() { try { } catch { if (a > 0) Thrower(); } }
+                void Thrower() { throw new System.InvalidOperationException(); }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(failure.Crossing!.CrossesCall).IsFalse();
+        await Assert.That(failure.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsFalse();
+        await Assert.That(analysis.GetFailurePaths().Single().Clearance).IsEqualTo(FailurePathClearance.None);
+    }
+
+    [Test]
+    public async Task ConstructorHelpers_AreSourceCallablesAndSummarized() {
+        const string source = """
+            class C {
+                void M() { try { } catch { new Thrower(); } }
+                void N() { try { } catch { new Returner(); } }
+            }
+            class Thrower { public Thrower() { throw new System.InvalidOperationException(); } }
+            class Returner { public Returner() { } }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        var returns = result.Callables.Single(static item => item.Member == "Returner.ctor");
+        var throws = result.Callables.Single(static item => item.Member == "Thrower.ctor");
+        await Assert.That(failure.Member).IsEqualTo("C.N()");
+        await Assert.That(failure.Crossing!.Callee).IsEqualTo(returns.Id);
+        await Assert.That(returns.ReturnsNormally).IsTrue();
+        await Assert.That(throws.AlwaysRaises).IsTrue();
     }
 }

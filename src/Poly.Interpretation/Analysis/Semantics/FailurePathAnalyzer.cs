@@ -32,7 +32,26 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         var candidates = new List<FailurePathMetadata>();
         var walk = new FailurePathWalk { Rules = rules, Candidates = candidates };
         Visit(context, node, walk, rules, candidates);
-        context.SetModuleMetadata(new FailurePathCatalogMetadata(candidates));
+        var effects = new List<FailureCallableEffect>();
+        if (rules is not null) {
+            foreach (var (declaration, callable) in walk.Declarations)
+                effects.Add(DescribeCallable(context, declaration, callable, rules, walk));
+        }
+        var resolution = FailurePathSummarizer.Resolve(
+            [new FailurePathCatalogMetadata(candidates, effects, walk.HelperCalls)]);
+        foreach (var finding in resolution.Findings) {
+            if (context.GetMetadata<FailurePathMetadata>(finding.Node) is not { } existing)
+                context.SetMetadata(finding.Node, finding);
+            else if (existing.Clearance != FailurePathClearance.None && finding.Clearance == FailurePathClearance.None)
+                context.SetMetadata(finding.Node, finding);
+            if (walk.ReportedDiagnostics.Add((finding.Node.Id, finding.Code))) {
+                var severity = finding.Severity == FailurePathSeverity.Warning
+                    ? DiagnosticSeverity.Warning : DiagnosticSeverity.Hint;
+                context.ReportDiagnostic(finding.Node, severity, finding.Message, finding.Code);
+            }
+        }
+        context.SetModuleMetadata(new FailurePathCatalogMetadata(
+            candidates, effects, walk.HelperCalls, resolution.Findings));
     }
 
     partial void OnThrowStatement(AnalysisContext context, ThrowStatement node, FailurePathWalk walk);
@@ -47,9 +66,18 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         ArgumentNullException.ThrowIfNull(node);
         ExecutionStack.Ensure();
         var savedCallable = walk.CurrentCallable;
+        var savedCallableId = walk.CurrentCallableId;
         var savedMember = walk.Member;
         if (node is MethodDefinitionNode or ConstructorDefinitionNode or Lambda) {
             walk.CurrentCallable = node;
+            if (node is MethodDefinitionNode or ConstructorDefinitionNode) {
+                var resolved = context.GetResolvedMember(node)
+                    ?? context.GetResolvedMember(context.GetEffectiveNode(node));
+                walk.CurrentCallableId = rules is null || resolved is null ? null : rules.CallableOf(resolved);
+                if (walk.CurrentCallableId is { } callable
+                    && !walk.Declarations.Any(entry => ReferenceEquals(entry.Declaration, node)))
+                    walk.Declarations.Add((node, callable));
+            }
             walk.Member = node switch {
                 MethodDefinitionNode method => method.Name,
                 _ => savedMember,
@@ -115,7 +143,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                             handler = DescribeHandler(context, clause, rules, exceptionType, hasFilter, flow.Value);
                     }
                     if (rules is not null && analyzable && rules.Supports(FailurePathKind.SwallowedFailure))
-                        AnalyzeCatchClause(context, clause, rules, handler!, flow!.Value, candidates);
+                        AnalyzeCatchClause(context, clause, rules, handler!, flow!.Value, candidates, walk);
                     if (clause.ExceptionType is { } typeNode)
                         VisitChild(context, node, typeNode, walk, rules, candidates, FailurePathExpressionPosition.None);
                     if (clause.Filter is { } filter)
@@ -142,6 +170,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 break;
             case Invoke invoke:
                 OnTransactionCall(context, invoke, walk);
+                RecordHelperCall(context, invoke, walk, rules);
                 VisitChildren(context, node, walk, rules, candidates);
                 break;
             default:
@@ -151,6 +180,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         if (pushedScope)
             walk.PopShadowScope();
         walk.CurrentCallable = savedCallable;
+        walk.CurrentCallableId = savedCallableId;
         walk.Member = savedMember;
     }
 
@@ -296,7 +326,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
 
     private static void AnalyzeCatchClause(
         AnalysisContext context, CatchClause clause, IFailurePathRules rules, FailureHandler handler,
-        FailurePathFlow flow, List<FailurePathMetadata> candidates) {
+        FailurePathFlow flow, List<FailurePathMetadata> candidates, FailurePathWalk walk) {
         var canCompleteNormally = flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue
             || flow.Break || flow.Continue;
         if (!canCompleteNormally)
@@ -318,7 +348,10 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         var metadata = new FailurePathMetadata(
             clause.Body, FailurePathKind.SwallowedFailure, site, category, severity, SwallowedFailureCode,
             SwallowedFailureMessage, handler, propagation, new FailureCrossing(false), FailurePathTraits.None,
-            clearance);
+            clearance) {
+            Caller = walk.CurrentCallableId,
+            ClearingPaths = cleared ? observation.Paths : null,
+        };
         candidates.Add(metadata);
         // A clause body belongs to one handler; keep the first clause's metadata when two clauses share a node.
         if (context.GetMetadata<FailurePathMetadata>(clause.Body) is null)
@@ -329,6 +362,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             FailurePathSeverity.Warning => DiagnosticSeverity.Warning,
             FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
         };
+        walk.ReportedDiagnostics.Add((clause.Body.Id, metadata.Code));
         context.ReportDiagnostic(clause.Body, diagnosticSeverity, metadata.Message, metadata.Code);
     }
 
@@ -385,7 +419,9 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         var metadata = new FailurePathMetadata(
             invoke, FailurePathKind.TransactionInHandler, site, $"{rules.Language}.transaction", severity,
             TransactionInHandlerCode, message, scope.Handler, propagation, new FailureCrossing(false),
-            FailurePathTraits.None, FailurePathClearance.None, transaction);
+            FailurePathTraits.None, FailurePathClearance.None, transaction) {
+            Caller = walk.CurrentCallableId,
+        };
         walk.Candidates.Add(metadata);
         if (context.GetMetadata<FailurePathMetadata>(invoke) is null)
             context.SetMetadata(invoke, metadata);
@@ -393,6 +429,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             FailurePathSeverity.Warning => DiagnosticSeverity.Warning,
             FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
         };
+        walk.ReportedDiagnostics.Add((invoke.Id, metadata.Code));
         context.ReportDiagnostic(invoke, diagnosticSeverity, metadata.Message, metadata.Code);
     }
 
@@ -730,13 +767,19 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private static FailurePathFlow EvaluateCall(
         AnalysisContext context, Node call, IFailurePathRules rules) {
         var flow = EvaluateChildren(context, call.Children, rules);
-        var kind = rules.ClassifyCall(context.GetResolvedMember(call));
-        var observation = kind switch {
-            FailureCallKind.Unknown => new FailurePathObservation(true, false, false),
-            FailureCallKind.AlwaysRaises => new FailurePathObservation(false, true, false),
-            FailureCallKind.Returns => FailurePathObservation.None,
-            FailureCallKind.None => FailurePathObservation.None,
-        };
+        var member = context.GetResolvedMember(call)
+            ?? context.GetResolvedMember(context.GetEffectiveNode(call));
+        var kind = rules.ClassifyCall(member);
+        var callable = member is null ? null : rules.CallableOf(member);
+        FailurePathObservation observation;
+        if (kind == FailureCallKind.AlwaysRaises)
+            observation = FailurePathObservation.ProvenRaises();
+        else if (kind == FailureCallKind.Returns || kind == FailureCallKind.None)
+            observation = FailurePathObservation.None;
+        else if (callable is not null)
+            observation = FailurePathObservation.SourceCall(callable.Id);
+        else
+            observation = FailurePathObservation.UnknownEffect();
         if (!flow.Fallthrough || !observation.Clears)
             return flow;
         return flow.WithNormalObservation(observation);
@@ -824,6 +867,10 @@ internal sealed class FailurePathWalk {
     public Node? Parent { get; set; }
     public FailurePathExpressionPosition Position { get; set; }
     public Node? CurrentCallable { get; set; }
+    public FailureCallable? CurrentCallableId { get; set; }
+    public List<(Node Declaration, FailureCallable Callable)> Declarations { get; } = [];
+    public List<FailurePathHelperCallSite> HelperCalls { get; } = [];
+    public HashSet<(NodeId Node, string Code)> ReportedDiagnostics { get; } = [];
     public string? Member { get; set; }
     public IFailurePathRules? Rules { get; init; }
     public List<FailurePathMetadata> Candidates { get; init; } = [];
@@ -869,22 +916,65 @@ internal enum FailurePathExpressionPosition {
     Discard,
 }
 
-internal readonly record struct FailurePathObservation(bool UnknownCallee, bool AlwaysRaises, bool Opaque) {
+internal readonly record struct FailurePathObservation(
+    IReadOnlyList<FailurePathCondition>? Paths,
+    bool UnknownCallee,
+    bool AlwaysRaises,
+    bool Opaque) {
     public static FailurePathObservation None => default;
-    public static FailurePathObservation OpaqueOnly => new(false, false, true);
+    public static FailurePathObservation OpaqueOnly { get; } = new([], false, false, true);
 
-    public bool Clears => UnknownCallee || AlwaysRaises || Opaque;
+    public static FailurePathObservation ProvenRaises() => new([], false, true, false);
 
-    public static FailurePathObservation Or(FailurePathObservation left, FailurePathObservation right) =>
-        new(left.UnknownCallee || right.UnknownCallee, left.AlwaysRaises || right.AlwaysRaises,
+    public static FailurePathObservation UnknownEffect(string? callableId = null) =>
+        new(callableId is null
+                ? []
+                : [new FailurePathCondition([new FailurePathConditionAtom(callableId, FailureCallableOutcome.ReturnsNormally)])],
+            true, false, false);
+
+    public static FailurePathObservation SourceCall(string callableId) => UnknownEffect(callableId);
+
+    public bool Clears => Paths is not null && (Paths.Count == 0 || !Paths.Any(static condition => condition.Atoms.Count == 0));
+
+    // Sequential composition: every clearing call on the path must hold for the path to complete normally.
+    public static FailurePathObservation Or(FailurePathObservation left, FailurePathObservation right) {
+        var leftPaths = left.Paths ?? [FailurePathCondition.True];
+        var rightPaths = right.Paths ?? [FailurePathCondition.True];
+        var paths = new List<FailurePathCondition>();
+        foreach (var leftCondition in leftPaths)
+            foreach (var rightCondition in rightPaths) {
+                var atoms = new List<FailurePathConditionAtom>(leftCondition.Atoms.Count + rightCondition.Atoms.Count);
+                atoms.AddRange(leftCondition.Atoms);
+                atoms.AddRange(rightCondition.Atoms);
+                AddCondition(paths, atoms);
+            }
+        return new(paths,
+            left.UnknownCallee || right.UnknownCallee,
+            left.AlwaysRaises || right.AlwaysRaises,
             left.Opaque || right.Opaque);
+    }
 
-    public static FailurePathObservation Intersect(FailurePathObservation left, FailurePathObservation right) =>
-        !left.Clears || !right.Clears
-            ? None
-            : new(left.UnknownCallee || right.UnknownCallee,
-                left.AlwaysRaises && right.AlwaysRaises,
-                left.Opaque || right.Opaque);
+    // Branching: either branch's normal completion path clears the handler.
+    public static FailurePathObservation Intersect(FailurePathObservation left, FailurePathObservation right) {
+        if (!left.Clears || !right.Clears)
+            return None;
+        var paths = new List<FailurePathCondition>(left.Paths!.Count + right.Paths!.Count);
+        foreach (var condition in left.Paths)
+            AddCondition(paths, condition.Atoms);
+        foreach (var condition in right.Paths)
+            AddCondition(paths, condition.Atoms);
+        return new(paths,
+            left.UnknownCallee || right.UnknownCallee,
+            left.AlwaysRaises && right.AlwaysRaises,
+            left.Opaque || right.Opaque);
+    }
+
+    private static void AddCondition(List<FailurePathCondition> conditions, IReadOnlyList<FailurePathConditionAtom> atoms) {
+        if (conditions.Any(existing => existing.Atoms.Count == atoms.Count
+                && existing.Atoms.Zip(atoms).All(static pair => pair.First == pair.Second)))
+            return;
+        conditions.Add(atoms.Count == 0 ? FailurePathCondition.True : new FailurePathCondition(atoms));
+    }
 }
 
 internal readonly record struct FailurePathFlow(

@@ -14,9 +14,11 @@ public sealed class IngestResult {
     /// <param name="members">How many members were searched, or null when the front end does not count them.</param>
     /// <param name="failures">Every failure-path finding found, in any order.</param>
     /// <param name="findings">Every analysis finding (diagnostic-backed conversions and failure paths), in any order.</param>
+    /// <param name="callables">Every source callable summary, in any order.</param>
     public IngestResult(
         SourcePackage package, string producer, IEnumerable<ConversionFact> conversions, CoverageLedger coverage,
-        int? members = null, IEnumerable<FailurePathFact>? failures = null, IEnumerable<AnalysisFinding>? findings = null) {
+        int? members = null, IEnumerable<FailurePathFact>? failures = null, IEnumerable<AnalysisFinding>? findings = null,
+        IEnumerable<CallableFact>? callables = null) {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(producer);
         ArgumentNullException.ThrowIfNull(conversions);
@@ -27,6 +29,7 @@ public sealed class IngestResult {
         Conversions = Number(package, conversions);
         Failures = NumberFailures(package, failures);
         Findings = NumberFindings(package, findings, Conversions, Failures);
+        Callables = NumberCallables(package, callables);
         Diagnostics = [.. Findings.Select(AnalysisDiagnostic.From)];
         Totals = CoverageTotals.Of(package, coverage, members);
     }
@@ -36,6 +39,7 @@ public sealed class IngestResult {
     public IReadOnlyList<ConversionFact> Conversions { get; }
     public IReadOnlyList<FailurePathFact> Failures { get; }
     public IReadOnlyList<AnalysisFinding> Findings { get; }
+    public IReadOnlyList<CallableFact> Callables { get; }
     /// <summary>The standard diagnostic projection of <see cref="Findings"/>, always the same length and order.</summary>
     public IReadOnlyList<AnalysisDiagnostic> Diagnostics { get; }
     public CoverageLedger Coverage { get; }
@@ -127,6 +131,31 @@ public sealed class IngestResult {
         }
         return ordered;
     }
+
+
+    private static IReadOnlyList<CallableFact> NumberCallables(
+        SourcePackage package, IEnumerable<CallableFact>? callables) {
+        if (callables is null)
+            return [];
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var ordered = new List<CallableFact>();
+        foreach (var callable in callables.Order(CallableOrder)) {
+            if (callable.Language != package.Language)
+                throw new ArgumentException($"A '{callable.Language}' callable is not from a '{package.Language}' package.", nameof(callables));
+            if (!seen.Add(callable.Id))
+                throw new ArgumentException($"The package has two callables with id '{callable.Id}'.", nameof(callables));
+            ordered.Add(callable);
+        }
+        return ordered;
+    }
+
+    private static readonly Comparer<CallableFact> CallableOrder = Comparer<CallableFact>.Create(static (left, right) => {
+        var order = CompareText(
+            (left.Language, right.Language), (left.Member, right.Member),
+            (string.Join("\u001f", left.ParameterTypes), string.Join("\u001f", right.ParameterTypes)),
+            (left.Id, right.Id));
+        return order;
+    });
 
     private static readonly Comparer<AnalysisFinding> FindingOrder = Comparer<AnalysisFinding>.Create(static (left, right) => {
         var order = SourceSpan.Compare(left.Span, right.Span);

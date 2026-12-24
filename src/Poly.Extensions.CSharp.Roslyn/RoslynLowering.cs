@@ -476,7 +476,8 @@ internal sealed partial class RoslynLowering {
                     ? [.. typeParameters.Parameters.Select(parameter => new Parameter(parameter.Identifier.ValueText))]
                     : null,
                 AccessModifier: RoslynMethod.AccessModifierOf(symbol));
-            return (MethodDefinitionNode)Stamp(method, declaration, ConversionSites.Operand, type: symbol.ReturnType);
+            return (MethodDefinitionNode)Stamp(method, declaration, ConversionSites.Operand, type: symbol.ReturnType,
+                resolvedMember: new RoslynMethod(symbol, _types));
         }
         finally {
             _currentMember = previous;
@@ -518,7 +519,8 @@ internal sealed partial class RoslynLowering {
             var constructor = new ConstructorDefinitionNode(
                 parameters, children.Count > 0 ? new RoslynExpressionFormNode("ConstructorBody", children) : null,
                 AccessModifier: RoslynMethod.AccessModifierOf(symbol));
-            return (ConstructorDefinitionNode)Stamp(constructor, declaration, ConversionSites.Operand);
+            return (ConstructorDefinitionNode)Stamp(constructor, declaration, ConversionSites.Operand,
+                resolvedMember: new RoslynConstructor(symbol, _types));
         }
         finally {
             _currentMember = previous;

@@ -173,6 +173,10 @@ public sealed record FailurePathMetadata(
     public FailurePathTraits Traits { get; } = Traits;
     public FailurePathClearance Clearance { get; } = Clearance;
     public FailureTransaction? Transaction { get; } = Transaction;
+    /// <summary>The source callable that contains this site, when it is one of the package's source callables.</summary>
+    public FailureCallable? Caller { get; init; }
+    /// <summary>For a cleared swallowed-failure candidate, the normal-completion call conditions that cleared it.</summary>
+    public IReadOnlyList<FailurePathCondition>? ClearingPaths { get; init; }
 
     private static string Required(string value, string name) {
         ArgumentException.ThrowIfNullOrWhiteSpace(value, name);
@@ -182,15 +186,25 @@ public sealed record FailurePathMetadata(
 
 /// <summary>The failure-path catalog for one analyzed tree: every candidate, and the findings among them.</summary>
 public sealed record FailurePathCatalogMetadata : IAnalysisMetadata {
-    public FailurePathCatalogMetadata(IReadOnlyList<FailurePathMetadata> candidates) {
+    public FailurePathCatalogMetadata(
+        IReadOnlyList<FailurePathMetadata> candidates,
+        IReadOnlyList<FailureCallableEffect>? callables = null,
+        IReadOnlyList<FailurePathHelperCallSite>? helperCalls = null,
+        IReadOnlyList<FailurePathMetadata>? resolvedFindings = null) {
         ArgumentNullException.ThrowIfNull(candidates);
         Candidates = [.. candidates];
-        Findings = [.. Candidates.Where(static candidate =>
-            candidate.Clearance is FailurePathClearance.None
-            && candidate.Propagation is not FailurePropagation.Unknown)];
+        Callables = callables is null ? [] : [.. callables];
+        HelperCalls = helperCalls is null ? [] : [.. helperCalls];
+        Findings = resolvedFindings is not null
+            ? [.. resolvedFindings]
+            : [.. Candidates.Where(static candidate =>
+                candidate.Clearance is FailurePathClearance.None
+                && candidate.Propagation is not FailurePropagation.Unknown)];
     }
 
     public IReadOnlyList<FailurePathMetadata> Candidates { get; }
+    public IReadOnlyList<FailureCallableEffect> Callables { get; }
+    public IReadOnlyList<FailurePathHelperCallSite> HelperCalls { get; }
     public IReadOnlyList<FailurePathMetadata> Findings { get; }
 }
 
@@ -201,6 +215,7 @@ public interface IFailurePathRules : ITypeSystemRule {
     bool IsCatchAll(ITypeDefinition? exceptionType, bool hasFilter);
     string HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter);
     FailureCallKind ClassifyCall(ITypeMember? member);
+    FailureCallable? CallableOf(ITypeMember? member);
     string? ExceptionName(ITypeDefinition? exceptionType);
     FailureTransactionAction TransactionActionOf(ITypeMember member);
     FailureTaskKind TaskLikeOf(ITypeDefinition type);

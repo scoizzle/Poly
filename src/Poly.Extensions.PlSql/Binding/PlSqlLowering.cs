@@ -5,6 +5,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql.Binding;
@@ -43,6 +44,7 @@ internal sealed partial class PlSqlLowering {
     private readonly Dictionary<PlSqlSymbol, PlSqlExceptionDefinition> _exceptionSymbols = new(ReferenceEqualityComparer.Instance);
     private readonly Dictionary<string, PlSqlExceptionDefinition> _exceptionNames = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<PlSqlSubprogram, FailureCallable?> _callableOfSubprogram = new(ReferenceEqualityComparer.Instance);
     private readonly List<PlSqlOperand> _operands = [];
     private readonly List<(Node, ITypeDefinition)> _types = [];
     private readonly List<(Node, ITypeMember)> _members = [];

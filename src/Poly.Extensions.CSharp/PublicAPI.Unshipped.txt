@@ -148,3 +148,4 @@ Poly.Extensions.CSharp.CSharpTypeSystem.Language.get -> string!
 Poly.Extensions.CSharp.CSharpTypeSystem.Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> bool
 Poly.Extensions.CSharp.CSharpTypeSystem.TaskLikeOf(Poly.Introspection.ITypeDefinition! type) -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
 Poly.Extensions.CSharp.CSharpTypeSystem.TransactionActionOf(Poly.Introspection.ITypeMember! member) -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Extensions.CSharp.CSharpTypeSystem.CallableOf(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallable?

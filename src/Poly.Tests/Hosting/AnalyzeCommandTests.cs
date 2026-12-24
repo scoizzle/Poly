@@ -372,4 +372,29 @@ public class AnalyzeCommandTests {
         await Assert.That(json["diagnostics"]!.AsArray().Count).IsEqualTo(json["findings"]!.AsArray().Count);
         await Assert.That(json["coverage"]!["complete"]!.GetValue<bool>()).IsFalse();
     }
+
+
+    [Test]
+    public async Task InterproceduralTraitAndCrossingCallee_SurfaceInJsonAndSarif() {
+        var directory = Package(("a.cs", "class C { void M() { try { } catch (System.Exception) { Helper(); } } void Helper() { } }"));
+
+        var jsonRun = Run(new RoslynCSharpFrontEnd(), directory, "--trait", "Interprocedural", "--json");
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var json = JsonNode.Parse(jsonRun.Out)!;
+        var finding = json["findings"]!.AsArray().Single()!;
+        await Assert.That((string)finding["factKind"]!).IsEqualTo("failure-path");
+        await Assert.That((string)finding["kind"]!).IsEqualTo("SwallowedFailure");
+        var traits = finding["traits"]!.AsArray().Select(static trait => (string)trait!).ToList();
+        await Assert.That(traits.SequenceEqual(["Interprocedural"])).IsTrue();
+        await Assert.That((bool)finding["crossing"]!["crossesCall"]!).IsTrue();
+        await Assert.That(string.IsNullOrWhiteSpace((string?)finding["crossing"]!["callee"])).IsFalse();
+
+        var sarifRun = Run(new RoslynCSharpFrontEnd(), directory, "--trait", "Interprocedural", "--format", "sarif");
+        await Assert.That(sarifRun.Exit).IsEqualTo(0).Because(sarifRun.Err);
+        var result = JsonNode.Parse(sarifRun.Out)!["runs"]![0]!["results"]!.AsArray().Single()!;
+        await Assert.That(result["properties"]!["traits"]!.AsArray().Select(static trait => (string)trait!)
+            .SequenceEqual(["Interprocedural"])).IsTrue();
+        await Assert.That((bool)result["properties"]!["crossing"]!["CrossesCall"]!).IsTrue();
+        await Assert.That(string.IsNullOrWhiteSpace((string?)result["properties"]!["crossing"]!["Callee"])).IsFalse();
+    }
 }

@@ -39,8 +39,10 @@ internal sealed class RoslynTreeDocument {
     public required IReadOnlyList<RoslynGap> Gaps { get; init; }
     public required AnalysisResult Analysis { get; init; }
     public required IReadOnlyList<ConversionFact> TreeFacts { get; init; }
-    public required IReadOnlyList<FailurePathFact> TreeFailures { get; init; }
-    public required IReadOnlyList<AnalysisFinding> TreeFindings { get; init; }
+    public IReadOnlyList<FailurePathFact> TreeFailures { get; set; } = [];
+    public IReadOnlyList<AnalysisFinding> TreeFindings { get; set; } = [];
+    internal required IReadOnlyDictionary<(NodeId Node, bool IsImplicit), RoslynSite> Sites { get; init; }
+    internal required IReadOnlySet<string>? ErrorMembers { get; init; }
 }
 
 internal sealed class RoslynTreeReport {
@@ -135,6 +137,8 @@ internal static class RoslynTreeAnalyzer {
             TreeFacts = facts,
             TreeFailures = failures,
             TreeFindings = findings,
+            Sites = lowered.Sites,
+            ErrorMembers = errorMembers,
         };
     }
 

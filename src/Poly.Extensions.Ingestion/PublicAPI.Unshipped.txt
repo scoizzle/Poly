@@ -163,7 +163,6 @@ Poly.Extensions.Ingestion.FailurePathFact.Traits.get -> Poly.Interpretation.Anal
 Poly.Extensions.Ingestion.FailurePathFact.Transaction.get -> Poly.Interpretation.Analysis.Semantics.FailureTransaction?
 Poly.Extensions.Ingestion.FailurePathFactAdapter
 Poly.Extensions.Ingestion.IngestResult.Failures.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>!
-Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.AnalysisFinding!>? findings = null) -> void
 Poly.Extensions.Ingestion.SharedPackageAnalysis
 override Poly.Extensions.Ingestion.FailurePathFact.Equals(object? obj) -> bool
 override Poly.Extensions.Ingestion.FailurePathFact.GetHashCode() -> int
@@ -237,3 +236,27 @@ static Poly.Extensions.Ingestion.AnalysisDiagnostic.operator ==(Poly.Extensions.
 Poly.Extensions.Ingestion.IngestResult.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>!
 Poly.Extensions.Ingestion.IngestResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisDiagnostic!>!
 Poly.Extensions.Ingestion.SourcePackageRequest.Contents.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!
+Poly.Extensions.Ingestion.CallableFact
+Poly.Extensions.Ingestion.CallableFact.<Clone>$() -> Poly.Extensions.Ingestion.CallableFact!
+Poly.Extensions.Ingestion.CallableFact.AlwaysRaises.get -> bool
+Poly.Extensions.Ingestion.CallableFact.CallEdges.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Ingestion.CallableFact.CallableFact(string! language, string! member, System.Collections.Generic.IReadOnlyList<string!>! parameterTypes, bool alwaysRaises, bool returnsNormally, bool unknown, System.Collections.Generic.IReadOnlyList<string!>! exceptionNames, System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailureTransaction!>! transactions, System.Collections.Generic.IReadOnlyList<string!>! callEdges) -> void
+Poly.Extensions.Ingestion.CallableFact.Equals(Poly.Extensions.Ingestion.CallableFact? other) -> bool
+Poly.Extensions.Ingestion.CallableFact.ExceptionNames.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Ingestion.CallableFact.Id.get -> string!
+Poly.Extensions.Ingestion.CallableFact.Language.get -> string!
+Poly.Extensions.Ingestion.CallableFact.Member.get -> string!
+Poly.Extensions.Ingestion.CallableFact.ParameterTypes.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Ingestion.CallableFact.ReturnsNormally.get -> bool
+Poly.Extensions.Ingestion.CallableFact.Signature.get -> string!
+Poly.Extensions.Ingestion.CallableFact.Transactions.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.FailureTransaction!>!
+Poly.Extensions.Ingestion.CallableFact.Unknown.get -> bool
+Poly.Extensions.Ingestion.CallableFactAdapter
+Poly.Extensions.Ingestion.IngestResult.Callables.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CallableFact!>!
+Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.AnalysisFinding!>? findings = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CallableFact!>? callables = null) -> void
+override Poly.Extensions.Ingestion.CallableFact.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.CallableFact.GetHashCode() -> int
+override Poly.Extensions.Ingestion.CallableFact.ToString() -> string!
+static Poly.Extensions.Ingestion.CallableFact.operator !=(Poly.Extensions.Ingestion.CallableFact? left, Poly.Extensions.Ingestion.CallableFact? right) -> bool
+static Poly.Extensions.Ingestion.CallableFact.operator ==(Poly.Extensions.Ingestion.CallableFact? left, Poly.Extensions.Ingestion.CallableFact? right) -> bool
+static Poly.Extensions.Ingestion.CallableFactAdapter.From(Poly.Interpretation.Analysis.Semantics.FailureCallableSummary! summary) -> Poly.Extensions.Ingestion.CallableFact!

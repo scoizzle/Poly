@@ -78,11 +78,14 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
                 lowered.Root, OracleTypeSystem.Shared, new PlSqlBinder(lowered.Types, lowered.Members));
             ledger.AddRange(set.Coverage.Entries);
             ledger.AddRange(lowered.Entries);
-            var failures = Failures(analysis.GetFailurePaths(), lowered, ledger);
+            var catalog = analysis.GetModuleMetadata<FailurePathCatalogMetadata>();
+            var resolution = catalog is null ? null : FailurePathSummarizer.Resolve([catalog]);
+            var failures = Failures(resolution?.Findings ?? analysis.GetFailurePaths(), lowered, ledger);
             var (facts, findings) = Facts(analysis, lowered, includeExplicit);
             findings.AddRange(failures.Select(AnalysisFinding.ForFailure));
+            var callables = resolution?.Callables.Select(CallableFactAdapter.From).ToList() ?? [];
             return new IngestResult(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer,
-                facts, new CoverageLedger(ledger), CountMembers(set, ledger), failures, findings);
+                facts, new CoverageLedger(ledger), CountMembers(set, ledger), failures, findings, callables);
         });
     }
 

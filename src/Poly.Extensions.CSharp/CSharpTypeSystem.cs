@@ -341,6 +341,8 @@ public sealed class CSharpTypeSystem : ITypeSystem,
         _ => Poly.Interpretation.Analysis.Semantics.FailureCallKind.Unknown,
     };
 
+    public Poly.Interpretation.Analysis.Semantics.FailureCallable? CallableOf(ITypeMember? member) => null;
+
     private static bool HasDoesNotReturn(System.Reflection.MethodInfo method) =>
         method.GetCustomAttributesData().Any(static attribute =>
             attribute.AttributeType.FullName == "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute");

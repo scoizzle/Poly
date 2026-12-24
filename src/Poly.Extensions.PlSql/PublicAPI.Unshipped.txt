@@ -231,3 +231,4 @@ Poly.Extensions.PlSql.OracleTypeSystem.Language.get -> string!
 Poly.Extensions.PlSql.OracleTypeSystem.Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> bool
 Poly.Extensions.PlSql.OracleTypeSystem.TaskLikeOf(Poly.Introspection.ITypeDefinition! type) -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
 Poly.Extensions.PlSql.OracleTypeSystem.TransactionActionOf(Poly.Introspection.ITypeMember! member) -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Extensions.PlSql.OracleTypeSystem.CallableOf(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallable?

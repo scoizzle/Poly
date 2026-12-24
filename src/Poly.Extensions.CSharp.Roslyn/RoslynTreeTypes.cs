@@ -387,6 +387,31 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
         return symbol.DeclaringSyntaxReferences.Length > 0 ? FailureCallKind.Unknown : FailureCallKind.Returns;
     }
 
+    public FailureCallable? CallableOf(ITypeMember? member) {
+        var symbol = member switch {
+            RoslynMethod method => method.Symbol,
+            RoslynConstructor constructor => constructor.Symbol,
+            _ => null,
+        };
+        if (symbol is null
+            || !symbol.DeclaringSyntaxReferences.Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree)))
+            return null;
+        var name = symbol.MethodKind switch {
+            MethodKind.Constructor => "ctor",
+            MethodKind.StaticConstructor => "cctor",
+            _ => symbol.Name,
+        };
+        var qualified = $"{symbol.ContainingType.ToDisplayString(CSharpSpelling.Type)}.{name}";
+        var parameters = symbol.Parameters.Select(parameter =>
+            (parameter.RefKind switch {
+                RefKind.Ref => "ref ",
+                RefKind.Out => "out ",
+                RefKind.In => "in ",
+                _ => "",
+            }) + parameter.Type.ToDisplayString(CSharpSpelling.Type)).ToArray();
+        return new FailureCallable("csharp", qualified, parameters);
+    }
+
     public string? ExceptionName(ITypeDefinition? exceptionType) =>
         exceptionType is null ? null : Spell(exceptionType);
 

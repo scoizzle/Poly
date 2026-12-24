@@ -31,10 +31,11 @@ public sealed class SourcePackageRequest {
     /// <param name="options">The language's own settings by name (<c>LangVersion</c>, <c>DefineConstants</c>).</param>
     /// <param name="contents">Document texts to read instead of the files on disk, keyed by package-relative document
     /// (an unsaved editor buffer); the front end reads these bytes and never opens those files.</param>
+    /// <param name="schemaReferences">Schema exports to read alongside the package, normalized and in order.</param>
     public SourcePackageRequest(
         string id, string root, IEnumerable<string> documents, string? revision = null,
         IEnumerable<string>? references = null, IReadOnlyDictionary<string, string>? options = null,
-        IReadOnlyDictionary<string, string>? contents = null) {
+        IReadOnlyDictionary<string, string>? contents = null, IEnumerable<string>? schemaReferences = null) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         ArgumentNullException.ThrowIfNull(documents);
@@ -46,6 +47,10 @@ public sealed class SourcePackageRequest {
         Options = new ReadOnlyDictionary<string, string>(
             new Dictionary<string, string>(options ?? ReadOnlyDictionary<string, string>.Empty, StringComparer.Ordinal));
         Contents = new ReadOnlyDictionary<string, string>(NormalizeContents(contents));
+        SchemaReferences = [.. (schemaReferences ?? []).Select(static path => {
+            ArgumentException.ThrowIfNullOrWhiteSpace(path);
+            return path;
+        }).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
     public string Id { get; }
@@ -55,6 +60,7 @@ public sealed class SourcePackageRequest {
     public IReadOnlyList<string> References { get; }
     public IReadOnlyDictionary<string, string> Options { get; }
     public IReadOnlyDictionary<string, string> Contents { get; }
+    public IReadOnlyList<string> SchemaReferences { get; }
 
     private static Dictionary<string, string> NormalizeContents(IReadOnlyDictionary<string, string>? contents) {
         var normalized = new Dictionary<string, string>(StringComparer.Ordinal);

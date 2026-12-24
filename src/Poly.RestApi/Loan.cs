@@ -114,7 +114,6 @@ internal class Loan : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
         }
-        this.Status = "Overdue";
         this.CurrentStage = LoanStage.Overdue;
         this.Status = "Overdue";
         var __notify0 = this.NotifyOverdueSubscribers();

@@ -62,6 +62,7 @@ public entity Order key(Reference) {
   SubtotalInRange: policy { Subtotal >= 0 and Subtotal <= 1000000 }
   DiscountInRange: policy { Discount >= 0 and Discount <= 1000000 }
   TotalInRange: policy { Total >= 0 and Total <= 1000000 }
+  TrackingValid: policy { Tracking is not null and Length(Tracking) >= 4 and Length(Tracking) <= 40 }
 
   Draft: stage require SubtotalInRange, DiscountInRange, TotalInRange {
     // Assigned on entry, so no caller can supply a price to the generated Create.
@@ -110,7 +111,7 @@ public entity Order key(Reference) {
       transition to Cancelled
     }
   }
-  Shipped: stage { }
+  Shipped: stage require TrackingValid { }
   Cancelled: stage { }
 }
 

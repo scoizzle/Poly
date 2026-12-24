@@ -112,8 +112,9 @@ public class McpSessionStoreTests {
 
     /// <summary>
     /// N7: TryGet reads the per-session state while Replace and Evolve swap it under entry.Sync.
-    /// Every read must observe one whole immutable snapshot, and the serialized writers must count
-    /// every accepted revision exactly once.
+    /// The volatile read publishes one whole immutable snapshot; this overlaps readers and writers,
+    /// checks every observed snapshot is one of the two domains, and checks the serialized writers
+    /// count every accepted revision exactly once.
     /// </summary>
     [Test]
     public async Task TryGet_OverlappingEvolveAndReplace_ObservesWholeSnapshots() {

@@ -85,10 +85,7 @@ Loan: entity {
       assign DueDate to DueDate + 14
       assign TimesRenewed to TimesRenewed + 1
     }
-    MarkOverdue: action {
-      assign Status to "Overdue"
-      transition to Overdue
-    }
+    MarkOverdue: action { transition to Overdue }
     Return: action {
       assign ReturnedAt to Now
       assign Status to "Returned"

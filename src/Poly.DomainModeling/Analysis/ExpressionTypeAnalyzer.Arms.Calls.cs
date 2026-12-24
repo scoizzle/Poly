@@ -23,6 +23,11 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             return ExprType.Unresolved;
         var arguments = call.Arguments
             .Select(argument => InferType(context, argument, props, parameters, enumTypes)).ToList();
+        if (builtin.Function is BuiltinNumericFunction.Length) {
+            if (!IsTyped(arguments[0]) || DomainTypeSystem.WordOf(arguments[0].Definition) is not "Text")
+                return ExprType.Unresolved;
+            return ResolveName(context, "Number", enumTypes);
+        }
         if (arguments.Any(argument => !IsNumeric(argument)))
             return ExprType.Unresolved;
         return builtin.Function is BuiltinNumericFunction.Min or BuiltinNumericFunction.Max
@@ -101,6 +106,20 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             return;
         var types = call.Arguments
             .Select(argument => InferType(context, argument, props, parameters, enumTypes)).ToList();
+        if (builtin.Function is BuiltinNumericFunction.Length) {
+            var type = types[0];
+            if (!IsTyped(type)) {
+                RequireTyped(context, call.Arguments[0], type, call, props, parameters, enumTypes);
+                return;
+            }
+            if (DomainTypeSystem.WordOf(type.Definition) is not "Text")
+                Report(context, call.Arguments[0],
+                    $"Argument '{builtin.Parameters[0]}' of '{call.Name}' expects 'Text', got '{Describe(type)}'.");
+            var lengthResult = InferCall(context, call, props, parameters, enumTypes);
+            if (lengthResult.Definition is not null)
+                context.SetMetadata(call, new TypedExpressionMetadata(lengthResult));
+            return;
+        }
         for (var i = 0; i < call.Arguments.Count; i++) {
             var argument = call.Arguments[i];
             var parameter = builtin.Parameters[i];

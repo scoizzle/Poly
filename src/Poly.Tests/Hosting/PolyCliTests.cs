@@ -178,7 +178,7 @@ public class PolyCliTests {
     }
 
     [Test]
-    public async Task Json_IsAnArrayOfRecords_AndBuildWritesPathsToStderr() {
+    public async Task Json_CheckIsEnvelopeAndBuildWritesPathsToStderr() {
         var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
         var check = JsonNode.Parse(Run(["check", path, "--format", "json"]).Out)!.AsObject();

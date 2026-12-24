@@ -5032,3 +5032,4 @@ Poly.DomainModeling.Compile.PackageRequirement.Version.get -> string!
 Poly.DomainModeling.Compile.PackageRequirement.Version.init -> void
 static Poly.DomainModeling.Compile.PackageRequirement.operator !=(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool
 static Poly.DomainModeling.Compile.PackageRequirement.operator ==(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool
+Poly.DomainModeling.Ontology.BuiltinNumericFunction.Length = 6 -> Poly.DomainModeling.Ontology.BuiltinNumericFunction

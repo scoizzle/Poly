@@ -222,6 +222,15 @@ public class FulfillmentCliTests {
     }
 
     [Test]
+    public async Task Ship_TrackingTooShort_IsRejected() {
+        var result = await RejectedAsync(Request("""
+            {"reference":"SO-1","customer":"ACME","tracking":"ab","lines":[{"sku":"BOLT-10","quantity":10}],"steps":["submit","ship"]}
+            """));
+
+        await AssertRejection(result["orders"]![0]!, "ship", "Policy", "Order.Ship", "TrackingValid");
+    }
+
+    [Test]
     public async Task Ship_OnADraftOrder_IsAStageRejection() {
         var result = await RejectedAsync(Request("""
             {"reference":"SO-1","customer":"ACME","tracking":"1Z999","lines":[{"sku":"BOLT-10","quantity":10}],"steps":["ship"]}

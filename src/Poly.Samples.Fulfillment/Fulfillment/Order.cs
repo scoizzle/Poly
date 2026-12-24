@@ -157,6 +157,13 @@ public class Order : Poly.Runtime.IActionScoped
                 return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'AddLine' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.AddLine", "TotalInRange"));
             }
         }
+        if (this.CurrentStage == OrderStage.Shipped)
+        {
+            if (!this.TrackingValid())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'AddLine' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.AddLine", "TrackingValid"));
+            }
+        }
         return DomainResult.Success();
     }
     internal DomainResult Reprice()
@@ -232,6 +239,13 @@ public class Order : Poly.Runtime.IActionScoped
             if (!this.TotalInRange())
             {
                 return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reprice' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Reprice", "TotalInRange"));
+            }
+        }
+        if (this.CurrentStage == OrderStage.Shipped)
+        {
+            if (!this.TrackingValid())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reprice' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Reprice", "TrackingValid"));
             }
         }
         return DomainResult.Success();
@@ -319,6 +333,13 @@ public class Order : Poly.Runtime.IActionScoped
                 return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Submit' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Submit", "TotalInRange"));
             }
         }
+        if (this.CurrentStage == OrderStage.Shipped)
+        {
+            if (!this.TrackingValid())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Submit' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Submit", "TrackingValid"));
+            }
+        }
         return DomainResult.Success();
     }
     public DomainResult Ship(string tracking)
@@ -374,6 +395,13 @@ public class Order : Poly.Runtime.IActionScoped
             if (!this.TotalInRange())
             {
                 return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Ship' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Ship", "TotalInRange"));
+            }
+        }
+        if (this.CurrentStage == OrderStage.Shipped)
+        {
+            if (!this.TrackingValid())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Ship' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Ship", "TrackingValid"));
             }
         }
         return DomainResult.Success();
@@ -441,6 +469,13 @@ public class Order : Poly.Runtime.IActionScoped
                 return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Cancel' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Cancel", "TotalInRange"));
             }
         }
+        if (this.CurrentStage == OrderStage.Shipped)
+        {
+            if (!this.TrackingValid())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Cancel' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Cancel", "TrackingValid"));
+            }
+        }
         return DomainResult.Success();
     }
     public bool HasLines() => this.Lines.Count > 0;
@@ -448,6 +483,7 @@ public class Order : Poly.Runtime.IActionScoped
     public bool SubtotalInRange() => this.Subtotal >= 0L && this.Subtotal <= 1000000L;
     public bool DiscountInRange() => this.Discount >= 0L && this.Discount <= 1000000L;
     public bool TotalInRange() => this.Total >= 0L && this.Total <= 1000000L;
+    public bool TrackingValid() => this.Tracking != null && (long)(this.Tracking ?? "").Length >= 4L && (long)(this.Tracking ?? "").Length <= 40L;
     private DomainResult __EnterInitialStage()
     {
         Poly.Runtime.ActionScope.Touch(this);
@@ -537,6 +573,13 @@ public class Order : Poly.Runtime.IActionScoped
             if (!__created.TotalInRange())
             {
                 return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Create", "TotalInRange"));
+            }
+        }
+        if (__created.CurrentStage == OrderStage.Shipped)
+        {
+            if (!__created.TrackingValid())
+            {
+                return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Create", "TrackingValid"));
             }
         }
         if (lines != null)

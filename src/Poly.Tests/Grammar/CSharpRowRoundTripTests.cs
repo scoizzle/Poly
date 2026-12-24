@@ -130,6 +130,16 @@ public class CSharpRowRoundTripTests {
         await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
     }
 
+    /// <summary>An assignment operand of a binary operator needs its own brackets: <c>(x = 1) &gt; 0</c>.</summary>
+    [Test]
+    public async Task AssignmentInsideRelationalExpression_PrintsWithBrackets_AndReReads() {
+        const string source = "class C { long M(int x) { return (x = 1) > 0 ? 1L : 0L; } }";
+        var printed = CSharpLanguage.Write(CSharpLanguage.Read(source));
+
+        await Assert.That(printed).Contains("(x = 1) > 0");
+        await Assert.That(CSharpLanguage.Write(CSharpLanguage.Read(printed))).IsEqualTo(printed);
+    }
+
     /// <summary>
     /// An undeclared assignment as a for initializer is not a declaration: it prints as the assignment it is
     /// (it printed <c>for (var x = 0L;</c> before, which re-read to a different tree).

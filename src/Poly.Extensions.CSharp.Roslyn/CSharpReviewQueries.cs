@@ -1,11 +1,11 @@
-using System.Text;
-
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
 using Poly.Extensions.Ingestion;
+
+using ExecutionStack = Poly.AbstractSyntax.Analysis.ExecutionStack;
 
 namespace Poly.Extensions.CSharp.Roslyn;
 
@@ -65,8 +65,13 @@ public static class CSharpReviewQueries {
     /// <summary>Every type, member, stage and namespace declaration in path order, then source order.</summary>
     public static IReadOnlyList<CSharpOutlineItem> Outline(SourcePackageRequest request, CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(request);
-        var (compilation, trees, metadata) = Compile(request, cancellationToken);
+        return ExecutionStack.RunOnParseStack(() => OutlineCore(request, cancellationToken));
+    }
+
+    private static IReadOnlyList<CSharpOutlineItem> OutlineCore(SourcePackageRequest request, CancellationToken cancellationToken) {
+        var (compilation, trees, metadata, ledger) = Compile(request, cancellationToken);
         try {
+            FailIfUnreadable(request, ledger);
             var items = new List<CSharpOutlineItem>();
             foreach (var tree in trees) {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -95,8 +100,14 @@ public static class CSharpReviewQueries {
         SourcePackageRequest request, string symbol, CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(request);
         ArgumentException.ThrowIfNullOrWhiteSpace(symbol);
-        var (compilation, trees, metadata) = Compile(request, cancellationToken);
+        return ExecutionStack.RunOnParseStack(() => ReferencesCore(request, symbol, cancellationToken));
+    }
+
+    private static CSharpReferenceAnswer ReferencesCore(
+        SourcePackageRequest request, string symbol, CancellationToken cancellationToken) {
+        var (compilation, trees, metadata, ledger) = Compile(request, cancellationToken);
         try {
+            FailIfUnreadable(request, ledger);
             var target = ResolveSymbol(compilation, trees, symbol.Trim(), cancellationToken);
             var hits = new List<CSharpReferenceHit>();
             foreach (var declaration in target.DeclaringSyntaxReferences) {
@@ -107,16 +118,76 @@ public static class CSharpReviewQueries {
             foreach (var tree in trees) {
                 cancellationToken.ThrowIfCancellationRequested();
                 var model = compilation.GetSemanticModel(tree);
-                foreach (var name in tree.GetRoot(cancellationToken).DescendantNodes().OfType<SimpleNameSyntax>()) {
+                foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var info = model.GetSymbolInfo(name, cancellationToken);
-                    var found = info.Symbol ?? info.CandidateSymbols.FirstOrDefault();
-                    if (found is null || !SameSymbol(found, target))
-                        continue;
-                    var kind = IsCallSite(name, target) ? "call"
-                        : target is ITypeSymbol or INamespaceSymbol ? "type"
-                        : "reference";
-                    AddHit(hits, name.GetLocation(), kind, name.ToString(), EnclosingMember(compilation, name.GetLocation()));
+                    switch (node) {
+                        case AttributeSyntax attribute:
+                            if (model.GetSymbolInfo(attribute, cancellationToken).Symbol is IMethodSymbol attributeConstructor
+                                && (SameSymbol(attributeConstructor, target)
+                                    || target is INamedTypeSymbol attributeType
+                                    && SymbolEqualityComparer.Default.Equals(attributeConstructor.ContainingType, attributeType)))
+                                AddHit(hits, attribute.Name.GetLocation(), "call", attribute.Name.ToString(),
+                                    EnclosingMember(compilation, attribute.Name.GetLocation()));
+                            break;
+                        case SimpleNameSyntax name when name.Parent is not AttributeSyntax:
+                            var info = model.GetSymbolInfo(name, cancellationToken);
+                            var found = info.Symbol;
+                            if (found is null || !SameSymbol(found, target))
+                                break;
+                            var kind = IsCallSite(name, target) ? "call"
+                                : target is ITypeSymbol or INamespaceSymbol ? "type"
+                                : "reference";
+                            AddHit(hits, name.GetLocation(), kind, name.ToString(), EnclosingMember(compilation, name.GetLocation()));
+                            break;
+                        case ObjectCreationExpressionSyntax creation when target is IMethodSymbol { MethodKind: MethodKind.Constructor }:
+                            if (model.GetSymbolInfo(creation, cancellationToken).Symbol is IMethodSymbol creationConstructor
+                                && SameSymbol(creationConstructor, target))
+                                AddHit(hits, creation.Type.GetLocation(), "call", creation.Type.ToString(),
+                                    EnclosingMember(compilation, creation.Type.GetLocation()));
+                            break;
+                        case ImplicitObjectCreationExpressionSyntax implicitCreation when target is IMethodSymbol { MethodKind: MethodKind.Constructor }:
+                            if (model.GetSymbolInfo(implicitCreation, cancellationToken).Symbol is IMethodSymbol implicitConstructor
+                                && SameSymbol(implicitConstructor, target))
+                                AddHit(hits, implicitCreation.NewKeyword.GetLocation(), "call", "new()",
+                                    EnclosingMember(compilation, implicitCreation.NewKeyword.GetLocation()));
+                            break;
+                        case ConstructorInitializerSyntax initializer when target is IMethodSymbol { MethodKind: MethodKind.Constructor }:
+                            if (model.GetSymbolInfo(initializer, cancellationToken).Symbol is IMethodSymbol initializerConstructor
+                                && SameSymbol(initializerConstructor, target))
+                                AddHit(hits, initializer.ThisOrBaseKeyword.GetLocation(), "call",
+                                    initializer.ThisOrBaseKeyword.ValueText, EnclosingMember(compilation, initializer.ThisOrBaseKeyword.GetLocation()));
+                            break;
+                        case ElementAccessExpressionSyntax element when target is IPropertySymbol:
+                            if (model.GetSymbolInfo(element, cancellationToken).Symbol is IPropertySymbol indexer
+                                && SameSymbol(indexer, target))
+                                AddHit(hits, element.ArgumentList.GetLocation(), "call", "[]",
+                                    EnclosingMember(compilation, element.ArgumentList.GetLocation()));
+                            break;
+                        case BinaryExpressionSyntax binary when target is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator }:
+                            if (model.GetSymbolInfo(binary, cancellationToken).Symbol is IMethodSymbol binaryOperator
+                                && SameSymbol(binaryOperator, target))
+                                AddHit(hits, binary.OperatorToken.GetLocation(), "call", binary.OperatorToken.Text,
+                                    EnclosingMember(compilation, binary.OperatorToken.GetLocation()));
+                            break;
+                        case PrefixUnaryExpressionSyntax prefix when target is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator }:
+                            if (model.GetSymbolInfo(prefix, cancellationToken).Symbol is IMethodSymbol unaryOperator
+                                && SameSymbol(unaryOperator, target))
+                                AddHit(hits, prefix.OperatorToken.GetLocation(), "call", prefix.OperatorToken.Text,
+                                    EnclosingMember(compilation, prefix.OperatorToken.GetLocation()));
+                            break;
+                        case PostfixUnaryExpressionSyntax postfix when target is IMethodSymbol { MethodKind: MethodKind.UserDefinedOperator }:
+                            if (model.GetSymbolInfo(postfix, cancellationToken).Symbol is IMethodSymbol postfixOperator
+                                && SameSymbol(postfixOperator, target))
+                                AddHit(hits, postfix.OperatorToken.GetLocation(), "call", postfix.OperatorToken.Text,
+                                    EnclosingMember(compilation, postfix.OperatorToken.GetLocation()));
+                            break;
+                        case CastExpressionSyntax cast when target is IMethodSymbol { MethodKind: MethodKind.Conversion }:
+                            if (model.GetSymbolInfo(cast, cancellationToken).Symbol is IMethodSymbol conversion
+                                && SameSymbol(conversion, target))
+                                AddHit(hits, cast.Type.GetLocation(), "call", cast.Type.ToString(),
+                                    EnclosingMember(compilation, cast.Type.GetLocation()));
+                            break;
+                    }
                 }
             }
             var ordered = hits
@@ -133,6 +204,14 @@ public static class CSharpReviewQueries {
             foreach (var item in metadata)
                 item.Dispose();
         }
+    }
+
+    private static void FailIfUnreadable(SourcePackageRequest request, IReadOnlyList<CoverageLedgerEntry> ledger) {
+        var failure = ledger.FirstOrDefault(static entry =>
+            entry.Kind is CoverageEntryKind.DocumentNotRead or CoverageEntryKind.ReferenceUnresolved);
+        if (failure is not null)
+            throw new InvalidOperationException(
+                $"{request.Id}: could not read {failure.Document ?? failure.Construct} ({failure.Code}).");
     }
 
     private static IEnumerable<CSharpOutlineItem> OutlineNode(
@@ -298,8 +377,12 @@ public static class CSharpReviewQueries {
         };
         if (symbol.ContainingType is { } type)
             forms.Add($"{type.Name}.{symbol.Name}");
-        if (symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } && symbol.ContainingType is { } owner)
+        if (symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor && constructor.ContainingType is { } owner) {
             forms.Add(owner.Name);
+            forms.Add($"{owner.Name}.{owner.Name}");
+            forms.Add($"{owner.ToDisplayString(TypeDisplay)}.{owner.Name}");
+            forms.Add($"{owner.ToDisplayString(TypeDisplay)}.{owner.Name}({string.Join(", ", constructor.Parameters.Select(parameter => parameter.Type.ToDisplayString(TypeDisplay)))})");
+        }
         foreach (var form in forms) {
             if (string.Equals(form, query, StringComparison.Ordinal))
                 return true;
@@ -310,7 +393,13 @@ public static class CSharpReviewQueries {
     }
 
     private static bool SameSymbol(ISymbol left, ISymbol right) =>
-        SymbolEqualityComparer.Default.Equals(left.OriginalDefinition, right.OriginalDefinition);
+        SymbolEqualityComparer.Default.Equals(Normalize(left), Normalize(right));
+
+    private static ISymbol Normalize(ISymbol symbol) {
+        if (symbol is IMethodSymbol { ReducedFrom: { } reduced })
+            symbol = reduced;
+        return symbol.OriginalDefinition;
+    }
 
     private static bool IsCallSite(SimpleNameSyntax name, ISymbol target) {
         if (target is not IMethodSymbol)
@@ -346,41 +435,10 @@ public static class CSharpReviewQueries {
             member));
     }
 
-    private static (CSharpCompilation Compilation, IReadOnlyList<SyntaxTree> Trees, IReadOnlyList<AssemblyMetadata> Metadata)
-        Compile(SourcePackageRequest request, CancellationToken cancellationToken) {
-        var settings = CompilationSettings.Read(request);
-        var trees = new List<SyntaxTree>();
-        foreach (var path in request.Documents) {
-            cancellationToken.ThrowIfCancellationRequested();
-            var bytes = request.Contents.TryGetValue(path, out var content)
-                ? Encoding.UTF8.GetBytes(content)
-                : File.ReadAllBytes(Path.Combine(request.Root, path));
-            trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length), settings.Parse, path, cancellationToken));
-        }
-        var metadata = new List<AssemblyMetadata>();
-        try {
-            foreach (var path in request.References) {
-                cancellationToken.ThrowIfCancellationRequested();
-                metadata.Add(AssemblyMetadata.CreateFromImage(File.ReadAllBytes(path)));
-            }
-            var references = metadata.Select(static item => item.GetReference()).ToList();
-            var output = settings.OutputKind ?? (trees.Any(tree =>
-                    ((CompilationUnitSyntax)tree.GetRoot(cancellationToken)).Members.Any(static member => member is GlobalStatementSyntax))
-                ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary);
-            IEnumerable<SyntaxTree> sources = settings.GlobalUsings.Length == 0
-                ? trees
-                : [.. trees, CSharpSyntaxTree.ParseText(settings.GlobalUsings, settings.Parse, cancellationToken: cancellationToken)];
-            var compilation = CSharpCompilation.Create(
-                request.Id.Replace('/', '_').Replace('\\', '_').Replace(':', '_').Trim(),
-                sources,
-                references,
-                new CSharpCompilationOptions(output, allowUnsafe: true, nullableContextOptions: settings.Nullable));
-            return (compilation, trees, metadata);
-        }
-        catch {
-            foreach (var item in metadata)
-                item.Dispose();
-            throw;
-        }
+    private static (CSharpCompilation Compilation, IReadOnlyList<SyntaxTree> Trees, IReadOnlyList<AssemblyMetadata> Metadata,
+        IReadOnlyList<CoverageLedgerEntry> Ledger) Compile(SourcePackageRequest request, CancellationToken cancellationToken) {
+        var loaded = RoslynPackageLoader.Load(request, cancellationToken);
+        var compilation = RoslynPackageLoader.Compile(request, loaded.Trees, loaded.References, cancellationToken);
+        return (compilation, loaded.Trees, loaded.References, loaded.Ledger);
     }
 }

@@ -27,12 +27,10 @@ internal static class GraphCommand {
         command.Options.Add(format);
 
         command.SetAction(async (parseResult, cancellationToken) => {
-            await Task.CompletedTask;
-            _ = cancellationToken;
             var stdout = parseResult.InvocationConfiguration.Output;
             var stderr = parseResult.InvocationConfiguration.Error;
             try {
-                var graph = Load(parseResult.GetValue(path)!);
+                var graph = await LoadAsync(parseResult.GetValue(path)!, cancellationToken);
                 stdout.Write(ReviewCommandSupport.Format(parseResult, format) == ReviewCommandSupport.JsonFormat
                     ? Json(graph.Root, graph.Nodes, graph.Edges, graph.Unreferenced, graph.Missing)
                     : Text(graph.Root, graph.Nodes, graph.Edges, graph.Unreferenced, graph.Missing));
@@ -40,6 +38,10 @@ internal static class GraphCommand {
             }
             catch (PackageInputException ex) {
                 return ReviewCommandSupport.UsageError(stderr, ex.Message);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+                stderr.WriteLine("poly: cancelled.");
+                return 2;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or XmlException or InvalidOperationException) {
                 return ReviewCommandSupport.UsageError(stderr, $"could not read project graph: {ex.Message}");
@@ -55,7 +57,7 @@ internal static class GraphCommand {
         IReadOnlyList<string> Unreferenced,
         IReadOnlyList<Edge> Missing);
 
-    private static Graph Load(string path) {
+    private static async Task<Graph> LoadAsync(string path, CancellationToken cancellationToken) {
         if (!File.Exists(path) && !Directory.Exists(path))
             throw new PackageInputException($"no such file or directory: {path}");
         var full = Path.GetFullPath(path);
@@ -72,7 +74,7 @@ internal static class GraphCommand {
                 listed.Add(project);
         }
         else if (isProject) {
-            AddClosure(full);
+            await AddClosureAsync(full, cancellationToken);
         }
         else {
             throw new PackageInputException($"not a .slnx file, a .csproj file or a directory: {path}");
@@ -84,7 +86,7 @@ internal static class GraphCommand {
         foreach (var project in ordered) {
             if (cache.ContainsKey(project) || !File.Exists(project))
                 continue;
-            AddClosure(project);
+            await AddClosureAsync(project, cancellationToken);
         }
         if (isProject && cache.Count > 0)
             root = CommonDirectory(cache.Keys);
@@ -112,14 +114,19 @@ internal static class GraphCommand {
         var missing = edges.Where(static edge => !edge.Exists).ToList();
         return new(root, nodes, edges, unreferenced, missing);
 
-        void AddClosure(string project) {
+        async Task AddClosureAsync(string project, CancellationToken token) {
             var pending = new Queue<string>();
             pending.Enqueue(Path.GetFullPath(project));
             while (pending.TryDequeue(out var current)) {
+                token.ThrowIfCancellationRequested();
                 if (cache.ContainsKey(current))
                     continue;
                 var exists = File.Exists(current);
-                var references = exists ? ReadProjectReferences(current) : [];
+                IReadOnlyList<string> references = exists
+                    ? NeedsMSBuildEvaluation(current)
+                        ? await ProjectEvaluation.ProjectReferencesAsync(current, token)
+                        : ReadProjectReferences(current)
+                    : [];
                 cache[current] = new(
                     current, Relative(root, current), Path.GetFileNameWithoutExtension(current), exists, references);
                 foreach (var reference in references)
@@ -164,6 +171,36 @@ internal static class GraphCommand {
             .Where(static project => project.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))];
     }
 
+    /// <summary>
+    /// True when the project's references can be conditioned, imported or computed, so the XML
+    /// scan is not the evaluated answer. Simple projects stay in-process; the rest use MSBuild's
+    /// own evaluation, and any failure there fails closed.
+    /// </summary>
+    private static bool NeedsMSBuildEvaluation(string projectPath) {
+        for (var directory = new DirectoryInfo(Path.GetDirectoryName(projectPath)!); directory is not null; directory = directory.Parent) {
+            if (File.Exists(Path.Combine(directory.FullName, "Directory.Build.props"))
+                || File.Exists(Path.Combine(directory.FullName, "Directory.Build.targets")))
+                return true;
+        }
+        var document = LoadXml(projectPath);
+        foreach (var element in document.Descendants()) {
+            if (element.Attributes().Any(static attribute => attribute.Name.LocalName == "Condition"))
+                return true;
+            if (element.Name.LocalName == "Import")
+                return true;
+            if (element.Name.LocalName != "ProjectReference")
+                continue;
+            if (element.Attribute("Exclude") is not null || element.Attribute("Remove") is not null
+                || element.Attribute("Update") is not null)
+                return true;
+            var include = element.Attribute("Include")?.Value ?? "";
+            if (include.Contains("$(", StringComparison.Ordinal) || include.Contains("%(", StringComparison.Ordinal)
+                || include.Contains('*') || include.Contains('?'))
+                return true;
+        }
+        return false;
+    }
+
     private static IReadOnlyList<string> ReadProjectReferences(string projectPath) {
         var document = LoadXml(projectPath);
         var directory = Path.GetDirectoryName(projectPath)!;
@@ -205,23 +242,24 @@ internal static class GraphCommand {
         Path.GetRelativePath(root, fullPath).Replace('\\', '/');
 
     private static string CommonDirectory(IEnumerable<string> files) {
-        var directories = files.Select(file => Path.GetDirectoryName(Path.GetFullPath(file))!).ToList();
+        var directories = files.Select(file => Path.GetFullPath(Path.GetDirectoryName(Path.GetFullPath(file))!)).ToList();
         if (directories.Count == 0)
             return Directory.GetCurrentDirectory();
-        var segments = Path.GetFullPath(directories[0]).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+        var root = Path.GetPathRoot(directories[0]) ?? "";
+        var segments = directories[0][root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
         var commonLength = segments.Length;
         foreach (var directory in directories.Skip(1)) {
-            var other = Path.GetFullPath(directory).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
+            var other = directory[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries);
             var shared = 0;
             while (shared < commonLength && shared < other.Length
                 && string.Equals(segments[shared], other[shared], StringComparison.Ordinal))
                 shared++;
             commonLength = shared;
         }
-        var root = Path.GetPathRoot(Path.GetFullPath(directories[0])) ?? "";
-        return commonLength == 0
-            ? root
-            : root + string.Join(Path.DirectorySeparatorChar, segments.Take(commonLength));
+        var common = root;
+        for (var i = 0; i < commonLength; i++)
+            common = Path.Combine(common, segments[i]);
+        return common;
     }
 
     private static string Json(

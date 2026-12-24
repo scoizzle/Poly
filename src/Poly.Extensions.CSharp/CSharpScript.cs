@@ -91,14 +91,7 @@ public static class CSharpScript {
                 return new EvaluationResult(false, errors, null, null, null);
 
             var effective = analysis.GetEffectiveNode(node);
-            string folded;
-            try {
-                folded = new CSharpWriter(analysis, applyReplacements: true).Write(effective);
-            }
-            catch {
-                folded = effective.GetType().Name;
-            }
-
+            var folded = new CSharpWriter(analysis, applyReplacements: true).Write(effective);
             var program = Interpreter.Compile(node, analysis, CompilationMode.Normal);
             using var exec = Interpreter.Execute(program, state => state.MaxLoopIterations = maxLoopIterations);
             if (exec.IsSuspended)

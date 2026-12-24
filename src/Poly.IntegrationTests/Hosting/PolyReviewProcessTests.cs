@@ -124,4 +124,24 @@ public class PolyReviewProcessTests {
                 await Assert.That(run.Stderr).StartsWith("poly: ").Because(string.Join(' ', args));
         }
     }
+
+    [Test]
+    public async Task Graph_Process_UsesMsbuildForConditionsAndImports() {
+        var directory = HostingTestSupport.TempDir();
+        Write(directory, "Directory.Build.props", """
+            <Project><ItemGroup><ProjectReference Include="$(MSBuildThisFileDirectory)B/B.csproj" Condition="'$(MSBuildProjectName)' != 'B'" /></ItemGroup></Project>
+            """);
+        Write(directory, "B/B.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
+        Write(directory, "A/A.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk"><ItemGroup Condition="false"><ProjectReference Include="../B/B.csproj" /></ItemGroup></Project>
+            """);
+
+        var run = await Review("graph", directory, "--format", "json");
+
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stderr);
+        var edges = JsonNode.Parse(run.Stdout)!["edges"]!.AsArray();
+        await Assert.That(edges.Count).IsEqualTo(1).Because(run.Stdout);
+        await Assert.That((string)edges[0]!["from"]!).IsEqualTo("A/A.csproj");
+        await Assert.That((string)edges[0]!["to"]!).IsEqualTo("B/B.csproj");
+    }
 }

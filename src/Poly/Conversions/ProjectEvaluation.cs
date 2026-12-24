@@ -35,6 +35,33 @@ internal sealed record ProjectEvaluation(
         }
     }
 
+
+    /// <summary>The evaluated ProjectReference items of one project, after imports and conditions.</summary>
+    internal static async Task<IReadOnlyList<string>> ProjectReferencesAsync(string project, CancellationToken cancellationToken) {
+        var (exitCode, stdout, stderr) = await MSBuildAsync(project, ["-getItem:ProjectReference"], cancellationToken);
+        if (exitCode != 0)
+            throw Failure(project, string.IsNullOrWhiteSpace(stderr) ? stdout : stderr);
+        try {
+            using var json = JsonDocument.Parse(stdout);
+            if (!json.RootElement.TryGetProperty("Items", out var items)
+                || !items.TryGetProperty("ProjectReference", out var references))
+                return [];
+            var result = new List<string>();
+            foreach (var item in references.EnumerateArray()) {
+                var path = ItemText(item, "FullPath") ?? ItemText(item, "Identity");
+                if (!string.IsNullOrWhiteSpace(path))
+                    result.Add(Path.GetFullPath(path));
+            }
+            return [.. result.Distinct(StringComparer.Ordinal)];
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException) {
+            throw Failure(project, stdout);
+        }
+    }
+
+    private static string? ItemText(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
     private static ProjectEvaluation Read(string project, JsonElement root) {
         var properties = root.GetProperty("Properties");
         // A design-time evaluation of an unrestored project succeeds and leaves its packages out without a word.

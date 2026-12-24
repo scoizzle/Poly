@@ -58,12 +58,8 @@ internal static class OutlineCommand {
                     var outline = CSharpReviewQueries.Outline(request, cancellationToken);
                     items = [.. outline.Select(ReviewCommandSupport.ToReviewItem)];
                 }
-                if (symbolValue is not null) {
-                    items = [.. items.Where(item =>
-                        string.Equals(item.Name, symbolValue, StringComparison.Ordinal)
-                        || string.Equals(item.Container, symbolValue, StringComparison.Ordinal)
-                        || (item.Container is { } container && container.EndsWith("." + symbolValue, StringComparison.Ordinal)))];
-                }
+                if (symbolValue is not null)
+                    items = [.. items.Where(item => MatchesSymbol(item, symbolValue))];
                 stdout.Write(outputFormat == ReviewCommandSupport.JsonFormat
                     ? ReviewCommandSupport.OutlineJson(items)
                     : ReviewCommandSupport.OutlineText(items));
@@ -114,6 +110,39 @@ internal static class OutlineCommand {
             AddDomain(items, file, domain);
         }
         return items;
+    }
+
+    private static bool MatchesSymbol(ReviewOutlineItem item, string symbol) {
+        foreach (var value in new[] { item.Name, item.Container }) {
+            if (value is null)
+                continue;
+            var normalized = StripGenericArguments(value);
+            if (string.Equals(normalized, symbol, StringComparison.Ordinal)
+                || normalized.EndsWith("." + symbol, StringComparison.Ordinal)
+                || normalized.StartsWith(symbol + ".", StringComparison.Ordinal)
+                || LastSegment(normalized) == symbol)
+                return true;
+        }
+        return false;
+    }
+
+    private static string StripGenericArguments(string value) {
+        var result = new System.Text.StringBuilder();
+        var depth = 0;
+        foreach (var ch in value) {
+            if (ch == '<')
+                depth++;
+            else if (ch == '>')
+                depth = Math.Max(0, depth - 1);
+            else if (depth == 0)
+                result.Append(ch);
+        }
+        return result.ToString();
+    }
+
+    private static string LastSegment(string value) {
+        var at = value.LastIndexOf('.');
+        return at < 0 ? value : value[(at + 1)..];
     }
 
     private static void AddDomain(List<ReviewOutlineItem> items, string file, Domain domain) {

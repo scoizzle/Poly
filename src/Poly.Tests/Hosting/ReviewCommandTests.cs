@@ -356,4 +356,55 @@ public class ReviewCommandTests {
         await Assert.That(badFormat.Out).IsEmpty();
         await Assert.That(badFormat.Err).StartsWith("poly: ");
     }
+
+    [Test]
+    public async Task Refs_ExtensionMethodCalledInReducedForm_ReportsCallSite() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public static class Ext { public static int Twice(this int x) => x * 2; }
+            public class U { public int M() => 3.Twice(); }
+            """);
+        var run = Run(["refs", "Twice", file, "--callers", "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray().Count).IsEqualTo(1).Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Constructor_ReportsObjectCreationCallSite() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public class Foo { public Foo(int x) { } }
+            public class U { public Foo M() => new Foo(1); }
+            """);
+        var run = Run(["refs", "Foo.Foo", file, "--callers", "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray().Count).IsEqualTo(1).Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_AttributeClass_ReportsAttributeUsage() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public sealed class MarkerAttribute : System.Attribute { }
+            [Marker] public class U { }
+            """);
+        var run = Run(["refs", "MarkerAttribute", file, "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray().Any(item => (int)item!["line"]! == 3)).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Outline_SymbolFilterOnGenericType_KeepsDirectMembers() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public class Repo<T> { public T Get() => default!; }
+            """);
+        var run = Run(["outline", file, "--symbol", "Repo", "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!.AsArray().Select(item => (string)item!["name"]!).ToList()).Contains("Get").Because(run.Out);
+    }
 }

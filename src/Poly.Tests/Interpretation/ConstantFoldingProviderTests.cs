@@ -711,6 +711,102 @@ public class ConstantFoldingProviderTests {
         await AssertFolds(new Invoke(new Lambda([y], new Add(y, new Constant(1))), new Constant(5)), 6);
     }
 
+    // ---- simplification correctness: result type and evaluated operands (issue #1431) ----
+
+    public static class EffectProbe {
+        public static int Calls;
+        public static int Bump() {
+            Calls++;
+            return 5;
+        }
+    }
+
+    /// <summary>
+    /// N1 (#1431): an identity simplification of a mixed-type expression keeps the operator's result
+    /// type ("1.0 * int x" is Double, "0L + int x" is Int64), never the kept operand's narrower type.
+    /// The expected type and value are checked through CSharpScript.Run, and the printed C# is checked
+    /// against the VM by the AstParity differential.
+    /// </summary>
+    [Test]
+    [Arguments("int x = 42; object o = 1.0 * x; o", "42", "Double")]
+    [Arguments("int x = 42; object o = x * 1.0; o", "42", "Double")]
+    [Arguments("int x = 42; object o = x - 0.0; o", "42", "Double")]
+    [Arguments("int x = 42; object o = 0L + x; o", "42", "Int64")]
+    [Arguments("int x = 42; object o = x + 0L; o", "42", "Int64")]
+    [Arguments("int x = 42; object o = x / 1L; o", "42", "Int64")]
+    [Arguments("byte x = 5; object o = x + 0; o", "5", "Int32")]
+    [Arguments("byte x = 5; object o = x * 1; o", "5", "Int32")]
+    [Arguments("byte x = 5; object o = x / 1; o", "5", "Int32")]
+    [Arguments("byte x = 5; object o = x & -1; o", "5", "Int32")]
+    [Arguments("byte x = 5; object o = x | 0; o", "5", "Int32")]
+    [Arguments("byte x = 5; object o = x ^ 0; o", "5", "Int32")]
+    [Arguments("byte x = 5; object o = -(-x); o", "5", "Int32")]
+    [Arguments("byte x = 5; object o = ~(~x); o", "5", "Int32")]
+    public async Task IdentitySimplifications_KeepTheOperatorsResultType_OnVmAndPrintedCSharp(
+        string source, string expectedValue, string expectedType) {
+        var script = CSharpScript.Run(source);
+        await Assert.That(script.Success).IsTrue().Because(string.Join("; ", script.Diagnostics));
+        await Assert.That(script.Value).IsEqualTo(expectedValue);
+        await Assert.That(script.ValueType).IsEqualTo(expectedType);
+
+        var row = AstParity.Compare("identity: " + source, CSharpScript.ReadProgram(source));
+        await Assert.That(row.Agrees).IsTrue().Because(row.Describe());
+    }
+
+    /// <summary>
+    /// N2 (#1431): zero/-1 absorbing simplifications never delete an operand that may have a side
+    /// effect. The C# snippet evaluates f() once (c is 1); the AstParity probe runs the same shape on
+    /// the VM and printed C#, each calling the CLR probe once.
+    /// </summary>
+    [Test]
+    [Arguments("int c = 0; Func<int> f = () => { c = c + 1; return 5; }; int r = f() * 0; c")]
+    [Arguments("int c = 0; Func<int> f = () => { c = c + 1; return 5; }; int r = 0 * f(); c")]
+    [Arguments("int c = 0; Func<int> f = () => { c = c + 1; return 5; }; int r = f() & 0; c")]
+    [Arguments("int c = 0; Func<int> f = () => { c = c + 1; return 5; }; int r = f() | -1; c")]
+    public async Task AbsorbingSimplifications_EvaluateSideEffectingOperands_OnVm(string source) {
+        var script = CSharpScript.Run(source);
+        await Assert.That(script.Success).IsTrue().Because(string.Join("; ", script.Diagnostics));
+        await Assert.That(script.Value).IsEqualTo("1");
+    }
+
+    [Test]
+    [NotInParallel]
+    public async Task AbsorbingSimplifications_DoNotDeleteSideEffectingOperands_OnVmAndPrintedCSharp() {
+        Node Call() => new Invoke(new Member(TypeReference.To(typeof(EffectProbe)), nameof(EffectProbe.Bump)));
+        (string Name, Node Node, string Expected)[] cases = [
+            ("f() * 0", new Multiply(Call(), new Constant(0)), "long:0"),
+            ("0 * f()", new Multiply(new Constant(0), Call()), "long:0"),
+            ("f() & 0", new BitwiseAnd(Call(), new Constant(0)), "long:0"),
+            ("f() | -1", new BitwiseOr(Call(), new Constant(-1)), "long:-1"),
+        ];
+        foreach (var (name, node, expected) in cases) {
+            EffectProbe.Calls = 0;
+            var row = AstParity.Compare(name, node);
+            await Assert.That(row.Agrees).IsTrue().Because(row.Describe());
+            await Assert.That(row.PrintedOutcome).IsEqualTo(expected);
+            await Assert.That(EffectProbe.Calls).IsEqualTo(2)
+                .Because($"VM and printed C# must each evaluate f() once for {name}");
+        }
+    }
+
+    [Test]
+    public async Task AbsorbingSimplifications_OverPureIntegralOperands_StillFold() {
+        var x = new Parameter("x", TypeReference.To<int>());
+        Node[] operations = [
+            new Multiply(x, new Constant(0)),
+            new Multiply(new Constant(0), x),
+            new BitwiseAnd(x, new Constant(0)),
+            new BitwiseOr(x, new Constant(-1)),
+        ];
+        object?[] expected = [0, 0, 0, -1];
+        for (var i = 0; i < operations.Length; i++) {
+            var analysis = CSharpInterpreter.Analyze(operations[i]);
+            var replacement = analysis.GetNodeReplacement(operations[i]);
+            await Assert.That(replacement).IsTypeOf<Constant>();
+            await Assert.That(((Constant)replacement!).Value).IsEqualTo(expected[i]);
+        }
+    }
+
     // The persisted counts and checksums.
     private const string UnprintableDefinedFolds = "48 ace2db05f3c87b7b";
     private const string UndefinedCells = "7800 1786e1cb3f6eaa59";

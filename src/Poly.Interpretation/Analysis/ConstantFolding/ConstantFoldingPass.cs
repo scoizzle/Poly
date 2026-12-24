@@ -536,11 +536,15 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         }
         if (IsZero(context, multiply.LeftHandValue) || IsZero(context, multiply.RightHandValue))
             return AbsorbToConstant(context, multiply, multiply.LeftHandValue, multiply.RightHandValue, allOnes: false);
-        // x * 2^n → shift left by n (integer operands only)
-        if (IsIntegerOperand(context, multiply.LeftHandValue)) {
+        // x * 2^n → shift left by n (integer operands only, when the result has the left operand's type)
+        if (IsIntegerOperand(context, multiply.LeftHandValue)
+            && ShiftWidth(context, multiply, multiply.LeftHandValue) is int multiplyWidth) {
             var mulRightVal = GetConstantValue(context, multiply.RightHandValue);
-            if (mulRightVal.HasValue && ToLong(mulRightVal.Value) is long mr && IsPowerOf2(mr))
-                return new ShiftLeft(multiply.LeftHandValue, new Constant((int)double.Log2(mr)));
+            if (mulRightVal.HasValue && ToLong(mulRightVal.Value) is long mr && IsPowerOf2(mr)) {
+                var multiplyShift = (int)double.Log2(mr);
+                if (multiplyShift < multiplyWidth)
+                    return new ShiftLeft(multiply.LeftHandValue, new Constant(multiplyShift));
+            }
         }
         return null;
     }
@@ -551,10 +555,14 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             return divide.LeftHandValue;
         // x / 2^n → shift right by n. Only for an unsigned dividend: a signed x >> n floors toward
         // negative infinity while x / 2^n truncates toward zero, so -7 / 2 is -3 but -7 >> 1 is -4.
-        if (IsUnsignedOperand(context, divide.LeftHandValue)) {
+        if (IsUnsignedOperand(context, divide.LeftHandValue)
+            && ShiftWidth(context, divide, divide.LeftHandValue) is int divideWidth) {
             var divRightVal = GetConstantValue(context, divide.RightHandValue);
-            if (divRightVal.HasValue && ToLong(divRightVal.Value) is long dr && IsPowerOf2(dr))
-                return new ShiftRight(divide.LeftHandValue, new Constant((int)double.Log2(dr)));
+            if (divRightVal.HasValue && ToLong(divRightVal.Value) is long dr && IsPowerOf2(dr)) {
+                var divideShift = (int)double.Log2(dr);
+                if (divideShift < divideWidth)
+                    return new ShiftRight(divide.LeftHandValue, new Constant(divideShift));
+            }
         }
         return null;
     }
@@ -563,15 +571,38 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         // x % 2^n → bitwise and with (2^n - 1); the mask must match the
         // left operand's unsigned type so the emitted And is type-correct.
         // Unsigned only, for the same reason as division: -7 % 2 is -1, and -7 & 1 is 1.
-        if (!IsUnsignedOperand(context, mod.LeftHandValue))
+        if (!IsUnsignedOperand(context, mod.LeftHandValue)
+            || ShiftWidth(context, mod, mod.LeftHandValue) is not int modWidth)
             return null;
 
         var modRightVal = GetConstantValue(context, mod.RightHandValue);
-        if (!modRightVal.HasValue || ToLong(modRightVal.Value) is not long mr || !IsPowerOf2(mr))
+        if (!modRightVal.HasValue || ToLong(modRightVal.Value) is not long mr || !IsPowerOf2(mr)
+            || (int)double.Log2(mr) >= modWidth)
             return null;
 
         var mask = BuildMaskConstant(context, mod.LeftHandValue, mr - 1);
         return mask is null ? null : new BitwiseAnd(mod.LeftHandValue, mask);
+    }
+
+    /// <summary>
+    /// The operand width for a shift/mask strength reduction, or null when the operation widens the
+    /// operand or lifts it to a nullable. Rewriting <c>int x * 2^32L</c> to <c>x &lt;&lt; 32</c> would
+    /// compute at Int32 and mask the shift count away, dropping the operator's Int64 conversion.
+    /// </summary>
+    private static int? ShiftWidth(AnalysisContext context, Node operation, Node operand) {
+        if (context.GetResolvedType(operation) is not { } result
+            || context.GetResolvedType(operand) is not { } operandType
+            || context.TypeSystem.NullableOf(result) is not null
+            || context.TypeSystem.NullableOf(operandType) is not null
+            || !TypeDefinitionExtensions.IsSameType(result, operandType))
+            return null;
+        return context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(result) switch {
+            PrimitiveShape.SByte or PrimitiveShape.Byte => 8,
+            PrimitiveShape.Int16 or PrimitiveShape.UInt16 => 16,
+            PrimitiveShape.Int32 or PrimitiveShape.UInt32 => 32,
+            PrimitiveShape.Int64 or PrimitiveShape.UInt64 => 64,
+            _ => null
+        };
     }
 
     // The primitive shape of the operand, asked of the analysis' target's neutral shape rule (#998 T6a): a target with

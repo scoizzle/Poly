@@ -789,6 +789,29 @@ public class ConstantFoldingProviderTests {
         }
     }
 
+    /// <summary>
+    /// N1 audit (#1431): the power-of-two shift rewrites must not drop the operator's widening
+    /// conversion. <c>int x * 2^32L</c> is Int64 and shifts at 64 bits, not at Int32 with a masked
+    /// count; the same holds for unsigned division and remainder by a wider power of two.
+    /// </summary>
+    [Test]
+    [Arguments("int x = 42; object o = x * 4294967296L; o", "180388626432", "Int64")]
+    [Arguments("int x = 42; object o = x * 2147483648L; o", "90194313216", "Int64")]
+    [Arguments("int x = 3; object o = x * 8589934592L; o", "25769803776", "Int64")]
+    [Arguments("uint x = 3; object o = x * 4294967296L; o", "12884901888", "Int64")]
+    [Arguments("uint x = 7; object o = x / 4294967296L; o", "0", "Int64")]
+    [Arguments("uint x = 7; object o = x % 4294967296L; o", "7", "Int64")]
+    public async Task ShiftStrengthReductions_KeepWideningConversions_OnVmAndPrintedCSharp(
+        string source, string expectedValue, string expectedType) {
+        var script = CSharpScript.Run(source);
+        await Assert.That(script.Success).IsTrue().Because(string.Join("; ", script.Diagnostics));
+        await Assert.That(script.Value).IsEqualTo(expectedValue);
+        await Assert.That(script.ValueType).IsEqualTo(expectedType);
+
+        var row = AstParity.Compare("shift: " + source, CSharpScript.ReadProgram(source));
+        await Assert.That(row.Agrees).IsTrue().Because(row.Describe());
+    }
+
     [Test]
     public async Task AbsorbingSimplifications_OverPureIntegralOperands_StillFold() {
         var x = new Parameter("x", TypeReference.To<int>());

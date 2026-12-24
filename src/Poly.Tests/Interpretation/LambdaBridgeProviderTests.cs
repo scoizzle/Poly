@@ -926,7 +926,7 @@ internal static class BridgeGrid {
     public static string? OwnerOfUndecided(BridgeCase c) => Outcome(c) switch {
         { Stage: "analysis-rejected" } when c.Op is OperatorKind.Not && c.Left.Nullable => "T-28 (the lowered analysis rejects the lifted ! on bool?)",
         { Replaced: true } outcome when outcome.ReplacedBy != nameof(Invoke) && Matches(outcome.Observed, Expectation(c)) =>
-            "T-26 (constant folding simplifies uint x * 1, 1 * x, x / 1 and x % 1 to x, typed uint, as C#'s constant conversion types them; the provider and, since T-17, the lowered analysis say Int64)",
+            "T-26 (constant folding simplifies uint x * 1, 1 * x, x / 1 and x % 1 to UInt32 (x for * and /, a zero mask for %), as C#'s constant conversion types them; the provider and, since T-17, the lowered analysis say Int64)",
         { Replaced: true } outcome when outcome.ReplacedBy != nameof(Invoke) =>
             "T-26 (constant folding's identity fold simplifies uint x & -1 to x, typed uint; the provider, C# and since T-22a the lowered analysis say Int64, and the value is equal)",
         _ => null
@@ -1027,7 +1027,7 @@ public class LambdaBridgeProviderTests {
     }
 
     private static readonly string[] UndecidedOwners = [
-        "T-26 (constant folding simplifies uint x * 1, 1 * x, x / 1 and x % 1 to x, typed uint, as C#'s constant conversion types them; the provider and, since T-17, the lowered analysis say Int64) = 4 1d2a3808d3eec1bf",
+        "T-26 (constant folding simplifies uint x * 1, 1 * x, x / 1 and x % 1 to UInt32 (x for * and /, a zero mask for %), as C#'s constant conversion types them; the provider and, since T-17, the lowered analysis say Int64) = 4 1d2a3808d3eec1bf",
         // T-22a states uint & int and uint | int as Int64: x | -1 is no longer folded to a cast the bridge cannot resolve
         // (it runs, -1 as C# says, lock amendment 12); x & -1 keeps its operator too rather than dropping the result type.
         "T-28 (the lowered analysis rejects the lifted ! on bool?) = 1 add0d5c7271ecdf8"
@@ -1400,7 +1400,7 @@ public class LambdaBridgeProviderTests {
         await Assert.That(disagreeing.Length).IsEqualTo(uint32Constant.Length + constantParameter.Length + coalesce.Length);
         // 28 cells, each where only C#'s constant conversion makes the answer:
         // - 12 uint32-constant cells run typed Int64 where C# says UInt32 (constant folding replaces uint x * 1, 1 * x, x / 1
-        //   and x % 1 first, typed uint as C# types them: T-26, above);
+        //   and x % 1 first, typed UInt32 as C# types them: T-26, above);
         // - 6 coalesce cells, Int8?, Int16?, UInt8?, UInt16?, UInt32? and UInt64? ?? 0, run typed Int32 where C# says the
         //   narrow type (T-19b: the function-table compile refused them before the bridge decided them); 4 run and 2 refuse;
         // - 10 are the bridge's refusal where C# converts the constant: the 10 constant-parameter cells now accepted by

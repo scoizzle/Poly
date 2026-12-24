@@ -663,7 +663,13 @@ internal sealed partial class RoslynLowering {
                         Node? exceptionType = clause.Declaration is { } declaration
                             ? LowerType(declaration.Type, _model.GetTypeInfo(declaration.Type, _cancellationToken).Type)
                             : null;
-                        return new CatchClause(exceptionType, clause.Declaration?.Identifier.ValueText, LowerBlock(clause.Block));
+                        var body = LowerBlock(clause.Block);
+                        Node? filter = clause.Filter?.FilterExpression is { } condition
+                            ? LowerExpression(condition, ConversionSites.Operand)
+                            : null;
+                        return new CatchClause(exceptionType, clause.Declaration?.Identifier.ValueText, body) {
+                            Filter = filter,
+                        };
                     }).ToArray();
                     var finallyBlock = @try.Finally is { } @finally ? LowerBlock(@finally.Block) : null;
                     return Stamp(new TryCatchFinally(tryBlock, catches.Length > 0 ? catches : null, finallyBlock), @try, ConversionSites.Operand);
@@ -705,7 +711,8 @@ internal sealed partial class RoslynLowering {
                 return LowerBlock(unsafeBlock.Block);
             case ThrowStatementSyntax @throw: {
                     var expression = @throw.Expression is { } e ? LowerThrowOperand(e) : new Constant(null);
-                    return Stamp(new ThrowStatement(expression), @throw, ConversionSites.Operand);
+                    return Stamp(new ThrowStatement(expression) { IsRethrow = @throw.Expression is null },
+                        @throw, ConversionSites.Operand);
                 }
             case LockStatementSyntax lockStatement:
                 return Stamp(new RoslynExpressionFormNode(lockStatement.Kind().ToString(), [

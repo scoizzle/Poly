@@ -16,6 +16,9 @@ namespace Poly.AbstractSyntax.Nodes;
 /// <param name="Body">The body expression evaluated when the lambda is invoked.</param>
 public sealed record Lambda(IReadOnlyList<Parameter> Parameters, Node Body) : Expression {
 
+    /// <summary>True when the source marks this lambda <c>async</c>.</summary>
+    public bool IsAsync { get; init; }
+
     /// <summary>Unused: the VM emitter now indexes lambdas in a per-compile map
     /// rather than mutating shared syntax nodes.</summary>
     [Obsolete("The VM emitter records lambda indexes in a per-compile map; this property is unused.")]

@@ -425,7 +425,9 @@ public sealed class CSharpWriter {
                 return;
             case ThrowStatement throwStmt:
                 sb.Append(Pad(indent));
-                sb.AppendLine(Render("statement", "throw", " " + Expr(throwStmt.Exception)));
+                sb.AppendLine(throwStmt.IsRethrow
+                    ? Render("statement", "throw-bare")
+                    : Render("statement", "throw", " " + Expr(throwStmt.Exception)));
                 return;
             case Variable variable:
                 sb.Append(Pad(indent));
@@ -787,14 +789,28 @@ public sealed class CSharpWriter {
         var catches = new StringBuilder();
         if (tryCatch.CatchClauses != null) {
             foreach (var clause in tryCatch.CatchClauses) {
-                catches.Append('\n');
-                catches.Append(Pad(indent));
-                var decl = clause.ExceptionType != null
-                    ? clause.VariableName != null
-                        ? Render("catch-decl", "typed", Fills.Of(("name", EscapeIdent(clause.VariableName))), TypeText(clause.ExceptionType))
-                        : Render("catch-decl", "typed-bare", TypeText(clause.ExceptionType))
-                    : clause.VariableName != null ? "Exception " + EscapeIdent(clause.VariableName) : "";
-                catches.Append(Render("catch", "catch", decl, "\n" + BlockOrWrappedText(clause.Body, indent)));
+                var types = new List<Node?>();
+                if (clause.AlsoCatches is { Count: > 0 } also) {
+                    if (clause.ExceptionType is null)
+                        throw new InvalidOperationException(
+                            $"CSharpWriter cannot print catch clause {clause.Body.Id}: additional exception types need a primary exception type.");
+                    types.Add(clause.ExceptionType);
+                    types.AddRange(also);
+                }
+                else {
+                    types.Add(clause.ExceptionType);
+                }
+                foreach (var exceptionType in types) {
+                    catches.Append('\n');
+                    catches.Append(Pad(indent));
+                    var decl = exceptionType != null
+                        ? clause.VariableName != null
+                            ? Render("catch-decl", "typed", Fills.Of(("name", EscapeIdent(clause.VariableName))), TypeText(exceptionType))
+                            : Render("catch-decl", "typed-bare", TypeText(exceptionType))
+                        : clause.VariableName != null ? "Exception " + EscapeIdent(clause.VariableName) : "";
+                    var filter = clause.Filter is not null ? " when (" + Expr(clause.Filter) + ")" : "";
+                    catches.Append(Render("catch", "catch", decl + filter, "\n" + BlockOrWrappedText(clause.Body, indent)));
+                }
             }
         }
         var finallyText = tryCatch.FinallyBlock != null

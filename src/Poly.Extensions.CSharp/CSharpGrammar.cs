@@ -367,6 +367,7 @@ public static class CSharpGrammar {
                 .Kind(CSharpTokenKind.RParen).Ref("statement").Commit()
             .Pattern("local-function").Ref("local-function").Commit()
             .Pattern("return").Kind(CSharpTokenKind.KwReturn).Optional(R("expr")).Kind(CSharpTokenKind.Semicolon).Commit()
+            .Pattern("throw-bare").Kind(CSharpTokenKind.KwThrow).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("throw").Kind(CSharpTokenKind.KwThrow).Ref("expr").Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("break").Kind(CSharpTokenKind.KwBreak).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("continue").Kind(CSharpTokenKind.KwContinue).Kind(CSharpTokenKind.Semicolon).Commit()

@@ -866,6 +866,8 @@ public static class CSharpReader {
                         : null);
                 case "throw":
                     return new ThrowStatement(FoldExpr(match.Children[0]));
+                case "throw-bare":
+                    return new ThrowStatement(new Constant(null)) { IsRethrow = true };
                 case "break":
                     return new BreakStatement();
                 case "continue":

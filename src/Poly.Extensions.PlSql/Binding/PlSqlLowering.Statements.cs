@@ -150,8 +150,87 @@ internal sealed partial class PlSqlLowering {
     /// <summary>The statements and exception handlers of a body whose declarations are lowered.</summary>
     private Node LowerCode(PlSqlBody body, PlSqlScope scope) {
         var statements = LowerStatements(body.Statements, scope);
-        return body.Handlers.IsEmpty ? statements : new TryCatchFinally(statements,
-            [.. body.Handlers.Select(handler => new CatchClause(null, null, LowerStatements(handler.Statements, scope)))]);
+        if (body.Handlers.IsEmpty)
+            return statements;
+        var catches = new List<CatchClause>();
+        foreach (var handler in body.Handlers) {
+            Node? exceptionType = null;
+            List<Node>? alsoCatches = null;
+            if (handler.Exceptions is [var only] && only.Folded == "OTHERS") {
+                exceptionType = null;
+            }
+            else if (!handler.Exceptions.IsEmpty) {
+                var types = handler.Exceptions.Select(name => ExceptionTypeNode(name, scope)).ToArray();
+                exceptionType = types[0];
+                if (types.Length > 1)
+                    alsoCatches = [.. types.Skip(1)];
+            }
+            var handlerBody = LowerStatements(handler.Statements, scope);
+            var range = handler.Statements.IsEmpty
+                ? handler.Range
+                : new TokenRange(handler.Statements[0].Range.Start, handler.Statements[^1].Range.End);
+            handlerBody = handlerBody with { Location = LocationOf(scope.Document, range) };
+            _failureSites[handlerBody.Id] = new PlSqlSite("handler", scope.Document, range, scope.Member);
+            catches.Add(new CatchClause(exceptionType, null, handlerBody) { AlsoCatches = alsoCatches });
+        }
+        return new TryCatchFinally(statements, catches) { Location = LocationOf(scope.Document, body.Range) };
+    }
+
+    private Node ExceptionTypeNode(PlSqlQualifiedName name, PlSqlScope scope) {
+        var folded = name.Folded;
+        var reference = FindInScopes(name.Parts, scope);
+        if (reference is { Symbols: [], IsHidden: false })
+            reference = FindOutside(name.Parts, scope);
+        if (reference.Symbols is [PlSqlExceptionSymbol symbol] && name.Parts.Length == 1)
+            folded = symbol.Name;
+        var definition = PlSqlExceptionDefinition.Of(folded);
+        var node = new TypeReference(definition.Name) { Location = LocationOf(scope.Document, name.Range) };
+        _types.Add((node, definition));
+        return node;
+    }
+
+    private static SourceLocation LocationOf(PlSqlDocument document, TokenRange range) {
+        var span = document.SpanOf(range);
+        return new SourceLocation(span.Line, span.Column, span.EndLine, span.EndColumn);
+    }
+
+    private Node LowerRaise(PlSqlRaise raise, PlSqlScope scope) {
+        var location = LocationOf(scope.Document, raise.Range);
+        var thrown = raise.Exception is { } name
+            ? new Constant(name.Folded) { Location = LocationOf(scope.Document, name.Range) }
+            : new Constant(null);
+        var node = new ThrowStatement(thrown) {
+            IsRethrow = raise.Exception is null,
+            Location = location,
+        };
+        _failureSites[node.Id] = new PlSqlSite("raise", scope.Document, raise.Range, scope.Member);
+        return node;
+    }
+
+    private Node LowerNullStatement(PlSqlNullStatement statement, PlSqlScope scope) {
+        var node = new Block { Location = LocationOf(scope.Document, statement.Range) };
+        _failureSites[node.Id] = new PlSqlSite("null", scope.Document, statement.Range, scope.Member);
+        return node;
+    }
+
+    private Node LowerTransactionControl(PlSqlTransactionControl control, PlSqlScope scope) {
+        var action = control.Action switch {
+            PlSqlTransactionAction.Commit => OracleTransactionAction.Commit,
+            PlSqlTransactionAction.Rollback when control.Savepoint is not null => OracleTransactionAction.RollbackToSavepoint,
+            PlSqlTransactionAction.Rollback => OracleTransactionAction.Rollback,
+            PlSqlTransactionAction.Savepoint => OracleTransactionAction.Savepoint,
+            _ => throw new UnreachableException(),
+        };
+        var location = LocationOf(scope.Document, control.Range);
+        Node[] arguments = action is OracleTransactionAction.RollbackToSavepoint or OracleTransactionAction.Savepoint
+            ? [new Constant(control.Savepoint!.Folded) { Location = LocationOf(scope.Document, control.Savepoint.Range) }]
+            : [];
+        var target = new TypeReference("PLSQL") { Location = location };
+        var member = new Member(target, action.ToString()) { Location = location };
+        var invoke = new Invoke(member, arguments) { Location = location };
+        _members.Add((invoke, new OracleTransactionMember(action)));
+        _failureSites[invoke.Id] = new PlSqlSite("transaction", scope.Document, control.Range, scope.Member);
+        return invoke;
     }
 
     private Block LowerStatements(ImmutableArray<PlSqlStatement> statements, PlSqlScope scope) {
@@ -200,8 +279,11 @@ internal sealed partial class PlSqlLowering {
         PlSqlInsert insert => LowerInsert(insert, scope),
         PlSqlUpdate update => LowerUpdate(update, scope),
         PlSqlDelete delete => LowerDelete(delete, scope),
+        PlSqlNullStatement empty => LowerNullStatement(empty, scope),
+        PlSqlRaise raise => LowerRaise(raise, scope),
+        PlSqlTransactionControl control => LowerTransactionControl(control, scope),
         // An exception is not a value, and a raise passes none.
-        PlSqlNullStatement or PlSqlRaise or PlSqlLabel or PlSqlTransactionControl or PlSqlPragmaStatement or PlSqlSqlStatement or PlSqlUnreadStatement => new Block(),
+        PlSqlLabel or PlSqlPragmaStatement or PlSqlSqlStatement or PlSqlUnreadStatement => new Block(),
     };
 
     private static Node Exit(PlSqlExit exit) => exit.IsContinue ? new ContinueStatement(exit.Label?.Folded) : new BreakStatement(exit.Label?.Folded);

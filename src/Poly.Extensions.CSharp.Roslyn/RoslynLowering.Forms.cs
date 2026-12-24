@@ -139,6 +139,7 @@ internal sealed partial class RoslynLowering {
         ExpressionSyntax? expressionBody = null;
         CSharpSyntaxNode bodySyntax;
         SyntaxList<AttributeListSyntax> attributes;
+        bool isAsync;
         switch (lambdaSyntax) {
             case SimpleLambdaExpressionSyntax simple:
                 parameterSyntaxes = [simple.Parameter];
@@ -146,6 +147,7 @@ internal sealed partial class RoslynLowering {
                 expressionBody = simple.ExpressionBody;
                 bodySyntax = simple.Body;
                 attributes = simple.AttributeLists;
+                isAsync = simple.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
                 break;
             case ParenthesizedLambdaExpressionSyntax parenthesized:
                 parameterSyntaxes = [.. parenthesized.ParameterList.Parameters];
@@ -153,12 +155,14 @@ internal sealed partial class RoslynLowering {
                 expressionBody = parenthesized.ExpressionBody;
                 bodySyntax = parenthesized.Body;
                 attributes = parenthesized.AttributeLists;
+                isAsync = parenthesized.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
                 break;
             case AnonymousMethodExpressionSyntax anonymous:
                 parameterSyntaxes = [.. anonymous.ParameterList?.Parameters ?? []];
                 block = anonymous.Block;
                 bodySyntax = anonymous.Block;
                 attributes = default;
+                isAsync = anonymous.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
                 break;
             default:
                 return Unsupported(lambdaSyntax, "lambda");
@@ -170,7 +174,7 @@ internal sealed partial class RoslynLowering {
             : expressionBody is not null ? LowerExpression(expressionBody, ConversionSites.Return) : Unsupported(bodySyntax, "lambda-body");
         var info = _model.GetTypeInfo(lambdaSyntax, _cancellationToken);
         var delegateType = info.ConvertedType ?? info.Type;
-        var inner = Stamp(new Lambda(parameters, body), lambdaSyntax, site, type: delegateType);
+        var inner = Stamp(new Lambda(parameters, body) { IsAsync = isAsync }, lambdaSyntax, site, type: delegateType);
         var outer = new RoslynExpressionFormNode(lambdaSyntax.Kind().ToString(), [inner]);
         return Stamp(outer, lambdaSyntax, site, typeDefinition: _types.Form(RoslynFormKind.Lambda));
     }

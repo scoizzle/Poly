@@ -48,6 +48,7 @@ internal sealed partial class PlSqlLowering {
     private readonly List<PlSqlOperand> _operands = [];
     private readonly List<(Node, ITypeDefinition)> _types = [];
     private readonly List<(Node, ITypeMember)> _members = [];
+    private readonly List<PlSqlContractFieldNode> _contractNodes = [];
     private readonly Dictionary<(NodeId, bool), PlSqlSite> _sites = [];
     private readonly Dictionary<NodeId, PlSqlSite> _failureSites = [];
     private readonly List<CoverageLedgerEntry> _entries = [];
@@ -99,6 +100,7 @@ internal sealed partial class PlSqlLowering {
             }
         }
         statements.AddRange(_methods);
+        statements.AddRange(_contractNodes);
 
         foreach (var operand in _operands) {
             if (operand.Type is { } type and not PlSqlUnresolved)
@@ -145,6 +147,7 @@ internal sealed partial class PlSqlLowering {
             PlSqlSymbol? symbol = declaration switch {
                 PlSqlVariable variable => new PlSqlVariableSymbol(variable.Name.Folded, scope, variable.Range.End, variable.Type) {
                     IsNotNull = variable.IsNotNull, IsConstant = variable.IsConstant, Initializer = variable.Initializer,
+                    DeclarationRange = variable.Range,
                 },
                 PlSqlSubtype { Name: var name } => new PlSqlTypeSymbol(name.Folded, scope, declaration),
                 PlSqlRecordType { Name: var name } => new PlSqlTypeSymbol(name.Folded, scope, declaration),
@@ -169,6 +172,7 @@ internal sealed partial class PlSqlLowering {
     private static PlSqlFormal[] FormalsOf(ImmutableArray<PlSqlParameter> parameters, PlSqlScope scope) => [
         .. parameters.Select(parameter => new PlSqlFormal(parameter.Mode, new PlSqlVariableSymbol(parameter.Name.Folded, scope, parameter.Range.End, parameter.Type) {
             IsFormal = true, IsConstant = parameter.Mode is PlSqlParameterMode.In, Initializer = parameter.Default,
+            DeclarationRange = parameter.Range,
         })),
     ];
 

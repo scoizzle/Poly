@@ -9,6 +9,7 @@ using Poly.Extensions.PlSql.Binding;
 using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql;
@@ -84,37 +85,66 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             var (facts, findings) = Facts(analysis, lowered, includeExplicit);
             findings.AddRange(failures.Select(AnalysisFinding.ForFailure));
             var callables = resolution?.Callables.Select(CallableFactAdapter.From).ToList() ?? [];
+            var contractFields = ContractFields(analysis, schema, session, ledger);
             return new IngestResult(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer,
-                facts, new CoverageLedger(ledger), CountMembers(set, ledger), failures, findings, callables);
+                facts, new CoverageLedger(ledger), CountMembers(set, ledger), failures, findings, callables,
+                contractFields: contractFields);
         });
     }
 
-    private static SchemaCatalog ReadSchema(SourcePackageRequest request, OracleLengthSemantics session, CancellationToken cancellationToken) {
+    private static List<ContractFieldFact> ContractFields(
+        AnalysisResult analysis, SchemaCatalog schema, OracleLengthSemantics session, List<CoverageLedgerEntry> ledger) {
+        var facts = new List<ContractFieldFact>();
+        foreach (var metadata in analysis.GetContractFields()) {
+            if (metadata.Node is not PlSqlContractFieldNode node)
+                continue;
+            var document = metadata.Document ?? node.Document;
+            if (node.Location is not { } location || document is null) {
+                ledger.Add(new CoverageLedgerEntry(
+                    CoverageEntryKind.ConstructNotWalked, "contract-field", "plsql-unsited", document, null,
+                    metadata.Field.Origin.Member));
+                continue;
+            }
+            facts.Add(new ContractFieldFact(
+                LanguageName, SourceSpan.From(document, location), metadata.Field, metadata.Supported, metadata.GapCode));
+        }
+        facts.AddRange(PlSqlSchemaContractEndpoints.SchemaFacts(schema, session));
+        return facts;
+    }
+
+    private static SchemaCatalog ReadSchema(SourcePackageRequest request, OracleLengthSemantics session, CancellationToken cancellationToken) =>
+        ReadSchemaFiles(request.SchemaReferences.Concat(request.References), session, cancellationToken);
+
+    internal static SchemaCatalog ReadSchemaFiles(
+        IEnumerable<string> paths, OracleLengthSemantics session, CancellationToken cancellationToken) {
         var files = new List<(string Path, string Text)>();
-        foreach (var path in request.References) {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in paths) {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!seen.Add(path))
+                continue;
             if (!SchemaCatalog.IsSchemaFile(path))
-                throw new ArgumentException($"'{path}' is not a schema file: PL/SQL reads .sql, .csv and .json.", nameof(request));
+                throw new ArgumentException($"'{path}' is not a schema file: PL/SQL reads .sql, .csv and .json.", "request");
             byte[] bytes;
             try {
                 bytes = File.ReadAllBytes(path);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException) {
-                throw new ArgumentException($"The schema file '{path}' cannot be read: {exception.Message}", nameof(request), exception);
+                throw new ArgumentException($"The schema file '{path}' cannot be read: {exception.Message}", "request", exception);
             }
             try {
                 files.Add((path, StrictUtf8.GetString(bytes)));
             }
             catch (DecoderFallbackException exception) {
                 var line = bytes.AsSpan(0, Math.Clamp(exception.Index, 0, bytes.Length)).Count((byte)'\n') + 1;
-                throw new ArgumentException(new SchemaFileException(path, line, "the file is not UTF-8").Message, nameof(request), exception);
+                throw new ArgumentException(new SchemaFileException(path, line, "the file is not UTF-8").Message, "request", exception);
             }
         }
         try {
             return SchemaCatalog.Read(files, session, cancellationToken);
         }
         catch (SchemaFileException exception) {
-            throw new ArgumentException(exception.Message, nameof(request), exception);
+            throw new ArgumentException(exception.Message, "request", exception);
         }
     }
 

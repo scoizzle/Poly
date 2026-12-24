@@ -315,9 +315,9 @@ public sealed class CSharpTypeSystem : ITypeSystem,
 #pragma warning disable CS8524
     public bool Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) => kind switch {
         Poly.Interpretation.Analysis.Semantics.FailurePathKind.SwallowedFailure => true,
-        Poly.Interpretation.Analysis.Semantics.FailurePathKind.ExceptionOriginLost => false,
-        Poly.Interpretation.Analysis.Semantics.FailurePathKind.UnobservedTask => false,
-        Poly.Interpretation.Analysis.Semantics.FailurePathKind.AsyncVoid => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.ExceptionOriginLost => true,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.UnobservedTask => true,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.AsyncVoid => true,
         Poly.Interpretation.Analysis.Semantics.FailurePathKind.TransactionInHandler => false,
         Poly.Interpretation.Analysis.Semantics.FailurePathKind.BoundaryReachability => false,
     };

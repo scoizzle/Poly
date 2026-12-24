@@ -21,11 +21,13 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         ArgumentNullException.ThrowIfNull(node);
         var rules = context.TypeSystem.Rule<IFailurePathRules>();
         var candidates = new List<FailurePathMetadata>();
-        Visit(context, node, new FailurePathWalk(), rules, candidates);
+        var walk = new FailurePathWalk { Candidates = candidates };
+        Visit(context, node, walk, rules, candidates);
         context.SetModuleMetadata(new FailurePathCatalogMetadata(candidates));
     }
 
     partial void OnThrowStatement(AnalysisContext context, ThrowStatement node, FailurePathWalk walk);
+    partial void OnThrowExpression(AnalysisContext context, ThrowExpression node, FailurePathWalk walk);
     partial void OnAsyncNode(AnalysisContext context, Node node, FailurePathWalk walk);
     partial void OnTransactionCall(AnalysisContext context, Invoke invoke, FailurePathWalk walk);
     partial void OnBoundaryNode(AnalysisContext context, Node node, FailurePathWalk walk);
@@ -44,14 +46,29 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 _ => savedMember,
             };
         }
-        OnBoundaryNode(context, node, walk);
+        var pushedScope = false;
         switch (node) {
-            case MethodDefinitionNode or Lambda:
-                OnAsyncNode(context, node, walk);
+            case MethodDefinitionNode method:
+                walk.PushShadowScope((method.Parameters ?? []).Select(static parameter => parameter.Name));
+                pushedScope = true;
+                break;
+            case Lambda lambda:
+                walk.PushShadowScope(lambda.Parameters.Select(static parameter => parameter.Name));
+                pushedScope = true;
+                break;
+            case Block block:
+                walk.PushShadowScope(BlockShadowNames(block));
+                pushedScope = true;
+                break;
+            case ForEachLoop loop:
+                walk.PushShadowScope([loop.LoopVariable.Name]);
+                pushedScope = true;
                 break;
             default:
                 break;
         }
+        OnBoundaryNode(context, node, walk);
+        OnAsyncNode(context, node, walk);
         switch (node) {
             case Invoke or New or TargetTypedNew:
                 walk.VisitedCalls.Add(node.Id);
@@ -75,8 +92,11 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                         VisitChild(context, node, filter, walk, rules, candidates, FailurePathExpressionPosition.None);
                     foreach (var other in clause.AlsoCatches ?? [])
                         VisitChild(context, node, other, walk, rules, candidates, FailurePathExpressionPosition.None);
-                    walk.PushScope(new FailurePathCatchScope(clause, exceptionType));
+                    var catchScope = new FailurePathCatchScope(clause, exceptionType);
+                    walk.PushScope(catchScope);
+                    walk.PushCatchBinding(catchScope);
                     VisitChild(context, node, clause.Body, walk, rules, candidates, FailurePathExpressionPosition.None);
+                    walk.PopShadowScope();
                     walk.PopScope();
                 }
                 if (tryCatch.FinallyBlock is { } finallyBlock)
@@ -84,6 +104,10 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 break;
             case ThrowStatement throwStatement:
                 OnThrowStatement(context, throwStatement, walk);
+                VisitChildren(context, node, walk, rules, candidates);
+                break;
+            case ThrowExpression throwExpression:
+                OnThrowExpression(context, throwExpression, walk);
                 VisitChildren(context, node, walk, rules, candidates);
                 break;
             case Invoke invoke:
@@ -94,6 +118,8 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 VisitChildren(context, node, walk, rules, candidates);
                 break;
         }
+        if (pushedScope)
+            walk.PopShadowScope();
         walk.CurrentCallable = savedCallable;
         walk.Member = savedMember;
     }
@@ -118,12 +144,51 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     }
 
     private static FailurePathExpressionPosition PositionOf(Node parent, Node child) =>
-        parent is Block && child is Poly.AbstractSyntax.Nodes.Expression
-            ? parent is Assignment { Destination: Variable { Name: "_" } } ? FailurePathExpressionPosition.Discard
-                : FailurePathExpressionPosition.Statement
-            : parent is Assignment { Destination: Variable { Name: "_" } } assignment && ReferenceEquals(assignment.Value, child)
-                ? FailurePathExpressionPosition.Discard
-                : FailurePathExpressionPosition.None;
+        parent is Block block && block.Variables.Any(variable => ReferenceEquals(variable, child))
+            ? FailurePathExpressionPosition.None
+            : parent is Block && child is Poly.AbstractSyntax.Nodes.Expression
+                ? parent is Assignment { Destination: Variable { Name: "_" } } ? FailurePathExpressionPosition.Discard
+                    : FailurePathExpressionPosition.Statement
+                : parent is Assignment { Destination: Variable { Name: "_" } } assignment && ReferenceEquals(assignment.Value, child)
+                    ? FailurePathExpressionPosition.Discard
+                    : FailurePathExpressionPosition.None;
+
+    private static IEnumerable<string> BlockShadowNames(Block block) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var variable in block.Variables) {
+            if (variable is Variable named)
+                names.Add(named.Name);
+            else if (variable is Parameter parameter)
+                names.Add(parameter.Name);
+        }
+        foreach (var node in block.Nodes)
+            CollectPatternNames(node, names);
+        return names;
+    }
+
+    private static void CollectPatternNames(Node node, HashSet<string> names) {
+        switch (node) {
+            case Block or Lambda:
+                return;
+            case TypePattern { VariableName: { Length: > 0 } name }:
+                names.Add(name);
+                break;
+            case VarPattern variablePattern:
+                names.Add(variablePattern.VariableName);
+                break;
+            case PropertyPattern { VariableName: { Length: > 0 } name }:
+                names.Add(name);
+                break;
+            case SlicePattern { VariableName: { Length: > 0 } name }:
+                names.Add(name);
+                break;
+            case TypeIs { VariableName: { Length: > 0 } name }:
+                names.Add(name);
+                break;
+        }
+        foreach (var child in node.Children)
+            CollectPatternNames(child, names);
+    }
 
     private static ITypeDefinition? ResolvedType(AnalysisContext context, Node node) =>
         context.GetResolvedType(node) ?? context.GetResolvedType(context.GetEffectiveNode(node));
@@ -137,18 +202,13 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         var catchesAll = !hasFilter && (clause.ExceptionType is null
             || (resolvedType is not null && rules.IsCatchAll(resolvedType, false)));
         var bodyEmpty = IsEmptyBody(clause.Body);
-        var names = new List<string>();
-        if (clause.ExceptionType is { } exceptionNode)
-            AddExceptionName(names, rules, resolvedType, exceptionNode, context);
-        foreach (var other in clause.AlsoCatches ?? [])
-            AddExceptionName(names, rules, ResolvedType(context, other), other, context);
         var flow = Evaluate(context, clause.Body, rules);
         var canCompleteNormally = flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue;
         if (!canCompleteNormally)
             return;
         var outcome = flow.ReturnValue ? FailureHandlerOutcome.ReturnsValue : FailureHandlerOutcome.ReturnsNormally;
         var observation = NormalObservation(flow);
-        var handler = new FailureHandler(names, catchesAll, hasFilter, bodyEmpty, outcome);
+        var handler = DescribeHandler(context, clause, rules, resolvedType, bodyEmpty, outcome, catchesAll);
         var site = rules.HandlerSite(bodyEmpty, catchesAll, hasFilter);
         var category = rules.Language switch {
             "csharp" => "csharp.swallowed-failure",
@@ -186,6 +246,17 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         return flow.Fallthrough
             ? FailurePathObservation.Intersect(observation, flow.ReturnObs)
             : flow.ReturnObs;
+    }
+
+    private static FailureHandler DescribeHandler(
+        AnalysisContext context, CatchClause clause, IFailurePathRules rules, ITypeDefinition? resolvedType,
+        bool bodyEmpty, FailureHandlerOutcome outcome, bool catchesAll) {
+        var names = new List<string>();
+        if (clause.ExceptionType is { } exceptionNode)
+            AddExceptionName(names, rules, resolvedType, exceptionNode, context);
+        foreach (var other in clause.AlsoCatches ?? [])
+            AddExceptionName(names, rules, ResolvedType(context, other), other, context);
+        return new FailureHandler(names, catchesAll, clause.Filter is not null, bodyEmpty, outcome);
     }
 
     private static void AddExceptionName(
@@ -594,6 +665,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
 /// and expression position, the current callable/member, and the call sites already visited.</summary>
 internal sealed class FailurePathWalk {
     private readonly Stack<FailurePathCatchScope> _scopes = new();
+    private readonly Stack<Dictionary<string, FailurePathCatchScope?>> _bindings = new();
 
     public IReadOnlyCollection<FailurePathCatchScope> Scopes => _scopes;
     public FailurePathCatchScope? CurrentCatch => _scopes.Count == 0 ? null : _scopes.Peek();
@@ -602,9 +674,37 @@ internal sealed class FailurePathWalk {
     public Node? CurrentCallable { get; set; }
     public string? Member { get; set; }
     public HashSet<NodeId> VisitedCalls { get; } = [];
+    public List<FailurePathMetadata>? Candidates { get; set; }
 
     public void PushScope(FailurePathCatchScope scope) => _scopes.Push(scope);
     public void PopScope() => _scopes.Pop();
+
+    public void PushShadowScope(IEnumerable<string> names) {
+        var frame = new Dictionary<string, FailurePathCatchScope?>(StringComparer.Ordinal);
+        foreach (var name in names)
+            frame[name] = null;
+        _bindings.Push(frame);
+    }
+
+    public void PushCatchBinding(FailurePathCatchScope scope) {
+        var frame = new Dictionary<string, FailurePathCatchScope?>(StringComparer.Ordinal);
+        if (scope.Clause.VariableName is { Length: > 0 } name)
+            frame[name] = scope;
+        _bindings.Push(frame);
+    }
+
+    public void PopShadowScope() => _bindings.Pop();
+
+    public FailurePathCatchScope? ResolveCatchBinding(string name) {
+        foreach (var frame in _bindings) {
+            if (frame.TryGetValue(name, out var scope))
+                return scope;
+        }
+        return null;
+    }
+
+    public void AddCandidate(FailurePathMetadata metadata) =>
+        (Candidates ?? throw new InvalidOperationException("The failure-path walk has no candidate list.")).Add(metadata);
 }
 
 internal sealed record FailurePathCatchScope(CatchClause Clause, ITypeDefinition? ExceptionType);

@@ -289,4 +289,31 @@ public class RoslynTreeLoweringTests {
                 .Because($"{project}: every published fact comes from the shared pass on the lowered tree");
         }
     }
+
+    [Test]
+    public async Task Lowering_PreservesAsyncLocalFunctionAndDiscardShape() {
+        const string source = """
+            using System.Threading.Tasks;
+            class C {
+                void M() {
+                    async void LocalVoid() { }
+                    async Task LocalTask() { await Task.Delay(1); }
+                    LocalTask().Wait();
+                    LocalVoid();
+                    _ = Task.Delay(1);
+                }
+            }
+            """;
+        var (_, report) = Read(source);
+        var lowered = report.Documents.Single(static document => document.Document == "A.cs");
+        var nodes = Descendants(lowered.Root).ToArray();
+        var locals = nodes.OfType<Lambda>().Where(static lambda => lambda.IsLocalFunction).ToArray();
+        await Assert.That(locals.Length).IsEqualTo(2);
+        await Assert.That(locals.All(static lambda => lambda.IsAsync)).IsTrue();
+        var types = locals.Select(lambda => lowered.Analysis.GetResolvedType(lambda)?.FullName ?? "").ToArray();
+        await Assert.That(types).IsEquivalentTo(["System.Void", "System.Threading.Tasks.Task"]);
+        await Assert.That(nodes.OfType<Assignment>().Any(static assignment =>
+            assignment.Destination is Variable { Name: "_" })).IsTrue();
+        await Assert.That(lowered.Gaps).IsEmpty();
+    }
 }

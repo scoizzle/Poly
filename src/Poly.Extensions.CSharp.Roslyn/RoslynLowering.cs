@@ -710,9 +710,14 @@ internal sealed partial class RoslynLowering {
             case UnsafeStatementSyntax unsafeBlock:
                 return LowerBlock(unsafeBlock.Block);
             case ThrowStatementSyntax @throw: {
-                    var expression = @throw.Expression is { } e ? LowerThrowOperand(e) : new Constant(null);
-                    return Stamp(new ThrowStatement(expression) { IsRethrow = @throw.Expression is null },
-                        @throw, ConversionSites.Operand);
+                    Node exception = new Constant(null);
+                    Node? operand = null;
+                    if (@throw.Expression is { } e)
+                        (exception, operand) = LowerThrowOperand(e);
+                    return Stamp(new ThrowStatement(exception) {
+                            IsRethrow = @throw.Expression is null,
+                            Operand = operand,
+                        }, @throw, ConversionSites.Operand);
                 }
             case LockStatementSyntax lockStatement:
                 return Stamp(new RoslynExpressionFormNode(lockStatement.Kind().ToString(), [
@@ -777,13 +782,13 @@ internal sealed partial class RoslynLowering {
         return [.. nodes];
     }
 
-    private Node LowerThrowOperand(ExpressionSyntax expression) {
+    private (Node Wrapped, Node Operand) LowerThrowOperand(ExpressionSyntax expression) {
         var value = LowerExpression(expression, ConversionSites.Operand);
         var exceptionType = _compilation.GetTypeByMetadataName("System.Exception")!;
         var destination = (Variable)Stamp(
             new Variable("__throw"), expression, ConversionSites.Operand, type: exceptionType);
         var assignment = new Assignment(destination, value);
-        return Stamp(assignment, expression, ConversionSites.Operand, conversionSyntax: expression);
+        return (Stamp(assignment, expression, ConversionSites.Operand, conversionSyntax: expression), value);
     }
 
     private Block LowerDeclaration(VariableDeclarationSyntax declaration, bool isConst = false) {
@@ -852,9 +857,9 @@ internal sealed partial class RoslynLowering {
             case ImplicitObjectCreationExpressionSyntax implicitCreation:
                 return LowerImplicitObjectCreation(implicitCreation, site);
             case ThrowExpressionSyntax @throw: {
-                    Node value = LowerThrowOperand(@throw.Expression);
-                    if (value is Expression operand)
-                        return Stamp(new ThrowExpression(operand), @throw, site,
+                    var (value, operand) = LowerThrowOperand(@throw.Expression);
+                    if (value is Expression wrapped)
+                        return Stamp(new ThrowExpression(wrapped) { Operand = operand }, @throw, site,
                             typeDefinition: _types.Form(RoslynFormKind.Throw));
                     return Unsupported(@throw, "expression", value);
                 }
@@ -1223,11 +1228,17 @@ internal sealed partial class RoslynLowering {
         return inner;
     }
 
+    private bool IsDiscardTarget(ExpressionSyntax target) =>
+        target is IdentifierNameSyntax { Identifier.ValueText: "_" }
+        && _model.GetSymbolInfo(target, _cancellationToken).Symbol is null;
+
     private Node LowerAssignment(AssignmentExpressionSyntax assignment, string site) {
         if (assignment.Left is TupleExpressionSyntax || assignment.Left is DeclarationExpressionSyntax)
             return LowerDeconstructionAssignment(assignment, site);
         if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) {
-            var destination = LowerExpression(assignment.Left, ConversionSites.Operand);
+            var destination = IsDiscardTarget(assignment.Left)
+                ? Stamp(new Variable("_"), assignment.Left, ConversionSites.Operand)
+                : LowerExpression(assignment.Left, ConversionSites.Operand);
             var value = LowerExpression(assignment.Right, ConversionSites.Assignment);
             var type = _model.GetTypeInfo(assignment.Left, _cancellationToken).Type;
             value = WrapNaturalDelegate(value, assignment.Right, type);

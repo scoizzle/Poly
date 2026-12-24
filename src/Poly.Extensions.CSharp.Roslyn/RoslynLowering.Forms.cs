@@ -894,25 +894,31 @@ internal sealed partial class RoslynLowering {
         try {
             LowerAttributes(local.AttributeLists);
             var parameters = local.ParameterList?.Parameters.Select(LowerParameter).ToArray() ?? [];
-            var children = new List<Node>(parameters);
             var (previousReturn, previousIn) = (_localFunctionReturnType, _inLocalFunction);
             _localFunctionReturnType = symbol?.ReturnType;
             _inLocalFunction = true;
+            Node? body = null;
             try {
                 if (local.ExpressionBody is { } arrow) {
                     var value = LowerExpression(arrow.Expression, ConversionSites.Return);
-                    children.Add(WrapConversion(value, null, symbol?.ReturnType, arrow.Expression, ConversionSites.Return));
+                    body = WrapConversion(value, null, symbol?.ReturnType, arrow.Expression, ConversionSites.Return);
                 }
                 else if (local.Body is { } block) {
-                    children.Add(LowerBlock(block));
+                    body = LowerBlock(block);
+                }
+                else {
+                    Gap(local, "local-function-without-body");
                 }
             }
             finally {
                 _localFunctionReturnType = previousReturn;
                 _inLocalFunction = previousIn;
             }
-            var node = new RoslynExpressionFormNode(local.Kind().ToString(), children);
-            return Stamp(node, local, ConversionSites.Operand);
+            var lambda = new Lambda(parameters, body ?? new Block([])) {
+                IsAsync = local.Modifiers.Any(SyntaxKind.AsyncKeyword),
+                IsLocalFunction = true,
+            };
+            return Stamp(lambda, local, ConversionSites.Operand, type: symbol?.ReturnType);
         }
         finally {
             _currentMember = previous;

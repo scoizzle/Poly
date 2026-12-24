@@ -593,6 +593,8 @@ Poly.AbstractSyntax.Nodes.Lambda.Deconstruct(out System.Collections.Generic.IRea
 Poly.AbstractSyntax.Nodes.Lambda.Equals(Poly.AbstractSyntax.Nodes.Lambda? other) -> bool
 Poly.AbstractSyntax.Nodes.Lambda.IsAsync.get -> bool
 Poly.AbstractSyntax.Nodes.Lambda.IsAsync.init -> void
+Poly.AbstractSyntax.Nodes.Lambda.IsLocalFunction.get -> bool
+Poly.AbstractSyntax.Nodes.Lambda.IsLocalFunction.init -> void
 Poly.AbstractSyntax.Nodes.Lambda.Lambda(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! Parameters, Poly.AbstractSyntax.Node! Body) -> void
 Poly.AbstractSyntax.Nodes.Lambda.LambdaIndex.get -> int
 Poly.AbstractSyntax.Nodes.Lambda.LambdaIndex.set -> void
@@ -844,6 +846,8 @@ Poly.AbstractSyntax.Nodes.ThisReference.Equals(Poly.AbstractSyntax.Nodes.ThisRef
 Poly.AbstractSyntax.Nodes.ThisReference.ThisReference() -> void
 Poly.AbstractSyntax.Nodes.ThrowExpression
 Poly.AbstractSyntax.Nodes.ThrowExpression.Deconstruct(out Poly.AbstractSyntax.Nodes.Expression! Value) -> void
+Poly.AbstractSyntax.Nodes.ThrowExpression.Operand.get -> Poly.AbstractSyntax.Node?
+Poly.AbstractSyntax.Nodes.ThrowExpression.Operand.init -> void
 Poly.AbstractSyntax.Nodes.ThrowExpression.Equals(Poly.AbstractSyntax.Nodes.ThrowExpression? other) -> bool
 Poly.AbstractSyntax.Nodes.ThrowExpression.ThrowExpression(Poly.AbstractSyntax.Nodes.Expression! Value) -> void
 Poly.AbstractSyntax.Nodes.ThrowExpression.Value.get -> Poly.AbstractSyntax.Nodes.Expression!
@@ -855,6 +859,8 @@ Poly.AbstractSyntax.Nodes.ThrowStatement.Exception.get -> Poly.AbstractSyntax.No
 Poly.AbstractSyntax.Nodes.ThrowStatement.Exception.init -> void
 Poly.AbstractSyntax.Nodes.ThrowStatement.IsRethrow.get -> bool
 Poly.AbstractSyntax.Nodes.ThrowStatement.IsRethrow.init -> void
+Poly.AbstractSyntax.Nodes.ThrowStatement.Operand.get -> Poly.AbstractSyntax.Node?
+Poly.AbstractSyntax.Nodes.ThrowStatement.Operand.init -> void
 Poly.AbstractSyntax.Nodes.ThrowStatement.ThrowStatement(Poly.AbstractSyntax.Node! Exception) -> void
 Poly.AbstractSyntax.Nodes.TryCatchFinally
 Poly.AbstractSyntax.Nodes.TryCatchFinally.CatchClauses.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.CatchClause!>?

@@ -351,9 +351,9 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
 #pragma warning disable CS8524
     public bool Supports(FailurePathKind kind) => kind switch {
         FailurePathKind.SwallowedFailure => true,
-        FailurePathKind.ExceptionOriginLost => false,
-        FailurePathKind.UnobservedTask => false,
-        FailurePathKind.AsyncVoid => false,
+        FailurePathKind.ExceptionOriginLost => true,
+        FailurePathKind.UnobservedTask => true,
+        FailurePathKind.AsyncVoid => true,
         FailurePathKind.TransactionInHandler => false,
         FailurePathKind.BoundaryReachability => false,
     };

@@ -14,7 +14,7 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// questions the shared conversion rule table asks, and names the resulting conversions with
 /// <see cref="CSharpConversionNames"/> so the vocabulary is the one Poly's C# surface already publishes.
 /// </summary>
-internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, INullLiteralConversionRules, IConstantConversionRules, IConversionCategoryRule, ICompoundAssignmentRules, INullabilityRules {
+internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSystem, ITypeShapeRules, INumericConversionRules, INullLiteralConversionRules, IConstantConversionRules, IConversionCategoryRule, ICompoundAssignmentRules, INullabilityRules, IFailurePathRules {
     // Nullability annotations are part of a definition's symbol fact (for INullabilityRules), while
     // identity (IsSame) still ignores them through SymbolEqualityComparer.Default.
     private readonly Dictionary<ITypeSymbol, RoslynTypeDefinition> _definitions = new(SymbolEqualityComparer.IncludeNullability);
@@ -343,6 +343,180 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
         return CSharpTypeSystem.CompareIntegralTargets(
             ShapeOf(NullableOf(first) ?? first), ShapeOf(NullableOf(second) ?? second));
     }
+
+    // ── IFailurePathRules ──
+
+    public string Language => "csharp";
+
+#pragma warning disable CS8524
+    public bool Supports(FailurePathKind kind) => kind switch {
+        FailurePathKind.SwallowedFailure => true,
+        FailurePathKind.ExceptionOriginLost => true,
+        FailurePathKind.UnobservedTask => true,
+        FailurePathKind.AsyncVoid => true,
+        FailurePathKind.TransactionInHandler => false,
+        FailurePathKind.BoundaryReachability => false,
+    };
+#pragma warning restore CS8524
+
+    public bool IsCatchAll(ITypeDefinition? exceptionType, bool hasFilter) {
+        if (hasFilter)
+            return false;
+        if (exceptionType is null)
+            return true;
+        return exceptionType is RoslynTypeDefinition roslyn
+            && compilation.GetTypeByMetadataName("System.Exception") is { } exception
+            && SymbolEqualityComparer.Default.Equals(roslyn.Symbol, exception);
+    }
+
+    public string HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) =>
+        bodyEmpty ? "csharp.catch.empty" : "csharp.catch.returns-normally";
+
+    public FailureCallKind ClassifyCall(ITypeMember? member) => member switch {
+        null => FailureCallKind.Unknown,
+        RoslynMethod { Symbol: { } symbol } => ClassifyMethod(symbol),
+        RoslynConstructor constructor => ClassifyMethod(constructor.Symbol),
+        RoslynSyntheticMethod => FailureCallKind.Returns,
+        _ => FailureCallKind.None,
+    };
+
+    private static FailureCallKind ClassifyMethod(IMethodSymbol symbol) {
+        if (symbol.GetAttributes().Any(static attribute =>
+                attribute.AttributeClass?.ToDisplayString() == "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute"))
+            return FailureCallKind.AlwaysRaises;
+        if (IsDynamicDispatch(symbol))
+            return FailureCallKind.Unknown;
+        return symbol.DeclaringSyntaxReferences.Length > 0 ? FailureCallKind.Unknown : FailureCallKind.Returns;
+    }
+
+    private static bool IsDynamicDispatch(IMethodSymbol symbol) =>
+        symbol.IsVirtual || symbol.IsAbstract || symbol.IsOverride
+        || symbol.ContainingType?.TypeKind is TypeKind.Interface;
+
+    public bool IsDynamicDispatch(ITypeMember? member) {
+        var symbol = member switch {
+            RoslynMethod method => method.Symbol,
+            RoslynConstructor constructor => constructor.Symbol,
+            _ => null,
+        };
+        return symbol is not null && IsDynamicDispatch(symbol);
+    }
+
+    public FailureCallable? CallableOf(ITypeMember? member) {
+        var symbol = member switch {
+            RoslynMethod method => method.Symbol,
+            RoslynConstructor constructor => constructor.Symbol,
+            _ => null,
+        };
+        if (symbol is null)
+            return null;
+        var original = symbol.OriginalDefinition;
+        if (!original.DeclaringSyntaxReferences.Any(reference => compilation.ContainsSyntaxTree(reference.SyntaxTree)))
+            return null;
+        var name = original.MethodKind switch {
+            MethodKind.Constructor => "ctor",
+            MethodKind.StaticConstructor => "cctor",
+            _ => original.Name,
+        };
+        if (original.MethodKind is not (MethodKind.Constructor or MethodKind.StaticConstructor)
+            && original.TypeParameters.Length > 0) {
+            name = $"{name}<{string.Join(", ", original.TypeParameters.Select(static parameter => parameter.Name))}>";
+        }
+        var qualified = $"{original.ContainingType.ToDisplayString(CSharpSpelling.Type)}.{name}";
+        var parameters = original.Parameters.Select(parameter =>
+            (parameter.RefKind switch {
+                RefKind.Ref => "ref ",
+                RefKind.Out => "out ",
+                RefKind.In => "in ",
+                _ => "",
+            }) + parameter.Type.ToDisplayString(CSharpSpelling.Type)).ToArray();
+        return new FailureCallable("csharp", qualified, parameters);
+    }
+
+    public string? ExceptionName(ITypeDefinition? exceptionType) =>
+        exceptionType is null ? null : Spell(exceptionType);
+
+    public FailureTransactionAction TransactionActionOf(ITypeMember member) {
+        ArgumentNullException.ThrowIfNull(member);
+        return FailureTransactionAction.None;
+    }
+
+    public FailureTaskKind TaskLikeOf(ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(type);
+        if (type is not RoslynTypeDefinition { Symbol: INamedTypeSymbol named })
+            return FailureTaskKind.None;
+        var original = named.OriginalDefinition;
+        if (IsMetadataType(original, "System.Threading.Tasks.Task"))
+            return FailureTaskKind.Task;
+        if (IsMetadataType(original, "System.Threading.Tasks.Task`1"))
+            return FailureTaskKind.TaskOfT;
+        if (IsMetadataType(original, "System.Threading.Tasks.ValueTask"))
+            return FailureTaskKind.ValueTask;
+        if (IsMetadataType(original, "System.Threading.Tasks.ValueTask`1"))
+            return FailureTaskKind.ValueTaskOfT;
+        return FailureTaskKind.None;
+    }
+
+    private bool IsMetadataType(ISymbol symbol, string metadataName) =>
+        compilation.GetTypeByMetadataName(metadataName) is { } target
+        && SymbolEqualityComparer.Default.Equals(symbol, target);
+
+    public bool IsVoid(ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(type);
+        return type is RoslynTypeDefinition { Symbol.SpecialType: SpecialType.System_Void };
+    }
+
+    public BoundarySinkKind BoundarySinkKindOf(ITypeMember? member, int? argumentIndex) {
+        switch (member) {
+            case RoslynProperty property when argumentIndex is null: {
+                    var name = property.Name;
+                    var containing = property.Symbol.ContainingType;
+                    if (name == "CommandText" && IsCommandCarrier(containing))
+                        return BoundarySinkKind.DbCommandText;
+                    if (name == "ProcedureName" && IsOracleCommand(containing))
+                        return BoundarySinkKind.StoredProcedureName;
+                    return BoundarySinkKind.None;
+                }
+            case RoslynConstructor constructor when argumentIndex == 0: {
+                    if (!IsOracleCommand(constructor.Symbol.ContainingType)
+                        || constructor.Symbol.Parameters.Length == 0
+                        || !IsStringType(constructor.Symbol.Parameters[0].Type))
+                        return BoundarySinkKind.None;
+                    return BoundarySinkKind.OracleCommandConstructor;
+                }
+            case RoslynMethod method when argumentIndex is { } index && method.Symbol is { } symbol: {
+                    var parameters = symbol.Parameters;
+                    if (index < 0 || index >= parameters.Length)
+                        return BoundarySinkKind.None;
+                    var parameter = parameters[index];
+                    if (parameter.Name != "sql" || !IsStringType(parameter.Type))
+                        return BoundarySinkKind.None;
+                    var containing = symbol.ContainingType.ToDisplayString();
+                    if (containing == "Dapper.SqlMapper")
+                        return BoundarySinkKind.DapperSql;
+                    if (containing.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal)
+                        && symbol.Name is "ExecuteSqlRaw" or "ExecuteSqlInterpolated" or "FromSqlRaw" or "FromSqlInterpolated")
+                        return BoundarySinkKind.EntityFrameworkSql;
+                    return BoundarySinkKind.None;
+                }
+            default:
+                return BoundarySinkKind.None;
+        }
+    }
+
+    private static bool IsStringType(ITypeSymbol type) => type.SpecialType == SpecialType.System_String;
+
+    private bool IsCommandCarrier(INamedTypeSymbol type) {
+        for (var current = type; current is not null; current = current.BaseType) {
+            var name = current.ToDisplayString();
+            if (name is "System.Data.Common.DbCommand" or "System.Data.IDbCommand")
+                return true;
+        }
+        return type.AllInterfaces.Any(static item => item.ToDisplayString() == "System.Data.IDbCommand");
+    }
+
+    private static bool IsOracleCommand(INamedTypeSymbol type) =>
+        type.ToDisplayString() is "Oracle.ManagedDataAccess.Client.OracleCommand" or "Oracle.DataAccess.Client.OracleCommand";
 
     // ── INullabilityRules ──
 
@@ -861,6 +1035,7 @@ internal sealed class RoslynField(IFieldSymbol symbol, RoslynTypeSystem system) 
 }
 
 internal sealed class RoslynProperty(IPropertySymbol symbol, RoslynTypeSystem system) : ITypeProperty {
+    internal IPropertySymbol Symbol => symbol;
     public MemberKind Kind => symbol.Parameters.Length > 0 ? MemberKind.Indexer : MemberKind.Property;
     public string Name => symbol.Name;
     public ITypeDefinition MemberTypeDefinition => system.Define(symbol.Type) ?? system.ObjectDefinition;
@@ -886,13 +1061,17 @@ internal sealed class RoslynSyntheticMethod(string name, ITypeDefinition declari
 }
 
 internal sealed class RoslynConstructor : ITypeConstructor {
+    private readonly IMethodSymbol _symbol;
     private readonly IReadOnlyList<RoslynParameter> _parameters;
     private readonly ITypeDefinition _declaring;
 
     public RoslynConstructor(IMethodSymbol symbol, RoslynTypeSystem system) {
+        _symbol = symbol;
         _declaring = system.Define(symbol.ContainingType) ?? system.ObjectDefinition;
         _parameters = [.. symbol.Parameters.Select(parameter => new RoslynParameter(parameter, system))];
     }
+
+    internal IMethodSymbol Symbol => _symbol;
 
     public MemberKind Kind => MemberKind.Constructor;
     public string Name => ".ctor";

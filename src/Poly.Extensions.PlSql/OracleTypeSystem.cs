@@ -1,5 +1,6 @@
 using System.Collections.Frozen;
 
+using Poly.Extensions.PlSql.Binding;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
@@ -10,7 +11,7 @@ namespace Poly.Extensions.PlSql;
 /// a definition of another system is never one of its types and converts to none of them. It has no nullable forms: a
 /// PL/SQL type holds NULL unless it says NOT NULL (<see cref="OracleType.NotNull"/>).
 /// </summary>
-public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
+public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePathRules {
     public static OracleTypeSystem Shared { get; } = new();
 
     private readonly TypeSystemRules _rules = new();
@@ -124,6 +125,69 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules {
     public bool HasValueSemantics(ITypeDefinition definition) => false;
 
     public string? KeywordOf(ITypeDefinition definition) => Spell(definition);
+
+    // ── IFailurePathRules (#1419) ──
+
+    public string Language => "plsql";
+
+    public bool Supports(FailurePathKind kind) => kind switch {
+        FailurePathKind.SwallowedFailure => true,
+        FailurePathKind.ExceptionOriginLost => false,
+        FailurePathKind.UnobservedTask => false,
+        FailurePathKind.AsyncVoid => false,
+        FailurePathKind.TransactionInHandler => true,
+        FailurePathKind.BoundaryReachability => false,
+    };
+
+    public bool IsCatchAll(ITypeDefinition? exceptionType, bool hasFilter) =>
+        exceptionType is null && !hasFilter;
+
+    public string HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) =>
+        bodyEmpty
+            ? (catchesAll ? "plsql.handler.others-null" : "plsql.handler.empty-handler")
+            : "plsql.handler.no-reraise";
+
+    public FailureCallKind ClassifyCall(ITypeMember? member) => member switch {
+        null => FailureCallKind.Unknown,
+        OracleRoutine { DeclaringTypeDefinition: var declaring } when ReferenceEquals(declaring, OracleDefinition.Source) =>
+            FailureCallKind.Unknown,
+        OracleRoutine { Name: "RAISE_APPLICATION_ERROR" } => FailureCallKind.AlwaysRaises,
+        OracleRoutine => FailureCallKind.Returns,
+        OracleTransactionMember => FailureCallKind.None,
+        _ => FailureCallKind.Unknown,
+    };
+
+    public string? ExceptionName(ITypeDefinition? exceptionType) =>
+        exceptionType is null or PlSqlUnresolved ? null : Spell(exceptionType) ?? exceptionType.FullName;
+
+    public bool IsDynamicDispatch(ITypeMember? member) => false;
+
+    public FailureCallable? CallableOf(ITypeMember? member) =>
+        member is OracleRoutine routine ? routine.Callable : null;
+
+    public FailureTransactionAction TransactionActionOf(ITypeMember member) {
+        ArgumentNullException.ThrowIfNull(member);
+        return member is OracleTransactionMember transaction
+            ? transaction.Action switch {
+                OracleTransactionAction.Commit => FailureTransactionAction.Commit,
+                OracleTransactionAction.Rollback => FailureTransactionAction.Rollback,
+                OracleTransactionAction.RollbackToSavepoint => FailureTransactionAction.RollbackToSavepoint,
+                OracleTransactionAction.Savepoint => FailureTransactionAction.Savepoint,
+            }
+            : FailureTransactionAction.None;
+    }
+
+    public FailureTaskKind TaskLikeOf(ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(type);
+        return FailureTaskKind.None;
+    }
+
+    public bool IsVoid(ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(type);
+        return ReferenceEquals(type, OracleDefinition.NoValue);
+    }
+
+    public BoundarySinkKind BoundarySinkKindOf(ITypeMember? member, int? argumentIndex) => BoundarySinkKind.None;
 
     private sealed class Definitions(IReadOnlyList<ITypeDefinition> types) : ITypeSource {
         public IEnumerable<ITypeDefinition> TypesIn(string? @namespace) => @namespace is null ? types : [];

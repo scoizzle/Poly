@@ -13,8 +13,9 @@ namespace Poly.Mcp;
 
 /// <summary>
 /// The one MCP host entry. <c>poly mcp</c> calls it. Stdio transport, logs to stderr, the two
-/// call filters, and the seven outcome tools, plus <c>poly_conversions</c> when the caller can answer it. The composition root supplies the model catalog and
-/// implicit library ids; this host library composes no fixed catalog of its own.
+/// call filters, and the seven outcome tools, plus <c>poly_conversions</c> and <c>poly_analyze</c> when the caller can
+/// answer them. The composition root supplies the model catalog and implicit library ids; this host library composes no
+/// fixed catalog of its own.
 /// </summary>
 public static class PolyMcpHost {
     public static async Task RunAsync(
@@ -24,7 +25,8 @@ public static class PolyMcpHost {
         CancellationToken cancel = default,
         string? executionOverlayId = null,
         LibraryCatalog? gateCatalog = null,
-        Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null) {
+        Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null,
+        Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null) {
         ArgumentNullException.ThrowIfNull(args);
         var composition = new McpSessionCatalog(catalog, implicitIds, executionOverlayId, gateCatalog);
         var builder = Host.CreateApplicationBuilder(args);
@@ -56,6 +58,8 @@ public static class PolyMcpHost {
         mcp.WithTools(PolySurfaceTools.McpTools());
         if (conversions is not null)
             mcp.WithTools([ConversionsMcpTool.Create(conversions)]);
+        if (analyze is not null)
+            mcp.WithTools([AnalyzeMcpTool.Create(analyze)]);
 
         var app = builder.Build();
 

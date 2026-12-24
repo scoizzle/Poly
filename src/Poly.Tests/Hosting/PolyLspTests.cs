@@ -11,7 +11,7 @@ using Poly.Hosting.Lsp;
 namespace Poly.Tests.Hosting;
 
 public class PolyLspTests {
-    private sealed class Client : IDisposable {
+    internal sealed class Client : IDisposable {
         private readonly AnonymousPipeServerStream _toServer = new(PipeDirection.Out);
         private readonly AnonymousPipeServerStream _fromServer = new(PipeDirection.In);
         private readonly AnonymousPipeClientStream _serverIn;

@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
+using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Binding;
@@ -48,7 +49,9 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             cancellationToken.ThrowIfCancellationRequested();
             byte[] bytes;
             try {
-                bytes = File.ReadAllBytes(Path.Combine(request.Root, path));
+                bytes = request.Contents.TryGetValue(path, out var content)
+                    ? Encoding.UTF8.GetBytes(content)
+                    : File.ReadAllBytes(Path.Combine(request.Root, path));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
                 ledger.Add(new(CoverageEntryKind.DocumentNotRead, "document",
@@ -71,12 +74,18 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             var set = PlSqlSourceSet.Read(texts);
             cancellationToken.ThrowIfCancellationRequested();
             var lowered = PlSqlLowering.Lower(set, schema, session, cancellationToken);
-            var analysis = new AnalyzerBuilder().AddAnalyzer(new PlSqlBinder(lowered.Types, lowered.Members)).UseConversionMetadata().Build()
-                .Analyze(lowered.Root, settings: AnalysisSettings.Default.With<ITypeSystem>(OracleTypeSystem.Shared));
+            var analysis = SharedPackageAnalysis.Analyze(
+                lowered.Root, OracleTypeSystem.Shared, new PlSqlBinder(lowered.Types, lowered.Members));
             ledger.AddRange(set.Coverage.Entries);
             ledger.AddRange(lowered.Entries);
+            var catalog = analysis.GetModuleMetadata<FailurePathCatalogMetadata>();
+            var resolution = catalog is null ? null : FailurePathSummarizer.Resolve([catalog]);
+            var failures = Failures(resolution?.Findings ?? analysis.GetFailurePaths(), lowered, ledger);
+            var (facts, findings) = Facts(analysis, lowered, includeExplicit);
+            findings.AddRange(failures.Select(AnalysisFinding.ForFailure));
+            var callables = resolution?.Callables.Select(CallableFactAdapter.From).ToList() ?? [];
             return new IngestResult(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer,
-                Facts(analysis.GetConversions(), lowered, includeExplicit), new CoverageLedger(ledger), CountMembers(set, ledger));
+                facts, new CoverageLedger(ledger), CountMembers(set, ledger), failures, findings, callables);
         });
     }
 
@@ -133,15 +142,58 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
         return (session, includeExplicit);
     }
 
-    private static IEnumerable<ConversionFact> Facts(IReadOnlyList<ConversionMetadata> conversions, PlSqlLowered lowered, bool includeExplicit) {
-        foreach (var conversion in conversions) {
+    private static (List<ConversionFact> Facts, List<AnalysisFinding> Findings) Facts(
+        AnalysisResult analysis, PlSqlLowered lowered, bool includeExplicit) {
+        var facts = new List<ConversionFact>();
+        var findings = new List<AnalysisFinding>();
+        var diagnostics = new Dictionary<NodeId, Queue<Diagnostic>>();
+        foreach (var diagnostic in analysis.Diagnostics.Where(static item => item.Code == "CNV0001")) {
+            if (!diagnostics.TryGetValue(diagnostic.Node.Id, out var queue))
+                diagnostics[diagnostic.Node.Id] = queue = new();
+            queue.Enqueue(diagnostic);
+        }
+        Diagnostic? TakeDiagnostic(Node node) {
+            var effective = analysis.GetEffectiveNode(node);
+            foreach (var candidate in new[] { node.Id, effective.Id }.Distinct()) {
+                if (diagnostics.TryGetValue(candidate, out var queue) && queue.Count > 0)
+                    return queue.Dequeue();
+            }
+            return null;
+        }
+        foreach (var conversion in analysis.GetConversions()) {
             // Neither changes a value: the same type, or a constraint that admits every source value.
             if (conversion.Kind is ConversionKind.Identity or ConversionKind.ReferenceOrBoxing || (conversion.IsExplicit && !includeExplicit))
                 continue;
             if (!lowered.Sites.TryGetValue((conversion.Node.Id, conversion.IsImplicit), out var site))
                 throw new InvalidOperationException($"The conversion from {conversion.SourceType.Name} to {conversion.TargetType.Name} has no site.");
-            yield return ConversionFactAdapter.From(conversion, OracleTypeSystem.Shared, LanguageName, site.Document.SpanOf(site.Range), site.Name, site.Member);
+            var fact = ConversionFactAdapter.From(conversion, OracleTypeSystem.Shared, LanguageName, site.Document.SpanOf(site.Range), site.Name, site.Member);
+            facts.Add(fact);
+            if (TakeDiagnostic(conversion.Node) is { } diagnostic)
+                findings.Add(AnalysisFinding.ForConversion(fact, diagnostic.Code ?? "CNV0001",
+                    diagnostic.Severity switch {
+                        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Warning => "warning",
+                        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Information => "information",
+                        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Hint => "hint",
+                        _ => throw new InvalidOperationException("A conversion diagnostic has an unsupported severity."),
+                    }, diagnostic.Message));
         }
+        return (facts, findings);
+    }
+
+    private static IReadOnlyList<FailurePathFact> Failures(
+        IReadOnlyList<FailurePathMetadata> failures, PlSqlLowered lowered, List<CoverageLedgerEntry> ledger) {
+        if (failures.Count == 0)
+            return [];
+        var facts = new List<FailurePathFact>(failures.Count);
+        foreach (var failure in failures) {
+            if (!lowered.FailureSites.TryGetValue(failure.Node.Id, out var site)) {
+                ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "failure-path-site", "no-site"));
+                continue;
+            }
+            facts.Add(FailurePathFactAdapter.From(
+                failure, LanguageName, site.Document.SpanOf(site.Range), site.Member));
+        }
+        return facts;
     }
 
     /// <summary>The subprograms with a body, and whatever else an entry names: package initialization, or a subprogram that is

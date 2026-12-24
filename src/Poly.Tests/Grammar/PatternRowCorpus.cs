@@ -77,6 +77,11 @@ internal static class PatternRowCorpus {
             }
             """),
         ("generic-method", "class G { T Id<T>(T x) { return x; } }"),
+        ("rethrow", "try { throw null; } catch (System.Exception) { throw; }"),
+        ("catch-bare", "try { throw null; } catch { }"),
+        ("catch-filter", "try { throw null; } catch (System.Exception ex) when (ex != null) { throw; }"),
+        ("catch-filter-no-var", "try { throw null; } catch (System.Exception) when (true) { }"),
+        ("catch-when-without-decl", "try { throw null; } catch when (true) { }"),
         ("records", "record R<T>(T Value) : Base { long X() { return 1; } } record S<T>(T V) : Base;"),
         ("generic-interface-with-base", "interface IBox<T> : IShape { }"),
         ("async-ident-lambda", "Func<Task, Task> f = async t => await t;"),

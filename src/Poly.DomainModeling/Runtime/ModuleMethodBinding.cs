@@ -79,11 +79,13 @@ internal static class ModuleMethodBinding {
                 TypeCast tc => new TypeCast(
                     Recurse(tc.Operand), Recurse(tc.TargetTypeReference), tc.IsChecked),
                 New n => new New(Recurse(n.Type), [.. n.Arguments.Select(Recurse)]),
-                ThrowStatement ts => new ThrowStatement(Recurse(ts.Exception)),
+                ThrowStatement ts => new ThrowStatement(Recurse(ts.Exception)) { IsRethrow = ts.IsRethrow },
                 TryCatchFinally t => new TryCatchFinally(
                     Recurse(t.TryBlock),
                     t.CatchClauses?.Select(cc => cc with {
                         ExceptionType = cc.ExceptionType is null ? null : Recurse(cc.ExceptionType),
+                        Filter = cc.Filter is null ? null : Recurse(cc.Filter),
+                        AlsoCatches = cc.AlsoCatches is null ? null : [.. cc.AlsoCatches.Select(Recurse)],
                         Body = Recurse(cc.Body)
                     }).ToList(),
                     t.FinallyBlock is null ? null : Recurse(t.FinallyBlock)),

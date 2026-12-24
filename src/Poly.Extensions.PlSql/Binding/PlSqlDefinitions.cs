@@ -58,3 +58,46 @@ internal sealed record PlSqlElement(PlSqlCollection Collection) : ITypeProperty 
     public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
     public Mutability Mutability => Mutability.Mutable;
 }
+
+/// <summary>A PL/SQL exception named by a handler or declaration. Identity is the declaring symbol (or the folded
+/// name when no declaration resolves), scoped to one lowering session, so references to one declaration share a
+/// definition and distinct declarations never do.</summary>
+internal sealed class PlSqlExceptionDefinition(string foldedName) : ITypeDefinition {
+    public string FoldedName { get; } = foldedName;
+    public string Name { get; } = foldedName;
+    public ITypeSystem System => OracleTypeSystem.Shared;
+    public string? Namespace => null;
+    public ITypeDefinition? BaseType => null;
+    public IEnumerable<ITypeDefinition> Interfaces => [];
+    public IEnumerable<IParameter> GenericParameters => [];
+    public IEnumerable<ITypeMember> Members => [];
+    public IEnumerable<ITypeOperator> Operators => [];
+    public IEnumerable<ITypeConversion> Conversions => [];
+}
+
+/// <summary>The action a PL/SQL transaction control statement performs.</summary>
+internal enum OracleTransactionAction {
+    Commit,
+    Rollback,
+    RollbackToSavepoint,
+    Savepoint,
+}
+
+/// <summary>A resolved PL/SQL transaction control statement, carried as the member an Invoke names so the analysis
+/// can classify the action without a language-private pass.</summary>
+internal sealed record OracleTransactionMember(OracleTransactionAction Action) : ITypeMember {
+    public MemberKind Kind => MemberKind.Method;
+    public string Name => Action switch {
+        OracleTransactionAction.Commit => "COMMIT",
+        OracleTransactionAction.Rollback => "ROLLBACK",
+        OracleTransactionAction.RollbackToSavepoint => "ROLLBACK TO SAVEPOINT",
+        OracleTransactionAction.Savepoint => "SAVEPOINT",
+        _ => throw new UnreachableException(),
+    };
+    public ITypeDefinition MemberTypeDefinition => OracleDefinition.NoValue;
+    public ITypeDefinition DeclaringTypeDefinition => OracleDefinition.Source;
+    public IEnumerable<IParameter> Parameters => [];
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => LifetimeModifier.Static;
+    public Mutability Mutability => Mutability.Mutable;
+}

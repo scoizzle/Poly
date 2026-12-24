@@ -8,8 +8,8 @@ public class PolyCommandTests {
         var root = PolyCommand.CreateRoot(new PolyIo(TextReader.Null, false));
         var names = root.Subcommands.Select(command => command.Name).Order(StringComparer.Ordinal).ToArray();
 
-        await Assert.That(names).IsEquivalentTo(new[] { "build", "check", "conversions", "lsp", "mcp" });
-        await Assert.That(names.SequenceEqual(["build", "check", "conversions", "lsp", "mcp"])).IsTrue();
+        await Assert.That(names).IsEquivalentTo(new[] { "analyze", "build", "check", "conversions", "lsp", "mcp" });
+        await Assert.That(names.SequenceEqual(["analyze", "build", "check", "conversions", "lsp", "mcp"])).IsTrue();
     }
 
     [Test]
@@ -19,6 +19,7 @@ public class PolyCommandTests {
             ["build", "--help"],
             ["check", "--help"],
             ["conversions", "--help"],
+            ["analyze", "--help"],
             ["lsp", "--help"],
             ["mcp", "--help"],
         ];

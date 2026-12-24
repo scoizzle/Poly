@@ -17,7 +17,8 @@ public sealed class CSharpTypeSystem : ITypeSystem,
     Poly.Interpretation.Analysis.Semantics.INumericConversionRules,
     Poly.Interpretation.Analysis.Semantics.INullabilityRules,
     Poly.Interpretation.Analysis.Semantics.IImplicitUsings,
-    Poly.Interpretation.Analysis.Semantics.IPatternRules {
+    Poly.Interpretation.Analysis.Semantics.IPatternRules,
+    Poly.Interpretation.Analysis.Semantics.IFailurePathRules {
     public static CSharpTypeSystem Shared { get; } = new();
 
     internal CSharpTypeSystem() {
@@ -306,6 +307,129 @@ public sealed class CSharpTypeSystem : ITypeSystem,
 
     public ConversionOperatorKind? ImplicitConversion(ITypeDefinition destination, ITypeDefinition source, ITypeSystem system) =>
         CSharpBuiltIns.NativeIntegerConversionFrom(destination, source, system);
+
+    // ── IFailurePathRules (#1419) ──
+
+    public string Language => "csharp";
+
+#pragma warning disable CS8524
+    public bool Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) => kind switch {
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.SwallowedFailure => true,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.ExceptionOriginLost => true,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.UnobservedTask => true,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.AsyncVoid => true,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.TransactionInHandler => false,
+        Poly.Interpretation.Analysis.Semantics.FailurePathKind.BoundaryReachability => false,
+    };
+#pragma warning restore CS8524
+
+    public bool IsCatchAll(ITypeDefinition? exceptionType, bool hasFilter) =>
+        !hasFilter && (exceptionType is null
+            || exceptionType.FullName == "System.Exception"
+            || exceptionType.GetRuntimeType() == typeof(Exception));
+
+    public string HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) =>
+        bodyEmpty ? "csharp.catch.empty" : "csharp.catch.returns-normally";
+
+    public Poly.Interpretation.Analysis.Semantics.FailureCallKind ClassifyCall(ITypeMember? member) => member switch {
+        null => Poly.Interpretation.Analysis.Semantics.FailureCallKind.Unknown,
+        ClrMethod method => HasDoesNotReturn(method.MethodInfo)
+            ? Poly.Interpretation.Analysis.Semantics.FailureCallKind.AlwaysRaises
+            : Poly.Interpretation.Analysis.Semantics.FailureCallKind.Returns,
+        ClrConstructor => Poly.Interpretation.Analysis.Semantics.FailureCallKind.Returns,
+        ClrTypeMember => Poly.Interpretation.Analysis.Semantics.FailureCallKind.None,
+        _ => Poly.Interpretation.Analysis.Semantics.FailureCallKind.Unknown,
+    };
+
+    public bool IsDynamicDispatch(ITypeMember? member) =>
+        member is ClrMethod method && (method.MethodInfo.IsVirtual || method.MethodInfo.IsAbstract);
+
+    public Poly.Interpretation.Analysis.Semantics.FailureCallable? CallableOf(ITypeMember? member) => null;
+
+    private static bool HasDoesNotReturn(System.Reflection.MethodInfo method) =>
+        method.GetCustomAttributesData().Any(static attribute =>
+            attribute.AttributeType.FullName == "System.Diagnostics.CodeAnalysis.DoesNotReturnAttribute");
+
+    public string? ExceptionName(ITypeDefinition? exceptionType) =>
+        exceptionType is null ? null : Spell(exceptionType) ?? exceptionType.FullName;
+
+    public Poly.Interpretation.Analysis.Semantics.FailureTransactionAction TransactionActionOf(ITypeMember member) {
+        ArgumentNullException.ThrowIfNull(member);
+        return Poly.Interpretation.Analysis.Semantics.FailureTransactionAction.None;
+    }
+
+    public Poly.Interpretation.Analysis.Semantics.FailureTaskKind TaskLikeOf(ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(type);
+        if (type.GetRuntimeType() is not { } runtime)
+            return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.None;
+        if (runtime == typeof(Task))
+            return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.Task;
+        if (runtime == typeof(ValueTask))
+            return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.ValueTask;
+        if (runtime.IsGenericType) {
+            var definition = runtime.GetGenericTypeDefinition();
+            if (definition == typeof(Task<>))
+                return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.TaskOfT;
+            if (definition == typeof(ValueTask<>))
+                return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.ValueTaskOfT;
+        }
+        return Poly.Interpretation.Analysis.Semantics.FailureTaskKind.None;
+    }
+
+    public bool IsVoid(ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(type);
+        return type.FullName == "System.Void" || type.GetRuntimeType() == typeof(void);
+    }
+
+    public Poly.Interpretation.Analysis.Semantics.BoundarySinkKind BoundarySinkKindOf(ITypeMember? member, int? argumentIndex) {
+        if (member is null)
+            return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.None;
+        var declaring = member.DeclaringTypeDefinition;
+        if (member.Kind == MemberKind.Property && argumentIndex is null) {
+            if (member.Name == "CommandText" && IsCommandCarrier(declaring))
+                return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.DbCommandText;
+            if (member.Name == "ProcedureName" && IsOracleCommand(declaring))
+                return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.StoredProcedureName;
+            return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.None;
+        }
+        if (argumentIndex is not { } index)
+            return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.None;
+        if (member is ClrConstructor constructor && index == 0 && IsOracleCommand(declaring)) {
+            var first = constructor.Parameters.FirstOrDefault(static parameter => parameter.Position == 0);
+            return first is not null && IsString(first.ParameterTypeDefinition)
+                ? Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.OracleCommandConstructor
+                : Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.None;
+        }
+        if (member is not ClrMethod method)
+            return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.None;
+        var parameter = method.Parameters.FirstOrDefault(item => item.Position == index);
+        if (parameter is null || parameter.Name != "sql" || !IsString(parameter.ParameterTypeDefinition))
+            return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.None;
+        var typeName = declaring?.FullName ?? declaring?.GetRuntimeType()?.FullName;
+        if (typeName == "Dapper.SqlMapper")
+            return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.DapperSql;
+        if (typeName?.StartsWith("Microsoft.EntityFrameworkCore.", StringComparison.Ordinal) == true
+            && method.Name is "ExecuteSqlRaw" or "ExecuteSqlInterpolated" or "FromSqlRaw" or "FromSqlInterpolated")
+            return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.EntityFrameworkSql;
+        return Poly.Interpretation.Analysis.Semantics.BoundarySinkKind.None;
+    }
+
+    private static bool IsString(ITypeDefinition type) =>
+        type.FullName == "System.String" || type.GetRuntimeType() == typeof(string);
+
+    private static bool IsCommandCarrier(ITypeDefinition? type) {
+        var runtime = type?.GetRuntimeType();
+        if (runtime is not null && (typeof(System.Data.Common.DbCommand).IsAssignableFrom(runtime)
+            || typeof(System.Data.IDbCommand).IsAssignableFrom(runtime)))
+            return true;
+        var name = type?.FullName ?? runtime?.FullName;
+        return name is "System.Data.Common.DbCommand" or "System.Data.IDbCommand";
+    }
+
+    private static bool IsOracleCommand(ITypeDefinition? type) {
+        var name = type?.FullName ?? type?.GetRuntimeType()?.FullName;
+        return name is "Oracle.ManagedDataAccess.Client.OracleCommand" or "Oracle.DataAccess.Client.OracleCommand";
+    }
 
     // ── Pattern rules (#1395 Wave 3: broadened pattern matching) ──
 

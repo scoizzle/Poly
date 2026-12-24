@@ -5,6 +5,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql.Binding;
@@ -16,6 +17,7 @@ internal sealed record PlSqlLowered(
     IReadOnlyList<(Node Node, ITypeDefinition Type)> Types,
     IReadOnlyList<(Node Node, ITypeMember Member)> Members,
     IReadOnlyDictionary<(NodeId Node, bool IsImplicit), PlSqlSite> Sites,
+    IReadOnlyDictionary<NodeId, PlSqlSite> FailureSites,
     IReadOnlyList<CoverageLedgerEntry> Entries);
 
 /// <summary>
@@ -39,11 +41,15 @@ internal sealed partial class PlSqlLowering {
     private readonly List<PlSqlPackageScopes> _packages = [];
     private readonly List<PlSqlRoutineSymbol> _standalone = [];
     private readonly Dictionary<PlSqlSyntax, PlSqlSymbol> _declared = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PlSqlSymbol, PlSqlExceptionDefinition> _exceptionSymbols = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, PlSqlExceptionDefinition> _exceptionNames = new(StringComparer.Ordinal);
 
+    private readonly Dictionary<PlSqlSubprogram, FailureCallable?> _callableOfSubprogram = new(ReferenceEqualityComparer.Instance);
     private readonly List<PlSqlOperand> _operands = [];
     private readonly List<(Node, ITypeDefinition)> _types = [];
     private readonly List<(Node, ITypeMember)> _members = [];
     private readonly Dictionary<(NodeId, bool), PlSqlSite> _sites = [];
+    private readonly Dictionary<NodeId, PlSqlSite> _failureSites = [];
     private readonly List<CoverageLedgerEntry> _entries = [];
     private readonly HashSet<(PlSqlDocument, TokenRange, string)> _reported = [];
     /// <summary>The expressions that are lowered, or that a type or literal took as its own.</summary>
@@ -101,7 +107,7 @@ internal sealed partial class PlSqlLowering {
         var root = new CompilationUnitNode([], null, types, statements);
         _entries.AddRange(PlSqlSafetyNet.Check(root, _operands, [.. _set.Coverage.Entries, .. _entries]));
         _entries.AddRange(PlSqlSafetyNet.CheckVisited(_set.Documents, _visited, [.. _set.Coverage.Entries, .. _entries]));
-        return new(root, _types, _members, _sites, _entries);
+        return new(root, _types, _members, _sites, _failureSites, _entries);
     }
 
     /// <summary>A unit outside any package.</summary>

@@ -4,8 +4,10 @@ using System.CommandLine.Help;
 using Poly.Compilation;
 using Poly.DomainModeling.Compile;
 using Poly.Extensions.CSharp.Roslyn;
+using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql;
 using Poly.Extensions.Product;
+using Poly.Hosting.Analyze;
 using Poly.Hosting.Conversions;
 using Poly.Hosting.Lsp;
 using Poly.Mcp;
@@ -22,15 +24,20 @@ internal static class PolyCommand {
         BuildCheck("build", build: true, io),
         BuildCheck("check", build: false, io),
         ConversionsCommand.Create(Conversions()),
+        AnalyzeCommand.Create(Analyze()),
         Lsp(),
         Mcp(),
     ];
 
     /// <summary>The one place that knows every source language.</summary>
-    internal static ConversionQueries Conversions() => new(new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd());
+    internal static IReadOnlyList<ISourcePackageFrontEnd> SourceFrontEnds() => [new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd()];
+
+    internal static ConversionQueries Conversions() => new(SourceFrontEnds());
+
+    internal static AnalyzeQueries Analyze() => new(SourceFrontEnds());
 
     internal static Command CreateRoot(PolyIo io) {
-        var root = new Command("poly", "The Poly compiler: check and build .poly domains, serve them over LSP and MCP, and list the type conversions in C# and PL/SQL source.");
+        var root = new Command("poly", "The Poly compiler: check and build .poly domains, serve them over LSP and MCP, and analyze C# and PL/SQL source.");
         root.Options.Add(new HelpOption());
         foreach (var command in HostCommands(io))
             root.Subcommands.Add(command);
@@ -99,6 +106,27 @@ internal static class PolyCommand {
         command.Options.Add(warnOption);
         command.Options.Add(verbosityOption);
 
+        Option<string[]>? languageOption = null;
+        Option<string[]>? schemaOption = null;
+        Option<string[]>? lengthSemanticsOption = null;
+        Option<string[]>? frameworkOption = null;
+        Option<string[]>? referenceOption = null;
+        Option<string[]>? langVersionOption = null;
+        Option<string[]>? defineOption = null;
+        if (!build) {
+            languageOption = ValueOption("--lang", "csharp or plsql for a source package path.");
+            languageOption.OneOf(PackageInput.CSharp, PackageInput.PlSql);
+            schemaOption = ValueOption("--schema", "Schema file that types PL/SQL's tables (repeatable).");
+            lengthSemanticsOption = ValueOption("--length-semantics", "What a PL/SQL character length without a unit counts: byte or char.");
+            lengthSemanticsOption.OneOf("byte", "char");
+            frameworkOption = ValueOption("--framework", "Target framework to evaluate a .csproj for; needed when it has several.");
+            referenceOption = ValueOption("--reference", "Assembly, or directory of assemblies, a C# file or directory compiles against (repeatable).");
+            langVersionOption = ValueOption("--lang-version", "C# language version of a file or directory.");
+            defineOption = ValueOption("--define", "Preprocessor symbol for a file or directory (repeatable).");
+            foreach (var option in (Option[])[languageOption, schemaOption, lengthSemanticsOption, frameworkOption, referenceOption, langVersionOption, defineOption])
+                command.Options.Add(option);
+        }
+
         Option<string[]>? artifactOption = null;
         if (build) {
             artifactOption = new Option<string[]>("--artifact") {
@@ -128,7 +156,17 @@ internal static class PolyCommand {
                     "hint" => Severities.Hint,
                     _ => Severities.Warning,
                 },
+                Language = languageOption is null ? null : LastValue(parseResult, languageOption),
+                LengthSemantics = lengthSemanticsOption is null ? null : LastValue(parseResult, lengthSemanticsOption),
+                Framework = frameworkOption is null ? null : LastValue(parseResult, frameworkOption),
+                LangVersion = langVersionOption is null ? null : LastValue(parseResult, langVersionOption),
             };
+            if (schemaOption is not null)
+                options.Schemas.AddRange(parseResult.GetValue(schemaOption) ?? []);
+            if (referenceOption is not null)
+                options.References.AddRange(parseResult.GetValue(referenceOption) ?? []);
+            if (defineOption is not null)
+                options.Defines.AddRange(parseResult.GetValue(defineOption) ?? []);
             options.Paths.AddRange(parseResult.GetValue(paths) ?? []);
             if (artifactOption is not null)
                 options.Artifacts.AddRange(parseResult.GetValue(artifactOption) ?? []);
@@ -155,7 +193,7 @@ internal static class PolyCommand {
             TreatUnmatchedTokensAsErrors = false,
         };
         command.Options.Add(new HelpOption());
-        var codeRoot = ValueOption("--code-root", "Also serve poly_conversions, which reads source files in this directory and nothing outside it.");
+        var codeRoot = ValueOption("--code-root", "Also serve poly_conversions and poly_analyze, which read source files in this directory and nothing outside it.");
         codeRoot.Validators.Add(result => {
             if (result.Tokens.Count > 1 || result.IdentifierTokenCount > 1)
                 result.AddError("--code-root is given once.");
@@ -163,9 +201,12 @@ internal static class PolyCommand {
         command.Options.Add(codeRoot);
         command.SetAction(async (parseResult, cancellationToken) => {
             Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null;
+            Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null;
             if (LastValue(parseResult, codeRoot) is { } directory) {
                 try {
-                    conversions = new ConversionsTool(Conversions(), new CodeRoot(directory)).AnswerAsync;
+                    var root = new CodeRoot(directory);
+                    conversions = new ConversionsTool(Conversions(), root).AnswerAsync;
+                    analyze = new AnalyzeTool(Analyze(), root).AnswerAsync;
                 }
                 catch (Exception ex) when (ex is PackageInputException or ArgumentException or IOException or UnauthorizedAccessException) {
                     parseResult.InvocationConfiguration.Error.WriteLine($"poly: {ex.Message}");
@@ -179,7 +220,8 @@ internal static class PolyCommand {
                 cancellationToken,
                 executionOverlayId: ProductCatalog.GenericStorageId,
                 gateCatalog: ProductCatalog.Catalog,
-                conversions: conversions);
+                conversions: conversions,
+                analyze: analyze);
             return 0;
         });
         return command;

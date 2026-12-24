@@ -540,7 +540,14 @@ internal sealed class ParameterModifierAnalyzer : INodeAnalyzer {
             var normal = tryFlow.Normal;
             if (statement.CatchClauses is { } clauses) {
                 foreach (var clause in clauses) {
-                    var catchFlow = Visit(clause.Body, assigned);
+                    var catchInput = assigned;
+                    if (clause.Filter is not null) {
+                        var filterFlow = VisitExpression(clause.Filter, assigned);
+                        if (filterFlow.After is not { } filtered)
+                            continue;
+                        catchInput = filtered;
+                    }
+                    var catchFlow = Visit(clause.Body, catchInput);
                     pre.AbsorbNonNormal(catchFlow);
                     normal = Intersect(normal, catchFlow.Normal);
                 }

@@ -34,6 +34,14 @@ internal sealed record RoslynExpressionFormNode(
     public override string ToString() => $"<{Form}>";
 }
 
+/// <summary>A C# expression whose optional operand evaluates only after the required one, such as null-conditional
+/// access; the shared failure-path flow treats the optional operand as reachable on only some paths.</summary>
+internal sealed record RoslynOptionalExpressionNode(
+    string Form, Node Required, Node Optional) : ExtensionNode, IOptionalEvaluationNode {
+    public override IEnumerable<Node> Children => [Required, Optional];
+    public override string ToString() => $"<{Form}>";
+}
+
 /// <summary>One implicit conversion site the lowering states explicitly, using the shared conversion rules to
 /// classify it. The target (and optionally the source, for a spread's element type) is a node carrying the resolved
 /// type; the operand stays a child so conversions inside it are still seen.</summary>
@@ -468,7 +476,8 @@ internal sealed partial class RoslynLowering {
                     ? [.. typeParameters.Parameters.Select(parameter => new Parameter(parameter.Identifier.ValueText))]
                     : null,
                 AccessModifier: RoslynMethod.AccessModifierOf(symbol));
-            return (MethodDefinitionNode)Stamp(method, declaration, ConversionSites.Operand, type: symbol.ReturnType);
+            return (MethodDefinitionNode)Stamp(method, declaration, ConversionSites.Operand, type: symbol.ReturnType,
+                resolvedMember: new RoslynMethod(symbol, _types));
         }
         finally {
             _currentMember = previous;
@@ -510,7 +519,8 @@ internal sealed partial class RoslynLowering {
             var constructor = new ConstructorDefinitionNode(
                 parameters, children.Count > 0 ? new RoslynExpressionFormNode("ConstructorBody", children) : null,
                 AccessModifier: RoslynMethod.AccessModifierOf(symbol));
-            return (ConstructorDefinitionNode)Stamp(constructor, declaration, ConversionSites.Operand);
+            return (ConstructorDefinitionNode)Stamp(constructor, declaration, ConversionSites.Operand,
+                resolvedMember: new RoslynConstructor(symbol, _types));
         }
         finally {
             _currentMember = previous;
@@ -663,7 +673,13 @@ internal sealed partial class RoslynLowering {
                         Node? exceptionType = clause.Declaration is { } declaration
                             ? LowerType(declaration.Type, _model.GetTypeInfo(declaration.Type, _cancellationToken).Type)
                             : null;
-                        return new CatchClause(exceptionType, clause.Declaration?.Identifier.ValueText, LowerBlock(clause.Block));
+                        var body = LowerBlock(clause.Block);
+                        Node? filter = clause.Filter?.FilterExpression is { } condition
+                            ? LowerExpression(condition, ConversionSites.Operand)
+                            : null;
+                        return new CatchClause(exceptionType, clause.Declaration?.Identifier.ValueText, body) {
+                            Filter = filter,
+                        };
                     }).ToArray();
                     var finallyBlock = @try.Finally is { } @finally ? LowerBlock(@finally.Block) : null;
                     return Stamp(new TryCatchFinally(tryBlock, catches.Length > 0 ? catches : null, finallyBlock), @try, ConversionSites.Operand);
@@ -704,14 +720,25 @@ internal sealed partial class RoslynLowering {
             case UnsafeStatementSyntax unsafeBlock:
                 return LowerBlock(unsafeBlock.Block);
             case ThrowStatementSyntax @throw: {
-                    var expression = @throw.Expression is { } e ? LowerThrowOperand(e) : new Constant(null);
-                    return Stamp(new ThrowStatement(expression), @throw, ConversionSites.Operand);
+                    Node exception = new Constant(null);
+                    Node? operand = null;
+                    if (@throw.Expression is { } e)
+                        (exception, operand) = LowerThrowOperand(e);
+                    return Stamp(new ThrowStatement(exception) {
+                            IsRethrow = @throw.Expression is null,
+                            Operand = operand,
+                        }, @throw, ConversionSites.Operand);
                 }
-            case LockStatementSyntax lockStatement:
-                return Stamp(new RoslynExpressionFormNode(lockStatement.Kind().ToString(), [
-                    LowerExpression(lockStatement.Expression, ConversionSites.Operand),
-                    LowerStatement(lockStatement.Statement),
-                ]), lockStatement, ConversionSites.Operand);
+            case LockStatementSyntax lockStatement: {
+                    var lockExpression = LowerExpression(lockStatement.Expression, ConversionSites.Operand);
+                    var lockBody = LowerStatement(lockStatement.Statement);
+                    if (lockBody is not Block)
+                        lockBody = Stamp(new Block([lockBody]), lockStatement.Statement, ConversionSites.Operand);
+                    return Stamp(new RoslynExpressionFormNode(lockStatement.Kind().ToString(), [
+                        lockExpression,
+                        lockBody,
+                    ]), lockStatement, ConversionSites.Operand);
+                }
             case EmptyStatementSyntax:
                 return Stamp(new Block([]), statement, ConversionSites.Operand);
             case LocalFunctionStatementSyntax localFunction:
@@ -770,13 +797,13 @@ internal sealed partial class RoslynLowering {
         return [.. nodes];
     }
 
-    private Node LowerThrowOperand(ExpressionSyntax expression) {
+    private (Node Wrapped, Node Operand) LowerThrowOperand(ExpressionSyntax expression) {
         var value = LowerExpression(expression, ConversionSites.Operand);
         var exceptionType = _compilation.GetTypeByMetadataName("System.Exception")!;
         var destination = (Variable)Stamp(
             new Variable("__throw"), expression, ConversionSites.Operand, type: exceptionType);
         var assignment = new Assignment(destination, value);
-        return Stamp(assignment, expression, ConversionSites.Operand, conversionSyntax: expression);
+        return (Stamp(assignment, expression, ConversionSites.Operand, conversionSyntax: expression), value);
     }
 
     private Block LowerDeclaration(VariableDeclarationSyntax declaration, bool isConst = false) {
@@ -845,9 +872,9 @@ internal sealed partial class RoslynLowering {
             case ImplicitObjectCreationExpressionSyntax implicitCreation:
                 return LowerImplicitObjectCreation(implicitCreation, site);
             case ThrowExpressionSyntax @throw: {
-                    Node value = LowerThrowOperand(@throw.Expression);
-                    if (value is Expression operand)
-                        return Stamp(new ThrowExpression(operand), @throw, site,
+                    var (value, operand) = LowerThrowOperand(@throw.Expression);
+                    if (value is Expression wrapped)
+                        return Stamp(new ThrowExpression(wrapped) { Operand = operand }, @throw, site,
                             typeDefinition: _types.Form(RoslynFormKind.Throw));
                     return Unsupported(@throw, "expression", value);
                 }
@@ -1216,11 +1243,17 @@ internal sealed partial class RoslynLowering {
         return inner;
     }
 
+    private bool IsDiscardTarget(ExpressionSyntax target) =>
+        target is IdentifierNameSyntax { Identifier.ValueText: "_" }
+        && _model.GetSymbolInfo(target, _cancellationToken).Symbol is null;
+
     private Node LowerAssignment(AssignmentExpressionSyntax assignment, string site) {
         if (assignment.Left is TupleExpressionSyntax || assignment.Left is DeclarationExpressionSyntax)
             return LowerDeconstructionAssignment(assignment, site);
         if (assignment.IsKind(SyntaxKind.SimpleAssignmentExpression)) {
-            var destination = LowerExpression(assignment.Left, ConversionSites.Operand);
+            var destination = IsDiscardTarget(assignment.Left)
+                ? Stamp(new Variable("_"), assignment.Left, ConversionSites.Operand)
+                : LowerExpression(assignment.Left, ConversionSites.Operand);
             var value = LowerExpression(assignment.Right, ConversionSites.Assignment);
             var type = _model.GetTypeInfo(assignment.Left, _cancellationToken).Type;
             value = WrapNaturalDelegate(value, assignment.Right, type);
@@ -1305,8 +1338,8 @@ internal sealed partial class RoslynLowering {
         SyntaxKind.ExclusiveOrAssignmentExpression => new BitwiseXor(left, right),
         SyntaxKind.LeftShiftAssignmentExpression => new ShiftLeft(left, right),
         SyntaxKind.RightShiftAssignmentExpression => new ShiftRight(left, right),
-        SyntaxKind.AndAssignmentExpression => new And(left, right),
-        SyntaxKind.OrAssignmentExpression => new Or(left, right),
+        SyntaxKind.AndAssignmentExpression => new BitwiseAnd(left, right),
+        SyntaxKind.OrAssignmentExpression => new BitwiseOr(left, right),
         _ => null,
     };
 

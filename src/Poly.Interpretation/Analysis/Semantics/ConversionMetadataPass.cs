@@ -354,6 +354,9 @@ internal sealed class ConversionMetadataAnalyzer : INodeAnalyzer {
                 Visit(context, tryCatch.TryBlock, span, returnTarget, yieldTarget);
                 foreach (var clause in tryCatch.CatchClauses ?? []) {
                     Visit(context, clause.ExceptionType, span, returnTarget, yieldTarget);
+                    Visit(context, clause.Filter, span, returnTarget, yieldTarget);
+                    foreach (var other in clause.AlsoCatches ?? [])
+                        Visit(context, other, span, returnTarget, yieldTarget);
                     Visit(context, clause.Body, span, returnTarget, yieldTarget);
                 }
                 Visit(context, tryCatch.FinallyBlock, span, returnTarget, yieldTarget);

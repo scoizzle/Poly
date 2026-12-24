@@ -22,9 +22,9 @@ Seven outcome tools. Server instructions carry the framing: use Poly when a task
 
 Every response of these seven is `{ok, summary, findings[], data?, next[], state{workspace, model, revision, entities, instances}, errorCode?}` in `structuredContent`. The text block is not a copy of that JSON: it carries the essentials as fixed prose lines (`ok — summary`, `workspace: <handle> model=… rev=…`, one `finding:` line each, `next:` call sketches) plus `data` flattened to `key: value` lines (guide body, export body, one line per simulate step, a witness count). This deliberately departs from the MCP SHOULD that a text block carry the serialized JSON; clients that read only text lose nothing they need to continue, except that `poly_check`'s witness is a count line in the text and full only in `structuredContent`; a dry-run edit's spliced document is in both. `structuredContent` keeps the full envelope. An inline export therefore doubles its bytes by design. A missing or expired handle returns `WORKSPACE_REQUIRED`; `poly_inspect` answers a path it cannot resolve with `ELEMENT_NOT_FOUND` (`data.reason` is `unknown`, `ambiguous` or `notAddressable`); `next` entries are call sketches with the real handle. Arguments are validated against the tool's published `inputSchema` before the binder: an unknown name is `UNKNOWN_ARGUMENT` with the valid names, and a missing, wrong-typed or over-limit value is `INVALID_ARGUMENT` naming the argument and the expected type.
 
-### `poly_conversions`, with a code root
+### `poly_conversions` and `poly_analyze`, with a code root
 
-`poly mcp --code-root <directory>` adds one read-only tool; without the option it does not exist and no source file is read. It lists the type conversions of C# or PL/SQL source, as `poly conversions` does and with the same query and JSON writer.
+`poly mcp --code-root <directory>` adds two read-only tools; without the option they do not exist and no source file is read. It lists the type conversions of C# or PL/SQL source, as `poly conversions` does and with the same query and JSON writer.
 
 - **Arguments:** `path` (required) and `schema` (list), relative to the root or absolute inside it; `language`; `lengthSemantics`; the filters `implicitOnly`, `category`, `trait`, `site` (lists), `from`, `to`; `limit` (1 to 1000, default 100) and `cursor`. They mean what the command's options mean.
 - **Result:** `structuredContent` is the command's JSON itself, not the envelope: `package`, `producer`, `summary`, `conversions` (this page), `coverage` (whole, on every page), plus `page {offset, count, total, nextCursor}`. The text block is the command's text for the page. Nothing is hidden.
@@ -32,7 +32,11 @@ Every response of these seven is `{ok, summary, findings[], data?, next[], state
 - **Refusals** are the envelope with `isError`: `PATH_REFUSED` for a path that leads out of the root after every symbolic link is followed (also a link or schema file found in a listed directory) and for a `.csproj`, whose evaluation would run its build logic; `INVALID_ARGUMENT` for anything else. A `Using` item in a project file above the root is not read, so such a package can be less complete than the command finds it.
 - **Untrusted data:** file names, types, members and constants are copied from the source. The root is a boundary for paths, not for a process that can change files in it while a call runs.
 
-The host answers the tool (`PolyMcpHost.RunAsync(conversions:)`, `ConversionsRequest` → `ConversionsAnswer`); `Poly.Mcp` references no front end and checks no path.
+### `poly_analyze`
+
+`poly_analyze` lists every analysis finding the command lists by default: implicit lossy/cross-family conversion diagnostics (`CNV0001`) and failure-path findings (`FLP...`), with their `diagnostics` projection in the same count and order. Kinds are attributes, filtered by `kind`, `site`, `category`, `trait`, `severity`, `member` and `fact` (fact kind), and conversion-only filters `implicitOnly`, `lossy`, `from` and `to` match only conversion findings. Arguments are `path` (required), `lang`, `schema`, `lengthSemantics`, `kind`, `site`, `category`, `trait`, `severity`, `member`, `fact`, `implicitOnly`, `lossy`, `from`, `to`, `limit` and `cursor`. The result is the `poly analyze` JSON with `page`; refusals and paging follow `poly_conversions`.
+
+The host answers the tools (`PolyMcpHost.RunAsync(conversions:, analyze:)`, `ConversionsRequest` → `ConversionsAnswer`, `AnalyzeRequest` → `AnalyzeAnswer`); `Poly.Mcp` references no front end and checks no path.
 
 The legacy 30-tool v1 surface was removed. Its operation adapters remain internal to `PolySurfaceTools` (they are not registered as MCP tools). The historical A/B is the `Poly MCP agent surface implementation.md` note in `../reports/`.
 

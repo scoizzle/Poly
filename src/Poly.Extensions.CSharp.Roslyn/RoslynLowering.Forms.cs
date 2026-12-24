@@ -139,6 +139,7 @@ internal sealed partial class RoslynLowering {
         ExpressionSyntax? expressionBody = null;
         CSharpSyntaxNode bodySyntax;
         SyntaxList<AttributeListSyntax> attributes;
+        bool isAsync;
         switch (lambdaSyntax) {
             case SimpleLambdaExpressionSyntax simple:
                 parameterSyntaxes = [simple.Parameter];
@@ -146,6 +147,7 @@ internal sealed partial class RoslynLowering {
                 expressionBody = simple.ExpressionBody;
                 bodySyntax = simple.Body;
                 attributes = simple.AttributeLists;
+                isAsync = simple.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
                 break;
             case ParenthesizedLambdaExpressionSyntax parenthesized:
                 parameterSyntaxes = [.. parenthesized.ParameterList.Parameters];
@@ -153,12 +155,14 @@ internal sealed partial class RoslynLowering {
                 expressionBody = parenthesized.ExpressionBody;
                 bodySyntax = parenthesized.Body;
                 attributes = parenthesized.AttributeLists;
+                isAsync = parenthesized.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
                 break;
             case AnonymousMethodExpressionSyntax anonymous:
                 parameterSyntaxes = [.. anonymous.ParameterList?.Parameters ?? []];
                 block = anonymous.Block;
                 bodySyntax = anonymous.Block;
                 attributes = default;
+                isAsync = anonymous.AsyncKeyword.IsKind(SyntaxKind.AsyncKeyword);
                 break;
             default:
                 return Unsupported(lambdaSyntax, "lambda");
@@ -170,7 +174,7 @@ internal sealed partial class RoslynLowering {
             : expressionBody is not null ? LowerExpression(expressionBody, ConversionSites.Return) : Unsupported(bodySyntax, "lambda-body");
         var info = _model.GetTypeInfo(lambdaSyntax, _cancellationToken);
         var delegateType = info.ConvertedType ?? info.Type;
-        var inner = Stamp(new Lambda(parameters, body), lambdaSyntax, site, type: delegateType);
+        var inner = Stamp(new Lambda(parameters, body) { IsAsync = isAsync }, lambdaSyntax, site, type: delegateType);
         var outer = new RoslynExpressionFormNode(lambdaSyntax.Kind().ToString(), [inner]);
         return Stamp(outer, lambdaSyntax, site, typeDefinition: _types.Form(RoslynFormKind.Lambda));
     }
@@ -343,7 +347,7 @@ internal sealed partial class RoslynLowering {
         }
         var type = _model.GetTypeInfo(access, _cancellationToken).Type
             ?? _model.GetTypeInfo(access, _cancellationToken).ConvertedType;
-        var node = new RoslynExpressionFormNode(access.Kind().ToString(), [receiver, whenNotNull]);
+        var node = new RoslynOptionalExpressionNode(access.Kind().ToString(), receiver, whenNotNull);
         return Stamp(node, access, site, type: type);
     }
 
@@ -488,7 +492,7 @@ internal sealed partial class RoslynLowering {
         switch (declaration.Designation) {
             case SingleVariableDesignationSyntax single: {
                     var symbol = _model.GetDeclaredSymbol(single, _cancellationToken) as ILocalSymbol;
-                    return Stamp(new Variable(single.Identifier.ValueText), single, site, type: symbol?.Type ?? type);
+                    return Stamp(new Variable(single.Identifier.ValueText) { OutVar = true }, single, site, type: symbol?.Type ?? type);
                 }
             case DiscardDesignationSyntax discard:
                 return Stamp(new RoslynExpressionFormNode(discard.Kind().ToString(), []), discard, site, type: type);
@@ -552,14 +556,14 @@ internal sealed partial class RoslynLowering {
                 foreach (var variable in designation.Variables) {
                     if (variable is SingleVariableDesignationSyntax single) {
                         var symbol = _model.GetDeclaredSymbol(single, _cancellationToken) as ILocalSymbol;
-                        var node = (Node)Stamp(new Variable(single.Identifier.ValueText), single, site, type: symbol?.Type);
+                        var node = (Node)Stamp(new Variable(single.Identifier.ValueText) { OutVar = true }, single, site, type: symbol?.Type);
                         targets.Add((node, symbol?.Type, single));
                     }
                 }
                 return;
             case DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single }:
                 var singleSymbol = _model.GetDeclaredSymbol(single, _cancellationToken) as ILocalSymbol;
-                targets.Add(((Node)Stamp(new Variable(single.Identifier.ValueText), syntax, site, type: singleSymbol?.Type),
+                targets.Add(((Node)Stamp(new Variable(single.Identifier.ValueText) { OutVar = true }, syntax, site, type: singleSymbol?.Type),
                     singleSymbol?.Type, syntax));
                 return;
             default:
@@ -625,7 +629,10 @@ internal sealed partial class RoslynLowering {
         }
         foreach (var (node, _, _) in targets)
             operands.Add(node);
-        operands.Add(LowerStatement(loop.Statement));
+        var loopBody = LowerStatement(loop.Statement);
+        if (loopBody is not Block)
+            loopBody = Stamp(new Block([loopBody]), loop.Statement, ConversionSites.Operand);
+        operands.Add(loopBody);
         var result = new RoslynExpressionFormNode(loop.Kind().ToString(), operands);
         return Stamp(result, loop, ConversionSites.ForEach, type: info.ElementType);
     }
@@ -768,7 +775,8 @@ internal sealed partial class RoslynLowering {
             }
             var method = new MethodDefinitionNode(symbol.Name, returnType, parameters, body,
                 IsStatic: symbol.IsStatic, AccessModifier: RoslynMethod.AccessModifierOf(symbol));
-            return (MethodDefinitionNode)Stamp(method, declaration, ConversionSites.Operand, type: symbol.ReturnType);
+            return (MethodDefinitionNode)Stamp(method, declaration, ConversionSites.Operand, type: symbol.ReturnType,
+                resolvedMember: new RoslynMethod(symbol, _types));
         }
         finally {
             _currentMember = previous;
@@ -890,25 +898,31 @@ internal sealed partial class RoslynLowering {
         try {
             LowerAttributes(local.AttributeLists);
             var parameters = local.ParameterList?.Parameters.Select(LowerParameter).ToArray() ?? [];
-            var children = new List<Node>(parameters);
             var (previousReturn, previousIn) = (_localFunctionReturnType, _inLocalFunction);
             _localFunctionReturnType = symbol?.ReturnType;
             _inLocalFunction = true;
+            Node? body = null;
             try {
                 if (local.ExpressionBody is { } arrow) {
                     var value = LowerExpression(arrow.Expression, ConversionSites.Return);
-                    children.Add(WrapConversion(value, null, symbol?.ReturnType, arrow.Expression, ConversionSites.Return));
+                    body = WrapConversion(value, null, symbol?.ReturnType, arrow.Expression, ConversionSites.Return);
                 }
                 else if (local.Body is { } block) {
-                    children.Add(LowerBlock(block));
+                    body = LowerBlock(block);
+                }
+                else {
+                    Gap(local, "local-function-without-body");
                 }
             }
             finally {
                 _localFunctionReturnType = previousReturn;
                 _inLocalFunction = previousIn;
             }
-            var node = new RoslynExpressionFormNode(local.Kind().ToString(), children);
-            return Stamp(node, local, ConversionSites.Operand);
+            var lambda = new Lambda(parameters, body ?? new Block([])) {
+                IsAsync = local.Modifiers.Any(SyntaxKind.AsyncKeyword),
+                IsLocalFunction = true,
+            };
+            return Stamp(lambda, local, ConversionSites.Operand, type: symbol?.ReturnType);
         }
         finally {
             _currentMember = previous;

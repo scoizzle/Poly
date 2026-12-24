@@ -798,6 +798,12 @@ public static partial class AbiEmitter {
             ctx);
 
     private static Expression EmitThrow(ThrowStatement ts, Context ctx) {
+        if (ts.IsRethrow) {
+            if (ctx.CatchDepth <= 0)
+                throw new VmCompileRejectedException(
+                    "a bare throw (rethrow) is only valid inside a catch clause.", at: ts);
+            return Rethrow();
+        }
         // Preserve the operand instance (Constant / Variable / New / ThrowExpression value).
         // Match LINQ: Expression.Throw(CompileNode(exception)).
         var compiled = CompileNode(ts.Exception, ctx);
@@ -816,14 +822,38 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo ValueStackSetStackPointer =
         typeof(VmValueStack).GetMethod(nameof(VmValueStack.SetStackPointer), [typeof(int)])!;
 
+    /// <summary>Compiles with no catch clause around the code: a bare rethrow is only valid directly in a catch body.</summary>
+    private static T WithoutCatch<T>(Context ctx, Func<T> compile) {
+        var saved = ctx.CatchDepth;
+        ctx.CatchDepth = 0;
+        try {
+            return compile();
+        }
+        finally {
+            ctx.CatchDepth = saved;
+        }
+    }
+
+    private static bool ReferencesCatchVariable(Node node, Variable declaration, string name, Context ctx) {
+        if (node is Variable variable
+            && (ReferenceEquals(variable, declaration)
+                || ReferenceEquals(ctx.DeclaredVariable(variable), declaration)
+                || (ctx.DeclaredVariable(variable) is null && string.Equals(variable.Name, name, StringComparison.Ordinal))))
+            return true;
+        foreach (var child in node.Children)
+            if (ReferencesCatchVariable(child, declaration, name, ctx))
+                return true;
+        return false;
+    }
+
     private static Expression EmitTryCatchFinally(TryCatchFinally tcf, Context ctx) {
         // A try/finally whose try block yields cannot be a CLR try: the CLR will not jump into one
         // to resume. It is lowered to a frame flag and an explicit cleanup (see EmitLoweredFinally).
         if (ctx.IsIteratorBody && tcf.FinallyBlock is { } finallyBlock
             && tcf.CatchClauses is null or { Count: 0 } && ContainsYield(tcf.TryBlock))
             return EmitLoweredFinally(ctx, Empty(),
-                () => CompileNode(tcf.TryBlock, ctx).Code,
-                () => CompileNode(finallyBlock, ctx).Code);
+                () => WithoutCatch(ctx, () => CompileNode(tcf.TryBlock, ctx).Code),
+                () => WithoutCatch(ctx, () => CompileNode(finallyBlock, ctx).Code));
         ctx.EnterUnresumable();
         try {
             // A callee entered through VmCall.Invoke leaves its frame state behind when it
@@ -854,7 +884,7 @@ public static partial class AbiEmitter {
                 Empty());
             var tryBody = Block(saveFrame, CompileNode(tcf.TryBlock, ctx).Code);
             var finallyBody = tcf.FinallyBlock != null
-                ? CompileNode(tcf.FinallyBlock, ctx).Code
+                ? WithoutCatch(ctx, () => CompileNode(tcf.FinallyBlock, ctx).Code)
                 : null;
             if (tcf.CatchClauses == null || tcf.CatchClauses.Count == 0) {
                 return finallyBody != null
@@ -867,42 +897,77 @@ public static partial class AbiEmitter {
                 tryBody = Block(tryBody, Empty());
             var catchBlocks = new List<CatchBlock>();
             foreach (var clause in tcf.CatchClauses) {
-                var exType = ResolveCatchClrType(clause.ExceptionType, ctx);
-                var exParam = Parameter(exType, clause.VariableName ?? "ex");
-                ctx.PushScope();
-                Variable? synthetic = null;
-                Expression? syntheticCellInit = null;
-                if (!string.IsNullOrEmpty(clause.VariableName)) {
-                    // The bind pass already built the declaration the body uses point at.
-                    // A second Variable of the same name would not be that binding.
-                    synthetic = ctx.Analysis?.GetMetadata<CatchBindingMetadata>(clause.Body)?.Declaration
-                        ?? new Variable(clause.VariableName);
-                    ctx.DeclareVariable(synthetic);
-                    if (ctx.NeedsCell(synthetic))
-                        syntheticCellInit = EmitUpvalueCellInit(synthetic, ctx);
+                var exceptionTypes = new List<Node?>();
+                if (clause.AlsoCatches is { Count: > 0 } also) {
+                    if (clause.ExceptionType is null)
+                        throw new VmCompileRejectedException(
+                            "a catch clause with additional exception types needs a primary exception type.", at: clause.Body);
+                    exceptionTypes.Add(clause.ExceptionType);
+                    exceptionTypes.AddRange(also);
                 }
-                var bodyExpr = CompileNode(clause.Body, ctx);
-                var allocate = Call(ctx.HeapLocal, HeapAllocate, Convert(exParam, typeof(object)));
-                var handle = Convert(allocate, typeof(long));
-                Expression catchBodyExpr = bodyExpr;
-                if (synthetic != null) {
-                    catchBodyExpr = Block(
-                        ctx.VariableWrite(synthetic, handle),
-                        bodyExpr
-                    );
+                else {
+                    exceptionTypes.Add(clause.ExceptionType);
                 }
-                if (syntheticCellInit is not null)
-                    catchBodyExpr = Block(syntheticCellInit, catchBodyExpr);
-                catchBodyExpr = Block(restoreFrame, catchBodyExpr);
-                var catchStores = ctx.EmitScopeStores();
-                var catchObservation = WhenDebugHookAttached(ctx, catchStores);
-                if (catchObservation is not null)
-                    catchBodyExpr = Block(catchBodyExpr, catchObservation);
-                ctx.PopScope();
-                catchBlocks.Add(Catch(exParam,
-                    catchBodyExpr.Type == typeof(void)
+                // The bind pass already built the declaration the filter and body uses point at.
+                // A second Variable of the same name would not be that binding.
+                var synthetic = !string.IsNullOrEmpty(clause.VariableName)
+                    ? ctx.Analysis?.GetMetadata<CatchBindingMetadata>(clause.Body)?.Declaration
+                        ?? new Variable(clause.VariableName)
+                    : null;
+                if (clause.Filter is not null && synthetic is not null
+                    && ReferencesCatchVariable(clause.Filter, synthetic, clause.VariableName!, ctx))
+                    throw new VmCompileRejectedException(
+                        "a catch filter that references the catch clause's variable is not executable by the VM.",
+                        at: clause.Filter);
+                foreach (var exceptionType in exceptionTypes) {
+                    Expression? filterExpr = null;
+                    if (clause.Filter is not null) {
+                        filterExpr = WithoutCatch(ctx, () => {
+                            var compiled = CompileConditionAsBool(clause.Filter, ctx);
+                            return compiled.Type != typeof(bool) ? IsNonZero(compiled) : compiled;
+                        });
+                    }
+                    ctx.PushScope();
+                    Expression? syntheticCellInit = null;
+                    if (synthetic is not null) {
+                        ctx.DeclareVariable(synthetic);
+                        if (ctx.NeedsCell(synthetic))
+                            syntheticCellInit = EmitUpvalueCellInit(synthetic, ctx);
+                    }
+                    ctx.CatchDepth++;
+                    Expression bodyExpr;
+                    try {
+                        bodyExpr = CompileNode(clause.Body, ctx);
+                    }
+                    finally {
+                        ctx.CatchDepth--;
+                    }
+                    var catchStores = ctx.EmitScopeStores();
+                    var catchObservation = WhenDebugHookAttached(ctx, catchStores);
+                    var exType = ResolveCatchClrType(exceptionType, ctx);
+                    var exParam = Parameter(exType, clause.VariableName ?? "ex");
+                    var allocate = Call(ctx.HeapLocal, HeapAllocate, Convert(exParam, typeof(object)));
+                    var handle = Convert(allocate, typeof(long));
+                    Expression catchBodyExpr = bodyExpr;
+                    if (synthetic != null) {
+                        catchBodyExpr = Block(
+                            ctx.VariableWrite(synthetic, handle),
+                            bodyExpr
+                        );
+                    }
+                    if (syntheticCellInit is not null)
+                        catchBodyExpr = Block(syntheticCellInit, catchBodyExpr);
+                    catchBodyExpr = Block(restoreFrame, catchBodyExpr);
+                    if (catchObservation is not null)
+                        catchBodyExpr = Block(catchBodyExpr, catchObservation);
+                    var catchBody = catchBodyExpr.Type == typeof(void)
                         ? catchBodyExpr
-                        : Block(catchBodyExpr, Empty())));
+                        : Block(catchBodyExpr, Empty());
+                    catchBlocks.Add(filterExpr is null
+                        ? Catch(exParam, catchBody)
+                        : Catch(exParam, catchBody, filterExpr));
+                    ctx.PopScope();
+                }
             }
             if (finallyBody != null) {
                 return TryFinally(TryFault(TryCatch(tryBody, catchBlocks.ToArray()), restoreFrame),
@@ -1076,7 +1141,14 @@ public static partial class AbiEmitter {
         return Block([cellVar], parts);
     }
 
+    private static void RejectAsyncLambda(Lambda lambda) {
+        if (lambda.IsAsync)
+            throw new VmCompileRejectedException(
+                "an async lambda is not executable by the VM.", at: lambda);
+    }
+
     private static Expression EmitLambda(Lambda lambda, Context ctx) {
+        RejectAsyncLambda(lambda);
         if (!ctx.LambdaIndexMap.TryGetValue(lambda, out int lambdaIndex))
             throw new InvalidOperationException("Lambda index not set during lambda collection");
         if (ctx.QuoteOnlyLambdas.Contains(lambda))

@@ -72,6 +72,16 @@ internal static class PolyApp {
     }
 
     private static int RunCore(Options options, TextReader stdin, bool stdinRedirected, TextWriter stdout, TextWriter stderr) {
+        if (options.Command == "check" && options.Paths.Count > 0) {
+            var sourcePaths = options.Paths.Where(path => PackageCheck.IsSourcePath(path, options.Language)).ToList();
+            if (sourcePaths.Count > 0) {
+                if (sourcePaths.Count != options.Paths.Count) {
+                    stderr.WriteLine("poly: cannot check .poly documents and C#/PL/SQL source packages in one invocation.");
+                    return 1;
+                }
+                return PackageCheck.Run(options, stdout, stderr);
+            }
+        }
         var inputs = new List<(string File, string Text)>();
         if (options.Paths.Count == 0) {
             if (!stdinRedirected) {

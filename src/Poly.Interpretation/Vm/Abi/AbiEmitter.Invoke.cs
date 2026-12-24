@@ -261,6 +261,7 @@ public static partial class AbiEmitter {
         }
 
         if (invoke.Delegate is Lambda lambda) {
+            RejectAsyncLambda(lambda);
             if (invoke.Arguments.Length > 0 && invoke.Arguments.Length != lambda.Parameters.Count)
                 throw new VmCompileRejectedException(
                     $"lambda has {lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
@@ -314,7 +315,7 @@ public static partial class AbiEmitter {
             ctx.ReserveFrameSlots(lambda.Parameters.Count);
 
             // Compile lambda body inline — leaves result on ring
-            var bodyExpr = CompileNode(lambda.Body, ctx);
+            var bodyExpr = WithoutCatch(ctx, () => CompileNode(lambda.Body, ctx));
             int bodyResultSlot = ctx.RingDepth - 1;
             preBody.Add(bodyExpr);
             // No copy-out is needed: the body's block allocates from saveDepth upward
@@ -480,10 +481,12 @@ public static partial class AbiEmitter {
     private static Expression EmitInvokeIndirect(Invoke invoke, Context ctx) {
         if (ctx.Analysis is { } analysis
             && StoredLambdaBinding.TryGet(analysis, invoke.Delegate, out var stored)
-            && stored is not null
-            && invoke.Arguments.Length != stored.Lambda.Parameters.Count)
-            throw new VmCompileRejectedException(
-                $"lambda has {stored.Lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
+            && stored is not null) {
+            RejectAsyncLambda(stored.Lambda);
+            if (invoke.Arguments.Length != stored.Lambda.Parameters.Count)
+                throw new VmCompileRejectedException(
+                    $"lambda has {stored.Lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
+        }
         var ring = ctx.OpenRing();
         var targetSlot = ring.AddValue(CompileNode(invoke.Delegate, ctx));
         var argSlots = new Value[invoke.Arguments.Length];
@@ -524,6 +527,7 @@ public static partial class AbiEmitter {
     /// Skips frame push, closure allocation, and ring save/restore — compiles
     /// arguments directly to the ring and maps parameter reads to argument slots.</summary>
     private static Expression EmitInlineInvoke(Lambda lambda, Invoke invoke, Context ctx) {
+        RejectAsyncLambda(lambda);
         // Compile every argument before mapping any parameter: an argument
         // expression belongs to the caller's scope, so it must not see this
         // lambda's parameter names.
@@ -535,7 +539,7 @@ public static partial class AbiEmitter {
         ctx.PushInlineParameters();
         for (int i = 0; i < invoke.Arguments.Length; i++)
             ctx.MapInlineParameter(lambda.Parameters[i], argSlots[i]);
-        var bodyExpr = CompileNode(lambda.Body, ctx);
+        var bodyExpr = WithoutCatch(ctx, () => CompileNode(lambda.Body, ctx));
         ctx.PopInlineParameters();
         return ring.Then(bodyExpr);
     }
@@ -772,6 +776,7 @@ public static partial class AbiEmitter {
         AstMethodDefinition? closedMethod = null) {
 
         var fnCtx = new Context();
+        fnCtx.CatchDepth = 0;
         fnCtx.StaticState = staticState ?? new StaticState();
         fnCtx.LambdaIndexMap = lambdaIndices
             ?? new Dictionary<Lambda, int>(ReferenceEqualityComparer.Instance);

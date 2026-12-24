@@ -1185,7 +1185,7 @@ public class FailurePathAnalyzerTests {
             """;
         var (result, analysis, _) = Analyze(source);
         var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
-        await Assert.That(failures.Length).IsEqualTo(2);
+        await Assert.That(failures.Length).IsEqualTo(3);
         await Assert.That(failures.All(static fact => fact is {
             Site: "csharp.catch.returns-normally",
             Severity: FailurePathSeverity.Warning,
@@ -1195,10 +1195,11 @@ public class FailurePathAnalyzerTests {
         await Assert.That(failures.All(static fact => fact.Member is not null)).IsTrue();
         await Assert.That(failures.Any(static fact => fact.Member!.Contains("ContinueInLoop", StringComparison.Ordinal))).IsTrue();
         await Assert.That(failures.Any(static fact => fact.Member!.Contains("BreakInLoop", StringComparison.Ordinal))).IsTrue();
+        var resolved = failures.Single(static fact => fact.Member!.Contains("ClearBreak", StringComparison.Ordinal));
+        await Assert.That(resolved.Traits.HasFlag(FailurePathTraits.Interprocedural)).IsTrue();
+        await Assert.That(resolved.Crossing is { CrossesCall: true, Callee: not null }).IsTrue();
         var candidates = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates;
         await Assert.That(candidates.Count).IsEqualTo(3);
-        var cleared = candidates.Single(static candidate => candidate.Clearance == FailurePathClearance.UnknownCallee);
-        await Assert.That(cleared.Propagation).IsEqualTo(FailurePropagation.Unknown);
     }
 
     [Test]

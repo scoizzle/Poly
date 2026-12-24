@@ -577,6 +577,8 @@ public sealed class NullFlowAnalysisPass : INodeAnalyzer {
                         InitializeLocal(binding.Declaration, catchEnv);
                         catchEnv.Set(binding.Declaration, NullState.MaybeNull);
                     }
+                    if (clause.Filter is not null)
+                        EvalNode(clause.Filter, catchEnv);
                     var catchOutcome = WalkNode(body, catchEnv);
                     if (tryOutcome.Continues && catchOutcome.Continues)
                         tryOutcome = new FlowOutcome(FlowEnv.Join(tryOutcome.Env, catchOutcome.Env), true);

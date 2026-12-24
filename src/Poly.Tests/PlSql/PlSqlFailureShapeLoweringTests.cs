@@ -143,4 +143,72 @@ public class PlSqlFailureShapeLoweringTests {
             await Assert.That(lowered.FailureSites[invoke.Id].Name).IsEqualTo("transaction");
         }
     }
+
+    [Test]
+    public async Task LocalExceptionsInTwoProcedures_AreTwoDefinitions_AndNeverLeakAcrossLowerings() {
+        const string source = """
+            CREATE PROCEDURE p IS
+              e1 EXCEPTION;
+            BEGIN
+              NULL;
+            EXCEPTION
+              WHEN e1 THEN NULL;
+            END;
+            /
+            CREATE PROCEDURE q IS
+              e1 EXCEPTION;
+            BEGIN
+              NULL;
+            EXCEPTION
+              WHEN e1 THEN NULL;
+            END;
+            /
+            """;
+        var first = Lower(source);
+        var second = Lower(source);
+        static (PlSqlExceptionDefinition Definition, Node Node)[] Definitions(PlSqlLowered lowered) {
+            var result = new List<(PlSqlExceptionDefinition Definition, Node Node)>();
+            foreach (var clause in Descendants(lowered.Root).OfType<TryCatchFinally>()) {
+                var node = clause.CatchClauses!.Single().ExceptionType!;
+                var definition = (PlSqlExceptionDefinition)lowered.Types.Single(pair => ReferenceEquals(pair.Node, node)).Type;
+                result.Add((definition, node));
+            }
+            return [.. result];
+        }
+
+        var firstDefinitions = Definitions(first);
+        var secondDefinitions = Definitions(second);
+        await Assert.That(firstDefinitions.Length).IsEqualTo(2);
+        await Assert.That(firstDefinitions.All(static pair => pair.Definition.Name == "E1")).IsTrue();
+        await Assert.That(ReferenceEquals(firstDefinitions[0].Definition, firstDefinitions[1].Definition)).IsFalse();
+        await Assert.That(ReferenceEquals(firstDefinitions[0].Definition, secondDefinitions[0].Definition)).IsFalse();
+        await Assert.That(ReferenceEquals(firstDefinitions[1].Definition, secondDefinitions[1].Definition)).IsFalse();
+    }
+
+    [Test]
+    public async Task TransactionTarget_IsResolvedToOracleDefinition() {
+        const string source = """
+            CREATE PROCEDURE p IS
+            BEGIN
+              COMMIT;
+            EXCEPTION
+              WHEN OTHERS THEN
+                ROLLBACK TO SAVEPOINT sp1;
+            END;
+            /
+            """;
+        var lowered = Lower(source);
+        var members = Descendants(lowered.Root).OfType<Invoke>()
+            .Select(static invoke => (Invoke: invoke, Member: (Member)invoke.Delegate))
+            .ToArray();
+        await Assert.That(members.Length).IsEqualTo(2);
+        foreach (var (_, member) in members) {
+            await Assert.That(member.Value).IsTypeOf<TypeReference>();
+            var target = (TypeReference)member.Value;
+            await Assert.That(target.TypeName).IsEqualTo("PLSQL");
+            await Assert.That(lowered.Types.Any(pair =>
+                ReferenceEquals(pair.Node, target) && ReferenceEquals(pair.Type, OracleDefinition.Standard))).IsTrue();
+        }
+        await Assert.That(lowered.Entries).IsEmpty();
+    }
 }

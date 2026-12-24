@@ -571,7 +571,7 @@ internal static class ContributedMethods {
             TargetTypedNew n => RewriteTargetTypedNew(n, Map),
             CollectionExpression c => RewriteCollection(c, Map),
             SwitchExpression s => RewriteSwitchExpression(s, Map),
-            ThrowStatement ts => ReferenceEquals(Map(ts.Exception), ts.Exception) ? ts : new ThrowStatement(Map(ts.Exception)),
+            ThrowStatement ts => MapThrow(ts, Map),
             ThrowExpression te => ReferenceEquals(Map(te.Value), te.Value) ? te : new ThrowExpression((Poly.AbstractSyntax.Nodes.Expression)Map(te.Value)),
             TryCatchFinally t => RewriteTry(t, Map),
             ForEachLoop loop => RewriteForEach(loop, Map),
@@ -737,6 +737,13 @@ internal static class ContributedMethods {
         return same ? n : new New(type, args);
     }
 
+    private static ThrowStatement MapThrow(ThrowStatement statement, Func<Node, Node> map) {
+        var exception = map(statement.Exception);
+        return ReferenceEquals(exception, statement.Exception)
+            ? statement
+            : new ThrowStatement(exception) { IsRethrow = statement.IsRethrow };
+    }
+
     private static TryCatchFinally RewriteTry(TryCatchFinally statement, Func<Node, Node> map) {
         var tryBlock = map(statement.TryBlock);
         var final = statement.FinallyBlock is null ? null : map(statement.FinallyBlock);
@@ -746,12 +753,29 @@ internal static class ContributedMethods {
             for (var i = 0; i < statement.CatchClauses.Count; i++) {
                 var clause = statement.CatchClauses[i];
                 var type = clause.ExceptionType is null ? null : map(clause.ExceptionType);
+                var filter = clause.Filter is null ? null : map(clause.Filter);
                 var body = map(clause.Body);
-                if (ReferenceEquals(type, clause.ExceptionType) && ReferenceEquals(body, clause.Body))
+                var also = clause.AlsoCatches;
+                if (also is not null) {
+                    List<Node>? rewrittenAlso = null;
+                    for (var j = 0; j < also.Count; j++) {
+                        var mapped = map(also[j]);
+                        if (ReferenceEquals(mapped, also[j]))
+                            continue;
+                        rewrittenAlso ??= [.. also];
+                        rewrittenAlso[j] = mapped;
+                    }
+                    if (rewrittenAlso is not null)
+                        also = rewrittenAlso;
+                }
+                if (ReferenceEquals(type, clause.ExceptionType) && ReferenceEquals(filter, clause.Filter)
+                    && ReferenceEquals(body, clause.Body) && ReferenceEquals(also, clause.AlsoCatches))
                     continue;
                 rewritten ??= [.. statement.CatchClauses];
                 rewritten[i] = clause with {
                     ExceptionType = type,
+                    Filter = filter,
+                    AlsoCatches = also,
                     Body = body
                 };
             }

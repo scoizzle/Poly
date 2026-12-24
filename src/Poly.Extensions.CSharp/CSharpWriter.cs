@@ -803,13 +803,22 @@ public sealed class CSharpWriter {
                 foreach (var exceptionType in types) {
                     catches.Append('\n');
                     catches.Append(Pad(indent));
+                    var blockText = "\n" + BlockOrWrappedText(clause.Body, indent);
+                    var filterText = clause.Filter is null
+                        ? null
+                        : " " + Render("catch-filter", "when", Fills.Of(("open", " ("), ("close", ")")), Expr(clause.Filter));
+                    if (exceptionType is null && clause.VariableName is null) {
+                        catches.Append(filterText is null
+                            ? Render("catch", "bare", blockText)
+                            : Render("catch", "when", filterText, blockText));
+                        continue;
+                    }
                     var decl = exceptionType != null
                         ? clause.VariableName != null
                             ? Render("catch-decl", "typed", Fills.Of(("name", EscapeIdent(clause.VariableName))), TypeText(exceptionType))
                             : Render("catch-decl", "typed-bare", TypeText(exceptionType))
-                        : clause.VariableName != null ? "Exception " + EscapeIdent(clause.VariableName) : "";
-                    var filter = clause.Filter is not null ? " when (" + Expr(clause.Filter) + ")" : "";
-                    catches.Append(Render("catch", "catch", decl + filter, "\n" + BlockOrWrappedText(clause.Body, indent)));
+                        : Render("catch-decl", "typed", Fills.Of(("name", EscapeIdent(clause.VariableName!))), "Exception");
+                    catches.Append(Render("catch", "catch", decl, filterText, blockText));
                 }
             }
         }

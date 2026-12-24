@@ -45,9 +45,11 @@ public sealed record CatchClause(Node? ExceptionType, string? VariableName, Node
             types.Add(ExceptionType.ToString()!);
         if (AlsoCatches is not null)
             types.AddRange(AlsoCatches.Select(static type => type.ToString()!));
+        var filterPart = Filter is not null ? $" when ({Filter})" : "";
+        if (types.Count == 0 && VariableName is null)
+            return $"catch{filterPart} {{ {Body} }}";
         var exceptionPart = types.Count > 0 ? string.Join(" or ", types) : "Exception";
         var varPart = VariableName is not null ? $" {VariableName}" : "";
-        var filterPart = Filter is not null ? $" when {Filter}" : "";
         return $"catch ({exceptionPart}{varPart}){filterPart} {{ {Body} }}";
     }
 }

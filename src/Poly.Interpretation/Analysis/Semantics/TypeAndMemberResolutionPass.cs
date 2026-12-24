@@ -189,10 +189,16 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                     Analyze(context, clause.ExceptionType);
                     exType = context.GetResolvedType(clause.ExceptionType);
                 }
+                if (clause.AlsoCatches is not null) {
+                    foreach (var also in clause.AlsoCatches)
+                        Analyze(context, also);
+                }
                 exType ??= context.TypeSystem.ClrDefinitionOf(typeof(Exception));
                 if (exType is not null
                     && context.GetMetadata<CatchBindingMetadata>(clause.Body) is { } binding)
                     context.SetResolvedType(binding.Declaration, exType);
+                if (clause.Filter is not null)
+                    Analyze(context, clause.Filter);
                 Analyze(context, clause.Body);
             }
         }

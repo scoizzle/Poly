@@ -59,27 +59,12 @@ internal sealed record PlSqlElement(PlSqlCollection Collection) : ITypeProperty 
     public Mutability Mutability => Mutability.Mutable;
 }
 
-/// <summary>A PL/SQL exception named by a handler or declaration. Identity is the folded qualified name, so a
-/// handler and a raise that name the same exception get the same definition and two spellings never share one.</summary>
-internal sealed class PlSqlExceptionDefinition : ITypeDefinition {
-    private static readonly Dictionary<string, PlSqlExceptionDefinition> Definitions = new(StringComparer.Ordinal);
-
-    private PlSqlExceptionDefinition(string foldedName) {
-        FoldedName = foldedName;
-        Name = foldedName;
-    }
-
-    public static PlSqlExceptionDefinition Of(string foldedName) {
-        ArgumentException.ThrowIfNullOrEmpty(foldedName);
-        lock (Definitions) {
-            if (!Definitions.TryGetValue(foldedName, out var definition))
-                Definitions.Add(foldedName, definition = new(foldedName));
-            return definition;
-        }
-    }
-
-    public string FoldedName { get; }
-    public string Name { get; }
+/// <summary>A PL/SQL exception named by a handler or declaration. Identity is the declaring symbol (or the folded
+/// name when no declaration resolves), scoped to one lowering session, so references to one declaration share a
+/// definition and distinct declarations never do.</summary>
+internal sealed class PlSqlExceptionDefinition(string foldedName) : ITypeDefinition {
+    public string FoldedName { get; } = foldedName;
+    public string Name { get; } = foldedName;
     public ITypeSystem System => OracleTypeSystem.Shared;
     public string? Namespace => null;
     public ITypeDefinition? BaseType => null;

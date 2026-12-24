@@ -846,8 +846,10 @@ public static class CSharpReader {
                             var decl = MaybeChild(catchMatch, "catch-decl");
                             Node? exceptionType = decl is null ? null : FoldType(decl.Children[0]);
                             var variableName = decl is not null && HasCapture(decl, "name") ? Capture(decl, "name") : null;
+                            var filterMatch = MaybeChild(catchMatch, "catch-filter");
+                            var filter = filterMatch is null ? null : FoldExpr(Child(filterMatch, "expr"));
                             var body = FoldStatement(catchMatch.Children[^1]);
-                            catches.Add(new CatchClause(exceptionType, variableName, body));
+                            catches.Add(new CatchClause(exceptionType, variableName, body) { Filter = filter });
                         }
                         var finallyMatch = MaybeChild(match, "finally");
                         var finallyBlock = finallyMatch is null ? null : FoldStatement(finallyMatch.Children[0]);

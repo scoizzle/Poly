@@ -169,8 +169,22 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
 
     private static IngestResult MergeContract(IngestResult consumer, DataContractJoinResult joined) {
         var coverage = new CoverageLedger([.. consumer.Coverage.Entries, .. joined.Coverage]);
+        var ownDocuments = consumer.Package.Documents.Select(static document => document.Path)
+            .ToHashSet(StringComparer.Ordinal);
+        var known = consumer.Coverage.Entries
+            .Where(static entry => entry.Member is not null)
+            .Select(static entry => (entry.Document, entry.Member))
+            .ToHashSet();
+        // Contract fields are additional members the join searched in this package's own documents.
+        var extraMembers = joined.Coverage
+            .Where(entry => entry.Member is not null && entry.Document is not null && ownDocuments.Contains(entry.Document))
+            .Select(static entry => (entry.Document, entry.Member))
+            .Where(pair => !known.Contains(pair))
+            .Distinct()
+            .Count();
+        var members = consumer.Totals.Members is { } count ? count + extraMembers : (int?)null;
         return new IngestResult(
-            consumer.Package, consumer.Producer, consumer.Conversions, coverage, consumer.Totals.Members,
+            consumer.Package, consumer.Producer, consumer.Conversions, coverage, members,
             consumer.Failures,
             [.. consumer.Findings, .. joined.Findings],
             consumer.Callables,

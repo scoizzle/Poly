@@ -475,11 +475,15 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
-    public async Task PlSqlIngest_StillProducesConversionsAndNoFailureFindings() {
+    public async Task PlSqlIngest_ProducesConversionsAndOthersNullFinding() {
         const string source = "CREATE PROCEDURE p IS n NUMBER := '1'; BEGIN n := '2'; EXCEPTION WHEN OTHERS THEN NULL; END;\n/\n";
         using var package = new PlSqlSourcePackage(("a.sql", source));
         var result = package.Ingest();
-        await Assert.That(result.Failures).IsEmpty();
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
+        await Assert.That(failure.Site).IsEqualTo("plsql.handler.others-null");
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Warning);
+        await Assert.That(failure.Category).IsEqualTo("plsql.handler");
         await Assert.That(result.Conversions.Count(static fact => fact is { SourceType: "CHAR(1)", TargetType: "NUMBER" })).IsEqualTo(2);
         await Assert.That(result.Conversions.All(static fact => fact.Language == "plsql")).IsTrue();
     }
@@ -533,12 +537,13 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
-    public async Task PublicFixture_PlSql_StillIngestsItsConversions() {
+    public async Task PublicFixture_PlSql_StillIngestsItsConversionsAndRecordsHandlers() {
         var fixture = Path.Combine(RepoRoot(), "src/Poly.Tests/Fixtures/PublicSources/plsql/utPLSQL/ut_metadata.pkb.txt");
         using var package = new PlSqlSourcePackage(("ut_metadata.pkb", File.ReadAllText(fixture)));
         var first = package.Ingest();
         var second = package.Ingest();
-        await Assert.That(first.Failures).IsEmpty();
+        await Assert.That(first.Failures.Count).IsEqualTo(4);
+        await Assert.That(first.Failures.Select(static fact => fact.Id).SequenceEqual(second.Failures.Select(static fact => fact.Id))).IsTrue();
         await Assert.That(first.Conversions.Count).IsGreaterThan(0);
         await Assert.That(first.Conversions.Select(static fact => fact.Id).SequenceEqual(second.Conversions.Select(static fact => fact.Id))).IsTrue();
         await Assert.That(first.Coverage.IsComplete).IsEqualTo(second.Coverage.IsComplete);
@@ -571,11 +576,18 @@ public class FailurePathAnalyzerTests {
 
         var oracle = OracleTypeSystem.Shared.Rule<IFailurePathRules>()!;
         await Assert.That(oracle.Language).IsEqualTo("plsql");
-        await Assert.That(oracle.Supports(FailurePathKind.SwallowedFailure)).IsFalse();
+        await Assert.That(oracle.Supports(FailurePathKind.SwallowedFailure)).IsTrue();
+        await Assert.That(oracle.Supports(FailurePathKind.ExceptionOriginLost)).IsFalse();
+        await Assert.That(oracle.Supports(FailurePathKind.UnobservedTask)).IsFalse();
+        await Assert.That(oracle.Supports(FailurePathKind.AsyncVoid)).IsFalse();
+        await Assert.That(oracle.Supports(FailurePathKind.TransactionInHandler)).IsTrue();
+        await Assert.That(oracle.Supports(FailurePathKind.BoundaryReachability)).IsFalse();
         await Assert.That(oracle.IsCatchAll(null, false)).IsTrue();
         await Assert.That(oracle.IsCatchAll(null, true)).IsFalse();
         await Assert.That(oracle.HandlerSite(true, true, false)).IsEqualTo("plsql.handler.others-null");
+        await Assert.That(oracle.HandlerSite(false, true, false)).IsEqualTo("plsql.handler.no-reraise");
         await Assert.That(oracle.HandlerSite(true, false, false)).IsEqualTo("plsql.handler.empty-handler");
+        await Assert.That(oracle.HandlerSite(false, false, false)).IsEqualTo("plsql.handler.no-reraise");
         await Assert.That(oracle.ClassifyCall(null)).IsEqualTo(FailureCallKind.Unknown);
         await Assert.That(oracle.TaskLikeOf(OracleTypeSystem.Shared.Resolve("NUMBER")!)).IsEqualTo(FailureTaskKind.None);
         await Assert.That(oracle.TransactionActionOf(new OracleTransactionMember(OracleTransactionAction.Commit)))

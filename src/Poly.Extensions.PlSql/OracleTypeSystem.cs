@@ -131,11 +131,11 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePat
     public string Language => "plsql";
 
     public bool Supports(FailurePathKind kind) => kind switch {
-        FailurePathKind.SwallowedFailure => false,
+        FailurePathKind.SwallowedFailure => true,
         FailurePathKind.ExceptionOriginLost => false,
         FailurePathKind.UnobservedTask => false,
         FailurePathKind.AsyncVoid => false,
-        FailurePathKind.TransactionInHandler => false,
+        FailurePathKind.TransactionInHandler => true,
         FailurePathKind.BoundaryReachability => false,
     };
 
@@ -143,7 +143,9 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePat
         exceptionType is null && !hasFilter;
 
     public string HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) =>
-        catchesAll ? "plsql.handler.others-null" : "plsql.handler.empty-handler";
+        bodyEmpty
+            ? (catchesAll ? "plsql.handler.others-null" : "plsql.handler.empty-handler")
+            : "plsql.handler.no-reraise";
 
     public FailureCallKind ClassifyCall(ITypeMember? member) => member switch {
         null => FailureCallKind.Unknown,
@@ -156,7 +158,7 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePat
     };
 
     public string? ExceptionName(ITypeDefinition? exceptionType) =>
-        exceptionType is null ? null : Spell(exceptionType) ?? exceptionType.FullName;
+        exceptionType is null or PlSqlUnresolved ? null : Spell(exceptionType) ?? exceptionType.FullName;
 
     public FailureTransactionAction TransactionActionOf(ITypeMember member) {
         ArgumentNullException.ThrowIfNull(member);

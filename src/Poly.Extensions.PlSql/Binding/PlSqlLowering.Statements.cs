@@ -159,7 +159,12 @@ internal sealed partial class PlSqlLowering {
             if (handler.Exceptions is [var only] && only.Folded == "OTHERS") {
                 exceptionType = null;
             }
-            else if (!handler.Exceptions.IsEmpty) {
+            else if (handler.Exceptions.IsEmpty) {
+                // The ledger covers the names: no handler kind is invented from what was not read.
+                exceptionType = new TypeReference(PlSqlUnresolved.Type.Name) { Location = LocationOf(scope.Document, handler.Range) };
+                _types.Add((exceptionType, PlSqlUnresolved.Type));
+            }
+            else {
                 var types = handler.Exceptions.Select(name => ExceptionTypeNode(name, scope)).ToArray();
                 exceptionType = types[0];
                 if (types.Length > 1)

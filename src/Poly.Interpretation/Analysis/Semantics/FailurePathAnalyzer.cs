@@ -13,6 +13,15 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private const string SwallowedFailureCode = "FLP0001";
     private const string SwallowedFailureMessage =
         "Failure handler completes normally without rethrowing, so the exception is swallowed; handle the failure, rethrow the exception, or remove the handler.";
+    private const string TransactionInHandlerCode = "FLP0005";
+    private const string CommitInHandlerMessage =
+        "Transaction control inside a failure handler commits partial work before the handler completes; move the commit outside the handler or let the failure roll back.";
+    private const string RollbackInHandlerMessage =
+        "Transaction control inside a failure handler rolls back inside the handler; move transaction control outside the handler.";
+    private const string RollbackToSavepointInHandlerMessage =
+        "Transaction control inside a failure handler rolls back to a savepoint inside the handler; move transaction control outside the handler.";
+    private const string SavepointInHandlerMessage =
+        "Transaction control inside a failure handler creates a savepoint inside the handler; move transaction control outside the handler.";
 
     public string PassName => Id;
 
@@ -21,7 +30,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         ArgumentNullException.ThrowIfNull(node);
         var rules = context.TypeSystem.Rule<IFailurePathRules>();
         var candidates = new List<FailurePathMetadata>();
-        var walk = new FailurePathWalk { Candidates = candidates };
+        var walk = new FailurePathWalk { Rules = rules, Candidates = candidates };
         Visit(context, node, walk, rules, candidates);
         context.SetModuleMetadata(new FailurePathCatalogMetadata(candidates));
     }
@@ -84,15 +93,24 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                     var exceptionType = clause.ExceptionType is { } exceptionNode
                         ? ResolvedType(context, exceptionNode)
                         : null;
-                    if (rules is not null && rules.Supports(FailurePathKind.SwallowedFailure))
-                        AnalyzeCatchClause(context, clause, rules, exceptionType, candidates);
+                    var hasFilter = clause.Filter is not null;
+                    var analyzable = rules is null || IsHandlerAnalyzable(clause, rules, exceptionType);
+                    FailureHandler? handler = null;
+                    FailurePathFlow? flow = null;
+                    if (rules is not null) {
+                        flow = Evaluate(context, clause.Body, rules);
+                        if (analyzable)
+                            handler = DescribeHandler(context, clause, rules, exceptionType, hasFilter, flow.Value);
+                    }
+                    if (rules is not null && analyzable && rules.Supports(FailurePathKind.SwallowedFailure))
+                        AnalyzeCatchClause(context, clause, rules, handler!, flow!.Value, candidates);
                     if (clause.ExceptionType is { } typeNode)
                         VisitChild(context, node, typeNode, walk, rules, candidates, FailurePathExpressionPosition.None);
                     if (clause.Filter is { } filter)
                         VisitChild(context, node, filter, walk, rules, candidates, FailurePathExpressionPosition.None);
                     foreach (var other in clause.AlsoCatches ?? [])
                         VisitChild(context, node, other, walk, rules, candidates, FailurePathExpressionPosition.None);
-                    var catchScope = new FailurePathCatchScope(clause, exceptionType);
+                    var catchScope = new FailurePathCatchScope(clause, exceptionType, handler, flow);
                     walk.PushScope(catchScope);
                     walk.PushCatchBinding(catchScope);
                     VisitChild(context, node, clause.Body, walk, rules, candidates, FailurePathExpressionPosition.None);
@@ -193,29 +211,58 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private static ITypeDefinition? ResolvedType(AnalysisContext context, Node node) =>
         context.GetResolvedType(node) ?? context.GetResolvedType(context.GetEffectiveNode(node));
 
-    private static void AnalyzeCatchClause(
+    private static bool IsHandlerAnalyzable(CatchClause clause, IFailurePathRules rules, ITypeDefinition? resolvedType) =>
+        clause.ExceptionType is null
+        || resolvedType is null
+        || !string.IsNullOrWhiteSpace(rules.ExceptionName(resolvedType));
+
+    private static FailurePathSeverity HandlerSeverity(IFailurePathRules rules, FailureHandler handler) =>
+        rules.Language == "plsql"
+            ? (handler.CatchesAll ? FailurePathSeverity.Warning : FailurePathSeverity.Hint)
+            : (handler.CatchesAll || handler.BodyEmpty ? FailurePathSeverity.Warning : FailurePathSeverity.Hint);
+
+    private static FailureHandler DescribeHandler(
         AnalysisContext context, CatchClause clause, IFailurePathRules rules, ITypeDefinition? resolvedType,
-        List<FailurePathMetadata> candidates) {
-        var hasFilter = clause.Filter is not null;
+        bool hasFilter, FailurePathFlow flow) {
         // A bare catch catches everything (unless filtered). A typed catch only catches everything when the
         // resolved type is Exception; an unresolved type is still a specific, named handler, not a catch-all.
         var catchesAll = !hasFilter && (clause.ExceptionType is null
             || (resolvedType is not null && rules.IsCatchAll(resolvedType, false)));
         var bodyEmpty = IsEmptyBody(clause.Body);
-        var flow = Evaluate(context, clause.Body, rules);
+        var names = new List<string>();
+        if (clause.ExceptionType is { } exceptionNode)
+            AddExceptionName(names, rules, resolvedType, exceptionNode, context);
+        foreach (var other in clause.AlsoCatches ?? [])
+            AddExceptionName(names, rules, ResolvedType(context, other), other, context);
+        return new FailureHandler(names, catchesAll, hasFilter, bodyEmpty, OutcomeOf(flow));
+    }
+
+    private static FailureHandlerOutcome OutcomeOf(FailurePathFlow flow) {
+        if (flow.ReturnValue)
+            return FailureHandlerOutcome.ReturnsValue;
+        if (flow.ReturnVoid || flow.Fallthrough)
+            return FailureHandlerOutcome.ReturnsNormally;
+        if (flow.ThrowRethrow && !flow.ThrowReplacement)
+            return FailureHandlerOutcome.ReRaises;
+        if (flow.ThrowReplacement && !flow.ThrowRethrow)
+            return FailureHandlerOutcome.ThrowsReplacement;
+        return FailureHandlerOutcome.Unknown;
+    }
+
+    private static void AnalyzeCatchClause(
+        AnalysisContext context, CatchClause clause, IFailurePathRules rules, FailureHandler handler,
+        FailurePathFlow flow, List<FailurePathMetadata> candidates) {
         var canCompleteNormally = flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue;
         if (!canCompleteNormally)
             return;
-        var outcome = flow.ReturnValue ? FailureHandlerOutcome.ReturnsValue : FailureHandlerOutcome.ReturnsNormally;
         var observation = NormalObservation(flow);
-        var handler = DescribeHandler(context, clause, rules, resolvedType, bodyEmpty, outcome, catchesAll);
-        var site = rules.HandlerSite(bodyEmpty, catchesAll, hasFilter);
+        var site = rules.HandlerSite(handler.BodyEmpty, handler.CatchesAll, handler.HasFilter);
         var category = rules.Language switch {
             "csharp" => "csharp.swallowed-failure",
             "plsql" => "plsql.handler",
             var language => $"{language}.swallowed-failure",
         };
-        var severity = catchesAll || bodyEmpty ? FailurePathSeverity.Warning : FailurePathSeverity.Hint;
+        var severity = HandlerSeverity(rules, handler);
         var cleared = observation.Clears;
         var clearance = cleared
             ? (observation.UnknownCallee || observation.Opaque
@@ -248,15 +295,52 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             : flow.ReturnObs;
     }
 
-    private static FailureHandler DescribeHandler(
-        AnalysisContext context, CatchClause clause, IFailurePathRules rules, ITypeDefinition? resolvedType,
-        bool bodyEmpty, FailureHandlerOutcome outcome, bool catchesAll) {
-        var names = new List<string>();
-        if (clause.ExceptionType is { } exceptionNode)
-            AddExceptionName(names, rules, resolvedType, exceptionNode, context);
-        foreach (var other in clause.AlsoCatches ?? [])
-            AddExceptionName(names, rules, ResolvedType(context, other), other, context);
-        return new FailureHandler(names, catchesAll, clause.Filter is not null, bodyEmpty, outcome);
+    partial void OnTransactionCall(AnalysisContext context, Invoke invoke, FailurePathWalk walk) {
+        var rules = walk.Rules;
+        if (rules is null || !rules.Supports(FailurePathKind.TransactionInHandler) || walk.CurrentCatch is not { } scope)
+            return;
+        var member = context.GetResolvedMember(invoke)
+            ?? context.GetResolvedMember(context.GetEffectiveNode(invoke));
+        if (member is null)
+            return;
+        var action = rules.TransactionActionOf(member);
+        if (action is FailureTransactionAction.None)
+            return;
+        string? savepoint = null;
+        if (action is (FailureTransactionAction.RollbackToSavepoint or FailureTransactionAction.Savepoint)
+            && invoke.Arguments.Length > 0) {
+            var argument = invoke.Arguments[0];
+            var effective = context.GetEffectiveNode(argument);
+            if ((effective as Constant ?? argument as Constant) is { Value: string name } && !string.IsNullOrWhiteSpace(name))
+                savepoint = name;
+        }
+        var transaction = new FailureTransaction(action, savepoint);
+        var (site, severity, message) = action switch {
+            FailureTransactionAction.Commit => ("plsql.handler.commit", FailurePathSeverity.Warning, CommitInHandlerMessage),
+            FailureTransactionAction.Rollback => ("plsql.handler.rollback", FailurePathSeverity.Hint, RollbackInHandlerMessage),
+            FailureTransactionAction.RollbackToSavepoint => ("plsql.handler.rollback-to-savepoint", FailurePathSeverity.Hint, RollbackToSavepointInHandlerMessage),
+            FailureTransactionAction.Savepoint => ("plsql.handler.savepoint", FailurePathSeverity.Hint, SavepointInHandlerMessage),
+            FailureTransactionAction.None => throw new InvalidOperationException("A transaction action cannot be None."),
+        };
+        var propagation = scope.Flow is { } flow
+            ? flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue
+                ? FailurePropagation.Swallowed
+                : flow.ThrowRethrow
+                    ? FailurePropagation.Escapes
+                    : flow.ThrowReplacement ? FailurePropagation.Replaced : FailurePropagation.Unknown
+            : FailurePropagation.Unknown;
+        var metadata = new FailurePathMetadata(
+            invoke, FailurePathKind.TransactionInHandler, site, $"{rules.Language}.transaction", severity,
+            TransactionInHandlerCode, message, scope.Handler, propagation, new FailureCrossing(false),
+            FailurePathTraits.None, FailurePathClearance.None, transaction);
+        walk.Candidates.Add(metadata);
+        if (context.GetMetadata<FailurePathMetadata>(invoke) is null)
+            context.SetMetadata(invoke, metadata);
+        var diagnosticSeverity = severity switch {
+            FailurePathSeverity.Warning => DiagnosticSeverity.Warning,
+            FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
+        };
+        context.ReportDiagnostic(invoke, diagnosticSeverity, metadata.Message, metadata.Code);
     }
 
     private static void AddExceptionName(
@@ -673,8 +757,9 @@ internal sealed class FailurePathWalk {
     public FailurePathExpressionPosition Position { get; set; }
     public Node? CurrentCallable { get; set; }
     public string? Member { get; set; }
+    public IFailurePathRules? Rules { get; init; }
+    public List<FailurePathMetadata> Candidates { get; init; } = [];
     public HashSet<NodeId> VisitedCalls { get; } = [];
-    public List<FailurePathMetadata>? Candidates { get; set; }
 
     public void PushScope(FailurePathCatchScope scope) => _scopes.Push(scope);
     public void PopScope() => _scopes.Pop();
@@ -707,7 +792,8 @@ internal sealed class FailurePathWalk {
         (Candidates ?? throw new InvalidOperationException("The failure-path walk has no candidate list.")).Add(metadata);
 }
 
-internal sealed record FailurePathCatchScope(CatchClause Clause, ITypeDefinition? ExceptionType);
+internal sealed record FailurePathCatchScope(
+    CatchClause Clause, ITypeDefinition? ExceptionType, FailureHandler? Handler, FailurePathFlow? Flow);
 
 internal enum FailurePathExpressionPosition {
     None,

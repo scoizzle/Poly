@@ -49,14 +49,14 @@ internal class Patron : Poly.Runtime.IActionScoped
         get => new List<Fine>(this._fines);
     }
     public PatronStage CurrentStage { get; private set; }
-    internal DomainResult<Loan> CreateLoans(string? status = default, DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Book? book = default)
+    internal DomainResult<Loan> CreateLoans(DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Book? book = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
             Poly.Runtime.ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateLoans(status, dueDate, returnedAt, timesRenewed, book);
+            var __result = this.__BodyOfCreateLoans(dueDate, returnedAt, timesRenewed, book);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -73,9 +73,9 @@ internal class Patron : Poly.Runtime.IActionScoped
             }
         }
     }
-    private DomainResult<Loan> __BodyOfCreateLoans(string? status, DateTime? dueDate, DateTime? returnedAt, long? timesRenewed, Book? book)
+    private DomainResult<Loan> __BodyOfCreateLoans(DateTime? dueDate, DateTime? returnedAt, long? timesRenewed, Book? book)
     {
-        var __loanResult = Loan.Create(status, dueDate, returnedAt, timesRenewed, book, this);
+        var __loanResult = Loan.Create(dueDate, returnedAt, timesRenewed, book, this);
         if (!__loanResult.IsSuccess)
         {
             return DomainResult<Loan>.Failure(__loanResult.Error!);
@@ -187,7 +187,7 @@ internal class Patron : Poly.Runtime.IActionScoped
             return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines"));
         }
         this.CurrentBorrowCount = this.CurrentBorrowCount + 1L;
-        var __create0 = this.CreateLoans((string?)null, (DateTime?)null, (DateTime?)null, (long?)null, book);
+        var __create0 = this.CreateLoans((DateTime?)null, (DateTime?)null, (long?)null, book);
         if (!__create0.IsSuccess)
         {
             return DomainResult<Loan>.Failure(__create0.Error!.At("Patron.CheckOut"));

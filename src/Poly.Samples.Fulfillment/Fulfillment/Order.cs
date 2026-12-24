@@ -120,6 +120,18 @@ public class Order : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'AddLine' requires stage 'Draft' on entity 'Order'.", "Order.AddLine", "Draft"));
         }
+        if (!this.SubtotalInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'AddLine' blocked by policy 'SubtotalInRange'.", "Order.AddLine", "SubtotalInRange"));
+        }
+        if (!this.DiscountInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'AddLine' blocked by policy 'DiscountInRange'.", "Order.AddLine", "DiscountInRange"));
+        }
+        if (!this.TotalInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'AddLine' blocked by policy 'TotalInRange'.", "Order.AddLine", "TotalInRange"));
+        }
         var __create0 = this.CreateLines(quantity, item.UnitPrice, item);
         if (!__create0.IsSuccess)
         {
@@ -129,6 +141,21 @@ public class Order : Poly.Runtime.IActionScoped
         if (!__invoke1.IsSuccess)
         {
             return DomainResult.Failure(__invoke1.Error!.At("Order.AddLine"));
+        }
+        if (this.CurrentStage == OrderStage.Draft)
+        {
+            if (!this.SubtotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'AddLine' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.AddLine", "SubtotalInRange"));
+            }
+            if (!this.DiscountInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'AddLine' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.AddLine", "DiscountInRange"));
+            }
+            if (!this.TotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'AddLine' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.AddLine", "TotalInRange"));
+            }
         }
         return DomainResult.Success();
     }
@@ -162,51 +189,51 @@ public class Order : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reprice' requires stage 'Draft' on entity 'Order'.", "Order.Reprice", "Draft"));
         }
+        if (!this.SubtotalInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reprice' blocked by policy 'SubtotalInRange'.", "Order.Reprice", "SubtotalInRange"));
+        }
+        if (!this.DiscountInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reprice' blocked by policy 'DiscountInRange'.", "Order.Reprice", "DiscountInRange"));
+        }
+        if (!this.TotalInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reprice' blocked by policy 'TotalInRange'.", "Order.Reprice", "TotalInRange"));
+        }
         var __result1 = 0m;
         foreach (var __item0 in this.Lines)
         {
             __result1 = __result1 + __item0.Amount;
         }
-        var __assignValue2 = __result1;
+        this.Subtotal = __result1;
+        this.Discount = System.Math.Round((this.Subtotal >= 1000L ? this.Subtotal * 0.1m : (this.Subtotal >= 500L ? this.Subtotal * 0.05m : (decimal)0L)), 2, System.MidpointRounding.AwayFromZero);
+        var __assignValue2 = (this.Level == ServiceLevel.Overnight ? 45.5m : (this.Level == ServiceLevel.Express ? 19.95m : (this.Subtotal >= 100L ? (decimal)0L : 7.5m)));
         if (__assignValue2 < 0m)
-        {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Subtotal' must be >= 0.", "Order.Subtotal"));
-        }
-        if (__assignValue2 > 1000000m)
-        {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Subtotal' must be <= 1000000.", "Order.Subtotal"));
-        }
-        this.Subtotal = __assignValue2;
-        var __assignValue3 = System.Math.Round((this.Subtotal >= 1000L ? this.Subtotal * 0.1m : (this.Subtotal >= 500L ? this.Subtotal * 0.05m : (decimal)0L)), 2, System.MidpointRounding.AwayFromZero);
-        if (__assignValue3 < 0m)
-        {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount"));
-        }
-        if (__assignValue3 > 1000000m)
-        {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Discount' must be <= 1000000.", "Order.Discount"));
-        }
-        this.Discount = __assignValue3;
-        var __assignValue4 = (this.Level == ServiceLevel.Overnight ? 45.5m : (this.Level == ServiceLevel.Express ? 19.95m : (this.Subtotal >= 100L ? (decimal)0L : 7.5m)));
-        if (__assignValue4 < 0m)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Shipping' must be >= 0.", "Order.Shipping"));
         }
-        if (__assignValue4 > 1000m)
+        if (__assignValue2 > 1000m)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Shipping' must be <= 1000.", "Order.Shipping"));
         }
-        this.Shipping = __assignValue4;
-        var __assignValue5 = this.Subtotal - this.Discount + this.Shipping;
-        if (__assignValue5 < 0m)
+        this.Shipping = __assignValue2;
+        this.Total = this.Subtotal - this.Discount + this.Shipping;
+        if (this.CurrentStage == OrderStage.Draft)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Total' must be >= 0.", "Order.Total"));
+            if (!this.SubtotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reprice' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.Reprice", "SubtotalInRange"));
+            }
+            if (!this.DiscountInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reprice' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.Reprice", "DiscountInRange"));
+            }
+            if (!this.TotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reprice' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Reprice", "TotalInRange"));
+            }
         }
-        if (__assignValue5 > 1000000m)
-        {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Total' must be <= 1000000.", "Order.Total"));
-        }
-        this.Total = __assignValue5;
         return DomainResult.Success();
     }
     public DomainResult Submit()
@@ -247,6 +274,18 @@ public class Order : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Submit' blocked by policy 'WithinCredit'.", "Order.Submit", "WithinCredit"));
         }
+        if (!this.SubtotalInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Submit' blocked by policy 'SubtotalInRange'.", "Order.Submit", "SubtotalInRange"));
+        }
+        if (!this.DiscountInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Submit' blocked by policy 'DiscountInRange'.", "Order.Submit", "DiscountInRange"));
+        }
+        if (!this.TotalInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Submit' blocked by policy 'TotalInRange'.", "Order.Submit", "TotalInRange"));
+        }
         if (this.Customer == null)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'Submit' requires a linked 'customer' on entity 'Order'.", "Order.customer"));
@@ -265,6 +304,21 @@ public class Order : Poly.Runtime.IActionScoped
             }
         }
         this.CurrentStage = OrderStage.Allocated;
+        if (this.CurrentStage == OrderStage.Draft)
+        {
+            if (!this.SubtotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Submit' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.Submit", "SubtotalInRange"));
+            }
+            if (!this.DiscountInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Submit' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.Submit", "DiscountInRange"));
+            }
+            if (!this.TotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Submit' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Submit", "TotalInRange"));
+            }
+        }
         return DomainResult.Success();
     }
     public DomainResult Ship(string tracking)
@@ -297,28 +351,31 @@ public class Order : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Ship' requires stage 'Allocated' on entity 'Order'.", "Order.Ship", "Allocated"));
         }
-        var __assignValue0 = tracking;
-        if (__assignValue0 != null)
+        this.Tracking = tracking;
+        foreach (var __target0 in this.Lines)
         {
-            if (__assignValue0.Length < 4L)
+            var __invoke1 = __target0.Withdraw();
+            if (!__invoke1.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Length("'Tracking' must be at least 4 characters.", "Order.Tracking"));
-            }
-            if (__assignValue0.Length > 40L)
-            {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Length("'Tracking' must be at most 40 characters.", "Order.Tracking"));
-            }
-        }
-        this.Tracking = __assignValue0;
-        foreach (var __target1 in this.Lines)
-        {
-            var __invoke2 = __target1.Withdraw();
-            if (!__invoke2.IsSuccess)
-            {
-                return DomainResult.Failure(__invoke2.Error!.At("Order.Ship"));
+                return DomainResult.Failure(__invoke1.Error!.At("Order.Ship"));
             }
         }
         this.CurrentStage = OrderStage.Shipped;
+        if (this.CurrentStage == OrderStage.Draft)
+        {
+            if (!this.SubtotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Ship' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.Ship", "SubtotalInRange"));
+            }
+            if (!this.DiscountInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Ship' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.Ship", "DiscountInRange"));
+            }
+            if (!this.TotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Ship' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Ship", "TotalInRange"));
+            }
+        }
         return DomainResult.Success();
     }
     public DomainResult Cancel()
@@ -369,10 +426,28 @@ public class Order : Poly.Runtime.IActionScoped
             }
         }
         this.CurrentStage = OrderStage.Cancelled;
+        if (this.CurrentStage == OrderStage.Draft)
+        {
+            if (!this.SubtotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Cancel' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.Cancel", "SubtotalInRange"));
+            }
+            if (!this.DiscountInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Cancel' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.Cancel", "DiscountInRange"));
+            }
+            if (!this.TotalInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Cancel' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Cancel", "TotalInRange"));
+            }
+        }
         return DomainResult.Success();
     }
     public bool HasLines() => this.Lines.Count > 0;
     public bool WithinCredit() => this.Customer != null && this.Customer != null && this.Customer!.Owed + this.Total <= this.Customer!.CreditLimit;
+    public bool SubtotalInRange() => this.Subtotal >= 0L && this.Subtotal <= 1000000L;
+    public bool DiscountInRange() => this.Discount >= 0L && this.Discount <= 1000000L;
+    public bool TotalInRange() => this.Total >= 0L && this.Total <= 1000000L;
     private DomainResult __EnterInitialStage()
     {
         Poly.Runtime.ActionScope.Touch(this);
@@ -427,14 +502,6 @@ public class Order : Poly.Runtime.IActionScoped
         {
             return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __level, "' is not a valid member of ServiceLevel for property 'Level'."), "Order.Level"));
         }
-        if (tracking != null && tracking.Length < 4L)
-        {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Length("'Tracking' must be at least 4 characters.", "Order.Tracking"));
-        }
-        if (tracking != null && tracking.Length > 40L)
-        {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Length("'Tracking' must be at most 40 characters.", "Order.Tracking"));
-        }
         if (customer == null)
         {
             return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Required("'customer' is required.", "Order.customer"));
@@ -456,6 +523,21 @@ public class Order : Poly.Runtime.IActionScoped
         if (!__entry.IsSuccess)
         {
             return DomainResult<Order>.Failure(__entry.Error!);
+        }
+        if (__created.CurrentStage == OrderStage.Draft)
+        {
+            if (!__created.SubtotalInRange())
+            {
+                return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.Create", "SubtotalInRange"));
+            }
+            if (!__created.DiscountInRange())
+            {
+                return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.Create", "DiscountInRange"));
+            }
+            if (!__created.TotalInRange())
+            {
+                return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Create", "TotalInRange"));
+            }
         }
         if (lines != null)
         {

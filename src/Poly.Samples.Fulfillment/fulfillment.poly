@@ -12,48 +12,58 @@ ServiceLevel: enum { Standard, Express, Overnight }
 public entity Customer key(Code) {
   Code: Text length(1, 20)
   CreditLimit: Decimal range(0, 1000000)
-  Owed: Decimal range(0, 1000000) default(0)
+  Owed: Decimal default(0)
 
-  Charge: action (amount: Decimal) { assign Owed to Owed + amount }
-  Refund: action (amount: Decimal) { assign Owed to Owed - amount }
+  OwedInRange: policy { Owed >= 0 and Owed <= 1000000 }
+
+  Active: stage require OwedInRange {
+    Charge: action (amount: Decimal) { assign Owed to Owed + amount }
+    Refund: action (amount: Decimal) { assign Owed to Owed - amount }
+  }
 }
 
 public entity StockItem key(Sku) {
   Sku: Text length(3, 20) pattern("^[A-Z0-9-]+$")
   UnitPrice: Decimal range(0, 100000)
-  Available: Number range(0, 1000000)
-  Reserved: Number range(0, 1000000) default(0)
+  Available: Number
+  Reserved: Number default(0)
   ReorderPoint: Number range(0, 1000000) default(0)
 
   NeedsReorder: policy { Available <= ReorderPoint }
+  AvailableInRange: policy { Available >= 0 and Available <= 1000000 }
+  ReservedInRange: policy { Reserved >= 0 and Reserved <= 1000000 }
 
-  // Overselling needs no guard of its own: Available cannot leave its declared range.
-  Reserve: action (quantity: Number) {
-    assign Available to Available - quantity
-    assign Reserved to Reserved + quantity
+  Active: stage require AvailableInRange, ReservedInRange {
+    Reserve: action (quantity: Number) {
+      assign Available to Available - quantity
+      assign Reserved to Reserved + quantity
+    }
+    Release: action (quantity: Number) {
+      assign Reserved to Reserved - quantity
+      assign Available to Available + quantity
+    }
+    Withdraw: action (quantity: Number) { assign Reserved to Reserved - quantity }
   }
-  Release: action (quantity: Number) {
-    assign Reserved to Reserved - quantity
-    assign Available to Available + quantity
-  }
-  Withdraw: action (quantity: Number) { assign Reserved to Reserved - quantity }
 }
 
 public entity Order key(Reference) {
   Reference: Text length(1, 20)
   Level: ServiceLevel default(Standard)
-  Subtotal: Decimal range(0, 1000000)
-  Discount: Decimal range(0, 1000000)
+  Subtotal: Decimal
+  Discount: Decimal
   Shipping: Decimal range(0, 1000)
-  Total: Decimal range(0, 1000000)
-  Tracking: Text optional length(4, 40)
+  Total: Decimal
+  Tracking: Text optional
   customer: Customer
   lines: many owned OrderLine
 
   HasLines: policy { count lines > 0 }
   WithinCredit: policy { customer Owed + Total <= customer CreditLimit }
+  SubtotalInRange: policy { Subtotal >= 0 and Subtotal <= 1000000 }
+  DiscountInRange: policy { Discount >= 0 and Discount <= 1000000 }
+  TotalInRange: policy { Total >= 0 and Total <= 1000000 }
 
-  Draft: stage {
+  Draft: stage require SubtotalInRange, DiscountInRange, TotalInRange {
     // Assigned on entry, so no caller can supply a price to the generated Create.
     entry {
       assign Subtotal to 0
@@ -105,16 +115,22 @@ public entity Order key(Reference) {
 }
 
 public entity OrderLine {
-  Quantity: Number range(1, 10000)
-  UnitPrice: Decimal range(0, 100000)
-  Amount: Decimal range(0, 1000000000)
+  Quantity: Number
+  UnitPrice: Decimal
+  Amount: Decimal
   item: StockItem
   order: Order
 
-  Priced: stage {
+  QuantityInRange: policy { Quantity >= 1 and Quantity <= 10000 }
+  UnitPriceInRange: policy { UnitPrice >= 0 and UnitPrice <= 100000 }
+  AmountInRange: policy { Amount >= 0 and Amount <= 1000000000 }
+  StockAvailable: policy { Quantity <= item Available }
+  StockReserved: policy { Quantity <= item Reserved }
+
+  Priced: stage require QuantityInRange, UnitPriceInRange, AmountInRange {
     entry { assign Amount to Quantity * UnitPrice }
-    Reserve: action { invoke item.Reserve(quantity: Quantity) }
-    Release: action { invoke item.Release(quantity: Quantity) }
-    Withdraw: action { invoke item.Withdraw(quantity: Quantity) }
+    Reserve: action require StockAvailable { invoke item.Reserve(quantity: Quantity) }
+    Release: action require StockReserved { invoke item.Release(quantity: Quantity) }
+    Withdraw: action require StockReserved { invoke item.Withdraw(quantity: Quantity) }
   }
 }

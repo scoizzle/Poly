@@ -73,22 +73,35 @@ Loan: entity {
   CheckedOutAt: DateTime
   DueDate: DateTime default(Now)
   ReturnedAt: DateTime optional
-  TimesRenewed: Number optional
+  TimesRenewed: Number default(0)
   book: Book
   borrower: Patron
   Active: stage {
-    entry { assign CheckedOutAt to Now }
+    entry {
+      assign Status to "Active"
+      assign CheckedOutAt to Now
+    }
     Renew: action {
       assign DueDate to DueDate + 14
       assign TimesRenewed to TimesRenewed + 1
     }
+    MarkOverdue: action {
+      assign Status to "Overdue"
+      transition to Overdue
+    }
     Return: action {
       assign ReturnedAt to Now
+      assign Status to "Returned"
       transition to Returned
     }
   }
   Overdue: stage {
-    entry { assign CheckedOutAt to Now }
+    entry { assign Status to "Overdue" }
+    Return: action {
+      assign ReturnedAt to Now
+      assign Status to "Returned"
+      transition to Returned
+    }
   }
   Returned: stage { }
 }

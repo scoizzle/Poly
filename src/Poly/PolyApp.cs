@@ -139,7 +139,9 @@ internal static class PolyApp {
         var errors = all.Count(d => d.IsError);
         var warnings = all.Count(d => d.IsWarning);
         if (options.Format == "json") {
-            stdout.WriteLine(DiagnosticFormat.Report(units, extra));
+            stdout.WriteLine(options.Command == "check"
+                ? CheckReport.Json(all)
+                : DiagnosticFormat.Report(units, extra));
             foreach (var output in outputs) {
                 foreach (var path in output.RemovedFiles)
                     stderr.WriteLine($"removed {path}");

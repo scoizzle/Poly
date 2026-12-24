@@ -1,3 +1,5 @@
+using Poly.Interpretation.Contracts;
+
 namespace Poly.DomainModeling.Ontology.Contract;
 
 public sealed record ContractBinding(

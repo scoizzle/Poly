@@ -1,6 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 using Poly.Introspection;
 
 namespace Poly.Extensions.Ingestion;
@@ -21,7 +22,7 @@ public static class SharedPackageAnalysis {
             ArgumentNullException.ThrowIfNull(binder, nameof(binders));
             builder.AddAnalyzer(binder);
         }
-        builder.UseConversionMetadata().UseFailurePathAnalysis();
+        builder.UseConversionMetadata().UseFailurePathAnalysis().UseContractFieldAnalysis();
         return builder.Build().Analyze(root, settings: AnalysisSettings.Default.With<ITypeSystem>(typeSystem));
     }
 }

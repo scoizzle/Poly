@@ -77,11 +77,9 @@ public class RoslynConversionOracleTests {
         using (var package = new RoslynPackage(sources)) {
             // A front end runs no source generator, so the half of the method one writes is missing, and the ledger says so.
             var alone = package.Ingest(references: RoslynPackage.Platform, options: options);
-            await Assert.That(alone.Coverage.Entries.Where(static entry => entry.Kind is CoverageEntryKind.DocumentHasErrors)
-                .Select(static entry => $"{entry.Code} {entry.Document}")).IsEquivalentTo(["CS8795 MatchFailure.cs"]);
-            await Assert.That(alone.Coverage.Entries.All(static entry => entry.Kind is CoverageEntryKind.DocumentHasErrors
-                || entry is { Kind: CoverageEntryKind.ConstructNotWalked, Construct: "argument-modifier", Code: "not-lowered" })).IsTrue();
-            await Assert.That(alone.Coverage.Entries.Count(static entry => entry.Kind is CoverageEntryKind.ConstructNotWalked)).IsGreaterThan(0);
+            await Assert.That(alone.Coverage.Entries.Select(static entry => $"{entry.Kind} {entry.Code} {entry.Document}")).IsEquivalentTo([
+                "DocumentHasErrors CS8795 MatchFailure.cs",
+            ]);
             await Assert.That(alone.Totals.DocumentsRead).IsEqualTo(sources.Length);
         }
 
@@ -93,15 +91,10 @@ public class RoslynConversionOracleTests {
             """)];
         using var whole = new RoslynPackage(sources);
         var result = whole.Ingest(references: RoslynPackage.Platform, options: options);
-        await Assert.That(result.Coverage.Entries.All(static entry => entry is {
-            Kind: CoverageEntryKind.ConstructNotWalked, Construct: "argument-modifier", Code: "not-lowered",
-        })).IsTrue();
-        await Assert.That(result.Coverage.Entries).IsNotEmpty();
+        await Assert.That(result.Coverage.Entries).IsEmpty();
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
         await Assert.That(result.Totals.DocumentsRead).IsEqualTo(sources.Length);
-        var gapMembers = result.Coverage.Entries.Where(static entry => entry.Member is not null)
-            .Select(static entry => (entry.Document, entry.Member)).Distinct().Count();
-        await Assert.That(gapMembers).IsGreaterThan(0);
-        await Assert.That(result.Totals.MembersCovered).IsEqualTo(result.Totals.Members - gapMembers);
+        await Assert.That(result.Totals.MembersCovered).IsEqualTo(result.Totals.Members);
         await AssertAgrees(result, sources, atLeast: 200);
     }
 

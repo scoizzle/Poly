@@ -1701,4 +1701,49 @@ public class FailurePathAnalyzerTests {
             await Assert.That(callable.Unknown).IsTrue();
         }
     }
+
+    [Test]
+    public async Task CaughtExceptionUsedForCaptureLogOrDiagnostic_IsHandledNotSwallowed() {
+        const string source = """
+            using System;
+            using System.Runtime.ExceptionServices;
+            class C {
+                ExceptionDispatchInfo? pending;
+                void Capture() {
+                    try { throw new InvalidOperationException(); }
+                    catch (Exception ex) { pending = ExceptionDispatchInfo.Capture(ex); }
+                    pending?.Throw();
+                }
+                void Log() { try { } catch (Exception ex) { Console.WriteLine(ex); } }
+                string Convert() { try { return ""; } catch (Exception ex) { return ex.Message; } }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+    }
+
+    [Test]
+    public async Task ConditionalOrDiscardedExceptionUse_StillReportsSwallowedFailure() {
+        const string source = """
+            using System;
+            class C {
+                bool Verbose { get; set; }
+                bool IsBusy { get; set; }
+                void Conditional() { try { } catch (Exception ex) { if (Verbose) Console.WriteLine(ex); } }
+                void Discarded() { try { } catch (Exception ex) { var message = ex.Message; } }
+                void ResetBusy() { try { } catch { IsBusy = false; } }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Length).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task CatchCallingOnlyHelper_StillReportsSwallowedFailure() {
+        const string source = "class C { void M() { try { } catch (System.Exception) { Helper(); } } void Helper() { } }";
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Failures.Single().Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
+    }
 }

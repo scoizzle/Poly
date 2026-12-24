@@ -37,8 +37,11 @@ internal static class PolyCommand {
     internal static AnalyzeQueries Analyze() => new(SourceFrontEnds());
 
     internal static Command CreateRoot(PolyIo io) {
-        var root = new Command("poly", "The Poly compiler: check and build .poly domains, serve them over LSP and MCP, and analyze C# and PL/SQL source.");
+        var root = new Command("poly",
+            "The Poly compiler: check and build .poly domains, serve them over LSP and MCP, and analyze C# and PL/SQL source. "
+            + "When launching the built apphost outside the default .NET location, set DOTNET_ROOT to that installation.");
         root.Options.Add(new HelpOption());
+        root.Options.Add(new Option<bool>("--version") { Description = "Print the Poly version, commit and build information." });
         foreach (var command in HostCommands(io))
             root.Subcommands.Add(command);
         return root;

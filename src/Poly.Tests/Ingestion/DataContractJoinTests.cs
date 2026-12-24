@@ -365,6 +365,81 @@ public class DataContractJoinTests {
     }
 
     [Test]
+    public async Task Join_NumericScaleUnknown_BecomesLengthUnknownCoverageWithoutFinding() {
+        var consumer = Result(Package("csharp", documents: "src/T.cs"), [
+            PropertyFact("Ns.Type.MissingScale", CSharp("Decimal", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10), ContractNullability.NotNull, 1),
+            PropertyFact("Ns.Type.ScaleNarrow", CSharp("Decimal", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 2), ContractNullability.NotNull, 2),
+            PropertyFact("Ns.Type.ScaleAgree", CSharp("Decimal", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 0), ContractNullability.NotNull, 3),
+        ]);
+        var provider = Result(Package("plsql", documents: "src/P.sql"), [
+            ColumnFact("T", "MISSINGSCALE", Oracle("NUMBER", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 0)),
+            ColumnFact("T", "SCALENARROW", Oracle("NUMBER", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 0)),
+            ColumnFact("T", "SCALEAGREE", Oracle("NUMBER", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 0)),
+        ]);
+        var map = DataContractMap.Parse(MapJson(
+            ContractEntry("Ns.Type.MissingScale", "odpt.t.missingscale"),
+            ContractEntry("Ns.Type.ScaleNarrow", "odpt.t.scalenarrow"),
+            ContractEntry("Ns.Type.ScaleAgree", "odpt.t.scaleagree")));
+
+        var joined = DataContractJoin.Join(new DataContractJoinRequest(consumer, [provider], map));
+
+        await Assert.That(joined.Facts.Count).IsEqualTo(1);
+        var narrowing = joined.Facts.Single();
+        await Assert.That(narrowing.Local.Origin.Identity).IsEqualTo("Ns.Type.ScaleNarrow");
+        await Assert.That(narrowing.Dimension).IsEqualTo(ContractFieldDimension.LengthPrecisionScale);
+        await Assert.That(narrowing.Kind).IsEqualTo(ContractFieldDifferenceKind.LengthNarrowing);
+        await Assert.That(narrowing.Span).IsEqualTo(CSharpSpan(2));
+        var coverage = joined.Coverage.Single();
+        await Assert.That(coverage.Construct).IsEqualTo("contract-property");
+        await Assert.That(coverage.Code).IsEqualTo("length-unknown");
+        await Assert.That(coverage.Span).IsEqualTo(CSharpSpan(1));
+        await Assert.That(coverage.Member).IsEqualTo("Ns.Type.MissingScale");
+        await Assert.That(joined.Coverage.Any(static entry => entry.Span == CSharpSpan(3))).IsFalse();
+    }
+
+    [Test]
+    public async Task Join_TargetRoleMismatch_IsNotPairedAndBecomesCoverage() {
+        var idColumn = new ContractColumnRef("ODPT", "T", "ID");
+        var consumer = Result(Package("csharp", documents: "src/T.cs"), [
+            PropertyFact("Ns.Type.ColumnToPlsql", CSharp("Decimal", ContractScalarFamily.Decimal), null,
+                ContractNullability.NotNull, 1),
+            PropertyFact("Ns.Type.PlsqlToColumn", CSharp("Decimal", ContractScalarFamily.Decimal), null,
+                ContractNullability.NotNull, 2),
+            PropertyFact("Ns.Type.ColumnMapped", CSharp("Decimal", ContractScalarFamily.Decimal), null,
+                ContractNullability.NotNull, 3),
+        ]);
+        var provider = Result(Package("plsql", documents: "src/P.sql"), [
+            ColumnFact("T", "ID", Oracle("NUMBER", ContractScalarFamily.Decimal)),
+            FieldFact(Anchored("PKG.PROC.V", "V", Oracle("NUMBER", ContractScalarFamily.Decimal), null,
+                ContractNullability.Unknown, idColumn, "ODPT.T.ID", explicitNotNull: false), PlSqlSpan(3), "plsql"),
+        ]);
+        var map = DataContractMap.Parse(MapJson(
+            ContractEntry("Ns.Type.ColumnToPlsql", "pkg.proc.v"),
+            ContractEntry("Ns.Type.PlsqlToColumn", null, "odpt.t.id"),
+            ContractEntry("Ns.Type.ColumnMapped", "odpt.t.id")));
+
+        var joined = DataContractJoin.Join(new DataContractJoinRequest(
+            consumer, [provider], map, SchemaProvided: true));
+
+        await Assert.That(joined.Facts).IsEmpty();
+        await Assert.That(joined.Coverage.Count).IsEqualTo(2);
+        var columnMismatch = joined.Coverage.Single(static entry => entry.Code == "unknown-target");
+        await Assert.That(columnMismatch.Construct).IsEqualTo("contract-map");
+        await Assert.That(columnMismatch.Span).IsEqualTo(CSharpSpan(1));
+        await Assert.That(columnMismatch.Member).IsEqualTo("Ns.Type.ColumnToPlsql");
+        var plsqlMismatch = joined.Coverage.Single(static entry => entry.Code == "unknown-plsql-endpoint");
+        await Assert.That(plsqlMismatch.Construct).IsEqualTo("contract-map");
+        await Assert.That(plsqlMismatch.Span).IsEqualTo(CSharpSpan(2));
+        await Assert.That(plsqlMismatch.Member).IsEqualTo("Ns.Type.PlsqlToColumn");
+    }
+
+    [Test]
     public async Task Join_IsDeterministicAcrossRootRevisionAndInputOrder() {
         (IngestResult Consumer, IngestResult[] Providers) Build(string root, string revision, bool reverse) {
             var labelColumn = new ContractColumnRef("ODPT", "T", "LABEL");

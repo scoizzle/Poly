@@ -35,4 +35,26 @@ public class ContractCoverageTotalsTests {
         await Assert.That(() => new IngestResult(package, "test@1", [], ledger, members: 1))
             .Throws<ArgumentException>();
     }
+
+    [Test]
+    public async Task NullDocumentEntries_StillCountAsSamePackageCoverage() {
+        var package = new SourcePackage("consumer", "csharp", "/work/consumer", null, [
+            new SourceDocument("consumer/A.cs", new string('a', 64)),
+        ]);
+        var ledger = new CoverageLedger([
+            new(CoverageEntryKind.ConstructNotWalked, "contract-property", "unmapped-property", Document: null,
+                Member: "NoDocument.One"),
+            new(CoverageEntryKind.ConstructNotWalked, "contract-property", "unmapped-property", Document: null,
+                Member: "NoDocument.One"),
+            new(CoverageEntryKind.ConstructNotWalked, "contract-property", "unmapped-property", Document: null,
+                Member: "NoDocument.Two"),
+        ]);
+
+        var totals = new IngestResult(package, "test@1", [], ledger, members: 3).Totals;
+
+        await Assert.That(totals.MembersCovered).IsEqualTo(1)
+            .Because("entries without a document belong to this package and count as uncovered members");
+        await Assert.That(() => new IngestResult(package, "test@1", [], ledger, members: 1))
+            .Throws<ArgumentException>();
+    }
 }

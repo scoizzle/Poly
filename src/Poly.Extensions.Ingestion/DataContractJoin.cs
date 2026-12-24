@@ -54,11 +54,19 @@ public static class DataContractJoin {
                     CoverageEntryKind.ConstructNotWalked, construct, code, span?.Document, span, member));
         }
 
-        var join = ContractFieldJoin.Join(
-            request.Map.ToFieldMaps(),
-            [.. localOwned.Select(static item => item.Fact.Field)],
-            [.. remoteOwned.Select(static item => item.Fact.Field)]);
-        foreach (var error in join.Errors) {
+        var locals = localOwned.Select(static item => item.Fact.Field).ToList();
+        var columnJoin = ContractFieldJoin.Join(
+            request.Map.ColumnFieldMaps,
+            locals,
+            [.. remoteOwned
+                .Where(static item => item.Fact.Field.Origin.Role == ContractFieldRole.Column)
+                .Select(static item => item.Fact.Field)]);
+        var plsqlJoin = ContractFieldJoin.Join(
+            request.Map.PlSqlFieldMaps,
+            locals,
+            [.. remoteOwned.Where(IsPlSqlDeclaration).Select(static item => item.Fact.Field)]);
+        var errors = columnJoin.Errors.Concat(plsqlJoin.Errors).ToList();
+        foreach (var error in errors) {
             if (error.Kind is ContractFieldJoinErrorKind.UnknownLocal or ContractFieldJoinErrorKind.AmbiguousLocal) {
                 var reason = error.Kind == ContractFieldJoinErrorKind.UnknownLocal ? "unknown" : "ambiguous";
                 throw new DataContractMapException(
@@ -66,15 +74,16 @@ public static class DataContractJoin {
             }
         }
 
-        foreach (var error in join.Errors) {
+        foreach (var error in errors) {
             var local = localOwned.FirstOrDefault(item =>
                 string.Equals(item.Fact.Field.Origin.Identity, error.Map.LocalFieldName, StringComparison.Ordinal));
             SourceSpan? span = local?.Fact.Span;
             var member = local is not null
                 ? local.Fact.Field.Origin.Member ?? local.Fact.Field.Name
                 : error.Map.LocalFieldName;
+            var isColumnTarget = request.Map.ColumnFieldMaps.Any(map => ReferenceEquals(map, error.Map));
             var code = error.Kind switch {
-                ContractFieldJoinErrorKind.UnknownRemote => request.Map.IsColumnTarget(error.Map.RemoteFieldName)
+                ContractFieldJoinErrorKind.UnknownRemote => isColumnTarget
                     ? request.SchemaProvided ? "unknown-target" : "schema-not-provided"
                     : "unknown-plsql-endpoint",
                 ContractFieldJoinErrorKind.AmbiguousRemote => "ambiguous-endpoint",
@@ -106,7 +115,7 @@ public static class DataContractJoin {
         DataContractReference? ProviderOf(OwnedField item) =>
             item.Owner is { } owner && !ReferenceEquals(owner, consumer) ? ReferenceTo(item) : null;
 
-        var pairs = join.Pairs;
+        var pairs = columnJoin.Pairs.Concat(plsqlJoin.Pairs).ToList();
         var localIdentitiesWithColumnPair = pairs
             .Where(static pair => pair.Remote.Origin.Role == ContractFieldRole.Column)
             .Select(static pair => pair.Local.Origin.Identity)
@@ -161,6 +170,9 @@ public static class DataContractJoin {
                 }
                 else if (IsNumeric(localFamily) && IsNumeric(remoteFamily)) {
                     if (localField.Bounds.Precision is null && remoteField.Bounds.Precision is not null)
+                        AddCoverage("contract-property", "length-unknown", localSpan, localMember);
+                    else if (localField.Bounds.Precision is not null && remoteField.Bounds.Precision is not null
+                        && (localField.Bounds.Scale is null) != (remoteField.Bounds.Scale is null))
                         AddCoverage("contract-property", "length-unknown", localSpan, localMember);
                 }
             }
@@ -236,7 +248,7 @@ public static class DataContractJoin {
                 localField.Origin.Member ?? localField.Name);
         }
 
-        var explicitRemoteNames = request.Map.ToFieldMaps()
+        var explicitRemoteNames = request.Map.PlSqlFieldMaps
             .Select(static map => map.RemoteFieldName).ToHashSet(StringComparer.Ordinal);
         var columnTargets = request.Map.Edges
             .Where(static edge => edge.Column is not null)

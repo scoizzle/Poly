@@ -120,9 +120,27 @@ public sealed record ContractField(
 }
 
 /// <summary>One explicit map edge from a remote field identity to a local field identity.</summary>
-public sealed record ContractFieldMap(string RemoteFieldName, string LocalFieldName) {
-    public string RemoteFieldName { get; init; } =
-        ContractValidation.Required(RemoteFieldName, nameof(RemoteFieldName));
-    public string LocalFieldName { get; init; } =
-        ContractValidation.Required(LocalFieldName, nameof(LocalFieldName));
+public sealed record ContractFieldMap {
+    private string _remoteFieldName;
+    private string _localFieldName;
+
+    public ContractFieldMap(string RemoteFieldName, string LocalFieldName) {
+        _remoteFieldName = ContractValidation.Required(RemoteFieldName, nameof(RemoteFieldName));
+        _localFieldName = ContractValidation.Required(LocalFieldName, nameof(LocalFieldName));
+    }
+
+    public string RemoteFieldName {
+        get => _remoteFieldName;
+        init => _remoteFieldName = ContractValidation.Required(value, nameof(RemoteFieldName));
+    }
+
+    public string LocalFieldName {
+        get => _localFieldName;
+        init => _localFieldName = ContractValidation.Required(value, nameof(LocalFieldName));
+    }
+
+    public void Deconstruct(out string RemoteFieldName, out string LocalFieldName) {
+        RemoteFieldName = _remoteFieldName;
+        LocalFieldName = _localFieldName;
+    }
 }

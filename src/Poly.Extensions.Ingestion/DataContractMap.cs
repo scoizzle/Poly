@@ -35,9 +35,23 @@ public sealed record DataContractMapEdge(string CSharp, string? Column, IReadOnl
 public sealed class DataContractMap {
     private const int MaxBytes = 1024 * 1024;
 
-    private DataContractMap(IReadOnlyList<DataContractMapEdge> edges) => Edges = edges;
+    private DataContractMap(IReadOnlyList<DataContractMapEdge> edges) {
+        Edges = edges;
+        var columns = new List<ContractFieldMap>();
+        var plsql = new List<ContractFieldMap>();
+        foreach (var edge in edges) {
+            if (edge.Column is not null)
+                columns.Add(new ContractFieldMap(edge.Column, edge.CSharp));
+            foreach (var target in edge.PlSql)
+                plsql.Add(new ContractFieldMap(target, edge.CSharp));
+        }
+        ColumnFieldMaps = columns;
+        PlSqlFieldMaps = plsql;
+    }
 
     public IReadOnlyList<DataContractMapEdge> Edges { get; }
+    internal IReadOnlyList<ContractFieldMap> ColumnFieldMaps { get; }
+    internal IReadOnlyList<ContractFieldMap> PlSqlFieldMaps { get; }
 
     public static DataContractMap Parse(string json) {
         ArgumentNullException.ThrowIfNull(json);

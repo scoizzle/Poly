@@ -17,7 +17,8 @@ namespace Poly.Extensions.CSharp.Roslyn;
 ///   <item><c>MaxLength</c> ctor argument 0 or named <c>Length</c>; length unit is Byte for <c>byte[]</c> and Char otherwise.</item>
 ///   <item><c>StringLength</c> ctor argument 0 or named <c>MaximumLength</c>; <c>MinimumLength</c> is ignored; length unit is
 ///     Byte for <c>byte[]</c> and Char otherwise.</item>
-///   <item><c>Precision</c> ctor argument 0 or named <c>Precision</c>.</item>
+///   <item><c>Precision</c> ctor argument 0 or named <c>Precision</c>; a two-argument constructor's argument 1 or a named
+///     <c>Scale</c> on the same attribute supplies scale.</item>
 ///   <item><c>Scale</c> ctor argument 0 or named <c>Scale</c>.</item>
 /// </list>
 /// Attribute class names are matched with or without the <c>Attribute</c> suffix in any namespace. A recognized
@@ -139,7 +140,7 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
                     Collect(attribute, "MaximumLength", lengths, static value => value > 0, ref invalid);
                     break;
                 case "Precision" or "PrecisionAttribute":
-                    Collect(attribute, "Precision", precisions, static value => value > 0, ref invalid);
+                    CollectPrecision(attribute, precisions, scales, ref invalid);
                     break;
                 case "Scale" or "ScaleAttribute":
                     Collect(attribute, "Scale", scales, static value => value is >= -84 and <= 127, ref invalid);
@@ -163,8 +164,7 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
         var found = false;
         if (attribute.ConstructorArguments.Length > 0) {
             found = true;
-            if (attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Primitive, Value: int value }
-                && valid(value))
+            if (TryInt(attribute.ConstructorArguments[0], out var value) && valid(value))
                 values.Add(value);
             else
                 invalid = true;
@@ -173,13 +173,60 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
             if (!string.Equals(named.Key, namedName, StringComparison.Ordinal))
                 continue;
             found = true;
-            if (named.Value is { Kind: TypedConstantKind.Primitive, Value: int value } && valid(value))
+            if (TryInt(named.Value, out var value) && valid(value))
                 values.Add(value);
             else
                 invalid = true;
         }
         if (!found)
             invalid = true;
+    }
+
+    private static void CollectPrecision(
+        AttributeData attribute, List<int> precisions, List<int> scales, ref bool invalid) {
+        var foundPrecision = false;
+        var arguments = attribute.ConstructorArguments;
+        if (arguments.Length > 2)
+            invalid = true;
+        if (arguments.Length > 0) {
+            foundPrecision = true;
+            if (TryInt(arguments[0], out var precision) && precision > 0)
+                precisions.Add(precision);
+            else
+                invalid = true;
+        }
+        if (arguments.Length > 1) {
+            if (TryInt(arguments[1], out var scale) && scale is >= -84 and <= 127)
+                scales.Add(scale);
+            else
+                invalid = true;
+        }
+        foreach (var named in attribute.NamedArguments) {
+            if (string.Equals(named.Key, "Precision", StringComparison.Ordinal)) {
+                foundPrecision = true;
+                if (TryInt(named.Value, out var precision) && precision > 0)
+                    precisions.Add(precision);
+                else
+                    invalid = true;
+            }
+            else if (string.Equals(named.Key, "Scale", StringComparison.Ordinal)) {
+                if (TryInt(named.Value, out var scale) && scale is >= -84 and <= 127)
+                    scales.Add(scale);
+                else
+                    invalid = true;
+            }
+        }
+        if (!foundPrecision)
+            invalid = true;
+    }
+
+    private static bool TryInt(TypedConstant constant, out int value) {
+        if (constant is { Kind: TypedConstantKind.Primitive, Value: int number }) {
+            value = number;
+            return true;
+        }
+        value = 0;
+        return false;
     }
 
     private static bool Conflicts(List<int> values) =>

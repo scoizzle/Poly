@@ -24,14 +24,15 @@ public sealed class CoverageTotals {
         // A merged join may carry a provider package's entries: only this package's documents count toward
         // this package's totals. Provider entries stay in the ledger for the report.
         var uncovered = coverage.Entries
-            .Where(entry => entry.Member is not null && entry.Document is not null && read.Contains(entry.Document))
+            .Where(entry => entry.Member is not null
+                && (entry.Document is null || read.Contains(entry.Document)))
             .Select(static entry => (entry.Document, entry.Member)).Distinct().Count();
         if (members < uncovered)
             throw new ArgumentException($"The ledger names {uncovered} members, more than the {members} searched.", nameof(members));
         var errors = coverage.Entries
             .Where(entry => entry.Kind == CoverageEntryKind.DocumentHasErrors
-                && entry.Document is not null && read.Contains(entry.Document))
-            .Select(static entry => entry.Document!)
+                && (entry.Document is null || read.Contains(entry.Document)))
+            .Select(static entry => entry.Document)
             .Distinct(StringComparer.Ordinal)
             .Count();
         return new(read.Count + unread.Count, read.Count, errors,

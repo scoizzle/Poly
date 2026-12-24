@@ -88,6 +88,15 @@ public class ContractFieldModelTests {
         await Assert.That(() => new ContractFieldMap("", "Local")).Throws<ArgumentException>();
         await Assert.That(() => new ContractFieldMap("Remote", " ")).Throws<ArgumentException>();
         await Assert.That(new ContractFieldMap("Remote", "Local").LocalFieldName).IsEqualTo("Local");
+        var map = new ContractFieldMap("Remote", "Local");
+        await Assert.That(() => map with { RemoteFieldName = "" }).Throws<ArgumentException>();
+        await Assert.That(() => map with { RemoteFieldName = " " }).Throws<ArgumentException>();
+        await Assert.That(() => map with { LocalFieldName = "" }).Throws<ArgumentException>();
+        await Assert.That(() => map with { LocalFieldName = " " }).Throws<ArgumentException>();
+        var (remoteName, localName) = map with { RemoteFieldName = "Other" };
+        await Assert.That((remoteName, localName)).IsEqualTo(("Other", "Local"));
+        await Assert.That(map == new ContractFieldMap("Remote", "Local")).IsTrue();
+        await Assert.That(map.Equals(new ContractFieldMap("Remote", "Other"))).IsFalse();
 
         await Assert.That(() => new ContractFieldDifference((ContractFieldDimension)99, ContractFieldDifferenceKind.TypeWidening))
             .Throws<ArgumentOutOfRangeException>();

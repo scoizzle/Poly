@@ -24,7 +24,9 @@ public class DataContractCSharpTests {
         public sealed class PrecisionAttribute : System.Attribute {
             public PrecisionAttribute() { }
             public PrecisionAttribute(int precision) { Precision = precision; }
+            public PrecisionAttribute(int precision, int scale) { Precision = precision; Scale = scale; }
             public int Precision;
+            public int Scale;
         }
         [System.AttributeUsage(System.AttributeTargets.Property, AllowMultiple = true)]
         public sealed class ScaleAttribute : System.Attribute {
@@ -172,7 +174,11 @@ public class DataContractCSharpTests {
                 [MaxLength(Length = 12)] public string Named { get; set; } = "";
                 [StringLength(MaximumLength = 14, MinimumLength = 3)] public string NamedStr { get; set; } = "";
                 [Precision(10), Scale(2)] public decimal Dec { get; set; }
+                [Precision(10, 2)] public decimal Pair { get; set; }
+                [Precision(15)] public decimal PrecisionOnly { get; set; }
+                [Precision(Precision = 16, Scale = 4)] public decimal NamedPair { get; set; }
                 [Precision(Precision = 18), Scale(Scale = -3)] public decimal NamedDec { get; set; }
+                [Precision(10, 2), Scale(2)] public decimal PairAndScaleAgree { get; set; }
                 [MaxLength(7), StringLength(7)] public string Agree { get; set; } = "";
                 [MaxLength(8), MaxLength(8)] public string RepeatAgree { get; set; } = "";
                 [MaxLength(5, Length = 5)] public string CtorAndNamedAgree { get; set; } = "";
@@ -196,7 +202,11 @@ public class DataContractCSharpTests {
         Expect("Named", new ContractBounds(12, ContractLengthUnit.Char));
         Expect("NamedStr", new ContractBounds(14, ContractLengthUnit.Char));
         Expect("Dec", new ContractBounds(Precision: 10, Scale: 2));
+        Expect("Pair", new ContractBounds(Precision: 10, Scale: 2));
+        Expect("PrecisionOnly", new ContractBounds(Precision: 15));
+        Expect("NamedPair", new ContractBounds(Precision: 16, Scale: 4));
         Expect("NamedDec", new ContractBounds(Precision: 18, Scale: -3));
+        Expect("PairAndScaleAgree", new ContractBounds(Precision: 10, Scale: 2));
         Expect("Agree", new ContractBounds(7, ContractLengthUnit.Char));
         Expect("RepeatAgree", new ContractBounds(8, ContractLengthUnit.Char));
         Expect("CtorAndNamedAgree", new ContractBounds(5, ContractLengthUnit.Char));
@@ -212,11 +222,13 @@ public class DataContractCSharpTests {
                 [MaxLength(10), StringLength(20)] public string Both { get; set; } = "";
                 [MaxLength(10), MaxLength(20)] public string Repeated { get; set; } = "";
                 [Precision(10), Precision(12)] public decimal Precision { get; set; }
+                [Precision(10, 2), Scale(3)] public decimal PairAndScale { get; set; }
+                [Precision(10, 2), Precision(10, 3)] public decimal PairRepeat { get; set; }
                 [Scale(2), Scale(3)] public decimal Scale { get; set; }
                 [MaxLength(10), MaxLength(0)] public string InvalidAndConflict { get; set; } = "";
             }
             """);
-        foreach (var name in new[] { "Both", "Repeated", "Precision", "Scale" }) {
+        foreach (var name in new[] { "Both", "Repeated", "Precision", "PairAndScale", "PairRepeat", "Scale" }) {
             var fact = Field(result, "Conflicts." + name);
             await Assert.That(fact.Supported).IsFalse();
             await Assert.That(fact.GapCode).IsEqualTo("conflicting-annotations");
@@ -236,14 +248,19 @@ public class DataContractCSharpTests {
                 [MaxLength] public string Missing { get; set; } = "";
                 [StringLength(0)] public string ZeroString { get; set; } = "";
                 [Precision(0)] public decimal ZeroPrecision { get; set; }
+                [Precision(0, 2)] public decimal ZeroPairPrecision { get; set; }
+                [Precision(10, 128)] public decimal HighPairScale { get; set; }
+                [Precision(10, -85)] public decimal LowPairScale { get; set; }
                 [Scale(128)] public decimal HighScale { get; set; }
                 [Scale(-85)] public decimal LowScale { get; set; }
                 [Precision] public decimal MissingPrecision { get; set; }
+                [Precision(Scale = 2)] public decimal MissingPrecisionNamedScale { get; set; }
             }
             """);
         foreach (var name in new[] {
             "Zero", "Negative", "NotInt", "Missing", "ZeroString", "ZeroPrecision",
-            "HighScale", "LowScale", "MissingPrecision",
+            "ZeroPairPrecision", "HighPairScale", "LowPairScale",
+            "HighScale", "LowScale", "MissingPrecision", "MissingPrecisionNamedScale",
         }) {
             var fact = Field(result, "Invalid." + name);
             await Assert.That(fact.Supported).IsFalse();

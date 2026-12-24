@@ -58,3 +58,61 @@ internal sealed record PlSqlElement(PlSqlCollection Collection) : ITypeProperty 
     public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
     public Mutability Mutability => Mutability.Mutable;
 }
+
+/// <summary>A PL/SQL exception named by a handler or declaration. Identity is the folded qualified name, so a
+/// handler and a raise that name the same exception get the same definition and two spellings never share one.</summary>
+internal sealed class PlSqlExceptionDefinition : ITypeDefinition {
+    private static readonly Dictionary<string, PlSqlExceptionDefinition> Definitions = new(StringComparer.Ordinal);
+
+    private PlSqlExceptionDefinition(string foldedName) {
+        FoldedName = foldedName;
+        Name = foldedName;
+    }
+
+    public static PlSqlExceptionDefinition Of(string foldedName) {
+        ArgumentException.ThrowIfNullOrEmpty(foldedName);
+        lock (Definitions) {
+            if (!Definitions.TryGetValue(foldedName, out var definition))
+                Definitions.Add(foldedName, definition = new(foldedName));
+            return definition;
+        }
+    }
+
+    public string FoldedName { get; }
+    public string Name { get; }
+    public ITypeSystem System => OracleTypeSystem.Shared;
+    public string? Namespace => null;
+    public ITypeDefinition? BaseType => null;
+    public IEnumerable<ITypeDefinition> Interfaces => [];
+    public IEnumerable<IParameter> GenericParameters => [];
+    public IEnumerable<ITypeMember> Members => [];
+    public IEnumerable<ITypeOperator> Operators => [];
+    public IEnumerable<ITypeConversion> Conversions => [];
+}
+
+/// <summary>The action a PL/SQL transaction control statement performs.</summary>
+internal enum OracleTransactionAction {
+    Commit,
+    Rollback,
+    RollbackToSavepoint,
+    Savepoint,
+}
+
+/// <summary>A resolved PL/SQL transaction control statement, carried as the member an Invoke names so the analysis
+/// can classify the action without a language-private pass.</summary>
+internal sealed record OracleTransactionMember(OracleTransactionAction Action) : ITypeMember {
+    public MemberKind Kind => MemberKind.Method;
+    public string Name => Action switch {
+        OracleTransactionAction.Commit => "COMMIT",
+        OracleTransactionAction.Rollback => "ROLLBACK",
+        OracleTransactionAction.RollbackToSavepoint => "ROLLBACK TO SAVEPOINT",
+        OracleTransactionAction.Savepoint => "SAVEPOINT",
+        _ => throw new UnreachableException(),
+    };
+    public ITypeDefinition MemberTypeDefinition => OracleDefinition.NoValue;
+    public ITypeDefinition DeclaringTypeDefinition => OracleDefinition.Source;
+    public IEnumerable<IParameter> Parameters => [];
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => LifetimeModifier.Static;
+    public Mutability Mutability => Mutability.Mutable;
+}

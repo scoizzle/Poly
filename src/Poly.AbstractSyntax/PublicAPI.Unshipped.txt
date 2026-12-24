@@ -364,12 +364,16 @@ Poly.AbstractSyntax.Nodes.BreakStatement.Label.get -> string?
 Poly.AbstractSyntax.Nodes.BreakStatement.Label.init -> void
 Poly.AbstractSyntax.Nodes.CatchClause
 Poly.AbstractSyntax.Nodes.CatchClause.<Clone>$() -> Poly.AbstractSyntax.Nodes.CatchClause!
+Poly.AbstractSyntax.Nodes.CatchClause.AlsoCatches.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>?
+Poly.AbstractSyntax.Nodes.CatchClause.AlsoCatches.init -> void
 Poly.AbstractSyntax.Nodes.CatchClause.Body.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.Nodes.CatchClause.Body.init -> void
 Poly.AbstractSyntax.Nodes.CatchClause.CatchClause(Poly.AbstractSyntax.Node? ExceptionType, string? VariableName, Poly.AbstractSyntax.Node! Body) -> void
 Poly.AbstractSyntax.Nodes.CatchClause.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
 Poly.AbstractSyntax.Nodes.CatchClause.Deconstruct(out Poly.AbstractSyntax.Node? ExceptionType, out string? VariableName, out Poly.AbstractSyntax.Node! Body) -> void
 Poly.AbstractSyntax.Nodes.CatchClause.Equals(Poly.AbstractSyntax.Nodes.CatchClause? other) -> bool
+Poly.AbstractSyntax.Nodes.CatchClause.Filter.get -> Poly.AbstractSyntax.Node?
+Poly.AbstractSyntax.Nodes.CatchClause.Filter.init -> void
 Poly.AbstractSyntax.Nodes.CatchClause.ExceptionType.get -> Poly.AbstractSyntax.Node?
 Poly.AbstractSyntax.Nodes.CatchClause.ExceptionType.init -> void
 Poly.AbstractSyntax.Nodes.CatchClause.VariableName.get -> string?
@@ -587,6 +591,8 @@ Poly.AbstractSyntax.Nodes.Lambda.Body.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.Nodes.Lambda.Body.init -> void
 Poly.AbstractSyntax.Nodes.Lambda.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! Parameters, out Poly.AbstractSyntax.Node! Body) -> void
 Poly.AbstractSyntax.Nodes.Lambda.Equals(Poly.AbstractSyntax.Nodes.Lambda? other) -> bool
+Poly.AbstractSyntax.Nodes.Lambda.IsAsync.get -> bool
+Poly.AbstractSyntax.Nodes.Lambda.IsAsync.init -> void
 Poly.AbstractSyntax.Nodes.Lambda.Lambda(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.Parameter!>! Parameters, Poly.AbstractSyntax.Node! Body) -> void
 Poly.AbstractSyntax.Nodes.Lambda.LambdaIndex.get -> int
 Poly.AbstractSyntax.Nodes.Lambda.LambdaIndex.set -> void
@@ -847,6 +853,8 @@ Poly.AbstractSyntax.Nodes.ThrowStatement.Deconstruct(out Poly.AbstractSyntax.Nod
 Poly.AbstractSyntax.Nodes.ThrowStatement.Equals(Poly.AbstractSyntax.Nodes.ThrowStatement? other) -> bool
 Poly.AbstractSyntax.Nodes.ThrowStatement.Exception.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.Nodes.ThrowStatement.Exception.init -> void
+Poly.AbstractSyntax.Nodes.ThrowStatement.IsRethrow.get -> bool
+Poly.AbstractSyntax.Nodes.ThrowStatement.IsRethrow.init -> void
 Poly.AbstractSyntax.Nodes.ThrowStatement.ThrowStatement(Poly.AbstractSyntax.Node! Exception) -> void
 Poly.AbstractSyntax.Nodes.TryCatchFinally
 Poly.AbstractSyntax.Nodes.TryCatchFinally.CatchClauses.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.CatchClause!>?

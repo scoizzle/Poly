@@ -80,6 +80,10 @@ public static partial class AbiEmitter {
         /// resume: the CLR will not jump into a try, and leaving runs finally.</summary>
         internal bool InUnresumable => _unresumable > 0;
 
+        /// <summary>How many catch bodies are being compiled around this point; a bare rethrow
+        /// needs a catch and is refused at compile time outside one.</summary>
+        internal int CatchDepth { get; set; }
+
         private readonly Dictionary<int, LabelTarget> _resumeLabels = new();
         private int _unresumable;
 

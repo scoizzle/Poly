@@ -4,7 +4,7 @@
 
 Lock: [`docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md`](../../docs/decisions/2026-08-15-domain-library-extensions-mcp-harness.md). Frozen core: [`docs/CORE.md`](../../docs/CORE.md) §0. Mechanisms: [`docs/CORE.md`](../../docs/CORE.md) §3.6.
 
-Launch: `poly mcp` (stdio), optionally with `--code-root <directory>`. `Poly.Mcp` is a class library with no entry point; the host is `src/Poly` (the `poly` command).
+Launch: `poly mcp` (stdio), optionally with `--code-root <directory>` and `--allow-project-eval`. `Poly.Mcp` is a class library with no entry point; the host is `src/Poly` (the `poly` command).
 
 ## Tool Surface
 
@@ -26,15 +26,15 @@ Every response of these seven is `{ok, summary, findings[], data?, next[], state
 
 `poly mcp --code-root <directory>` adds two read-only tools; without the option they do not exist and no source file is read. It lists the type conversions of C# or PL/SQL source, as `poly conversions` does and with the same query and JSON writer.
 
-- **Arguments:** `path` (required) and `schema` (list), relative to the root or absolute inside it; `language`; `lengthSemantics`; the filters `implicitOnly`, `category`, `trait`, `site` (lists), `from`, `to`; `limit` (1 to 1000, default 100) and `cursor`. They mean what the command's options mean.
+- **Arguments:** `path` (required) and `schema` (list), relative to the root or absolute inside it; `language`; `lengthSemantics`; the filters `implicitOnly`, `category`, `trait`, `site` (lists), `from`, `to`; `limit` (1 to 1000, default 100) and `cursor`. They mean what the command's options mean. Every MCP tool uses the same camelCase parameter spelling (`language`, `lengthSemantics`, `providerPaths`, `acrossBoundary`, ...).
 - **Result:** `structuredContent` is the command's JSON itself, not the envelope: `package`, `producer`, `summary`, `conversions` (this page), `coverage` (whole, on every page), plus `page {offset, count, total, nextCursor}`. The text block is the command's text for the page. Nothing is hidden.
 - **Paging:** pass `page.nextCursor` as `cursor` with the same other arguments until it is null. Each call reads the files again; a cursor from another query, or from before the source changed, is `INVALID_ARGUMENT`, so a page never skips or repeats a conversion.
-- **Refusals** are the envelope with `isError`: `PATH_REFUSED` for a path that leads out of the root after every symbolic link is followed (also a link or schema file found in a listed directory) and for a `.csproj`, whose evaluation would run its build logic; `INVALID_ARGUMENT` for anything else. A `Using` item in a project file above the root is not read, so such a package can be less complete than the command finds it.
+- **Refusals** are the envelope with `isError`: `PATH_REFUSED` for a path that leads out of the root after every symbolic link is followed (also a link or schema file found in a listed directory) and for a `.csproj` unless the server was started with `--allow-project-eval`; `INVALID_ARGUMENT` for anything else. `--allow-project-eval` evaluates a `.csproj` inside the root with MSBuild (so it can run that project's build logic), resolving project references, `ImplicitUsings`, `DefineConstants` and `Nullable`; its `Compile` and `Using` files are still refused when they lead outside the root. A `Using` item in a project file above the root is not read, so such a package can be less complete than the command finds it.
 - **Untrusted data:** file names, types, members and constants are copied from the source. The root is a boundary for paths, not for a process that can change files in it while a call runs.
 
 ### `poly_analyze`
 
-`poly_analyze` lists every analysis finding the command lists by default: implicit lossy/cross-family conversion diagnostics (`CNV0001`) and failure-path findings (`FLP...`), with their `diagnostics` projection in the same count and order. Kinds are attributes, filtered by `kind`, `site`, `category`, `trait`, `severity`, `member` and `fact` (fact kind), and conversion-only filters `implicitOnly`, `lossy`, `from` and `to` match only conversion findings. Arguments are `path` (required), `lang`, `schema`, `lengthSemantics`, `kind`, `site`, `category`, `trait`, `severity`, `member`, `fact`, `implicitOnly`, `lossy`, `from`, `to`, `limit` and `cursor`. The result is the `poly analyze` JSON with `page`; refusals and paging follow `poly_conversions`.
+`poly_analyze` lists every analysis finding the command lists by default: implicit lossy/cross-family conversion diagnostics (`CNV0001`) and failure-path findings (`FLP...`), with their `diagnostics` projection in the same count and order. Kinds are attributes, filtered by `kind`, `site`, `category`, `trait`, `severity`, `member` and `fact` (fact kind), and conversion-only filters `implicitOnly`, `lossy`, `from` and `to` match only conversion findings. Arguments are `path` (required), `language`, `schema`, `lengthSemantics`, `kind`, `site`, `category`, `trait`, `severity`, `member`, `fact`, `implicitOnly`, `lossy`, `from`, `to`, `limit` and `cursor`. The result is the `poly analyze` JSON with `page`; refusals and paging follow `poly_conversions`.
 
 The host answers the tools (`PolyMcpHost.RunAsync(conversions:, analyze:)`, `ConversionsRequest` → `ConversionsAnswer`, `AnalyzeRequest` → `AnalyzeAnswer`); `Poly.Mcp` references no front end and checks no path.
 

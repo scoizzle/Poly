@@ -63,4 +63,67 @@ public class AnalyzeToolTests {
             await Assert.That((bool?)refused["isError"]).IsTrue().Because(row);
         }
     }
+
+    [Test]
+    public async Task Project_IsRefusedByDefault_AndOptInResolvesItsEvaluationInsideTheRoot() {
+        var root = await ProjectFixture.RestoredAsync();
+
+        using (var plain = await StartAsync("--code-root", root)) {
+            await plain.InitializeAsync();
+            var refused = (await plain.CallAsync("tools/call", new JsonObject {
+                ["name"] = "poly_analyze",
+                ["arguments"] = new JsonObject { ["path"] = "App.csproj" },
+            }))["result"]!;
+            await Assert.That((bool?)refused["isError"]).IsTrue();
+            await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo("PATH_REFUSED");
+        }
+
+        using var host = await StartAsync("--code-root", root, "--allow-project-eval");
+        await host.InitializeAsync();
+        var answer = (await host.CallAsync("tools/call", new JsonObject {
+            ["name"] = "poly_analyze",
+            ["arguments"] = new JsonObject { ["path"] = "App.csproj", ["language"] = "csharp" },
+        }))["result"]!;
+        await Assert.That((bool?)answer["isError"] ?? false).IsFalse().Because(answer.ToJsonString());
+        var page = answer["structuredContent"]!;
+        await Assert.That((bool)page["coverage"]!["complete"]!).IsTrue().Because(page["coverage"]!.ToJsonString());
+        var finding = page["findings"]!.AsArray().Single()!;
+        await Assert.That(((string)finding["source"]!, (string)finding["target"]!)).IsEqualTo(("long", "float"));
+        await Assert.That((int)page["coverage"]!["totals"]!["documents"]!).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task WithOptIn_PathTraversalAndCompileItemsOutsideTheRoot_AreRefused() {
+        var root = await ProjectFixture.RestoredAsync();
+        using var host = await StartAsync("--code-root", root, "--allow-project-eval");
+        await host.InitializeAsync();
+
+        foreach (var path in (string[])["../secret.cs", "Escape.csproj"]) {
+            var refused = (await host.CallAsync("tools/call", new JsonObject {
+                ["name"] = "poly_analyze",
+                ["arguments"] = new JsonObject { ["path"] = path, ["language"] = "csharp" },
+            }))["result"]!;
+            await Assert.That((bool?)refused["isError"]).IsTrue().Because(path);
+            await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo("PATH_REFUSED").Because(path);
+        }
+    }
+
+    [Test]
+    public async Task Tools_PublishUnifiedCamelCaseArguments_IncludingLanguage() {
+        using var host = await StartAsync("--code-root", HostingTestSupport.TempDir());
+        await host.InitializeAsync();
+        var tools = await host.ToolsListAsync();
+        foreach (var tool in tools) {
+            var properties = tool["inputSchema"]!["properties"]!.AsObject();
+            foreach (var property in properties) {
+                await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(property.Key, "^[a-z][a-zA-Z0-9]*$")).IsTrue()
+                    .Because($"{tool["name"]}:{property.Key}");
+                await Assert.That(property.Key).IsNotEqualTo("lang").Because($"{tool["name"]} must use language");
+            }
+        }
+        foreach (var name in (string[])["poly_analyze", "poly_conversions"]) {
+            var properties = tools.Single(tool => (string)tool["name"]! == name)["inputSchema"]!["properties"]!.AsObject();
+            await Assert.That(properties.ContainsKey("language")).IsTrue().Because(name);
+        }
+    }
 }

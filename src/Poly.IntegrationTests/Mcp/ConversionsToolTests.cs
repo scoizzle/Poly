@@ -77,4 +77,50 @@ public class ConversionsToolTests {
             await Assert.That(run.Stdout).IsEmpty();
         }
     }
+
+    [Test]
+    public async Task Project_IsRefusedByDefault_AndOptInResolvesItsEvaluationInsideTheRoot() {
+        var root = await ProjectFixture.RestoredAsync();
+
+        using (var plain = await StartAsync("--code-root", root)) {
+            await plain.InitializeAsync();
+            var refused = (await plain.CallAsync("tools/call", new JsonObject {
+                ["name"] = "poly_conversions",
+                ["arguments"] = new JsonObject { ["path"] = "App.csproj" },
+            }))["result"]!;
+            await Assert.That((bool?)refused["isError"]).IsTrue();
+            await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo("PATH_REFUSED");
+        }
+
+        using var host = await StartAsync("--code-root", root, "--allow-project-eval");
+        await host.InitializeAsync();
+        var answer = (await host.CallAsync("tools/call", new JsonObject {
+            ["name"] = "poly_conversions",
+            ["arguments"] = new JsonObject { ["path"] = "App.csproj", ["language"] = "csharp" },
+        }))["result"]!;
+        await Assert.That((bool?)answer["isError"] ?? false).IsFalse().Because(answer.ToJsonString());
+        var page = answer["structuredContent"]!;
+        var conversions = page["conversions"]!.AsArray();
+        await Assert.That(conversions.Any(static fact =>
+            (string)fact!["source"]! == "long" && (string)fact["target"]! == "float")).IsTrue().Because(page.ToJsonString());
+        await Assert.That(page["coverage"]!["entries"]!.AsArray().All(static entry =>
+            !((string)entry!["code"]!).StartsWith("CS", StringComparison.Ordinal))).IsTrue().Because(page["coverage"]!.ToJsonString());
+        await Assert.That((int)page["coverage"]!["totals"]!["documents"]!).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task WithOptIn_PathTraversalAndCompileItemsOutsideTheRoot_AreRefused() {
+        var root = await ProjectFixture.RestoredAsync();
+        using var host = await StartAsync("--code-root", root, "--allow-project-eval");
+        await host.InitializeAsync();
+
+        foreach (var path in (string[])["../secret.cs", "Escape.csproj"]) {
+            var refused = (await host.CallAsync("tools/call", new JsonObject {
+                ["name"] = "poly_conversions",
+                ["arguments"] = new JsonObject { ["path"] = path, ["language"] = "csharp" },
+            }))["result"]!;
+            await Assert.That((bool?)refused["isError"]).IsTrue().Because(path);
+            await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo("PATH_REFUSED").Because(path);
+        }
+    }
 }

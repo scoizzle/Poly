@@ -101,11 +101,13 @@ internal sealed record PackageInput(string Path) {
     private async Task<SourcePackageRequest> CSharpRequestAsync(string full, bool isDirectory, CancellationToken cancellationToken) {
         var extension = isDirectory ? "" : System.IO.Path.GetExtension(full).ToLowerInvariant();
         if (extension == ".csproj") {
-            if (Within is not null)
-                throw new PathRefusedException($"a .csproj is not read here, because evaluating it runs its build logic; name its directory instead: {Path}");
+            if (Within is { AllowProjectEvaluation: false })
+                throw new PathRefusedException($"a .csproj is not read here, because evaluating it runs its build logic; start the server with --allow-project-eval or name its directory instead: {Path}");
             if (References.Count > 0 || LangVersion is not null || Defines.Count > 0)
                 throw new PackageInputException("--reference, --lang-version and --define are for a file or directory; a project states its own.");
-            var project = await ProjectEvaluation.RunAsync(full, Framework, cancellationToken);
+            var project = Within is { } root && root.AllowProjectEvaluation
+                ? await root.EvaluateProject(full, Framework, cancellationToken)
+                : await ProjectEvaluation.RunAsync(full, Framework, cancellationToken);
             return Request(System.IO.Path.GetFileNameWithoutExtension(full), System.IO.Path.GetDirectoryName(full)!,
                 project.Documents, project.References, project.Options, ".cs");
         }

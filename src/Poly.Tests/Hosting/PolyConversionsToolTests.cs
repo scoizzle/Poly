@@ -32,11 +32,13 @@ public class PolyConversionsToolTests {
     private static ConversionsRequest Request(string path, params string[] schemas) =>
         new(path, null, schemas, null, false, [], [], [], null, null, null, null);
 
-    private static async Task<JsonNode> Answer(string root, ConversionsRequest request) =>
-        JsonNode.Parse((await new ConversionsTool(_queries, new CodeRoot(root)).AnswerAsync(request, default)).Json.GetRawText())!;
+    private static async Task<JsonNode> Answer(CodeRoot root, ConversionsRequest request) =>
+        JsonNode.Parse((await new ConversionsTool(_queries, root).AnswerAsync(request, default)).Json.GetRawText())!;
+
+    private static Task<JsonNode> Answer(string root, ConversionsRequest request) => Answer(new CodeRoot(root), request);
 
     /// <summary>The refusal's code, or null when there is an answer.</summary>
-    private static async Task<string?> RefusalOf(string root, ConversionsRequest request) {
+    private static async Task<string?> RefusalOf(CodeRoot root, ConversionsRequest request) {
         try {
             await Answer(root, request);
             return null;
@@ -45,6 +47,8 @@ public class PolyConversionsToolTests {
             return refusal.ErrorCode;
         }
     }
+
+    private static Task<string?> RefusalOf(string root, ConversionsRequest request) => RefusalOf(new CodeRoot(root), request);
 
     private static string Demo() => Tree(("db/demo_pkg.pkb", PlSqlFixtures.Demo), ("s.sql", PlSqlSchemaFixture.Ddl));
 
@@ -239,6 +243,85 @@ public class PolyConversionsToolTests {
         File.Delete(Path.Combine(root, "UPPER.CSPROJ"));
         await Assert.That((bool)(await Answer(root, Request("src")))["coverage"]!["complete"]!).IsFalse().Because("the using is stated outside the root");
         await Assert.That((bool)(await Answer(outer, Request("root/src")))["coverage"]!["complete"]!).IsTrue();
+    }
+
+    [Test]
+    public async Task Project_WithOptIn_UsesItsEvaluatedDocumentsReferencesAndOptions() {
+        const string source = """
+            #if POLY_PROJECT
+            public class C {
+              public List<int> Items = new();
+              public object M(string? s) => s;
+              public float F(long x) => x;
+            }
+            #endif
+            """;
+        var root = Tree(("App.csproj", "<Project />"), ("src/a.cs", source), ("outside.cs", "class O { }"));
+        var calls = new List<(string Project, string? Framework)>();
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (project, framework, _) => {
+            calls.Add((project, framework));
+            return Task.FromResult(new ProjectEvaluation(
+                ["src/a.cs"], [typeof(object).Assembly.Location],
+                new Dictionary<string, string> {
+                    [RoslynCSharpFrontEnd.DefineConstantsOption] = "POLY_PROJECT",
+                    [RoslynCSharpFrontEnd.NullableOption] = "enable",
+                    [RoslynCSharpFrontEnd.GlobalUsingsOption] = "System.Collections.Generic",
+                    [RoslynCSharpFrontEnd.OutputKindOption] = "library",
+                }));
+        });
+
+        var input = new PackageInput("App.csproj") { Within = codeRoot };
+        var (language, request) = await input.ToRequestAsync(default);
+        await Assert.That(language).IsEqualTo("csharp");
+        await Assert.That(string.Join(' ', request.Documents)).IsEqualTo("src/a.cs");
+        await Assert.That(request.References).Contains(typeof(object).Assembly.Location);
+        await Assert.That(request.Options[RoslynCSharpFrontEnd.DefineConstantsOption]).IsEqualTo("POLY_PROJECT");
+        await Assert.That(request.Options[RoslynCSharpFrontEnd.NullableOption]).IsEqualTo("enable");
+        await Assert.That(request.Options[RoslynCSharpFrontEnd.GlobalUsingsOption]).IsEqualTo("System.Collections.Generic");
+        await Assert.That(request.Options[RoslynCSharpFrontEnd.OutputKindOption]).IsEqualTo("library");
+
+        var answer = await Answer(codeRoot, Request("App.csproj"));
+
+        await Assert.That(calls.Count).IsEqualTo(2);
+        await Assert.That(calls.All(call => call.Project == Path.Combine(codeRoot.FullPath, "App.csproj") && call.Framework is null)).IsTrue();
+        await Assert.That((int)answer["coverage"]!["totals"]!["documents"]!).IsEqualTo(1);
+        await Assert.That(answer["coverage"]!["entries"]!.AsArray().All(static entry =>
+            (string?)entry!["code"] is not "CS0103" and not "CS0246" and not "CS8632")).IsTrue()
+            .Because(answer["coverage"]!.ToJsonString());
+        var facts = answer["conversions"]!.AsArray();
+        await Assert.That(facts.Any(static fact => (string)fact!["source"]! == "long" && (string)fact["target"]! == "float")).IsTrue();
+    }
+
+    [Test]
+    public async Task Project_WithoutOptIn_IsRefusedWithoutEvaluating() {
+        var root = Tree(("App.csproj", "<Project />"), ("a.cs", "class C { }"));
+        var called = false;
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: false, evaluateProject: (_, _, _) => {
+            called = true;
+            return Task.FromResult(new ProjectEvaluation(["a.cs"], [], new()));
+        });
+
+        await Assert.That(await RefusalOf(codeRoot, Request("App.csproj"))).IsEqualTo("PATH_REFUSED");
+        await Assert.That(called).IsFalse();
+    }
+
+    [Test]
+    public async Task Project_WithOptIn_CompileItemOutsideTheRoot_IsRefused() {
+        var outer = Tree(("secret.cs", "class S { }"), ("root/App.csproj", "<Project />"), ("root/a.cs", "class C { }"));
+        var root = Path.Combine(outer, "root");
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (_, _, _) =>
+            Task.FromResult(new ProjectEvaluation(["../secret.cs"], [], new())));
+
+        await Assert.That(await RefusalOf(codeRoot, Request("App.csproj"))).IsEqualTo("PATH_REFUSED");
+    }
+
+    [Test]
+    public async Task Project_WithOptIn_RequestedPathOutsideTheRoot_IsRefused() {
+        var outer = Tree(("secret.cs", "class S { }"), ("root/App.csproj", "<Project />"));
+        var codeRoot = new CodeRoot(Path.Combine(outer, "root"), allowProjectEvaluation: true, evaluateProject: (_, _, _) =>
+            throw new InvalidOperationException("must not evaluate a path outside the root"));
+
+        await Assert.That(await RefusalOf(codeRoot, Request("../secret.cs"))).IsEqualTo("PATH_REFUSED");
     }
 
     [Test]

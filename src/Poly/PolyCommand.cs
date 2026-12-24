@@ -199,12 +199,16 @@ internal static class PolyCommand {
                 result.AddError("--code-root is given once.");
         });
         command.Options.Add(codeRoot);
+        var allowProjectEval = new Option<bool>("--allow-project-eval") {
+            Description = "With --code-root, let poly_conversions and poly_analyze evaluate .csproj files inside the root with MSBuild, obtaining project references, ImplicitUsings, DefineConstants and Nullable. Off by default: a .csproj is then refused.",
+        };
+        command.Options.Add(allowProjectEval);
         command.SetAction(async (parseResult, cancellationToken) => {
             Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null;
             Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null;
             if (LastValue(parseResult, codeRoot) is { } directory) {
                 try {
-                    var root = new CodeRoot(directory);
+                    var root = new CodeRoot(directory, allowProjectEvaluation: parseResult.GetValue(allowProjectEval));
                     conversions = new ConversionsTool(Conversions(), root).AnswerAsync;
                     analyze = new AnalyzeTool(Analyze(), root).AnswerAsync;
                 }

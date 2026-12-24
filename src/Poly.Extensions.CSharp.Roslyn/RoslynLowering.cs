@@ -1473,10 +1473,20 @@ internal sealed partial class RoslynLowering {
         var anchor = syntaxArguments.Count > 0 ? syntaxArguments[0] : null;
         for (var i = 0; i <= last; i++) {
             if (slots[i] is null && anchor is not null)
-                slots[i] = Stamp(new Default(), anchor, ConversionSites.Argument, type: parameters[i].Type);
+                slots[i] = OmittedArgument(anchor, parameters[i]);
         }
         arguments = [.. prefix, .. slots.Take(last + 1).Select(static slot => slot!)];
         return true;
+    }
+
+    private Node OmittedArgument(SyntaxNode anchor, IParameterSymbol parameter) {
+        if (parameter.Type is { TypeKind: not TypeKind.Enum } type
+            && parameter.HasExplicitDefaultValue && parameter.ExplicitDefaultValue is { } value
+            && value is bool or char or string or sbyte or byte or short or ushort or int or uint or long or ulong
+                or float or double or decimal) {
+            return Stamp(new Constant(value), anchor, ConversionSites.Argument, type: type);
+        }
+        return Stamp(new Default(), anchor, ConversionSites.Argument, type: parameter.Type);
     }
 
     private Node Unsupported(SyntaxNode syntax, string role, params Node[] operands) {

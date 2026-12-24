@@ -466,25 +466,58 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     }
 
     /// <summary>
-    /// A C# handler that uses the caught exception (including capturing it for a later rethrow, converting it to a
-    /// diagnostic, or logging it) or writes a member as its fallback is handling the failure, not silently swallowing it.
+    /// A C# handler that passes the caught exception to a call, stores it, returns it, or rethrows it is handling the
+    /// failure, not silently swallowing it. A conditional or read-only use (for example a message inside an
+    /// <c>if (verbose)</c> log, or <c>e.Message</c> discarded into a local) does not handle every path.
     /// </summary>
     private static bool HandlesCSharpFailure(AnalysisContext context, CatchClause clause) {
-        if (clause.Body is not { } body)
+        if (clause.Body is not { } body || string.IsNullOrEmpty(clause.VariableName))
             return false;
-        var variable = clause.VariableName;
-        var pending = new Stack<Node>([body]);
-        while (pending.TryPop(out var node)) {
-            if (node is Variable named && !string.IsNullOrEmpty(variable)
-                && string.Equals(named.Name, variable, StringComparison.Ordinal))
-                return true;
-            if (node is Assignment { Destination: Member destination }
-                && context.GetResolvedMember(destination) is ITypeProperty)
-                return true;
-            foreach (var child in node.Children)
-                pending.Push(child);
+        return Visit(body, conditional: false, argument: false, returned: false, assignedValue: false, underMember: false);
+
+        bool Visit(
+            Node node, bool conditional, bool argument, bool returned, bool assignedValue, bool underMember) {
+            if (node is Variable named && string.Equals(named.Name, clause.VariableName, StringComparison.Ordinal))
+                return !conditional && (argument || returned || (assignedValue && !underMember));
+            var nextConditional = conditional || node is IfStatement or Conditional or SwitchStatement or SwitchExpression
+                or WhileLoop or DoWhileLoop or ForLoop or ForEachLoop or Lambda;
+            var nextReturned = returned || node is Return or ThrowStatement or ThrowExpression;
+            switch (node) {
+                case Invoke invoke:
+                    if (Visit(invoke.Delegate, nextConditional, argument, nextReturned, assignedValue, underMember))
+                        return true;
+                    foreach (var typeArgument in invoke.TypeArguments)
+                        if (Visit(typeArgument, nextConditional, argument, nextReturned, assignedValue, underMember))
+                            return true;
+                    foreach (var item in invoke.Arguments)
+                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember))
+                            return true;
+                    return false;
+                case New created:
+                    if (Visit(created.Type, nextConditional, argument, nextReturned, assignedValue, underMember))
+                        return true;
+                    foreach (var item in created.Arguments)
+                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember))
+                            return true;
+                    return false;
+                case TargetTypedNew target:
+                    foreach (var item in target.Arguments)
+                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember))
+                            return true;
+                    return false;
+                case Assignment assignment:
+                    if (Visit(assignment.Destination, nextConditional, argument, nextReturned, false, underMember))
+                        return true;
+                    return Visit(assignment.Value, nextConditional, argument, nextReturned, true, false);
+                case Member member:
+                    return Visit(member.Value, nextConditional, argument, nextReturned, assignedValue, true);
+                default:
+                    foreach (var child in node.Children)
+                        if (Visit(child, nextConditional, argument, nextReturned, assignedValue, underMember))
+                            return true;
+                    return false;
+            }
         }
-        return false;
     }
 
     private static FailurePathObservation NormalObservation(FailurePathFlow flow) {

@@ -35,10 +35,53 @@ internal sealed record ProjectEvaluation(
         }
         try {
             using var json = JsonDocument.Parse(stdout);
-            return Read(project, json.RootElement, selectedConfiguration, framework);
+            var root = json.RootElement;
+            var visibleNames = root.TryGetProperty("Items", out var items)
+                && items.TryGetProperty("CompilerVisibleProperty", out var visible)
+                ? visible.EnumerateArray()
+                    .Select(static item => item.TryGetProperty("Identity", out var identity) ? identity.GetString() : null)
+                    .Where(static name => !string.IsNullOrWhiteSpace(name))
+                    .Select(static name => name!)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToList()
+                : [];
+            Dictionary<string, string> buildProperties = visibleNames.Count == 0
+                ? []
+                : await ReadCompilerVisiblePropertiesAsync(project, selectedConfiguration, framework, visibleNames, cancellationToken);
+            return Read(project, root, selectedConfiguration, framework, buildProperties);
         }
         catch (JsonException) {
             throw Failure(project, stdout);
+        }
+    }
+
+    private static async Task<Dictionary<string, string>> ReadCompilerVisiblePropertiesAsync(
+        string project, string configuration, string? framework, List<string> names, CancellationToken cancellationToken) {
+        List<string> arguments = [$"-p:Configuration={configuration}"];
+        if (framework is not null)
+            arguments.Add($"-p:TargetFramework={framework}");
+        foreach (var name in names)
+            arguments.Add($"-getProperty:{name}");
+        var (exitCode, stdout, _) = await MSBuildAsync(project, arguments, cancellationToken);
+        if (exitCode != 0)
+            return [];
+        try {
+            var values = new Dictionary<string, string>(StringComparer.Ordinal);
+            if (names.Count == 1 && !stdout.TrimStart().StartsWith('{')) {
+                PackageInput.Add(values, names[0], stdout.Trim());
+                return values;
+            }
+            using var json = JsonDocument.Parse(stdout);
+            if (!json.RootElement.TryGetProperty("Properties", out var properties))
+                return [];
+            foreach (var name in names) {
+                if (properties.TryGetProperty(name, out var value) && value.GetString() is { Length: > 0 } text)
+                    PackageInput.Add(values, name, text);
+            }
+            return values;
+        }
+        catch (JsonException) {
+            return [];
         }
     }
 
@@ -53,7 +96,7 @@ internal sealed record ProjectEvaluation(
         string[] configurations;
         try {
             configurations = [.. Directory.EnumerateDirectories(bin)
-                .Where(static directory => Directory.EnumerateFiles(directory, "*.dll", SearchOption.AllDirectories).Any())
+                .Where(directory => HasBuiltOutput(directory))
                 .Select(Path.GetFileName)
                 .Where(static name => !string.IsNullOrWhiteSpace(name))
                 .Select(static name => name!)];
@@ -65,11 +108,23 @@ internal sealed record ProjectEvaluation(
             return "Debug";
         if (configurations.Contains("Release", StringComparer.OrdinalIgnoreCase))
             return "Release";
-        return configurations.Order(StringComparer.Ordinal).First();
+        return configurations.Length == 1 ? configurations[0] : "Debug";
     }
 
+    private static bool HasBuiltOutput(string configurationDirectory) {
+        if (Directory.EnumerateFiles(configurationDirectory, "*.dll", SearchOption.TopDirectoryOnly).Any())
+            return true;
+        return Directory.EnumerateDirectories(configurationDirectory)
+            .Where(static directory => IsTargetFrameworkDirectory(Path.GetFileName(directory)))
+            .Any(static directory => Directory.EnumerateFiles(directory, "*.dll", SearchOption.AllDirectories).Any());
+    }
+
+    private static bool IsTargetFrameworkDirectory(string directoryName) =>
+        directoryName.StartsWith("net", StringComparison.OrdinalIgnoreCase);
+
     private static ProjectEvaluation Read(
-        string project, JsonElement root, string configuration, string? framework) {
+        string project, JsonElement root, string configuration, string? framework,
+        IReadOnlyDictionary<string, string> buildProperties) {
         var properties = root.GetProperty("Properties");
         // A design-time evaluation of an unrestored project succeeds and leaves its packages out without a word.
         if (Property("UsingMicrosoftNETSdk") == "true" && Property("ProjectAssetsFile") is { Length: > 0 } assets && !File.Exists(assets))
@@ -124,6 +179,8 @@ internal sealed record ProjectEvaluation(
             .ToList();
         if (razorDocuments.Count > 0)
             options["UnsupportedDocuments"] = string.Join(PathListSeparator, razorDocuments);
+        if (buildProperties.Count > 0)
+            options["BuildProperties"] = JsonSerializer.Serialize(buildProperties);
         return new(
             // The generated file holds exactly the Using items above.
             [.. Items("Compile").Where(item => Text(item, "Identity") != Property("GeneratedGlobalUsingsFile"))

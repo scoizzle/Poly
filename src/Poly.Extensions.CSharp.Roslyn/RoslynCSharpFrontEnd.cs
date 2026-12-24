@@ -217,6 +217,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         IReadOnlyList<string> unsupportedDocuments, CancellationToken cancellationToken) {
         var members = trees.ToDictionary(static tree => tree, static _ => new HashSet<string>(StringComparer.Ordinal));
         var seen = new HashSet<(SyntaxTree?, string)>();
+        var seenRazor = new HashSet<(SyntaxTree, string)>();
         var razorStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var razorDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var document in unsupportedDocuments.Where(static path => path.EndsWith(".razor", StringComparison.OrdinalIgnoreCase))) {
@@ -230,11 +231,16 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             .OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start).ThenBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)) {
             // An error in the synthetic global usings belongs to no document either.
             var tree = error.Location.SourceTree is { } located && members.ContainsKey(located) ? located : null;
-            if (hasRazor && tree is not null && error.Id is "CS0234" or "CS0246"
-                && IsRazorGeneratedSymbolError(tree, error, razorStems, razorDirectories, cancellationToken)) {
-                if (seen.Add((tree, error.Id)))
+            var root = tree?.GetRoot(cancellationToken);
+            var model = tree is null ? null : compilation.GetSemanticModel(tree);
+            var span = error.Location.SourceSpan;
+            if (hasRazor && tree is not null && root is not null && model is not null
+                && error.Id is "CS0234" or "CS0246"
+                && IsRazorGeneratedSymbolError(root, span, razorStems, razorDirectories, cancellationToken)) {
+                if (seenRazor.Add((tree, error.Id)))
                     ledger.Add(new(CoverageEntryKind.Excluded, "razor-generated-symbol", error.Id,
                         Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
+                MarkMember(tree, root, model, span);
                 continue;
             }
             if (seen.Add((tree, error.Id)))
@@ -242,11 +248,13 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     ? new(CoverageEntryKind.ConstructNotWalked, "compilation", error.Id)
                     : new(CoverageEntryKind.DocumentHasErrors, "compilation", error.Id,
                         Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
-            if (tree is null)
+            if (tree is null || root is null || model is null)
                 continue;
-            var root = tree.GetRoot(cancellationToken);
-            var model = compilation.GetSemanticModel(tree);
-            var span = error.Location.SourceSpan;
+            MarkMember(tree, root, model, span);
+        }
+        return members;
+
+        void MarkMember(SyntaxTree tree, SyntaxNode root, SemanticModel model, TextSpan span) {
             Mark(root.FindNode(span));
             // A missing token is reported where the next one starts, which can be past the member that lacks it.
             if (span.Start > 0)
@@ -257,21 +265,20 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     members[tree].Add(member);
             }
         }
-        return members;
     }
 
     private static bool IsRazorGeneratedSymbolError(
-        SyntaxTree tree, Diagnostic error, HashSet<string> razorStems, HashSet<string> razorDirectories,
+        SyntaxNode root, TextSpan span, HashSet<string> razorStems, HashSet<string> razorDirectories,
         CancellationToken cancellationToken) {
-        var span = error.Location.SourceSpan;
-        var root = tree.GetRoot(cancellationToken);
-        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var token in root.DescendantTokens(span))
-            if (token.IsKind(SyntaxKind.IdentifierToken))
-                tokens.Add(token.ValueText);
-        if (tokens.Count == 0)
-            tokens.Add(root.FindToken(Math.Min(span.Start, root.FullSpan.End)).ValueText);
-        return tokens.Any(token => razorStems.Contains(token) || razorDirectories.Contains(token));
+        var name = root.DescendantTokens(span)
+            .Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
+            .Select(static token => token.ValueText)
+            .LastOrDefault();
+        if (string.IsNullOrEmpty(name)) {
+            var token = root.FindToken(Math.Min(span.Start, Math.Max(0, root.FullSpan.End - 1)));
+            name = token.IsKind(SyntaxKind.IdentifierToken) ? token.ValueText : "";
+        }
+        return !string.IsNullOrEmpty(name) && (razorStems.Contains(name) || razorDirectories.Contains(name));
     }
 
     private static AssemblyMetadata? Load(string path, out string code) {

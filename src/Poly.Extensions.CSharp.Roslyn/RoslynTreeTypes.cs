@@ -688,17 +688,22 @@ internal sealed class RoslynTypeSystem(CSharpCompilation compilation) : ITypeSys
     private ConversionTraits TupleElementTraits(ITypeSymbol source, ITypeSymbol target) {
         var sourceUnderlying = NullableUnderlying(source);
         var targetUnderlying = NullableUnderlying(target);
+        var nullableUnwrap = IsNullableType(source) && !IsNullableType(target);
         if (SymbolEqualityComparer.Default.Equals(sourceUnderlying, targetUnderlying))
-            return ConversionTraits.None;
+            return nullableUnwrap ? ConversionTraits.MayFail : ConversionTraits.None;
         var elementSource = ShapeOfSymbol(sourceUnderlying);
         var elementTarget = ShapeOfSymbol(targetUnderlying);
+        var traits = nullableUnwrap ? ConversionTraits.MayFail : ConversionTraits.None;
         if (elementSource is not null and not PrimitiveShape.Boolean
             && elementTarget is not null and not PrimitiveShape.Boolean)
-            return CSharpConversionNames.NumericTraits(elementSource, elementTarget);
+            return traits | CSharpConversionNames.NumericTraits(elementSource, elementTarget);
         if (sourceUnderlying.TypeKind is TypeKind.Enum || targetUnderlying.TypeKind is TypeKind.Enum)
-            return CSharpConversionNames.EnumTraits(elementSource, elementTarget, false);
-        return ConversionTraits.None;
+            return traits | CSharpConversionNames.EnumTraits(elementSource, elementTarget, false);
+        return traits;
     }
+
+    private static bool IsNullableType(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
 
     private static ITypeSymbol NullableUnderlying(ITypeSymbol type) =>
         type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable

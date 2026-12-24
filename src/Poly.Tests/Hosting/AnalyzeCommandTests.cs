@@ -409,6 +409,9 @@ public class AnalyzeCommandTests {
         await Assert.That(Run(Fake(), partial, "--fail-on", "coverage", "--json").Exit).IsEqualTo(1);
         await Assert.That(Run(Fake(), partial, "--require-complete", "--json").Exit).IsEqualTo(1);
         await Assert.That(Run(Fake(), partial, "--fail-on", "both", "--json").Exit).IsEqualTo(1);
+        var partialNoFindings = new FakeFrontEnd([], [], _entries);
+        await Assert.That(Run(partialNoFindings, partial, "--fail-on", "findings", "--json").Exit).IsEqualTo(3);
+        await Assert.That(Run(partialNoFindings, partial, "--fail-on", "both", "--json").Exit).IsEqualTo(1);
 
         var completeWithFindings = Package(("a.cs", ""));
         var completeFake = new FakeFrontEnd(_conversions, _failures);

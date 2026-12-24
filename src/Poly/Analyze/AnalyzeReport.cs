@@ -86,8 +86,15 @@ internal static class AnalyzeReport {
     }
 
     internal static string Json(
-        AnalyzeQueryAnswer answer, bool summaryOnly = false, IReadOnlyList<AnalysisFinding>? listed = null) =>
-        JsonSerializer.Serialize(Model(answer, listed ?? answer.Matched, summaryOnly), JsonOptions) + "\n";
+        AnalyzeQueryAnswer answer, bool summaryOnly = false, IReadOnlyList<AnalysisFinding>? listed = null,
+        int? listedCount = null) {
+        var model = Model(answer, listed ?? answer.Matched, summaryOnly);
+        if (listedCount is not { } count)
+            return JsonSerializer.Serialize(model, JsonOptions) + "\n";
+        var json = JsonSerializer.SerializeToNode(model, JsonOptions)!.AsObject();
+        json["listed"] = count;
+        return JsonSerializer.Serialize(json, JsonOptions) + "\n";
+    }
 
     /// <summary>The command's JSON with only <paramref name="listed"/> of the matched findings, and where they are among them.</summary>
     internal static JsonElement JsonPage(AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, int offset, string? nextCursor) {

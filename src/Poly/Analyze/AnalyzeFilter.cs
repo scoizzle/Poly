@@ -100,7 +100,9 @@ internal sealed record AnalyzeFilter {
 
     private static bool MatchesPath(string document, string pattern) {
         var normalizedDocument = document.Replace('\\', '/');
-        var normalizedPattern = pattern.Replace('\\', '/').TrimStart('.', '/');
+        var normalizedPattern = pattern.Replace('\\', '/');
+        while (normalizedPattern.StartsWith("./", StringComparison.Ordinal))
+            normalizedPattern = normalizedPattern[2..];
         if (normalizedPattern.Length == 0)
             return true;
         if (normalizedDocument.Equals(normalizedPattern, StringComparison.OrdinalIgnoreCase))

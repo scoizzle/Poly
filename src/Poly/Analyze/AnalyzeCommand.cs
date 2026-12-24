@@ -151,12 +151,14 @@ internal static class AnalyzeCommand {
                 IReadOnlyList<AnalysisFinding> listed = selectedLimit is { } max && max < answer.Matched.Count
                     ? [.. answer.Matched.Take(max)]
                     : answer.Matched;
-                var note = selectedLimit is { } cap && cap < answer.Matched.Count && listed.Count > 0
+                var truncated = selectedLimit is { } cap && cap < answer.Matched.Count;
+                var note = truncated && !summaryOnly && listed.Count > 0
                     ? $"Listed: 1 to {listed.Count} of {answer.Matched.Count}"
                     : null;
                 var selectedFormat = parseResult.GetValue(json) ? "json" : PolyCommand.LastValue(parseResult, format);
                 stdout.Write(selectedFormat switch {
-                    "json" => AnalyzeReport.Json(answer, summaryOnly, listed),
+                    "json" => AnalyzeReport.Json(answer, summaryOnly, listed,
+                        truncated && !summaryOnly ? listed.Count : null),
                     "sarif" => AnalyzeReport.Sarif(answer, summaryOnly ? [] : listed),
                     _ => AnalyzeReport.Text(answer, listed, note, summaryOnly),
                 });
@@ -165,7 +167,7 @@ internal static class AnalyzeCommand {
                 if (failFindings || failCoverage) {
                     var failed = (failFindings && answer.Matched.Count > 0)
                         || (failCoverage && !answer.Result.Coverage.IsComplete);
-                    return failed ? 1 : 0;
+                    return failed ? 1 : answer.Result.Coverage.IsComplete ? 0 : 3;
                 }
                 return answer.Result.Coverage.IsComplete ? 0 : 3;
             }

@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 
@@ -9,12 +11,14 @@ namespace Poly.Extensions.CSharp.Roslyn;
 internal sealed record CompilationSettings(
     CSharpParseOptions Parse, NullableContextOptions Nullable, string GlobalUsings, bool IncludeExplicit, OutputKind? OutputKind,
     IReadOnlyList<string> SourceGeneratorAssemblies, IReadOnlyList<string> AdditionalFiles,
-    IReadOnlyList<string> UnsupportedDocuments, string RootNamespace, string AssemblyName) {
+    IReadOnlyList<string> UnsupportedDocuments, string RootNamespace, string AssemblyName,
+    IReadOnlyDictionary<string, string> BuildProperties) {
     internal const string SourceGeneratorsOption = "SourceGenerators";
     internal const string AdditionalFilesOption = "AdditionalFiles";
     internal const string UnsupportedDocumentsOption = "UnsupportedDocuments";
     internal const string RootNamespaceOption = "RootNamespace";
     internal const string AssemblyNameOption = "AssemblyName";
+    internal const string BuildPropertiesOption = "BuildProperties";
 
     public static CompilationSettings Read(SourcePackageRequest request) {
         var language = LanguageVersion.Preview;
@@ -25,6 +29,7 @@ internal sealed record CompilationSettings(
         IReadOnlyList<string> unsupported = [];
         var rootNamespace = "";
         var assemblyName = "";
+        IReadOnlyDictionary<string, string> buildProperties = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (name, value) in request.Options) {
             switch (name) {
                 case RoslynCSharpFrontEnd.LangVersionOption:
@@ -72,6 +77,15 @@ internal sealed record CompilationSettings(
                 case AssemblyNameOption:
                     assemblyName = value;
                     break;
+                case BuildPropertiesOption:
+                    try {
+                        buildProperties = JsonSerializer.Deserialize<Dictionary<string, string>>(value)
+                            ?? new Dictionary<string, string>(StringComparer.Ordinal);
+                    }
+                    catch (JsonException) {
+                        throw Invalid();
+                    }
+                    break;
                 default:
                     throw new ArgumentException($"C# has no option '{name}'.", nameof(request));
             }
@@ -79,7 +93,7 @@ internal sealed record CompilationSettings(
             ArgumentException Invalid() => new($"'{value}' is not a value of the option '{name}'.", nameof(request));
         }
         return new(new CSharpParseOptions(language, preprocessorSymbols: symbols), nullable, usings, includeExplicit, output,
-            generators, additionalFiles, unsupported, rootNamespace, assemblyName);
+            generators, additionalFiles, unsupported, rootNamespace, assemblyName, buildProperties);
     }
 
     private static string[] Split(string value, params char[] separators) =>

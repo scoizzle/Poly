@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 using Poly.Compilation;
 using Poly.Extensions.Ingestion;
 using Poly.Hosting.Conversions;
@@ -57,7 +55,7 @@ internal static class PackageCheck {
             return 1;
         }
         if (options.Format == "json") {
-            stdout.WriteLine(DiagnosticFormat.ToJson(diagnostics).ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            stdout.WriteLine(CheckReport.Json(diagnostics));
         }
         else {
             foreach (var line in DiagnosticFormat.TextLines(diagnostics, options.Verbosity))

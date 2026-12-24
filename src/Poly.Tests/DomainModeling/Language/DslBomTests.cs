@@ -163,7 +163,7 @@ public class DslBomTests {
         var stderr = new StringWriter();
         var exit = PolyApp.Run(
             ["check", path, "--format", "json"], new StringReader(""), false, stdout, stderr);
-        var report = JsonNode.Parse(stdout.ToString())!.AsArray();
+        var report = JsonNode.Parse(stdout.ToString())!.AsObject()["diagnostics"]!.AsArray();
         return (exit, report.Select(d => DiagnosticFormat.FromJson(d!)).ToList());
     }
 

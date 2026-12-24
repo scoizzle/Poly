@@ -2388,7 +2388,7 @@ domain smoke
 Placeholder: entity {
   Name: Text
 }
-##### poly/src/Poly.RestApi/library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,sqlite,http]+implicit	printed	5452761F
+##### poly/src/Poly.RestApi/library.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Product	uses=[temporal,sqlite,http]+implicit	printed	E233F1BA
 domain Library
 uses sqlite
 uses http
@@ -2492,25 +2492,35 @@ Loan: entity {
   CheckedOutAt: DateTime
   DueDate: DateTime default(Now)
   ReturnedAt: DateTime optional
-  TimesRenewed: Number optional
+  TimesRenewed: Number default(0)
   book: one Book
   borrower: one Patron
   Active: stage {
     entry {
+      assign Status to "Active"
       assign CheckedOutAt to Now
     }
     Renew: action {
       assign DueDate to (DueDate + 14)
       assign TimesRenewed to (TimesRenewed + 1)
     }
+    MarkOverdue: action {
+      transition to Overdue
+    }
     Return: action {
       assign ReturnedAt to Now
+      assign Status to "Returned"
       transition to Returned
     }
   }
   Overdue: stage {
     entry {
-      assign CheckedOutAt to Now
+      assign Status to "Overdue"
+    }
+    Return: action {
+      assign ReturnedAt to Now
+      assign Status to "Returned"
+      transition to Returned
     }
   }
   Returned: stage {
@@ -2556,7 +2566,7 @@ PremiumPatron: entity {
   HasPriority: policy { PriorityAccess is true }
   UnlimitedItems: policy { (Tier is "Platinum" or PriorityAccess is true) }
 }
-##### poly/src/Poly.Samples.Fulfillment/fulfillment.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	D706DD35
+##### poly/src/Poly.Samples.Fulfillment/fulfillment.poly	document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds)); catalog=Core	uses=[temporal]+implicit	printed	97D8EC84
 domain Fulfillment
 
 ServiceLevel: enum {
@@ -2569,48 +2579,62 @@ ServiceLevel: enum {
 public entity Customer key(Code) {
   Code: Text length(1, 20)
   CreditLimit: Decimal range(0, 1000000)
-  Owed: Decimal range(0, 1000000) default(0)
-  Charge: action (amount: Decimal) {
-    assign Owed to (Owed + amount)
-  }
-  Refund: action (amount: Decimal) {
-    assign Owed to (Owed - amount)
+  Owed: Decimal default(0)
+  OwedInRange: policy { (Owed >= 0 and Owed <= 1000000) }
+  Active: stage
+    require OwedInRange {
+    Charge: action (amount: Decimal) {
+      assign Owed to (Owed + amount)
+    }
+    Refund: action (amount: Decimal) {
+      assign Owed to (Owed - amount)
+    }
   }
 }
 
 public entity StockItem key(Sku) {
   Sku: Text length(3, 20) pattern("^[A-Z0-9-]+$")
   UnitPrice: Decimal range(0, 100000)
-  Available: Number range(0, 1000000)
-  Reserved: Number range(0, 1000000) default(0)
+  Available: Number
+  Reserved: Number default(0)
   ReorderPoint: Number range(0, 1000000) default(0)
   NeedsReorder: policy { Available <= ReorderPoint }
-  Reserve: action (quantity: Number) {
-    assign Available to (Available - quantity)
-    assign Reserved to (Reserved + quantity)
-  }
-  Release: action (quantity: Number) {
-    assign Reserved to (Reserved - quantity)
-    assign Available to (Available + quantity)
-  }
-  Withdraw: action (quantity: Number) {
-    assign Reserved to (Reserved - quantity)
+  AvailableInRange: policy { (Available >= 0 and Available <= 1000000) }
+  ReservedInRange: policy { (Reserved >= 0 and Reserved <= 1000000) }
+  Active: stage
+    require AvailableInRange, ReservedInRange {
+    Reserve: action (quantity: Number) {
+      assign Available to (Available - quantity)
+      assign Reserved to (Reserved + quantity)
+    }
+    Release: action (quantity: Number) {
+      assign Reserved to (Reserved - quantity)
+      assign Available to (Available + quantity)
+    }
+    Withdraw: action (quantity: Number) {
+      assign Reserved to (Reserved - quantity)
+    }
   }
 }
 
 public entity Order key(Reference) {
   Reference: Text length(1, 20)
   Level: ServiceLevel default(Standard)
-  Subtotal: Decimal range(0, 1000000)
-  Discount: Decimal range(0, 1000000)
+  Subtotal: Decimal
+  Discount: Decimal
   Shipping: Decimal range(0, 1000)
-  Total: Decimal range(0, 1000000)
-  Tracking: Text optional length(4, 40)
+  Total: Decimal
+  Tracking: Text optional
   customer: one Customer
   lines: many owned OrderLine
   HasLines: policy { count lines > 0 }
   WithinCredit: policy { (customer Owed + Total) <= customer CreditLimit }
-  Draft: stage {
+  SubtotalInRange: policy { (Subtotal >= 0 and Subtotal <= 1000000) }
+  DiscountInRange: policy { (Discount >= 0 and Discount <= 1000000) }
+  TotalInRange: policy { (Total >= 0 and Total <= 1000000) }
+  TrackingValid: policy { ((Tracking is not null and Length(Tracking) >= 4) and Length(Tracking) <= 40) }
+  Draft: stage
+    require SubtotalInRange, DiscountInRange, TotalInRange {
     entry {
       assign Subtotal to 0
       assign Discount to 0
@@ -2652,29 +2676,39 @@ public entity Order key(Reference) {
       transition to Cancelled
     }
   }
-  Shipped: stage {
+  Shipped: stage
+    require TrackingValid {
   }
   Cancelled: stage {
   }
 }
 
 public entity OrderLine {
-  Quantity: Number range(1, 10000)
-  UnitPrice: Decimal range(0, 100000)
-  Amount: Decimal range(0, 1000000000)
+  Quantity: Number
+  UnitPrice: Decimal
+  Amount: Decimal
   item: one StockItem
   order: one Order
-  Priced: stage {
+  QuantityInRange: policy { (Quantity >= 1 and Quantity <= 10000) }
+  UnitPriceInRange: policy { (UnitPrice >= 0 and UnitPrice <= 100000) }
+  AmountInRange: policy { (Amount >= 0 and Amount <= 1000000000) }
+  StockAvailable: policy { Quantity <= item Available }
+  StockReserved: policy { Quantity <= item Reserved }
+  Priced: stage
+    require QuantityInRange, UnitPriceInRange, AmountInRange {
     entry {
       assign Amount to (Quantity * UnitPrice)
     }
-    Reserve: action {
+    Reserve: action
+      require StockAvailable {
       invoke item.Reserve(quantity: Quantity)
     }
-    Release: action {
+    Release: action
+      require StockReserved {
       invoke item.Release(quantity: Quantity)
     }
-    Withdraw: action {
+    Withdraw: action
+      require StockReserved {
       invoke item.Withdraw(quantity: Quantity)
     }
   }

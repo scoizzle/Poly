@@ -219,7 +219,10 @@ internal sealed class McpSessionStore(
         if (!_sessions.TryGetValue(sessionId, out var entry))
             return false;
         Interlocked.Exchange(ref entry.LastUsedTicks, NowTicks);
-        session = entry.State;
+        // State is an immutable snapshot replaced only under entry.Sync. A volatile reference read
+        // returns either the whole old state or the whole new one, never a torn one; a caller that
+        // gets the old state still runs against a complete domain/executor pair.
+        session = Volatile.Read(ref entry.State);
         return true;
     }
 

@@ -78,9 +78,12 @@ internal static class PolyCommand {
                     result.AddError("--target needs a value.");
             }
         });
-        var formatOption = FormatOption("Diagnostic output format: text or json (default text).");
+        var formatOption = FormatOption("Output format: text or json (default text). json prints an object with summary counts and a diagnostics array.");
         var warnOption = new Option<bool>("--warn-as-error") {
             Description = "Treat warnings as errors.",
+        };
+        var failOnWarningOption = new Option<bool>("--fail-on-warning") {
+            Description = "Treat warnings as errors (same as --warn-as-error).",
         };
         var verbosityOption = ValueOption("--verbosity", "Text verbosity: info or hint (default warning).");
         verbosityOption.Validators.Add(result => {
@@ -104,6 +107,7 @@ internal static class PolyCommand {
         command.Options.Add(targetOption);
         command.Options.Add(formatOption);
         command.Options.Add(warnOption);
+        command.Options.Add(failOnWarningOption);
         command.Options.Add(verbosityOption);
 
         Option<string[]>? languageOption = null;
@@ -150,7 +154,7 @@ internal static class PolyCommand {
                 Seed = LastValue(parseResult, seedOption),
                 Target = LastValue(parseResult, targetOption),
                 Format = LastValue(parseResult, formatOption) ?? "text",
-                WarnAsError = parseResult.GetValue(warnOption),
+                WarnAsError = parseResult.GetValue(warnOption) || parseResult.GetValue(failOnWarningOption),
                 Verbosity = LastValue(parseResult, verbosityOption) switch {
                     "info" or "information" => Severities.Information,
                     "hint" => Severities.Hint,

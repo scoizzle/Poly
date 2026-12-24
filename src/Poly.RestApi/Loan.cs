@@ -23,9 +23,8 @@ internal class Loan : Poly.Runtime.IActionScoped
     private bool __deferringStageNotifications;
     private int _notifyDepth;
     private Loan() { }
-    private Loan(string? status, DateTime dueDate, DateTime? returnedAt, long? timesRenewed, Book? book, Patron? borrower)
+    private Loan(DateTime dueDate, DateTime? returnedAt, long timesRenewed, Book? book, Patron? borrower)
     {
-        this.Status = status;
         this.DueDate = dueDate;
         this.ReturnedAt = returnedAt;
         this.TimesRenewed = timesRenewed;
@@ -37,7 +36,7 @@ internal class Loan : Poly.Runtime.IActionScoped
     public DateTime CheckedOutAt { get; private set; }
     public DateTime DueDate { get; private set; }
     public DateTime? ReturnedAt { get; private set; }
-    public long? TimesRenewed { get; private set; }
+    public long TimesRenewed { get; private set; }
     public Book? Book { get; private set; }
     public Patron? Borrower { get; private set; }
     public LoanStage CurrentStage { get; private set; }
@@ -85,6 +84,45 @@ internal class Loan : Poly.Runtime.IActionScoped
         this.TimesRenewed = this.TimesRenewed + 1L;
         return DomainResult.Success();
     }
+    internal DomainResult MarkOverdue()
+    {
+        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __done = false;
+        try
+        {
+            Poly.Runtime.ActionScope.Touch(this);
+            var __result = this.__BodyOfMarkOverdue();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            Poly.Runtime.ActionScope.Commit(__scope);
+            __done = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__done)
+            {
+                Poly.Runtime.ActionScope.Rollback(__scope);
+            }
+        }
+    }
+    private DomainResult __BodyOfMarkOverdue()
+    {
+        if (this.CurrentStage != LoanStage.Active)
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
+        }
+        this.CurrentStage = LoanStage.Overdue;
+        this.Status = "Overdue";
+        var __notify0 = this.NotifyOverdueSubscribers();
+        if (!__notify0.IsSuccess)
+        {
+            return DomainResult.Failure(__notify0.Error!.At("Loan.MarkOverdue"));
+        }
+        return DomainResult.Success();
+    }
     internal DomainResult Return()
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
@@ -111,18 +149,19 @@ internal class Loan : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfReturn()
     {
-        if (this.CurrentStage != LoanStage.Active)
+        if (this.CurrentStage == LoanStage.Active || this.CurrentStage == LoanStage.Overdue)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Return' requires stage 'Active' on entity 'Loan'.", "Loan.Return", "Active"));
+            this.ReturnedAt = DateTime.UtcNow;
+            this.Status = "Returned";
+            this.CurrentStage = LoanStage.Returned;
+            var __notify0 = this.NotifyReturnedSubscribers();
+            if (!__notify0.IsSuccess)
+            {
+                return DomainResult.Failure(__notify0.Error!.At("Loan.Return"));
+            }
+            return DomainResult.Success();
         }
-        this.ReturnedAt = DateTime.UtcNow;
-        this.CurrentStage = LoanStage.Returned;
-        var __notify0 = this.NotifyReturnedSubscribers();
-        if (!__notify0.IsSuccess)
-        {
-            return DomainResult.Failure(__notify0.Error!.At("Loan.Return"));
-        }
-        return DomainResult.Success();
+        return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Return' is not valid for the current stage on entity 'Loan'.", "Loan.Return"));
     }
     internal void RegisterPatronLoansOverdueSubscriber(Patron subscriber)
     {
@@ -257,6 +296,7 @@ internal class Loan : Poly.Runtime.IActionScoped
         this.__deferringStageNotifications = true;
         try
         {
+            this.Status = "Active";
             this.CheckedOutAt = DateTime.UtcNow;
         }
         finally
@@ -265,13 +305,13 @@ internal class Loan : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Loan> Create(string? status = default, DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Book? book = default, Patron? borrower = default)
+    internal static DomainResult<Loan> Create(DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Book? book = default, Patron? borrower = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Loan.__BodyOfCreate(status, dueDate, returnedAt, timesRenewed, book, borrower);
+            var __result = Loan.__BodyOfCreate(dueDate, returnedAt, timesRenewed, book, borrower);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -288,9 +328,10 @@ internal class Loan : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Loan> __BodyOfCreate(string? status, DateTime? dueDate, DateTime? returnedAt, long? timesRenewed, Book? book, Patron? borrower)
+    private static DomainResult<Loan> __BodyOfCreate(DateTime? dueDate, DateTime? returnedAt, long? timesRenewed, Book? book, Patron? borrower)
     {
         var __dueDate = (dueDate == null ? DateTime.UtcNow : (DateTime)dueDate);
+        var __timesRenewed = (timesRenewed == null ? 0L : (long)timesRenewed);
         if (book == null)
         {
             return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Required("'book' is required.", "Loan.book"));
@@ -301,7 +342,7 @@ internal class Loan : Poly.Runtime.IActionScoped
             return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Required("'borrower' is required.", "Loan.borrower"));
         }
         var __borrower = borrower;
-        var __created = new Loan(status, __dueDate, returnedAt, timesRenewed, __book, __borrower);
+        var __created = new Loan(__dueDate, returnedAt, __timesRenewed, __book, __borrower);
         Poly.Runtime.ActionScope.Create(__created, "Loan");
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
@@ -356,7 +397,7 @@ internal class Loan : Poly.Runtime.IActionScoped
         this.CheckedOutAt = (DateTime)__saved[1]!;
         this.DueDate = (DateTime)__saved[2]!;
         this.ReturnedAt = (DateTime?)__saved[3]!;
-        this.TimesRenewed = (long?)__saved[4]!;
+        this.TimesRenewed = (long)__saved[4]!;
         this.Book = (Book?)__saved[5]!;
         this.Borrower = (Patron?)__saved[6]!;
         this.CurrentStage = (LoanStage)__saved[7]!;

@@ -79,6 +79,24 @@ internal static class SarifWriter {
         };
     }
 
+    /// <summary>A related contract-field location: relative to the consumer package root when possible, otherwise its absolute path.</summary>
+    internal static object RelatedLocation(DataContractReference reference, string consumerRoot) {
+        ArgumentNullException.ThrowIfNull(reference);
+        string? uri = null;
+        if (reference.Document is { } document) {
+            var full = Path.GetFullPath(Path.Combine(reference.Root, document));
+            var relative = Path.GetRelativePath(consumerRoot, full);
+            uri = string.Join('/', relative.Replace('\\', '/').Split('/').Select(Uri.EscapeDataString));
+        }
+        return new {
+            physicalLocation = uri is null ? null : new {
+                artifactLocation = new { uri, uriBaseId = SourceRoot },
+                region = RegionOf(reference.Span),
+            },
+            logicalLocations = new[] { new { fullyQualifiedName = reference.Member ?? reference.Identity } },
+        };
+    }
+
     private static object? RegionOf(SourceSpan? span) => span switch {
         null => null,
         SourceRange range => new { byteOffset = range.Offset, byteLength = range.Length },

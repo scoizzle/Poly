@@ -12,7 +12,8 @@ internal static class AnalyzeCommand {
 
     internal static Command Create(AnalyzeQueries queries) {
         var command = new Command("analyze",
-            "List every analysis finding (type conversions and failure paths) in C# or PL/SQL source, and what was not covered. "
+            "Cross-boundary domain and invariant validation: list every analysis finding (type conversions, failure paths "
+            + "and data-contract disagreements) in C# or PL/SQL source, and what was not covered. "
             + "A project is evaluated with MSBuild, which runs that project's build logic; "
             + "it must be restored and its references built. "
             + "Exit codes: 0 complete, 1 usage, bad path or failed evaluation, 2 unexpected failure, "
@@ -26,14 +27,14 @@ internal static class AnalyzeCommand {
 
         var language = PolyCommand.ValueOption("--lang", "csharp or plsql. Needed for a .sql file and a directory that holds .sql files or both languages; with plsql, .sql files count.");
         language.OneOf(PackageInput.CSharp, PackageInput.PlSql);
-        var schemas = PolyCommand.ValueOption("--schema", "Schema file that types PL/SQL's tables: DDL (.sql), or an ALL_TAB_COLUMNS export (.csv, .json) (repeatable).");
-        var lengthSemantics = PolyCommand.ValueOption("--length-semantics", "What a PL/SQL character length without a unit counts: byte or char (default byte).");
+        var schemas = PolyCommand.ValueOption("--schema", "Schema file that types PL/SQL's tables: DDL (.sql), or an ALL_TAB_COLUMNS export (.csv, .json) (repeatable). With --contract, a C# package may carry schema files too.");
+        var lengthSemantics = PolyCommand.ValueOption("--length-semantics", "What a PL/SQL character length without a unit counts: byte or char (default byte). With --contract, also applies to schema files a C# package carries.");
         lengthSemantics.OneOf("byte", "char");
         var framework = PolyCommand.ValueOption("--framework", "Target framework to evaluate a .csproj for; needed when it has several.");
         var references = PolyCommand.ValueOption("--reference", "Assembly, or directory of assemblies, a C# file or directory compiles against besides the .NET runtime (repeatable).");
         var langVersion = PolyCommand.ValueOption("--lang-version", "C# language version of a file or directory.");
         var defines = PolyCommand.ValueOption("--define", "Preprocessor symbol for a file or directory (repeatable).");
-        var factKinds = PolyCommand.ValueOption("--fact", "Only findings of this fact kind: conversion or failure-path (repeatable; any may match).");
+        var factKinds = PolyCommand.ValueOption("--fact", "Only findings of this fact kind: conversion, failure-path or data-contract (repeatable; any may match).");
         factKinds.Validators.Add(result => Validate(result, factKinds.Name, AnalyzeFilter.ParseFactKind, AnalyzeFilter.FactKindNames));
         var kinds = PolyCommand.ValueOption("--kind", $"Only findings of this kind (repeatable; any may match): {string.Join(", ", AnalyzeFilter.KindNames)}.");
         kinds.Validators.Add(result => Validate(result, kinds.Name, AnalyzeFilter.ParseKind, AnalyzeFilter.KindNames));
@@ -45,6 +46,13 @@ internal static class AnalyzeCommand {
         severities.Validators.Add(result => Validate(result, severities.Name, AnalyzeFilter.ParseSeverity, AnalyzeFilter.SeverityNames));
         var members = PolyCommand.ValueOption("--member", "Only findings in this qualified member (repeatable; any exact match).");
         var providerPaths = PolyCommand.ValueOption("--provider-path", "A provider source package (.cs file, .csproj or directory; or PL/SQL file or directory) to join across a boundary; its findings are not listed, only its callable summaries and failure paths feed the join (repeatable). --lang, --framework, --reference, --lang-version, --define, --schema and --length-semantics also apply to every provider package.");
+        var contractOption = new Option<string?>("--contract") {
+            Description = "Explicit data-contract map JSON file (at most 1 MiB). Strict schema: {\"version\":1,\"contracts\":[{\"csharp\":\"Ns.Type.Prop\",\"column\":\"ODPT.TABLE.COLUMN\",\"plsql\":[\"PKG.PROC.X\"]}]}; column and/or plsql are optional targets. Malformed, duplicate or unknown-property maps are refused; unknown or ambiguous C# property targets are refused. Schema files may then be given for C# packages.",
+        };
+        var dimensions = PolyCommand.ValueOption("--dimension", $"Only data-contract findings on this dimension (repeatable; any may match, case-insensitive): {string.Join(", ", AnalyzeFilter.DimensionNames)}.");
+        dimensions.Validators.Add(result => Validate(result, dimensions.Name, AnalyzeFilter.ParseDimension, AnalyzeFilter.DimensionNames));
+        var tables = PolyCommand.ValueOption("--table", "Only data-contract findings on this table, [OWNER.]TABLE (repeatable; any may match, case-insensitive).");
+        var columns = PolyCommand.ValueOption("--column", "Only data-contract findings on this column (repeatable; any may match, case-insensitive).");
         var boundaryOption = new Option<string?>("--boundary") {
             Description = "Explicit boundary map JSON file (at most 1 MiB). Strict schema: {\"version\":1,\"edges\":[{\"consumer\":\"C.M\",\"site\":\"csharp.boundary.dbcommand-text\",\"provider\":\"PKG.PROC\"}]}; consumer and site are optional, provider names a provider member, signature or providerCallableId. Malformed, duplicate, missing-provider or conflicting maps are refused or ledgered, never guessed. A matching edge uses declared evidence even for dynamic command text; call-free literal SQL is not a coverage gap.",
         };
@@ -61,6 +69,7 @@ internal static class AnalyzeCommand {
             language, schemas, lengthSemantics, framework, references, langVersion, defines,
             factKinds, kinds, sites, categories, traits, severities, members,
             providerPaths, boundaryOption, acrossBoundary, consumers, providers,
+            contractOption, dimensions, tables, columns,
             implicitOnly, lossy, from, to, format, json,
         ])
             command.Options.Add(option);
@@ -82,12 +91,17 @@ internal static class AnalyzeCommand {
                 Members = parseResult.GetValue(members) ?? [],
                 Consumers = parseResult.GetValue(consumers) ?? [],
                 Providers = parseResult.GetValue(providers) ?? [],
+                Dimensions = [.. (parseResult.GetValue(dimensions) ?? []).Select(static value => AnalyzeFilter.ParseDimension(value)!)],
+                Tables = parseResult.GetValue(tables) ?? [],
+                Columns = parseResult.GetValue(columns) ?? [],
                 BoundaryOnly = parseResult.GetValue(acrossBoundary),
                 ImplicitOnly = parseResult.GetValue(implicitOnly),
                 Lossy = parseResult.GetValue(lossy),
                 From = PolyCommand.LastValue(parseResult, from),
                 To = PolyCommand.LastValue(parseResult, to),
             };
+            var contract = parseResult.GetValue(contractOption);
+            var allowSchemas = contract is not null;
             var input = new PackageInput(parseResult.GetValue(path)!) {
                 Language = PolyCommand.LastValue(parseResult, language),
                 Framework = PolyCommand.LastValue(parseResult, framework),
@@ -96,6 +110,7 @@ internal static class AnalyzeCommand {
                 Defines = parseResult.GetValue(defines) ?? [],
                 Schemas = parseResult.GetValue(schemas) ?? [],
                 LengthSemantics = PolyCommand.LastValue(parseResult, lengthSemantics),
+                AllowSchemas = allowSchemas,
             };
             var providerInputs = (parseResult.GetValue(providerPaths) ?? [])
                 .Select(provider => new PackageInput(provider) {
@@ -106,13 +121,16 @@ internal static class AnalyzeCommand {
                     Defines = parseResult.GetValue(defines) ?? [],
                     Schemas = parseResult.GetValue(schemas) ?? [],
                     LengthSemantics = PolyCommand.LastValue(parseResult, lengthSemantics),
+                    AllowSchemas = allowSchemas,
                 })
                 .ToList();
             var boundary = parseResult.GetValue(boundaryOption);
-            var options = new AnalyzeOptions(providerInputs, boundary);
+            var options = new AnalyzeOptions(providerInputs, boundary, ContractPath: contract);
             try {
                 if (boundary is not null && string.IsNullOrWhiteSpace(boundary))
                     throw new PackageInputException("--boundary needs a file path.");
+                if (contract is not null && string.IsNullOrWhiteSpace(contract))
+                    throw new PackageInputException("--contract needs a file path.");
                 var answer = await queries.RunAsync(input, filter, cancellationToken, options);
                 stdout.Write((parseResult.GetValue(json) ? "json" : PolyCommand.LastValue(parseResult, format)) switch {
                     "json" => AnalyzeReport.Json(answer),

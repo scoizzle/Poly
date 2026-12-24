@@ -36,6 +36,9 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
                 Members = request.Members,
                 Consumers = request.Consumers ?? [],
                 Providers = request.Providers ?? [],
+                Dimensions = [.. (request.Dimensions ?? []).Select(static value => Parse(value, "dimension", AnalyzeFilter.ParseDimension, AnalyzeFilter.DimensionNames))],
+                Tables = request.Tables ?? [],
+                Columns = request.Columns ?? [],
                 BoundaryOnly = request.AcrossBoundary,
                 ImplicitOnly = request.ImplicitOnly,
                 Lossy = request.Lossy,
@@ -45,15 +48,26 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
             var providerPaths = request.ProviderPaths ?? [];
             if (providerPaths.Any(string.IsNullOrWhiteSpace))
                 throw new PackageInputException("a provider path is empty.");
+            if ((request.Dimensions ?? []).Any(string.IsNullOrWhiteSpace)
+                || (request.Tables ?? []).Any(string.IsNullOrWhiteSpace)
+                || (request.Columns ?? []).Any(string.IsNullOrWhiteSpace))
+                throw new PackageInputException("a filter is empty.");
             if (request.Boundary is not null && string.IsNullOrWhiteSpace(request.Boundary))
                 throw new PackageInputException("boundary is empty.");
-            var input = new PackageInput(request.Path) { Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root };
+            if (request.Contract is not null && string.IsNullOrWhiteSpace(request.Contract))
+                throw new PackageInputException("contract is empty.");
+            var allowSchemas = request.Contract is not null;
+            var input = new PackageInput(request.Path) {
+                Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics,
+                AllowSchemas = allowSchemas, Within = root,
+            };
             var providerInputs = providerPaths
                 .Select(provider => new PackageInput(provider) {
-                    Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root,
+                    Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics,
+                    AllowSchemas = allowSchemas, Within = root,
                 })
                 .ToList();
-            var options = new AnalyzeOptions(providerInputs, request.Boundary, root);
+            var options = new AnalyzeOptions(providerInputs, request.Boundary, root, request.Contract, root);
             var answer = await queries.RunAsync(input, filter, cancellationToken, options);
 
             var (total, state) = (answer.Matched.Count, StateOf(answer));

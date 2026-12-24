@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Poly.Extensions.Ingestion;
 using Poly.Hosting.Conversions;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 
 namespace Poly.Hosting.Analyze;
 
@@ -24,9 +25,11 @@ internal static class AnalyzeReport {
         var text = new StringBuilder();
         foreach (var finding in listed) {
             var traits = finding.Traits.Count == 0 ? "-" : string.Join(", ", finding.Traits);
-            var detail = finding.FactKind == AnalysisFactKinds.Conversion
-                ? ConversionDetail(finding)
-                : FailureDetail(finding);
+            var detail = finding.FactKind switch {
+                AnalysisFactKinds.Conversion => ConversionDetail(finding),
+                AnalysisFactKinds.DataContract => DataContractDetail(finding),
+                _ => FailureDetail(finding),
+            };
             Line($"{Position(finding.Span)}  {finding.Severity} {finding.Code}  {finding.FactKind}/{finding.Kind}  {finding.Site}  {finding.Category ?? Uncategorized}  [{traits}]  {finding.Member ?? "-"}  {detail}  {finding.Message}");
         }
         if (listed.Count > 0)
@@ -145,6 +148,15 @@ internal static class AnalyzeReport {
             json["method"] = finding.Method;
             json["constant"] = finding.Constant;
         }
+        else if (finding.FactKind == AnalysisFactKinds.DataContract) {
+            json["dimension"] = finding.ContractDimension?.ToString();
+            json["local"] = finding.ContractLocal is { } local ? ContractFieldJson(local) : null;
+            json["remote"] = finding.ContractRemote is { } remote ? ContractFieldJson(remote) : null;
+            json["table"] = TableOf(finding);
+            json["column"] = ColumnOf(finding);
+            json["counterpart"] = DataContractReferenceJson(finding.ContractCounterpart);
+            json["provider"] = DataContractReferenceJson(finding.ContractProvider);
+        }
         else {
             json["handler"] = finding.Handler is { } handler ? new {
                 exceptionNames = handler.ExceptionNames,
@@ -227,34 +239,153 @@ internal static class AnalyzeReport {
     internal static string Sarif(AnalyzeQueryAnswer answer) {
         var (result, matched) = answer;
         var rules = matched.Select(static finding => finding.Code).Distinct().Order(StringComparer.Ordinal).ToList();
-        var results = matched.Select(finding => (object)new {
+        var results = matched.Select(finding => SarifResult(finding, result.Package.Root, rules));
+        return SarifWriter.Write(result.Package.Root, result.Producer, rules, results, result.Coverage.Entries);
+    }
+
+    private static object SarifResult(AnalysisFinding finding, string consumerRoot, List<string> rules) {
+        if (finding.FactKind != AnalysisFactKinds.DataContract) {
+            return new {
+                ruleId = finding.Code,
+                ruleIndex = rules.BinarySearch(finding.Code, StringComparer.Ordinal),
+                level = finding.Severity == "warning" ? "warning" : "note",
+                message = SarifWriter.Message(finding.Message),
+                locations = new[] { SarifWriter.Location(finding.Span.Document, finding.Span, finding.Member) },
+                relatedLocations = finding.Provider is { } provider
+                    ? new[] { SarifWriter.RelatedLocation(provider, consumerRoot) }
+                    : null,
+                partialFingerprints = new Dictionary<string, string> {
+                    ["findingId/v1"] = finding.Id,
+                    ["providerCallable/v1"] = finding.Provider?.CallableId ?? "",
+                },
+                properties = new {
+                    severity = finding.Severity,
+                    factKind = finding.FactKind,
+                    kind = finding.Kind,
+                    site = finding.Site,
+                    category = finding.Category,
+                    traits = finding.Traits,
+                    handler = finding.Handler,
+                    propagation = finding.Propagation?.ToString(),
+                    crossing = finding.Crossing,
+                    evidence = finding.Evidence?.ToString(),
+                },
+            };
+        }
+        List<object> related = [];
+        if (finding.ContractProvider is { } contractProvider)
+            related.Add(SarifWriter.RelatedLocation(contractProvider, consumerRoot));
+        if (finding.ContractCounterpart is { } contractCounterpart)
+            related.Add(SarifWriter.RelatedLocation(contractCounterpart, consumerRoot));
+        return new {
             ruleId = finding.Code,
             ruleIndex = rules.BinarySearch(finding.Code, StringComparer.Ordinal),
-            level = finding.Severity == "warning" ? "warning" : "note",
+            level = "note",
             message = SarifWriter.Message(finding.Message),
             locations = new[] { SarifWriter.Location(finding.Span.Document, finding.Span, finding.Member) },
-            relatedLocations = finding.Provider is { } provider
-                ? new[] { SarifWriter.RelatedLocation(provider, result.Package.Root) }
-                : null,
-            partialFingerprints = new Dictionary<string, string> {
-                ["findingId/v1"] = finding.Id,
-                ["providerCallable/v1"] = finding.Provider?.CallableId ?? "",
-            },
+            relatedLocations = related.Count > 0 ? related : null,
+            partialFingerprints = new Dictionary<string, string> { ["findingId/v1"] = finding.Id },
             properties = new {
                 severity = finding.Severity,
                 factKind = finding.FactKind,
                 kind = finding.Kind,
                 site = finding.Site,
                 category = finding.Category,
+                dimension = finding.ContractDimension?.ToString(),
+                table = TableOf(finding),
+                column = ColumnOf(finding),
                 traits = finding.Traits,
-                handler = finding.Handler,
-                propagation = finding.Propagation?.ToString(),
-                crossing = finding.Crossing,
-                evidence = finding.Evidence?.ToString(),
             },
-        });
-        return SarifWriter.Write(result.Package.Root, result.Producer, rules, results, result.Coverage.Entries);
+        };
     }
+
+    private static string? TableOf(AnalysisFinding finding) {
+        var column = finding.ContractRemote?.Origin.Column ?? finding.ContractLocal?.Origin.Column;
+        return column is null ? null : column.Owner is null ? column.Table : $"{column.Owner}.{column.Table}";
+    }
+
+    private static string? ColumnOf(AnalysisFinding finding) =>
+        (finding.ContractRemote?.Origin.Column ?? finding.ContractLocal?.Origin.Column)?.Column;
+
+    private static Dictionary<string, object?>? ContractFieldJson(ContractField field) => new() {
+        ["role"] = field.Origin.Role.ToString(),
+        ["identity"] = field.Origin.Identity,
+        ["name"] = field.Name,
+        ["member"] = field.Origin.Member,
+        ["type"] = new {
+            typeSystem = field.Type.TypeSystem,
+            name = field.Type.Name,
+            family = field.Type.Family.ToString(),
+        },
+        ["bounds"] = new {
+            length = field.Bounds.Length,
+            unit = field.Bounds.Unit.ToString(),
+            precision = field.Bounds.Precision,
+            scale = field.Bounds.Scale,
+        },
+        ["nullability"] = field.Nullability.ToString(),
+        ["column"] = field.Origin.Column is { } column ? new {
+            owner = column.Owner,
+            table = column.Table,
+            column = column.Column,
+        } : null,
+    };
+
+    private static Dictionary<string, object?>? DataContractReferenceJson(DataContractReference? reference) {
+        if (reference is null)
+            return null;
+        var json = new Dictionary<string, object?> {
+            ["language"] = reference.Language,
+            ["packageId"] = reference.PackageId,
+            ["root"] = reference.Root,
+            ["role"] = reference.Role.ToString(),
+            ["identity"] = reference.Identity,
+            ["member"] = reference.Member,
+            ["file"] = reference.Document,
+        };
+        if (reference.Span is SourceRange range) {
+            json["offset"] = range.Offset;
+            json["length"] = range.Length;
+        }
+        else {
+            json["line"] = reference.Span?.Line;
+            json["column"] = reference.Span?.Column;
+            json["endLine"] = reference.Span?.EndLine;
+            json["endColumn"] = reference.Span?.EndColumn;
+        }
+        return json;
+    }
+
+    private static string DataContractDetail(AnalysisFinding finding) {
+        var parts = new List<string> { $"dimension={finding.ContractDimension}" };
+        if (TableOf(finding) is { } table)
+            parts.Add($"table={table}");
+        if (ColumnOf(finding) is { } column)
+            parts.Add($"column={column}");
+        if (finding.ContractLocal is { } local)
+            parts.Add("local[" + ContractFieldDetail(local) + "]");
+        if (finding.ContractRemote is { } remote)
+            parts.Add("remote[" + ContractFieldDetail(remote) + "]");
+        if (finding.ContractCounterpart is { } counterpart)
+            parts.Add($"counterpart={ReferenceDetail(counterpart)}");
+        if (finding.ContractProvider is { } provider)
+            parts.Add($"provider={ReferenceDetail(provider)}");
+        return string.Join(' ', parts);
+    }
+
+    private static string ContractFieldDetail(ContractField field) =>
+        $"role={field.Origin.Role} identity={field.Origin.Identity} type={field.Type.TypeSystem}.{field.Type.Name} "
+        + $"family={field.Type.Family} bounds=length:{FormatNullable(field.Bounds.Length)},unit:{field.Bounds.Unit},"
+        + $"precision:{FormatNullable(field.Bounds.Precision)},scale:{FormatNullable(field.Bounds.Scale)} "
+        + $"nullability={field.Nullability}";
+
+    private static string ReferenceDetail(DataContractReference reference) =>
+        $"{reference.Language}:{reference.PackageId}:{reference.Role}:{reference.Identity}"
+        + (reference.Document is null ? "" : $"@{reference.Document}")
+        + (reference.Span is { } span ? $"@{span.Line}:{span.Column}" : "");
+
+    private static string FormatNullable(int? value) =>
+        value is { } number ? number.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unknown";
 
     private static string ConversionDetail(AnalysisFinding finding) {
         var text = $"{finding.SourceType} -> {finding.TargetType} [{(finding.IsImplicit == true ? "implicit" : "explicit")}]";

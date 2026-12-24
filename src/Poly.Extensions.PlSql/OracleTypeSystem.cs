@@ -1,7 +1,10 @@
 using System.Collections.Frozen;
 
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.Extensions.PlSql.Binding;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql;
@@ -11,7 +14,7 @@ namespace Poly.Extensions.PlSql;
 /// a definition of another system is never one of its types and converts to none of them. It has no nullable forms: a
 /// PL/SQL type holds NULL unless it says NOT NULL (<see cref="OracleType.NotNull"/>).
 /// </summary>
-public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePathRules {
+public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePathRules, IContractFieldRules {
     public static OracleTypeSystem Shared { get; } = new();
 
     private readonly TypeSystemRules _rules = new();
@@ -125,6 +128,21 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePat
     public bool HasValueSemantics(ITypeDefinition definition) => false;
 
     public string? KeywordOf(ITypeDefinition definition) => Spell(definition);
+
+    // ── IContractFieldRules ──
+
+    ContractFieldMetadata? IContractFieldRules.Field(AnalysisContext context, Node node) {
+        if (node is not PlSqlContractFieldNode field)
+            return null;
+        var mapped = context.GetResolvedType(node) is OracleType oracle
+            ? OracleContractFieldMapping.Map(oracle)
+            : (new ContractScalar("oracle", "OTHER", ContractScalarFamily.Unknown), new ContractBounds(), false, (string?)"unsupported-oracle-type");
+        var nullability = field.ExplicitNotNull ? ContractNullability.NotNull : ContractNullability.Unknown;
+        var origin = new ContractFieldOrigin(
+            field.Role, field.Identity, field.Container, field.Member, field.Column, field.AnchorReference, field.ExplicitNotNull);
+        var value = new ContractField(field.Name, mapped.Item1, mapped.Item2, nullability, origin);
+        return new ContractFieldMetadata(node, field.Document, value, mapped.Item3, mapped.Item4);
+    }
 
     // ── IFailurePathRules (#1419) ──
 

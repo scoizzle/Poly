@@ -64,6 +64,9 @@ internal sealed class SchemaCatalog {
         return _objects.GetValueOrDefault((owner, name));
     }
 
+    /// <summary>The tables and views whose columns the files decide, in catalog order.</summary>
+    public IEnumerable<SchemaTable> Tables => _objects.Values.OfType<SchemaTable>();
+
     /// <summary>Whether a file names an object with exactly this owner, or without one, even when it leaves open what it is.</summary>
     public bool Names(string? owner, string name) => _objects.ContainsKey((owner, name));
 

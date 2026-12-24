@@ -50,8 +50,14 @@ public class PolyAnalyzeProcessTests {
         var json = JsonNode.Parse(run.Stdout)!;
         var findings = json["findings"]!.AsArray();
         await Assert.That(findings.Count).IsGreaterThan(0);
-        await Assert.That(findings.All(static finding => (string)finding!["factKind"]! == "conversion")).IsTrue();
-        await Assert.That(findings.All(static finding => (string)finding!["code"]! == "CNV0001")).IsTrue();
+        var conversions = findings.Where(static finding => (string)finding!["factKind"]! == "conversion").ToArray();
+        await Assert.That(conversions.Length).IsEqualTo(2);
+        await Assert.That(conversions.All(static finding => (string)finding!["code"]! == "CNV0001")).IsTrue();
+        var failurePaths = findings.Where(static finding => (string)finding!["factKind"]! == "failure-path").ToArray();
+        await Assert.That(failurePaths.Length).IsEqualTo(3);
+        await Assert.That(failurePaths.All(static finding => (string)finding!["kind"]! == "SwallowedFailure")).IsTrue();
+        await Assert.That(failurePaths.Select(static finding => (string)finding!["site"]!).OrderBy(static site => site, StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo(new[] { "plsql.handler.empty-handler", "plsql.handler.no-reraise", "plsql.handler.no-reraise" });
         await Assert.That(json["diagnostics"]!.AsArray().Count).IsEqualTo(findings.Count);
         await Assert.That((bool)json["coverage"]!["complete"]!).IsFalse();
         await Assert.That((int)json["coverage"]!["totals"]!["documents"]!).IsEqualTo(2);

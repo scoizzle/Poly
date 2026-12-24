@@ -347,7 +347,7 @@ internal sealed partial class RoslynLowering {
         }
         var type = _model.GetTypeInfo(access, _cancellationToken).Type
             ?? _model.GetTypeInfo(access, _cancellationToken).ConvertedType;
-        var node = new RoslynExpressionFormNode(access.Kind().ToString(), [receiver, whenNotNull]);
+        var node = new RoslynOptionalExpressionNode(access.Kind().ToString(), receiver, whenNotNull);
         return Stamp(node, access, site, type: type);
     }
 
@@ -492,7 +492,7 @@ internal sealed partial class RoslynLowering {
         switch (declaration.Designation) {
             case SingleVariableDesignationSyntax single: {
                     var symbol = _model.GetDeclaredSymbol(single, _cancellationToken) as ILocalSymbol;
-                    return Stamp(new Variable(single.Identifier.ValueText), single, site, type: symbol?.Type ?? type);
+                    return Stamp(new Variable(single.Identifier.ValueText) { OutVar = true }, single, site, type: symbol?.Type ?? type);
                 }
             case DiscardDesignationSyntax discard:
                 return Stamp(new RoslynExpressionFormNode(discard.Kind().ToString(), []), discard, site, type: type);
@@ -556,14 +556,14 @@ internal sealed partial class RoslynLowering {
                 foreach (var variable in designation.Variables) {
                     if (variable is SingleVariableDesignationSyntax single) {
                         var symbol = _model.GetDeclaredSymbol(single, _cancellationToken) as ILocalSymbol;
-                        var node = (Node)Stamp(new Variable(single.Identifier.ValueText), single, site, type: symbol?.Type);
+                        var node = (Node)Stamp(new Variable(single.Identifier.ValueText) { OutVar = true }, single, site, type: symbol?.Type);
                         targets.Add((node, symbol?.Type, single));
                     }
                 }
                 return;
             case DeclarationExpressionSyntax { Designation: SingleVariableDesignationSyntax single }:
                 var singleSymbol = _model.GetDeclaredSymbol(single, _cancellationToken) as ILocalSymbol;
-                targets.Add(((Node)Stamp(new Variable(single.Identifier.ValueText), syntax, site, type: singleSymbol?.Type),
+                targets.Add(((Node)Stamp(new Variable(single.Identifier.ValueText) { OutVar = true }, syntax, site, type: singleSymbol?.Type),
                     singleSymbol?.Type, syntax));
                 return;
             default:
@@ -629,7 +629,10 @@ internal sealed partial class RoslynLowering {
         }
         foreach (var (node, _, _) in targets)
             operands.Add(node);
-        operands.Add(LowerStatement(loop.Statement));
+        var loopBody = LowerStatement(loop.Statement);
+        if (loopBody is not Block)
+            loopBody = Stamp(new Block([loopBody]), loop.Statement, ConversionSites.Operand);
+        operands.Add(loopBody);
         var result = new RoslynExpressionFormNode(loop.Kind().ToString(), operands);
         return Stamp(result, loop, ConversionSites.ForEach, type: info.ElementType);
     }

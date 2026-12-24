@@ -2232,3 +2232,6 @@ Poly.AbstractSyntax.Analysis.AstMethodDefinition.TryResolveType(Poly.AbstractSyn
 Poly.AbstractSyntax.Analysis.AstMethodDefinition.TypeIdentity.get -> string!
 Poly.AbstractSyntax.Analysis.AstMethodDefinition.CloseType(Poly.Introspection.ITypeDefinition! type) -> Poly.Introspection.ITypeDefinition!
 Poly.AbstractSyntax.Analysis.AstTypeDefinition.FindDeclaredMethod(Poly.AbstractSyntax.Nodes.MethodDefinitionNode! node) -> Poly.AbstractSyntax.Analysis.AstMethodDefinition?
+Poly.AbstractSyntax.IOptionalEvaluationNode
+Poly.AbstractSyntax.IOptionalEvaluationNode.Optional.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.IOptionalEvaluationNode.Required.get -> Poly.AbstractSyntax.Node!

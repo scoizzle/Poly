@@ -972,9 +972,12 @@ public class FailurePathAnalyzerTests {
     public async Task PublicFixture_SimpleServer_ReportsAsyncVoidAndSwallowedHandlersDeterministically() {
         var (first, second, _) = AnalyzeFixture("csharp/dotnet-runtime/simple-server-Program.cs.txt");
         (FailurePathKind Kind, string Code, string Site, FailurePathSeverity Severity, int Line, string? Member)[] expected = [
-            (FailurePathKind.SwallowedFailure, "FLP0001", "csharp.catch.returns-normally", FailurePathSeverity.Warning, 104, "HttpServer.Program.StartServer()"),
+            (FailurePathKind.SwallowedFailure, "FLP0001", "csharp.catch.returns-normally", FailurePathSeverity.Hint, 104, "HttpServer.Program.StartServer()"),
             (FailurePathKind.AsyncVoid, "FLP0004", "csharp.method.async-void", FailurePathSeverity.Hint, 198, "HttpServer.Program.ReceivePostAsync(HttpListenerContext)"),
             (FailurePathKind.AsyncVoid, "FLP0004", "csharp.method.async-void", FailurePathSeverity.Hint, 250, "HttpServer.Program.ServeAsync(HttpListenerContext)"),
+            (FailurePathKind.SwallowedFailure, "FLP0001", "csharp.catch.returns-normally", FailurePathSeverity.Hint, 337, "HttpServer.Program.ServeAsync(HttpListenerContext)"),
+            (FailurePathKind.SwallowedFailure, "FLP0001", "csharp.catch.returns-normally", FailurePathSeverity.Warning, 343, "HttpServer.Program.ServeAsync(HttpListenerContext)"),
+            (FailurePathKind.SwallowedFailure, "FLP0001", "csharp.catch.returns-normally", FailurePathSeverity.Warning, 410, "HttpServer.Program.ServeAsync(HttpListenerContext)"),
         ];
         var actual = first.Failures.Select(static fact =>
             (fact.Kind, fact.Code, fact.Site, fact.Severity, fact.Span.Line, fact.Member)).ToArray();
@@ -984,5 +987,239 @@ public class FailurePathAnalyzerTests {
         await Assert.That(coverage.SequenceEqual(CoverageOf(second))).IsTrue();
         await Assert.That(first.Coverage.IsComplete).IsFalse();
         await Assert.That(coverage).Contains((CoverageEntryKind.DocumentHasErrors, "compilation", "CS0234", "A.cs", 6, null));
+    }
+
+    [Test]
+    public async Task UnobservedTask_UnbracedControlBodies_ReportLikeBracedBodies() {
+        const string unbraced = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            class D : IDisposable { public void Dispose() { } }
+            class C {
+                object o = new object();
+                void M(bool b, D d, IEnumerable<int> xs) {
+                    if (b) Task.Delay(1);
+                    else Task.Delay(2);
+                    using (d) Task.Delay(3);
+                    lock (o) Task.Delay(4);
+                    foreach (var x in xs) Task.Delay(5);
+                    while (b) Task.Delay(6);
+                    for (int i = 0; i < 1; i++) Task.Delay(7);
+                    do Task.Delay(8); while (b);
+                }
+            }
+            """;
+        const string braced = """
+            using System;
+            using System.Collections.Generic;
+            using System.Threading.Tasks;
+            class D : IDisposable { public void Dispose() { } }
+            class C {
+                object o = new object();
+                void M(bool b, D d, IEnumerable<int> xs) {
+                    if (b) { Task.Delay(1); } else { Task.Delay(2); }
+                    using (d) { Task.Delay(3); }
+                    lock (o) { Task.Delay(4); }
+                    foreach (var x in xs) { Task.Delay(5); }
+                    while (b) { Task.Delay(6); }
+                    for (int i = 0; i < 1; i++) { Task.Delay(7); }
+                    do { Task.Delay(8); } while (b);
+                }
+            }
+            """;
+        var (unbracedResult, unbracedAnalysis, _) = Analyze(unbraced);
+        var (bracedResult, bracedAnalysis, _) = Analyze(braced);
+        var unbracedTasks = unbracedResult.Failures.Where(static fact => fact.Kind == FailurePathKind.UnobservedTask).ToArray();
+        var bracedTasks = bracedResult.Failures.Where(static fact => fact.Kind == FailurePathKind.UnobservedTask).ToArray();
+        await Assert.That(unbracedTasks.Length).IsEqualTo(8);
+        await Assert.That(bracedTasks.Length).IsEqualTo(8);
+        await Assert.That(unbracedTasks.All(static fact => fact is {
+            Site: "csharp.task.result-discarded", Severity: FailurePathSeverity.Warning })).IsTrue();
+        await Assert.That(unbracedTasks.Select(static fact => fact.Span.Line).Distinct().Count()).IsEqualTo(8);
+        await Assert.That(unbracedAnalysis.FindFailurePaths(FailurePathKind.UnobservedTask).Count).IsEqualTo(8);
+        await Assert.That(bracedAnalysis.FindFailurePaths(FailurePathKind.UnobservedTask).Count).IsEqualTo(8);
+    }
+
+    [Test]
+    public async Task UnobservedTask_ConditionalAccessStatement_ReportsOnceAndVoidChainDoesNot() {
+        const string source = """
+            using System.Threading.Tasks;
+            class C {
+                Task? G() => null;
+                Task? T { get; set; }
+                void M(C? c) {
+                    c?.G();
+                    c?.T!.Wait();
+                    _ = c?.G();
+                }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var tasks = result.Failures.Where(static fact => fact.Kind == FailurePathKind.UnobservedTask).ToArray();
+        await Assert.That(tasks.Length).IsEqualTo(2);
+        await Assert.That(tasks.Single(static fact => fact.Site == "csharp.task.result-discarded")).IsEqualTo(tasks.Single(static fact => fact.Span.Line == 6));
+        await Assert.That(tasks.Single(static fact => fact.Site == "csharp.task.explicit-discard").Span.Line).IsEqualTo(8);
+        await Assert.That(tasks.All(static fact => fact.Span.Line != 7)).IsTrue();
+        await Assert.That(analysis.FindFailurePaths(FailurePathKind.UnobservedTask).Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task ThrowOrigin_PatternInLambdaForInitializerAndOutVarShadowCatchBinding() {
+        const string source = """
+            using System;
+            class C {
+                void Make(out Exception e) { e = null!; }
+                void Pattern() {
+                    try { } catch (Exception ex) {
+                        Func<object, int> f = o => o is Exception ex ? throw ex : 0;
+                    }
+                }
+                void ForInit() {
+                    try { } catch (Exception ex) {
+                        Action f = () => { for (Exception ex = null!; ;) throw ex; };
+                    }
+                }
+                void OutVar() {
+                    try { } catch (Exception ex) {
+                        void L() { Make(out var ex); throw ex; }
+                    }
+                }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures.Any(static fact => fact.Kind == FailurePathKind.ExceptionOriginLost)).IsFalse();
+        await Assert.That(analysis.FindFailurePaths(FailurePathKind.ExceptionOriginLost)).IsEmpty();
+        await Assert.That(analysis.Diagnostics.Any(static item => item.Code == "FLP0002")).IsFalse();
+    }
+
+    [Test]
+    public async Task ThrowOrigin_LambdaCaptureAndNestedCatchOuterBinding_StillReport() {
+        const string source = """
+            using System;
+            class C {
+                void LambdaCapture() {
+                    try { } catch (Exception ex) {
+                        Action f = () => throw ex;
+                    }
+                }
+                void NestedOuter() {
+                    try { } catch (Exception ex) {
+                        try { } catch (Exception inner) { throw ex; }
+                    }
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var originLost = result.Failures.Where(static fact => fact.Kind == FailurePathKind.ExceptionOriginLost).ToArray();
+        await Assert.That(originLost.Length).IsEqualTo(2);
+        await Assert.That(originLost.Select(static fact => fact.Member!).ToArray()).IsEquivalentTo(["C.LambdaCapture()", "C.NestedOuter()"]);
+    }
+
+    [Test]
+    public async Task ThrowOrigin_ExplicitIdentityUpcastOfCaughtVariable_ReportsAndReplacementDoesNot() {
+        const string source = """
+            using System;
+            class C {
+                void Upcast() { try { } catch (ArgumentException ex) { throw (Exception)ex; } }
+                void Replacement(Exception inner) {
+                    try { } catch (Exception ex) { throw (Exception)new InvalidOperationException("x", inner); }
+                }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failure = result.Failures.Single(static fact => fact.Kind == FailurePathKind.ExceptionOriginLost);
+        await Assert.That(failure.Site).IsEqualTo("csharp.throw.caught-variable");
+        await Assert.That(failure.Member).IsEqualTo("C.Upcast()");
+        await Assert.That(result.Failures.Any(static fact =>
+            fact is { Kind: FailurePathKind.ExceptionOriginLost } && fact.Member == "C.Replacement(Exception)")).IsFalse();
+    }
+
+    [Test]
+    public async Task BreakAndContinueEscapingHandler_ReportSwallowedAndClearedBreakDoesNot() {
+        const string source = """
+            using System;
+            using System.Collections.Generic;
+            class C {
+                void ContinueInLoop(IEnumerable<int> xs) {
+                    foreach (var x in xs) { try { } catch (Exception) { continue; } }
+                }
+                void BreakInLoop(IEnumerable<int> xs) {
+                    foreach (var x in xs) { try { } catch (Exception) { break; } }
+                }
+                void ClearBreak() {
+                    for (;;) { try { } catch (Exception) { Foo(); break; } }
+                }
+                void Foo() { }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Length).IsEqualTo(2);
+        await Assert.That(failures.All(static fact => fact is {
+            Site: "csharp.catch.returns-normally",
+            Severity: FailurePathSeverity.Warning,
+            Handler.Outcome: FailureHandlerOutcome.ReturnsNormally,
+            Propagation: FailurePropagation.Swallowed,
+        })).IsTrue();
+        await Assert.That(failures.All(static fact => fact.Member is not null)).IsTrue();
+        await Assert.That(failures.Any(static fact => fact.Member!.Contains("ContinueInLoop", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(failures.Any(static fact => fact.Member!.Contains("BreakInLoop", StringComparison.Ordinal))).IsTrue();
+        var candidates = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates;
+        await Assert.That(candidates.Count).IsEqualTo(3);
+        var cleared = candidates.Single(static candidate => candidate.Clearance == FailurePathClearance.UnknownCallee);
+        await Assert.That(cleared.Propagation).IsEqualTo(FailurePropagation.Unknown);
+    }
+
+    [Test]
+    public async Task LocalFunctionBodies_DoNotRunAsHandlerFlowOrClearTheHandler() {
+        const string source = """
+            using System;
+            class C {
+                void LocalThrow() {
+                    try { } catch (Exception) { void L() { throw new Exception(); } }
+                }
+                void LocalCall() {
+                    try { } catch (Exception) { void L() { Foo(); } }
+                }
+                void Foo() { }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Length).IsEqualTo(2);
+        await Assert.That(failures.All(static fact => fact is {
+            Site: "csharp.catch.returns-normally",
+            Severity: FailurePathSeverity.Warning,
+            Propagation: FailurePropagation.Swallowed,
+            Handler.Outcome: FailureHandlerOutcome.ReturnsNormally,
+        })).IsTrue();
+        var catalog = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!;
+        await Assert.That(catalog.Candidates.Count).IsEqualTo(2);
+        await Assert.That(catalog.Candidates.All(static candidate => candidate.Clearance == FailurePathClearance.None)).IsTrue();
+    }
+
+    [Test]
+    public async Task ShortCircuitAndNullConditionalOperands_DoNotCountAsAlwaysExecuted() {
+        const string source = """
+            using System;
+            class C {
+                void And(bool b) { try { } catch (Exception) { var x = b && Foo(); } }
+                void Or(bool b) { try { } catch (Exception) { var x = b || Foo(); } }
+                void NullConditional(C c) { try { } catch (Exception) { c?.Bar(); } }
+                bool Foo() => true;
+                void Bar() { }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Length).IsEqualTo(3);
+        await Assert.That(failures.All(static fact => fact is {
+            Site: "csharp.catch.returns-normally",
+            Severity: FailurePathSeverity.Warning,
+            Propagation: FailurePropagation.Swallowed,
+            Handler.Outcome: FailureHandlerOutcome.ReturnsNormally,
+        })).IsTrue();
+        await Assert.That(analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates.Count).IsEqualTo(3);
     }
 }

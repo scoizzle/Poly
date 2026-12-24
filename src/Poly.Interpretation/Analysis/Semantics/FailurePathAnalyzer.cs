@@ -61,16 +61,28 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 walk.PushShadowScope((method.Parameters ?? []).Select(static parameter => parameter.Name));
                 pushedScope = true;
                 break;
-            case Lambda lambda:
-                walk.PushShadowScope(lambda.Parameters.Select(static parameter => parameter.Name));
-                pushedScope = true;
-                break;
+            case Lambda lambda: {
+                    var names = new HashSet<string>(lambda.Parameters.Select(static parameter => parameter.Name), StringComparer.Ordinal);
+                    if (lambda.Body is not Block)
+                        CollectDeclarationNames(lambda.Body, names);
+                    walk.PushShadowScope(names);
+                    pushedScope = true;
+                    break;
+                }
             case Block block:
                 walk.PushShadowScope(BlockShadowNames(block));
                 pushedScope = true;
                 break;
             case ForEachLoop loop:
                 walk.PushShadowScope([loop.LoopVariable.Name]);
+                pushedScope = true;
+                break;
+            case ForLoop loop:
+                walk.PushShadowScope((loop.DeclaredVariables ?? []).Select(static variable => variable.Name));
+                pushedScope = true;
+                break;
+            case UsingStatement { Resource: Block resource }:
+                walk.PushShadowScope(BlockShadowNames(resource));
                 pushedScope = true;
                 break;
             default:
@@ -161,15 +173,41 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         walk.Position = savedPosition;
     }
 
-    private static FailurePathExpressionPosition PositionOf(Node parent, Node child) =>
-        parent is Block block && block.Variables.Any(variable => ReferenceEquals(variable, child))
-            ? FailurePathExpressionPosition.None
-            : parent is Block && child is Poly.AbstractSyntax.Nodes.Expression
-                ? parent is Assignment { Destination: Variable { Name: "_" } } ? FailurePathExpressionPosition.Discard
-                    : FailurePathExpressionPosition.Statement
-                : parent is Assignment { Destination: Variable { Name: "_" } } assignment && ReferenceEquals(assignment.Value, child)
-                    ? FailurePathExpressionPosition.Discard
-                    : FailurePathExpressionPosition.None;
+    private static FailurePathExpressionPosition PositionOf(Node parent, Node child) {
+        if (parent is Block block)
+            return block.Variables.Any(variable => ReferenceEquals(variable, child))
+                ? FailurePathExpressionPosition.None
+                : FailurePathExpressionPosition.Statement;
+        if (parent is Assignment { Destination: Variable { Name: "_" } } assignment
+            && ReferenceEquals(assignment.Value, child))
+            return FailurePathExpressionPosition.Discard;
+        return IsStatementPosition(parent, child)
+            ? FailurePathExpressionPosition.Statement
+            : FailurePathExpressionPosition.None;
+    }
+
+    private static bool IsStatementPosition(Node parent, Node child) => parent switch {
+        IfStatement conditional => ReferenceEquals(conditional.ThenBranch, child)
+            || ReferenceEquals(conditional.ElseBranch, child),
+        WhileLoop loop => ReferenceEquals(loop.Body, child),
+        DoWhileLoop loop => ReferenceEquals(loop.Body, child),
+        ForLoop loop => ReferenceEquals(loop.Body, child)
+            || ReferenceEquals(loop.Initializer, child)
+            || ReferenceEquals(loop.Increment, child),
+        ForEachLoop loop => ReferenceEquals(loop.Body, child),
+        UsingStatement usingStatement => ReferenceEquals(usingStatement.Body, child),
+        LabelDeclaration labeled => ReferenceEquals(labeled.Statement, child),
+        SwitchStatement switchStatement => IsSwitchStatementBody(switchStatement, child),
+        _ => false,
+    };
+
+    private static bool IsSwitchStatementBody(SwitchStatement switchStatement, Node child) {
+        if (ReferenceEquals(switchStatement.Value, child))
+            return false;
+        if (ReferenceEquals(switchStatement.DefaultCase, child))
+            return true;
+        return switchStatement.Cases.Any(item => ReferenceEquals(item.Body, child));
+    }
 
     private static IEnumerable<string> BlockShadowNames(Block block) {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -180,14 +218,17 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 names.Add(parameter.Name);
         }
         foreach (var node in block.Nodes)
-            CollectPatternNames(node, names);
+            CollectDeclarationNames(node, names);
         return names;
     }
 
-    private static void CollectPatternNames(Node node, HashSet<string> names) {
+    private static void CollectDeclarationNames(Node node, HashSet<string> names) {
         switch (node) {
             case Block or Lambda:
                 return;
+            case Variable { OutVar: true } variable:
+                names.Add(variable.Name);
+                break;
             case TypePattern { VariableName: { Length: > 0 } name }:
                 names.Add(name);
                 break;
@@ -205,7 +246,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 break;
         }
         foreach (var child in node.Children)
-            CollectPatternNames(child, names);
+            CollectDeclarationNames(child, names);
     }
 
     private static ITypeDefinition? ResolvedType(AnalysisContext context, Node node) =>
@@ -244,7 +285,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private static FailureHandlerOutcome OutcomeOf(FailurePathFlow flow) {
         if (flow.ReturnValue)
             return FailureHandlerOutcome.ReturnsValue;
-        if (flow.ReturnVoid || flow.Fallthrough)
+        if (flow.ReturnVoid || flow.Fallthrough || flow.Break || flow.Continue)
             return FailureHandlerOutcome.ReturnsNormally;
         if (flow.ThrowRethrow && !flow.ThrowReplacement)
             return FailureHandlerOutcome.ReRaises;
@@ -256,7 +297,8 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private static void AnalyzeCatchClause(
         AnalysisContext context, CatchClause clause, IFailurePathRules rules, FailureHandler handler,
         FailurePathFlow flow, List<FailurePathMetadata> candidates) {
-        var canCompleteNormally = flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue;
+        var canCompleteNormally = flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue
+            || flow.Break || flow.Continue;
         if (!canCompleteNormally)
             return;
         var observation = NormalObservation(flow);
@@ -291,12 +333,19 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     }
 
     private static FailurePathObservation NormalObservation(FailurePathFlow flow) {
-        var observation = flow.Fallthrough ? flow.FallthroughObs : FailurePathObservation.None;
-        if (!flow.ReturnVoid && !flow.ReturnValue)
-            return observation;
-        return flow.Fallthrough
-            ? FailurePathObservation.Intersect(observation, flow.ReturnObs)
-            : flow.ReturnObs;
+        var observation = FailurePathObservation.None;
+        var present = false;
+        void Include(bool available, FailurePathObservation next) {
+            if (!available)
+                return;
+            observation = present ? FailurePathObservation.Intersect(observation, next) : next;
+            present = true;
+        }
+        Include(flow.Fallthrough, flow.FallthroughObs);
+        Include(flow.ReturnVoid || flow.ReturnValue, flow.ReturnObs);
+        Include(flow.Break, flow.BreakObs);
+        Include(flow.Continue, flow.ContinueObs);
+        return observation;
     }
 
     partial void OnTransactionCall(AnalysisContext context, Invoke invoke, FailurePathWalk walk) {
@@ -398,6 +447,21 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                     Evaluate(context, usingStatement.Body, rules));
             case LabelDeclaration labeled:
                 return Evaluate(context, labeled.Statement, rules);
+            case And and: {
+                    var left = Evaluate(context, and.LeftHandValue, rules);
+                    var right = Evaluate(context, and.RightHandValue, rules);
+                    return FailurePathFlow.Union(left, FailurePathFlow.Then(left, right));
+                }
+            case Or or: {
+                    var left = Evaluate(context, or.LeftHandValue, rules);
+                    var right = Evaluate(context, or.RightHandValue, rules);
+                    return FailurePathFlow.Union(left, FailurePathFlow.Then(left, right));
+                }
+            case IOptionalEvaluationNode optional: {
+                    var required = Evaluate(context, optional.Required, rules);
+                    var whenPresent = Evaluate(context, optional.Optional, rules);
+                    return FailurePathFlow.Union(required, FailurePathFlow.Then(required, whenPresent));
+                }
             case BreakStatement:
                 return FailurePathFlow.BreakOnly;
             case ContinueStatement:

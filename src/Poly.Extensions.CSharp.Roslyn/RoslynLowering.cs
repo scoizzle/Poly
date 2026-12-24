@@ -34,6 +34,14 @@ internal sealed record RoslynExpressionFormNode(
     public override string ToString() => $"<{Form}>";
 }
 
+/// <summary>A C# expression whose optional operand evaluates only after the required one, such as null-conditional
+/// access; the shared failure-path flow treats the optional operand as reachable on only some paths.</summary>
+internal sealed record RoslynOptionalExpressionNode(
+    string Form, Node Required, Node Optional) : ExtensionNode, IOptionalEvaluationNode {
+    public override IEnumerable<Node> Children => [Required, Optional];
+    public override string ToString() => $"<{Form}>";
+}
+
 /// <summary>One implicit conversion site the lowering states explicitly, using the shared conversion rules to
 /// classify it. The target (and optionally the source, for a spread's element type) is a node carrying the resolved
 /// type; the operand stays a child so conversions inside it are still seen.</summary>
@@ -719,11 +727,16 @@ internal sealed partial class RoslynLowering {
                             Operand = operand,
                         }, @throw, ConversionSites.Operand);
                 }
-            case LockStatementSyntax lockStatement:
-                return Stamp(new RoslynExpressionFormNode(lockStatement.Kind().ToString(), [
-                    LowerExpression(lockStatement.Expression, ConversionSites.Operand),
-                    LowerStatement(lockStatement.Statement),
-                ]), lockStatement, ConversionSites.Operand);
+            case LockStatementSyntax lockStatement: {
+                    var lockExpression = LowerExpression(lockStatement.Expression, ConversionSites.Operand);
+                    var lockBody = LowerStatement(lockStatement.Statement);
+                    if (lockBody is not Block)
+                        lockBody = Stamp(new Block([lockBody]), lockStatement.Statement, ConversionSites.Operand);
+                    return Stamp(new RoslynExpressionFormNode(lockStatement.Kind().ToString(), [
+                        lockExpression,
+                        lockBody,
+                    ]), lockStatement, ConversionSites.Operand);
+                }
             case EmptyStatementSyntax:
                 return Stamp(new Block([]), statement, ConversionSites.Operand);
             case LocalFunctionStatementSyntax localFunction:

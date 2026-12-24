@@ -35,19 +35,31 @@ internal sealed partial class FailurePathAnalyzer {
         var rules = context.TypeSystem.Rule<IFailurePathRules>();
         if (rules is null || !rules.Supports(FailurePathKind.ExceptionOriginLost))
             return;
-        if (operand is not Variable variable)
+        if (ResolveThrownVariable(context, operand) is not { } variable)
             return;
         var catchScope = walk.ResolveCatchBinding(variable.Name);
         if (catchScope is null)
             return;
         var handler = DescribeHandler(context, catchScope.Clause, rules, catchScope.ExceptionType,
-            catchScope.Clause.Filter is not null, bodyEmpty: false, FailureHandlerOutcome.ThrowsReplacement);
+            catchScope.Clause.Filter is not null, FailurePathFlow.Replacement);
         var metadata = new FailurePathMetadata(
             siteNode, FailurePathKind.ExceptionOriginLost, "csharp.throw.caught-variable",
             "csharp.exception-origin-lost", FailurePathSeverity.Warning, ExceptionOriginLostCode,
             ExceptionOriginLostMessage, handler, FailurePropagation.Escapes, new FailureCrossing(false),
             FailurePathTraits.None);
         RecordFinding(context, siteNode, walk, metadata);
+    }
+
+    private static Variable? ResolveThrownVariable(AnalysisContext context, Node operand) {
+        while (operand is TypeCast cast) {
+            var target = ResolvedType(context, cast) ?? ResolvedType(context, cast.TargetTypeReference);
+            var source = ResolvedType(context, cast.Operand);
+            if (target is null || source is null
+                || !context.TypeSystem.IsAssignableWithoutConversion(target, source))
+                return null;
+            operand = cast.Operand;
+        }
+        return operand as Variable;
     }
 
     partial void OnAsyncNode(AnalysisContext context, Node node, FailurePathWalk walk) {
@@ -99,7 +111,7 @@ internal sealed partial class FailurePathAnalyzer {
         AnalysisContext context, Node node, FailurePathWalk walk, IFailurePathRules rules) {
         if (walk.Position is not (FailurePathExpressionPosition.Statement or FailurePathExpressionPosition.Discard))
             return;
-        if (node is not Poly.AbstractSyntax.Nodes.Expression)
+        if (node is not (Poly.AbstractSyntax.Nodes.Expression or ExtensionNode))
             return;
         if (node is Assignment or Await or Lambda or Variable or Parameter)
             return;

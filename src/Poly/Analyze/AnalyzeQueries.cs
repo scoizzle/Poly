@@ -23,11 +23,14 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
         PackageInput input, AnalyzeFilter filter, CancellationToken cancellationToken, AnalyzeOptions? options = null) {
         var (language, request) = await input.ToRequestAsync(cancellationToken);
         try {
+            var contractActive = options?.ContractPath is not null;
+            if (contractActive && language != PackageInput.CSharp)
+                throw new PackageInputException(
+                    "--contract requires a C# package path; analyze the C# package and pass PL/SQL with --provider-path.");
             var result = _frontEnds[language].Ingest(request, cancellationToken);
             var boundaryActive = options is not null && ((options.Providers?.Count ?? 0) > 0
                 || options.BoundaryPath is not null || filter.BoundaryOnly
                 || filter.Consumers.Count > 0 || filter.Providers.Count > 0);
-            var contractActive = options?.ContractPath is not null;
             if (options is not null && (boundaryActive || contractActive)) {
                 var providers = new List<ProviderResult>();
                 foreach (var providerInput in options.Providers ?? []) {

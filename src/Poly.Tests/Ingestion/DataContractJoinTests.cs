@@ -187,12 +187,19 @@ public class DataContractJoinTests {
         await Assert.That(percentType.Category).IsEqualTo("plsql.oracle.percent-type");
         await Assert.That(percentType.Code).IsEqualTo("DCT0004");
         await Assert.That(percentType.Severity).IsEqualTo(DataContractSeverity.Information);
-        await Assert.That(percentType.Span).IsEqualTo(providerSpanLabel);
-        await Assert.That(percentType.Language).IsEqualTo("plsql");
-        await Assert.That(percentType.Member).IsEqualTo("PKG.LBL");
+        await Assert.That(percentType.Span).IsEqualTo(CSharpSpan(2));
+        await Assert.That(percentType.Language).IsEqualTo("csharp");
+        await Assert.That(percentType.Member).IsEqualTo("Ns.Type.Label");
         await Assert.That(percentType.Local.Origin.Identity).IsEqualTo("PKG.LBL");
         await Assert.That(percentType.Remote.Origin.Identity).IsEqualTo("ODPT.T.LABEL");
-        await Assert.That(percentType.Counterpart).IsNull();
+        await Assert.That(percentType.Counterpart).IsNotNull();
+        await Assert.That(percentType.Counterpart!.Language).IsEqualTo("plsql");
+        await Assert.That(percentType.Counterpart.PackageId).IsEqualTo("Demo");
+        await Assert.That(percentType.Counterpart.Root).IsEqualTo("/work/prov");
+        await Assert.That(percentType.Counterpart.Role).IsEqualTo(ContractFieldRole.Variable);
+        await Assert.That(percentType.Counterpart.Identity).IsEqualTo("PKG.LBL");
+        await Assert.That(percentType.Counterpart.Document).IsEqualTo("src/P.sql");
+        await Assert.That(percentType.Counterpart.Span).IsEqualTo(providerSpanLabel);
         await Assert.That(percentType.Provider).IsNotNull();
         await Assert.That(percentType.Provider!.Language).IsEqualTo("plsql");
         await Assert.That(percentType.Provider.PackageId).IsEqualTo("Demo");
@@ -319,13 +326,21 @@ public class DataContractJoinTests {
             await Assert.That(entry.Kind).IsEqualTo(CoverageEntryKind.ConstructNotWalked).Because(member);
         }
 
+        async Task ExpectProvider(string code, string construct) {
+            var entry = joined.Coverage.Single(item => item.Construct == construct && item.Code == code);
+            await Assert.That(entry.Span).IsNull().Because(code);
+            await Assert.That(entry.Document).IsNull().Because(code);
+            await Assert.That(entry.Member).IsNull().Because(code);
+            await Assert.That(entry.Kind).IsEqualTo(CoverageEntryKind.ConstructNotWalked).Because(code);
+        }
+
         await Expect("unsupported-csharp-type", "contract-property", 1, "Ns.Type.LocalUnsupported");
-        await Expect("unknown-column-type", "contract-column", 2, "Ns.Type.RemoteUnsupported");
-        await Expect("type-unknown", "contract-column", 3, "Ns.Type.TypeUnknown");
+        await ExpectProvider("unknown-column-type", "contract-provider:Demo:contract-column");
+        await Expect("type-unknown", "contract-property", 3, "Ns.Type.TypeUnknown");
         await Expect("length-unknown", "contract-property", 4, "Ns.Type.LengthUnknown");
         await Expect("length-unknown", "contract-property", 5, "Ns.Type.NumericLengthUnknown");
         await Expect("nullability-unknown", "contract-property", 6, "Ns.Type.NullabilityUnknownLocal");
-        await Expect("nullability-unknown", "contract-property", 7, "Ns.Type.NullabilityUnknownRemote");
+        await ExpectProvider("nullability-unknown", "contract-provider:Demo:contract-column");
         await Assert.That(joined.Coverage.Any(static entry => entry.Span == CSharpSpan(8))).IsFalse();
     }
 
@@ -358,10 +373,31 @@ public class DataContractJoinTests {
         await Assert.That(property.Code).IsEqualTo("unmapped-property");
         await Assert.That(property.Span).IsEqualTo(CSharpSpan(2));
         await Assert.That(property.Member).IsEqualTo("Ns.Type.Unmapped");
-        var plsql = joined.Coverage.Single(static entry => entry.Construct == "contract-plsql");
+        var plsql = joined.Coverage.Single(static entry => entry.Construct == "contract-provider:Demo:contract-plsql");
         await Assert.That(plsql.Code).IsEqualTo("unmapped-percent-type");
-        await Assert.That(plsql.Span).IsEqualTo(PlSqlSpan(6));
-        await Assert.That(plsql.Member).IsEqualTo("PKG.ORPHAN");
+        await Assert.That(plsql.Span).IsNull();
+        await Assert.That(plsql.Document).IsNull();
+        await Assert.That(plsql.Member).IsNull();
+    }
+
+    [Test]
+    public async Task Join_ProviderCSharpProperty_IsNotALocalMapTarget() {
+        var consumer = Result(Package("csharp", root: "/work/consumer", documents: "src/T.cs"), [
+            PropertyFact("Ns.Consumer.C", CSharp("Int32", ContractScalarFamily.Integer), null,
+                ContractNullability.NotNull, 1),
+        ]);
+        var provider = Result(Package("csharp", root: "/work/provider", documents: "Rec.cs"), [
+            new ContractFieldFact("csharp", new SourceSpan("Rec.cs", 3, 5, 3, 20),
+                Property("Ns.Provider.P", CSharp("Int32", ContractScalarFamily.Integer), null,
+                    ContractNullability.NotNull), Supported: true, GapCode: null),
+        ]);
+        var columnProvider = Result(Package("plsql", documents: "src/P.sql"), [
+            ColumnFact("T", "ID", Oracle("NUMBER", ContractScalarFamily.Decimal)),
+        ]);
+        var map = DataContractMap.Parse(MapJson(ContractEntry("Ns.Provider.P", "odpt.t.id")));
+
+        await Assert.That(() => DataContractJoin.Join(new DataContractJoinRequest(
+                consumer, [provider, columnProvider], map))).Throws<DataContractMapException>();
     }
 
     [Test]

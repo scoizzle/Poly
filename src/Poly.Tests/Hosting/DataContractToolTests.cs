@@ -143,6 +143,11 @@ public class DataContractToolTests {
 
         await Assert.That(await RefusalOf(root, Request() with { Contract = null, Schemas = [] }))
             .IsNull();
+
+        Write(root, "consumer/consumer.pks", "CREATE OR REPLACE PACKAGE consumer IS PROCEDURE P; END consumer; /");
+        await Assert.That(await RefusalOf(root, Request() with {
+            Path = "consumer/consumer.pks", Language = "plsql", Schemas = [], Contract = "map.json",
+        })).IsEqualTo("INVALID_ARGUMENT");
     }
 
     [Test]

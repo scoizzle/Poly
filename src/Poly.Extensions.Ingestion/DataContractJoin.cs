@@ -37,8 +37,9 @@ public static class DataContractJoin {
         foreach (var item in owned)
             ownedByField.TryAdd(item.Fact.Field, item);
         var localOwned = owned
-            .Where(static item => item.Fact.Language == CSharpLanguage
-                && item.Fact.Field.Origin.Role == ContractFieldRole.Property)
+            .Where(item => item.Fact.Language == CSharpLanguage
+                && item.Fact.Field.Origin.Role == ContractFieldRole.Property
+                && ReferenceEquals(item.Owner, consumer))
             .ToList();
         var remoteOwned = owned
             .Where(static item => !(item.Fact.Language == CSharpLanguage
@@ -52,6 +53,18 @@ public static class DataContractJoin {
             if (coverageKeys.Add(key))
                 coverage.Add(new CoverageLedgerEntry(
                     CoverageEntryKind.ConstructNotWalked, construct, code, span?.Document, span, member));
+        }
+
+        void AddFieldCoverage(
+            OwnedField field, string construct, string code, SourceSpan? fallbackSpan = null, string? fallbackMember = null) {
+            if (field.Owner is { } owner && !ReferenceEquals(owner, consumer)) {
+                // A provider package's own gap is not a consumer document; label it like BoundaryJoin's provider entries.
+                AddCoverage($"contract-provider:{owner.Package.Id}:{construct}", code);
+                return;
+            }
+            var span = fallbackSpan ?? field.Fact.Span;
+            var member = fallbackMember ?? field.Fact.Field.Origin.Member ?? field.Fact.Field.Name;
+            AddCoverage(construct, code, span, member);
         }
 
         var locals = localOwned.Select(static item => item.Fact.Field).ToList();
@@ -131,17 +144,22 @@ public static class DataContractJoin {
                 ? "contract-column" : "contract-plsql";
             var site = remoteField.Origin.Role == ContractFieldRole.Column ? "csharp.oracle" : "csharp.plsql";
             if (!local.Fact.Supported) {
-                AddCoverage("contract-property", local.Fact.GapCode ?? "unsupported-type", localSpan, localMember);
+                AddFieldCoverage(local, "contract-property", local.Fact.GapCode ?? "unsupported-type",
+                    localSpan, localMember);
                 return;
             }
             if (!remote.Fact.Supported) {
-                AddCoverage(remoteConstruct, remote.Fact.GapCode ?? "unsupported-type", localSpan, localMember);
+                AddFieldCoverage(remote, remoteConstruct, remote.Fact.GapCode ?? "unsupported-type",
+                    localSpan, localMember);
                 return;
             }
             var compatibility = CSharpOracleTypeCompatibility.Instance;
             var verdict = compatibility.Compare(localField.Type, remoteField.Type);
             if (verdict == ContractTypeVerdict.Unknown) {
-                AddCoverage(remoteConstruct, "type-unknown", localSpan, localMember);
+                if (LocalCausesTypeUnknown(localField))
+                    AddFieldCoverage(local, "contract-property", "type-unknown", localSpan, localMember);
+                else
+                    AddFieldCoverage(remote, remoteConstruct, "type-unknown", localSpan, localMember);
                 return;
             }
             var differences = ContractFieldComparer.Compare(
@@ -166,21 +184,26 @@ public static class DataContractJoin {
                 if (localFamily == ContractScalarFamily.Text && remoteFamily == ContractScalarFamily.Text
                     || localFamily == ContractScalarFamily.Binary && remoteFamily == ContractScalarFamily.Binary) {
                     if (localField.Bounds.Length is null && remoteField.Bounds.Length is not null)
-                        AddCoverage("contract-property", "length-unknown", localSpan, localMember);
+                        AddFieldCoverage(local, "contract-property", "length-unknown", localSpan, localMember);
                 }
                 else if (IsNumeric(localFamily) && IsNumeric(remoteFamily)) {
                     if (localField.Bounds.Precision is null && remoteField.Bounds.Precision is not null)
-                        AddCoverage("contract-property", "length-unknown", localSpan, localMember);
+                        AddFieldCoverage(local, "contract-property", "length-unknown", localSpan, localMember);
                     else if (localField.Bounds.Precision is not null && remoteField.Bounds.Precision is not null
-                        && (localField.Bounds.Scale is null) != (remoteField.Bounds.Scale is null))
-                        AddCoverage("contract-property", "length-unknown", localSpan, localMember);
+                        && (localField.Bounds.Scale is null) != (remoteField.Bounds.Scale is null)) {
+                        if (localField.Bounds.Scale is null)
+                            AddFieldCoverage(local, "contract-property", "length-unknown", localSpan, localMember);
+                        else
+                            AddFieldCoverage(remote, remoteConstruct, "length-unknown", localSpan, localMember);
+                    }
                 }
             }
 
             if (includeNullability) {
-                if (localField.Nullability == ContractNullability.Unknown
-                    || remoteField.Nullability == ContractNullability.Unknown)
-                    AddCoverage("contract-property", "nullability-unknown", localSpan, localMember);
+                if (localField.Nullability == ContractNullability.Unknown)
+                    AddFieldCoverage(local, "contract-property", "nullability-unknown", localSpan, localMember);
+                else if (remoteField.Nullability == ContractNullability.Unknown)
+                    AddFieldCoverage(remote, remoteConstruct, "nullability-unknown", localSpan, localMember);
             }
         }
 
@@ -196,6 +219,60 @@ public static class DataContractJoin {
             EmitComparison(local, remote, includeNullability);
         }
 
+        var localColumns = new Dictionary<string, OwnedField>(StringComparer.Ordinal);
+        foreach (var pair in pairs) {
+            if (pair.Remote.Origin.Role != ContractFieldRole.Column)
+                continue;
+            if (!ownedByField.TryGetValue(pair.Remote, out var column))
+                throw new InvalidOperationException("A joined field pair names no collected contract field.");
+            localColumns[pair.Local.Origin.Identity] = column;
+        }
+
+        void ComparePercentType(OwnedField local, OwnedField anchored, OwnedField column) {
+            var localField = local.Fact.Field;
+            if (local.Fact.Span is not { } localSpan)
+                throw new InvalidOperationException("A C# property contract field requires a source span.");
+            var localMember = localField.Origin.Member ?? localField.Name;
+            var anchoredField = anchored.Fact.Field;
+            var columnField = column.Fact.Field;
+            if (!anchored.Fact.Supported) {
+                AddFieldCoverage(anchored, "contract-plsql", anchored.Fact.GapCode ?? "unsupported-type");
+                return;
+            }
+            if (!column.Fact.Supported) {
+                AddFieldCoverage(column, "contract-column", column.Fact.GapCode ?? "unsupported-type",
+                    localSpan, localMember);
+                return;
+            }
+            if (anchoredField.Type.Family == ContractScalarFamily.Unknown) {
+                AddFieldCoverage(anchored, "contract-plsql", "type-unknown");
+                return;
+            }
+            if (columnField.Type.Family == ContractScalarFamily.Unknown) {
+                AddFieldCoverage(column, "contract-column", "type-unknown", localSpan, localMember);
+                return;
+            }
+            var difference = ContractFieldComparer.ComparePercentType(anchoredField, columnField);
+            if (difference is null)
+                return;
+            AddFact(new DataContractFact(
+                local.Fact.Language, localSpan, localMember, difference.Dimension, difference.Kind,
+                "plsql.oracle", "plsql.oracle.percent-type", DataContractSeverity.Information, "DCT0004",
+                PercentTypeMessage(anchoredField, columnField), anchoredField, columnField,
+                Counterpart: ReferenceTo(anchored), Provider: ProviderOf(anchored), Occurrence: 0));
+        }
+
+        // Explicit map pairs: compare a mapped PL/SQL declaration with the mapped column for the same local property.
+        foreach (var pair in pairs) {
+            if (!IsPlSqlRole(pair.Remote.Origin.Role))
+                continue;
+            if (!ownedByField.TryGetValue(pair.Local, out var local)
+                || !ownedByField.TryGetValue(pair.Remote, out var declaration))
+                throw new InvalidOperationException("A joined field pair names no collected contract field.");
+            if (localColumns.TryGetValue(pair.Local.Origin.Identity, out var column))
+                ComparePercentType(local, declaration, column);
+        }
+
         foreach (var pair in pairs) {
             if (pair.Remote.Origin.Role != ContractFieldRole.Column
                 || pair.Remote.Origin.Column is not { } columnRef)
@@ -209,30 +286,7 @@ public static class DataContractJoin {
                     continue;
                 anchoredUsed.Add(anchored);
                 EmitComparison(local, anchored, includeNullability: false);
-                var anchoredField = anchored.Fact.Field;
-                var columnField = column.Fact.Field;
-                var anchoredMember = anchoredField.Origin.Member ?? anchoredField.Name;
-                if (anchored.Fact.Span is not { } anchoredSpan)
-                    throw new InvalidOperationException("A PL/SQL declaration contract field requires a source span.");
-                if (!anchored.Fact.Supported) {
-                    AddCoverage("contract-plsql", anchored.Fact.GapCode ?? "unsupported-type", anchoredSpan, anchoredMember);
-                    continue;
-                }
-                if (!column.Fact.Supported)
-                    continue;
-                if (anchoredField.Type.Family == ContractScalarFamily.Unknown
-                    || columnField.Type.Family == ContractScalarFamily.Unknown) {
-                    AddCoverage("contract-plsql", "type-unknown", anchoredSpan, anchoredMember);
-                    continue;
-                }
-                var difference = ContractFieldComparer.ComparePercentType(anchoredField, columnField);
-                if (difference is null)
-                    continue;
-                AddFact(new DataContractFact(
-                    anchored.Fact.Language, anchoredSpan, anchoredMember, difference.Dimension, difference.Kind,
-                    "plsql.oracle", "plsql.oracle.percent-type", DataContractSeverity.Information, "DCT0004",
-                    PercentTypeMessage(anchoredField, columnField), anchoredField, columnField,
-                    Counterpart: null, Provider: ProviderOf(anchored), Occurrence: 0));
+                ComparePercentType(local, anchored, column);
             }
         }
 
@@ -262,7 +316,7 @@ public static class DataContractJoin {
                 continue;
             if (declaration.Fact.Span is not { } span)
                 throw new InvalidOperationException("A PL/SQL declaration contract field requires a source span.");
-            AddCoverage("contract-plsql", "unmapped-percent-type", span, field.Origin.Member ?? field.Name);
+            AddFieldCoverage(declaration, "contract-plsql", "unmapped-percent-type", span, field.Origin.Member ?? field.Name);
         }
 
         facts.Sort(CompareFacts);
@@ -304,8 +358,10 @@ public static class DataContractJoin {
     }
 
     private static bool IsPlSqlDeclaration(OwnedField item) =>
-        item.Fact.Language == PlSqlLanguage
-        && item.Fact.Field.Origin.Role is ContractFieldRole.Variable or ContractFieldRole.Parameter
+        item.Fact.Language == PlSqlLanguage && IsPlSqlRole(item.Fact.Field.Origin.Role);
+
+    private static bool IsPlSqlRole(ContractFieldRole role) =>
+        role is ContractFieldRole.Variable or ContractFieldRole.Parameter
             or ContractFieldRole.RecordField or ContractFieldRole.Return;
 
     private static bool SameColumn(ContractColumnRef left, ContractColumnRef right) =>
@@ -323,6 +379,14 @@ public static class DataContractJoin {
 
     private static bool IsNumeric(ContractScalarFamily family) =>
         family is ContractScalarFamily.Integer or ContractScalarFamily.Decimal or ContractScalarFamily.Float;
+
+    private static bool LocalCausesTypeUnknown(ContractField local) {
+        if (local.Type.TypeSystem != "csharp")
+            return true;
+        if (!ScalarNameParser.TryParseCSharp(local.Type.Name, out var parsed))
+            return true;
+        return parsed is CSharpScalarType.Object or CSharpScalarType.Other or CSharpScalarType.Unknown;
+    }
 
     private static DataContractSeverity SeverityOf(ContractFieldDifferenceKind kind) => kind switch {
         ContractFieldDifferenceKind.TypeWidening

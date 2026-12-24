@@ -210,15 +210,19 @@ unknown-property maps and unknown or ambiguous C# property targets are refused:
 ]}
 ```
 
-With `--contract`, a C# package may also carry `--schema` files (DDL or `ALL_TAB_COLUMNS` exports); without a
-contract, `--schema` remains PL/SQL-only. Providers (`--provider-path`) contribute schema columns and PL/SQL
-declarations, with their own findings kept out of the consumer list. Contract findings use `factKind data-contract`,
-codes `DCT0001` (type), `DCT0002` (length/precision/scale), `DCT0003` (nullability) and `DCT0004` (`%TYPE` type/length
-mismatch), severities `information` and `hint`, and standard diagnostics in JSON/SARIF. Filter them with `--fact
-data-contract`, `--dimension Type|LengthPrecisionScale|Nullability|PercentType`, `--table [OWNER.]TABLE`,
-`--column <name>` and `--kind <kind>`. Exit codes: `0` complete, `1` bad input (including a malformed or unknown
-contract map), `3` partial coverage (unknown length/nullability/types, unmapped properties or `%TYPE` declarations
-stay in the coverage ledger). Without a contract map, conversion and failure-path output is unchanged.
+The contract map requires a C# package path; pass PL/SQL packages as `--provider-path` providers (including
+`%TYPE` declarations and schema files). With `--contract`, a C# package may also carry `--schema` files (DDL or
+`ALL_TAB_COLUMNS` exports); without a contract, `--schema` remains PL/SQL-only, and a non-C# consumer path is
+refused. Providers contribute schema columns and PL/SQL declarations, with their own findings kept out of the
+consumer list; provider gaps appear in the consumer coverage ledger as `contract-provider:<packageId>:<construct>`
+entries without provider document paths, and `DCT0004` facts anchor at the mapped consumer property. Contract
+findings use `factKind data-contract`, codes `DCT0001` (type), `DCT0002` (length/precision/scale), `DCT0003`
+(nullability) and `DCT0004` (`%TYPE` type/length mismatch), severities `information` and `hint`, and standard
+diagnostics in JSON/SARIF. Filter them with `--fact data-contract`, `--dimension
+Type|LengthPrecisionScale|Nullability|PercentType`, `--table [OWNER.]TABLE`, `--column <name>` and `--kind <kind>`.
+Exit codes: `0` complete, `1` bad input (including a malformed or unknown contract map, or a non-C# consumer),
+`3` partial coverage (unknown length/nullability/types, unmapped properties or `%TYPE` declarations stay in the
+coverage ledger). Without a contract map, conversion and failure-path output is unchanged.
 
 ### Run the sample
 

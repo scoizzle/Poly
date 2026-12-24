@@ -369,6 +369,87 @@ public class PolyDataContractProcessTests {
     }
 
     [Test]
+    public async Task ExplicitPlSqlDeclarationAgainstMappedColumn_EmitsDct0004AnchoredAtConsumerProperty() {
+        var root = HostingTestSupport.TempDir();
+        Write(root, "consumer/Rec.cs", """
+            namespace Demo {
+                public class Rec {
+                    public string Name { get; set; } = "";
+                }
+            }
+            """);
+        Write(root, "schema.sql", """
+            CREATE TABLE odpt.rec (
+              name VARCHAR2(20) NOT NULL,
+              count NUMBER NOT NULL
+            );
+            """);
+        Write(root, "map.json", """
+            {"version":1,"contracts":[
+              {"csharp":"Demo.Rec.Name","column":"odpt.rec.name","plsql":["PKG.PROC.V"]}
+            ]}
+            """);
+        Write(root, "provider/pkg.pkb", """
+            CREATE OR REPLACE PACKAGE BODY PKG IS
+              PROCEDURE PROC IS
+                v odpt.rec.count%TYPE;
+              BEGIN
+                NULL;
+              END;
+            END PKG;
+            /
+            """);
+        var args = new List<string> {
+            Path.Combine(root, "consumer"), "--schema", Path.Combine(root, "schema.sql"),
+            "--contract", Path.Combine(root, "map.json"),
+            "--provider-path", Path.Combine(root, "provider"),
+        };
+
+        var run = await Analyze([.. args, "--dimension", "PercentType", "--json"]);
+
+        await Assert.That(run.ExitCode).IsEqualTo(3).Because(run.Stderr);
+        await Assert.That(run.Stderr).IsEmpty();
+        var json = JsonNode.Parse(run.Stdout)!;
+        var finding = json["findings"]!.AsArray().Single()!;
+        await Assert.That((string)finding["factKind"]!).IsEqualTo("data-contract");
+        await Assert.That((string)finding["dimension"]!).IsEqualTo("PercentType");
+        await Assert.That((string)finding["kind"]!).IsEqualTo("PercentTypeMismatch");
+        await Assert.That((string)finding["code"]!).IsEqualTo("DCT0004");
+        await Assert.That((string)finding["site"]!).IsEqualTo("plsql.oracle");
+        await Assert.That((string)finding["category"]!).IsEqualTo("plsql.oracle.percent-type");
+        await Assert.That((string)finding["severity"]!).IsEqualTo("information");
+        await Assert.That((string)finding["file"]!).IsEqualTo("Rec.cs");
+        await Assert.That((string)finding["member"]!).IsEqualTo("Demo.Rec.Name");
+        await Assert.That((string)finding["local"]!["identity"]!).IsEqualTo("PKG.PROC.V");
+        await Assert.That((string)finding["remote"]!["identity"]!).IsEqualTo("ODPT.REC.NAME");
+        await Assert.That((string)finding["provider"]!["identity"]!).IsEqualTo("PKG.PROC.V");
+        await Assert.That((string)finding["provider"]!["language"]!).IsEqualTo("plsql");
+        await Assert.That((string)finding["provider"]!["packageId"]!).IsEqualTo("provider");
+        await Assert.That((string)finding["counterpart"]!["identity"]!).IsEqualTo("PKG.PROC.V");
+
+        var sarifRun = await Analyze([.. args, "--dimension", "PercentType", "--format", "sarif"]);
+        await Assert.That(sarifRun.ExitCode).IsEqualTo(3).Because(sarifRun.Stderr);
+        await Assert.That(sarifRun.Stderr).IsEmpty();
+        var sarif = JsonNode.Parse(sarifRun.Stdout)!;
+        var runObject = sarif["runs"]![0]!;
+        var rootUri = new Uri((string)runObject["originalUriBaseIds"]!["SRCROOT"]!["uri"]!);
+        var consumerRoot = Path.GetFullPath(Path.Combine(root, "consumer"));
+        var results = runObject["results"]!.AsArray();
+        await Assert.That(results.Count).IsEqualTo(1);
+        foreach (var result in results) {
+            foreach (var location in result!["locations"]!.AsArray()) {
+                var artifact = location!["physicalLocation"]!["artifactLocation"]!;
+                await Assert.That((string)artifact["uriBaseId"]!).IsEqualTo("SRCROOT");
+                await Assert.That((string)artifact["uri"]!).IsEqualTo("Rec.cs");
+                var resolved = Path.GetFullPath(new Uri(rootUri, (string)artifact["uri"]!).LocalPath);
+                await Assert.That(resolved.StartsWith(consumerRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    .IsTrue();
+                await Assert.That((string)artifact["uri"]!).DoesNotContain("pkg.pkb");
+            }
+        }
+    }
+
+    [Test]
     public async Task PinnedOdapterFixture_ReportsExpectedContractFindingCoverageAndIsStableAcrossRoots() {
         var root = OdapterRoot();
         var run = await Analyze([.. OdapterArgs(root), "--fact", "data-contract", "--json"]);

@@ -340,8 +340,42 @@ public class DataContractCliTests {
         await Assert.That((string)related[0]!["physicalLocation"]!["artifactLocation"]!["uri"]!).Contains("pkg.pkb");
         await Assert.That((string)result["properties"]!["dimension"]!).IsEqualTo("Type");
 
+        // Each result's primary location resolves under the consumer package root, never a provider document.
+        var sarifRun = sarif["runs"]![0]!;
+        var rootUri = new Uri((string)sarifRun["originalUriBaseIds"]!["SRCROOT"]!["uri"]!);
+        var consumerRoot = Path.GetFullPath(Path.Combine(root, "consumer"));
+        foreach (var each in sarifRun["results"]!.AsArray()) {
+            foreach (var location in each!["locations"]!.AsArray()) {
+                var artifact = location!["physicalLocation"]!["artifactLocation"]!;
+                await Assert.That((string)artifact["uriBaseId"]!).IsEqualTo("SRCROOT");
+                var resolved = Path.GetFullPath(new Uri(rootUri, (string)artifact["uri"]!).LocalPath);
+                await Assert.That(resolved.StartsWith(consumerRoot + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                    .IsTrue().Because((string)artifact["uri"]!);
+            }
+        }
+
         var text = Run([.. args, "--fact", "data-contract"]).Out;
         await Assert.That(text).Contains("counterpart=plsql:provider:Variable:PKG.PROC.V@pkg.pkb@3:");
+    }
+
+    [Test]
+    public async Task Cli_ContractRefusesNonCSharpConsumer_ExitOne() {
+        var root = HostingTestSupport.TempDir();
+        Write(root, "consumer/consumer.pks", """
+            CREATE OR REPLACE PACKAGE consumer IS
+              PROCEDURE P;
+            END consumer;
+            /
+            """);
+        Write(root, "provider/Rec.cs", "namespace Demo { public class Rec { public int Id { get; set; } } }");
+        Write(root, "map.json", """{"version":1,"contracts":[{"csharp":"Demo.Rec.Id","column":"ODPT.REC.ID"}]}""");
+
+        var run = Run(Path.Combine(root, "consumer"), "--contract", Path.Combine(root, "map.json"),
+            "--provider-path", Path.Combine(root, "provider"), "--json");
+
+        await Assert.That(run.Exit).IsEqualTo(1);
+        await Assert.That(run.Out).IsEmpty();
+        await Assert.That(run.Err).Contains("--contract requires a C# package path");
     }
 
     [Test]

@@ -50,7 +50,7 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
             var input = new PackageInput(request.Path) { Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root };
             var providerInputs = providerPaths
                 .Select(provider => new PackageInput(provider) {
-                    Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root,
+                    Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root,
                 })
                 .ToList();
             var options = new AnalyzeOptions(providerInputs, request.Boundary, root);

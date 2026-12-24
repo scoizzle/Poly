@@ -95,9 +95,12 @@ internal sealed partial class FailurePathAnalyzer {
         IFailurePathRules rules) {
         var awaited = false;
         var returned = false;
-        MethodDefinitionNode? enclosingMethod = null;
-        Lambda? enclosingLambda = null;
+        Node? innermostCallable = null;
         foreach (var ancestor in walk.Ancestors) {
+            if (ancestor is MethodDefinitionNode or ConstructorDefinitionNode or Lambda) {
+                innermostCallable = ancestor;
+                break;
+            }
             switch (ancestor) {
                 case Await:
                     awaited = true;
@@ -105,24 +108,18 @@ internal sealed partial class FailurePathAnalyzer {
                 case Return:
                     returned = true;
                     break;
-                case MethodDefinitionNode method when enclosingMethod is null:
-                    enclosingMethod = method;
-                    break;
-                case Lambda lambda when enclosingLambda is null && enclosingMethod is null:
-                    enclosingLambda = lambda;
-                    break;
             }
         }
-        var asyncVoid = enclosingMethod is not null
-            ? enclosingMethod.IsAsync && RulesVoid(context, enclosingMethod, rules)
-            : enclosingLambda is not null && enclosingLambda.IsAsync && IsAsyncVoidCallable(context, enclosingLambda, rules);
+        var asyncVoid = innermostCallable switch {
+            MethodDefinitionNode method => method.IsAsync && RulesVoid(context, method, rules),
+            Lambda lambda => lambda.IsAsync && IsAsyncVoidCallable(context, lambda, rules),
+            _ => false,
+        };
         var type = ResolvedType(context, node) ?? member.MemberTypeDefinition;
         var discarded = !awaited && !returned
             && (walk.Position is FailurePathExpressionPosition.Statement or FailurePathExpressionPosition.Discard)
             && type is not null && rules.TaskLikeOf(type) != FailureTaskKind.None;
-        var catchContext = walk.CurrentCatch is { } scope
-            ? (CatchContextOf(scope), scope.Handler)
-            : walk.EnclosingCatch;
+        var catchContext = ResolveEnclosingCatch(walk);
         var caller = walk.CurrentCallableId;
         var memberName = caller?.QualifiedName ?? walk.Member ?? "global";
         var metadata = new BoundaryCandidateMetadata(
@@ -138,17 +135,6 @@ internal sealed partial class FailurePathAnalyzer {
     private static bool RulesVoid(AnalysisContext context, MethodDefinitionNode method, IFailurePathRules rules) {
         var returnType = ResolvedType(context, method.ReturnType) ?? ResolvedType(context, method);
         return returnType is not null && rules.IsVoid(returnType);
-    }
-
-    private static BoundaryCatchContext CatchContextOf(FailurePathCatchScope scope) {
-        if (scope.Handler is not { } handler)
-            return BoundaryCatchContext.None;
-        return handler.Outcome switch {
-            FailureHandlerOutcome.ReturnsNormally or FailureHandlerOutcome.ReturnsValue => BoundaryCatchContext.Swallows,
-            FailureHandlerOutcome.ReRaises => BoundaryCatchContext.Rethrows,
-            FailureHandlerOutcome.ThrowsReplacement => BoundaryCatchContext.ThrowsReplacement,
-            _ => BoundaryCatchContext.Unknown,
-        };
     }
 
     private static string BoundarySite(string language, BoundarySinkKind sink) => sink switch {

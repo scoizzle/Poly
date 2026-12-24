@@ -70,7 +70,14 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         var savedCallable = walk.CurrentCallable;
         var savedCallableId = walk.CurrentCallableId;
         var savedMember = walk.Member;
+        FailurePathCatchScope[]? savedScopes = null;
+        FailurePathCatchFrame[]? savedEnclosingCatches = null;
         if (node is MethodDefinitionNode or ConstructorDefinitionNode or Lambda) {
+            // A nested callable has its own handler scopes: a lambda or local function is not protected by the
+            // catch blocks that lexically surround its declaration, and a method is a fresh callable context.
+            savedScopes = walk.SaveScopes();
+            savedEnclosingCatches = walk.SaveEnclosingCatches();
+            walk.ClearCatchStacks();
             walk.CurrentCallable = node;
             if (node is MethodDefinitionNode or ConstructorDefinitionNode) {
                 var resolved = context.GetResolvedMember(node)
@@ -147,7 +154,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                         clauseInfo.Add((clause, exceptionType, hasFilter, analyzable, handler, flow ?? FailurePathFlow.None));
                     }
                     if (rules is not null)
-                        walk.PushEnclosingCatch(BoundaryCatchOf(clauseInfo, rules));
+                        walk.PushEnclosingCatch(BoundaryCatchFrameOf(clauseInfo));
                     VisitChild(context, node, tryCatch.TryBlock, walk, rules, candidates,
                         FailurePathExpressionPosition.None);
                     if (rules is not null)
@@ -195,32 +202,82 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         walk.CurrentCallable = savedCallable;
         walk.CurrentCallableId = savedCallableId;
         walk.Member = savedMember;
+        if (savedScopes is not null && savedEnclosingCatches is not null)
+            walk.RestoreCatchStacks(savedScopes, savedEnclosingCatches);
     }
 
-    private static (BoundaryCatchContext Context, FailureHandler? Handler) BoundaryCatchOf(
-        IReadOnlyList<(CatchClause Clause, ITypeDefinition? ExceptionType, bool HasFilter, bool Analyzable, FailureHandler? Handler, FailurePathFlow Flow)> clauses,
-        IFailurePathRules rules) {
-        (BoundaryCatchContext Context, FailureHandler? Handler) Pick(bool catchAllOnly) {
-            foreach (var clause in clauses) {
-                if (clause.Handler is not { } handler)
-                    continue;
-                if (catchAllOnly && !handler.CatchesAll)
-                    continue;
-                var context = OutcomeOf(clause.Flow) switch {
-                    FailureHandlerOutcome.ReturnsNormally or FailureHandlerOutcome.ReturnsValue => BoundaryCatchContext.Swallows,
-                    FailureHandlerOutcome.ReRaises => BoundaryCatchContext.Rethrows,
-                    FailureHandlerOutcome.ThrowsReplacement => BoundaryCatchContext.ThrowsReplacement,
-                    _ => BoundaryCatchContext.Unknown,
-                };
-                return (context, handler);
+    private static FailurePathCatchFrame BoundaryCatchFrameOf(
+        IReadOnlyList<(CatchClause Clause, ITypeDefinition? ExceptionType, bool HasFilter, bool Analyzable, FailureHandler? Handler, FailurePathFlow Flow)> clauses) =>
+        new([.. clauses.Select(static clause => new FailurePathCatchClause(
+            clause.Handler, clause.Flow, clause.Analyzable))]);
+
+    private readonly record struct BoundaryCatchStep(
+        bool Stops, bool HasContext, BoundaryCatchContext Context, FailureHandler? Handler);
+
+    private static (BoundaryCatchContext Context, FailureHandler? Handler) ResolveEnclosingCatch(FailurePathWalk walk) {
+        BoundaryCatchStep? fallback = null;
+        foreach (var frame in walk.EnclosingCatchFrames) {
+            var step = ResolveCatchFrame(frame);
+            if (step.Stops) {
+                // An inner specific handler may let the failure escape while an outer specific handler swallows a
+                // different type: which one handles it is ambiguous without exception-type flow, so fail closed.
+                if (fallback is not null && step.Context == BoundaryCatchContext.Swallows
+                    && step.Handler?.CatchesAll != true)
+                    return (BoundaryCatchContext.Unknown, null);
+                return (step.Context, step.Handler);
             }
-            return (BoundaryCatchContext.None, null);
+            if (step.HasContext && fallback is null)
+                fallback = step;
         }
-        var all = Pick(catchAllOnly: true);
-        if (all.Context != BoundaryCatchContext.None)
-            return all;
-        return Pick(catchAllOnly: false);
+        return fallback is { } found ? (found.Context, found.Handler) : (BoundaryCatchContext.None, null);
     }
+
+    private static BoundaryCatchStep ResolveCatchFrame(FailurePathCatchFrame frame) {
+        if (frame.Clauses.Count == 0)
+            return new BoundaryCatchStep(false, false, BoundaryCatchContext.None, null);
+        // A handler the shared pass could not analyze may catch any part of the failure: fail closed here.
+        if (frame.Clauses.Any(static clause => clause.Handler is null || !clause.Analyzable))
+            return new BoundaryCatchStep(true, true, BoundaryCatchContext.Unknown, null);
+        var catchAll = frame.Clauses.Where(static clause => clause.Handler is { CatchesAll: true }).ToList();
+        if (catchAll.Count > 1)
+            return new BoundaryCatchStep(true, true, BoundaryCatchContext.Unknown, null);
+        if (catchAll.Count == 1) {
+            var handler = catchAll[0].Handler!;
+            var context = ContextOf(handler);
+            return context switch {
+                BoundaryCatchContext.Swallows or BoundaryCatchContext.Unknown =>
+                    new BoundaryCatchStep(true, true, context, handler),
+                _ => new BoundaryCatchStep(false, true, context, handler),
+            };
+        }
+        (BoundaryCatchContext Context, FailureHandler Handler)? swallow = null;
+        (BoundaryCatchContext Context, FailureHandler Handler)? escape = null;
+        foreach (var clause in frame.Clauses) {
+            var handler = clause.Handler!;
+            var context = ContextOf(handler);
+            if (context == BoundaryCatchContext.Unknown)
+                return new BoundaryCatchStep(true, true, context, handler);
+            if (context == BoundaryCatchContext.Swallows)
+                swallow ??= (context, handler);
+            else
+                escape ??= (context, handler);
+        }
+        if (swallow is { } swallowed) {
+            if (escape is not null)
+                return new BoundaryCatchStep(true, true, BoundaryCatchContext.Unknown, null);
+            return new BoundaryCatchStep(true, true, swallowed.Context, swallowed.Handler);
+        }
+        if (escape is { } escaped)
+            return new BoundaryCatchStep(false, true, escaped.Context, escaped.Handler);
+        return new BoundaryCatchStep(false, false, BoundaryCatchContext.None, null);
+    }
+
+    private static BoundaryCatchContext ContextOf(FailureHandler handler) => handler.Outcome switch {
+        FailureHandlerOutcome.ReturnsNormally or FailureHandlerOutcome.ReturnsValue => BoundaryCatchContext.Swallows,
+        FailureHandlerOutcome.ReRaises => BoundaryCatchContext.Rethrows,
+        FailureHandlerOutcome.ThrowsReplacement => BoundaryCatchContext.ThrowsReplacement,
+        _ => BoundaryCatchContext.Unknown,
+    };
 
     private void VisitChildren(
         AnalysisContext context, Node node, FailurePathWalk walk, IFailurePathRules? rules,
@@ -328,7 +385,9 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private static FailurePathSeverity HandlerSeverity(IFailurePathRules rules, FailureHandler handler) =>
         rules.Language == "plsql"
             ? (handler.CatchesAll ? FailurePathSeverity.Warning : FailurePathSeverity.Hint)
-            : (handler.CatchesAll || handler.BodyEmpty ? FailurePathSeverity.Warning : FailurePathSeverity.Hint);
+            : (handler.Outcome == FailureHandlerOutcome.ReturnsValue
+                ? FailurePathSeverity.Hint
+                : (handler.CatchesAll || handler.BodyEmpty ? FailurePathSeverity.Warning : FailurePathSeverity.Hint));
 
     private static FailureHandler DescribeHandler(
         AnalysisContext context, CatchClause clause, IFailurePathRules rules, ITypeDefinition? resolvedType,
@@ -899,7 +958,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
 internal sealed class FailurePathWalk {
     private readonly Stack<FailurePathCatchScope> _scopes = new();
     private readonly Stack<Dictionary<string, FailurePathCatchScope?>> _bindings = new();
-    private readonly Stack<(BoundaryCatchContext Context, FailureHandler? Handler)> _enclosingCatches = new();
+    private readonly Stack<FailurePathCatchFrame> _enclosingCatches = new();
 
     public IReadOnlyCollection<FailurePathCatchScope> Scopes => _scopes;
     public FailurePathCatchScope? CurrentCatch => _scopes.Count == 0 ? null : _scopes.Peek();
@@ -917,10 +976,26 @@ internal sealed class FailurePathWalk {
     public List<BoundaryCandidateMetadata> BoundaryCandidates { get; init; } = [];
     public HashSet<NodeId> VisitedCalls { get; } = [];
 
-    public (BoundaryCatchContext Context, FailureHandler? Handler) EnclosingCatch =>
-        _enclosingCatches.Count == 0 ? (BoundaryCatchContext.None, null) : _enclosingCatches.Peek();
+    public IEnumerable<FailurePathCatchFrame> EnclosingCatchFrames => _enclosingCatches;
 
-    public void PushEnclosingCatch((BoundaryCatchContext Context, FailureHandler? Handler) context) => _enclosingCatches.Push(context);
+    public FailurePathCatchScope[] SaveScopes() => _scopes.ToArray();
+    public FailurePathCatchFrame[] SaveEnclosingCatches() => _enclosingCatches.ToArray();
+
+    public void ClearCatchStacks() {
+        _scopes.Clear();
+        _enclosingCatches.Clear();
+    }
+
+    public void RestoreCatchStacks(FailurePathCatchScope[] scopes, FailurePathCatchFrame[] catches) {
+        _scopes.Clear();
+        for (var i = scopes.Length - 1; i >= 0; i--)
+            _scopes.Push(scopes[i]);
+        _enclosingCatches.Clear();
+        for (var i = catches.Length - 1; i >= 0; i--)
+            _enclosingCatches.Push(catches[i]);
+    }
+
+    public void PushEnclosingCatch(FailurePathCatchFrame frame) => _enclosingCatches.Push(frame);
     public void PopEnclosingCatch() => _enclosingCatches.Pop();
 
     public void PushScope(FailurePathCatchScope scope) => _scopes.Push(scope);
@@ -956,6 +1031,10 @@ internal sealed class FailurePathWalk {
 
 internal sealed record FailurePathCatchScope(
     CatchClause Clause, ITypeDefinition? ExceptionType, FailureHandler? Handler, FailurePathFlow? Flow);
+
+internal sealed record FailurePathCatchClause(FailureHandler? Handler, FailurePathFlow Flow, bool Analyzable);
+
+internal sealed record FailurePathCatchFrame(IReadOnlyList<FailurePathCatchClause> Clauses);
 
 internal enum FailurePathExpressionPosition {
     None,

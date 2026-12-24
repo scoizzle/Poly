@@ -104,7 +104,19 @@ public class FailurePathAnalyzerTests {
         await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsValue);
         await Assert.That(failure.Handler!.BodyEmpty).IsFalse();
         await Assert.That(failure.Site).IsEqualTo("csharp.catch.returns-normally");
-        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Warning);
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Hint);
+    }
+
+    [Test]
+    public async Task CatchAllReturningValue_IsHintNotWarning() {
+        const string source = "class C { bool M() { try { return true; } catch (System.Exception) { return false; } } }";
+        var (result, analysis, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Handler!.CatchesAll).IsTrue();
+        await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsValue);
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Hint);
+        await Assert.That(analysis.Diagnostics.Single(static item => item.Code == "FLP0001").Severity)
+            .IsEqualTo(DiagnosticSeverity.Hint);
     }
 
     [Test]

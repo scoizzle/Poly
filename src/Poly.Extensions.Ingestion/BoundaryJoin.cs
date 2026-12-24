@@ -96,9 +96,11 @@ public static class BoundaryJoin {
         for (var candidateIndex = 0; candidateIndex < consumer.BoundaryCandidates.Count; candidateIndex++) {
             var candidate = consumer.BoundaryCandidates[candidateIndex];
             var inferred = new List<BoundaryEndpoint>();
+            var hasDeclared = mapByCandidate.TryGetValue(candidateIndex, out var declared) && declared is { Count: > 0 };
             if (candidate.CommandKind == BoundaryCommandKind.Dynamic) {
-                AddCoverage(CoverageEntryKind.ConstructNotWalked, "boundary-command", "dynamic-text",
-                    candidate.Span, candidate.Member);
+                if (!hasDeclared)
+                    AddCoverage(CoverageEntryKind.ConstructNotWalked, "boundary-command", "dynamic-text",
+                        candidate.Span, candidate.Member);
             }
             else if (request.Resolver is null) {
                 AddCoverage(CoverageEntryKind.ConstructNotWalked, "boundary-command", "no-resolver",
@@ -115,9 +117,7 @@ public static class BoundaryJoin {
                 if (resolution.Unparseable)
                     AddCoverage(CoverageEntryKind.ConstructNotWalked, "boundary-command", "unparseable-command",
                         candidate.Span, candidate.Member);
-                else if (resolution.Calls.Count == 0)
-                    AddCoverage(CoverageEntryKind.ConstructNotWalked, "boundary-command", "no-routine-call",
-                        candidate.Span, candidate.Member);
+                // A parsed command text with no call-like qualification is call-free SQL, not a coverage gap.
                 foreach (var call in resolution.Calls) {
                     switch (call.Outcome) {
                         case BoundaryCallResolution.Resolved:
@@ -140,7 +140,7 @@ public static class BoundaryJoin {
                 }
             }
 
-            if (!mapByCandidate.TryGetValue(candidateIndex, out var declared))
+            if (!hasDeclared)
                 declared = null;
             var conflict = declared is { Count: > 0 } && inferred.Count > 0
                 && !SameEndpoints(declared, inferred);
@@ -225,25 +225,21 @@ public static class BoundaryJoin {
         var crossing = new FailureCrossing(true, Callee: callable.Id, Boundary: candidate.ConsumerCallableId, Condition: null);
         var traits = FailurePathTraits.Boundary | FailurePathTraits.Interprocedural;
 
-        // A provider handler that swallows its failure: the consumer cannot see it.
+        // A provider handler that swallows its failure: the consumer cannot see it. Keep the provider fact's severity.
         var swallowed = providerFacts.FirstOrDefault(static fact => fact.Kind == FailurePathKind.SwallowedFailure);
         if (swallowed is not null) {
-            Add($"{candidate.Language}.boundary.provider-swallow", FailurePathSeverity.Warning,
+            Add($"{candidate.Language}.boundary.provider-swallow", swallowed.Severity,
                 ProviderSwallowMessage, swallowed.Handler, FailurePropagation.Swallowed, crossing, traits,
                 null, Reference(swallowed), "provider-swallow");
         }
 
-        // Transaction control in a provider failure handler.
-        foreach (var transaction in callable.Transactions) {
-            var providerFact = providerFacts.FirstOrDefault(fact =>
-                fact.Kind == FailurePathKind.TransactionInHandler
-                && fact.Transaction is { } existing
-                && existing.Action == transaction.Action && existing.Savepoint == transaction.Savepoint);
-            var severity = transaction.Action == FailureTransactionAction.Commit
-                ? FailurePathSeverity.Warning : FailurePathSeverity.Hint;
-            Add($"{candidate.Language}.boundary.provider-transaction", severity,
-                ProviderTransactionMessage, providerFact?.Handler, FailurePropagation.Swallowed, crossing, traits,
-                transaction, Reference(providerFact ?? swallowed ?? anyProviderFact),
+        // Transaction control in a provider failure handler, derived only from the provider's own handler fact.
+        foreach (var providerFact in providerFacts.Where(static fact =>
+                     fact.Kind == FailurePathKind.TransactionInHandler && fact.Transaction is not null)) {
+            var transaction = providerFact.Transaction!;
+            Add($"{candidate.Language}.boundary.provider-transaction", providerFact.Severity,
+                ProviderTransactionMessage, providerFact.Handler, FailurePropagation.Swallowed, crossing, traits,
+                transaction, Reference(providerFact),
                 $"provider-transaction:{transaction.Action}:{transaction.Savepoint}");
         }
 

@@ -368,12 +368,9 @@ public class BoundaryReachabilityTests {
     }
 
     [Test]
-    public async Task PinnedFixtures_ExplicitMapJoinsPinnedConsumerAndAutomaticInferenceCallsPinnedProvider() {
-        var root = HostingTestSupport.RepoRoot();
-        var csharpFixture = Path.Combine(root, "src/Poly.Tests/Fixtures/PublicSources/csharp/Polly/ReloadableComponent.cs.txt");
-        var loggerSpec = Path.Combine(root, "src/Poly.Tests/Fixtures/PublicSources/plsql/Logger/logger.pks.txt");
-        var loggerBody = Path.Combine(root, "src/Poly.Tests/Fixtures/PublicSources/plsql/Logger/logger.pkb.txt");
-        await Assert.That(File.Exists(csharpFixture)).IsTrue();
+    public async Task PinnedProvider_AutomaticInferenceFromSyntheticConsumer_CallsPinnedProvider() {
+        var loggerSpec = Path.Combine(HostingTestSupport.RepoRoot(), "src/Poly.Tests/Fixtures/PublicSources/plsql/Logger/logger.pks.txt");
+        var loggerBody = Path.Combine(HostingTestSupport.RepoRoot(), "src/Poly.Tests/Fixtures/PublicSources/plsql/Logger/logger.pkb.txt");
         await Assert.That(File.Exists(loggerSpec)).IsTrue();
         await Assert.That(File.Exists(loggerBody)).IsTrue();
 
@@ -384,6 +381,7 @@ public class BoundaryReachabilityTests {
         var isNumber = provider.Callables.FirstOrDefault(static item => item.Member == "LOGGER.IS_NUMBER");
         await Assert.That(isNumber).IsNotNull();
 
+        // The consumer is synthetic: no pinned public C# client calls this PL/SQL provider with literal SQL.
         using var consumerPackage = new RoslynPackage(("Consumer.cs", SinkTypes + """
             namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "BEGIN LOGGER.IS_NUMBER('x'); END;"; } } }
             """));
@@ -393,13 +391,312 @@ public class BoundaryReachabilityTests {
         var swallow = inferred.Facts.FirstOrDefault(static item => item.Site == "csharp.boundary.provider-swallow");
         await Assert.That(swallow).IsNotNull();
         await Assert.That(swallow!.Crossing!.Callee).IsEqualTo(isNumber!.Id);
+    }
 
-        // The pinned C# consumer has no literal SQL calling a provider package; an explicit map joins it honestly.
+    [Test]
+    public async Task PinnedConsumer_ExplicitMapWithNoConsumer_StaysLedgeredWithNoFacts() {
+        var csharpFixture = Path.Combine(HostingTestSupport.RepoRoot(), "src/Poly.Tests/Fixtures/PublicSources/csharp/Polly/ReloadableComponent.cs.txt");
+        var loggerSpec = Path.Combine(HostingTestSupport.RepoRoot(), "src/Poly.Tests/Fixtures/PublicSources/plsql/Logger/logger.pks.txt");
+        var loggerBody = Path.Combine(HostingTestSupport.RepoRoot(), "src/Poly.Tests/Fixtures/PublicSources/plsql/Logger/logger.pkb.txt");
+        await Assert.That(File.Exists(csharpFixture)).IsTrue();
+        await Assert.That(File.Exists(loggerSpec)).IsTrue();
+        await Assert.That(File.Exists(loggerBody)).IsTrue();
+
+        using var providerPackage = new PlSqlSourcePackage(
+            ("logger.pks", File.ReadAllText(loggerSpec)), ("logger.pkb", File.ReadAllText(loggerBody)));
+        var provider = providerPackage.Ingest();
+        var isNumber = provider.Callables.Single(static item => item.Member == "LOGGER.IS_NUMBER");
+
+        // The pinned C# consumer has no literal SQL calling a provider package; an explicit map with no consumer
+        // stays honestly ledgered and derives no fact.
         using var pinnedConsumerPackage = new RoslynPackage(("ReloadableComponent.cs", File.ReadAllText(csharpFixture)));
         var pinnedConsumer = pinnedConsumerPackage.Ingest(references: RoslynPackage.Platform);
-        var map = BoundaryMap.Parse($$"""{"version":1,"edges":[{"providerCallableId":"{{isNumber!.Id}}"}]}""");
+        var map = BoundaryMap.Parse($$"""{"version":1,"edges":[{"providerCallableId":"{{isNumber.Id}}"}]}""");
         var pinnedJoin = BoundaryJoin.Join(new BoundaryJoinRequest(pinnedConsumer, [provider], PlSqlBoundaryTextResolver.Instance, map));
         await Assert.That(pinnedJoin.Coverage.Any(static entry => entry.Code == "map-no-consumer")).IsTrue();
         await Assert.That(pinnedJoin.Facts).IsEmpty();
+    }
+
+    // ── S8 review regressions ──
+
+    [Test]
+    public async Task SinkInCatchBody_IsNotAttributedToThatCatch_OuterCatchStillApplies() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C {
+                public void M(System.Data.Common.DbCommand cmd) {
+                    try { cmd.CommandText = "BEGIN PKG.PROC(); END;"; }
+                    catch (System.Exception) { cmd.CommandText = "BEGIN PKG.PROC(); END;"; }
+                }
+                public void N(System.Data.Common.DbCommand cmd) {
+                    try {
+                        try { cmd.CommandText = "BEGIN PKG.PROC(); END;"; }
+                        catch (System.Exception) { cmd.CommandText = "BEGIN PKG.PROC(); END;"; }
+                    }
+                    catch (System.Exception) { }
+                }
+            } }
+            """));
+        var consumer = package.Ingest();
+        var candidates = consumer.BoundaryCandidates;
+        await Assert.That(candidates.Count).IsEqualTo(4);
+        // M: the try sink is swallowed by its catch; the catch-body sink has no enclosing catch.
+        await Assert.That(candidates[0].CatchContext).IsEqualTo(BoundaryCatchContext.Swallows);
+        await Assert.That(candidates[1].CatchContext).IsEqualTo(BoundaryCatchContext.None);
+        await Assert.That(candidates[1].Handler).IsNull();
+        // N: both sinks are swallowed by the outer catch-all; the inner catch does not keep its own body attributed to itself.
+        await Assert.That(candidates[2].CatchContext).IsEqualTo(BoundaryCatchContext.Swallows);
+        await Assert.That(candidates[3].CatchContext).IsEqualTo(BoundaryCatchContext.Swallows);
+        await Assert.That(candidates[3].Handler!.CatchesAll).IsTrue();
+        var joined = Join(consumer, RaiseProvider());
+        var catchAll = joined.Facts.Where(static item => item.Site == "csharp.boundary.consumer-catch-all").ToList();
+        await Assert.That(catchAll.Count).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task LambdaAndLocalFunctionInsideTry_AreNotProtectedByTheEnclosingTryCatch() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C {
+                public void Lambda(System.Data.Common.DbCommand cmd) {
+                    try { System.Action a = () => { cmd.CommandText = "BEGIN PKG.PROC(); END;"; }; a(); }
+                    catch (System.Exception) { }
+                }
+                public void Local(System.Data.Common.DbCommand cmd) {
+                    try {
+                        void L() { cmd.CommandText = "BEGIN PKG.PROC(); END;"; }
+                        L();
+                    }
+                    catch (System.Exception) { }
+                }
+            } }
+            """));
+        var consumer = package.Ingest();
+        await Assert.That(consumer.BoundaryCandidates.Count).IsEqualTo(2);
+        await Assert.That(consumer.BoundaryCandidates.All(static candidate =>
+            candidate.CatchContext == BoundaryCatchContext.None && candidate.Handler is null)).IsTrue();
+        var joined = Join(consumer, RaiseProvider());
+        await Assert.That(joined.Facts.Any(static item => item.Site == "csharp.boundary.consumer-catch-all")).IsFalse();
+    }
+
+    [Test]
+    public async Task AsyncLambdaInAsyncTaskMethod_IsAsyncVoid_AndSyncLambdaInAsyncVoidIsNot() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C {
+                public async System.Threading.Tasks.Task M(System.Data.Common.DbCommand cmd) {
+                    System.Action a = async () => {
+                        cmd.CommandText = "BEGIN PKG.PROC(); END;";
+                        await System.Threading.Tasks.Task.Delay(1);
+                    };
+                    a();
+                }
+                public async void N(System.Data.Common.DbCommand cmd) {
+                    System.Action a = () => { cmd.CommandText = "BEGIN PKG.PROC(); END;"; };
+                    a();
+                }
+            } }
+            """));
+        var consumer = package.Ingest();
+        var candidates = consumer.BoundaryCandidates;
+        await Assert.That(candidates.Count).IsEqualTo(2);
+        await Assert.That(candidates[0].AsyncVoidEnclosing).IsTrue();
+        await Assert.That(candidates[1].AsyncVoidEnclosing).IsFalse();
+        var joined = Join(consumer, RaiseProvider());
+        await Assert.That(joined.Facts.Count(static item => item.Site == "csharp.boundary.consumer-async-void")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task DroppedTaskInsideReturnedLambda_IsStillDiscardedTask() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { using Dapper; public class C {
+                public System.Action M(System.Data.Common.DbCommand cmd) {
+                    return () => { cmd.ExecuteAsync("BEGIN PKG.PROC(); END;"); };
+                }
+            } }
+            """));
+        var consumer = package.Ingest();
+        var candidate = consumer.BoundaryCandidates.Single();
+        await Assert.That(candidate.DiscardedTask).IsTrue();
+        await Assert.That(candidate.Returned).IsFalse();
+    }
+
+    [Test]
+    public async Task NestedTry_CatchResolutionWalksOutwardToOuterCatchAll_AndFailsClosedWhenAmbiguous() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C {
+                public void FinallyOnly(System.Data.Common.DbCommand cmd) {
+                    try { try { cmd.CommandText = "BEGIN PKG.PROC(); END;"; } finally { } }
+                    catch (System.Exception) { }
+                }
+                public void InnerRethrow(System.Data.Common.DbCommand cmd) {
+                    try {
+                        try { cmd.CommandText = "BEGIN PKG.PROC(); END;"; }
+                        catch (System.InvalidOperationException) { throw; }
+                    }
+                    catch (System.Exception) { }
+                }
+                public void InnerCatchAllRethrow(System.Data.Common.DbCommand cmd) {
+                    try { try { cmd.CommandText = "BEGIN PKG.PROC(); END;"; } catch { throw; } }
+                    catch (System.Exception) { }
+                }
+                public void AmbiguousSpecific(System.Data.Common.DbCommand cmd) {
+                    try {
+                        try { cmd.CommandText = "BEGIN PKG.PROC(); END;"; }
+                        catch (System.InvalidOperationException) { throw; }
+                    }
+                    catch (System.ArgumentException) { }
+                }
+            } }
+            """));
+        var consumer = package.Ingest();
+        var candidates = consumer.BoundaryCandidates;
+        await Assert.That(candidates.Count).IsEqualTo(4);
+        foreach (var index in new[] { 0, 1, 2 }) {
+            await Assert.That(candidates[index].CatchContext).IsEqualTo(BoundaryCatchContext.Swallows).Because(index.ToString());
+            await Assert.That(candidates[index].Handler!.CatchesAll).IsTrue().Because(index.ToString());
+        }
+        await Assert.That(candidates[3].CatchContext).IsNotEqualTo(BoundaryCatchContext.Swallows);
+    }
+
+    [Test]
+    public async Task ProviderNormalTransactionControl_DerivesNoProviderTransactionFinding() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "BEGIN PKG.PROC(); END;"; } } }
+            """));
+        var provider = Provider("""
+            CREATE OR REPLACE PACKAGE BODY PKG IS
+              PROCEDURE PROC IS
+              BEGIN
+                UPDATE T SET X = 1;
+                COMMIT;
+                ROLLBACK;
+              END;
+            END PKG;
+            /
+            """);
+        await Assert.That(provider.Failures.Any(static fact => fact.Kind == FailurePathKind.TransactionInHandler)).IsFalse();
+        var joined = Join(package.Ingest(), provider);
+        await Assert.That(joined.Facts.Any(static item => item.Site == "csharp.boundary.provider-transaction")).IsFalse();
+        await Assert.That(joined.Facts).IsEmpty();
+    }
+
+    [Test]
+    public async Task ProviderSpecificSwallow_KeepsHintSeverityOnDerivedFinding() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "BEGIN PKG.PROC(); END;"; } } }
+            """));
+        var provider = Provider("""
+            CREATE OR REPLACE PACKAGE BODY PKG IS
+              PROCEDURE PROC IS
+                x NUMBER;
+                e1 EXCEPTION;
+              BEGIN
+                NULL;
+              EXCEPTION
+                WHEN e1 THEN x := 1;
+              END;
+            END PKG;
+            /
+            """);
+        var providerFact = provider.Failures.Single(static fact => fact.Kind == FailurePathKind.SwallowedFailure);
+        await Assert.That(providerFact.Severity).IsEqualTo(FailurePathSeverity.Hint);
+        var joined = Join(package.Ingest(), provider);
+        var derived = joined.Facts.Single(static item => item.Site == "csharp.boundary.provider-swallow");
+        await Assert.That(derived.Severity).IsEqualTo(FailurePathSeverity.Hint);
+        await Assert.That(derived.Handler!.CatchesAll).IsFalse();
+    }
+
+    [Test]
+    public async Task Resolver_ResolvesMultiArgumentSelectAndWhereCalls_AndCallFreeSqlIsNotLedgered() {
+        var provider = Provider("""
+            CREATE OR REPLACE PACKAGE BODY PKG IS
+              FUNCTION F(A NUMBER, B NUMBER) RETURN NUMBER IS BEGIN RETURN A + B; END;
+            END PKG;
+            /
+            """);
+        var callables = provider.Callables;
+        var resolver = PlSqlBoundaryTextResolver.Instance;
+        foreach (var text in new[] {
+            "SELECT PKG.F(1, 2) FROM dual;",
+            "SELECT 1 FROM dual WHERE PKG.F(1, 2) > 0;",
+        }) {
+            var resolution = resolver.Resolve(text, callables);
+            await Assert.That(resolution.Unparseable).IsFalse().Because(text);
+            await Assert.That(resolution.Calls.Single().Call).IsEqualTo(new BoundaryRoutineRef("PKG.F", 2)).Because(text);
+            await Assert.That(resolution.Calls.Single().Outcome).IsEqualTo(BoundaryCallResolution.Resolved).Because(text);
+        }
+
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) {
+                cmd.CommandText = "INSERT INTO HR.EMP (ID) VALUES (1)";
+            } } }
+            """));
+        var joined = Join(package.Ingest(), provider);
+        await Assert.That(joined.Facts).IsEmpty();
+        await Assert.That(joined.Coverage.Any(static entry => entry.Construct == "boundary-command")).IsFalse();
+
+        // A broken call-like text is an honest unparseable ledger entry, never a silent call-free result.
+        using var malformedPackage = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) {
+                cmd.CommandText = "BEGIN PKG.F((";
+            } } }
+            """));
+        var malformed = Join(malformedPackage.Ingest(), provider);
+        await Assert.That(malformed.Facts).IsEmpty();
+        await Assert.That(malformed.Coverage.Any(static entry =>
+            entry.Construct == "boundary-command" && entry.Code == "unparseable-command")).IsTrue();
+    }
+
+    [Test]
+    public async Task Resolver_DeeplyNestedOrOversizedText_IsBoundedAndHonest() {
+        var provider = Provider("""
+            CREATE OR REPLACE PACKAGE BODY PKG IS
+              FUNCTION F(A NUMBER) RETURN NUMBER IS BEGIN RETURN A; END;
+            END PKG;
+            /
+            """);
+        var resolver = PlSqlBoundaryTextResolver.Instance;
+        var nested = string.Concat(Enumerable.Repeat("PKG.F(", 3000));
+        var nestedResolution = resolver.Resolve(nested, provider.Callables);
+        await Assert.That(nestedResolution.Calls).IsEmpty();
+        await Assert.That(nestedResolution.Unparseable).IsTrue();
+
+        var big = "SELECT " + string.Join(", ", Enumerable.Repeat("1", 20000)) + " FROM dual;";
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        var bigResolution = resolver.Resolve(big, provider.Callables);
+        stopwatch.Stop();
+        await Assert.That(bigResolution.Calls).IsEmpty();
+        await Assert.That(bigResolution.Unparseable).IsFalse();
+        await Assert.That(stopwatch.Elapsed).IsLessThan(TimeSpan.FromSeconds(5));
+
+        // A real call-like qualification in oversized text is ledgered as unparseable, never silently call-free.
+        var oversizedCall = "SELECT " + string.Join(", ", Enumerable.Repeat("1", 12000)) + ", PKG.F(1) FROM dual;";
+        var callResolution = resolver.Resolve(oversizedCall, provider.Callables);
+        await Assert.That(callResolution.Calls).IsEmpty();
+        await Assert.That(callResolution.Unparseable).IsTrue();
+    }
+
+    [Test]
+    public async Task DeclaredMapMatchingDynamicSink_SuppressesDynamicTextLedger() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd, string sql) { cmd.CommandText = sql; } } }
+            """));
+        var consumer = package.Ingest();
+        var provider = SwallowProvider();
+        var map = BoundaryMap.Parse("""{"version":1,"edges":[{"consumer":"Consumer.C.M","provider":"PKG.PROC"}]}""");
+        var joined = BoundaryJoin.Join(new BoundaryJoinRequest(consumer, [provider], PlSqlBoundaryTextResolver.Instance, map));
+        var fact = joined.Facts.Single(static item => item.Site == "csharp.boundary.provider-swallow");
+        await Assert.That(fact.Evidence).IsEqualTo(BoundaryEvidence.DeclaredMap);
+        await Assert.That(joined.Coverage.Any(static entry => entry.Code == "dynamic-text")).IsFalse();
+
+        // A map edge for another site or consumer does not match this sink.
+        var mismatched = BoundaryMap.Parse("""{"version":1,"edges":[{"site":"csharp.boundary.dapper","provider":"PKG.PROC"}]}""");
+        var unmatched = BoundaryJoin.Join(new BoundaryJoinRequest(consumer, [provider], PlSqlBoundaryTextResolver.Instance, mismatched));
+        await Assert.That(unmatched.Facts).IsEmpty();
+        await Assert.That(unmatched.Coverage.Any(static entry => entry.Code == "map-no-consumer")).IsTrue();
+        await Assert.That(unmatched.Coverage.Any(static entry => entry.Code == "dynamic-text")).IsTrue();
+
+        // An edge with no consumer or site matches any sink, as documented.
+        var anySink = BoundaryMap.Parse("""{"version":1,"edges":[{"provider":"PKG.PROC"}]}""");
+        var matched = BoundaryJoin.Join(new BoundaryJoinRequest(consumer, [provider], PlSqlBoundaryTextResolver.Instance, anySink));
+        await Assert.That(matched.Facts.Any(static item => item.Evidence == BoundaryEvidence.DeclaredMap)).IsTrue();
     }
 }

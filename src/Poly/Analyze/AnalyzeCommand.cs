@@ -44,9 +44,9 @@ internal static class AnalyzeCommand {
         var severities = PolyCommand.ValueOption("--severity", "Only findings with this severity: warning, hint or information (repeatable; any may match).");
         severities.Validators.Add(result => Validate(result, severities.Name, AnalyzeFilter.ParseSeverity, AnalyzeFilter.SeverityNames));
         var members = PolyCommand.ValueOption("--member", "Only findings in this qualified member (repeatable; any exact match).");
-        var providerPaths = PolyCommand.ValueOption("--provider-path", "A provider source package (.cs file, .csproj or directory; or PL/SQL file or directory) to join across a boundary; its findings are not listed, only its callable summaries and failure paths feed the join (repeatable).");
+        var providerPaths = PolyCommand.ValueOption("--provider-path", "A provider source package (.cs file, .csproj or directory; or PL/SQL file or directory) to join across a boundary; its findings are not listed, only its callable summaries and failure paths feed the join (repeatable). --lang, --framework, --reference, --lang-version, --define, --schema and --length-semantics also apply to every provider package.");
         var boundaryOption = new Option<string?>("--boundary") {
-            Description = "Explicit boundary map JSON file. Strict schema: {\"version\":1,\"edges\":[{\"consumer\":\"C.M\",\"site\":\"csharp.boundary.dbcommand-text\",\"provider\":\"PKG.PROC\"}]}; consumer and site are optional, provider names a provider member, signature or providerCallableId. Malformed, duplicate, missing-provider or conflicting maps are refused or ledgered, never guessed.",
+            Description = "Explicit boundary map JSON file (at most 1 MiB). Strict schema: {\"version\":1,\"edges\":[{\"consumer\":\"C.M\",\"site\":\"csharp.boundary.dbcommand-text\",\"provider\":\"PKG.PROC\"}]}; consumer and site are optional, provider names a provider member, signature or providerCallableId. Malformed, duplicate, missing-provider or conflicting maps are refused or ledgered, never guessed. A matching edge uses declared evidence even for dynamic command text; call-free literal SQL is not a coverage gap.",
         };
         var acrossBoundary = new Option<bool>("--across-boundary") { Description = "Only boundary reachability findings derived across consumer and provider packages." };
         var consumers = PolyCommand.ValueOption("--consumer", "Only boundary findings for this consumer member or consumer callable id (repeatable; any exact match).");
@@ -99,6 +99,11 @@ internal static class AnalyzeCommand {
             };
             var providerInputs = (parseResult.GetValue(providerPaths) ?? [])
                 .Select(provider => new PackageInput(provider) {
+                    Language = PolyCommand.LastValue(parseResult, language),
+                    Framework = PolyCommand.LastValue(parseResult, framework),
+                    References = parseResult.GetValue(references) ?? [],
+                    LangVersion = PolyCommand.LastValue(parseResult, langVersion),
+                    Defines = parseResult.GetValue(defines) ?? [],
                     Schemas = parseResult.GetValue(schemas) ?? [],
                     LengthSemantics = PolyCommand.LastValue(parseResult, lengthSemantics),
                 })

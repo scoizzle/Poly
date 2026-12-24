@@ -1,3 +1,5 @@
+using System.Text;
+
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql;
 using Poly.Hosting.Conversions;
@@ -34,14 +36,14 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
                 }
                 BoundaryMap? map = null;
                 if (options.BoundaryPath is { } boundaryPath) {
-                    var path = options.BoundaryRoot is { } root ? root.Resolve(boundaryPath) : Path.GetFullPath(boundaryPath);
-                    string json;
+                    string path;
                     try {
-                        json = await File.ReadAllTextAsync(path, cancellationToken);
+                        path = options.BoundaryRoot is { } root ? root.Resolve(boundaryPath) : Path.GetFullPath(boundaryPath);
                     }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException) {
-                        throw new PackageInputException($"the boundary map cannot be read: {exception.Message}");
+                    catch (ArgumentException) {
+                        throw new PackageInputException("the boundary map cannot be read.");
                     }
+                    var json = await ReadBoundaryMapAsync(path, cancellationToken);
                     try {
                         map = BoundaryMap.Parse(json);
                         _ = map.Resolve([.. providers.SelectMany(static provider => provider.Callables)]);
@@ -68,6 +70,34 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
         }
         catch (ArgumentException ex) when (ex.ParamName == "request") {
             throw new PackageInputException(ex.Message);
+        }
+    }
+
+    private const int MaxBoundaryMapBytes = 1024 * 1024;
+
+    private static async Task<string> ReadBoundaryMapAsync(string path, CancellationToken cancellationToken) {
+        try {
+            await using var stream = new FileStream(
+                path, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true);
+            if (stream.Length > MaxBoundaryMapBytes)
+                throw new PackageInputException("the boundary map is larger than 1 MiB.");
+            using var buffer = new MemoryStream();
+            var chunk = new byte[8192];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, cancellationToken)) > 0) {
+                if (buffer.Length + read > MaxBoundaryMapBytes)
+                    throw new PackageInputException("the boundary map is larger than 1 MiB.");
+                buffer.Write(chunk, 0, read);
+            }
+            return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
+        }
+        catch (PackageInputException) {
+            throw;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+            or ArgumentException or NotSupportedException) {
+            // A host path or OS message is never part of the answer.
+            throw new PackageInputException("the boundary map cannot be read.");
         }
     }
 

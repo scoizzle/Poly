@@ -145,11 +145,12 @@ public class BoundaryCliTests {
         File.WriteAllText(map, """{"version":1,"edges":[{"consumer":"Consumer.C.M","provider":"PKG.OTHER"}]}""");
         var (exit, stdout, stderr) = Run([consumer, "--provider-path", provider, "--boundary", map, "--json", "--across-boundary"]);
         await Assert.That(stderr).IsEmpty();
-        await Assert.That(exit).IsEqualTo(3);
+        await Assert.That(exit).IsEqualTo(0);
         var json = JsonNode.Parse(stdout)!;
         var finding = json["findings"]!.AsArray().Single()!;
         await Assert.That((string)finding["evidence"]!).IsEqualTo("DeclaredMap");
         await Assert.That((string)finding["site"]!).IsEqualTo("csharp.boundary.provider-swallow");
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(static entry => (string)entry!["code"]! == "dynamic-text")).IsFalse();
 
         File.WriteAllText(map, """{"version":1,"edges":[{"consumer":"Consumer.C.M"}]}""");
         var malformed = Run([consumer, "--provider-path", provider, "--boundary", map]);
@@ -238,6 +239,82 @@ public class BoundaryCliTests {
         }
         catch (AnalyzeRefusedException refusal) {
             await Assert.That(refusal.ErrorCode).IsEqualTo("INVALID_ARGUMENT");
+        }
+    }
+
+    [Test]
+    public async Task Cli_CallFreeLiteralSql_IsNotLedgeredAndExitsZero() {
+        var consumer = ConsumerPackage("""public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "UPDATE T SET A = 1 WHERE ID = 2"; }""");
+        var provider = SwallowProvider();
+        var (exit, stdout, stderr) = Run([consumer, "--provider-path", provider, "--json"]);
+        await Assert.That(stderr).IsEmpty();
+        await Assert.That(exit).IsEqualTo(0);
+        var json = JsonNode.Parse(stdout)!;
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(static entry => (string)entry!["construct"]! == "boundary-command")).IsFalse();
+    }
+
+    [Test]
+    public async Task Cli_DeclaredMapOnDynamicCommandText_SuppressesDynamicLedgerAndExitsZero() {
+        var consumer = ConsumerPackage("""public void M(System.Data.Common.DbCommand cmd, string sql) { cmd.CommandText = sql; }""");
+        var provider = SwallowProvider();
+        var mapDirectory = HostingTestSupport.TempDir();
+        var map = Path.Combine(mapDirectory, "map.json");
+        File.WriteAllText(map, """{"version":1,"edges":[{"consumer":"Consumer.C.M","provider":"PKG.PROC"}]}""");
+        var (exit, stdout, stderr) = Run([consumer, "--provider-path", provider, "--boundary", map, "--json"]);
+        await Assert.That(stderr).IsEmpty();
+        await Assert.That(exit).IsEqualTo(0);
+        var json = JsonNode.Parse(stdout)!;
+        await Assert.That(json["findings"]!.AsArray().Any(static finding => (string)finding!["evidence"]! == "DeclaredMap")).IsTrue();
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(static entry => (string)entry!["code"]! == "dynamic-text")).IsFalse();
+    }
+
+    [Test]
+    public async Task Cli_BoundaryMapOversizedOrUnreadable_IsRefusedWithoutHostPath() {
+        var consumer = ConsumerPackage("""public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "BEGIN PKG.PROC(); END;"; }""");
+        var provider = SwallowProvider();
+        var mapDirectory = HostingTestSupport.TempDir();
+        var oversized = Path.Combine(mapDirectory, "big.json");
+        File.WriteAllText(oversized, new string(' ', 1024 * 1024 + 1));
+        var big = Run([consumer, "--provider-path", provider, "--boundary", oversized, "--json"]);
+        await Assert.That(big.Exit).IsEqualTo(1);
+        await Assert.That(big.Err).Contains("boundary map");
+        await Assert.That(big.Err).DoesNotContain(oversized);
+
+        var missing = Run([consumer, "--provider-path", provider, "--boundary", Path.Combine(mapDirectory, "missing.json"), "--json"]);
+        await Assert.That(missing.Exit).IsEqualTo(1);
+        await Assert.That(missing.Err).Contains("boundary map");
+        await Assert.That(missing.Err).DoesNotContain(mapDirectory);
+    }
+
+    [Test]
+    public async Task Mcp_BoundaryMapUnreadableOrOversized_RefusesWithoutHostPath() {
+        var root = HostingTestSupport.TempDir();
+        var consumer = Path.Combine(root, "consumer");
+        Directory.CreateDirectory(consumer);
+        File.WriteAllText(Path.Combine(consumer, "A.cs"),
+            SinkTypes + "\nnamespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = \"BEGIN PKG.PROC(); END;\"; } } }");
+        var provider = Path.Combine(root, "provider");
+        Directory.CreateDirectory(provider);
+        File.WriteAllText(Path.Combine(provider, "pkg.pkb"), """
+            CREATE OR REPLACE PACKAGE BODY PKG IS
+              PROCEDURE PROC IS BEGIN NULL; EXCEPTION WHEN OTHERS THEN NULL; END;
+            END PKG;
+            /
+            """);
+        File.WriteAllText(Path.Combine(root, "big.json"), new string(' ', 1024 * 1024 + 1));
+        var request = new AnalyzeRequest("consumer", null, [], null, [], [], [], [], [], [], [], false, false, null, null, null, null,
+            ["provider"], "consumer", false, [], []);
+        var tool = new AnalyzeTool(_queries, new CodeRoot(root));
+        foreach (var boundary in new[] { "big.json", "consumer", "missing.json" }) {
+            try {
+                await tool.AnswerAsync(request with { Boundary = boundary }, default);
+                throw new InvalidOperationException("expected refusal");
+            }
+            catch (AnalyzeRefusedException refusal) {
+                await Assert.That(refusal.ErrorCode).IsEqualTo("INVALID_ARGUMENT").Because(boundary);
+                await Assert.That(refusal.Message).DoesNotContain(root).Because(boundary);
+                await Assert.That(refusal.Message).Contains("boundary map").Because(boundary);
+            }
         }
     }
 

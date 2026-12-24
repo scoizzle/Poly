@@ -376,7 +376,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             FailureTransactionAction.None => throw new InvalidOperationException("A transaction action cannot be None."),
         };
         var propagation = scope.Flow is { } flow
-            ? flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue
+            ? flow.Fallthrough || flow.ReturnVoid || flow.ReturnValue || flow.Break || flow.Continue
                 ? FailurePropagation.Swallowed
                 : flow.ThrowRethrow
                     ? FailurePropagation.Escapes

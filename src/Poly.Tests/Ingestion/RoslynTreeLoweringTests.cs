@@ -291,6 +291,29 @@ public class RoslynTreeLoweringTests {
     }
 
     [Test]
+    public async Task Lowering_CompoundBoolAssignments_UseBitwiseNodes() {
+        const string source = """
+            class C {
+                bool ok;
+                void M() {
+                    ok &= true;
+                    ok |= false;
+                    bool a = ok & true;
+                    bool o = ok | false;
+                }
+            }
+            """;
+        var (_, report) = Read(source);
+        var lowered = report.Documents.Single(static document => document.Document == "A.cs");
+        var nodes = Descendants(lowered.Root).ToArray();
+        await Assert.That(nodes.OfType<BitwiseAnd>().Count()).IsEqualTo(2);
+        await Assert.That(nodes.OfType<BitwiseOr>().Count()).IsEqualTo(2);
+        await Assert.That(nodes.OfType<And>().Any()).IsFalse();
+        await Assert.That(nodes.OfType<Or>().Any()).IsFalse();
+        await Assert.That(lowered.Gaps).IsEmpty();
+    }
+
+    [Test]
     public async Task Lowering_PreservesAsyncLocalFunctionAndDiscardShape() {
         const string source = """
             using System.Threading.Tasks;

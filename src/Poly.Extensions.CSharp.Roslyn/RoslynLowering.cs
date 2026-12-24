@@ -1336,8 +1336,8 @@ internal sealed partial class RoslynLowering {
         SyntaxKind.ExclusiveOrAssignmentExpression => new BitwiseXor(left, right),
         SyntaxKind.LeftShiftAssignmentExpression => new ShiftLeft(left, right),
         SyntaxKind.RightShiftAssignmentExpression => new ShiftRight(left, right),
-        SyntaxKind.AndAssignmentExpression => new And(left, right),
-        SyntaxKind.OrAssignmentExpression => new Or(left, right),
+        SyntaxKind.AndAssignmentExpression => new BitwiseAnd(left, right),
+        SyntaxKind.OrAssignmentExpression => new BitwiseOr(left, right),
         _ => null,
     };
 

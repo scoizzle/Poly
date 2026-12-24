@@ -51,7 +51,13 @@ internal sealed partial class FailurePathAnalyzer {
     }
 
     private static Variable? ResolveThrownVariable(AnalysisContext context, Node operand) {
-        while (operand is TypeCast cast) {
+        while (true) {
+            if (operand is NullForgiving forgiving) {
+                operand = forgiving.Operand;
+                continue;
+            }
+            if (operand is not TypeCast cast)
+                break;
             var target = ResolvedType(context, cast) ?? ResolvedType(context, cast.TargetTypeReference);
             var source = ResolvedType(context, cast.Operand);
             if (target is null || source is null

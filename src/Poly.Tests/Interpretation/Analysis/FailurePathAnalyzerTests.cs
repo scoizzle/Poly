@@ -629,6 +629,19 @@ public class FailurePathAnalyzerTests {
     }
 
     [Test]
+    public async Task ThrowOrigin_NullForgivingCaughtVariable_ReportsOriginLost() {
+        const string source = "class C { void M() { try { } catch (System.Exception ex) { throw ex!; } } }";
+        var (result, analysis, document) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Kind).IsEqualTo(FailurePathKind.ExceptionOriginLost);
+        await Assert.That(failure.Site).IsEqualTo("csharp.throw.caught-variable");
+        await Assert.That(failure.Handler!.ExceptionNames.ToArray()).IsEquivalentTo(["System.Exception"]);
+        var throwNode = Descendants(document.Root).OfType<ThrowStatement>().Single();
+        await Assert.That(analysis.GetFailurePathMetadata(throwNode)).IsEqualTo(analysis.GetFailurePaths().Single());
+        await Assert.That(analysis.Diagnostics.Any(static item => item.Code == "FLP0002")).IsTrue();
+    }
+
+    [Test]
     public async Task ThrowOrigin_NoFindingForBareNullOtherNewInnerAndField() {
         const string source = """
             class C {
@@ -1169,6 +1182,30 @@ public class FailurePathAnalyzerTests {
         await Assert.That(candidates.Count).IsEqualTo(3);
         var cleared = candidates.Single(static candidate => candidate.Clearance == FailurePathClearance.UnknownCallee);
         await Assert.That(cleared.Propagation).IsEqualTo(FailurePropagation.Unknown);
+    }
+
+    [Test]
+    public async Task CompoundBitwiseAssignments_AreAlwaysEvaluated_UnlikeShortCircuit() {
+        const string source = """
+            using System;
+            class C {
+                bool ok;
+                void AndAssign() { try { } catch (Exception) { ok &= Throw(); } }
+                void OrAssign() { try { } catch (Exception) { ok |= Throw(); } }
+                void AndShort() { try { } catch (Exception) { ok = ok && Throw(); } }
+                void OrShort() { try { } catch (Exception) { ok = ok || Throw(); } }
+                bool Throw() => throw new Exception();
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Length).IsEqualTo(2);
+        await Assert.That(failures.All(static fact => fact.Member is not null
+            && fact.Member.Contains("Short", StringComparison.Ordinal))).IsTrue();
+        var candidates = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates;
+        await Assert.That(candidates.Count).IsEqualTo(4);
+        await Assert.That(candidates.Count(static candidate => candidate.Propagation == FailurePropagation.Unknown
+            && candidate.Clearance == FailurePathClearance.UnknownCallee)).IsEqualTo(2);
     }
 
     [Test]

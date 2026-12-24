@@ -125,6 +125,10 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("void M(byte? b) { b += 1; }",
         "byte? -> int?: NullableLifted/Numeric csharp.nullable.lifted operand implicit", "int -> int?: NullableLift csharp.nullable.lift operand implicit",
         "int? -> byte?: NullableLifted/Numeric csharp.nullable.lifted [Lossy] assignment implicit")]
+    [Arguments("void M(byte b) { b &= 1; }",
+        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
+    [Arguments("void M(byte b) { b |= 1; }",
+        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
     [Arguments("void M(short s, byte b) { s += b; }",
         "short -> int: Numeric csharp.numeric.widening operand implicit", "byte -> int: Numeric csharp.numeric.widening operand implicit",
         "int -> short: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]

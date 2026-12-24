@@ -428,6 +428,58 @@ public sealed class PlSqlFailurePathTests {
     }
 
     [Test]
+    [Arguments("ROLLBACK; EXIT;", FailureTransactionAction.Rollback)]
+    [Arguments("COMMIT; EXIT;", FailureTransactionAction.Commit)]
+    [Arguments("NULL; ROLLBACK; EXIT;", FailureTransactionAction.Rollback)]
+    [Arguments("IF 1 = 1 THEN COMMIT; EXIT; END IF;", FailureTransactionAction.Commit)]
+    [Arguments("ROLLBACK; CONTINUE;", FailureTransactionAction.Rollback)]
+    public async Task TransactionInHandlerThatLeavesLoop_HasSwallowedPropagationAndSwallowedFailure(
+        string body, FailureTransactionAction action) {
+        var result = Read($"""
+            CREATE PROCEDURE p IS
+            BEGIN
+              FOR i IN 1..2 LOOP
+                BEGIN
+                  NULL;
+                EXCEPTION
+                  WHEN OTHERS THEN
+                    {body}
+                END;
+              END LOOP;
+            END;
+            /
+            """);
+        var transaction = result.Failures.Single(static fact => fact.Kind == FailurePathKind.TransactionInHandler);
+        await Assert.That(transaction.Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(transaction.Transaction!.Action).IsEqualTo(action);
+        var swallowed = result.Failures.Single(static fact => fact.Kind == FailurePathKind.SwallowedFailure);
+        await Assert.That(swallowed.Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(swallowed.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
+    }
+
+    [Test]
+    public async Task TransactionInReturningHandler_HasSwallowedPropagation() {
+        var result = Read("""
+            CREATE FUNCTION f RETURN NUMBER IS
+            BEGIN
+              NULL;
+              RETURN 1;
+            EXCEPTION
+              WHEN OTHERS THEN
+                ROLLBACK;
+                RETURN 0;
+            END;
+            /
+            """);
+        var transaction = result.Failures.Single(static fact => fact.Kind == FailurePathKind.TransactionInHandler);
+        await Assert.That(transaction.Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(transaction.Transaction!.Action).IsEqualTo(FailureTransactionAction.Rollback);
+        var swallowed = result.Failures.Single(static fact => fact.Kind == FailurePathKind.SwallowedFailure);
+        await Assert.That(swallowed.Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(swallowed.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsValue);
+    }
+
+    [Test]
     public async Task NestedHandlers_ScopeTransactionsSeparately() {
         var result = Read("""
             CREATE PROCEDURE p IS

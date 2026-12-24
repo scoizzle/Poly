@@ -158,6 +158,38 @@ public sealed class MatcherStateTests {
     }
 
     [Test]
+    public async Task NestedMatch_ReentrantSuccess_KeepsTheOuterMemoAndResult() {
+        var firstCalls = 0;
+        var nestedSeen = new List<int>();
+        Matcher<TestToken, TestKind>? matcher = null;
+        var grammar = new GrammarBuilder<TestToken, TestKind>()
+            .Define("leaf")
+                .Pattern("id").Kind(TestKind.Identifier).Commit()
+            .Define("first")
+                .Pattern("id").Predicate(t => { firstCalls++; return t.Kind == TestKind.Identifier; }, "head").Commit()
+            .Define("second")
+                .Pattern("num").Predicate(t => {
+                    var nested = matcher!.Match("leaf");
+                    nestedSeen.Add(nested.Result?.Consumed ?? -1);
+                    return t.Kind == TestKind.Number;
+                }, "num").Commit()
+            .Define("top")
+                .Pattern("a").Ref("first").Ref("second").Kind(TestKind.Colon).Commit()
+                .Pattern("b").Ref("first").Kind(TestKind.Number).Commit()
+            .Build();
+        matcher = new Matcher<TestToken, TestKind>(grammar, new TestTokenizer("who 1 2"));
+
+        var outcome = matcher.Match("top");
+
+        await Assert.That(outcome.Failure).IsNull();
+        await Assert.That(outcome.Result).IsNotNull();
+        await Assert.That(outcome.Result!.PatternName).IsEqualTo("b");
+        await Assert.That(outcome.Result.Consumed).IsEqualTo(2);
+        await Assert.That(firstCalls).IsEqualTo(1);
+        await Assert.That(nestedSeen).IsEquivalentTo([1]);
+    }
+
+    [Test]
     public async Task NestedMatch_InsideAPredicate_DoesNotLeakItsFailureIntoTheOuterReport() {
         var nestedOffsets = new List<int>();
         Matcher<TestToken, TestKind>? matcher = null;

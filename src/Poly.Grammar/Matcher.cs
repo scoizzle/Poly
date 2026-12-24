@@ -122,6 +122,8 @@ public sealed class Matcher<TToken, TTokenKind>
         }
         finally {
             _memo = previousMemo;
+            if (previousMemo is null)
+                _reusableMemo.Clear();
             _tracker = previousTracker;
             _frame = previousFrame;
         }
@@ -162,6 +164,8 @@ public sealed class Matcher<TToken, TTokenKind>
         }
         finally {
             _memo = previousMemo;
+            if (previousMemo is null)
+                _reusableMemo.Clear();
             _tracker = previousTracker;
             _frame = previousFrame;
             // An abort leaves the rows it escaped on the stack.
@@ -175,18 +179,15 @@ public sealed class Matcher<TToken, TTokenKind>
     private Dictionary<(int RuleId, int Offset), MatchResult<TToken, TTokenKind>?>? _memo;
 
     /// <summary>
-    /// Enters a memo scope. A top-level call clears and reuses the per-matcher table; a nested or re-entrant
-    /// call while one is active gets its own table so it cannot clear or overwrite the outer call's entries.
+    /// Enters a memo scope. A top-level call reuses the per-matcher table (cleared when that call exits); a nested
+    /// or re-entrant call while one is active gets its own table so it cannot clear or overwrite the outer call's entries.
     /// </summary>
     private Dictionary<(int RuleId, int Offset), MatchResult<TToken, TTokenKind>?>? PushMemo() {
         var previous = _memo;
-        if (previous is null) {
-            _reusableMemo.Clear();
+        if (previous is null)
             _memo = _reusableMemo;
-        }
-        else {
+        else
             _memo = new Dictionary<(int RuleId, int Offset), MatchResult<TToken, TTokenKind>?>();
-        }
         return previous;
     }
 
@@ -291,14 +292,12 @@ public sealed class Matcher<TToken, TTokenKind>
         if (tracking)
             _scopes!.RemoveAt(_scopes.Count - 1);
         match = new MatchResult<TToken, TTokenKind>(
-            pattern.Name,
+            pattern,
             tokens ?? NoTokens,
             captures ?? NoCaptures,
             ruleName,
             children ?? NoChildren,
-            operators ?? NoTokens,
-            pattern,
-            ownedCollections: true);
+            operators ?? NoTokens);
         return true;
     }
 

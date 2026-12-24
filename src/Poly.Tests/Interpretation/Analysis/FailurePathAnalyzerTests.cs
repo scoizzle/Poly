@@ -1637,4 +1637,56 @@ public class FailurePathAnalyzerTests {
         await Assert.That(result.Callables.Single(static item => item.Member == "C.LoopRaises").AlwaysRaises).IsTrue();
         await Assert.That(result.Callables.Single(static item => item.Member == "C.LoopBreaks").ReturnsNormally).IsTrue();
     }
+
+    [Test]
+    public async Task EarlyReturnAndReturnInsideEndlessLoop_AreNormalCompletions() {
+        const string source = """
+            class C {
+                void M(bool x) { try { } catch { RetNoLoop(x); } }
+                void N(bool x) { try { } catch { RetLoop(x); } }
+                void RetNoLoop(bool x) { if (x) return; throw new System.InvalidOperationException(); }
+                void RetLoop(bool x) { while (true) { if (x) return; throw new System.InvalidOperationException(); } }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var retNoLoop = result.Callables.Single(static item => item.Member == "C.RetNoLoop");
+        var retLoop = result.Callables.Single(static item => item.Member == "C.RetLoop");
+        foreach (var callable in new[] { retNoLoop, retLoop }) {
+            await Assert.That(callable.ReturnsNormally).IsTrue();
+            await Assert.That(callable.AlwaysRaises).IsFalse();
+            await Assert.That(callable.Unknown).IsFalse();
+        }
+        var failures = result.Failures.Where(static fact => fact.Kind == FailurePathKind.SwallowedFailure).ToArray();
+        await Assert.That(failures.Length).IsEqualTo(2);
+        await Assert.That(failures.Select(static fact => fact.Member ?? string.Empty).ToArray()).IsEquivalentTo(["C.M(bool)", "C.N(bool)"]);
+        await Assert.That(failures.All(static fact =>
+            fact.Propagation == FailurePropagation.Swallowed
+            && fact.Traits.HasFlag(FailurePathTraits.Interprocedural)
+            && fact.Crossing is { CrossesCall: true, Callee: not null })).IsTrue();
+        await Assert.That(analysis.GetFailurePaths().Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task CatchExceptionCatchAll_IsReturnsNormallyWhileTypedAndFilteredCatchAreUnknown() {
+        const string source = """
+            using System;
+            class C {
+                void CatchAll() { try { throw new InvalidOperationException(); } catch (Exception) { } }
+                void Typed() { try { throw new InvalidOperationException(); } catch (ArgumentException) { } }
+                void Filtered(bool b) { try { throw new InvalidOperationException(); } catch (Exception) when (b) { } }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var catchAll = result.Callables.Single(static item => item.Member == "C.CatchAll");
+        var typed = result.Callables.Single(static item => item.Member == "C.Typed");
+        var filtered = result.Callables.Single(static item => item.Member == "C.Filtered");
+        await Assert.That(catchAll.ReturnsNormally).IsTrue();
+        await Assert.That(catchAll.AlwaysRaises).IsFalse();
+        await Assert.That(catchAll.Unknown).IsFalse();
+        foreach (var callable in new[] { typed, filtered }) {
+            await Assert.That(callable.ReturnsNormally).IsFalse();
+            await Assert.That(callable.AlwaysRaises).IsFalse();
+            await Assert.That(callable.Unknown).IsTrue();
+        }
+    }
 }

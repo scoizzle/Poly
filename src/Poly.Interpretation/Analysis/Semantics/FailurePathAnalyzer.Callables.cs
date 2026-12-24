@@ -13,13 +13,16 @@ internal sealed partial class FailurePathAnalyzer {
     }
 
     private sealed record CallableEffect(
-        IReadOnlyList<FailurePathCondition> Normal,
+        IReadOnlyList<FailurePathCondition> Fallthrough,
+        IReadOnlyList<FailurePathCondition> Returns,
         IReadOnlyList<FailurePathCondition> Raise,
         bool Unknown) {
-        public static CallableEffect True { get; } = new([FailurePathCondition.True], [], false);
-        public static CallableEffect False { get; } = new([], [], false);
-        public static CallableEffect Raises { get; } = new([], [FailurePathCondition.True], false);
-        public static CallableEffect UnknownCall { get; } = new([], [], true);
+        public IReadOnlyList<FailurePathCondition> Normal => Union(Fallthrough, Returns);
+        public static CallableEffect True { get; } = new([FailurePathCondition.True], [], [], false);
+        public static CallableEffect ReturnsNormally { get; } = new([], [FailurePathCondition.True], [], false);
+        public static CallableEffect False { get; } = new([], [], [], false);
+        public static CallableEffect Raises { get; } = new([], [], [FailurePathCondition.True], false);
+        public static CallableEffect UnknownCall { get; } = new([], [], [], true);
     }
 
     private static void RecordHelperCall(
@@ -88,9 +91,11 @@ internal sealed partial class FailurePathAnalyzer {
             case Block block:
                 return EvaluateSequence(context, block.Nodes, rules, facts);
             case Return ret:
-                return ret.Value is null
-                    ? CallableEffect.True
-                    : EvaluateCallableEffect(context, ret.Value, rules, facts);
+                if (ret.Value is null)
+                    return CallableEffect.ReturnsNormally;
+                var returned = EvaluateCallableEffect(context, ret.Value, rules, facts);
+                return new CallableEffect(
+                    [], returned.Normal, returned.Raise, returned.Unknown);
             case ThrowStatement throwStatement:
                 if (throwStatement.Operand is not null)
                     _ = EvaluateCallableEffect(context, throwStatement.Operand, rules, facts);
@@ -139,7 +144,9 @@ internal sealed partial class FailurePathAnalyzer {
                         if (!constant)
                             return Sequence(body, condition);
                         var loopEffect = EndlessLoopEffect(body, ContainsBreak(loop.Body));
-                        return new CallableEffect(loopEffect.Normal, loopEffect.Raise, loopEffect.Unknown || condition.Unknown);
+                        return new CallableEffect(
+                            loopEffect.Fallthrough, loopEffect.Returns, loopEffect.Raise,
+                            loopEffect.Unknown || condition.Unknown);
                     }
                     return Sequence(body, condition);
                 }
@@ -198,7 +205,14 @@ internal sealed partial class FailurePathAnalyzer {
                     var catches = CallableEffect.False;
                     var mayNotCatch = false;
                     foreach (var clause in clauses) {
-                        if (clause.ExceptionType is not null || clause.Filter is not null)
+                        var hasFilter = clause.Filter is not null;
+                        var resolvedType = clause.ExceptionType is { } exceptionNode
+                            ? ResolvedType(context, exceptionNode)
+                            : null;
+                        var catchAll = clause.ExceptionType is null
+                            ? rules.IsCatchAll(null, hasFilter)
+                            : resolvedType is not null && rules.IsCatchAll(resolvedType, hasFilter);
+                        if (!catchAll)
                             mayNotCatch = true;
                         catches = Branch(catches, EvaluateCallableEffect(context, clause.Body, rules, facts));
                     }
@@ -206,9 +220,10 @@ internal sealed partial class FailurePathAnalyzer {
                         ? (mayNotCatch ? tried : Branch(tried, catches))
                         : tried;
                     if (mayNotCatch)
-                        combined = new CallableEffect(combined.Normal, combined.Raise, true);
+                        combined = new CallableEffect(
+                            combined.Fallthrough, combined.Returns, combined.Raise, true);
                     return tryCatch.FinallyBlock is { } finallyBlock
-                        ? Sequence(combined, EvaluateCallableEffect(context, finallyBlock, rules, facts))
+                        ? ApplyFinally(combined, EvaluateCallableEffect(context, finallyBlock, rules, facts))
                         : combined;
                 }
             case UsingStatement usingStatement:
@@ -242,12 +257,19 @@ internal sealed partial class FailurePathAnalyzer {
         }
     }
 
+    private static CallableEffect ApplyFinally(CallableEffect result, CallableEffect fin) {
+        var reachable = Union(Union(result.Fallthrough, result.Returns), result.Raise);
+        return new CallableEffect(
+            And(result.Fallthrough, fin.Fallthrough),
+            Union(And(result.Returns, fin.Fallthrough), And(reachable, fin.Returns)),
+            Union(And(result.Raise, fin.Fallthrough), And(reachable, fin.Raise)),
+            result.Unknown || (reachable.Count > 0 && fin.Unknown));
+    }
+
     private static CallableEffect EndlessLoopEffect(CallableEffect body, bool hasBreak) {
         if (hasBreak)
             return body;
-        return body.Normal.Count == 0
-            ? new CallableEffect([], body.Raise, body.Unknown)
-            : new CallableEffect([], [], body.Unknown);
+        return new CallableEffect([], body.Returns, body.Raise, body.Unknown);
     }
 
     private static bool ContainsBreak(Node? node) {
@@ -299,6 +321,7 @@ internal sealed partial class FailurePathAnalyzer {
                 FailureCallKind.Returns or FailureCallKind.None => CallableEffect.True,
                 _ => new CallableEffect(
                     [new FailurePathCondition([new FailurePathConditionAtom(callable.Id, FailureCallableOutcome.ReturnsNormally)])],
+                    [],
                     [new FailurePathCondition([new FailurePathConditionAtom(callable.Id, FailureCallableOutcome.AlwaysRaises)])],
                     false),
             };
@@ -326,12 +349,14 @@ internal sealed partial class FailurePathAnalyzer {
     }
 
     private static CallableEffect Sequence(CallableEffect first, CallableEffect second) => new(
-        And(first.Normal, second.Normal),
-        Union(first.Raise, And(first.Normal, second.Raise)),
-        first.Unknown || second.Unknown);
+        And(first.Fallthrough, second.Fallthrough),
+        Union(first.Returns, And(first.Fallthrough, second.Returns)),
+        Union(first.Raise, And(first.Fallthrough, second.Raise)),
+        first.Unknown || (first.Fallthrough.Count > 0 && second.Unknown));
 
     private static CallableEffect Branch(CallableEffect left, CallableEffect right) => new(
-        Union(left.Normal, right.Normal),
+        Union(left.Fallthrough, right.Fallthrough),
+        Union(left.Returns, right.Returns),
         Union(left.Raise, right.Raise),
         left.Unknown || right.Unknown);
 

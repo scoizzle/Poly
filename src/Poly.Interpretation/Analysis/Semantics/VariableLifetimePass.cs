@@ -496,6 +496,10 @@ internal sealed class ScopeValidator : INodeAnalyzer {
             foreach (var clause in tcf.CatchClauses) {
                 if (clause.ExceptionType is not null)
                     AnalyzeNode(context, state, clause.ExceptionType);
+                if (clause.AlsoCatches is not null) {
+                    foreach (var also in clause.AlsoCatches)
+                        AnalyzeNode(context, state, also);
+                }
                 Variable? catchVar = null;
                 if (!string.IsNullOrEmpty(clause.VariableName)) {
                     catchVar = new Variable(clause.VariableName);
@@ -507,6 +511,8 @@ internal sealed class ScopeValidator : INodeAnalyzer {
                     // itself is not a Node.
                     context.SetMetadata(clause.Body, new CatchBindingMetadata(catchVar));
                 }
+                if (clause.Filter is not null)
+                    AnalyzeNode(context, state, clause.Filter);
                 AnalyzeNode(context, state, clause.Body);
                 if (catchVar is not null)
                     UnregisterVariable(state, catchVar.Name);

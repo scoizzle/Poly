@@ -414,10 +414,16 @@ public static class CSharpGrammar {
                 .Ref("statement").Kind(CSharpTokenKind.KwBreak).Kind(CSharpTokenKind.Semicolon).Commit()
             .Pattern("default").Kind(CSharpTokenKind.KwDefault).Value(CSharpTokenKind.Colon, "colon").Ref("statement").Commit();
         b.Define("catch")
-            .Pattern("catch").Kind(CSharpTokenKind.KwCatch).Kind(CSharpTokenKind.LParen).Optional(R("catch-decl")).Kind(CSharpTokenKind.RParen).Ref("block").Commit();
+            .Pattern("bare").Kind(CSharpTokenKind.KwCatch).Ref("block").Commit()
+            .Pattern("when").Kind(CSharpTokenKind.KwCatch).Ref("catch-filter").Ref("block").Commit()
+            .Pattern("catch").Kind(CSharpTokenKind.KwCatch).Kind(CSharpTokenKind.LParen).Optional(R("catch-decl")).Kind(CSharpTokenKind.RParen).Optional(R("catch-filter")).Ref("block").Commit();
         b.Define("catch-decl")
             .Pattern("typed").Ref("type").Value(CSharpTokenKind.Identifier, "name").Commit()
             .Pattern("typed-bare").Ref("type").Commit();
+        b.Define("catch-filter")
+            .Pattern("when").Word(CSharpTokenKind.Identifier, "when",
+                    static token => string.Equals(token.Text, "when", StringComparison.Ordinal))
+                .Value(CSharpTokenKind.LParen, "open").Ref("expr").Value(CSharpTokenKind.RParen, "close").Commit();
         b.Define("finally")
             .Pattern("finally").Kind(CSharpTokenKind.KwFinally).Ref("block").Commit();
         b.Define("using-resource")

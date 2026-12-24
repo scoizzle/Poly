@@ -181,9 +181,16 @@ internal sealed partial class PlSqlLowering {
         var reference = FindInScopes(name.Parts, scope);
         if (reference is { Symbols: [], IsHidden: false })
             reference = FindOutside(name.Parts, scope);
-        if (reference.Symbols is [PlSqlExceptionSymbol symbol] && name.Parts.Length == 1)
-            folded = symbol.Name;
-        var definition = PlSqlExceptionDefinition.Of(folded);
+        PlSqlExceptionDefinition definition;
+        if (reference.Symbols is [PlSqlExceptionSymbol symbol]) {
+            if (name.Parts.Length == 1)
+                folded = symbol.Name;
+            if (!_exceptionSymbols.TryGetValue(symbol, out definition!))
+                _exceptionSymbols.Add(symbol, definition = new(folded));
+        }
+        else if (!_exceptionNames.TryGetValue(folded, out definition!)) {
+            _exceptionNames.Add(folded, definition = new(folded));
+        }
         var node = new TypeReference(definition.Name) { Location = LocationOf(scope.Document, name.Range) };
         _types.Add((node, definition));
         return node;
@@ -226,6 +233,7 @@ internal sealed partial class PlSqlLowering {
             ? [new Constant(control.Savepoint!.Folded) { Location = LocationOf(scope.Document, control.Savepoint.Range) }]
             : [];
         var target = new TypeReference("PLSQL") { Location = location };
+        _types.Add((target, OracleDefinition.Standard));
         var member = new Member(target, action.ToString()) { Location = location };
         var invoke = new Invoke(member, arguments) { Location = location };
         _members.Add((invoke, new OracleTransactionMember(action)));

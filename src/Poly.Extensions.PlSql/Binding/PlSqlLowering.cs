@@ -40,6 +40,8 @@ internal sealed partial class PlSqlLowering {
     private readonly List<PlSqlPackageScopes> _packages = [];
     private readonly List<PlSqlRoutineSymbol> _standalone = [];
     private readonly Dictionary<PlSqlSyntax, PlSqlSymbol> _declared = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<PlSqlSymbol, PlSqlExceptionDefinition> _exceptionSymbols = new(ReferenceEqualityComparer.Instance);
+    private readonly Dictionary<string, PlSqlExceptionDefinition> _exceptionNames = new(StringComparer.Ordinal);
 
     private readonly List<PlSqlOperand> _operands = [];
     private readonly List<(Node, ITypeDefinition)> _types = [];

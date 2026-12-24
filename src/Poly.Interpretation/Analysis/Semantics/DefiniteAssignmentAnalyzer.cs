@@ -136,8 +136,11 @@ internal sealed class DefiniteAssignmentAnalyzer : INodeAnalyzer {
 
         assigned = [.. before];
         if (tcf.CatchClauses is not null)
-            foreach (var cc in tcf.CatchClauses)
+            foreach (var cc in tcf.CatchClauses) {
+                if (cc.Filter is not null)
+                    AnalyzeImpl(context, cc.Filter, scopeStack, ref assigned);
                 AnalyzeImpl(context, cc.Body, scopeStack, ref assigned);
+            }
         var afterCatch = new HashSet<string>(assigned);
 
         assigned.IntersectWith(afterTry);

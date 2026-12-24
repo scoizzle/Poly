@@ -438,6 +438,8 @@ public sealed class ControlFlowAnalysisPass : INodeAnalyzer {
         if (tryCatch.CatchClauses != null) {
             foreach (var catchClause in tryCatch.CatchClauses) {
                 if (!mayThrow) {
+                    if (catchClause.Filter is not null)
+                        MarkSubtreeElidable(context, catchClause.Filter, "CF0010", "Catch clause is unreachable - no operation in the try block can throw");
                     MarkSubtreeElidable(context, catchClause.Body, "CF0010", "Catch clause is unreachable - no operation in the try block can throw");
                     continue;
                 }
@@ -447,6 +449,13 @@ public sealed class ControlFlowAnalysisPass : INodeAnalyzer {
 
                 if (catchClause.ExceptionType != null) {
                     AddStatement(catchClause.ExceptionType, state);
+                }
+                if (catchClause.AlsoCatches is not null) {
+                    foreach (var also in catchClause.AlsoCatches)
+                        AddStatement(also, state);
+                }
+                if (catchClause.Filter is not null) {
+                    AddStatement(catchClause.Filter, state);
                 }
 
                 BuildCfg(context, catchClause.Body, state);

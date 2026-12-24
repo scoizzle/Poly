@@ -50,4 +50,21 @@ public class ThrowRethrowVmTests {
         await Assert.That(CSharpLanguage.Write(rethrow)).Contains("throw;");
         await Assert.That(CSharpLanguage.Write(expression)).Contains("throw null;");
     }
+
+    [Test]
+    public async Task BareThrow_InFinallyNestedInCatch_IsCompileRejectedWithPosition() {
+        var rethrow = new ThrowStatement(new Constant(null)) {
+            IsRethrow = true,
+            Location = new SourceLocation(4, 9, 4, 16),
+        };
+        var inner = new TryCatchFinally(new Block(), CatchClauses: null, FinallyBlock: rethrow);
+        var outer = new TryCatchFinally(
+            new ThrowStatement(new New(TypeReference.To(typeof(InvalidOperationException)))),
+            CatchClauses: [
+                new CatchClause(TypeReference.To(typeof(InvalidOperationException)), "ex", inner)
+            ]);
+        var exception = Assert.Throws<VmCompileRejectedException>(() => CSharpInterpreter.Compile(outer));
+        await Assert.That(exception.At).IsSameReferenceAs(rethrow);
+        await Assert.That(exception.Message).Contains("catch");
+    }
 }

@@ -315,7 +315,7 @@ public static partial class AbiEmitter {
             ctx.ReserveFrameSlots(lambda.Parameters.Count);
 
             // Compile lambda body inline — leaves result on ring
-            var bodyExpr = CompileNode(lambda.Body, ctx);
+            var bodyExpr = WithoutCatch(ctx, () => CompileNode(lambda.Body, ctx));
             int bodyResultSlot = ctx.RingDepth - 1;
             preBody.Add(bodyExpr);
             // No copy-out is needed: the body's block allocates from saveDepth upward
@@ -539,7 +539,7 @@ public static partial class AbiEmitter {
         ctx.PushInlineParameters();
         for (int i = 0; i < invoke.Arguments.Length; i++)
             ctx.MapInlineParameter(lambda.Parameters[i], argSlots[i]);
-        var bodyExpr = CompileNode(lambda.Body, ctx);
+        var bodyExpr = WithoutCatch(ctx, () => CompileNode(lambda.Body, ctx));
         ctx.PopInlineParameters();
         return ring.Then(bodyExpr);
     }
@@ -776,6 +776,7 @@ public static partial class AbiEmitter {
         AstMethodDefinition? closedMethod = null) {
 
         var fnCtx = new Context();
+        fnCtx.CatchDepth = 0;
         fnCtx.StaticState = staticState ?? new StaticState();
         fnCtx.LambdaIndexMap = lambdaIndices
             ?? new Dictionary<Lambda, int>(ReferenceEqualityComparer.Instance);

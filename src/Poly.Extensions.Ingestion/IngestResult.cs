@@ -13,9 +13,10 @@ public sealed class IngestResult {
     /// <param name="coverage">Everything that was not covered.</param>
     /// <param name="members">How many members were searched, or null when the front end does not count them.</param>
     /// <param name="failures">Every failure-path finding found, in any order.</param>
+    /// <param name="findings">Every analysis finding (diagnostic-backed conversions and failure paths), in any order.</param>
     public IngestResult(
         SourcePackage package, string producer, IEnumerable<ConversionFact> conversions, CoverageLedger coverage,
-        int? members = null, IEnumerable<FailurePathFact>? failures = null) {
+        int? members = null, IEnumerable<FailurePathFact>? failures = null, IEnumerable<AnalysisFinding>? findings = null) {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(producer);
         ArgumentNullException.ThrowIfNull(conversions);
@@ -25,6 +26,8 @@ public sealed class IngestResult {
         Coverage = coverage;
         Conversions = Number(package, conversions);
         Failures = NumberFailures(package, failures);
+        Findings = NumberFindings(package, findings, Conversions, Failures);
+        Diagnostics = [.. Findings.Select(AnalysisDiagnostic.From)];
         Totals = CoverageTotals.Of(package, coverage, members);
     }
 
@@ -32,6 +35,9 @@ public sealed class IngestResult {
     public string Producer { get; }
     public IReadOnlyList<ConversionFact> Conversions { get; }
     public IReadOnlyList<FailurePathFact> Failures { get; }
+    public IReadOnlyList<AnalysisFinding> Findings { get; }
+    /// <summary>The standard diagnostic projection of <see cref="Findings"/>, always the same length and order.</summary>
+    public IReadOnlyList<AnalysisDiagnostic> Diagnostics { get; }
     public CoverageLedger Coverage { get; }
     public CoverageTotals Totals { get; }
 
@@ -96,6 +102,41 @@ public sealed class IngestResult {
         }
         return [.. facts];
     }
+
+
+    private static IReadOnlyList<AnalysisFinding> NumberFindings(
+        SourcePackage package, IEnumerable<AnalysisFinding>? findings, IReadOnlyList<ConversionFact> conversions,
+        IReadOnlyList<FailurePathFact> failures) {
+        if (findings is null)
+            return [];
+        var documents = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);
+        var factIds = conversions.Select(static fact => fact.Id).Concat(failures.Select(static fact => fact.Id))
+            .ToHashSet(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var ordered = new List<AnalysisFinding>();
+        foreach (var finding in findings.Order(FindingOrder)) {
+            if (finding.Language != package.Language)
+                throw new ArgumentException($"A '{finding.Language}' finding is not from a '{package.Language}' package.", nameof(findings));
+            if (!documents.Contains(finding.Span.Document))
+                throw new ArgumentException($"The package does not list '{finding.Span.Document}'.", nameof(findings));
+            if (!factIds.Contains(finding.Id))
+                throw new ArgumentException($"Finding '{finding.Id}' names no fact of the package.", nameof(findings));
+            if (!seen.Add(finding.Id))
+                throw new ArgumentException($"The package has two findings with id '{finding.Id}'.", nameof(findings));
+            ordered.Add(finding);
+        }
+        return ordered;
+    }
+
+    private static readonly Comparer<AnalysisFinding> FindingOrder = Comparer<AnalysisFinding>.Create(static (left, right) => {
+        var order = SourceSpan.Compare(left.Span, right.Span);
+        if (order != 0)
+            return order;
+        order = CompareText(
+            (left.FactKind, right.FactKind), (left.Kind, right.Kind), (left.Site, right.Site),
+            (left.Member, right.Member), (left.Id, right.Id));
+        return order;
+    });
 
     private static readonly Comparer<FailurePathFact> FailureContentOrder = Comparer<FailurePathFact>.Create(static (left, right) => {
         var order = SourceSpan.Compare(left.Span, right.Span);

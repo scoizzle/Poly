@@ -40,12 +40,14 @@ internal sealed class RoslynTreeDocument {
     public required AnalysisResult Analysis { get; init; }
     public required IReadOnlyList<ConversionFact> TreeFacts { get; init; }
     public required IReadOnlyList<FailurePathFact> TreeFailures { get; init; }
+    public required IReadOnlyList<AnalysisFinding> TreeFindings { get; init; }
 }
 
 internal sealed class RoslynTreeReport {
     public List<RoslynTreeDocument> Documents { get; } = [];
     public List<ConversionFact> TreeDerivedFacts { get; } = [];
     public List<FailurePathFact> TreeDerivedFailures { get; } = [];
+    public List<AnalysisFinding> TreeDerivedFindings { get; } = [];
     public List<RoslynGap> Gaps { get; } = [];
 }
 
@@ -62,6 +64,22 @@ internal static class RoslynTreeAnalyzer {
             lowered.Root, types, new RoslynBinder(lowered.Types, lowered.Members, lowered.Constants));
         var facts = new List<ConversionFact>();
         var failures = new List<FailurePathFact>();
+        var findings = new List<AnalysisFinding>();
+        var conversionDiagnostics = new Dictionary<NodeId, Queue<Poly.AbstractSyntax.Analysis.Diagnostic>>();
+        foreach (var diagnostic in analysis.Diagnostics.Where(static item => item.Code == "CNV0001")) {
+            var key = diagnostic.Node.Id;
+            if (!conversionDiagnostics.TryGetValue(key, out var queue))
+                conversionDiagnostics[key] = queue = new();
+            queue.Enqueue(diagnostic);
+        }
+        Poly.AbstractSyntax.Analysis.Diagnostic? TakeConversionDiagnostic(Node node) {
+            var effective = analysis.GetEffectiveNode(node);
+            foreach (var candidate in new[] { node.Id, effective.Id }.Distinct()) {
+                if (conversionDiagnostics.TryGetValue(candidate, out var queue) && queue.Count > 0)
+                    return queue.Dequeue();
+            }
+            return null;
+        }
         var gaps = lowered.Gaps.ToList();
         foreach (var conversion in analysis.GetConversions()) {
             cancellationToken.ThrowIfCancellationRequested();
@@ -84,6 +102,9 @@ internal static class RoslynTreeAnalyzer {
                     fact.IsImplicit, fact.Site, fact.InnerKind, fact.Category,
                     fact.Traits | ConversionTraits.UnsoundRegion, fact.Method, fact.Member, fact.Constant, fact.Occurrence);
             facts.Add(fact);
+            if (TakeConversionDiagnostic(conversion.Node) is { } diagnostic)
+                findings.Add(AnalysisFinding.ForConversion(fact, diagnostic.Code ?? "CNV0001",
+                    SeverityText(diagnostic.Severity), diagnostic.Message));
         }
         foreach (var failure in analysis.GetFailurePaths()) {
             cancellationToken.ThrowIfCancellationRequested();
@@ -104,6 +125,7 @@ internal static class RoslynTreeAnalyzer {
                     fact.Code, fact.Severity, fact.Message, fact.Transaction, fact.Occurrence);
             }
             failures.Add(fact);
+            findings.Add(AnalysisFinding.ForFailure(fact));
         }
         return new RoslynTreeDocument {
             Document = document,
@@ -112,6 +134,15 @@ internal static class RoslynTreeAnalyzer {
             Analysis = analysis,
             TreeFacts = facts,
             TreeFailures = failures,
+            TreeFindings = findings,
         };
     }
+
+    private static string SeverityText(Poly.AbstractSyntax.Analysis.DiagnosticSeverity severity) => severity switch {
+        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error => "error",
+        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Warning => "warning",
+        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Information => "information",
+        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Hint => "hint",
+        _ => throw new ArgumentOutOfRangeException(nameof(severity), severity, "Unknown diagnostic severity."),
+    };
 }

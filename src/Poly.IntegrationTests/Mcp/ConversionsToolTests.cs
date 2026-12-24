@@ -33,7 +33,7 @@ public class ConversionsToolTests {
 
         using var host = await StartAsync("--code-root", Path.GetDirectoryName(directory)!);
         await host.InitializeAsync();
-        await Assert.That(await ToolNamesAsync(host)).IsEqualTo(string.Join(' ', _default.Append("poly_conversions").Order(StringComparer.Ordinal)));
+        await Assert.That(await ToolNamesAsync(host)).IsEqualTo(string.Join(' ', _default.Concat(["poly_analyze", "poly_conversions"]).Order(StringComparer.Ordinal)));
 
         var listed = new JsonArray();
         string? cursor = null;

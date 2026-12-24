@@ -72,7 +72,7 @@ Poly.Extensions.Ingestion.SourcePackageRequest.Options.get -> System.Collections
 Poly.Extensions.Ingestion.SourcePackageRequest.References.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.Extensions.Ingestion.SourcePackageRequest.Revision.get -> string?
 Poly.Extensions.Ingestion.SourcePackageRequest.Root.get -> string!
-Poly.Extensions.Ingestion.SourcePackageRequest.SourcePackageRequest(string! id, string! root, System.Collections.Generic.IEnumerable<string!>! documents, string? revision = null, System.Collections.Generic.IEnumerable<string!>? references = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? options = null) -> void
+Poly.Extensions.Ingestion.SourcePackageRequest.SourcePackageRequest(string! id, string! root, System.Collections.Generic.IEnumerable<string!>! documents, string? revision = null, System.Collections.Generic.IEnumerable<string!>? references = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? options = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? contents = null) -> void
 Poly.Extensions.Ingestion.SourceSpan
 Poly.Extensions.Ingestion.SourceSpan.Deconstruct(out string! Document, out int Line, out int Column, out int EndLine, out int EndColumn) -> void
 Poly.Extensions.Ingestion.SourceSpan.Document.get -> string!
@@ -163,7 +163,7 @@ Poly.Extensions.Ingestion.FailurePathFact.Traits.get -> Poly.Interpretation.Anal
 Poly.Extensions.Ingestion.FailurePathFact.Transaction.get -> Poly.Interpretation.Analysis.Semantics.FailureTransaction?
 Poly.Extensions.Ingestion.FailurePathFactAdapter
 Poly.Extensions.Ingestion.IngestResult.Failures.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>!
-Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null) -> void
+Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.AnalysisFinding!>? findings = null) -> void
 Poly.Extensions.Ingestion.SharedPackageAnalysis
 override Poly.Extensions.Ingestion.FailurePathFact.Equals(object? obj) -> bool
 override Poly.Extensions.Ingestion.FailurePathFact.GetHashCode() -> int
@@ -172,3 +172,68 @@ static Poly.Extensions.Ingestion.FailurePathFact.operator !=(Poly.Extensions.Ing
 static Poly.Extensions.Ingestion.FailurePathFact.operator ==(Poly.Extensions.Ingestion.FailurePathFact? left, Poly.Extensions.Ingestion.FailurePathFact? right) -> bool
 static Poly.Extensions.Ingestion.FailurePathFactAdapter.From(Poly.Interpretation.Analysis.Semantics.FailurePathMetadata! metadata, string! language, Poly.Extensions.Ingestion.SourceSpan! span, string? member = null) -> Poly.Extensions.Ingestion.FailurePathFact!
 static Poly.Extensions.Ingestion.SharedPackageAnalysis.Analyze(Poly.AbstractSyntax.Node! root, Poly.Introspection.ITypeSystem! typeSystem, params Poly.AbstractSyntax.Analysis.INodeAnalyzer![]! binders) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
+Poly.Extensions.Ingestion.AnalysisFactKinds
+const Poly.Extensions.Ingestion.AnalysisFactKinds.Conversion = "conversion" -> string!
+const Poly.Extensions.Ingestion.AnalysisFactKinds.FailurePath = "failure-path" -> string!
+Poly.Extensions.Ingestion.AnalysisFinding
+Poly.Extensions.Ingestion.AnalysisFinding.<Clone>$() -> Poly.Extensions.Ingestion.AnalysisFinding!
+Poly.Extensions.Ingestion.AnalysisFinding.AnalysisFinding(string! Id, string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member, string! FactKind, string! Kind, string! Site, string? Category, System.Collections.Generic.IReadOnlyList<string!>! Traits, string! Severity, string! Code, string! Message, int Occurrence, string? SourceType = null, string? TargetType = null, string? InnerKind = null, bool? IsImplicit = null, string? Method = null, string? Constant = null, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler = null, Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation = null, Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing = null, Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction = null) -> void
+Poly.Extensions.Ingestion.AnalysisFinding.Category.get -> string?
+Poly.Extensions.Ingestion.AnalysisFinding.Code.get -> string!
+Poly.Extensions.Ingestion.AnalysisFinding.Constant.get -> string?
+Poly.Extensions.Ingestion.AnalysisFinding.Crossing.get -> Poly.Interpretation.Analysis.Semantics.FailureCrossing?
+Poly.Extensions.Ingestion.AnalysisFinding.Deconstruct(out string! Id, out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string? Member, out string! FactKind, out string! Kind, out string! Site, out string? Category, out System.Collections.Generic.IReadOnlyList<string!>! Traits, out string! Severity, out string! Code, out string! Message, out int Occurrence, out string? SourceType, out string? TargetType, out string? InnerKind, out bool? IsImplicit, out string? Method, out string? Constant, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation, out Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, out Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction) -> void
+Poly.Extensions.Ingestion.AnalysisFinding.Equals(Poly.Extensions.Ingestion.AnalysisFinding? other) -> bool
+Poly.Extensions.Ingestion.AnalysisFinding.FactKind.get -> string!
+Poly.Extensions.Ingestion.AnalysisFinding.Handler.get -> Poly.Interpretation.Analysis.Semantics.FailureHandler?
+Poly.Extensions.Ingestion.AnalysisFinding.Id.get -> string!
+Poly.Extensions.Ingestion.AnalysisFinding.InnerKind.get -> string?
+Poly.Extensions.Ingestion.AnalysisFinding.IsImplicit.get -> bool?
+Poly.Extensions.Ingestion.AnalysisFinding.Kind.get -> string!
+Poly.Extensions.Ingestion.AnalysisFinding.Language.get -> string!
+Poly.Extensions.Ingestion.AnalysisFinding.Member.get -> string?
+Poly.Extensions.Ingestion.AnalysisFinding.Message.get -> string!
+Poly.Extensions.Ingestion.AnalysisFinding.Method.get -> string?
+Poly.Extensions.Ingestion.AnalysisFinding.Occurrence.get -> int
+Poly.Extensions.Ingestion.AnalysisFinding.Propagation.get -> Poly.Interpretation.Analysis.Semantics.FailurePropagation?
+Poly.Extensions.Ingestion.AnalysisFinding.Severity.get -> string!
+Poly.Extensions.Ingestion.AnalysisFinding.Site.get -> string!
+Poly.Extensions.Ingestion.AnalysisFinding.SourceType.get -> string?
+Poly.Extensions.Ingestion.AnalysisFinding.Span.get -> Poly.Extensions.Ingestion.SourceSpan!
+Poly.Extensions.Ingestion.AnalysisFinding.TargetType.get -> string?
+Poly.Extensions.Ingestion.AnalysisFinding.Traits.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Ingestion.AnalysisFinding.Transaction.get -> Poly.Interpretation.Analysis.Semantics.FailureTransaction?
+override Poly.Extensions.Ingestion.AnalysisFinding.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.AnalysisFinding.GetHashCode() -> int
+override Poly.Extensions.Ingestion.AnalysisFinding.ToString() -> string!
+static Poly.Extensions.Ingestion.AnalysisFinding.ForConversion(Poly.Extensions.Ingestion.ConversionFact! fact, string! code, string! severity, string! message) -> Poly.Extensions.Ingestion.AnalysisFinding!
+static Poly.Extensions.Ingestion.AnalysisFinding.ForFailure(Poly.Extensions.Ingestion.FailurePathFact! fact) -> Poly.Extensions.Ingestion.AnalysisFinding!
+static Poly.Extensions.Ingestion.AnalysisFinding.operator !=(Poly.Extensions.Ingestion.AnalysisFinding? left, Poly.Extensions.Ingestion.AnalysisFinding? right) -> bool
+static Poly.Extensions.Ingestion.AnalysisFinding.operator ==(Poly.Extensions.Ingestion.AnalysisFinding? left, Poly.Extensions.Ingestion.AnalysisFinding? right) -> bool
+static Poly.Extensions.Ingestion.AnalysisFinding.TraitNames(Poly.Interpretation.Analysis.Semantics.ConversionTraits traits) -> System.Collections.Generic.IReadOnlyList<string!>!
+static Poly.Extensions.Ingestion.AnalysisFinding.TraitNames(Poly.Interpretation.Analysis.Semantics.FailurePathTraits traits) -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Ingestion.AnalysisDiagnostic
+Poly.Extensions.Ingestion.AnalysisDiagnostic.<Clone>$() -> Poly.Extensions.Ingestion.AnalysisDiagnostic!
+Poly.Extensions.Ingestion.AnalysisDiagnostic.AnalysisDiagnostic(string! Code, string! Severity, string! File, int? Line, int? Column, int? EndLine, int? EndColumn, string? Member, string! Message, long? Offset = null, long? Length = null) -> void
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Code.get -> string!
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Column.get -> int?
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Deconstruct(out string! Code, out string! Severity, out string! File, out int? Line, out int? Column, out int? EndLine, out int? EndColumn, out string? Member, out string! Message, out long? Offset, out long? Length) -> void
+Poly.Extensions.Ingestion.AnalysisDiagnostic.EndColumn.get -> int?
+Poly.Extensions.Ingestion.AnalysisDiagnostic.EndLine.get -> int?
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Equals(Poly.Extensions.Ingestion.AnalysisDiagnostic? other) -> bool
+Poly.Extensions.Ingestion.AnalysisDiagnostic.File.get -> string!
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Length.get -> long?
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Line.get -> int?
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Member.get -> string?
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Message.get -> string!
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Offset.get -> long?
+Poly.Extensions.Ingestion.AnalysisDiagnostic.Severity.get -> string!
+override Poly.Extensions.Ingestion.AnalysisDiagnostic.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.AnalysisDiagnostic.GetHashCode() -> int
+override Poly.Extensions.Ingestion.AnalysisDiagnostic.ToString() -> string!
+static Poly.Extensions.Ingestion.AnalysisDiagnostic.From(Poly.Extensions.Ingestion.AnalysisFinding! finding) -> Poly.Extensions.Ingestion.AnalysisDiagnostic!
+static Poly.Extensions.Ingestion.AnalysisDiagnostic.operator !=(Poly.Extensions.Ingestion.AnalysisDiagnostic? left, Poly.Extensions.Ingestion.AnalysisDiagnostic? right) -> bool
+static Poly.Extensions.Ingestion.AnalysisDiagnostic.operator ==(Poly.Extensions.Ingestion.AnalysisDiagnostic? left, Poly.Extensions.Ingestion.AnalysisDiagnostic? right) -> bool
+Poly.Extensions.Ingestion.IngestResult.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>!
+Poly.Extensions.Ingestion.IngestResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisDiagnostic!>!
+Poly.Extensions.Ingestion.SourcePackageRequest.Contents.get -> System.Collections.Generic.IReadOnlyDictionary<string!, string!>!

@@ -40,8 +40,8 @@ internal sealed partial class FailurePathAnalyzer {
         var catchScope = walk.ResolveCatchBinding(variable.Name);
         if (catchScope is null)
             return;
-        var handler = DescribeHandler(context, catchScope.Clause, rules, catchScope.ExceptionType, bodyEmpty: false,
-            FailureHandlerOutcome.ThrowsReplacement);
+        var handler = DescribeHandler(context, catchScope.Clause, rules, catchScope.ExceptionType,
+            catchScope.Clause.Filter is not null, bodyEmpty: false, FailureHandlerOutcome.ThrowsReplacement);
         var metadata = new FailurePathMetadata(
             siteNode, FailurePathKind.ExceptionOriginLost, "csharp.throw.caught-variable",
             "csharp.exception-origin-lost", FailurePathSeverity.Warning, ExceptionOriginLostCode,

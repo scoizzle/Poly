@@ -223,18 +223,22 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
 
     private static FailureHandler DescribeHandler(
         AnalysisContext context, CatchClause clause, IFailurePathRules rules, ITypeDefinition? resolvedType,
-        bool hasFilter, FailurePathFlow flow) {
+        bool hasFilter, FailurePathFlow flow) =>
+        DescribeHandler(context, clause, rules, resolvedType, hasFilter, IsEmptyBody(clause.Body), OutcomeOf(flow));
+
+    internal static FailureHandler DescribeHandler(
+        AnalysisContext context, CatchClause clause, IFailurePathRules rules, ITypeDefinition? resolvedType,
+        bool hasFilter, bool bodyEmpty, FailureHandlerOutcome outcome) {
         // A bare catch catches everything (unless filtered). A typed catch only catches everything when the
         // resolved type is Exception; an unresolved type is still a specific, named handler, not a catch-all.
         var catchesAll = !hasFilter && (clause.ExceptionType is null
             || (resolvedType is not null && rules.IsCatchAll(resolvedType, false)));
-        var bodyEmpty = IsEmptyBody(clause.Body);
         var names = new List<string>();
         if (clause.ExceptionType is { } exceptionNode)
             AddExceptionName(names, rules, resolvedType, exceptionNode, context);
         foreach (var other in clause.AlsoCatches ?? [])
             AddExceptionName(names, rules, ResolvedType(context, other), other, context);
-        return new FailureHandler(names, catchesAll, hasFilter, bodyEmpty, OutcomeOf(flow));
+        return new FailureHandler(names, catchesAll, hasFilter, bodyEmpty, outcome);
     }
 
     private static FailureHandlerOutcome OutcomeOf(FailurePathFlow flow) {

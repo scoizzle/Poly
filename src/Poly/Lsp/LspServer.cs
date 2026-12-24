@@ -1,7 +1,11 @@
 using System.Text.Json.Nodes;
 
 using Poly.Compilation;
+using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Dsl;
+using Poly.Extensions.Ingestion;
+using Poly.Extensions.PlSql;
+using Poly.Hosting.Conversions;
 
 namespace Poly.Hosting.Lsp;
 
@@ -12,6 +16,9 @@ namespace Poly.Hosting.Lsp;
 public sealed class LspServer {
     private readonly LspTransport _transport;
     private readonly PolyCompiler _compiler;
+    private readonly RoslynCSharpFrontEnd _csharp = new();
+    private readonly PlSqlPackageFrontEnd _plsql = new();
+    private static readonly Lazy<IReadOnlyList<string>> _runtimeReferences = new(PackageInput.DefaultAssemblies);
     private readonly Dictionary<string, Document> _documents = new(StringComparer.Ordinal);
     private readonly Dictionary<string, CancellationTokenSource> _running = new(StringComparer.Ordinal);
     private readonly List<Task> _tasks = [];
@@ -129,7 +136,10 @@ public sealed class LspServer {
 
     private void Check(string uri, string text, int version, CancellationTokenSource cts) {
         try {
-            var result = _compiler.Compile(text, FileOf(uri), cts.Token);
+            var file = FileOf(uri);
+            IReadOnlyList<CompileDiagnostic> diagnostics = IsPackageFile(file)
+                ? CheckPackage(file, text, cts.Token)
+                : _compiler.Compile(text, file, cts.Token).Diagnostics;
             lock (_gate) {
                 if (cts.IsCancellationRequested || !_documents.TryGetValue(uri, out var current) || current.Version != version)
                     return;
@@ -137,11 +147,33 @@ public sealed class LspServer {
             Notify("textDocument/publishDiagnostics", new JsonObject {
                 ["uri"] = uri,
                 ["version"] = version,
-                ["diagnostics"] = new JsonArray([.. result.Diagnostics.Select(d => (JsonNode?)LspDiagnostics.ToLsp(d))]),
+                ["diagnostics"] = new JsonArray([.. diagnostics.Select(d => (JsonNode?)LspDiagnostics.ToLsp(d))]),
             });
         }
         catch (OperationCanceledException) {
         }
+    }
+
+    private static bool IsPackageFile(string file) {
+        var extension = Path.GetExtension(file).ToLowerInvariant();
+        return extension is ".cs" or ".pks" or ".pkb" or ".pls" or ".plb" or ".prc" or ".fnc";
+    }
+
+    private IReadOnlyList<CompileDiagnostic> CheckPackage(string file, string text, CancellationToken cancellationToken) {
+        var name = Path.GetFileName(file);
+        var root = Path.GetDirectoryName(file) ?? ".";
+        var extension = Path.GetExtension(file).ToLowerInvariant();
+        var isCSharp = extension == ".cs";
+        var request = new SourcePackageRequest(
+            name, root, [name],
+            references: isCSharp ? _runtimeReferences.Value : null,
+            contents: new Dictionary<string, string> { [name] = text });
+        var result = (isCSharp ? _csharp.Ingest(request, cancellationToken) : _plsql.Ingest(request, cancellationToken));
+        var diagnostics = result.Findings.Select(PackageCheck.FromFinding).ToList();
+        diagnostics.AddRange(result.Coverage.Entries
+            .Where(static entry => entry.Kind == CoverageEntryKind.DocumentNotRead)
+            .Select(entry => PackageCheck.FromCoverage(entry, name)));
+        return diagnostics;
     }
 
     private void WaitForChecks() {

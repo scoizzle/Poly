@@ -14,6 +14,13 @@ internal sealed class Options {
     public string Format { get; set; } = "text";
     public bool WarnAsError { get; set; }
     public string Verbosity { get; set; } = Severities.Warning;
+    public string? Language { get; set; }
+    public string? LengthSemantics { get; set; }
+    public string? Framework { get; set; }
+    public string? LangVersion { get; set; }
+    public List<string> Schemas { get; } = [];
+    public List<string> References { get; } = [];
+    public List<string> Defines { get; } = [];
 
     /// <summary>
     /// The host target, or null when the driver names none. Forwarded to the compile call, which

@@ -29,9 +29,12 @@ public sealed class SourcePackageRequest {
     /// <param name="revision">The source revision, when known.</param>
     /// <param name="references">What the package compiles against (assemblies for C#, a schema export for PL/SQL), in order.</param>
     /// <param name="options">The language's own settings by name (<c>LangVersion</c>, <c>DefineConstants</c>).</param>
+    /// <param name="contents">Document texts to read instead of the files on disk, keyed by package-relative document
+    /// (an unsaved editor buffer); the front end reads these bytes and never opens those files.</param>
     public SourcePackageRequest(
         string id, string root, IEnumerable<string> documents, string? revision = null,
-        IEnumerable<string>? references = null, IReadOnlyDictionary<string, string>? options = null) {
+        IEnumerable<string>? references = null, IReadOnlyDictionary<string, string>? options = null,
+        IReadOnlyDictionary<string, string>? contents = null) {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentException.ThrowIfNullOrWhiteSpace(root);
         ArgumentNullException.ThrowIfNull(documents);
@@ -42,6 +45,7 @@ public sealed class SourcePackageRequest {
         References = [.. references ?? []];
         Options = new ReadOnlyDictionary<string, string>(
             new Dictionary<string, string>(options ?? ReadOnlyDictionary<string, string>.Empty, StringComparer.Ordinal));
+        Contents = new ReadOnlyDictionary<string, string>(NormalizeContents(contents));
     }
 
     public string Id { get; }
@@ -50,4 +54,17 @@ public sealed class SourcePackageRequest {
     public string? Revision { get; }
     public IReadOnlyList<string> References { get; }
     public IReadOnlyDictionary<string, string> Options { get; }
+    public IReadOnlyDictionary<string, string> Contents { get; }
+
+    private static Dictionary<string, string> NormalizeContents(IReadOnlyDictionary<string, string>? contents) {
+        var normalized = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (contents is null)
+            return normalized;
+        foreach (var (path, text) in contents) {
+            ArgumentNullException.ThrowIfNull(text);
+            if (!normalized.TryAdd(PackagePath.Normalize(path), text))
+                throw new ArgumentException($"Two contents normalize to '{PackagePath.Normalize(path)}'.", nameof(contents));
+        }
+        return normalized;
+    }
 }

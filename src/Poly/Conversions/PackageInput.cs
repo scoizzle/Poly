@@ -173,8 +173,11 @@ internal sealed record PackageInput(string Path) {
         return [.. files.Order(StringComparer.Ordinal)];
     }
 
+    internal static List<string> DefaultAssemblies() =>
+        [.. Managed(System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!)];
+
     private List<string> Assemblies() {
-        var assemblies = Managed(System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!).ToList();
+        var assemblies = DefaultAssemblies();
         var names = assemblies.Select(SimpleName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var reference in References) {
             if (Directory.Exists(reference)) {
@@ -192,10 +195,10 @@ internal sealed record PackageInput(string Path) {
         return assemblies;
 
         static string SimpleName(string file) => System.IO.Path.GetFileNameWithoutExtension(file);
-
-        static IEnumerable<string> Managed(string directory) =>
-            Find(directory, recursive: false, static name => name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Where(IsManaged);
     }
+
+    private static IEnumerable<string> Managed(string directory) =>
+        Find(directory, recursive: false, static name => name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Where(IsManaged);
 
     private static bool IsManaged(string file) {
         try {

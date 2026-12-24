@@ -3,6 +3,7 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -63,7 +64,9 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             cancellationToken.ThrowIfCancellationRequested();
             byte[] bytes;
             try {
-                bytes = File.ReadAllBytes(Path.Combine(request.Root, path));
+                bytes = request.Contents.TryGetValue(path, out var content)
+                    ? Encoding.UTF8.GetBytes(content)
+                    : File.ReadAllBytes(Path.Combine(request.Root, path));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
                 ledger.Add(new(CoverageEntryKind.DocumentNotRead, "document", CodeOf(exception), path));
@@ -86,6 +89,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             var membersWithErrors = AddErrors(compilation, trees, ledger, cancellationToken);
             var facts = new List<ConversionFact>();
             var failures = new List<FailurePathFact>();
+            var findings = new List<AnalysisFinding>();
             var members = 0;
             var report = new RoslynTreeReport();
             foreach (var tree in trees) {
@@ -109,8 +113,10 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     continue;
                 facts.AddRange(lowered.TreeFacts);
                 failures.AddRange(lowered.TreeFailures);
+                findings.AddRange(lowered.TreeFindings);
                 report.TreeDerivedFacts.AddRange(lowered.TreeFacts);
                 report.TreeDerivedFailures.AddRange(lowered.TreeFailures);
+                report.TreeDerivedFindings.AddRange(lowered.TreeFindings);
                 report.Gaps.AddRange(lowered.Gaps);
             }
             foreach (var gap in report.Gaps) {
@@ -118,7 +124,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member));
             }
             return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
-                new CoverageLedger(ledger), members, failures), report);
+                new CoverageLedger(ledger), members, failures, findings), report);
         }
         finally {
             foreach (var metadata in references)

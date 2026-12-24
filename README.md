@@ -131,8 +131,8 @@ each its own compilation unit; with no path and piped stdin, stdin is one docume
 - **`poly lsp`** serves diagnostics, hover, go-to-definition and document symbols over stdio;
   its diagnostics are the `check --format json` records. A malformed notification is reported and
   the server keeps serving; a broken frame exits 2. **`poly mcp`** serves the seven tools below,
-  and with `--code-root <directory>` also `poly_conversions`.
-- **`poly conversions <path>`** lists the type conversions in C# or PL/SQL source; see below.
+  and with `--code-root <directory>` also `poly_conversions` and `poly_analyze`.
+- **`poly conversions <path>`** lists the type conversions in C# or PL/SQL source; **`poly analyze <path>`** lists every analysis finding (conversion diagnostics and failure paths) and what was not covered. **`poly check <source>`** and `poly lsp` report the same findings and coverage as package diagnostics.
 - **Install:** from the repo root, pack the local tool and install only that package; a
   temporary `nuget.config` with `<clear/>` keeps nuget.org's older `Poly` package out of
   resolution. This is a throwaway smoke install in a temp directory; for a lasting install,
@@ -234,7 +234,7 @@ The MCP server (`poly mcp`, stdio) provides **seven outcome tools** for agents t
 - **Read:** `poly_inspect`.
 - **Produce:** `poly_export` (dsl, JSON Schema, C#, Markdown, HTML, JSON-LD, SHACL, or `project`: the runnable project `poly build` writes) and `poly_simulate` (ordered scenario with a trace).
 
-`poly mcp --code-root <directory>` adds an eighth, read-only tool: `poly_conversions`, the `poly conversions` query over files in that directory and nowhere else.
+`poly mcp --code-root <directory>` adds two read-only tools: `poly_conversions` and `poly_analyze`, the `poly conversions` and `poly analyze` queries over files in that directory and nowhere else.
 
 See [`src/Poly.Mcp/README.md`](src/Poly.Mcp/README.md) for the full tool surface and usage details.
 

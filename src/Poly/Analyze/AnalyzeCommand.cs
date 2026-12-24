@@ -1,0 +1,120 @@
+using System.CommandLine;
+using System.CommandLine.Help;
+
+using Poly.Extensions.Ingestion;
+using Poly.Hosting.Conversions;
+
+namespace Poly.Hosting.Analyze;
+
+/// <summary>The <c>analyze</c> command: every analysis finding in a source package, and what was not covered.</summary>
+internal static class AnalyzeCommand {
+    internal static Command Create(params IEnumerable<ISourcePackageFrontEnd> frontEnds) => Create(new AnalyzeQueries(frontEnds));
+
+    internal static Command Create(AnalyzeQueries queries) {
+        var command = new Command("analyze",
+            "List every analysis finding (type conversions and failure paths) in C# or PL/SQL source, and what was not covered. "
+            + "A project is evaluated with MSBuild, which runs that project's build logic; "
+            + "it must be restored and its references built. "
+            + "Exit codes: 0 complete, 1 usage, bad path or failed evaluation, 2 unexpected failure, "
+            + "3 partial (the coverage ledger has entries).");
+        command.Options.Add(new HelpOption());
+
+        var path = new Argument<string>("path") {
+            Description = "A .cs file, a .csproj, a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc) or a directory (every such source file below it, except in bin, obj, node_modules and dot directories; no process is started).",
+        };
+        command.Arguments.Add(path);
+
+        var language = PolyCommand.ValueOption("--lang", "csharp or plsql. Needed for a .sql file and a directory that holds .sql files or both languages; with plsql, .sql files count.");
+        language.OneOf(PackageInput.CSharp, PackageInput.PlSql);
+        var schemas = PolyCommand.ValueOption("--schema", "Schema file that types PL/SQL's tables: DDL (.sql), or an ALL_TAB_COLUMNS export (.csv, .json) (repeatable).");
+        var lengthSemantics = PolyCommand.ValueOption("--length-semantics", "What a PL/SQL character length without a unit counts: byte or char (default byte).");
+        lengthSemantics.OneOf("byte", "char");
+        var framework = PolyCommand.ValueOption("--framework", "Target framework to evaluate a .csproj for; needed when it has several.");
+        var references = PolyCommand.ValueOption("--reference", "Assembly, or directory of assemblies, a C# file or directory compiles against besides the .NET runtime (repeatable).");
+        var langVersion = PolyCommand.ValueOption("--lang-version", "C# language version of a file or directory.");
+        var defines = PolyCommand.ValueOption("--define", "Preprocessor symbol for a file or directory (repeatable).");
+        var factKinds = PolyCommand.ValueOption("--fact", "Only findings of this fact kind: conversion or failure-path (repeatable; any may match).");
+        factKinds.Validators.Add(result => Validate(result, factKinds.Name, AnalyzeFilter.ParseFactKind, AnalyzeFilter.FactKindNames));
+        var kinds = PolyCommand.ValueOption("--kind", $"Only findings of this kind (repeatable; any may match): {string.Join(", ", AnalyzeFilter.KindNames)}.");
+        kinds.Validators.Add(result => Validate(result, kinds.Name, AnalyzeFilter.ParseKind, AnalyzeFilter.KindNames));
+        var sites = PolyCommand.ValueOption("--site", "Only findings at this site, for example assignment or csharp.catch.empty (repeatable; any may match).");
+        var categories = PolyCommand.ValueOption("--category", "Only this category and the ones below it, for example csharp.numeric (repeatable; any may match).");
+        var traits = PolyCommand.ValueOption("--trait", $"Only findings with this trait (repeatable; all must match): {string.Join(", ", AnalyzeFilter.TraitNames)}.");
+        traits.Validators.Add(result => Validate(result, traits.Name, AnalyzeFilter.ParseTrait, AnalyzeFilter.TraitNames));
+        var severities = PolyCommand.ValueOption("--severity", "Only findings with this severity: warning, hint or information (repeatable; any may match).");
+        severities.Validators.Add(result => Validate(result, severities.Name, AnalyzeFilter.ParseSeverity, AnalyzeFilter.SeverityNames));
+        var members = PolyCommand.ValueOption("--member", "Only findings in this qualified member (repeatable; any exact match).");
+        var implicitOnly = new Option<bool>("--implicit-only") { Description = "Only conversions the source does not write." };
+        var lossy = new Option<bool>("--lossy") { Description = "Only lossy conversions (same as --trait lossy)." };
+        var from = PolyCommand.ValueOption("--from", "Only conversions from this type: its whole spelling, or its family (VARCHAR2 for VARCHAR2(10)).");
+        var to = PolyCommand.ValueOption("--to", "Only conversions to this type, matched like --from.");
+        var format = PolyCommand.FormatOption("Output format: text, json or sarif (default text).", "sarif");
+        var json = new Option<bool>("--json") { Description = "Same as --format json." };
+        foreach (var option in (Option[])[
+            language, schemas, lengthSemantics, framework, references, langVersion, defines,
+            factKinds, kinds, sites, categories, traits, severities, members,
+            implicitOnly, lossy, from, to, format, json,
+        ])
+            command.Options.Add(option);
+        command.Validators.Add(result => {
+            if (result.GetValue(json) && result.GetValue(format) is [.., not "json"])
+                result.AddError("--json and another --format exclude each other.");
+        });
+
+        command.SetAction(async (parseResult, cancellationToken) => {
+            var stdout = parseResult.InvocationConfiguration.Output;
+            var stderr = parseResult.InvocationConfiguration.Error;
+            var filter = new AnalyzeFilter {
+                FactKinds = [.. (parseResult.GetValue(factKinds) ?? []).Select(static value => AnalyzeFilter.ParseFactKind(value)!)],
+                Kinds = [.. (parseResult.GetValue(kinds) ?? []).Select(static value => AnalyzeFilter.ParseKind(value)!)],
+                Sites = parseResult.GetValue(sites) ?? [],
+                Categories = parseResult.GetValue(categories) ?? [],
+                Traits = [.. (parseResult.GetValue(traits) ?? []).Select(static value => AnalyzeFilter.ParseTrait(value)!)],
+                Severities = [.. (parseResult.GetValue(severities) ?? []).Select(static value => AnalyzeFilter.ParseSeverity(value)!)],
+                Members = parseResult.GetValue(members) ?? [],
+                ImplicitOnly = parseResult.GetValue(implicitOnly),
+                Lossy = parseResult.GetValue(lossy),
+                From = PolyCommand.LastValue(parseResult, from),
+                To = PolyCommand.LastValue(parseResult, to),
+            };
+            var input = new PackageInput(parseResult.GetValue(path)!) {
+                Language = PolyCommand.LastValue(parseResult, language),
+                Framework = PolyCommand.LastValue(parseResult, framework),
+                References = parseResult.GetValue(references) ?? [],
+                LangVersion = PolyCommand.LastValue(parseResult, langVersion),
+                Defines = parseResult.GetValue(defines) ?? [],
+                Schemas = parseResult.GetValue(schemas) ?? [],
+                LengthSemantics = PolyCommand.LastValue(parseResult, lengthSemantics),
+            };
+            try {
+                var answer = await queries.RunAsync(input, filter, cancellationToken);
+                stdout.Write((parseResult.GetValue(json) ? "json" : PolyCommand.LastValue(parseResult, format)) switch {
+                    "json" => AnalyzeReport.Json(answer),
+                    "sarif" => AnalyzeReport.Sarif(answer),
+                    _ => AnalyzeReport.Text(answer, answer.Matched, note: null),
+                });
+                return answer.Result.Coverage.IsComplete ? 0 : 3;
+            }
+            catch (PackageInputException ex) {
+                stderr.WriteLine($"poly: {ex.Message}");
+                return 1;
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) {
+                stderr.WriteLine("poly: cancelled.");
+                return 2;
+            }
+        });
+        return command;
+    }
+
+    private static void Validate(
+        System.CommandLine.Parsing.OptionResult result, string option, Func<string, string?> parse,
+        IReadOnlyList<string> names) {
+        if (result.Tokens.Count == 0)
+            return;
+        foreach (var value in result.GetValueOrDefault<string[]>() ?? []) {
+            if (parse(value) is null)
+                result.AddError($"Unknown value '{value}' of {option}. Use {string.Join(", ", names)}.");
+        }
+    }
+}

@@ -73,6 +73,27 @@ public class LspPackageDiagnosticsTests {
     }
 
     [Test]
+    public async Task OddFileName_DoesNotCrash_AndPublishesDiagnostics() {
+        if (OperatingSystem.IsWindows())
+            return; // no name there holds a colon
+        var directory = HostingTestSupport.TempDir();
+        var path = Path.Combine(directory, "C:a.cs");
+        await File.WriteAllTextAsync(path, "");
+        var uri = UriOf(path);
+        using var client = new PolyLspTests.Client();
+        client.Request("initialize", new JsonObject());
+        client.Notify("initialized", new JsonObject());
+
+        client.Notify("textDocument/didOpen", Open(uri, "class C { void M() { try { } catch { } } }", 1));
+        var publish = client.NextPublish();
+        var diagnostics = Published(publish, uri);
+
+        await Assert.That((int)publish["version"]!).IsEqualTo(1);
+        await Assert.That(diagnostics.Any(static diagnostic => diagnostic.Code == "FLP0001")).IsTrue();
+        await Assert.That(client.Stop()).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task DidClose_ClearsDiagnostics() {
         var directory = HostingTestSupport.TempDir();
         var uri = UriOf(Path.Combine(directory, "C.cs"));

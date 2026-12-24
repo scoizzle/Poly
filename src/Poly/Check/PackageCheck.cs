@@ -11,6 +11,7 @@ internal static class PackageCheck {
     internal const string DocumentNotReadCode = "PKG0001";
     internal const string DocumentHasErrorsCode = "PKG0002";
     internal const string CoverageCode = "PKG0003";
+    internal const string CheckFailedCode = "PKG0004";
 
     /// <summary>True when <paramref name="path"/> selects C#/PL/SQL package mode rather than a <c>.poly</c> document.</summary>
     internal static bool IsSourcePath(string path, string? language) {
@@ -43,8 +44,12 @@ internal static class PackageCheck {
                 catch (ArgumentException ex) when (ex.ParamName == "request") {
                     throw new PackageInputException(ex.Message);
                 }
-                diagnostics.AddRange(result.Findings.Select(FromFinding));
-                diagnostics.AddRange(result.Coverage.Entries.Select(entry => FromCoverage(entry, result.Package.Id)));
+                diagnostics.AddRange(result.Findings.Select(finding =>
+                    WithFile(FromFinding(finding), PackageFile(result.Package.Root, finding.Span.Document))));
+                diagnostics.AddRange(result.Coverage.Entries.Select(entry =>
+                    WithFile(
+                        FromCoverage(entry, result.Package.Id),
+                        entry.Document is { } document ? PackageFile(result.Package.Root, document) : result.Package.Id)));
             }
         }
         catch (PackageInputException ex) {
@@ -78,6 +83,14 @@ internal static class PackageCheck {
             text);
     }
 
+    internal static CompileDiagnostic FromFailure(string file, Exception exception) => new(
+        file, 1, 1, 1, 1,
+        Severities.Error,
+        CheckFailedCode,
+        $"could not check the document: {exception.Message}",
+        "package",
+        false);
+
     internal static CompileDiagnostic FromCoverage(CoverageLedgerEntry entry, string? fallbackFile = null) {
         var (code, severity) = entry.Kind switch {
             CoverageEntryKind.DocumentNotRead => (DocumentNotReadCode, Severities.Error),
@@ -104,4 +117,9 @@ internal static class PackageCheck {
             entry.Member ?? entry.Construct,
             text);
     }
+
+    private static string PackageFile(string root, string document) =>
+        Path.IsPathRooted(document) ? Path.GetFullPath(document) : Path.GetFullPath(Path.Combine(root, document));
+
+    private static CompileDiagnostic WithFile(CompileDiagnostic diagnostic, string file) => diagnostic with { File = file };
 }

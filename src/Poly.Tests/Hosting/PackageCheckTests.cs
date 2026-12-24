@@ -28,7 +28,7 @@ public class PackageCheckTests {
     [Test]
     public async Task CSharp_PackageDiagnostics_TextAndJson() {
         var dir = HostingTestSupport.TempDir();
-        Write(dir, "a.cs", "class C { void M() { try { } catch { } } }");
+        var path = Write(dir, "a.cs", "class C { void M() { try { } catch { } } }");
 
         var jsonRun = Run(["check", dir, "--format", "json"]);
         var diagnostics = Diagnostics(jsonRun.Out);
@@ -37,7 +37,7 @@ public class PackageCheckTests {
         await Assert.That(jsonRun.Err).IsEmpty();
         var diagnostic = diagnostics.Single(static d => d.Code == "FLP0001");
         await Assert.That((diagnostic.File, diagnostic.Severity, diagnostic.Path, diagnostic.Placed))
-            .IsEqualTo(("a.cs", "warning", "C.M()", true));
+            .IsEqualTo((path, "warning", "C.M()", true));
         await Assert.That((diagnostic.Line, diagnostic.Column)).IsEqualTo((1, 36));
 
         var textRun = Run(["check", dir]);
@@ -59,15 +59,15 @@ public class PackageCheckTests {
     [Test]
     public async Task PlSql_PackageDiagnostics_JsonAndTextVerbosity() {
         var dir = HostingTestSupport.TempDir();
-        Write(dir, "a.prc", "CREATE PROCEDURE p IS v_num NUMBER := '42'; BEGIN NULL; END;\n/\n");
+        var path = Write(dir, "a.prc", "CREATE PROCEDURE p IS v_num NUMBER := '42'; BEGIN NULL; END;\n/\n");
 
-        var jsonRun = Run(["check", Path.Combine(dir, "a.prc"), "--format", "json"]);
+        var jsonRun = Run(["check", path, "--format", "json"]);
         var diagnostics = Diagnostics(jsonRun.Out);
 
         await Assert.That(jsonRun.Exit).IsEqualTo(0);
         var diagnostic = diagnostics.Single(static d => d.Code == "CNV0001");
         await Assert.That((diagnostic.File, diagnostic.Severity, diagnostic.Placed))
-            .IsEqualTo(("a.prc", "information", true));
+            .IsEqualTo((path, "information", true));
         await Assert.That(Run(["check", Path.Combine(dir, "a.prc")]).Out).DoesNotContain("CNV0001");
         var info = Run(["check", Path.Combine(dir, "a.prc"), "--verbosity", "info"]).Out;
         await Assert.That(info).Contains("a.prc:1:39: information CNV0001: ");
@@ -100,6 +100,31 @@ public class PackageCheckTests {
         await Assert.That((diagnostic.File, diagnostic.Severity, diagnostic.Code, diagnostic.Path))
             .IsEqualTo(("a.cs", "error", "PKG0001", "document"));
         await Assert.That(diagnostic.Message).Contains("document").And.Contains("not-found");
+    }
+
+    [Test]
+    public async Task TwoPackages_WithSameRelativeDocument_HaveDistinctResolvablePaths() {
+        var firstDir = HostingTestSupport.TempDir();
+        var secondDir = HostingTestSupport.TempDir();
+        var first = Write(firstDir, "a.cs", "class C { void M() { try { } catch { } } }");
+        var second = Write(secondDir, "a.cs", "class D { void N() { try { } catch { } } }");
+
+        var run = Run(["check", firstDir, secondDir, "--format", "json"]);
+        var diagnostics = Diagnostics(run.Out).Where(static d => d.Code == "FLP0001").ToList();
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(diagnostics.Count).IsEqualTo(2);
+        await Assert.That(diagnostics.Select(static d => d.File).ToHashSet()).IsEquivalentTo(new[] { first, second });
+        await Assert.That(diagnostics.All(static d => Path.IsPathFullyQualified(d.File) && File.Exists(d.File))).IsTrue();
+    }
+
+    [Test]
+    public async Task CheckFailure_IsAClearPositionedError() {
+        var diagnostic = PackageCheck.FromFailure("a.cs", new ArgumentException("refused"));
+
+        await Assert.That((diagnostic.File, diagnostic.Line, diagnostic.Column, diagnostic.Severity, diagnostic.Code, diagnostic.Placed))
+            .IsEqualTo(("a.cs", 1, 1, "error", PackageCheck.CheckFailedCode, false));
+        await Assert.That(diagnostic.Message).Contains("refused");
     }
 
     [Test]

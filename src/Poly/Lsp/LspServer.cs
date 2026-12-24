@@ -135,23 +135,28 @@ public sealed class LspServer {
     }
 
     private void Check(string uri, string text, int version, CancellationTokenSource cts) {
+        IReadOnlyList<CompileDiagnostic> diagnostics;
         try {
             var file = FileOf(uri);
-            IReadOnlyList<CompileDiagnostic> diagnostics = IsPackageFile(file)
+            diagnostics = IsPackageFile(file)
                 ? CheckPackage(file, text, cts.Token)
                 : _compiler.Compile(text, file, cts.Token).Diagnostics;
-            lock (_gate) {
-                if (cts.IsCancellationRequested || !_documents.TryGetValue(uri, out var current) || current.Version != version)
-                    return;
-            }
-            Notify("textDocument/publishDiagnostics", new JsonObject {
-                ["uri"] = uri,
-                ["version"] = version,
-                ["diagnostics"] = new JsonArray([.. diagnostics.Select(d => (JsonNode?)LspDiagnostics.ToLsp(d))]),
-            });
         }
         catch (OperationCanceledException) {
+            return;
         }
+        catch (Exception exception) {
+            diagnostics = [PackageCheck.FromFailure(FileOf(uri), exception)];
+        }
+        lock (_gate) {
+            if (cts.IsCancellationRequested || !_documents.TryGetValue(uri, out var current) || current.Version != version)
+                return;
+        }
+        Notify("textDocument/publishDiagnostics", new JsonObject {
+            ["uri"] = uri,
+            ["version"] = version,
+            ["diagnostics"] = new JsonArray([.. diagnostics.Select(d => (JsonNode?)LspDiagnostics.ToLsp(d))]),
+        });
     }
 
     private static bool IsPackageFile(string file) {
@@ -160,21 +165,45 @@ public sealed class LspServer {
     }
 
     private IReadOnlyList<CompileDiagnostic> CheckPackage(string file, string text, CancellationToken cancellationToken) {
-        var name = Path.GetFileName(file);
-        var root = Path.GetDirectoryName(file) ?? ".";
-        var extension = Path.GetExtension(file).ToLowerInvariant();
-        var isCSharp = extension == ".cs";
-        var request = new SourcePackageRequest(
-            name, root, [name],
-            references: isCSharp ? _runtimeReferences.Value : null,
-            contents: new Dictionary<string, string> { [name] = text });
-        var result = (isCSharp ? _csharp.Ingest(request, cancellationToken) : _plsql.Ingest(request, cancellationToken));
-        var diagnostics = result.Findings.Select(PackageCheck.FromFinding).ToList();
-        diagnostics.AddRange(result.Coverage.Entries
-            .Where(static entry => entry.Kind == CoverageEntryKind.DocumentNotRead)
-            .Select(entry => PackageCheck.FromCoverage(entry, name)));
-        return diagnostics;
+        try {
+            var root = Path.GetDirectoryName(file);
+            if (string.IsNullOrWhiteSpace(root))
+                root = ".";
+            var extension = Path.GetExtension(file).ToLowerInvariant();
+            var isCSharp = extension == ".cs";
+            var request = PackageRequest(file, root, extension, isCSharp, text);
+            var result = (isCSharp ? _csharp.Ingest(request, cancellationToken) : _plsql.Ingest(request, cancellationToken));
+            var diagnostics = result.Findings.Select(PackageCheck.FromFinding).ToList();
+            diagnostics.AddRange(result.Coverage.Entries
+                .Where(static entry => entry.Kind == CoverageEntryKind.DocumentNotRead)
+                .Select(entry => PackageCheck.FromCoverage(entry, request.Id)));
+            return diagnostics;
+        }
+        catch (OperationCanceledException) {
+            throw;
+        }
+        catch (Exception exception) {
+            return [PackageCheck.FromFailure(file, exception)];
+        }
     }
+
+    private SourcePackageRequest PackageRequest(string file, string root, string extension, bool isCSharp, string text) {
+        var name = Path.GetFileName(file);
+        if (string.IsNullOrWhiteSpace(name))
+            name = "document" + extension;
+        try {
+            return Request(name, root, isCSharp, text);
+        }
+        catch (ArgumentException) {
+            var safe = "document" + extension;
+            return Request(safe, root, isCSharp, text);
+        }
+    }
+
+    private SourcePackageRequest Request(string name, string root, bool isCSharp, string text) => new(
+        name, root, [name],
+        references: isCSharp ? _runtimeReferences.Value : null,
+        contents: new Dictionary<string, string> { [name] = text });
 
     private void WaitForChecks() {
         Task[] tasks;

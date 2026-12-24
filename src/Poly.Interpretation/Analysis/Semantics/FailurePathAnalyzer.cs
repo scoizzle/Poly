@@ -1,6 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Introspection;
 
 namespace Poly.Interpretation.Analysis.Semantics;
@@ -131,7 +132,10 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         AnalysisContext context, CatchClause clause, IFailurePathRules rules, ITypeDefinition? resolvedType,
         List<FailurePathMetadata> candidates) {
         var hasFilter = clause.Filter is not null;
-        var catchesAll = rules.IsCatchAll(resolvedType, hasFilter);
+        // A bare catch catches everything (unless filtered). A typed catch only catches everything when the
+        // resolved type is Exception; an unresolved type is still a specific, named handler, not a catch-all.
+        var catchesAll = !hasFilter && (clause.ExceptionType is null
+            || (resolvedType is not null && rules.IsCatchAll(resolvedType, false)));
         var bodyEmpty = IsEmptyBody(clause.Body);
         var names = new List<string>();
         if (clause.ExceptionType is { } exceptionNode)
@@ -143,11 +147,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         if (!canCompleteNormally)
             return;
         var outcome = flow.ReturnValue ? FailureHandlerOutcome.ReturnsValue : FailureHandlerOutcome.ReturnsNormally;
-        var observation = FailurePathObservation.None;
-        if (flow.Fallthrough)
-            observation = FailurePathObservation.Or(observation, flow.FallthroughObs);
-        if (flow.ReturnVoid || flow.ReturnValue)
-            observation = FailurePathObservation.Or(observation, flow.ReturnObs);
+        var observation = NormalObservation(flow);
         var handler = new FailureHandler(names, catchesAll, hasFilter, bodyEmpty, outcome);
         var site = rules.HandlerSite(bodyEmpty, catchesAll, hasFilter);
         var category = rules.Language switch {
@@ -167,6 +167,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             SwallowedFailureMessage, handler, propagation, new FailureCrossing(false), FailurePathTraits.None,
             clearance);
         candidates.Add(metadata);
+        // A clause body belongs to one handler; keep the first clause's metadata when two clauses share a node.
         if (context.GetMetadata<FailurePathMetadata>(clause.Body) is null)
             context.SetMetadata(clause.Body, metadata);
         if (cleared)
@@ -176,6 +177,15 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             FailurePathSeverity.Hint => DiagnosticSeverity.Hint,
         };
         context.ReportDiagnostic(clause.Body, diagnosticSeverity, metadata.Message, metadata.Code);
+    }
+
+    private static FailurePathObservation NormalObservation(FailurePathFlow flow) {
+        var observation = flow.Fallthrough ? flow.FallthroughObs : FailurePathObservation.None;
+        if (!flow.ReturnVoid && !flow.ReturnValue)
+            return observation;
+        return flow.Fallthrough
+            ? FailurePathObservation.Intersect(observation, flow.ReturnObs)
+            : flow.ReturnObs;
     }
 
     private static void AddExceptionName(
@@ -229,16 +239,20 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                     Evaluate(context, usingStatement.Body, rules));
             case LabelDeclaration labeled:
                 return Evaluate(context, labeled.Statement, rules);
-            case BreakStatement or ContinueStatement or Comment:
+            case BreakStatement:
+                return FailurePathFlow.BreakOnly;
+            case ContinueStatement:
+                return FailurePathFlow.ContinueOnly;
+            case Comment:
                 return FailurePathFlow.Normal;
             case GotoStatement:
-                return FailurePathFlow.Normal.WithNormalObservation(new FailurePathObservation(false, false, true));
+                return FailurePathFlow.Normal.WithNormalObservation(FailurePathObservation.OpaqueOnly);
             case YieldStatement:
-                return FailurePathFlow.Normal.WithNormalObservation(new FailurePathObservation(false, false, true));
+                return FailurePathFlow.Normal.WithNormalObservation(FailurePathObservation.OpaqueOnly);
             case Lambda:
                 return FailurePathFlow.Normal;
-            case ExtensionNode:
-                return FailurePathFlow.Normal.WithNormalObservation(new FailurePathObservation(false, false, true));
+            case ExtensionNode or Statement:
+                return EvaluateOpaqueOrChildren(context, node, rules);
             case Conditional conditional:
                 return EvaluateConditional(context, conditional, rules);
             case Coalesce coalesce: {
@@ -250,11 +264,20 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 return EvaluateCall(context, node, rules);
             case Poly.AbstractSyntax.Nodes.Expression expression:
                 return EvaluateChildren(context, expression.Children, rules);
-            case Statement:
-                return FailurePathFlow.Normal.WithNormalObservation(new FailurePathObservation(false, false, true));
             default:
                 return EvaluateChildren(context, node.Children, rules);
         }
+    }
+
+    private static FailurePathFlow EvaluateOpaqueOrChildren(
+        AnalysisContext context, Node node, IFailurePathRules rules) {
+        var flow = FailurePathFlow.Normal;
+        var hasChildren = false;
+        foreach (var child in node.Children) {
+            hasChildren = true;
+            flow = FailurePathFlow.Then(flow, Evaluate(context, child, rules));
+        }
+        return hasChildren ? flow : flow.WithNormalObservation(FailurePathObservation.OpaqueOnly);
     }
 
     private static FailurePathFlow EvaluateSequence(
@@ -279,14 +302,23 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             return new FailurePathFlow(false, FailurePathObservation.None, true, false,
                 FailurePathObservation.None, false, false);
         var value = Evaluate(context, ret.Value, rules);
-        var returnObs = value.Fallthrough ? value.FallthroughObs : FailurePathObservation.None;
-        return new FailurePathFlow(false, FailurePathObservation.None, false, true, returnObs,
+        if (!value.Fallthrough)
+            return new FailurePathFlow(false, FailurePathObservation.None, false, false,
+                FailurePathObservation.None, value.ThrowRethrow, value.ThrowReplacement);
+        return new FailurePathFlow(false, FailurePathObservation.None, false, true, value.FallthroughObs,
             value.ThrowRethrow, value.ThrowReplacement);
     }
 
     private static FailurePathFlow EvaluateIf(
         AnalysisContext context, IfStatement conditional, IFailurePathRules rules) {
         var condition = Evaluate(context, conditional.Condition, rules);
+        if (TryConstantCondition(context, conditional.Condition, out var test)) {
+            if (test)
+                return FailurePathFlow.Then(condition, Evaluate(context, conditional.ThenBranch, rules));
+            return conditional.ElseBranch is null
+                ? condition
+                : FailurePathFlow.Then(condition, Evaluate(context, conditional.ElseBranch, rules));
+        }
         var thenFlow = FailurePathFlow.Then(condition, Evaluate(context, conditional.ThenBranch, rules));
         var elseFlow = conditional.ElseBranch is null
             ? condition
@@ -297,6 +329,10 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private static FailurePathFlow EvaluateConditional(
         AnalysisContext context, Conditional conditional, IFailurePathRules rules) {
         var condition = Evaluate(context, conditional.Condition, rules);
+        if (TryConstantCondition(context, conditional.Condition, out var test)) {
+            return FailurePathFlow.Then(condition,
+                Evaluate(context, test ? conditional.IfTrue : conditional.IfFalse, rules));
+        }
         var ifTrue = FailurePathFlow.Then(condition, Evaluate(context, conditional.IfTrue, rules));
         var ifFalse = FailurePathFlow.Then(condition, Evaluate(context, conditional.IfFalse, rules));
         return FailurePathFlow.Union(ifTrue, ifFalse);
@@ -305,36 +341,65 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
     private static FailurePathFlow EvaluateLoop(
         AnalysisContext context, Node? conditionNode, Node? bodyNode, IFailurePathRules rules) {
         var condition = conditionNode is null ? FailurePathFlow.Normal : Evaluate(context, conditionNode, rules);
-        var body = bodyNode is null ? FailurePathFlow.Normal : Evaluate(context, bodyNode, rules);
-        var once = FailurePathFlow.Then(condition, body);
-        var exit = FailurePathFlow.Then(once, conditionNode is null ? FailurePathFlow.Normal : condition);
-        return FailurePathFlow.Union(FailurePathFlow.Union(condition, once), exit);
+        var body = bodyNode is null
+            ? FailurePathFlow.Normal
+            : PromoteContinueToFallthrough(Evaluate(context, bodyNode, rules));
+        var constant = conditionNode is null
+            || (TryConstantCondition(context, conditionNode, out var value) && value);
+        if (conditionNode is null || constant)
+            return LoopExitFromBreak(FailurePathFlow.Then(condition, body));
+        if (TryConstantCondition(context, conditionNode, out var falseValue) && !falseValue)
+            return condition;
+        var enter = FailurePathFlow.Then(condition, body);
+        var afterBreak = ConvertBreakToFallthrough(enter);
+        return DropContinue(FailurePathFlow.Union(condition, afterBreak));
     }
 
     private static FailurePathFlow EvaluateDoWhile(
         AnalysisContext context, DoWhileLoop loop, IFailurePathRules rules) {
-        var body = Evaluate(context, loop.Body, rules);
+        var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules));
         var condition = Evaluate(context, loop.Condition, rules);
-        return FailurePathFlow.Then(body, condition);
+        if (TryConstantCondition(context, loop.Condition, out var constant)) {
+            if (constant)
+                return LoopExitFromBreak(body);
+            return ConvertBreakToFallthrough(FailurePathFlow.Then(body, condition));
+        }
+        return ConvertBreakToFallthrough(FailurePathFlow.Then(body, condition));
     }
 
     private static FailurePathFlow EvaluateFor(
         AnalysisContext context, ForLoop loop, IFailurePathRules rules) {
-        var initializer = loop.Initializer is null ? FailurePathFlow.Normal : Evaluate(context, loop.Initializer, rules);
-        var condition = loop.Condition is null ? FailurePathFlow.Normal : Evaluate(context, loop.Condition, rules);
-        var body = Evaluate(context, loop.Body, rules);
-        var increment = loop.Increment is null ? FailurePathFlow.Normal : Evaluate(context, loop.Increment, rules);
-        var once = FailurePathFlow.Then(FailurePathFlow.Then(condition, body), increment);
-        var exit = FailurePathFlow.Then(once, condition);
-        var loopFlow = FailurePathFlow.Union(FailurePathFlow.Union(condition, once), exit);
+        var initializer = loop.Initializer is null
+            ? FailurePathFlow.Normal
+            : Evaluate(context, loop.Initializer, rules);
+        var condition = loop.Condition is null
+            ? FailurePathFlow.Normal
+            : Evaluate(context, loop.Condition, rules);
+        var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules));
+        var increment = loop.Increment is null
+            ? FailurePathFlow.Normal
+            : Evaluate(context, loop.Increment, rules);
+        var iteration = FailurePathFlow.Then(body, increment);
+        if (loop.Condition is null
+            || (TryConstantCondition(context, loop.Condition, out var constant) && constant)) {
+            var enter = FailurePathFlow.Then(condition, iteration);
+            return FailurePathFlow.Then(initializer, LoopExitFromBreak(enter));
+        }
+        if (TryConstantCondition(context, loop.Condition, out var falseValue) && !falseValue)
+            return FailurePathFlow.Then(initializer, condition);
+        var entered = FailurePathFlow.Then(condition, iteration);
+        var afterBreak = ConvertBreakToFallthrough(entered);
+        var loopFlow = DropContinue(FailurePathFlow.Union(condition, afterBreak));
         return FailurePathFlow.Then(initializer, loopFlow);
     }
 
     private static FailurePathFlow EvaluateForEach(
         AnalysisContext context, ForEachLoop loop, IFailurePathRules rules) {
         var collection = Evaluate(context, loop.Collection, rules);
-        var body = Evaluate(context, loop.Body, rules);
-        return FailurePathFlow.Union(collection, FailurePathFlow.Then(collection, body));
+        var body = PromoteContinueToFallthrough(Evaluate(context, loop.Body, rules));
+        var enter = FailurePathFlow.Then(collection, body);
+        var afterBreak = ConvertBreakToFallthrough(enter);
+        return FailurePathFlow.Union(collection, afterBreak);
     }
 
     private static FailurePathFlow EvaluateSwitch(
@@ -342,14 +407,15 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         var value = Evaluate(context, switchStatement.Value, rules);
         var arms = FailurePathFlow.None;
         foreach (var item in switchStatement.Cases) {
-            var body = Evaluate(context, item.Body, rules);
+            var body = ConvertBreakToFallthrough(Evaluate(context, item.Body, rules));
             if (item.Guard is { } guard)
                 body = FailurePathFlow.Then(Evaluate(context, guard, rules), body);
             body = FailurePathFlow.Then(Evaluate(context, item.Pattern, rules), body);
             arms = FailurePathFlow.Union(arms, body);
         }
         if (switchStatement.DefaultCase is { } defaultCase)
-            arms = FailurePathFlow.Union(arms, Evaluate(context, defaultCase, rules));
+            arms = FailurePathFlow.Union(arms,
+                ConvertBreakToFallthrough(Evaluate(context, defaultCase, rules)));
         else
             arms = FailurePathFlow.Union(arms, FailurePathFlow.Normal);
         return FailurePathFlow.Then(value, arms);
@@ -382,19 +448,60 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
                 caught = FailurePathFlow.Union(caught, Evaluate(context, clause.Body, rules));
             result = FailurePathFlow.Union(tryFlow, caught);
         }
-        if (tryCatch.FinallyBlock is { } finallyBlock) {
-            var finallyFlow = Evaluate(context, finallyBlock, rules);
-            if (finallyFlow.Fallthrough)
-                result = result.WithNormalObservation(finallyFlow.FallthroughObs);
-            result = new FailurePathFlow(
-                result.Fallthrough, result.FallthroughObs,
-                result.ReturnVoid || finallyFlow.ReturnVoid,
-                result.ReturnValue || finallyFlow.ReturnValue,
-                FailurePathObservation.Or(result.ReturnObs, finallyFlow.ReturnObs),
-                result.ThrowRethrow || finallyFlow.ThrowRethrow,
-                result.ThrowReplacement || finallyFlow.ThrowReplacement);
-        }
+        if (tryCatch.FinallyBlock is { } finallyBlock)
+            result = ApplyFinally(result, Evaluate(context, finallyBlock, rules));
         return result;
+    }
+
+    private static FailurePathFlow ApplyFinally(FailurePathFlow result, FailurePathFlow fin) {
+        var fall = result.Fallthrough && fin.Fallthrough;
+        var fallObs = fall
+            ? FailurePathObservation.Or(result.FallthroughObs, fin.FallthroughObs)
+            : FailurePathObservation.None;
+
+        var resultReturns = result.ReturnVoid || result.ReturnValue;
+        var finReturns = fin.ReturnVoid || fin.ReturnValue;
+        var returns = (Present: false, Obs: FailurePathObservation.None);
+        if (fin.Fallthrough && resultReturns)
+            returns = (true, FailurePathObservation.Or(result.ReturnObs, fin.FallthroughObs));
+        if (result.Fallthrough && finReturns)
+            returns = Alt(returns.Present, returns.Obs, true,
+                FailurePathObservation.Or(result.FallthroughObs, fin.ReturnObs));
+        if (finReturns)
+            returns = Alt(returns.Present, returns.Obs, true, fin.ReturnObs);
+        var returnVoid = fin.ReturnVoid || (fin.Fallthrough && result.ReturnVoid);
+        var returnValue = fin.ReturnValue || (fin.Fallthrough && result.ReturnValue);
+
+        var breaks = (Present: false, Obs: FailurePathObservation.None);
+        if (fin.Fallthrough && result.Break)
+            breaks = (true, FailurePathObservation.Or(result.BreakObs, fin.FallthroughObs));
+        if (result.Fallthrough && fin.Break)
+            breaks = Alt(breaks.Present, breaks.Obs, true,
+                FailurePathObservation.Or(result.FallthroughObs, fin.BreakObs));
+        if (fin.Break)
+            breaks = Alt(breaks.Present, breaks.Obs, true, fin.BreakObs);
+
+        var continues = (Present: false, Obs: FailurePathObservation.None);
+        if (fin.Fallthrough && result.Continue)
+            continues = (true, FailurePathObservation.Or(result.ContinueObs, fin.FallthroughObs));
+        if (result.Fallthrough && fin.Continue)
+            continues = Alt(continues.Present, continues.Obs, true,
+                FailurePathObservation.Or(result.FallthroughObs, fin.ContinueObs));
+        if (fin.Continue)
+            continues = Alt(continues.Present, continues.Obs, true, fin.ContinueObs);
+
+        return new FailurePathFlow(
+            fall,
+            fallObs,
+            returnVoid,
+            returnValue,
+            returns.Present ? returns.Obs : FailurePathObservation.None,
+            fin.ThrowRethrow || (fin.Fallthrough && result.ThrowRethrow),
+            fin.ThrowReplacement || (fin.Fallthrough && result.ThrowReplacement),
+            breaks.Present,
+            breaks.Present ? breaks.Obs : FailurePathObservation.None,
+            continues.Present,
+            continues.Present ? continues.Obs : FailurePathObservation.None);
     }
 
     private static FailurePathFlow EvaluateCall(
@@ -410,6 +517,76 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         if (!flow.Fallthrough || !observation.Clears)
             return flow;
         return flow.WithNormalObservation(observation);
+    }
+
+    private static bool TryConstantCondition(AnalysisContext context, Node? node, out bool value) {
+        value = false;
+        if (node is null)
+            return false;
+        var effective = context.GetEffectiveNode(node);
+        if (effective is Constant { Value: bool direct }) {
+            value = direct;
+            return true;
+        }
+        if (context.GetMetadata<ConstantValueMetadata>(node)?.Value is bool metadata) {
+            value = metadata;
+            return true;
+        }
+        if (!ReferenceEquals(effective, node)
+            && context.GetMetadata<ConstantValueMetadata>(effective)?.Value is bool effectiveMetadata) {
+            value = effectiveMetadata;
+            return true;
+        }
+        return false;
+    }
+
+    private static FailurePathFlow ConvertBreakToFallthrough(FailurePathFlow flow) {
+        var merged = Alt(flow.Fallthrough, flow.FallthroughObs, flow.Break, flow.BreakObs);
+        return new FailurePathFlow(
+            merged.Present,
+            merged.Present ? merged.Obs : FailurePathObservation.None,
+            flow.ReturnVoid,
+            flow.ReturnValue,
+            flow.ReturnObs,
+            flow.ThrowRethrow,
+            flow.ThrowReplacement,
+            false,
+            FailurePathObservation.None,
+            flow.Continue,
+            flow.ContinueObs);
+    }
+
+    private static FailurePathFlow PromoteContinueToFallthrough(FailurePathFlow flow) {
+        var merged = Alt(flow.Fallthrough, flow.FallthroughObs, flow.Continue, flow.ContinueObs);
+        return new FailurePathFlow(
+            merged.Present,
+            merged.Present ? merged.Obs : FailurePathObservation.None,
+            flow.ReturnVoid,
+            flow.ReturnValue,
+            flow.ReturnObs,
+            flow.ThrowRethrow,
+            flow.ThrowReplacement,
+            flow.Break,
+            flow.BreakObs,
+            false,
+            FailurePathObservation.None);
+    }
+
+    private static FailurePathFlow DropContinue(FailurePathFlow flow) =>
+        flow with { Continue = false, ContinueObs = FailurePathObservation.None };
+
+    private static FailurePathFlow LoopExitFromBreak(FailurePathFlow enter) =>
+        new(enter.Break, enter.Break ? enter.BreakObs : FailurePathObservation.None,
+            enter.ReturnVoid, enter.ReturnValue, enter.ReturnObs,
+            enter.ThrowRethrow, enter.ThrowReplacement);
+
+    private static (bool Present, FailurePathObservation Obs) Alt(
+        bool leftPresent, FailurePathObservation left, bool rightPresent, FailurePathObservation right) {
+        if (!leftPresent)
+            return (rightPresent, rightPresent ? right : FailurePathObservation.None);
+        if (!rightPresent)
+            return (true, left);
+        return (true, FailurePathObservation.Intersect(left, right));
     }
 }
 
@@ -440,11 +617,20 @@ internal enum FailurePathExpressionPosition {
 
 internal readonly record struct FailurePathObservation(bool UnknownCallee, bool AlwaysRaises, bool Opaque) {
     public static FailurePathObservation None => default;
+    public static FailurePathObservation OpaqueOnly => new(false, false, true);
+
     public bool Clears => UnknownCallee || AlwaysRaises || Opaque;
 
     public static FailurePathObservation Or(FailurePathObservation left, FailurePathObservation right) =>
         new(left.UnknownCallee || right.UnknownCallee, left.AlwaysRaises || right.AlwaysRaises,
             left.Opaque || right.Opaque);
+
+    public static FailurePathObservation Intersect(FailurePathObservation left, FailurePathObservation right) =>
+        !left.Clears || !right.Clears
+            ? None
+            : new(left.UnknownCallee || right.UnknownCallee,
+                left.AlwaysRaises && right.AlwaysRaises,
+                left.Opaque || right.Opaque);
 }
 
 internal readonly record struct FailurePathFlow(
@@ -454,7 +640,11 @@ internal readonly record struct FailurePathFlow(
     bool ReturnValue,
     FailurePathObservation ReturnObs,
     bool ThrowRethrow,
-    bool ThrowReplacement) {
+    bool ThrowReplacement,
+    bool Break = false,
+    FailurePathObservation BreakObs = default,
+    bool Continue = false,
+    FailurePathObservation ContinueObs = default) {
     public static FailurePathFlow None => default;
     public static FailurePathFlow Normal => new(true, FailurePathObservation.None, false, false,
         FailurePathObservation.None, false, false);
@@ -462,6 +652,10 @@ internal readonly record struct FailurePathFlow(
         FailurePathObservation.None, true, false);
     public static FailurePathFlow Replacement => new(false, FailurePathObservation.None, false, false,
         FailurePathObservation.None, false, true);
+    public static FailurePathFlow BreakOnly => new(false, FailurePathObservation.None, false, false,
+        FailurePathObservation.None, false, false, Break: true);
+    public static FailurePathFlow ContinueOnly => new(false, FailurePathObservation.None, false, false,
+        FailurePathObservation.None, false, false, Continue: true);
 
     public bool CanCompleteNormally => Fallthrough || ReturnVoid || ReturnValue;
 
@@ -472,40 +666,72 @@ internal readonly record struct FailurePathFlow(
         ReturnValue,
         ReturnVoid || ReturnValue ? FailurePathObservation.Or(ReturnObs, observation) : ReturnObs,
         ThrowRethrow,
-        ThrowReplacement);
+        ThrowReplacement,
+        Break,
+        BreakObs,
+        Continue,
+        ContinueObs);
 
-    public static FailurePathFlow Union(FailurePathFlow left, FailurePathFlow right) => new(
-        left.Fallthrough || right.Fallthrough,
-        FailurePathObservation.Or(
-            left.Fallthrough ? left.FallthroughObs : FailurePathObservation.None,
-            right.Fallthrough ? right.FallthroughObs : FailurePathObservation.None),
-        left.ReturnVoid || right.ReturnVoid,
-        left.ReturnValue || right.ReturnValue,
-        FailurePathObservation.Or(
-            left.ReturnVoid || left.ReturnValue ? left.ReturnObs : FailurePathObservation.None,
-            right.ReturnVoid || right.ReturnValue ? right.ReturnObs : FailurePathObservation.None),
-        left.ThrowRethrow || right.ThrowRethrow,
-        left.ThrowReplacement || right.ThrowReplacement);
+    public static FailurePathFlow Union(FailurePathFlow left, FailurePathFlow right) {
+        var fall = Alt(left.Fallthrough, left.FallthroughObs, right.Fallthrough, right.FallthroughObs);
+        var returns = Alt(left.ReturnVoid || left.ReturnValue, left.ReturnObs,
+            right.ReturnVoid || right.ReturnValue, right.ReturnObs);
+        var breaks = Alt(left.Break, left.BreakObs, right.Break, right.BreakObs);
+        var continues = Alt(left.Continue, left.ContinueObs, right.Continue, right.ContinueObs);
+        return new FailurePathFlow(
+            fall.Present,
+            fall.Present ? fall.Obs : FailurePathObservation.None,
+            left.ReturnVoid || right.ReturnVoid,
+            left.ReturnValue || right.ReturnValue,
+            returns.Present ? returns.Obs : FailurePathObservation.None,
+            left.ThrowRethrow || right.ThrowRethrow,
+            left.ThrowReplacement || right.ThrowReplacement,
+            breaks.Present,
+            breaks.Present ? breaks.Obs : FailurePathObservation.None,
+            continues.Present,
+            continues.Present ? continues.Obs : FailurePathObservation.None);
+    }
 
     public static FailurePathFlow Then(FailurePathFlow first, FailurePathFlow second) {
         var fallthrough = first.Fallthrough && second.Fallthrough;
-        var fallthroughObs = first.Fallthrough
-            ? FailurePathObservation.Or(first.FallthroughObs,
-                second.Fallthrough ? second.FallthroughObs : FailurePathObservation.None)
+        var fallthroughObs = fallthrough
+            ? FailurePathObservation.Or(first.FallthroughObs, second.FallthroughObs)
             : FailurePathObservation.None;
         var returnVoid = first.ReturnVoid || (first.Fallthrough && second.ReturnVoid);
         var returnValue = first.ReturnValue || (first.Fallthrough && second.ReturnValue);
-        var secondReturn = first.Fallthrough && (second.ReturnVoid || second.ReturnValue);
-        var returnObs = FailurePathObservation.Or(
-            first.ReturnVoid || first.ReturnValue ? first.ReturnObs : FailurePathObservation.None,
-            secondReturn ? FailurePathObservation.Or(first.FallthroughObs, second.ReturnObs) : FailurePathObservation.None);
+        var firstReturns = first.ReturnVoid || first.ReturnValue;
+        var secondReturns = first.Fallthrough && (second.ReturnVoid || second.ReturnValue);
+        var returns = Alt(firstReturns, first.ReturnObs, secondReturns,
+            secondReturns ? FailurePathObservation.Or(first.FallthroughObs, second.ReturnObs)
+                : FailurePathObservation.None);
+        var secondBreaks = first.Fallthrough && second.Break;
+        var breaks = Alt(first.Break, first.BreakObs, secondBreaks,
+            secondBreaks ? FailurePathObservation.Or(first.FallthroughObs, second.BreakObs)
+                : FailurePathObservation.None);
+        var secondContinues = first.Fallthrough && second.Continue;
+        var continues = Alt(first.Continue, first.ContinueObs, secondContinues,
+            secondContinues ? FailurePathObservation.Or(first.FallthroughObs, second.ContinueObs)
+                : FailurePathObservation.None);
         return new FailurePathFlow(
             fallthrough,
             fallthroughObs,
             returnVoid,
             returnValue,
-            returnObs,
+            returns.Present ? returns.Obs : FailurePathObservation.None,
             first.ThrowRethrow || (first.Fallthrough && second.ThrowRethrow),
-            first.ThrowReplacement || (first.Fallthrough && second.ThrowReplacement));
+            first.ThrowReplacement || (first.Fallthrough && second.ThrowReplacement),
+            breaks.Present,
+            breaks.Present ? breaks.Obs : FailurePathObservation.None,
+            continues.Present,
+            continues.Present ? continues.Obs : FailurePathObservation.None);
+    }
+
+    private static (bool Present, FailurePathObservation Obs) Alt(
+        bool leftPresent, FailurePathObservation left, bool rightPresent, FailurePathObservation right) {
+        if (!leftPresent)
+            return (rightPresent, rightPresent ? right : FailurePathObservation.None);
+        if (!rightPresent)
+            return (true, left);
+        return (true, FailurePathObservation.Intersect(left, right));
     }
 }

@@ -3,6 +3,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Extensions.CSharp;
 using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql;
@@ -197,14 +198,264 @@ public class FailurePathAnalyzerTests {
         await Assert.That(result.Failures.Select(static fact => fact.Member).Distinct().Single()).IsEqualTo("C.M()");
     }
 
+    private static AnalysisResult AnalyzeTree(Node root) =>
+        SharedPackageAnalysis.Analyze(root, CSharpTypeSystem.Shared);
+
+    private sealed record OpaqueLeaf : ExtensionNode {
+        public override IEnumerable<Node> Children => [];
+    }
+
     [Test]
     public async Task OpaqueExtensionNodeOnNormalPath_ClearsFinding() {
-        const string source = "class C { void M() { try { } catch (System.Exception) { lock (this) { } } } }";
+        var root = new TryCatchFinally(new Block(),
+            [new CatchClause(null, null, new Block(new OpaqueLeaf()))]);
+        var analysis = AnalyzeTree(root);
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+        var candidate = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates.Single();
+        await Assert.That(candidate.Propagation).IsEqualTo(FailurePropagation.Unknown);
+        await Assert.That(candidate.Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
+    }
+
+    [Test]
+    public async Task UnresolvedSpecificException_IsHintNotCatchAll() {
+        var body = new Block(new Return());
+        var root = new TryCatchFinally(new Block(),
+            [new CatchClause(new TypeReference("Missing.CustomException"), "ex", body)]);
+        var analysis = AnalyzeTree(root);
+        var failure = analysis.GetFailurePaths().Single();
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Hint);
+        await Assert.That(failure.Handler!.CatchesAll).IsFalse();
+        await Assert.That(failure.Handler!.ExceptionNames.ToArray()).IsEquivalentTo(["Missing.CustomException"]);
+        var diagnostic = analysis.Diagnostics.Single(static item => item.Code == "FLP0001");
+        await Assert.That(diagnostic.Severity).IsEqualTo(DiagnosticSeverity.Hint);
+    }
+
+    [Test]
+    public async Task BareCatch_RemainsCatchAllWarning() {
+        var root = new TryCatchFinally(new Block(),
+            [new CatchClause(null, null, new Block(new Return()))]);
+        var analysis = AnalyzeTree(root);
+        var failure = analysis.GetFailurePaths().Single();
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Warning);
+        await Assert.That(failure.Handler!.CatchesAll).IsTrue();
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.returns-normally");
+    }
+
+    [Test]
+    public async Task LockCheckedAndLocalFunctionBodies_AreWalkedNotOpaque() {
+        const string source = """
+            class C {
+                object o = new object();
+                int a;
+                void A() { try { } catch { lock (o) { a++; } } }
+                void B() { try { } catch { checked { a++; } } }
+                void C() { try { } catch { int L() => 1; } }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures.Count).IsEqualTo(3);
+        await Assert.That(result.Failures.All(static failure =>
+                failure.Severity == FailurePathSeverity.Warning
+                && failure.Site == "csharp.catch.returns-normally"
+                && failure.Propagation == FailurePropagation.Swallowed
+                && failure.Handler is { CatchesAll: true, BodyEmpty: false, Outcome: FailureHandlerOutcome.ReturnsNormally }))
+            .IsTrue();
+        await Assert.That(analysis.GetFailurePaths().All(static item =>
+                item.Clearance == FailurePathClearance.None)).IsTrue();
+        await Assert.That(result.Failures.Select(static failure => failure.Member).Distinct().Count()).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ClearingCallsInsideLockAndChecked_ClearTheHandler() {
+        const string source = """
+            class C {
+                object o = new object();
+                void A() { try { } catch { lock (o) { Helper(); } } }
+                void B() { try { } catch { checked { Helper(); } } }
+                void Helper() { }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        var candidates = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates;
+        await Assert.That(candidates.Count).IsEqualTo(2);
+        await Assert.That(candidates.All(static candidate =>
+                candidate.Propagation == FailurePropagation.Unknown
+                && candidate.Clearance == FailurePathClearance.UnknownCallee))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task PartialBranchClearing_DoesNotClearTheHandler() {
+        const string source = """
+            class C {
+                int a;
+                void M() { try { } catch { if (a > 0) Foo(); } }
+                void Foo() { }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(analysis.GetFailurePaths().Single().Clearance).IsEqualTo(FailurePathClearance.None);
+        await Assert.That(failure.Handler!.CatchesAll).IsTrue();
+        await Assert.That(analysis.Diagnostics.Any(static item =>
+                item.Code == "FLP0001" && item.Severity == DiagnosticSeverity.Warning))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task AllBranchesClearing_ClearTheHandler() {
+        const string source = """
+            class C {
+                int a;
+                void M() { try { } catch { if (a > 0) Foo(); else Bar(); } }
+                void Foo() { }
+                void Bar() { }
+            }
+            """;
         var (result, analysis, _) = Analyze(source);
         await Assert.That(result.Failures).IsEmpty();
         var candidate = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates.Single();
         await Assert.That(candidate.Propagation).IsEqualTo(FailurePropagation.Unknown);
         await Assert.That(candidate.Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
+    }
+
+    [Test]
+    public async Task DirectUnknownCallThenReturn_ClearsTheHandler() {
+        const string source = """
+            class C {
+                void M() { try { } catch { Foo(); return; } }
+                void Foo() { }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        var candidate = analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates.Single();
+        await Assert.That(candidate.Propagation).IsEqualTo(FailurePropagation.Unknown);
+        await Assert.That(candidate.Clearance).IsEqualTo(FailurePathClearance.UnknownCallee);
+    }
+
+    [Test]
+    public async Task ReturnPaths_MustAllClearToClearTheHandler() {
+        const string source = """
+            class C {
+                int a;
+                void M() { try { } catch { if (a > 0) Foo(); return; } }
+                void Foo() { }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Failures.Single().Propagation).IsEqualTo(FailurePropagation.Swallowed);
+    }
+
+    [Test]
+    public async Task ConstantConditionsAndInfiniteLoops_AlwaysThrowWithoutFinding() {
+        const string source = """
+            class C {
+                int a;
+                void A() { try { } catch { if (true) throw; } }
+                void B() { try { } catch { while (true) { throw; } } }
+                void C1() { try { } catch { for (;;) { throw; } } }
+                void D() { try { } catch { while (true) { } } }
+                void E() { try { } catch { while (true) { if (a > 0) throw; } } }
+                void F() { try { } catch { while (true) { if (a > 0) continue; throw; } } }
+                void G() { try { } catch { do { } while (true); } }
+                void H() { try { } catch { do { throw; } while (false); } }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates).IsEmpty();
+    }
+
+    [Test]
+    public async Task ConstantFalseConditionsAndBreakPaths_CompleteNormallyAndReport() {
+        const string source = """
+            class C {
+                int a;
+                void A() { try { } catch { if (false) throw; } }
+                void B() { try { } catch { while (false) { throw; } } }
+                void C1() { try { } catch { while (true) { break; } } }
+                void D() { try { } catch { do { break; } while (true); } }
+                void E() { try { } catch { for (; false; ) { throw; } } }
+                void F() { try { } catch { while (true) { if (a > 0) break; throw; } } }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Failures.Count).IsEqualTo(6);
+        await Assert.That(result.Failures.All(static failure =>
+                failure.Severity == FailurePathSeverity.Warning
+                && failure.Site == "csharp.catch.returns-normally"
+                && failure.Propagation == FailurePropagation.Swallowed
+                && failure.Handler is { CatchesAll: true }))
+            .IsTrue();
+    }
+
+    [Test]
+    public async Task FinallyThrowOrReturn_ReplacesPendingCompletion() {
+        const string source = """
+            class C {
+                void A() { try { } catch { try { } finally { throw new System.Exception(); } } }
+                void B() { try { } catch { try { return; } finally { throw new System.Exception(); } } }
+                void C1() { try { } catch { try { return; } finally { } } }
+            }
+            """;
+        var (result, _, _) = Analyze(source);
+        var failure = result.Failures.Single();
+        await Assert.That(failure.Member).IsEqualTo("C.C1()");
+        await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
+        await Assert.That(failure.Severity).IsEqualTo(FailurePathSeverity.Warning);
+        await Assert.That(failure.Site).IsEqualTo("csharp.catch.returns-normally");
+    }
+
+    [Test]
+    public async Task SwitchArms_BreakAndThrowFlow() {
+        const string allThrowWithDefault = """
+            class C {
+                void M(int x) {
+                    try { }
+                    catch { switch (x) { case 1: throw new System.Exception(); default: throw new System.Exception(); } }
+                }
+            }
+            """;
+        var (withDefault, withDefaultAnalysis, _) = Analyze(allThrowWithDefault);
+        await Assert.That(withDefault.Failures).IsEmpty();
+        await Assert.That(withDefaultAnalysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates).IsEmpty();
+
+        const string throwingWithoutDefault = """
+            class C {
+                void M(int x) {
+                    try { }
+                    catch { switch (x) { case 1: throw new System.Exception(); } }
+                }
+            }
+            """;
+        var (withoutDefault, _, _) = Analyze(throwingWithoutDefault);
+        await Assert.That(withoutDefault.Failures.Single().Severity).IsEqualTo(FailurePathSeverity.Warning);
+
+        const string breakArms = """
+            class C {
+                void M(int x) {
+                    try { }
+                    catch { switch (x) { case 1: break; default: break; } }
+                }
+            }
+            """;
+        var (breaks, _, _) = Analyze(breakArms);
+        await Assert.That(breaks.Failures.Single().Severity).IsEqualTo(FailurePathSeverity.Warning);
+
+        const string mixedClearing = """
+            class C {
+                int a;
+                void M(int x) { try { } catch { switch (x) { case 1: Foo(); break; default: break; } } }
+                void Foo() { }
+            }
+            """;
+        var (mixed, mixedAnalysis, _) = Analyze(mixedClearing);
+        await Assert.That(mixed.Failures.Single().Propagation).IsEqualTo(FailurePropagation.Swallowed);
+        await Assert.That(mixedAnalysis.GetModuleMetadata<FailurePathCatalogMetadata>()!.Candidates.Single().Clearance)
+            .IsEqualTo(FailurePathClearance.None);
     }
 
     [Test]
@@ -248,7 +499,8 @@ public class FailurePathAnalyzerTests {
         await Assert.That(failure.Site).IsEqualTo("csharp.catch.empty");
         await Assert.That(failure.Category).IsEqualTo("csharp.swallowed-failure");
         await Assert.That(failure.Propagation).IsEqualTo(FailurePropagation.Swallowed);
-        await Assert.That(failure.Handler!.CatchesAll).IsTrue();
+        // The fixture has no using System, so its catch(Exception) type does not resolve and is not a catch-all.
+        await Assert.That(failure.Handler!.CatchesAll).IsFalse();
         await Assert.That(failure.Handler!.BodyEmpty).IsTrue();
         await Assert.That(failure.Handler!.Outcome).IsEqualTo(FailureHandlerOutcome.ReturnsNormally);
         await Assert.That(failure.Member).IsEqualTo("Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)");

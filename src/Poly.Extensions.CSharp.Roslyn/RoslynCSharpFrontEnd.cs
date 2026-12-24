@@ -13,6 +13,7 @@ using Microsoft.CodeAnalysis.Text;
 using Poly.AbstractSyntax;
 using Poly.Extensions.Ingestion;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 
 using ExecutionStack = Poly.AbstractSyntax.Analysis.ExecutionStack;
 
@@ -121,6 +122,23 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 boundaryCandidates.AddRange(lowered.BoundaryCandidates);
                 report.BoundaryCandidates.AddRange(lowered.BoundaryCandidates);
             }
+            var contractFields = new List<ContractFieldFact>();
+            foreach (var document in report.Documents) {
+                foreach (var field in document.Analysis.GetContractFields()) {
+                    var location = field.Node.Location;
+                    if (location is not { Line: > 0, Column: > 0 } located
+                        || (located.HasEndPosition
+                            && (located.EndLine < located.Line
+                                || (located.EndLine == located.Line && located.EndColumn < located.Column)))) {
+                        report.Gaps.Add(new RoslynGap(
+                            "contract-field", "tree-unsited", document.Document, null, field.Field.Origin.Member));
+                        continue;
+                    }
+                    contractFields.Add(new ContractFieldFact(
+                        LanguageName, SourceSpan.From(document.Document, located), field.Field,
+                        field.Supported, field.GapCode));
+                }
+            }
             var catalogs = report.Documents
                 .Select(static document => document.Analysis.GetModuleMetadata<FailurePathCatalogMetadata>())
                 .OfType<FailurePathCatalogMetadata>()
@@ -176,7 +194,8 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member));
             }
             return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
-                new CoverageLedger(ledger), members, failures, findings, callables, boundaryCandidates), report);
+                new CoverageLedger(ledger), members, failures, findings, callables, boundaryCandidates,
+                contractFields: contractFields), report);
         }
         finally {
             foreach (var metadata in references)

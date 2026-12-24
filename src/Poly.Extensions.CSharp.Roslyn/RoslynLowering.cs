@@ -372,7 +372,8 @@ internal sealed partial class RoslynLowering {
                 AccessModifier: RoslynMethod.AccessModifierOf(symbol));
             return (PropertyDefinitionNode)Stamp(
                 property, declaration, initializerValue is null ? ConversionSites.Operand : ConversionSites.Initializer,
-                type: symbol.Type, conversionSyntax: declaration.Initializer?.Value);
+                type: symbol.Type, resolvedMember: new RoslynProperty(symbol, _types),
+                conversionSyntax: declaration.Initializer?.Value);
         }
         finally {
             _currentMember = previous;

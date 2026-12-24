@@ -1,3 +1,5 @@
+using System.IO.Enumeration;
+
 using Poly.Extensions.Ingestion;
 using Poly.Hosting.Conversions;
 using Poly.Interpretation.Analysis.Semantics;
@@ -13,6 +15,7 @@ internal sealed record AnalyzeFilter {
     internal IReadOnlyList<string> Traits { get; init; } = [];
     internal IReadOnlyList<string> Severities { get; init; } = [];
     internal IReadOnlyList<string> Members { get; init; } = [];
+    internal IReadOnlyList<string> Paths { get; init; } = [];
     internal IReadOnlyList<string> Consumers { get; init; } = [];
     internal IReadOnlyList<string> Providers { get; init; } = [];
     internal bool BoundaryOnly { get; init; }
@@ -80,6 +83,8 @@ internal sealed record AnalyzeFilter {
             return false;
         if (Members.Count > 0 && (finding.Member is null || !Members.Contains(finding.Member, StringComparer.Ordinal)))
             return false;
+        if (Paths.Count > 0 && !Paths.Any(path => MatchesPath(finding.Span.Document, path)))
+            return false;
         if (finding.FactKind != AnalysisFactKinds.Conversion)
             return true;
         if (ImplicitOnly && finding.IsImplicit != true)
@@ -91,5 +96,25 @@ internal sealed record AnalyzeFilter {
         if (To is not null && (finding.TargetType is null || !ConversionFilter.IsType(finding.Language, finding.TargetType, To)))
             return false;
         return true;
+    }
+
+    private static bool MatchesPath(string document, string pattern) {
+        var normalizedDocument = document.Replace('\\', '/');
+        var normalizedPattern = pattern.Replace('\\', '/').TrimStart('.', '/');
+        if (normalizedPattern.Length == 0)
+            return true;
+        if (normalizedDocument.Equals(normalizedPattern, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var prefix = normalizedPattern.EndsWith('/') ? normalizedPattern : normalizedPattern + "/";
+        if (normalizedDocument.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (normalizedPattern.IndexOfAny(['*', '?']) >= 0) {
+            if (FileSystemName.MatchesSimpleExpression(normalizedPattern, normalizedDocument, ignoreCase: true))
+                return true;
+            var fileName = normalizedDocument[(normalizedDocument.LastIndexOf('/') + 1)..];
+            if (FileSystemName.MatchesSimpleExpression(normalizedPattern, fileName, ignoreCase: true))
+                return true;
+        }
+        return false;
     }
 }

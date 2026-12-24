@@ -19,18 +19,21 @@ internal static class AnalyzeReport {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    internal static string Text(AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, string? note) {
+    internal static string Text(
+        AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, string? note, bool summaryOnly = false) {
         var (result, matched) = answer;
         var text = new StringBuilder();
-        foreach (var finding in listed) {
-            var traits = finding.Traits.Count == 0 ? "-" : string.Join(", ", finding.Traits);
-            var detail = finding.FactKind == AnalysisFactKinds.Conversion
-                ? ConversionDetail(finding)
-                : FailureDetail(finding);
-            Line($"{Position(finding.Span)}  {finding.Severity} {finding.Code}  {finding.FactKind}/{finding.Kind}  {finding.Site}  {finding.Category ?? Uncategorized}  [{traits}]  {finding.Member ?? "-"}  {detail}  {finding.Message}");
+        if (!summaryOnly) {
+            foreach (var finding in listed) {
+                var traits = finding.Traits.Count == 0 ? "-" : string.Join(", ", finding.Traits);
+                var detail = finding.FactKind == AnalysisFactKinds.Conversion
+                    ? ConversionDetail(finding)
+                    : FailureDetail(finding);
+                Line($"{Position(finding.Span)}  {finding.Severity} {finding.Code}  {finding.FactKind}/{finding.Kind}  {finding.Site}  {finding.Category ?? Uncategorized}  [{traits}]  {finding.Member ?? "-"}  {detail}  {finding.Message}");
+            }
+            if (listed.Count > 0)
+                Line("");
         }
-        if (listed.Count > 0)
-            Line("");
         Line($"Findings: {matched.Count} matched, {result.Findings.Count} found");
         if (note is not null)
             Line(note);
@@ -51,11 +54,23 @@ internal static class AnalyzeReport {
         else
             Line("  members: not counted");
         Counts("Not covered:", entries.Select(static entry => $"{entry.Kind} {entry.Code}"));
-        if (entries.Count > 0)
+        if (entries.Count > 0) {
+            Line("Top not covered constructs:");
+            foreach (var (construct, count) in Count(entries.Select(static entry => entry.Construct)).Take(5))
+                Line($"  {count}  {construct}");
+            var membersTop = Count(entries.Where(static entry => entry.Member is not null).Select(static entry => entry.Member!));
+            if (membersTop.Count > 0) {
+                Line("Top not covered members:");
+                foreach (var (member, count) in membersTop.Take(5))
+                    Line($"  {count}  {member}");
+            }
+        }
+        if (!summaryOnly && entries.Count > 0) {
             Line("Entries:");
-        foreach (var entry in entries) {
-            Line($"  {(entry.Span is { } span ? Position(span) : entry.Document ?? "-")}  {entry.Kind} {entry.Code}  {entry.Construct}"
-                + (entry.Member is null ? "" : $"  in {entry.Member}"));
+            foreach (var entry in entries) {
+                Line($"  {(entry.Span is { } span ? Position(span) : entry.Document ?? "-")}  {entry.Kind} {entry.Code}  {entry.Construct}"
+                    + (entry.Member is null ? "" : $"  in {entry.Member}"));
+            }
         }
         return text.ToString();
 
@@ -70,17 +85,20 @@ internal static class AnalyzeReport {
         }
     }
 
-    internal static string Json(AnalyzeQueryAnswer answer) => JsonSerializer.Serialize(Model(answer, answer.Matched), JsonOptions) + "\n";
+    internal static string Json(
+        AnalyzeQueryAnswer answer, bool summaryOnly = false, IReadOnlyList<AnalysisFinding>? listed = null) =>
+        JsonSerializer.Serialize(Model(answer, listed ?? answer.Matched, summaryOnly), JsonOptions) + "\n";
 
     /// <summary>The command's JSON with only <paramref name="listed"/> of the matched findings, and where they are among them.</summary>
     internal static JsonElement JsonPage(AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, int offset, string? nextCursor) {
-        var json = JsonSerializer.SerializeToNode(Model(answer, listed), JsonOptions)!.AsObject();
+        var json = JsonSerializer.SerializeToNode(Model(answer, listed, summaryOnly: false), JsonOptions)!.AsObject();
         json["page"] = JsonSerializer.SerializeToNode(new { offset, count = listed.Count, total = answer.Matched.Count, nextCursor });
         return JsonSerializer.SerializeToElement(json);
     }
 
-    private static object Model(AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed) {
+    private static object Model(AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, bool summaryOnly) {
         var (result, matched) = answer;
+        var entries = result.Coverage.Entries;
         return new {
             package = new { id = result.Package.Id, language = result.Package.Language, root = result.Package.Root, revision = result.Package.Revision },
             producer = result.Producer,
@@ -94,8 +112,10 @@ internal static class AnalyzeReport {
                 bySeverity = Count(matched.Select(static finding => finding.Severity)),
                 byTrait = Count(matched.SelectMany(static finding => finding.Traits)),
             },
-            findings = listed.Select(FindingJson),
-            diagnostics = listed.Select(finding => DiagnosticJson(AnalysisDiagnostic.From(finding))),
+            findings = summaryOnly ? Enumerable.Empty<Dictionary<string, object?>>() : listed.Select(FindingJson),
+            diagnostics = summaryOnly
+                ? Enumerable.Empty<Dictionary<string, object?>>()
+                : listed.Select(finding => DiagnosticJson(AnalysisDiagnostic.From(finding))),
             coverage = new {
                 complete = result.Coverage.IsComplete,
                 totals = new {
@@ -105,10 +125,22 @@ internal static class AnalyzeReport {
                     members = result.Totals.Members,
                     membersCovered = result.Totals.MembersCovered,
                 },
-                entries = result.Coverage.Entries.Select(EntryJson),
+                summary = CoverageSummary(entries),
+                entries = summaryOnly ? Enumerable.Empty<object>() : entries.Select(EntryJson),
             },
         };
     }
+
+    private static object CoverageSummary(IReadOnlyList<CoverageLedgerEntry> entries) => new {
+        entries = entries.Count,
+        byKind = entries.Select(static entry => entry.Kind.ToString()).CountBy(static kind => kind)
+            .OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal)
+            .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal),
+        topConstructs = Count(entries.Select(static entry => entry.Construct)).Take(5)
+            .Select(static pair => new { construct = pair.Key, count = pair.Value }).ToList(),
+        topMembers = Count(entries.Where(static entry => entry.Member is not null).Select(static entry => entry.Member!)).Take(5)
+            .Select(static pair => new { member = pair.Key, count = pair.Value }).ToList(),
+    };
 
     private static Dictionary<string, object?> FindingJson(AnalysisFinding finding) {
         var json = new Dictionary<string, object?> {
@@ -224,8 +256,9 @@ internal static class AnalyzeReport {
         };
 
     /// <summary>SARIF 2.1.0: one result per matched finding, and a tool notification per coverage entry.</summary>
-    internal static string Sarif(AnalyzeQueryAnswer answer) {
-        var (result, matched) = answer;
+    internal static string Sarif(AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding>? listed = null) {
+        var (result, _) = answer;
+        var matched = listed ?? answer.Matched;
         var rules = matched.Select(static finding => finding.Code).Distinct().Order(StringComparer.Ordinal).ToList();
         var results = matched.Select(finding => (object)new {
             ruleId = finding.Code,

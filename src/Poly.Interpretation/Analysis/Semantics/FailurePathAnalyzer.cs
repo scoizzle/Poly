@@ -428,6 +428,8 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             || flow.Break || flow.Continue;
         if (!canCompleteNormally)
             return;
+        if (rules.Language == "csharp" && HandlesCSharpFailure(context, clause))
+            return;
         var observation = NormalObservation(flow);
         var site = rules.HandlerSite(handler.BodyEmpty, handler.CatchesAll, handler.HasFilter);
         var category = rules.Language switch {
@@ -461,6 +463,28 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         };
         walk.ReportedDiagnostics.Add((clause.Body.Id, metadata.Code));
         context.ReportDiagnostic(clause.Body, diagnosticSeverity, metadata.Message, metadata.Code);
+    }
+
+    /// <summary>
+    /// A C# handler that uses the caught exception (including capturing it for a later rethrow, converting it to a
+    /// diagnostic, or logging it) or writes a member as its fallback is handling the failure, not silently swallowing it.
+    /// </summary>
+    private static bool HandlesCSharpFailure(AnalysisContext context, CatchClause clause) {
+        if (clause.Body is not { } body)
+            return false;
+        var variable = clause.VariableName;
+        var pending = new Stack<Node>([body]);
+        while (pending.TryPop(out var node)) {
+            if (node is Variable named && !string.IsNullOrEmpty(variable)
+                && string.Equals(named.Name, variable, StringComparison.Ordinal))
+                return true;
+            if (node is Assignment { Destination: Member destination }
+                && context.GetResolvedMember(destination) is ITypeProperty)
+                return true;
+            foreach (var child in node.Children)
+                pending.Push(child);
+        }
+        return false;
     }
 
     private static FailurePathObservation NormalObservation(FailurePathFlow flow) {

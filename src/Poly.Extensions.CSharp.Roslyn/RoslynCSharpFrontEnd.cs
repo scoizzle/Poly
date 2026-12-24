@@ -62,6 +62,8 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         var ledger = new List<CoverageLedgerEntry>();
         var documents = new List<SourceDocument>();
         var trees = new List<SyntaxTree>();
+        foreach (var unsupported in settings.UnsupportedDocuments)
+            ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.DocumentNotRead, "razor", "unsupported", unsupported));
         foreach (var path in request.Documents) {
             cancellationToken.ThrowIfCancellationRequested();
             byte[] bytes;
@@ -88,7 +90,12 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     ledger.Add(new(CoverageEntryKind.ReferenceUnresolved, Path.GetFileName(path) is { Length: > 0 } name ? name : "reference", code));
             }
             var compilation = Compile(request.Id, trees, references, settings, cancellationToken);
-            var membersWithErrors = AddErrors(compilation, trees, ledger, cancellationToken);
+            if (settings.SourceGeneratorAssemblies.Count > 0) {
+                var generated = RoslynSourceGenerators.Run(compilation, settings, cancellationToken);
+                compilation = generated.Compilation;
+                ledger.AddRange(generated.Ledger);
+            }
+            var membersWithErrors = AddErrors(compilation, trees, ledger, settings.UnsupportedDocuments, cancellationToken);
             var facts = new List<ConversionFact>();
             var failures = new List<FailurePathFact>();
             var findings = new List<AnalysisFinding>();
@@ -199,20 +206,37 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             ? trees : [.. trees, CSharpSyntaxTree.ParseText(settings.GlobalUsings, settings.Parse, cancellationToken: cancellationToken)];
         // The id is the assembly's name, so a reference's InternalsVisibleTo applies; a name cannot hold a path character.
         return CSharpCompilation.Create(
-            id.Replace('/', '_').Replace('\\', '_').Replace(':', '_').Trim(), sources, references.Select(static metadata => metadata.GetReference()),
+            settings.AssemblyName is { Length: > 0 } assemblyName ? assemblyName : id.Replace('/', '_').Replace('\\', '_').Replace(':', '_').Trim(),
+            sources, references.Select(static metadata => metadata.GetReference()),
             new CSharpCompilationOptions(output, allowUnsafe: true, nullableContextOptions: settings.Nullable));
     }
 
     /// <summary>Ledgers each distinct error once per document and returns, for each tree, the members that hold one.</summary>
     private static Dictionary<SyntaxTree, HashSet<string>> AddErrors(
-        CSharpCompilation compilation, List<SyntaxTree> trees, List<CoverageLedgerEntry> ledger, CancellationToken cancellationToken) {
+        CSharpCompilation compilation, List<SyntaxTree> trees, List<CoverageLedgerEntry> ledger,
+        IReadOnlyList<string> unsupportedDocuments, CancellationToken cancellationToken) {
         var members = trees.ToDictionary(static tree => tree, static _ => new HashSet<string>(StringComparer.Ordinal));
         var seen = new HashSet<(SyntaxTree?, string)>();
+        var razorStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var razorDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var document in unsupportedDocuments.Where(static path => path.EndsWith(".razor", StringComparison.OrdinalIgnoreCase))) {
+            razorStems.Add(Path.GetFileNameWithoutExtension(document));
+            foreach (var segment in Path.GetDirectoryName(document)?.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries) ?? [])
+                razorDirectories.Add(segment);
+        }
+        var hasRazor = razorStems.Count > 0 || razorDirectories.Count > 0;
         foreach (var error in compilation.GetDiagnostics(cancellationToken)
             .Where(static diagnostic => diagnostic is { Severity: DiagnosticSeverity.Error, IsSuppressed: false })
             .OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start).ThenBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)) {
             // An error in the synthetic global usings belongs to no document either.
             var tree = error.Location.SourceTree is { } located && members.ContainsKey(located) ? located : null;
+            if (hasRazor && tree is not null && error.Id is "CS0234" or "CS0246"
+                && IsRazorGeneratedSymbolError(tree, error, razorStems, razorDirectories, cancellationToken)) {
+                if (seen.Add((tree, error.Id)))
+                    ledger.Add(new(CoverageEntryKind.Excluded, "razor-generated-symbol", error.Id,
+                        Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
+                continue;
+            }
             if (seen.Add((tree, error.Id)))
                 ledger.Add(tree is null
                     ? new(CoverageEntryKind.ConstructNotWalked, "compilation", error.Id)
@@ -234,6 +258,20 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             }
         }
         return members;
+    }
+
+    private static bool IsRazorGeneratedSymbolError(
+        SyntaxTree tree, Diagnostic error, HashSet<string> razorStems, HashSet<string> razorDirectories,
+        CancellationToken cancellationToken) {
+        var span = error.Location.SourceSpan;
+        var root = tree.GetRoot(cancellationToken);
+        var tokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var token in root.DescendantTokens(span))
+            if (token.IsKind(SyntaxKind.IdentifierToken))
+                tokens.Add(token.ValueText);
+        if (tokens.Count == 0)
+            tokens.Add(root.FindToken(Math.Min(span.Start, root.FullSpan.End)).ValueText);
+        return tokens.Any(token => razorStems.Contains(token) || razorDirectories.Contains(token));
     }
 
     private static AssemblyMetadata? Load(string path, out string code) {

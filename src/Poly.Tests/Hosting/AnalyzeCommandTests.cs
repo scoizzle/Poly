@@ -271,6 +271,7 @@ public class AnalyzeCommandTests {
             [directory, "--trait", "unknown"],
             [directory, "--json", "--format", "sarif"],
             [directory, "--framework", "net11.0"],
+            [directory, "--configuration", "Release"],
             [directory, "--schema", "x.sql"],
         ];
         foreach (var args in invocations) {
@@ -324,7 +325,10 @@ public class AnalyzeCommandTests {
         await Assert.That(exit).IsEqualTo(3);
         await Assert.That(analysis["package"]!.ToJsonString()).IsEqualTo(conversions["package"]!.ToJsonString());
         await Assert.That((string)analysis["producer"]!).IsEqualTo((string)conversions["producer"]!);
-        await Assert.That(analysis["coverage"]!.ToJsonString()).IsEqualTo(conversions["coverage"]!.ToJsonString());
+        var analyzeCoverage = analysis["coverage"]!.AsObject().DeepClone().AsObject();
+        await Assert.That(analyzeCoverage.ContainsKey("summary")).IsTrue();
+        analyzeCoverage.Remove("summary");
+        await Assert.That(analyzeCoverage.ToJsonString()).IsEqualTo(conversions["coverage"]!.ToJsonString());
         await Assert.That(analysis["findings"]!.AsArray().Count).IsGreaterThan(0);
         var factIds = conversions["conversions"]!.AsArray().Select(static fact => (string)fact!["id"]!).ToHashSet();
         await Assert.That(analysis["findings"]!.AsArray().All(finding => factIds.Contains((string)finding!["id"]!))).IsTrue();
@@ -396,5 +400,58 @@ public class AnalyzeCommandTests {
             .SequenceEqual(["Interprocedural"])).IsTrue();
         await Assert.That((bool)result["properties"]!["crossing"]!["CrossesCall"]!).IsTrue();
         await Assert.That(string.IsNullOrWhiteSpace((string?)result["properties"]!["crossing"]!["Callee"])).IsFalse();
+    }
+
+    [Test]
+    public async Task FailOnAndRequireComplete_ControlExitCodeByCondition() {
+        var partial = Package(("a.cs", ""), ("b.cs", ""));
+        await Assert.That(Run(Fake(), partial, "--fail-on", "findings", "--json").Exit).IsEqualTo(1);
+        await Assert.That(Run(Fake(), partial, "--fail-on", "coverage", "--json").Exit).IsEqualTo(1);
+        await Assert.That(Run(Fake(), partial, "--require-complete", "--json").Exit).IsEqualTo(1);
+        await Assert.That(Run(Fake(), partial, "--fail-on", "both", "--json").Exit).IsEqualTo(1);
+
+        var completeWithFindings = Package(("a.cs", ""));
+        var completeFake = new FakeFrontEnd(_conversions, _failures);
+        await Assert.That(Run(completeFake, completeWithFindings, "--fail-on", "findings", "--json").Exit).IsEqualTo(1);
+        await Assert.That(Run(completeFake, completeWithFindings, "--fail-on", "coverage", "--json").Exit).IsEqualTo(0);
+        await Assert.That(Run(completeFake, completeWithFindings, "--require-complete", "--json").Exit).IsEqualTo(0);
+
+        var completeEmpty = Package(("a.cs", ""));
+        var empty = new FakeFrontEnd([], []);
+        await Assert.That(Run(empty, completeEmpty, "--fail-on", "both", "--json").Exit).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task SummaryAndLimitAndPath_ShapeTheListedFindings() {
+        var directory = Package(("a.cs", ""), ("b.cs", ""));
+
+        var summaryJson = JsonNode.Parse(Run(Fake(), directory, "--summary", "--json").Out)!;
+        await Assert.That(summaryJson["findings"]!.AsArray().Count).IsEqualTo(0);
+        await Assert.That(summaryJson["coverage"]!["entries"]!.AsArray().Count).IsEqualTo(0);
+        await Assert.That(summaryJson["coverage"]!["summary"]!["entries"]!.GetValue<int>()).IsEqualTo(3);
+        await Assert.That((int)summaryJson["summary"]!["matched"]!).IsEqualTo(3);
+        await Assert.That(summaryJson["coverage"]!["summary"]!["topConstructs"]!.AsArray().Count).IsGreaterThan(0);
+
+        var summaryText = Run(Fake(), directory, "--summary").Out;
+        await Assert.That(summaryText).Contains("Findings: 3 matched, 3 found");
+        await Assert.That(summaryText).DoesNotContain("\nEntries:");
+
+        var limited = JsonNode.Parse(Run(Fake(), directory, "--limit", "1", "--json").Out)!;
+        await Assert.That(limited["findings"]!.AsArray().Count).IsEqualTo(1);
+        await Assert.That((int)limited["summary"]!["matched"]!).IsEqualTo(3);
+
+        var filteredJson = JsonNode.Parse(Run(Fake(), directory, "--path", "b.cs", "--json").Out)!;
+        await Assert.That(filteredJson["findings"]!.AsArray().Count).IsEqualTo(0);
+        var filteredText = Run(Fake(), directory, "--path", "b.cs").Out;
+        await Assert.That(filteredText).Contains("Findings: 0 matched, 3 found");
+    }
+
+    [Test]
+    public async Task Signal_PresetSelectsSeverityAndTestProfile() {
+        var directory = Package(("a.cs", ""));
+        await Assert.That(LinesOf(Run(Fake(), directory, "--signal", "warning", "--json").Out)).IsEqualTo("5");
+        await Assert.That(LinesOf(Run(Fake(), directory, "--signal", "hints", "--json").Out)).IsEqualTo("5 6");
+        await Assert.That(LinesOf(Run(Fake(), directory, "--signal", "test", "--json").Out)).IsEqualTo("5");
+        await Assert.That(LinesOf(Run(Fake(), directory, "--signal", "all", "--json").Out)).IsEqualTo("1 5 6");
     }
 }

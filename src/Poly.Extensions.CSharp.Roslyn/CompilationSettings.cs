@@ -7,11 +7,24 @@ namespace Poly.Extensions.CSharp.Roslyn;
 
 /// <summary>The request's named options, checked before any document is read.</summary>
 internal sealed record CompilationSettings(
-    CSharpParseOptions Parse, NullableContextOptions Nullable, string GlobalUsings, bool IncludeExplicit, OutputKind? OutputKind) {
+    CSharpParseOptions Parse, NullableContextOptions Nullable, string GlobalUsings, bool IncludeExplicit, OutputKind? OutputKind,
+    IReadOnlyList<string> SourceGeneratorAssemblies, IReadOnlyList<string> AdditionalFiles,
+    IReadOnlyList<string> UnsupportedDocuments, string RootNamespace, string AssemblyName) {
+    internal const string SourceGeneratorsOption = "SourceGenerators";
+    internal const string AdditionalFilesOption = "AdditionalFiles";
+    internal const string UnsupportedDocumentsOption = "UnsupportedDocuments";
+    internal const string RootNamespaceOption = "RootNamespace";
+    internal const string AssemblyNameOption = "AssemblyName";
+
     public static CompilationSettings Read(SourcePackageRequest request) {
         var language = LanguageVersion.Preview;
         var nullable = NullableContextOptions.Enable;
         var (symbols, usings, includeExplicit, output) = (Array.Empty<string>(), "", false, (OutputKind?)null);
+        IReadOnlyList<string> generators = [];
+        IReadOnlyList<string> additionalFiles = [];
+        IReadOnlyList<string> unsupported = [];
+        var rootNamespace = "";
+        var assemblyName = "";
         foreach (var (name, value) in request.Options) {
             switch (name) {
                 case RoslynCSharpFrontEnd.LangVersionOption:
@@ -44,15 +57,34 @@ internal sealed record CompilationSettings(
                         _ => throw Invalid(),
                     };
                     break;
+                case SourceGeneratorsOption:
+                    generators = SplitList(value);
+                    break;
+                case AdditionalFilesOption:
+                    additionalFiles = SplitList(value);
+                    break;
+                case UnsupportedDocumentsOption:
+                    unsupported = SplitList(value);
+                    break;
+                case RootNamespaceOption:
+                    rootNamespace = value;
+                    break;
+                case AssemblyNameOption:
+                    assemblyName = value;
+                    break;
                 default:
                     throw new ArgumentException($"C# has no option '{name}'.", nameof(request));
             }
 
             ArgumentException Invalid() => new($"'{value}' is not a value of the option '{name}'.", nameof(request));
         }
-        return new(new CSharpParseOptions(language, preprocessorSymbols: symbols), nullable, usings, includeExplicit, output);
+        return new(new CSharpParseOptions(language, preprocessorSymbols: symbols), nullable, usings, includeExplicit, output,
+            generators, additionalFiles, unsupported, rootNamespace, assemblyName);
     }
 
     private static string[] Split(string value, params char[] separators) =>
         value.Split(separators, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static string[] SplitList(string value) =>
+        value.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 }

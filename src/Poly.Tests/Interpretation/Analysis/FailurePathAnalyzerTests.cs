@@ -1018,8 +1018,6 @@ public class FailurePathAnalyzerTests {
             (FailurePathKind.AsyncVoid, "FLP0004", "csharp.method.async-void", FailurePathSeverity.Hint, 198, "HttpServer.Program.ReceivePostAsync(HttpListenerContext)"),
             (FailurePathKind.AsyncVoid, "FLP0004", "csharp.method.async-void", FailurePathSeverity.Hint, 250, "HttpServer.Program.ServeAsync(HttpListenerContext)"),
             (FailurePathKind.SwallowedFailure, "FLP0001", "csharp.catch.returns-normally", FailurePathSeverity.Hint, 337, "HttpServer.Program.ServeAsync(HttpListenerContext)"),
-            (FailurePathKind.SwallowedFailure, "FLP0001", "csharp.catch.returns-normally", FailurePathSeverity.Warning, 343, "HttpServer.Program.ServeAsync(HttpListenerContext)"),
-            (FailurePathKind.SwallowedFailure, "FLP0001", "csharp.catch.returns-normally", FailurePathSeverity.Warning, 410, "HttpServer.Program.ServeAsync(HttpListenerContext)"),
         ];
         var actual = first.Failures.Select(static fact =>
             (fact.Kind, fact.Code, fact.Site, fact.Severity, fact.Span.Line, fact.Member)).ToArray();
@@ -1700,5 +1698,35 @@ public class FailurePathAnalyzerTests {
             await Assert.That(callable.AlwaysRaises).IsFalse();
             await Assert.That(callable.Unknown).IsTrue();
         }
+    }
+
+    [Test]
+    public async Task CaughtExceptionUsedForCaptureLogOrDiagnostic_IsHandledNotSwallowed() {
+        const string source = """
+            using System;
+            using System.Runtime.ExceptionServices;
+            class C {
+                ExceptionDispatchInfo? pending;
+                string Message { get; set; } = "";
+                void Capture() {
+                    try { throw new InvalidOperationException(); }
+                    catch (Exception ex) { pending = ExceptionDispatchInfo.Capture(ex); }
+                    pending?.Throw();
+                }
+                void Log() { try { } catch (Exception ex) { Console.WriteLine(ex); } }
+                string Convert() { try { return ""; } catch (Exception ex) { return ex.Message; } }
+                void Fallback() { try { } catch { Message = "fallback"; } }
+            }
+            """;
+        var (result, analysis, _) = Analyze(source);
+        await Assert.That(result.Failures).IsEmpty();
+        await Assert.That(analysis.GetFailurePaths()).IsEmpty();
+    }
+
+    [Test]
+    public async Task CatchCallingOnlyHelper_StillReportsSwallowedFailure() {
+        const string source = "class C { void M() { try { } catch (System.Exception) { Helper(); } } void Helper() { } }";
+        var (result, _, _) = Analyze(source);
+        await Assert.That(result.Failures.Single().Kind).IsEqualTo(FailurePathKind.SwallowedFailure);
     }
 }

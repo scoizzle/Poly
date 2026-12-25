@@ -34,7 +34,9 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         var right = InferType(context, cmp.Right, rightProps, parameters, enumTypes);
         // A6: a bare name against an enum operand is a member of that enum (`Level is High`).
         left = AsEnumMember(cmp.Left, left, right, leftProps, parameters, enumTypes);
-        right = AsEnumMember(cmp.Right, right, left, rightProps, parameters, enumTypes);
+        // A path comparison's right enum member keeps precedence over an enclosing-scope
+        // property of the same name, matching the related entity's own scope (master).
+        right = AsEnumMember(cmp.Right, right, left, leftProps, parameters, enumTypes);
 
         // enum member literal validity: Enum prop compared to a string must be a member
         if (Family(left) is TypeFamily.Enum && cmp.Right is Literal { Value: string s })

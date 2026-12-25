@@ -557,10 +557,10 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                         flags.PeerRefs.Add(peerPa.Name);
                     else if (rn.TargetProperty is Comparison peerCmp && peerCmp.Left is PropertyAccess peerLeft) {
                         // `p payloadKind is Replace`: the peer property is the path leaf; the
-                        // right operand resolves in the subscriber/enclosing scope.
+                        // right operand resolves on the peer entity first, then the subscriber.
                         flags.PeerRefs.Add(peerLeft.Name);
-                        CollectFromExpression(peerCmp.Right, peerBinding, subscriberRelNames, flags, enumValues,
-                            subscriberEntityTypeName, peerEntityTypeName,
+                        CollectPathComparisonRight(peerCmp.Right, peerBinding, subscriberRelNames, flags, enumValues,
+                            subscriberEntityTypeName, peerEntityTypeName, peerEntityTypeName,
                             enumValues?.DeclaredTypeOf(peerEntityTypeName, peerLeft.Name));
                     }
                     else {
@@ -583,8 +583,8 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                     // The left property belongs to the related entity; the right operand is in
                     // the subscriber scope, with an enum hint from the related property.
                     var relTargetType = enumValues?.RelationshipTargetTypeOf(subscriberEntityTypeName, rn.RelationshipName);
-                    CollectFromExpression(relCmp.Right, peerBinding, subscriberRelNames, flags, enumValues,
-                        subscriberEntityTypeName, peerEntityTypeName,
+                    CollectPathComparisonRight(relCmp.Right, peerBinding, subscriberRelNames, flags, enumValues,
+                        subscriberEntityTypeName, peerEntityTypeName, relTargetType,
                         enumValues?.DeclaredTypeOf(relTargetType, relLeft.Name));
                     return;
                 }
@@ -596,6 +596,35 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         foreach (var child in expr.Children.OfType<DomainExpression>())
             CollectFromExpression(child, peerBinding, subscriberRelNames, flags, enumValues,
                 subscriberEntityTypeName, peerEntityTypeName, enumHint);
+    }
+
+    /// <summary>
+    /// The right operand of a path-prefix comparison resolves in the related entity's scope first
+    /// (`advisor Age < Score` where Score is on Advisor) and otherwise in the subscriber scope.
+    /// </summary>
+    private static void CollectPathComparisonRight(
+        DomainExpression rhs,
+        string? peerBinding,
+        HashSet<string> subscriberRelNames,
+        SubBindingFlags flags,
+        EnumValues? enumValues,
+        string subscriberEntityTypeName,
+        string? peerEntityTypeName,
+        string? targetEntityTypeName,
+        string? enumHint) {
+        if (targetEntityTypeName is not null) {
+            if (rhs is PropertyAccess targetProperty
+                && enumValues?.DeclaredTypeOf(targetEntityTypeName, targetProperty.Name) is not null) {
+                if (string.Equals(targetEntityTypeName, peerEntityTypeName, StringComparison.Ordinal))
+                    flags.PeerRefs.Add(targetProperty.Name);
+                return;
+            }
+            if (rhs is RelationshipNavigation targetNav
+                && enumValues?.RelationshipTargetTypeOf(targetEntityTypeName, targetNav.RelationshipName) is not null)
+                return;
+        }
+        CollectFromExpression(rhs, peerBinding, subscriberRelNames, flags, enumValues,
+            subscriberEntityTypeName, peerEntityTypeName, enumHint);
     }
 
     private static void CollectPeerScalars(DomainExpression expr, SubBindingFlags flags) {

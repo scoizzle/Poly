@@ -262,7 +262,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         var outerBinders = props is EntityScope outer ? outer.Binders : new Dictionary<string, string>(StringComparer.Ordinal);
         var targetProps = new EntityScope(entity, outerBinders);
         if (hop is Comparison comparison) {
-            var rightProps = ChoosePathComparisonRightScope(context, entity, targetProps, props, comparison.Right);
+            var rightProps = ChoosePathComparisonRightScope(context, targetProps, props, comparison.Right);
             CheckComparisonWithScopes(context, comparison, targetProps, rightProps, parameters, enumTypes);
         }
         else {
@@ -276,7 +276,6 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// </summary>
     private static Dictionary<string, string> ChoosePathComparisonRightScope(
         AnalysisContext context,
-        Entity targetEntity,
         Dictionary<string, string> targetProps,
         Dictionary<string, string> outerProps,
         DomainExpression expr) {
@@ -290,7 +289,6 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             Literal => false,
             _ => candidate.Children.OfType<DomainExpression>().Any(TargetDeclares),
         };
-        _ = targetEntity;
         return TargetDeclares(expr) ? targetProps : outerProps;
     }
 

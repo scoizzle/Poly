@@ -208,4 +208,55 @@ public class DogfoodAuthoringDslFixesTests {
             "Defaulted.OptionalUnset",
         });
     }
+
+    [Test]
+    public async Task Policy_PathComparisonBareEnumMember_KeepsPrecedenceOverEnclosingProperty() {
+        var (_, analysis) = Analyze("""
+            domain EnumPrecedence
+            uses persistence
+
+            Status: enum { Open, Closed }
+            Advisor: entity {
+              Status: Status
+            }
+            Customer: entity key(Id) {
+              Id: Text unique
+              Open: Text
+              advisor: Advisor optional
+              Allowed: policy { advisor Status is Open }
+            }
+            """);
+
+        await Assert.That(analysis.Diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error)).IsFalse();
+    }
+
+    [Test]
+    public async Task Subscription_PeerComparisonRightOperand_ResolvesOnPeerFirst() {
+        var (_, analysis) = Analyze("""
+            domain PeerRight
+            uses persistence
+
+            Doc: entity key(Id) {
+              Id: Text unique
+              items: many Item
+              Seen: Boolean default(false)
+              when items Done as p {
+                if (p Left < Right) {
+                  assign Seen to true
+                }
+              }
+            }
+            Item: entity key(Id) {
+              Id: Text unique
+              Left: Number
+              Right: Number
+              doc: Doc
+              Done: stage {}
+            }
+            """);
+
+        await Assert.That(analysis.Diagnostics.Any(d =>
+            d.Severity == DiagnosticSeverity.Error
+            || d.Code == DomainModelDiagnosticCodes.SubscriptionEffectBinding)).IsFalse();
+    }
 }

@@ -441,10 +441,11 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
             return;
         }
         var outerMap = BuildPropertyMap(outerScope);
-        // `Status is Open`: a bare name that is no outer-scope property and is a
-        // member of the target property's enum is a value, not a property read.
+        // `Status is Open`: a bare name that is not a property on the target entity and is
+        // a member of the target property's enum is a value, not a property read (it keeps
+        // precedence over an enclosing-scope property of the same name).
         if (side is PropertyAccess pa
-            && !outerMap.ContainsKey(pa.Name)
+            && !targetPropMap.ContainsKey(pa.Name)
             && IsEnumMemberReference(lookup, other, targetPropMap, pa.Name))
             return;
         ValidatePolicyPropertyReferences(context, lookup, side, outerScope, outerMap, visited);

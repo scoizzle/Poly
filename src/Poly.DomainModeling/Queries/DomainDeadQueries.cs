@@ -58,9 +58,10 @@ public static class DomainDeadQueries {
             }
         }
 
+        var createInitializedByEntity = ComputeCreateInitializedProperties(domain);
         foreach (var entity in entities) {
             var assigned = EntityStructureAnalyzer.ComputeAssignOnlyPropertyNames(entity);
-            var createInitialized = ComputeCreateInitializedProperties(domain, entity);
+            var createInitialized = createInitializedByEntity.GetValueOrDefault(entity.Name) ?? [];
             foreach (var property in entity.Properties.Where(property =>
                 !assigned.Contains(property.Name)
                 && !createInitialized.Contains(property.Name)
@@ -96,15 +97,17 @@ public static class DomainDeadQueries {
     /// properties are supplied by the generated <c>Create</c> factory itself (see callers), so only an
     /// optional property with none of these has no way to be initialized in authored logic.
     /// </summary>
-    private static HashSet<string> ComputeCreateInitializedProperties(Domain domain, Entity entity) {
-        var names = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var property in entity.Properties)
-            if (property.Constraints.Any(static c => c is DefaultValueConstraint))
-                names.Add(property.Name);
+    private static Dictionary<string, HashSet<string>> ComputeCreateInitializedProperties(Domain domain) {
+        var initialized = domain.Types.OfType<Entity>().ToDictionary(
+            e => e.Name,
+            e => e.Properties
+                .Where(property => property.Constraints.Any(static c => c is DefaultValueConstraint))
+                .Select(property => property.Name)
+                .ToHashSet(StringComparer.Ordinal),
+            StringComparer.Ordinal);
 
-        var entities = domain.Types.OfType<Entity>().ToDictionary(e => e.Name, StringComparer.Ordinal);
         void AddInitializers(string? targetTypeName, IReadOnlyList<PropertyBinding> initializers) {
-            if (targetTypeName is null || !string.Equals(targetTypeName, entity.Name, StringComparison.Ordinal))
+            if (targetTypeName is null || !initialized.TryGetValue(targetTypeName, out var names))
                 return;
             foreach (var initializer in initializers)
                 names.Add(initializer.PropertyName);
@@ -138,7 +141,7 @@ public static class DomainDeadQueries {
             }
         }
 
-        foreach (var owner in entities.Values) {
+        foreach (var owner in domain.Types.OfType<Entity>()) {
             foreach (var action in owner.Actions)
                 foreach (var effect in action.Effects)
                     Walk(owner, effect);
@@ -158,7 +161,7 @@ public static class DomainDeadQueries {
                 foreach (var effect in subscription.Effects)
                     Walk(owner, effect);
         }
-        return names;
+        return initialized;
     }
 
     private static void ReportSubscriptions(

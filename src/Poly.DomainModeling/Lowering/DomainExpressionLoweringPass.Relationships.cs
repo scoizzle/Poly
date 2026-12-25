@@ -81,6 +81,9 @@ public sealed partial class DomainExpressionLoweringPass {
         if (PathTarget(leftPath, out var targetEntity, out var targetSubject)
             && RightResolvesInTargetScope(comparison.Right, targetEntity)) {
             var rightPass = EntityPass(targetEntity!.Name);
+            // Both operands answer absent while the hop is unlinked (#936): the right
+            // operand's target-scope reads share the left path's hop guards.
+            rightPass._subjectPresence = HopPresence(leftPath, _currentSubject).Guard;
             var right = enumTarget is { } target
                 ? rightPass.AdaptTo(comparison.Right, target, targetSubject)
                 : rightPass.LowerExpression(comparison.Right, targetSubject);
@@ -93,6 +96,34 @@ public sealed partial class DomainExpressionLoweringPass {
             : Route(comparison.Right);
         return LowerComparisonOperands(
             comparison, leftPath, left, comparison.Right, rightOuter, leftPresence);
+    }
+
+    private ValuePresence HopPresence(RelationshipNavigation path, Node subject) {
+        var guards = new List<Node>();
+        var current = subject;
+        var entityName = _context.SourceEntityName;
+        var throughHop = false;
+        DomainExpression hop = path;
+        while (hop is RelationshipNavigation navigation) {
+            if (_parameters.TryGetValue(navigation.RelationshipName, out var binder)) {
+                current = binder;
+                entityName = null;
+            }
+            else {
+                var member = new Member(current, ResolveNavName(navigation.RelationshipName));
+                guards.Add(new NotEqual(member, new Constant(null!)));
+                throughHop = true;
+                current = member;
+                entityName = EntityOf(entityName)?.Navigations
+                        .FirstOrDefault(n => string.Equals(n.Name, navigation.RelationshipName, StringComparison.Ordinal))?
+                        .Target.TypeName
+                    ?? ResolveRelationshipTarget(navigation.RelationshipName);
+            }
+            hop = navigation.TargetProperty;
+        }
+        return guards.Count == 0
+            ? ValuePresence.Present
+            : new ValuePresence(guards.Count == 1 ? guards[0] : Conjoin(guards), throughHop);
     }
 
     private static bool TryPathComparison(

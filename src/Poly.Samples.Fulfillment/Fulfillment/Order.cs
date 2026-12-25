@@ -527,13 +527,19 @@ public class Order : Poly.Runtime.IActionScoped
     public bool HasLines() => this.Lines.Count > 0;
     public bool WithinCredit()
     {
-        var __arithLeft0 = this.Customer!.Owed;
-        var __arithRight1 = this.Total;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        decimal __arithLeft0 = default(decimal);
+        decimal __arithRight1 = default(decimal);
+        bool __present2 = this.Customer != null;
+        if (__present2)
         {
-            throw new System.OverflowException("decimal overflow in addition");
+            __arithLeft0 = this.Customer!.Owed;
+            __arithRight1 = this.Total;
+            if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+            {
+                throw new System.OverflowException("decimal overflow in addition");
+            }
         }
-        return this.Customer != null && this.Customer != null && __arithLeft0 + __arithRight1 <= this.Customer!.CreditLimit;
+        return __present2 && this.Customer != null && __arithLeft0 + __arithRight1 <= this.Customer!.CreditLimit;
     }
     public bool SubtotalInRange() => this.Subtotal >= 0L && this.Subtotal <= 1000000L;
     public bool DiscountInRange() => this.Discount >= 0L && this.Discount <= 1000000L;

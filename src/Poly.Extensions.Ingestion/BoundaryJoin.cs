@@ -41,11 +41,13 @@ public static class BoundaryJoin {
         var providerCallables = providers.SelectMany(static provider => provider.Callables).ToList();
         var resolvedMap = request.Map?.Resolve(providerCallables) ?? [];
         var callableInfo = new Dictionary<string, (IngestResult Provider, CallableFact Callable)>(StringComparer.Ordinal);
-        foreach (var provider in providers.OrderBy(static item => item.Package.Id, StringComparer.Ordinal)
-                     .ThenBy(static item => item.Package.Root, StringComparer.Ordinal)) {
+        // A callable id names a language, member and parameter types, not a package: two provider packages that both
+        // define it leave the endpoint undecided, so neither provider's facts are claimed for it.
+        var duplicatedCallables = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var provider in providers.Distinct()) {
             foreach (var callable in provider.Callables) {
-                if (!callableInfo.ContainsKey(callable.Id))
-                    callableInfo.Add(callable.Id, (provider, callable));
+                if (!callableInfo.TryAdd(callable.Id, (provider, callable)))
+                    duplicatedCallables.Add(callable.Id);
             }
         }
 
@@ -157,7 +159,14 @@ public static class BoundaryJoin {
                         candidate.Span, candidate.Member);
                     continue;
                 }
-                DeriveFacts(candidate, endpoint, info.Provider, info.Callable, evidence, facts, factKeys);
+                if (duplicatedCallables.Contains(endpoint.CallableId)) {
+                    AddCoverage(CoverageEntryKind.ConstructNotWalked, $"boundary-provider:{info.Callable.Signature}",
+                        "provider-duplicate", candidate.Span, candidate.Member);
+                    continue;
+                }
+                if (!DeriveFacts(candidate, endpoint, info.Provider, info.Callable, evidence, facts, factKeys))
+                    AddCoverage(CoverageEntryKind.ConstructNotWalked, $"boundary-provider:{info.Callable.Signature}",
+                        "provider-overload-unattributed", candidate.Span, candidate.Member);
             }
         }
 
@@ -195,12 +204,24 @@ public static class BoundaryJoin {
         left.Select(static endpoint => endpoint.CallableId).Order(StringComparer.Ordinal)
             .SequenceEqual(right.Select(static endpoint => endpoint.CallableId).Order(StringComparer.Ordinal), StringComparer.Ordinal);
 
-    private static void DeriveFacts(
+    /// <summary>Derives the boundary facts of one endpoint. Returns false when a provider failure path names the
+    /// endpoint's member but cannot be told apart from another overload's; those paths are then claimed for no
+    /// overload, and the caller ledgers the gap.</summary>
+    private static bool DeriveFacts(
         BoundaryCandidateFact candidate, BoundaryEndpoint endpoint, IngestResult provider, CallableFact callable,
         BoundaryEvidence evidence, List<FailurePathFact> facts, HashSet<string> keys) {
-        var providerFacts = provider.Failures
-            .Where(fact => MatchesCallable(fact.Member, callable.Member))
-            .ToList();
+        var providerFacts = new List<FailurePathFact>();
+        var attributed = true;
+        foreach (var fact in provider.Failures) {
+            switch (OwnerOf(fact.Member, provider.Callables)) {
+                case { } owner when owner.Id == callable.Id:
+                    providerFacts.Add(fact);
+                    break;
+                case null when MatchesCallable(fact.Member, callable.Member):
+                    attributed = false;
+                    break;
+            }
+        }
         var anyProviderFact = providerFacts.FirstOrDefault();
         var category = $"{candidate.Language}.boundary";
 
@@ -246,7 +267,7 @@ public static class BoundaryJoin {
         var mayRaise = callable.AlwaysRaises || callable.ExceptionNames.Count > 0 || callable.Unknown
             || !callable.ReturnsNormally || providerFacts.Count > 0;
         if (!mayRaise)
-            return;
+            return attributed;
 
         if (candidate.CatchContext == BoundaryCatchContext.Swallows && candidate.Handler?.CatchesAll == true) {
             Add($"{candidate.Language}.boundary.consumer-catch-all", FailurePathSeverity.Warning,
@@ -263,6 +284,25 @@ public static class BoundaryJoin {
                 ConsumerDroppedTaskMessage, null, FailurePropagation.Unobserved, crossing, traits,
                 null, Reference(anyProviderFact), "consumer-dropped-task");
         }
+        return attributed;
+    }
+
+    /// <summary>The one provider callable a failure path belongs to: the callable whose signature it names, else the only
+    /// callable whose member it names; null when it names none, or several overloads and no signature.</summary>
+    private static CallableFact? OwnerOf(string? factMember, IReadOnlyList<CallableFact> callables) {
+        if (factMember is null)
+            return null;
+        CallableFact? byName = null;
+        var byNameCount = 0;
+        foreach (var callable in callables) {
+            if (callable.Signature == factMember)
+                return callable;
+            if (MatchesCallable(factMember, callable.Member)) {
+                byName = callable;
+                byNameCount++;
+            }
+        }
+        return byNameCount == 1 ? byName : null;
     }
 
     private static bool MatchesCallable(string? factMember, string callableMember) =>

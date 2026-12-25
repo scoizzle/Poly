@@ -21,8 +21,8 @@ internal sealed class ConversionsTool(ConversionQueries queries, CodeRoot root) 
             var limit = request.Limit ?? DefaultLimit;
             if (limit is < 1 or > MaxLimit)
                 throw new PackageInputException($"limit is {limit}; use 1 to {MaxLimit}.");
-            if (request.Language is not (null or PackageInput.CSharp or PackageInput.PlSql))
-                throw new PackageInputException($"unknown language '{request.Language}'; use {PackageInput.CSharp} or {PackageInput.PlSql}.");
+            if (request.Language is not (null or PackageInput.CSharp or PackageInput.PlSql or PackageInput.X86_64))
+                throw new PackageInputException($"unknown language '{request.Language}'; use {PackageInput.CSharp}, {PackageInput.PlSql} or {PackageInput.X86_64}.");
             if (request.LengthSemantics is not (null or "byte" or "char"))
                 throw new PackageInputException($"unknown lengthSemantics '{request.LengthSemantics}'; use byte or char.");
             var filter = new ConversionFilter {

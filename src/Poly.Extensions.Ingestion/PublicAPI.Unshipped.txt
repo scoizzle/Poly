@@ -139,6 +139,13 @@ virtual Poly.Extensions.Ingestion.SourceSpan.EqualityContract.get -> System.Type
 virtual Poly.Extensions.Ingestion.SourceSpan.Equals(Poly.Extensions.Ingestion.SourceSpan? other) -> bool
 virtual Poly.Extensions.Ingestion.SourceSpan.Line.get -> int
 virtual Poly.Extensions.Ingestion.SourceSpan.PrintMembers(System.Text.StringBuilder! builder) -> bool
+Poly.Extensions.Ingestion.ConversionSite
+Poly.Extensions.Ingestion.ConversionSite.ConversionSite(string! Name, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member = null) -> void
+Poly.Extensions.Ingestion.ConversionSite.Member.get -> string?
+Poly.Extensions.Ingestion.ConversionSite.Name.get -> string!
+Poly.Extensions.Ingestion.ConversionSite.Span.get -> Poly.Extensions.Ingestion.SourceSpan!
+Poly.Extensions.Ingestion.PostLoweringIngestion
+static Poly.Extensions.Ingestion.PostLoweringIngestion.Ingest(Poly.AbstractSyntax.Node! root, Poly.Introspection.ITypeSystem! typeSystem, System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>! analyzers, System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>! sites, Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! ledger, System.Func<Poly.Extensions.Ingestion.CoverageLedger!, int?>? members = null, bool includeExplicit = false, System.Func<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!, bool>? includeConversion = null, System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>? failureSites = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? extraContractFields = null, string! contractFieldUnsitedCode = "tree-unsited") -> Poly.Extensions.Ingestion.IngestResult!
 Poly.Extensions.Ingestion.FailurePathFact
 Poly.Extensions.Ingestion.FailurePathFact.<Clone>$() -> Poly.Extensions.Ingestion.FailurePathFact!
 Poly.Extensions.Ingestion.FailurePathFact.Category.get -> string!
@@ -560,3 +567,62 @@ static Poly.Extensions.Ingestion.DataContractMapEdge.operator !=(Poly.Extensions
 static Poly.Extensions.Ingestion.DataContractMapEdge.operator ==(Poly.Extensions.Ingestion.DataContractMapEdge? left, Poly.Extensions.Ingestion.DataContractMapEdge? right) -> bool
 static Poly.Extensions.Ingestion.DataContractReference.operator !=(Poly.Extensions.Ingestion.DataContractReference? left, Poly.Extensions.Ingestion.DataContractReference? right) -> bool
 static Poly.Extensions.Ingestion.DataContractReference.operator ==(Poly.Extensions.Ingestion.DataContractReference? left, Poly.Extensions.Ingestion.DataContractReference? right) -> bool
+Poly.Extensions.Ingestion.PostLoweringDocument
+Poly.Extensions.Ingestion.PostLoweringDocument.<Clone>$() -> Poly.Extensions.Ingestion.PostLoweringDocument!
+Poly.Extensions.Ingestion.PostLoweringDocument.Analyzers.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>!
+Poly.Extensions.Ingestion.PostLoweringDocument.Analyzers.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Deconstruct(out string! Document, out Poly.AbstractSyntax.Node! Root, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>! Analyzers, out System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>! Sites, out System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>? FailureSites, out System.Collections.Generic.IReadOnlySet<string!>? UnsoundMembers) -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Document.get -> string!
+Poly.Extensions.Ingestion.PostLoweringDocument.Document.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Equals(Poly.Extensions.Ingestion.PostLoweringDocument? other) -> bool
+Poly.Extensions.Ingestion.PostLoweringDocument.FailureSites.get -> System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>?
+Poly.Extensions.Ingestion.PostLoweringDocument.FailureSites.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.PostLoweringDocument(string! Document, Poly.AbstractSyntax.Node! Root, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>! Analyzers, System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>! Sites, System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>? FailureSites = null, System.Collections.Generic.IReadOnlySet<string!>? UnsoundMembers = null) -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Root.get -> Poly.AbstractSyntax.Node!
+Poly.Extensions.Ingestion.PostLoweringDocument.Root.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Sites.get -> System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>!
+Poly.Extensions.Ingestion.PostLoweringDocument.Sites.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.UnsoundMembers.get -> System.Collections.Generic.IReadOnlySet<string!>?
+Poly.Extensions.Ingestion.PostLoweringDocument.UnsoundMembers.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.<Clone>$() -> Poly.Extensions.Ingestion.PostLoweringDocumentResult!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Analysis.get -> Poly.AbstractSyntax.Analysis.AnalysisResult?
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Analysis.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.BoundaryCandidates.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryCandidateFact!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.BoundaryCandidates.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Conversions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ConversionFact!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Conversions.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Deconstruct(out Poly.AbstractSyntax.Analysis.AnalysisResult? Analysis, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ConversionFact!>! Conversions, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>! Failures, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryCandidateFact!>! BoundaryCandidates, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Unsited) -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Equals(Poly.Extensions.Ingestion.PostLoweringDocumentResult? other) -> bool
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Failures.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Failures.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Findings.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.PostLoweringDocumentResult(Poly.AbstractSyntax.Analysis.AnalysisResult? Analysis, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ConversionFact!>! Conversions, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>! Failures, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryCandidateFact!>! BoundaryCandidates, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Unsited) -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Unsited.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Unsited.init -> void
+Poly.Extensions.Ingestion.PostLoweringPackageResult
+Poly.Extensions.Ingestion.PostLoweringPackageResult.<Clone>$() -> Poly.Extensions.Ingestion.PostLoweringPackageResult!
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Deconstruct(out Poly.Extensions.Ingestion.IngestResult! Result, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocumentResult!>! Documents) -> void
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Documents.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocumentResult!>!
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Documents.init -> void
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Equals(Poly.Extensions.Ingestion.PostLoweringPackageResult? other) -> bool
+Poly.Extensions.Ingestion.PostLoweringPackageResult.PostLoweringPackageResult(Poly.Extensions.Ingestion.IngestResult! Result, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocumentResult!>! Documents) -> void
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Result.get -> Poly.Extensions.Ingestion.IngestResult!
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Result.init -> void
+override Poly.Extensions.Ingestion.PostLoweringDocument.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.PostLoweringDocument.GetHashCode() -> int
+override Poly.Extensions.Ingestion.PostLoweringDocument.ToString() -> string!
+override Poly.Extensions.Ingestion.PostLoweringDocumentResult.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.PostLoweringDocumentResult.GetHashCode() -> int
+override Poly.Extensions.Ingestion.PostLoweringDocumentResult.ToString() -> string!
+override Poly.Extensions.Ingestion.PostLoweringPackageResult.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.PostLoweringPackageResult.GetHashCode() -> int
+override Poly.Extensions.Ingestion.PostLoweringPackageResult.ToString() -> string!
+static Poly.Extensions.Ingestion.PostLoweringDocument.operator !=(Poly.Extensions.Ingestion.PostLoweringDocument? left, Poly.Extensions.Ingestion.PostLoweringDocument? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringDocument.operator ==(Poly.Extensions.Ingestion.PostLoweringDocument? left, Poly.Extensions.Ingestion.PostLoweringDocument? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringDocumentResult.operator !=(Poly.Extensions.Ingestion.PostLoweringDocumentResult? left, Poly.Extensions.Ingestion.PostLoweringDocumentResult? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringDocumentResult.operator ==(Poly.Extensions.Ingestion.PostLoweringDocumentResult? left, Poly.Extensions.Ingestion.PostLoweringDocumentResult? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringIngestion.IngestPackage(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocument!>! documents, Poly.Introspection.ITypeSystem! typeSystem, Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! ledger, System.Func<Poly.Extensions.Ingestion.CoverageLedger!, int?>? members = null, bool includeExplicit = false, System.Func<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!, bool>? includeConversion = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? extraContractFields = null, string! contractFieldUnsitedCode = "tree-unsited", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.PostLoweringPackageResult!
+static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator !=(Poly.Extensions.Ingestion.PostLoweringPackageResult? left, Poly.Extensions.Ingestion.PostLoweringPackageResult? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator ==(Poly.Extensions.Ingestion.PostLoweringPackageResult? left, Poly.Extensions.Ingestion.PostLoweringPackageResult? right) -> bool

@@ -511,6 +511,36 @@ public class RoslynCSharpFrontEndTests {
     }
 
     [Test]
+    public async Task AnalysisTooComplex_IsALedgerEntry_AndOtherDocumentsStillReport() {
+        var deep = new System.Text.StringBuilder("class Deep { long M(int x) { ");
+        const int depth = 1000;
+        for (var i = 0; i < depth; i++)
+            deep.Append("if (x > ").Append(i).Append(") { ");
+        deep.Append("long q = x; return q; ");
+        for (var i = 0; i < depth; i++)
+            deep.Append("} ");
+        deep.Append("return 0; } }");
+        using var package = new RoslynPackage(
+            ("Ok.cs", "class Ok { long M(int x) { long y = x; return y; } }"),
+            ("Deep.cs", deep.ToString()));
+        var result = package.Ingest();
+        await Assert.That(result.Conversions.Any(static fact => fact.Span.Document == "Ok.cs"
+            && fact.SourceType == "int" && fact.TargetType == "long")).IsTrue();
+        var entry = result.Coverage.Entries.Single(static entry => entry.Document == "Deep.cs" && entry.Construct == "document");
+        await Assert.That(entry.Code).IsEqualTo("too-complex");
+        await Assert.That(result.Conversions.Any(static fact => fact.Span.Document == "Deep.cs")).IsFalse();
+    }
+
+    [Test]
+    public async Task FailurePath_InErrorMember_CarriesUnsoundRegion() {
+        using var package = new RoslynPackage(("A.cs", "class C { void M(int x) { x = \"s\"; try { } catch { } } }"));
+        var result = package.Ingest();
+        var failure = result.Failures.Single(static fact => fact.Site == "csharp.catch.empty");
+        await Assert.That(failure.Member).IsEqualTo("C.M(int)");
+        await Assert.That(failure.Traits.HasFlag(FailurePathTraits.UnsoundRegion)).IsTrue();
+    }
+
+    [Test]
     public async Task Ledger_ErrorOutsideEveryDocument_NamesNone() {
         using var package = new RoslynPackage(("A.cs", "class A { }"));
         await Assert.That(package.Ingest(options: (RoslynCSharpFrontEnd.OutputKindOption, "exe")).Coverage.Entries.Select(Describe))

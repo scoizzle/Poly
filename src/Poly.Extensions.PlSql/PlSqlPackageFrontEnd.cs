@@ -5,11 +5,10 @@ using System.Text;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.Extensions.Ingestion;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.PlSql.Binding;
 using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
-using Poly.Interpretation.Analysis.Semantics;
-using Poly.Interpretation.Contracts;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql;
@@ -75,41 +74,18 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             var set = PlSqlSourceSet.Read(texts);
             cancellationToken.ThrowIfCancellationRequested();
             var lowered = PlSqlLowering.Lower(set, schema, session, cancellationToken);
-            var analysis = SharedPackageAnalysis.Analyze(
-                lowered.Root, OracleTypeSystem.Shared, new PlSqlBinder(lowered.Types, lowered.Members));
             ledger.AddRange(set.Coverage.Entries);
             ledger.AddRange(lowered.Entries);
-            var catalog = analysis.GetModuleMetadata<FailurePathCatalogMetadata>();
-            var resolution = catalog is null ? null : FailurePathSummarizer.Resolve([catalog]);
-            var failures = Failures(resolution?.Findings ?? analysis.GetFailurePaths(), lowered, ledger);
-            var (facts, findings) = Facts(analysis, lowered, includeExplicit);
-            findings.AddRange(failures.Select(AnalysisFinding.ForFailure));
-            var callables = resolution?.Callables.Select(CallableFactAdapter.From).ToList() ?? [];
-            var contractFields = ContractFields(analysis, schema, session, ledger);
-            return new IngestResult(new SourcePackage(request.Id, Language, request.Root, request.Revision, documents), Producer,
-                facts, new CoverageLedger(ledger), CountMembers(set, ledger), failures, findings, callables,
-                contractFields: contractFields);
+            var package = new SourcePackage(request.Id, Language, request.Root, request.Revision, documents);
+            return PostLoweringIngestion.Ingest(lowered.Root, OracleTypeSystem.Shared, [
+                    new PlSqlBinder(lowered.Types, lowered.Members),
+                    new PlSqlConversionAnalyzer(lowered.Sites, lowered.Reported, lowered.Deferred, ledger),
+                ], lowered.Sites, package, Producer, ledger, coverage => CountMembers(set, coverage.Entries), includeExplicit,
+                includeConversion: static conversion => conversion.Kind is not (ConversionKind.Identity or ConversionKind.ReferenceOrBoxing),
+                failureSites: lowered.FailureSites,
+                extraContractFields: PlSqlSchemaContractEndpoints.SchemaFacts(schema, session),
+                contractFieldUnsitedCode: "plsql-unsited");
         });
-    }
-
-    private static List<ContractFieldFact> ContractFields(
-        AnalysisResult analysis, SchemaCatalog schema, OracleLengthSemantics session, List<CoverageLedgerEntry> ledger) {
-        var facts = new List<ContractFieldFact>();
-        foreach (var metadata in analysis.GetContractFields()) {
-            if (metadata.Node is not PlSqlContractFieldNode node)
-                continue;
-            var document = metadata.Document ?? node.Document;
-            if (node.Location is not { } location || document is null) {
-                ledger.Add(new CoverageLedgerEntry(
-                    CoverageEntryKind.ConstructNotWalked, "contract-field", "plsql-unsited", document, null,
-                    metadata.Field.Origin.Member));
-                continue;
-            }
-            facts.Add(new ContractFieldFact(
-                LanguageName, SourceSpan.From(document, location), metadata.Field, metadata.Supported, metadata.GapCode));
-        }
-        facts.AddRange(PlSqlSchemaContractEndpoints.SchemaFacts(schema, session));
-        return facts;
     }
 
     private static SchemaCatalog ReadSchema(SourcePackageRequest request, OracleLengthSemantics session, CancellationToken cancellationToken) =>
@@ -172,67 +148,13 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
         return (session, includeExplicit);
     }
 
-    private static (List<ConversionFact> Facts, List<AnalysisFinding> Findings) Facts(
-        AnalysisResult analysis, PlSqlLowered lowered, bool includeExplicit) {
-        var facts = new List<ConversionFact>();
-        var findings = new List<AnalysisFinding>();
-        var diagnostics = new Dictionary<NodeId, Queue<Diagnostic>>();
-        foreach (var diagnostic in analysis.Diagnostics.Where(static item => item.Code == "CNV0001")) {
-            if (!diagnostics.TryGetValue(diagnostic.Node.Id, out var queue))
-                diagnostics[diagnostic.Node.Id] = queue = new();
-            queue.Enqueue(diagnostic);
-        }
-        Diagnostic? TakeDiagnostic(Node node) {
-            var effective = analysis.GetEffectiveNode(node);
-            foreach (var candidate in new[] { node.Id, effective.Id }.Distinct()) {
-                if (diagnostics.TryGetValue(candidate, out var queue) && queue.Count > 0)
-                    return queue.Dequeue();
-            }
-            return null;
-        }
-        foreach (var conversion in analysis.GetConversions()) {
-            // Neither changes a value: the same type, or a constraint that admits every source value.
-            if (conversion.Kind is ConversionKind.Identity or ConversionKind.ReferenceOrBoxing || (conversion.IsExplicit && !includeExplicit))
-                continue;
-            if (!lowered.Sites.TryGetValue((conversion.Node.Id, conversion.IsImplicit), out var site))
-                throw new InvalidOperationException($"The conversion from {conversion.SourceType.Name} to {conversion.TargetType.Name} has no site.");
-            var fact = ConversionFactAdapter.From(conversion, OracleTypeSystem.Shared, LanguageName, site.Document.SpanOf(site.Range), site.Name, site.Member);
-            facts.Add(fact);
-            if (TakeDiagnostic(conversion.Node) is { } diagnostic)
-                findings.Add(AnalysisFinding.ForConversion(fact, diagnostic.Code ?? "CNV0001",
-                    diagnostic.Severity switch {
-                        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Warning => "warning",
-                        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Information => "information",
-                        Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Hint => "hint",
-                        _ => throw new InvalidOperationException("A conversion diagnostic has an unsupported severity."),
-                    }, diagnostic.Message));
-        }
-        return (facts, findings);
-    }
-
-    private static IReadOnlyList<FailurePathFact> Failures(
-        IReadOnlyList<FailurePathMetadata> failures, PlSqlLowered lowered, List<CoverageLedgerEntry> ledger) {
-        if (failures.Count == 0)
-            return [];
-        var facts = new List<FailurePathFact>(failures.Count);
-        foreach (var failure in failures) {
-            if (!lowered.FailureSites.TryGetValue(failure.Node.Id, out var site)) {
-                ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "failure-path-site", "no-site"));
-                continue;
-            }
-            facts.Add(FailurePathFactAdapter.From(
-                failure, LanguageName, site.Document.SpanOf(site.Range), site.Member));
-        }
-        return facts;
-    }
-
     /// <summary>The subprograms with a body, and whatever else an entry names: package initialization, or a subprogram that is
     /// only declared.</summary>
-    private static int CountMembers(PlSqlSourceSet set, List<CoverageLedgerEntry> ledger) {
+    private static int CountMembers(PlSqlSourceSet set, IReadOnlyList<CoverageLedgerEntry> entries) {
         var members = set.Documents.SelectMany(static document => document.Subprograms.Where(static site => site.Subprogram.Body is not null)
             .Select(site => (Document: (string?)document.Path, Member: (string?)(site.Package?.Name is { } package ? $"{package.Folded}.{site.Name}" : site.Name)))).ToList();
         var known = members.ToHashSet();
-        return members.Count + ledger.Where(entry => entry.Member is not null && !known.Contains((entry.Document, entry.Member)))
+        return members.Count + entries.Where(entry => entry.Member is not null && !known.Contains((entry.Document, entry.Member)))
             .Select(static entry => (entry.Document, entry.Member)).Distinct().Count();
     }
 }

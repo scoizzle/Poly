@@ -77,12 +77,14 @@ public class ModuleArchitectureTests {
             ["CSharp.Roslyn"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "CSharp", "Ingestion", "CSharp.Roslyn"),
             // The PL/SQL front end: Oracle's types and conversions, and the reader over the grammar engine and the ledger contracts.
             ["PlSql"] = Edges("Grammar", "Introspection", "AbstractSyntax", "Interpretation", "Ingestion", "PlSql"),
+            // The x86_64 front end: ELF/image reading and Iced behind an internal adapter; only the root host and tests reference it.
+            ["X86_64"] = Edges("Introspection", "AbstractSyntax", "Interpretation", "Ingestion", "X86_64"),
             ["Compile"] = AllBelow("Verification", "Compile"),
             ["Mcp"] = AllBelow("Verification", "Compile", "Mcp"),
-            ["Root"] = AllBelow("CSharp.Roslyn", "Verification", "Compile", "Mcp", "Root"),
+            ["Root"] = AllBelow("CSharp.Roslyn", "X86_64", "Verification", "Compile", "Mcp", "Root"),
             ["Benchmarks"] = AllBelow("Verification", "Compile", "Mcp", "Root", "Benchmarks"),
             ["Demo"] = AllBelow("Verification", "Compile", "Mcp", "Root", "Demo"),
-            ["Tests"] = AllBelow("CSharp.Roslyn", "Verification", "Compile", "Mcp", "Root", "Benchmarks", "Demo", "Tests"),
+            ["Tests"] = AllBelow("CSharp.Roslyn", "X86_64", "Verification", "Compile", "Mcp", "Root", "Benchmarks", "Demo", "Tests"),
         };
     }
 
@@ -681,6 +683,42 @@ public class ModuleArchitectureTests {
                 [probe] = $"using Poly.Extensions.PlSql;\nnamespace {name};\ninternal sealed class PlSqlProbe {{ private OracleTypeSystem? _types; }}\n",
             });
             await Assert.That(violations.ContainsKey(probe)).IsTrue().Because($"{probe}: only a host may reference PlSql");
+        }
+    }
+
+    [Test]
+    public async Task Guard_X86_64IsALeaf_NoCoreModuleOrExtensionReferencesIt() {
+        string[] above = ["X86_64", "Root", "Tests"];
+        await Assert.That(AllowedEdges.Where(static edge => edge.Value.Contains("X86_64")).Select(static edge => edge.Key))
+            .IsEquivalentTo(above);
+        foreach (var name in new[] { "Poly.Introspection", "Poly.Interpretation", "Poly.DomainModeling", "Poly.Extensions.Ingestion", "Poly.Extensions.CSharp", "Poly.Extensions.PlSql" }) {
+            var probe = $"{name}/X86Probe.cs";
+            var violations = ScanProject(SolutionProjects().Single(project => project.Name == name), new Dictionary<string, string>(StringComparer.Ordinal) {
+                [probe] = $"using Poly.Extensions.X86_64;\nnamespace {name};\ninternal sealed class X86Probe {{ private X86_64PackageFrontEnd? _types; }}\n",
+            });
+            await Assert.That(violations.ContainsKey(probe)).IsTrue().Because($"{probe}: only the root host may reference X86_64");
+        }
+    }
+
+    [Test]
+    public async Task Guard_OnlyTheX86FrontEndUsesIced() {
+        var projects = SolutionProjects();
+        var owners = projects.Where(static project => project.Module != "Tests")
+            .Where(static project => XDocument.Load(project.FullPath).Descendants("PackageReference").Any(static reference =>
+                string.Equals((string?)reference.Attribute("Include"), "Iced", StringComparison.Ordinal)))
+            .Select(static project => project.Name);
+        await Assert.That(string.Join(", ", owners)).IsEqualTo("Poly.Extensions.X86_64");
+
+        var users = Directory.EnumerateFiles(AppContext.BaseDirectory, "Poly*.dll")
+            .Where(static path => Path.GetFileNameWithoutExtension(path) is not ("Poly.Tests" or "Poly.IntegrationTests"))
+            .Where(ReferencesIced).Select(Path.GetFileNameWithoutExtension);
+        await Assert.That(string.Join(", ", users)).IsEqualTo("Poly.Extensions.X86_64");
+
+        static bool ReferencesIced(string path) {
+            using var image = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(path));
+            var metadata = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(image);
+            return metadata.AssemblyReferences.Any(handle => metadata.GetString(metadata.GetAssemblyReference(handle).Name)
+                .Equals("Iced", StringComparison.Ordinal));
         }
     }
 
@@ -1425,6 +1463,7 @@ public class ModuleArchitectureTests {
         "Poly.Extensions.Posix" => "Posix",
         "Poly.Extensions.Ingestion" => "Ingestion",
         "Poly.Extensions.PlSql" => "PlSql",
+        "Poly.Extensions.X86_64" => "X86_64",
         "Poly.Verification" => "Verification",
         "Poly.Mcp" => "Mcp",
         "Poly.Compilation" => "Compile",
@@ -1469,6 +1508,7 @@ public class ModuleArchitectureTests {
         if (logicalPath.StartsWith("Poly.Extensions.Posix/", StringComparison.Ordinal)) return "Posix";
         if (logicalPath.StartsWith("Poly.Extensions.Ingestion/", StringComparison.Ordinal)) return "Ingestion";
         if (logicalPath.StartsWith("Poly.Extensions.PlSql/", StringComparison.Ordinal)) return "PlSql";
+        if (logicalPath.StartsWith("Poly.Extensions.X86_64/", StringComparison.Ordinal)) return "X86_64";
         if (logicalPath.StartsWith("Poly.Verification/", StringComparison.Ordinal)) return "Verification";
         if (logicalPath.StartsWith("Poly.Interpretation/", StringComparison.Ordinal)) return "Interpretation";
         if (logicalPath.StartsWith("Poly.DomainModeling/", StringComparison.Ordinal)) return "DomainModeling";
@@ -1502,6 +1542,7 @@ public class ModuleArchitectureTests {
         if (NamespaceIs(namespaceName, "Poly.Extensions.Posix")) return "Posix";
         if (NamespaceIs(namespaceName, "Poly.Extensions.Ingestion")) return "Ingestion";
         if (NamespaceIs(namespaceName, "Poly.Extensions.PlSql")) return "PlSql";
+        if (NamespaceIs(namespaceName, "Poly.Extensions.X86_64")) return "X86_64";
         if (NamespaceIs(namespaceName, "Poly.Verification")) return "Verification";
         if (NamespaceIs(namespaceName, "Poly.Grammar")) return "Grammar";
         if (NamespaceIs(namespaceName, "Poly.Introspection")) return "Introspection";

@@ -441,6 +441,8 @@ internal sealed partial class PlSqlLowering {
             return ReferenceEquals(actual.Type, target) || (actual.Type is PlSqlCursorType && target is PlSqlCursorType) ? Match.Family : Match.None;
         if (IsOneFamily(from, to))
             return Match.Family;
+        // Conformance gap (#1451): overload selection asks whether a conversion exists before the call's node exists;
+        // the selected overload decides the lowered tree, so this check cannot run after lowering.
         var goesIn = formal.Mode is PlSqlParameterMode.Out || OracleConversions.Find(from, to) is not null;
         var goesOut = formal.Mode is PlSqlParameterMode.In || OracleConversions.Find(to, from) is not null;
         return goesIn && goesOut ? Match.Converted : Match.None;
@@ -555,7 +557,7 @@ internal sealed partial class PlSqlLowering {
             if (actual is null || mode is PlSqlParameterMode.In)
                 continue;
             if (!actual.IsTarget && !actual.IsUnresolved) {
-                Report(scope, actual.Range, PlSqlReason.NoConversion("OUT argument that is not a variable"));
+                Defer(scope, actual.Range, PlSqlReason.NoConversion("OUT argument that is not a variable"));
                 if (mode is PlSqlParameterMode.Out)
                     _following.Add(actual.Node);
             }
@@ -565,7 +567,7 @@ internal sealed partial class PlSqlLowering {
         var node = new Invoke(new Variable(name), arguments);
         _members.Add((node, new OracleRoutine(name, OracleDefinition.Source, parameters, result, callable)));
         if (callable is not null)
-            _failureSites[node.Id] = new PlSqlSite("call", scope.Document, range, scope.Member);
+            _failureSites[node.Id] = new("call", scope.Document.SpanOf(range), scope.Member);
         return Add(new(node, result, scope, range) { IsExplainedElsewhere = result is PlSqlUnresolved, Depth = DepthOver(values) });
     }
 

@@ -15,9 +15,6 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// public coverage ledger, so a skipped construct or conversion is never silently missing.</summary>
 internal sealed record RoslynGap(string Construct, string Code, string? Document, SourceSpan? Span, string? Member);
 
-/// <summary>What the shared conversion report calls a conversion recorded at one node.</summary>
-internal sealed record RoslynSite(string Name, string? Member, SourceSpan Span);
-
 /// <summary>A C# construct with no existing Poly.AbstractSyntax node form. It is only a ledger marker in the internal
 /// tree; the shared conversion pass does not treat it as executable meaning.</summary>
 internal sealed record RoslynUnsupportedNode(
@@ -65,7 +62,7 @@ internal sealed class RoslynLoweredDocument {
     public required IReadOnlyList<(Node Node, ITypeDefinition Type)> Types { get; init; }
     public required IReadOnlyList<(Node Node, ITypeMember Member)> Members { get; init; }
     public required IReadOnlyList<(Node Node, object? Value)> Constants { get; init; }
-    public required IReadOnlyDictionary<(NodeId Node, bool IsImplicit), RoslynSite> Sites { get; init; }
+    public required IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite> Sites { get; init; }
     public required IReadOnlyList<RoslynGap> Gaps { get; init; }
 }
 
@@ -84,7 +81,7 @@ internal sealed partial class RoslynLowering {
     private readonly List<(Node Node, ITypeDefinition Type)> _typeFacts = [];
     private readonly List<(Node Node, ITypeMember Member)> _memberFacts = [];
     private readonly List<(Node Node, object? Value)> _constantFacts = [];
-    private readonly Dictionary<(NodeId Node, bool IsImplicit), RoslynSite> _sites = [];
+    private readonly Dictionary<(NodeId Node, bool IsImplicit), ConversionSite> _sites = [];
     private readonly List<RoslynGap> _gaps = [];
     private readonly List<Node> _extraNodes = [];
     private readonly HashSet<(string? Member, string Construct, string Code, int Start, int End)> _gapKeys = [];
@@ -1521,7 +1518,7 @@ internal sealed partial class RoslynLowering {
             _typeFacts.Add((stamped, definition));
         if (resolvedMember is not null)
             _memberFacts.Add((stamped, resolvedMember));
-        var reported = new RoslynSite(site, member, conversionSpan);
+        var reported = new ConversionSite(site, conversionSpan, member);
         _sites[(stamped.Id, true)] = reported;
         _sites[(stamped.Id, false)] = reported;
         return stamped;

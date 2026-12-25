@@ -1,0 +1,137 @@
+
+src/Poly.Tests/X86_64/Fixtures/fixture.elf:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000401000 <add_i32>:
+  401000:	55                   	push   rbp
+  401001:	48 89 e5             	mov    rbp,rsp
+  401004:	89 7d fc             	mov    DWORD PTR [rbp-0x4],edi
+  401007:	89 75 f8             	mov    DWORD PTR [rbp-0x8],esi
+  40100a:	8b 45 fc             	mov    eax,DWORD PTR [rbp-0x4]
+  40100d:	03 45 f8             	add    eax,DWORD PTR [rbp-0x8]
+  401010:	89 45 f4             	mov    DWORD PTR [rbp-0xc],eax
+  401013:	8b 45 f4             	mov    eax,DWORD PTR [rbp-0xc]
+  401016:	5d                   	pop    rbp
+  401017:	c3                   	ret
+  401018:	0f 1f 84 00 00 00 00 	nop    DWORD PTR [rax+rax*1+0x0]
+  40101f:	00 
+
+0000000000401020 <widen_u32>:
+  401020:	55                   	push   rbp
+  401021:	48 89 e5             	mov    rbp,rsp
+  401024:	89 7d fc             	mov    DWORD PTR [rbp-0x4],edi
+  401027:	8b 45 fc             	mov    eax,DWORD PTR [rbp-0x4]
+  40102a:	5d                   	pop    rbp
+  40102b:	c3                   	ret
+  40102c:	0f 1f 40 00          	nop    DWORD PTR [rax+0x0]
+
+0000000000401030 <sign_extend_i32>:
+  401030:	55                   	push   rbp
+  401031:	48 89 e5             	mov    rbp,rsp
+  401034:	89 7d fc             	mov    DWORD PTR [rbp-0x4],edi
+  401037:	48 63 45 fc          	movsxd rax,DWORD PTR [rbp-0x4]
+  40103b:	5d                   	pop    rbp
+  40103c:	c3                   	ret
+  40103d:	0f 1f 00             	nop    DWORD PTR [rax]
+
+0000000000401040 <narrow_i64>:
+  401040:	55                   	push   rbp
+  401041:	48 89 e5             	mov    rbp,rsp
+  401044:	48 89 7d f8          	mov    QWORD PTR [rbp-0x8],rdi
+  401048:	48 8b 45 f8          	mov    rax,QWORD PTR [rbp-0x8]
+  40104c:	89 45 f4             	mov    DWORD PTR [rbp-0xc],eax
+  40104f:	8b 45 f4             	mov    eax,DWORD PTR [rbp-0xc]
+  401052:	48 98                	cdqe
+  401054:	5d                   	pop    rbp
+  401055:	c3                   	ret
+  401056:	66 2e 0f 1f 84 00 00 	cs nop WORD PTR [rax+rax*1+0x0]
+  40105d:	00 00 00 
+
+0000000000401060 <partial_byte>:
+  401060:	55                   	push   rbp
+  401061:	48 89 e5             	mov    rbp,rsp
+  401064:	89 7d fc             	mov    DWORD PTR [rbp-0x4],edi
+  401067:	8b 45 fc             	mov    eax,DWORD PTR [rbp-0x4]
+  40106a:	88 45 fb             	mov    BYTE PTR [rbp-0x5],al
+  40106d:	8a 45 fb             	mov    al,BYTE PTR [rbp-0x5]
+  401070:	5d                   	pop    rbp
+  401071:	c3                   	ret
+  401072:	66 66 66 66 66 2e 0f 	data16 data16 data16 data16 cs nop WORD PTR [rax+rax*1+0x0]
+  401079:	1f 84 00 00 00 00 00 
+
+0000000000401080 <address_index>:
+  401080:	55                   	push   rbp
+  401081:	48 89 e5             	mov    rbp,rsp
+  401084:	48 89 7d f8          	mov    QWORD PTR [rbp-0x8],rdi
+  401088:	89 75 f4             	mov    DWORD PTR [rbp-0xc],esi
+  40108b:	48 8b 45 f8          	mov    rax,QWORD PTR [rbp-0x8]
+  40108f:	8b 4d f4             	mov    ecx,DWORD PTR [rbp-0xc]
+  401092:	48 8b 04 c8          	mov    rax,QWORD PTR [rax+rcx*8]
+  401096:	5d                   	pop    rbp
+  401097:	c3                   	ret
+  401098:	0f 1f 84 00 00 00 00 	nop    DWORD PTR [rax+rax*1+0x0]
+  40109f:	00 
+
+00000000004010a0 <divide_i32>:
+  4010a0:	55                   	push   rbp
+  4010a1:	48 89 e5             	mov    rbp,rsp
+  4010a4:	89 7d fc             	mov    DWORD PTR [rbp-0x4],edi
+  4010a7:	89 75 f8             	mov    DWORD PTR [rbp-0x8],esi
+  4010aa:	8b 45 fc             	mov    eax,DWORD PTR [rbp-0x4]
+  4010ad:	99                   	cdq
+  4010ae:	f7 7d f8             	idiv   DWORD PTR [rbp-0x8]
+  4010b1:	5d                   	pop    rbp
+  4010b2:	c3                   	ret
+  4010b3:	66 66 66 66 2e 0f 1f 	data16 data16 data16 cs nop WORD PTR [rax+rax*1+0x0]
+  4010ba:	84 00 00 00 00 00 
+
+00000000004010c0 <divide_i64>:
+  4010c0:	55                   	push   rbp
+  4010c1:	48 89 e5             	mov    rbp,rsp
+  4010c4:	48 89 7d f8          	mov    QWORD PTR [rbp-0x8],rdi
+  4010c8:	48 89 75 f0          	mov    QWORD PTR [rbp-0x10],rsi
+  4010cc:	48 8b 45 f8          	mov    rax,QWORD PTR [rbp-0x8]
+  4010d0:	48 99                	cqo
+  4010d2:	48 f7 7d f0          	idiv   QWORD PTR [rbp-0x10]
+  4010d6:	5d                   	pop    rbp
+  4010d7:	c3                   	ret
+  4010d8:	0f 1f 84 00 00 00 00 	nop    DWORD PTR [rax+rax*1+0x0]
+  4010df:	00 
+
+00000000004010e0 <branchy>:
+  4010e0:	55                   	push   rbp
+  4010e1:	48 89 e5             	mov    rbp,rsp
+  4010e4:	48 89 7d f0          	mov    QWORD PTR [rbp-0x10],rdi
+  4010e8:	48 89 75 e8          	mov    QWORD PTR [rbp-0x18],rsi
+  4010ec:	48 8b 45 f0          	mov    rax,QWORD PTR [rbp-0x10]
+  4010f0:	48 3b 45 e8          	cmp    rax,QWORD PTR [rbp-0x18]
+  4010f4:	7d 0e                	jge    401104 <branchy+0x24>
+  4010f6:	48 8b 45 f0          	mov    rax,QWORD PTR [rbp-0x10]
+  4010fa:	48 83 c0 01          	add    rax,0x1
+  4010fe:	48 89 45 f8          	mov    QWORD PTR [rbp-0x8],rax
+  401102:	eb 0c                	jmp    401110 <branchy+0x30>
+  401104:	48 8b 45 e8          	mov    rax,QWORD PTR [rbp-0x18]
+  401108:	48 83 e8 01          	sub    rax,0x1
+  40110c:	48 89 45 f8          	mov    QWORD PTR [rbp-0x8],rax
+  401110:	48 8b 45 f8          	mov    rax,QWORD PTR [rbp-0x8]
+  401114:	5d                   	pop    rbp
+  401115:	c3                   	ret
+  401116:	66 90                	xchg   ax,ax
+
+0000000000401118 <x86_extra_ops>:
+  401118:	40 0f b6 c7          	movzx  eax,dil
+  40111c:	0f bf ce             	movsx  ecx,si
+  40111f:	48 63 d7             	movsxd rdx,edi
+  401122:	66 98                	cbw
+  401124:	98                   	cwde
+  401125:	48 98                	cdqe
+  401127:	66 99                	cwd
+  401129:	99                   	cdq
+  40112a:	48 99                	cqo
+  40112c:	40 88 f8             	mov    al,dil
+  40112f:	8d 07                	lea    eax,[rdi]
+  401131:	67 8b 08             	mov    ecx,DWORD PTR [eax]
+  401134:	0f a2                	cpuid
+  401136:	c3                   	ret

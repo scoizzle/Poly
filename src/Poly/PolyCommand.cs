@@ -7,6 +7,7 @@ using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql;
 using Poly.Extensions.Product;
+using Poly.Extensions.X86_64;
 using Poly.Hosting.Analyze;
 using Poly.Hosting.Conversions;
 using Poly.Hosting.Lsp;
@@ -36,7 +37,7 @@ internal static class PolyCommand {
     ];
 
     /// <summary>The one place that knows every source language.</summary>
-    internal static IReadOnlyList<ISourcePackageFrontEnd> SourceFrontEnds() => [new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd()];
+    internal static IReadOnlyList<ISourcePackageFrontEnd> SourceFrontEnds() => [new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd(), new X86_64PackageFrontEnd()];
 
     internal static ConversionQueries Conversions() => new(SourceFrontEnds());
 

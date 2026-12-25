@@ -200,7 +200,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [lowering, interpretation, domainmodeling, rest]
+        shard: [lowering-a, lowering-d, lowering-n, runtime, interpretation, domainmodeling, rest]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

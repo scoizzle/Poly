@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Verifies that the four Poly.Tests CI shard filters are collectively exhaustive and mutually
+# Verifies that the Poly.Tests CI shard filters are collectively exhaustive and mutually
 # exclusive: every discovered test matches exactly one shard, and the shard counts sum to the
-# unfiltered --list-tests count.
+# unfiltered --list-tests count. Also checks that the unit job's matrix in
+# .github/workflows/ci.yml names exactly the shards scripts/test-shard-filter.sh --list prints,
+# so a shard added to the script cannot be left out of CI.
 #
 # Microsoft.Testing.Platform's --list-tests prints the discovery list before TUnit applies
 # --treenode-filter, so this script takes the unfiltered JSON list once and applies the same
@@ -18,7 +20,14 @@ if [ ! -f "$dll" ]; then
   exit 2
 fi
 
-shards=(lowering interpretation domainmodeling rest)
+mapfile -t shards < <("$here/test-shard-filter.sh" --list)
+workflow="$here/../.github/workflows/ci.yml"
+matrix=$(sed -n 's/^ *shard: *\[\(.*\)\] *$/\1/p' "$workflow" | tr -d ' ')
+listed=$(IFS=,; echo "${shards[*]}")
+if [ "$matrix" != "$listed" ]; then
+  echo "error: ci.yml unit matrix shard list [$matrix] != test-shard-filter.sh --list [$listed]" >&2
+  exit 1
+fi
 filters=()
 for shard in "${shards[@]}"; do
   filters+=("$shard=$("$here/test-shard-filter.sh" "$shard")")
@@ -124,7 +133,7 @@ total = len(tests)
 shard_sum = sum(counts.values())
 failed = False
 print(f"Poly.Tests unfiltered --list-tests count: {total}")
-for name in ("lowering", "interpretation", "domainmodeling", "rest"):
+for name in filters:
     print(f"  {name}: {counts[name]}")
 print(f"  shard sum: {shard_sum}")
 if unmatched:
@@ -142,5 +151,5 @@ if shard_sum != total:
     print(f"error: shard sum {shard_sum} != unfiltered count {total}", file=sys.stderr)
 if failed:
     raise SystemExit(1)
-print("OK: 4 shards are mutually exclusive and collectively exhaustive (0 overlap, 0 dropped)")
+print(f"OK: {len(filters)} shards are mutually exclusive and collectively exhaustive (0 overlap, 0 dropped)")
 PY

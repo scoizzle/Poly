@@ -291,6 +291,7 @@ public sealed class WorkspaceCompilerTests {
         await Assert.That(diagnostic.Message).Contains("http");
         await Assert.That(diagnostic.Message).Contains("sqlite");
         await Assert.That(diagnostic.Message).Contains("tests");
+        await Assert.That(diagnostic.Message).DoesNotContain("mcp");
     }
 
     [Test]
@@ -311,6 +312,100 @@ public sealed class WorkspaceCompilerTests {
         await Assert.That(diagnostic.Code).IsEqualTo("DSL0004");
         await Assert.That(diagnostic.Message).Contains("billing");
         await Assert.That(diagnostic.Message).Contains("failed to compile");
+    }
+
+    [Test]
+    public async Task Compile_UnusedDomainWithUnexportablePublicShape_StillCompiles() {
+        var result = Compile(("orders.poly", """
+            domain Orders
+
+            public entity Order {
+              Total: Number
+              public action Adjust (a: Number, b: Number) { }
+            }
+            """));
+
+        await Assert.That(result.Succeeded).IsTrue();
+        await Assert.That(File(result, "orders.poly").Domain is not null).IsTrue();
+    }
+
+    [Test]
+    public async Task Compile_LocalEnumClashingWithSiblingContractEnum_IsDmcon001() {
+        const string BillingWithEnum = """
+            domain Billing
+
+            Color: enum { Red, Green }
+
+            public entity Ledger {
+              public action Paint (color: Color) { }
+            }
+            """;
+        const string McpWithLocalEnum = """
+            domain Mcp
+            uses billing
+
+            Color: enum { Blue }
+
+            Meter: entity {
+              Id: Text
+              Paint: action (color: Color) { }
+            }
+
+            Record: bind Billing Paint to Paint color
+            """;
+
+        var result = Compile(("billing.poly", BillingWithEnum), ("mcp.poly", McpWithLocalEnum));
+
+        await Assert.That(File(result, "billing.poly").Succeeded).IsTrue();
+        var mcp = File(result, "mcp.poly");
+        await Assert.That(mcp.Succeeded).IsFalse();
+        await Assert.That(mcp.Diagnostics.Any(diagnostic =>
+            diagnostic.Code == "DMCON001" && diagnostic.IsError
+            && diagnostic.Message.Contains("Enum 'Color'")
+            && diagnostic.Message.Contains("clashes"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Compile_UsedDomainReexportingImportedValueType_FailsOnTheProducer() {
+        const string Alpha = """
+            domain Alpha
+
+            public value Req {
+              Amount: Number
+            }
+
+            public entity Source {
+              public action Submit (request: Req) { }
+            }
+            """;
+        const string Beta = """
+            domain Beta
+            uses alpha
+
+            public entity Box {
+              public action Relay (request: Req) { }
+            }
+            """;
+        const string Gamma = """
+            domain Gamma
+            uses beta
+
+            Thing: entity { Id: Text }
+            """;
+
+        var result = Compile(("alpha.poly", Alpha), ("beta.poly", Beta), ("gamma.poly", Gamma));
+
+        var beta = File(result, "beta.poly");
+        await Assert.That(beta.Succeeded).IsFalse();
+        var betaError = beta.Diagnostics.Single(diagnostic => diagnostic.IsError);
+        await Assert.That(betaError.Code).IsEqualTo("DSL0004");
+        await Assert.That(betaError.Message).Contains("Relay");
+        await Assert.That(betaError.Message).Contains("Req");
+
+        var gamma = File(result, "gamma.poly");
+        await Assert.That(gamma.Succeeded).IsFalse();
+        await Assert.That(gamma.Diagnostics.Single(diagnostic => diagnostic.IsError).Message)
+            .Contains("failed to compile");
     }
 
     [Test]

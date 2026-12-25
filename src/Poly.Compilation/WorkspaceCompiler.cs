@@ -92,6 +92,10 @@ public sealed class WorkspaceCompiler {
         ValidateUses(nodes, docsById);
         ValidateCycles(nodes, docsById);
         PropagateInvalidDependencies(nodes, docsById);
+        var usedSiblingIds = nodes
+            .Where(node => node.Header is not null && !node.Invalid)
+            .SelectMany(node => node.SiblingUses)
+            .ToHashSet(StringComparer.Ordinal);
 
         var results = new CompileResult?[documents.Count];
         foreach (var node in nodes) {
@@ -134,18 +138,33 @@ public sealed class WorkspaceCompiler {
                 continue;
             }
 
+            if (!usedSiblingIds.Contains(node.DomainId!)) {
+                results[node.Index] = unit;
+                continue;
+            }
+
             ImportedContract surface;
             try {
                 surface = _producer.Produce(unit.Domain);
             }
-            catch (Exception ex) {
+            // BOUNDARY: the producer's documented refusal for an unsupported public shape is
+            // InvalidOperationException; any other exception is a bug and must not become a DSL error.
+            catch (InvalidOperationException ex) {
                 var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text).Unplaced(
                     Severities.Error, DiagnosticCodes.Refused,
                     $"Domain '{unit.DomainName ?? node.DomainId}' cannot be exported as a sibling contract: {ex.Message}");
-                results[node.Index] = unit with {
-                    Diagnostics = [.. unit.Diagnostics, diagnostic],
-                    Files = [],
-                };
+                results[node.Index] = FailedWith(unit, diagnostic);
+                failedDomains.Add(node.DomainId!);
+                continue;
+            }
+
+            if (SurfacePayloadProblem(surface) is { } payloadProblem) {
+                var diagnostic = new DiagnosticBuilder(node.Source.File, node.Source.Text).Unplaced(
+                    Severities.Error, DiagnosticCodes.Refused,
+                    $"Domain '{unit.DomainName ?? node.DomainId}' cannot export public action " +
+                    $"'{payloadProblem.Action}' as a sibling contract: payload type '{payloadProblem.Type}' " +
+                    "is not a primitive or a value type/enum on its surface.");
+                results[node.Index] = FailedWith(unit, diagnostic);
                 failedDomains.Add(node.DomainId!);
                 continue;
             }
@@ -203,16 +222,15 @@ public sealed class WorkspaceCompiler {
     }
 
     private void ValidateUses(IReadOnlyList<Node> nodes, IReadOnlyDictionary<string, List<Node>> docsById) {
-        var known = _catalog.KnownIds
-            .Concat(docsById.Keys)
-            .Distinct(StringComparer.Ordinal)
-            .OrderBy(id => id, StringComparer.Ordinal)
-            .ToArray();
-        var knownList = string.Join(", ", known);
-
         foreach (var node in nodes) {
             if (node.Header is not { } header)
                 continue;
+            var known = _catalog.KnownIds
+                .Concat(docsById.Keys.Where(id => !string.Equals(id, node.DomainId, StringComparison.Ordinal)))
+                .Distinct(StringComparer.Ordinal)
+                .OrderBy(id => id, StringComparer.Ordinal)
+                .ToArray();
+            var knownList = string.Join(", ", known);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             var uses = header.Uses;
             var tokens = header.UsesTokens;
@@ -380,6 +398,26 @@ public sealed class WorkspaceCompiler {
 
     private static CompileResult Failed(Node node, IReadOnlyList<CompileDiagnostic> diagnostics) =>
         new(node.Source.File, node.Header?.Name, diagnostics, [], null, null, null, null);
+
+    private static CompileResult FailedWith(CompileResult unit, CompileDiagnostic diagnostic) =>
+        unit with {
+            Diagnostics = [.. unit.Diagnostics, diagnostic],
+            Files = [],
+        };
+
+    private static (string Action, string Type)? SurfacePayloadProblem(ImportedContract surface) {
+        foreach (var endpoint in surface.Endpoints) {
+            var type = endpoint.PayloadType.TypeName;
+            if (type is "Text" or "Number" or "Boolean")
+                continue;
+            if (surface.Types.Any(candidate => string.Equals(candidate.Name, type, StringComparison.Ordinal)))
+                continue;
+            if (surface.Enums.Any(candidate => string.Equals(candidate.Name, type, StringComparison.Ordinal)))
+                continue;
+            return (endpoint.SourceName ?? endpoint.Name, type);
+        }
+        return null;
+    }
 
     private sealed class Node(int index, WorkspaceDocument source) {
         public int Index { get; } = index;

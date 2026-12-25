@@ -113,7 +113,7 @@ internal static class OutlineCommand {
         return items;
 
         void Add(CompileResult result, string file) {
-            if (result.Domain is not { } domain) {
+            if (result.Domain is not { } domain || result.Diagnostics.Any(static diagnostic => diagnostic.IsError)) {
                 var errors = string.Join("; ", result.Diagnostics.Where(static diagnostic => diagnostic.IsError)
                     .Select(static diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
                 throw new PackageInputException($"{file}: cannot outline: {errors}");

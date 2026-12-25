@@ -1,6 +1,9 @@
 using System.Text.Json.Nodes;
 
+using Poly.Extensions.CSharp.Roslyn;
+using Poly.Extensions.Ingestion;
 using Poly.Hosting;
+using Poly.Tests.Ingestion;
 
 namespace Poly.Tests.Hosting;
 
@@ -430,26 +433,42 @@ public class ReviewCommandTests {
             public class Unrelated { public int Reach() => 0; }
             """);
 
+        var request = new SourcePackageRequest("Demo", dir, ["Emitter.Records.cs"], references: RoslynPackage.Core);
+
         var wrongFileQualifier = Run(["refs", "Emitter.Records.Lookup", file]);
         await Assert.That(wrongFileQualifier.Exit).IsEqualTo(1);
         await Assert.That(wrongFileQualifier.Out).IsEmpty();
         await Assert.That(wrongFileQualifier.Err).StartsWith("poly: ");
-        await Assert.That(wrongFileQualifier.Err).Contains("Emitter.Records.Lookup");
         await Assert.That(wrongFileQualifier.Err).Contains("Demo.Emitter.Dispatcher.Lookup");
         await Assert.That(wrongFileQualifier.Err).DoesNotContain("Unrelated");
 
+        var qualifierMiss = Assert.Throws<SymbolNotFoundException>(() =>
+            CSharpReviewQueries.References(request, "Emitter.Records.Lookup"));
+        await Assert.That(qualifierMiss.Query).IsEqualTo("Emitter.Records.Lookup");
+        await Assert.That(qualifierMiss.Candidates).Contains("Demo.Emitter.Dispatcher.Lookup(int)");
+        await Assert.That(qualifierMiss.Candidates.Any(candidate => candidate.Contains("Unrelated"))).IsFalse();
+
         var typo = Run(["refs", "Emitter.Dispatcher.Lookp", file]);
         await Assert.That(typo.Exit).IsEqualTo(1);
-        await Assert.That(typo.Err).Contains("Demo.Emitter.Dispatcher.Lookup");
+        await Assert.That(typo.Out).IsEmpty();
+        await Assert.That(typo.Err).StartsWith("poly: ");
+        var typoMiss = Assert.Throws<SymbolNotFoundException>(() =>
+            CSharpReviewQueries.References(request, "Emitter.Dispatcher.Lookp"));
+        await Assert.That(typoMiss.Query).IsEqualTo("Emitter.Dispatcher.Lookp");
+        await Assert.That(typoMiss.Candidates).Contains("Demo.Emitter.Dispatcher.Lookup(int)");
 
         var resolved = Run(["refs", "Demo.Emitter.Dispatcher.Lookup", file, "--format", "json"]);
         await Assert.That(resolved.Exit).IsEqualTo(0).Because(resolved.Err);
         await Assert.That(JsonNode.Parse(resolved.Out)!["references"]!.AsArray()
             .Any(item => (string)item!["kind"]! == "call")).IsTrue();
 
-        var missing = Run(["refs", "Missing", file]);
+        var missing = Run(["refs", "NoSuchSymbolHere", file]);
         await Assert.That(missing.Exit).IsEqualTo(1);
-        await Assert.That(missing.Err).DoesNotContain("Did you mean");
+        await Assert.That(missing.Out).IsEmpty();
+        await Assert.That(missing.Err).StartsWith("poly: ");
+        var bareMiss = Assert.Throws<SymbolNotFoundException>(() => CSharpReviewQueries.References(request, "NoSuchSymbolHere"));
+        await Assert.That(bareMiss.Query).IsEqualTo("NoSuchSymbolHere");
+        await Assert.That(bareMiss.Candidates).IsEmpty();
     }
 
     [Test]

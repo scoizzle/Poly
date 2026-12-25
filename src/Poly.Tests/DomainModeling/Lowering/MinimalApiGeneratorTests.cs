@@ -228,6 +228,26 @@ public partial class MinimalApiGeneratorTests {
         }
     }
 
+    /// <summary>#1497: a prefixed generated identity is minted by Create and never travels on the
+    /// create DTO or the seed's Create call.</summary>
+    [Test]
+    public async Task CreateDto_ExcludesGeneratedPrefixedIdentity() {
+        var d = ParseDomain("""
+            domain Ids
+            Item: entity {
+              Id: Text unique prefixed("item_")
+              Label: Text
+            }
+            """);
+        var dto = IrUnit(d).FindType("ItemDto");
+        await Assert.That(dto).IsNotNull();
+        await Assert.That(dto!.FindProperty("Id")).IsNull();
+        await Assert.That(dto.FindProperty("Label")).IsNotNull();
+        var rendered = Render(d);
+        await Assert.That(rendered).DoesNotContain("dto.Id");
+        await Assert.That(rendered).Contains("Ids.Item.Create(");
+    }
+
     /// <summary>#641: an entity whose create DTO would have no members takes no body parameter. The
     /// route used to bind <c>CartDto</c> and never declare the record, so the generated Web project
     /// did not compile (CS0246) while poly reported success.</summary>

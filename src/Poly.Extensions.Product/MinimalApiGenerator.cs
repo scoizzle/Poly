@@ -114,13 +114,15 @@ public sealed partial class MinimalApiGenerator {
     private IReadOnlyList<CreateSlot> GetRequiredScalarSlots(Entity entity) =>
         [.. GetCreateSlots(entity).Where(s => s is { Shape: CreateSlotShape.Scalar, Kind: CreateSlotKind.Required })];
 
-    /// <summary>Every scalar create slot: Required, Defaulted and Optional. These are the create DTO's members
-    /// (#588) — a Defaulted member's null takes the authored default, an Optional member's null is stored.</summary>
+    /// <summary>Every caller-supplied scalar create slot: Required, Defaulted and Optional. These are the create DTO's members
+    /// (#588) — a Defaulted member's null takes the authored default, an Optional member's null is stored. A Generated
+    /// slot is minted by Create and never travels on the transport contract.</summary>
     private IReadOnlyList<CreateSlot> GetScalarSlots(Entity entity) =>
-        [.. GetCreateSlots(entity).Where(s => s.Shape == CreateSlotShape.Scalar)];
+        [.. GetCreateSlots(entity).Where(s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })];
 
     private bool HasCreateDto(Entity entity) =>
-        GetCreateSlots(entity).Any(s => s.Shape == CreateSlotShape.Scalar) || GetRequiredLinkSlots(entity).Count > 0;
+        GetCreateSlots(entity).Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })
+        || GetRequiredLinkSlots(entity).Count > 0;
 
     /// <summary>A Required link: a Required singular-navigation create slot, which the POST body carries as the target's key.</summary>
     internal static bool IsRequiredLink(CreateSlot slot) =>
@@ -143,6 +145,8 @@ public sealed partial class MinimalApiGenerator {
         bool passAllScalars = false) {
         var args = new Dictionary<string, Node>(StringComparer.Ordinal);
         foreach (var slot in GetCreateSlots(entity)) {
+            if (slot.Kind == CreateSlotKind.Generated)
+                continue;
             if (link is not null && IsRequiredLink(slot)) {
                 args[DomainTypeMapping.ToCamelCase(slot.Name)] = link(slot);
                 continue;

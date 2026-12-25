@@ -27,10 +27,20 @@ internal sealed class ConstraintQualityAnalyzer : INodeAnalyzer {
     }
 
     private static void ValidateDomainFixedPoint(AnalysisContext context, Domain domain) {
-        var lookup = context.GetTypeLookup();
-        if (lookup is null) return;
-
-        // Inheritance removed — no parent-entity fixed-point validation needed.
+        // A prefixed identity is minted at create; an initial-stage entry assign would overwrite it
+        // (and ComputeCreateSlots would drop the generated slot entirely), so refuse the conflict here.
+        foreach (var entity in domain.Types.OfType<Entity>()) {
+            if (entity.Stages.Count == 0) continue;
+            var entryAssigned = EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(entity);
+            foreach (var property in entity.Properties) {
+                if (!property.Constraints.OfType<PrefixedConstraint>().Any()) continue;
+                if (!entryAssigned.Contains(property.Name)) continue;
+                context.ReportError(
+                    property,
+                    $"Property '{property.Name}' is 'prefixed(...)' and cannot also be assigned by the initial stage entry; the generated value is minted at create.",
+                    DomainModelDiagnosticCodes.ConstraintSatisfiability);
+            }
+        }
     }
 
     private static void ValidatePropertyConstraints(AnalysisContext context, Property property) {
@@ -42,9 +52,69 @@ internal sealed class ConstraintQualityAnalyzer : INodeAnalyzer {
         ValidatePatternSyntax(context, property, constraints);
         ValidateEqualitySatisfiability(context, property, constraints);
         ValidateJointConstraintSatisfiability(context, property, constraints);
+        ValidatePrefixedConstraint(context, property, constraints);
         ValidateConstraintTypeCompatibility(context, property, constraints);
         ValidateDefaultWithinConstraints(context, property, constraints);
         NoteUnprojectedStorageConstraints(context, property, constraints);
+    }
+
+    /// <summary>
+    /// <c>prefixed("…")</c> is a create-time minted Text identity: it requires a text type, a
+    /// non-empty prefix, and cannot be combined with a default or optional marker.
+    /// </summary>
+    private static void ValidatePrefixedConstraint(
+        AnalysisContext context, Property property, IReadOnlyList<Constraint> constraints) {
+        var prefixed = constraints.OfType<PrefixedConstraint>().ToList();
+        if (prefixed.Count == 0) return;
+
+        foreach (var p in prefixed) {
+            if (p.Prefix.Length == 0) {
+                context.ReportError(
+                    property,
+                    $"Property '{property.Name}' has a PrefixedConstraint with an empty prefix; prefixed(...) requires a non-empty prefix.",
+                    DomainModelDiagnosticCodes.ConstraintSatisfiability);
+            }
+        }
+
+        var resolved = context.GetMetadata<ResolvedTypeReferenceMetadata>(property.Type);
+        if (resolved?.Type is { } declaredType
+            && declaredType is not PrimitiveType { Semantics: PrimitiveSemantics.Text }) {
+            context.ReportError(
+                property,
+                $"Property '{property.Name}' has a PrefixedConstraint but its type '{property.Type.TypeName}' does not resolve to a text type.",
+                DomainModelDiagnosticCodes.SemanticTypeCompatibility);
+        }
+
+        if (constraints.Any(static c => c is DefaultValueConstraint)) {
+            context.ReportError(
+                property,
+                $"Property '{property.Name}' cannot combine 'prefixed(...)' with 'default(...)': the generated value is minted at create, not defaulted.",
+                DomainModelDiagnosticCodes.ConstraintSatisfiability);
+        }
+
+        if (constraints.Any(static c => c is OptionalConstraint)) {
+            context.ReportError(
+                property,
+                $"Property '{property.Name}' cannot combine 'prefixed(...)' with 'optional': a generated value is always minted at create.",
+                DomainModelDiagnosticCodes.ConstraintSatisfiability);
+        }
+
+        if (constraints.Any(static c => c is PatternConstraint or EqualityConstraint)) {
+            context.ReportError(
+                property,
+                $"Property '{property.Name}' cannot combine 'prefixed(...)' with 'pattern(...)' or 'equals(...)': the minted value is not author-controlled.",
+                DomainModelDiagnosticCodes.ConstraintSatisfiability);
+        }
+
+        foreach (var length in constraints.OfType<LengthConstraint>()) {
+            var mintedLength = prefixed[0].Prefix.Length + 32;
+            if (mintedLength < length.MinLength || mintedLength > length.MaxLength) {
+                context.ReportError(
+                    property,
+                    $"Property '{property.Name}' prefixed(...) mints a {mintedLength}-character value (prefix + 32 hex characters), outside {ConstraintValidation.Describe(length)}.",
+                    DomainModelDiagnosticCodes.ConstraintSatisfiability);
+            }
+        }
     }
 
     /// <summary>

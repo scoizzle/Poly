@@ -122,6 +122,20 @@ public class HttpFileGeneratorTests {
     }
 
     [Test]
+    public async Task CreateSample_OmitsGeneratedPrefixedIdentity() {
+        var http = Render(ParseDomain("""
+            domain Ids
+            Item: entity {
+              Id: Text unique prefixed("item_")
+              Label: Text
+            }
+            """));
+
+        await Assert.That(http).Contains("\"Label\": \"sample\"");
+        await Assert.That(http).DoesNotContain("\"Id\"");
+    }
+
+    [Test]
     public async Task SectionHeader_EnglishPlural() {
         // S19: the demo.http section label and request routes pluralize with English rules.
         var http = Render(ParseDomain("""

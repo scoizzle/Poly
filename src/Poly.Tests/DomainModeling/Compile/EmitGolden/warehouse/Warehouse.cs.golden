@@ -98,16 +98,22 @@ internal class Warehouse : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfAdjustCapacity(long delta)
     {
-        var __assignValue0 = this.Capacity + delta;
-        if (__assignValue0 < 1L)
+        var __arithLeft0 = this.Capacity;
+        var __arithRight1 = delta;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Warehouse.AdjustCapacity"));
+        }
+        var __assignValue2 = __arithLeft0 + __arithRight1;
+        if (__assignValue2 < 1L)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Capacity' must be >= 1.", "Warehouse.Capacity"));
         }
-        if (__assignValue0 > 10000L)
+        if (__assignValue2 > 10000L)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Capacity' must be <= 10000.", "Warehouse.Capacity"));
         }
-        this.Capacity = __assignValue0;
+        this.Capacity = __assignValue2;
         return DomainResult.Success();
     }
     internal DomainResult SetStatus(TruckStatus status)

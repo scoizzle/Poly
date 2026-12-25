@@ -522,6 +522,32 @@ public class ConstantFoldingProviderTests {
         await AssertFolds(new Multiply(new Constant(decimal.MaxValue), new Constant(1m)), decimal.MaxValue);
     }
 
+    /// <summary>
+    /// #624: domain Number is <c>long</c>, whose overflow fails closed at run time. Constant folding declines
+    /// every overflowing long <c>+ - *</c> and unary <c>-</c> (so the lowered guard reports the failure instead
+    /// of a wrapped constant), while the non-overflow twins still fold. Decimal add/sub/multiply overflow already
+    /// declines through the declared operator and must keep doing so; <c>-decimal.MinValue</c> is in range.
+    /// </summary>
+    [Test]
+    public async Task Int64AndDecimalOverflow_Decline_AndTheirTwinsFold() {
+        await AssertDoesNotFold(new Add(new Constant(long.MaxValue), new Constant(1L)));
+        await AssertDoesNotFold(new Add(new Constant(long.MinValue), new Constant(-1L)));
+        await AssertDoesNotFold(new Subtract(new Constant(long.MinValue), new Constant(1L)));
+        await AssertDoesNotFold(new Subtract(new Constant(long.MaxValue), new Constant(-1L)));
+        await AssertDoesNotFold(new Multiply(new Constant(long.MinValue), new Constant(-1L)));
+        await AssertDoesNotFold(new Multiply(new Constant(long.MaxValue), new Constant(2L)));
+        await AssertDoesNotFold(new UnaryMinus(new Constant(long.MinValue)));
+        await AssertDoesNotFold(new Add(new Constant(decimal.MaxValue), new Constant(1m)));
+        await AssertDoesNotFold(new Subtract(new Constant(decimal.MinValue), new Constant(1m)));
+        await AssertDoesNotFold(new Multiply(new Constant(decimal.MaxValue), new Constant(2L)));
+        await AssertFolds(new Add(new Constant(1L), new Constant(2L)), 3L);
+        await AssertFolds(new Subtract(new Constant(1L), new Constant(2L)), -1L);
+        await AssertFolds(new Multiply(new Constant(long.MaxValue), new Constant(1L)), long.MaxValue);
+        await AssertFolds(new UnaryMinus(new Constant(-5L)), 5L);
+        await AssertFolds(new UnaryMinus(new Constant(decimal.MinValue)), decimal.MaxValue);
+        await AssertFolds(new Multiply(new Constant(decimal.MaxValue), new Constant(1m)), decimal.MaxValue);
+    }
+
     /// <summary>Temporal arithmetic and unary minus stay unfolded (T-10 owns them); temporal equality beside them folds.</summary>
     [Test]
     public async Task TemporalArithmetic_DoesNotFold_AndTemporalEqualityDoes() {

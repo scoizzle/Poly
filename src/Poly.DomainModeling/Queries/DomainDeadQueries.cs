@@ -65,6 +65,7 @@ public static class DomainDeadQueries {
             foreach (var property in entity.Properties.Where(property =>
                 !assigned.Contains(property.Name)
                 && !createInitialized.Contains(property.Name)
+                && !property.Constraints.Any(static c => c is PrefixedConstraint)
                 && !EntityStructureAnalyzer.IsRequired(property))) {
                 properties.Add(new DomainDeadIssue(
                     NeverAssignedProperty, entity.Name, null, property.Name,
@@ -101,7 +102,7 @@ public static class DomainDeadQueries {
         var initialized = domain.Types.OfType<Entity>().ToDictionary(
             e => e.Name,
             e => e.Properties
-                .Where(property => property.Constraints.Any(static c => c is DefaultValueConstraint))
+                .Where(property => property.Constraints.Any(static c => c is DefaultValueConstraint or PrefixedConstraint))
                 .Select(property => property.Name)
                 .ToHashSet(StringComparer.Ordinal),
             StringComparer.Ordinal);

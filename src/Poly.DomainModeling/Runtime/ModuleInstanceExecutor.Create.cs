@@ -1,6 +1,7 @@
 using Poly.DomainModeling.Runtime.Support;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Runtime;
@@ -64,6 +65,12 @@ public sealed partial class ModuleInstanceExecutor {
                         throw HostArgument(
                             $"Property '{declared.Name}' for entity '{entityName}' is set by the entry effect of "
                             + $"initial stage '{initialStage.Name}', so it cannot be supplied at create; omit it.",
+                            $"{entityName}.{declared.Name}");
+                    if (declared is not null
+                        && declared.Constraints.Any(static c => c is PrefixedConstraint))
+                        throw HostArgument(
+                            $"Property '{declared.Name}' for entity '{entityName}' is minted at create by "
+                            + "'prefixed(...)', so it cannot be supplied at create; omit it.",
                             $"{entityName}.{declared.Name}");
                     throw HostArgument($"Unknown property '{key}' for entity '{entityName}'.",
                         $"{entityName}.{key}");

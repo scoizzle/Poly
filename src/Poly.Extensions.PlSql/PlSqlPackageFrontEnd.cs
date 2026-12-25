@@ -5,10 +5,10 @@ using System.Text;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.Extensions.Ingestion;
-using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.PlSql.Binding;
 using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql;

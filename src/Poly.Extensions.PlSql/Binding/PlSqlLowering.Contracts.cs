@@ -1,6 +1,5 @@
-using Poly.Interpretation.Contracts;
-
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Contracts;
 
 namespace Poly.Extensions.PlSql.Binding;
 

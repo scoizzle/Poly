@@ -59,16 +59,22 @@ internal class Folio : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'PostRoomNight' requires stage 'Open' on entity 'Folio'.", "Folio.PostRoomNight", "Open"));
         }
-        var __assignValue0 = this.Balance + amount;
-        if (__assignValue0 < 0m)
+        var __arithLeft0 = this.Balance;
+        var __arithRight1 = amount;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostRoomNight"));
+        }
+        var __assignValue2 = __arithLeft0 + __arithRight1;
+        if (__assignValue2 < 0m)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
         }
-        if (__assignValue0 > 1000000m)
+        if (__assignValue2 > 1000000m)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
         }
-        this.Balance = __assignValue0;
+        this.Balance = __assignValue2;
         return DomainResult.Success();
     }
     internal DomainResult PostCharge(long amount)
@@ -101,16 +107,22 @@ internal class Folio : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'PostCharge' requires stage 'Open' on entity 'Folio'.", "Folio.PostCharge", "Open"));
         }
-        var __assignValue0 = this.Balance + amount;
-        if (__assignValue0 < 0m)
+        var __arithLeft0 = this.Balance;
+        var __arithRight1 = amount;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostCharge"));
+        }
+        var __assignValue2 = __arithLeft0 + __arithRight1;
+        if (__assignValue2 < 0m)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
         }
-        if (__assignValue0 > 1000000m)
+        if (__assignValue2 > 1000000m)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
         }
-        this.Balance = __assignValue0;
+        this.Balance = __assignValue2;
         return DomainResult.Success();
     }
     internal DomainResult Settle()

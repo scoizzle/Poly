@@ -16,6 +16,7 @@ public static class RuntimeSupport {
             .. DomainResultSupport.Build(),
             .. ActionScopeSupport.Build(),
             .. PortSupport.Build(),
+            ArithmeticOverflowSupport.Definition(),
         ]);
 
     /// <summary>Every support type definition, in dependency-neutral declaration order.</summary>

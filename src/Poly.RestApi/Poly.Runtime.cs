@@ -595,3 +595,54 @@ public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
         return Poly.Runtime.KeyCodec.Canonical(entity, property, value);
     }
 }
+
+public static class ArithmeticOverflow
+{
+    public static bool AddOverflows(long left, long right) => right > 0L && left > 9223372036854775807L - right || right < 0L && left < long.MinValue - right;
+    public static bool SubtractOverflows(long left, long right) => right > 0L && left < long.MinValue + right || right < 0L && left > 9223372036854775807L + right;
+    public static bool MultiplyOverflows(long left, long right)
+    {
+        if (left == 0L || right == 0L)
+        {
+            return false;
+        }
+        if (right == -1L)
+        {
+            return left == long.MinValue;
+        }
+        if (left == -1L)
+        {
+            return right == long.MinValue;
+        }
+        if (right > 0L)
+        {
+            return left > 9223372036854775807L / right || left < long.MinValue / right;
+        }
+        else
+        {
+            return left > long.MinValue / right || left < 9223372036854775807L / right;
+        }
+    }
+    public static bool NegateOverflows(long value) => value == long.MinValue;
+    public static bool AddOverflows(decimal left, decimal right) => right > 0m && left > 79228162514264337593543950335m - right || right < 0m && left < -79228162514264337593543950335m - right;
+    public static bool SubtractOverflows(decimal left, decimal right) => right > 0m && left < -79228162514264337593543950335m + right || right < 0m && left > 79228162514264337593543950335m + right;
+    public static bool MultiplyOverflows(decimal left, decimal right)
+    {
+        try
+        {
+            var __product = (decimal)(left * right);
+            return __product > 79228162514264337593543950335m || __product < -79228162514264337593543950335m;
+        }
+        catch (System.OverflowException)
+        {
+            return true;
+        }
+    }
+    public static bool AddOverflows(long? left, long? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.AddOverflows(left.Value, right.Value);
+    public static bool SubtractOverflows(long? left, long? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.SubtractOverflows(left.Value, right.Value);
+    public static bool MultiplyOverflows(long? left, long? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(left.Value, right.Value);
+    public static bool NegateOverflows(long? value) => value.HasValue && Poly.Runtime.ArithmeticOverflow.NegateOverflows(value.Value);
+    public static bool AddOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.AddOverflows(left.Value, right.Value);
+    public static bool SubtractOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.SubtractOverflows(left.Value, right.Value);
+    public static bool MultiplyOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(left.Value, right.Value);
+}

@@ -23,7 +23,7 @@ public sealed partial class DomainExpressionLoweringPass {
             return lowered;
         var left = Route(a.Left);
         var right = Route(a.Right);
-        return LoweredExpression.Combine([left, right], new SN.Add(left.Value, right.Value));
+        return LowerCheckedArithmetic(a, left, right, CheckedArithmetic.Add, "AddOverflows");
     }
 
     protected override LoweredExpression Subtract(Subtract s) {
@@ -31,13 +31,13 @@ public sealed partial class DomainExpressionLoweringPass {
             return lowered;
         var left = Route(s.Left);
         var right = Route(s.Right);
-        return LoweredExpression.Combine([left, right], new SN.Subtract(left.Value, right.Value));
+        return LowerCheckedArithmetic(s, left, right, CheckedArithmetic.Subtract, "SubtractOverflows");
     }
 
     protected override LoweredExpression Multiply(Multiply m) {
         var left = Route(m.Left);
         var right = Route(m.Right);
-        return LoweredExpression.Combine([left, right], new SN.Multiply(left.Value, right.Value));
+        return LowerCheckedArithmetic(m, left, right, CheckedArithmetic.Multiply, "MultiplyOverflows");
     }
 
     protected override LoweredExpression Divide(Divide d) {
@@ -48,7 +48,151 @@ public sealed partial class DomainExpressionLoweringPass {
 
     protected override LoweredExpression Negate(Negate n) {
         var operand = Route(n.Operand);
-        return LoweredExpression.Combine([operand], new SN.UnaryMinus(operand.Value));
+        var kind = ArithmeticKindOf(n);
+        if (kind is not NumericKind.Integer64 || NegateCannotOverflow(operand.Value))
+            return LoweredExpression.Combine([operand], new SN.UnaryMinus(operand.Value));
+
+        var statements = new List<Node>([.. operand.Statements]);
+        var variables = new List<Variable>([.. operand.Variables]);
+        var operandLocal = _names.Next("arithOperand");
+        variables.Add(operandLocal);
+        statements.Add(new Assignment(operandLocal, operand.Value));
+        statements.Add(new IfStatement(
+            GuardCall("NegateOverflows", operandLocal),
+            new Block([Failure("integer overflow in negation", nameof(OverflowException))])));
+        return new LoweredExpression(statements, variables, new SN.UnaryMinus(operandLocal));
+    }
+
+    private enum CheckedArithmetic {
+        Add,
+        Subtract,
+        Multiply,
+    }
+
+    /// <summary>
+    /// #624: domain Number (<c>long</c>) and Decimal <c>+ - *</c> fail closed on overflow instead of
+    /// wrapping (Number) or throwing a raw <see cref="OverflowException"/> (Decimal). A provably safe
+    /// constant expression or an identity such as <c>x + 0</c>, <c>x * 1</c> or <c>x * 0</c> keeps the
+    /// plain operation. Otherwise each operand is evaluated once into a fresh local, the shared
+    /// <c>Poly.Runtime.ArithmeticOverflow</c> predicate guards the result before the consuming statement,
+    /// and the guard returns <see cref="FailureKind.Arithmetic"/> through <see cref="FailureLowering"/>
+    /// (or throws <see cref="OverflowException"/> in a body with no result channel, as policy does).
+    /// </summary>
+    private LoweredExpression LowerCheckedArithmetic(
+        DomainExpression node, LoweredExpression left, LoweredExpression right,
+        CheckedArithmetic op, string guardMethod) {
+        var kind = ArithmeticKindOf(node);
+        if (kind is not (NumericKind.Integer64 or NumericKind.Decimal)
+            || CheckedArithmeticCannotOverflow(op, kind.Value, left.Value, right.Value)) {
+            return LoweredExpression.Combine([left, right], RawCheckedOperation(op, left.Value, right.Value));
+        }
+
+        var statements = new List<Node>();
+        var variables = new List<Variable>();
+        statements.AddRange(left.Statements);
+        variables.AddRange(left.Variables);
+        var leftLocal = _names.Next("arithLeft");
+        variables.Add(leftLocal);
+        statements.Add(new Assignment(leftLocal, left.Value));
+        statements.AddRange(right.Statements);
+        variables.AddRange(right.Variables);
+        var rightLocal = _names.Next("arithRight");
+        variables.Add(rightLocal);
+        statements.Add(new Assignment(rightLocal, right.Value));
+        statements.Add(new IfStatement(
+            GuardCall(guardMethod, leftLocal, rightLocal),
+            new Block([Failure(OverflowMessage(op, kind.Value), nameof(OverflowException))])));
+        return new LoweredExpression(statements, variables,
+            RawCheckedOperation(op, leftLocal, rightLocal));
+    }
+
+    private static Node RawCheckedOperation(CheckedArithmetic op, Node left, Node right) => op switch {
+        CheckedArithmetic.Add => new SN.Add(left, right),
+        CheckedArithmetic.Subtract => new SN.Subtract(left, right),
+        CheckedArithmetic.Multiply => new SN.Multiply(left, right),
+        _ => throw new InvalidOperationException($"Unknown checked arithmetic '{op}'."),
+    };
+
+    private static Node GuardCall(string method, params Node[] arguments) =>
+        new SN.Invoke(new Member(new TypeReference("Poly.Runtime.ArithmeticOverflow"), method), arguments);
+
+    private static string OverflowMessage(CheckedArithmetic op, NumericKind kind) =>
+        $"{(kind is NumericKind.Decimal ? "decimal" : "integer")} overflow in " + op switch {
+            CheckedArithmetic.Add => "addition",
+            CheckedArithmetic.Subtract => "subtraction",
+            CheckedArithmetic.Multiply => "multiplication",
+            _ => throw new InvalidOperationException($"Unknown checked arithmetic '{op}'."),
+        };
+
+    private static bool NegateCannotOverflow(Node operand) => operand switch {
+        Constant { Value: long value } => value != long.MinValue,
+        Constant { Value: int value } => value != int.MinValue,
+        _ => false,
+    };
+
+    private static bool CheckedArithmeticCannotOverflow(
+        CheckedArithmetic op, NumericKind kind, Node left, Node right) {
+        if (op is CheckedArithmetic.Add && (IsConstantValue(left, 0m) || IsConstantValue(right, 0m)))
+            return true;
+        if (op is CheckedArithmetic.Subtract && IsConstantValue(right, 0m))
+            return true;
+        if (op is CheckedArithmetic.Multiply
+            && (IsConstantValue(left, 0m) || IsConstantValue(left, 1m)
+                || IsConstantValue(right, 0m) || IsConstantValue(right, 1m)))
+            return true;
+        if (kind is NumericKind.Integer64
+            && TryConstantLong(left, out var leftLong) && TryConstantLong(right, out var rightLong)) {
+            try {
+                _ = op switch {
+                    CheckedArithmetic.Add => checked(leftLong + rightLong),
+                    CheckedArithmetic.Subtract => checked(leftLong - rightLong),
+                    CheckedArithmetic.Multiply => checked(leftLong * rightLong),
+                    _ => throw new InvalidOperationException($"Unknown checked arithmetic '{op}'."),
+                };
+                return true;
+            }
+            catch (OverflowException) {
+                return false;
+            }
+        }
+        if (kind is NumericKind.Decimal
+            && TryConstantDecimal(left, out var leftDecimal) && TryConstantDecimal(right, out var rightDecimal)) {
+            try {
+                _ = op switch {
+                    CheckedArithmetic.Add => leftDecimal + rightDecimal,
+                    CheckedArithmetic.Subtract => leftDecimal - rightDecimal,
+                    CheckedArithmetic.Multiply => leftDecimal * rightDecimal,
+                    _ => throw new InvalidOperationException($"Unknown checked arithmetic '{op}'."),
+                };
+                return true;
+            }
+            catch (OverflowException) {
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsConstantValue(Node node, decimal value) =>
+        node is Constant { Value: long l } && l == value
+        || node is Constant { Value: int i } && i == value
+        || node is Constant { Value: decimal d } && d == value;
+
+    private static bool TryConstantLong(Node node, out long value) {
+        switch (node) {
+            case Constant { Value: long l }: value = l; return true;
+            case Constant { Value: int i }: value = i; return true;
+            default: value = 0; return false;
+        }
+    }
+
+    private static bool TryConstantDecimal(Node node, out decimal value) {
+        switch (node) {
+            case Constant { Value: decimal d }: value = d; return true;
+            case Constant { Value: long l }: value = l; return true;
+            case Constant { Value: int i }: value = i; return true;
+            default: value = 0m; return false;
+        }
     }
 
     protected override LoweredExpression Modulo(Modulo m) {
@@ -118,8 +262,16 @@ public sealed partial class DomainExpressionLoweringPass {
         isModulo ? new SN.Modulo(left, right) : new SN.Divide(left, right);
 
     private NumericKind? ArithmeticKindOf(DomainExpression node) {
-        var binary = _analysis.GetMetadata<TypedExpressionMetadata>(node)?.Binary;
-        return binary?.Kind is NumericKind.Integer64 or NumericKind.Decimal ? binary.Kind : null;
+        var typed = _analysis.GetMetadata<TypedExpressionMetadata>(node);
+        if (typed?.Binary?.Kind is NumericKind.Integer64 or NumericKind.Decimal)
+            return typed.Binary.Kind;
+        return typed?.Type.Definition is { } definition
+            ? DomainTypeSystem.WordOf(definition) switch {
+                "Number" or "Int32" => NumericKind.Integer64,
+                "Decimal" => NumericKind.Decimal,
+                _ => null,
+            }
+            : null;
     }
 
     private static decimal? ConstantNumber(Node node) => node switch {

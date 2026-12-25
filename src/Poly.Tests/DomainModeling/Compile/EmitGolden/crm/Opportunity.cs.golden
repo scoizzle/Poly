@@ -377,23 +377,35 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
-            var __assignValue0 = this.Amount + qty * sku.ListPrice;
-            if (__assignValue0 < 0m)
+            var __arithLeft2 = this.Amount;
+            var __arithLeft0 = qty;
+            var __arithRight1 = sku.ListPrice;
+            if (Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(__arithLeft0, __arithRight1))
+            {
+                return DomainResult<Line>.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in multiplication", "Opportunity.AddLine"));
+            }
+            var __arithRight3 = __arithLeft0 * __arithRight1;
+            if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
+            {
+                return DomainResult<Line>.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Opportunity.AddLine"));
+            }
+            var __assignValue4 = __arithLeft2 + __arithRight3;
+            if (__assignValue4 < 0m)
             {
                 return DomainResult<Line>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be >= 0.", "Opportunity.Amount"));
             }
-            if (__assignValue0 > 100000000m)
+            if (__assignValue4 > 100000000m)
             {
                 return DomainResult<Line>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be <= 100000000.", "Opportunity.Amount"));
             }
-            this.Amount = __assignValue0;
-            var __create1 = this.CreateLines(qty, sku.ListPrice, sku);
-            if (!__create1.IsSuccess)
+            this.Amount = __assignValue4;
+            var __create5 = this.CreateLines(qty, sku.ListPrice, sku);
+            if (!__create5.IsSuccess)
             {
-                return DomainResult<Line>.Failure(__create1.Error!.At("Opportunity.AddLine"));
+                return DomainResult<Line>.Failure(__create5.Error!.At("Opportunity.AddLine"));
             }
-            var __created2 = __create1.Value;
-            return DomainResult<Line>.Success(__created2);
+            var __created6 = __create5.Value;
+            return DomainResult<Line>.Success(__created6);
         }
         return DomainResult<Line>.Failure(Poly.Runtime.DomainFailure.Stage("'AddLine' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.AddLine"));
     }

@@ -157,7 +157,13 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'MarkChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.MarkChildBusy", "InService"));
         }
-        this.BusySections = this.BusySections + 1L;
+        var __arithLeft0 = this.BusySections;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Hall.MarkChildBusy"));
+        }
+        this.BusySections = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult ClearChildBusy()
@@ -190,7 +196,13 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'ClearChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.ClearChildBusy", "InService"));
         }
-        this.BusySections = this.BusySections - 1L;
+        var __arithLeft0 = this.BusySections;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Hall.ClearChildBusy"));
+        }
+        this.BusySections = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult TakeOffline()

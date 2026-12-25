@@ -1031,6 +1031,10 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
     };
 
     private static object? ApplyNumber<T>(OperatorKind kind, T a, object? y) where T : INumber<T> {
+        if (typeof(T) == typeof(long))
+            return ApplyInt64(kind,
+                Convert.ToInt64(a, CultureInfo.InvariantCulture),
+                y is null ? null : Convert.ToInt64(y, CultureInfo.InvariantCulture));
         if (kind is OperatorKind.UnaryMinus)
             return unchecked(-a);
         var b = (T)y!;
@@ -1038,6 +1042,32 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             OperatorKind.Add => unchecked(a + b),
             OperatorKind.Subtract => unchecked(a - b),
             OperatorKind.Multiply => unchecked(a * b),
+            OperatorKind.Divide => a / b,
+            OperatorKind.Modulo => a % b,
+            OperatorKind.Equal => a == b,
+            OperatorKind.NotEqual => a != b,
+            OperatorKind.LessThan => a < b,
+            OperatorKind.LessThanOrEqual => a <= b,
+            OperatorKind.GreaterThan => a > b,
+            OperatorKind.GreaterThanOrEqual => a >= b,
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// #624: domain Number is <c>long</c>, and its <c>+ - *</c> and unary <c>-</c> fail closed on overflow.
+    /// Constant folding agrees by declining an overflowing long operation (the checked arithmetic throws
+    /// and <see cref="TryEvaluate"/> declines) instead of replacing it with a wrapped value; the lowered
+    /// tree's runtime guard then reports the failure. Other CLR widths keep their unchecked wrap.
+    /// </summary>
+    private static object? ApplyInt64(OperatorKind kind, long a, object? y) {
+        if (kind is OperatorKind.UnaryMinus)
+            return checked(-a);
+        var b = (long)y!;
+        return kind switch {
+            OperatorKind.Add => checked(a + b),
+            OperatorKind.Subtract => checked(a - b),
+            OperatorKind.Multiply => checked(a * b),
             OperatorKind.Divide => a / b,
             OperatorKind.Modulo => a % b,
             OperatorKind.Equal => a == b,

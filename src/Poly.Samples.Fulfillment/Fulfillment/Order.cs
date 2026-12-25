@@ -192,6 +192,7 @@ public class Order : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfReprice()
     {
+        decimal __match6 = default(decimal);
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reprice' requires stage 'Draft' on entity 'Order'.", "Order.Reprice", "Draft"));
@@ -214,18 +215,63 @@ public class Order : Poly.Runtime.IActionScoped
             __result1 = __result1 + __item0.Amount;
         }
         this.Subtotal = __result1;
-        this.Discount = System.Math.Round((this.Subtotal >= 1000L ? this.Subtotal * 0.1m : (this.Subtotal >= 500L ? this.Subtotal * 0.05m : (decimal)0L)), 2, System.MidpointRounding.AwayFromZero);
-        var __assignValue2 = (this.Level == ServiceLevel.Overnight ? 45.5m : (this.Level == ServiceLevel.Express ? 19.95m : (this.Subtotal >= 100L ? (decimal)0L : 7.5m)));
-        if (__assignValue2 < 0m)
+        {
+            if (this.Subtotal >= 1000L)
+            {
+                var __arithLeft2 = this.Subtotal;
+                var __arithRight3 = 0.1m;
+                if (Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(__arithLeft2, __arithRight3))
+                {
+                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in multiplication", "Order.Reprice"));
+                }
+                __match6 = __arithLeft2 * __arithRight3;
+            }
+            else
+            {
+                {
+                    if (this.Subtotal >= 500L)
+                    {
+                        var __arithLeft4 = this.Subtotal;
+                        var __arithRight5 = 0.05m;
+                        if (Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(__arithLeft4, __arithRight5))
+                        {
+                            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in multiplication", "Order.Reprice"));
+                        }
+                        __match6 = __arithLeft4 * __arithRight5;
+                    }
+                    else
+                    {
+                        {
+                            __match6 = (decimal)0L;
+                        }
+                    }
+                }
+            }
+        }
+        this.Discount = System.Math.Round(__match6, 2, System.MidpointRounding.AwayFromZero);
+        var __assignValue7 = (this.Level == ServiceLevel.Overnight ? 45.5m : (this.Level == ServiceLevel.Express ? 19.95m : (this.Subtotal >= 100L ? (decimal)0L : 7.5m)));
+        if (__assignValue7 < 0m)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Shipping' must be >= 0.", "Order.Shipping"));
         }
-        if (__assignValue2 > 1000m)
+        if (__assignValue7 > 1000m)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Shipping' must be <= 1000.", "Order.Shipping"));
         }
-        this.Shipping = __assignValue2;
-        this.Total = this.Subtotal - this.Discount + this.Shipping;
+        this.Shipping = __assignValue7;
+        var __arithLeft8 = this.Subtotal;
+        var __arithRight9 = this.Discount;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft8, __arithRight9))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in subtraction", "Order.Reprice"));
+        }
+        var __arithLeft10 = __arithLeft8 - __arithRight9;
+        var __arithRight11 = this.Shipping;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft10, __arithRight11))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Order.Reprice"));
+        }
+        this.Total = __arithLeft10 + __arithRight11;
         if (this.CurrentStage == OrderStage.Draft)
         {
             if (!this.SubtotalInRange())
@@ -479,7 +525,16 @@ public class Order : Poly.Runtime.IActionScoped
         return DomainResult.Success();
     }
     public bool HasLines() => this.Lines.Count > 0;
-    public bool WithinCredit() => this.Customer != null && this.Customer != null && this.Customer!.Owed + this.Total <= this.Customer!.CreditLimit;
+    public bool WithinCredit()
+    {
+        var __arithLeft0 = this.Customer!.Owed;
+        var __arithRight1 = this.Total;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            throw new System.OverflowException("decimal overflow in addition");
+        }
+        return this.Customer != null && this.Customer != null && __arithLeft0 + __arithRight1 <= this.Customer!.CreditLimit;
+    }
     public bool SubtotalInRange() => this.Subtotal >= 0L && this.Subtotal <= 1000000L;
     public bool DiscountInRange() => this.Discount >= 0L && this.Discount <= 1000000L;
     public bool TotalInRange() => this.Total >= 0L && this.Total <= 1000000L;

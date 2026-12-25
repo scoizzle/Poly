@@ -501,31 +501,61 @@ internal class Account : Poly.Runtime.IActionScoped
     internal DomainResult WhenEachOpportunityWon()
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.WonCount = this.WonCount + 1L;
+        var __arithLeft0 = this.WonCount;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Account"));
+        }
+        this.WonCount = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachOpportunityPropose(Opportunity deal)
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.OpenPipeline = this.OpenPipeline + deal.Amount;
+        var __arithLeft0 = this.OpenPipeline;
+        var __arithRight1 = deal.Amount;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Account"));
+        }
+        this.OpenPipeline = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachOpportunityWon(Opportunity deal)
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.OpenPipeline = this.OpenPipeline - deal.Amount;
+        var __arithLeft0 = this.OpenPipeline;
+        var __arithRight1 = deal.Amount;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in subtraction", "Account"));
+        }
+        this.OpenPipeline = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachOpportunityLost(Opportunity deal)
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.OpenPipeline = this.OpenPipeline - deal.Amount;
+        var __arithLeft0 = this.OpenPipeline;
+        var __arithRight1 = deal.Amount;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in subtraction", "Account"));
+        }
+        this.OpenPipeline = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachTicketClosed()
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.ClosedTickets = this.ClosedTickets + 1L;
+        var __arithLeft0 = this.ClosedTickets;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Account"));
+        }
+        this.ClosedTickets = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal static DomainResult<Account> Create(string? name = default, Industry? industry = default, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, IEnumerable<Contact>? contacts = default, IEnumerable<Opportunity>? opportunities = default, IEnumerable<Ticket>? tickets = default, long? closedTickets = default)

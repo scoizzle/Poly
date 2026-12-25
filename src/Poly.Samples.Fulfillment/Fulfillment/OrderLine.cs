@@ -262,7 +262,15 @@ public class OrderLine : Poly.Runtime.IActionScoped
     {
         Poly.Runtime.ActionScope.Touch(this);
         {
-            this.Amount = this.Quantity * this.UnitPrice;
+            {
+                var __arithLeft0 = this.Quantity;
+                var __arithRight1 = this.UnitPrice;
+                if (Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(__arithLeft0, __arithRight1))
+                {
+                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in multiplication", "OrderLine"));
+                }
+                this.Amount = __arithLeft0 * __arithRight1;
+            }
         }
         return DomainResult.Success();
     }

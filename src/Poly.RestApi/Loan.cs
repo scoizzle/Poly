@@ -81,7 +81,13 @@ internal class Loan : Poly.Runtime.IActionScoped
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Renew' requires stage 'Active' on entity 'Loan'.", "Loan.Renew", "Active"));
         }
         this.DueDate = this.DueDate.AddDays(14L);
-        this.TimesRenewed = this.TimesRenewed + 1L;
+        var __arithLeft0 = this.TimesRenewed;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Loan.Renew"));
+        }
+        this.TimesRenewed = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult MarkOverdue()

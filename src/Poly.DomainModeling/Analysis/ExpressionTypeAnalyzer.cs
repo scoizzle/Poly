@@ -554,6 +554,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 return;
             case Negate negate:
                 CheckNegate(context, negate, props, parameters, enumTypes);
+                StampNegate(context, negate, props, parameters, enumTypes);
                 WalkExpression(context, negate.Operand, props, parameters, enumTypes, walked);
                 return;
             case Modulo mod:
@@ -662,6 +663,17 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             RequireTyped(context, negate.Operand, operand, negate, props, parameters, enumTypes);
         else if (Family(operand) is not TypeFamily.Number)
             Report(context, negate, $"unary '-' requires a Number or Decimal operand (got '{Describe(operand)}')");
+    }
+
+    /// <summary>Stamp the inferred unary-minus result on the node (#624): lowering reads its numeric kind to
+    /// guard domain Number negation overflow. An untyped operand stamps nothing and the consumer reports it.</summary>
+    private void StampNegate(
+        AnalysisContext context, Negate negate,
+        Dictionary<string, string> props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
+        if (context.GetMetadata<TypedExpressionMetadata>(negate) is not null) return;
+        var result = InferType(context, negate, props, parameters, enumTypes);
+        if (result.IsResolved)
+            context.SetMetadata(negate, new TypedExpressionMetadata(result));
     }
 
     private static void StampOptionalBoolean(AnalysisContext context, DomainExpression expr, ExprType type) {

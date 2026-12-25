@@ -73,16 +73,11 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             }
             var errors = AddErrors(compilation, trees.ToList(), ledger, settings.UnsupportedDocuments, cancellationToken);
             var membersWithErrors = errors.Members;
-            var unresolvedDocuments = errors.UnresolvedMembers
+            var unresolvedMembersByDocument = errors.UnresolvedMembers
                 .Where(static pair => pair.Value.Count > 0)
-                .Select(static pair => pair.Key.FilePath)
-                .ToHashSet(StringComparer.Ordinal);
-            if (errors.UnresolvedNames.Count > 0) {
-                var codes = string.Join('+', errors.UnresolvedCodes.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
-                ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.UnresolvedReferences, "unresolved-references", codes,
-                    Count: errors.UnresolvedNames.Count, Example: errors.UnresolvedNames[0]));
-            }
+                .ToDictionary(static pair => pair.Key.FilePath, static pair => pair.Value, StringComparer.Ordinal);
             var members = 0;
+            var membersByDocument = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var report = new RoslynTreeReport();
             var types = new RoslynTypeSystem(compilation);
             var package = new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents);
@@ -93,6 +88,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 coverage.Walk(cancellationToken);
                 ledger.AddRange(coverage.Ledger);
                 members += coverage.Members.Count;
+                membersByDocument[tree.FilePath] = coverage.Members;
                 RoslynLoweredDocument? document = null;
                 try {
                     var model = compilation.GetSemanticModel(tree);
@@ -120,9 +116,38 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     UnsoundMembers: membersWithErrors[tree].Count > 0 ? membersWithErrors[tree] : null));
                 lowered.Add((seamIndex, tree, document));
             }
+            if (errors.UnresolvedNames.Count > 0) {
+                foreach (var tree in trees) {
+                    if (!unresolvedMembersByDocument.TryGetValue(tree.FilePath, out var affected))
+                        continue;
+                    foreach (var entry in ledger) {
+                        if (entry is { Kind: CoverageEntryKind.ConstructNotWalked, Member: { } member }
+                            && entry.Document == tree.FilePath
+                            && (entry.Code is "error-type" or "unresolved-element-type"
+                                || membersWithErrors[tree].Contains(member)))
+                            affected.Add(member);
+                    }
+                }
+            }
+            var filteredLedger = ledger.Where(entry => !IsUnresolvedReferenceNoise(entry, unresolvedMembersByDocument)).ToList();
+            if (errors.UnresolvedNames.Count > 0) {
+                var codes = string.Join('+', errors.UnresolvedCodes.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+                foreach (var tree in trees) {
+                    if (!unresolvedMembersByDocument.TryGetValue(tree.FilePath, out var affected))
+                        continue;
+                    var example = errors.UnresolvedExamples.GetValueOrDefault(tree) ?? errors.UnresolvedNames[0];
+                    var searched = membersByDocument.GetValueOrDefault(tree.FilePath) ?? [];
+                    foreach (var member in affected.Where(searched.Contains).Order(StringComparer.Ordinal)) {
+                        var pooled = ledger.Where(entry => IsUnresolvedReferenceNoise(entry, unresolvedMembersByDocument)
+                            && entry.Document == tree.FilePath && entry.Member == member).ToList();
+                        filteredLedger.Add(new CoverageLedgerEntry(CoverageEntryKind.UnresolvedReferences,
+                            "unresolved-references", codes, tree.FilePath, pooled.FirstOrDefault()?.Span, member,
+                            Count: Math.Max(1, pooled.Count), Example: example));
+                    }
+                }
+            }
             var ingestion = PostLoweringIngestion.IngestPackage(
-                seamDocuments, types, package, Producer,
-                ledger.Where(entry => !IsUnresolvedReferenceNoise(entry, unresolvedDocuments)), members: _ => members,
+                seamDocuments, types, package, Producer, filteredLedger, members: _ => members,
                 includeExplicit: settings.IncludeExplicit, cancellationToken: cancellationToken);
             foreach (var (seamIndex, tree, document) in lowered) {
                 var found = ingestion.Documents[seamIndex];
@@ -171,12 +196,14 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         Dictionary<SyntaxTree, HashSet<string>> Members,
         Dictionary<SyntaxTree, HashSet<string>> UnresolvedMembers,
         List<string> UnresolvedNames,
-        List<string> UnresolvedCodes);
+        List<string> UnresolvedCodes,
+        Dictionary<SyntaxTree, string> UnresolvedExamples);
 
     private static bool IsUnresolvedReferenceNoise(
-        CoverageLedgerEntry entry, IReadOnlySet<string> unresolvedDocuments) =>
-        entry is { Kind: CoverageEntryKind.ConstructNotWalked, Document: { } document }
-        && unresolvedDocuments.Contains(document);
+        CoverageLedgerEntry entry, IReadOnlyDictionary<string, HashSet<string>> unresolvedByDocument) =>
+        entry is { Kind: CoverageEntryKind.ConstructNotWalked, Document: { } document, Member: { } member }
+        && unresolvedByDocument.TryGetValue(document, out var members)
+        && members.Contains(member);
 
     /// <summary>Ledgers each distinct error once per document and returns, for each tree, the members that hold one.</summary>
     private static ErrorCoverage AddErrors(
@@ -186,6 +213,7 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         var unresolvedMembers = trees.ToDictionary(static tree => tree, static _ => new HashSet<string>(StringComparer.Ordinal));
         var unresolvedNames = new List<string>();
         var unresolvedCodes = new List<string>();
+        var unresolvedExamples = new Dictionary<SyntaxTree, string>();
         var seen = new HashSet<(SyntaxTree?, string)>();
         var seenRazor = new HashSet<(SyntaxTree, string)>();
         var razorStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -222,12 +250,14 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 continue;
             var unresolved = error.Id is "CS0234" or "CS0246";
             if (unresolved) {
+                var name = UnresolvedName(root, span, error.Id);
                 unresolvedCodes.Add(error.Id);
-                unresolvedNames.Add(UnresolvedName(root, span, error.Id));
+                unresolvedNames.Add(name);
+                unresolvedExamples.TryAdd(tree, name);
             }
             MarkMember(tree, root, model, span, unresolved ? unresolvedMembers[tree] : null);
         }
-        return new ErrorCoverage(members, unresolvedMembers, unresolvedNames, unresolvedCodes);
+        return new ErrorCoverage(members, unresolvedMembers, unresolvedNames, unresolvedCodes, unresolvedExamples);
 
         void MarkMember(SyntaxTree tree, SyntaxNode root, SemanticModel model, TextSpan span, HashSet<string>? unresolved = null) {
             Mark(root.FindNode(span));

@@ -84,7 +84,7 @@ internal static partial class ConversionReport {
     internal static JsonElement JsonPage(
         ConversionAnswer answer, IReadOnlyList<ConversionFact> listed, IReadOnlyList<CoverageLedgerEntry> listedEntries,
         bool summaryOnly, int offset, int entryOffset, string? nextCursor) {
-        var json = JsonSerializer.SerializeToNode(Model(answer, listed, summaryOnly, listedEntries), JsonOptions)!.AsObject();
+        var json = JsonSerializer.SerializeToNode(Model(answer, listed, summaryOnly, listedEntries, includeCoverageSummary: true), JsonOptions)!.AsObject();
         json["page"] = JsonSerializer.SerializeToNode(new {
             offset, count = listed.Count, total = answer.Matched.Count, nextCursor,
             entriesOffset = entryOffset, entriesCount = listedEntries.Count, entriesTotal = answer.Result.Coverage.Entries.Count,
@@ -94,7 +94,7 @@ internal static partial class ConversionReport {
 
     private static object Model(
         ConversionAnswer answer, IReadOnlyList<ConversionFact> listed, bool summaryOnly = false,
-        IReadOnlyList<CoverageLedgerEntry>? listedEntries = null) {
+        IReadOnlyList<CoverageLedgerEntry>? listedEntries = null, bool includeCoverageSummary = false) {
         var (result, matched) = answer;
         var entries = result.Coverage.Entries;
         return new {
@@ -110,18 +110,37 @@ internal static partial class ConversionReport {
                 byTrait = Count(matched.SelectMany(TraitsOf)),
             },
             conversions = summaryOnly ? Enumerable.Empty<object>() : listed.Select(ConversionJson),
-            coverage = new {
-                complete = result.Coverage.IsComplete,
-                totals = new {
-                    documents = result.Totals.Documents,
-                    documentsRead = result.Totals.DocumentsRead,
-                    documentsWithErrors = result.Totals.DocumentsWithErrors,
-                    members = result.Totals.Members,
-                    membersCovered = result.Totals.MembersCovered,
-                },
-                entries = summaryOnly ? Enumerable.Empty<object>() : (listedEntries ?? entries).Select(EntryJson),
+            coverage = CoverageJson(result, entries, listedEntries, summaryOnly, includeCoverageSummary),
+        };
+    }
+
+    private static Dictionary<string, object?> CoverageJson(
+        IngestResult result, IReadOnlyList<CoverageLedgerEntry> entries, IReadOnlyList<CoverageLedgerEntry>? listedEntries,
+        bool summaryOnly, bool includeSummary) {
+        Dictionary<string, object?> coverage = new() {
+            ["complete"] = result.Coverage.IsComplete,
+            ["totals"] = new {
+                documents = result.Totals.Documents,
+                documentsRead = result.Totals.DocumentsRead,
+                documentsWithErrors = result.Totals.DocumentsWithErrors,
+                members = result.Totals.Members,
+                membersCovered = result.Totals.MembersCovered,
             },
         };
+        if (includeSummary) {
+            coverage["summary"] = new {
+                entries = entries.Count,
+                byKind = entries.Select(static entry => entry.Kind.ToString()).CountBy(static kind => kind)
+                    .OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal)
+                    .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal),
+                topConstructs = Count(entries.Select(static entry => entry.Construct)).Take(5)
+                    .Select(static pair => new { construct = pair.Key, count = pair.Value }).ToList(),
+                topMembers = Count(entries.Where(static entry => entry.Member is not null).Select(static entry => entry.Member!)).Take(5)
+                    .Select(static pair => new { member = pair.Key, count = pair.Value }).ToList(),
+            };
+        }
+        coverage["entries"] = summaryOnly ? Enumerable.Empty<object>() : (listedEntries ?? entries).Select(EntryJson);
+        return coverage;
     }
 
     private static object ConversionJson(ConversionFact fact) => fact.Span is SourceRange range

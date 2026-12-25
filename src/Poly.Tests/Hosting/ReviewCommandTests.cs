@@ -484,6 +484,14 @@ public class ReviewCommandTests {
         await Assert.That((string)grammar["code"]!).IsEqualTo("GrammarException");
         await Assert.That((string)grammar["message"]!).DoesNotContain("(line ");
         await Assert.That(((int)grammar["line"]!, (int)grammar["column"]!)).IsEqualTo((1, 10));
+
+        var spacedRun = Run(["eval", "   missingName + 1", "--format", "json"]);
+        var spaced = JsonNode.Parse(spacedRun.Out)!["diagnostics"]!.AsArray().Single()!;
+        await Assert.That(((int)spaced["line"]!, (int)spaced["column"]!)).IsEqualTo((1, 4));
+
+        var linesRun = Run(["eval", "\n\nmissingName + 1", "--format", "json"]);
+        var lines = JsonNode.Parse(linesRun.Out)!["diagnostics"]!.AsArray().Single()!;
+        await Assert.That(((int)lines["line"]!, (int)lines["column"]!)).IsEqualTo((3, 1));
     }
 
     [Test]

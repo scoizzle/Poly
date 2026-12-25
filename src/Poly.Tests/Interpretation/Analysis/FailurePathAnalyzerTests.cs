@@ -542,15 +542,16 @@ public class FailurePathAnalyzerTests {
         (CoverageEntryKind Kind, string Construct, string Code, string? Document, int? Line, string? Member)[] coverage = [
             .. first.Coverage.Entries.Select(static entry => (entry.Kind, entry.Construct, entry.Code, entry.Document, entry.Span?.Line, entry.Member)),
         ];
-        await Assert.That(coverage).Contains((CoverageEntryKind.DocumentHasErrors, "compilation", "CS0246", "A.cs", 7, null));
-        await Assert.That(coverage).Contains((CoverageEntryKind.DocumentHasErrors, "compilation", "CS0161", "A.cs", 7, null));
-        await Assert.That(first.Coverage.Entries.Any(static entry => entry is {
-            Kind: CoverageEntryKind.UnresolvedReferences, Count: > 0, Example: { Length: > 0 },
-        })).IsTrue().Because(string.Join("\n", first.Coverage.Entries));
-        await Assert.That(first.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.ConstructNotWalked)).IsFalse();
+        (CoverageEntryKind, string, string, string?, int?, string?)[] expectedCoverage = [
+            (CoverageEntryKind.DocumentHasErrors, "compilation", "CS0246", "A.cs", 7, null),
+            (CoverageEntryKind.DocumentHasErrors, "compilation", "CS0161", "A.cs", 7, null),
+            (CoverageEntryKind.UnresolvedReferences, "unresolved-references", "CS0246", "A.cs", 31,
+                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
+        ];
+        await Assert.That(coverage.SequenceEqual(expectedCoverage)).IsTrue();
         await Assert.That(first.Coverage.IsComplete).IsFalse();
         await Assert.That(second.Coverage.Entries.Select(static entry => (entry.Kind, entry.Construct, entry.Code, entry.Document, entry.Span?.Line, entry.Member))
-            .SequenceEqual(coverage)).IsTrue();
+            .SequenceEqual(expectedCoverage)).IsTrue();
         await Assert.That(first.Conversions.Count).IsEqualTo(second.Conversions.Count);
     }
 
@@ -982,10 +983,8 @@ public class FailurePathAnalyzerTests {
         await Assert.That(coverage.SequenceEqual(CoverageOf(second))).IsTrue();
         await Assert.That(first.Coverage.IsComplete).IsFalse();
         await Assert.That(coverage).Contains((CoverageEntryKind.DocumentHasErrors, "compilation", "CS0246", "A.cs", 11, null));
-        await Assert.That(first.Coverage.Entries.Any(static entry => entry is {
-            Kind: CoverageEntryKind.UnresolvedReferences, Example: { Length: > 0 },
-        })).IsTrue().Because(string.Join("\n", first.Coverage.Entries));
-        await Assert.That(first.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.ConstructNotWalked)).IsFalse();
+        await Assert.That(coverage).Contains((CoverageEntryKind.UnresolvedReferences, "unresolved-references", "CS0246", "A.cs", 102,
+            "Polly.Specs.Timeout.TimeoutSpecsBase.Helper_ThrowException(Exception)"));
         await Assert.That(document.Analysis.GetFailurePaths()).IsEmpty();
     }
 

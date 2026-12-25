@@ -81,7 +81,8 @@ public class PolyConversionsToolTests {
             page["conversions"] = expected["conversions"]!.DeepClone();
             var expectedPage = expected.DeepClone().AsObject();
             expectedPage["coverage"]!["entries"] = page["coverage"]!["entries"]!.DeepClone();
-            await Assert.That(page.ToJsonString()).IsEqualTo(expectedPage.ToJsonString()).Because("every non-listed part of the answer is identical on every page");
+            expectedPage["coverage"]!["summary"] = page["coverage"]!["summary"]!.DeepClone();
+            await Assert.That(JsonNode.DeepEquals(page, expectedPage)).IsTrue().Because("every non-listed part of the answer is identical on every page");
         } while (cursor is not null);
 
         await Assert.That(listed.Count).IsEqualTo(11);
@@ -392,7 +393,7 @@ public class PolyConversionsToolTests {
         var summaryPage = JsonNode.Parse(summary.Json.GetRawText())!;
         await Assert.That(summaryPage["conversions"]!.AsArray().Count).IsEqualTo(0);
         await Assert.That(summaryPage["coverage"]!["entries"]!.AsArray().Count).IsEqualTo(0);
-        await Assert.That((int)summaryPage["coverage"]!["totals"]!["documents"]!).IsGreaterThan(0);
+        await Assert.That((int)summaryPage["coverage"]!["summary"]!["entries"]!).IsGreaterThan(0);
         await Assert.That(summaryPage["page"]!["nextCursor"]).IsNull();
         await Assert.That(summary.Text).DoesNotContain("Entries:");
 
@@ -422,6 +423,31 @@ public class PolyConversionsToolTests {
             (string)entry!["code"]! is "CS0234" or "CS0246")).IsFalse().Because(withReference["coverage"]!.ToJsonString());
         await Assert.That(await RefusalOf(root, Request("src") with { References = ["../secret.dll"] })).IsEqualTo("PATH_REFUSED");
         await Assert.That(await RefusalOf(root, Request("src") with { References = [""] })).IsEqualTo("INVALID_ARGUMENT");
+    }
+
+    [Test]
+    public async Task ReferenceDirectory_LinkOutsideTheRoot_IsRefused() {
+        if (OperatingSystem.IsWindows())
+            return;
+        var outer = Tree(("secret.dll", "x"), ("root/lib/ok.dll", "x"), ("root/lib/linked.dll", "x"), ("root/src/a.cs", "class C { }"));
+        var root = Path.Combine(outer, "root");
+        File.Copy(typeof(Poly.Compilation.HostCompilation).Assembly.Location, Path.Combine(outer, "secret.dll"), overwrite: true);
+        File.Delete(Path.Combine(root, "lib", "linked.dll"));
+        File.CreateSymbolicLink(Path.Combine(root, "lib", "linked.dll"), Path.Combine(outer, "secret.dll"));
+
+        await Assert.That(await RefusalOf(root, Request("src") with { References = ["lib"] })).IsEqualTo("PATH_REFUSED");
+    }
+
+    [Test]
+    public async Task Cursor_OfAnotherReferenceSet_IsRefused() {
+        var root = Tree(("lib/Poly.Compilation.dll", "placeholder"), ("src/a.cs", "public class C { public object Kind() => typeof(Poly.Compilation.HostCompilation); }"));
+        File.Copy(typeof(Poly.Compilation.HostCompilation).Assembly.Location, Path.Combine(root, "lib", "Poly.Compilation.dll"), overwrite: true);
+        var first = Request("src") with { Limit = 1 };
+        var answer = await Answer(root, first);
+        var cursor = (string?)answer["page"]!["nextCursor"];
+        if (cursor is null)
+            return;
+        await Assert.That(await RefusalOf(root, first with { Cursor = cursor, References = ["lib/Poly.Compilation.dll"] })).IsEqualTo("INVALID_ARGUMENT");
     }
 
     [Test]

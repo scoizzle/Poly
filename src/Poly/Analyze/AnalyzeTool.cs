@@ -79,9 +79,9 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
             var summaryOnly = request.Summary;
             if (summaryOnly && request.Cursor is not null)
                 throw new PackageInputException("summary cannot be combined with cursor.");
-            var (total, entryTotal, state) = (answer.Matched.Count, answer.Result.Coverage.Entries.Count, StateOf(answer));
+            var (total, entryTotal, state) = (answer.Matched.Count, answer.Result.Coverage.Entries.Count, StateOf(answer, resolvedReferences));
             var (offset, entryOffset) = request.Cursor is null ? (0, 0)
-                : OffsetsOf(request.Cursor, state, total, entryTotal, summaryOnly);
+                : OffsetsOf(request.Cursor, state, total, entryTotal);
             List<AnalysisFinding> listed = summaryOnly ? [] : [.. answer.Matched.Skip(offset).Take(limit)];
             List<CoverageLedgerEntry> listedEntries = summaryOnly
                 ? [] : [.. answer.Result.Coverage.Entries.Skip(entryOffset).Take(limit)];
@@ -90,11 +90,14 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
             var next = !summaryOnly && (end < total || entryEnd < entryTotal)
                 ? $"{end.ToString(CultureInfo.InvariantCulture)}.{entryEnd.ToString(CultureInfo.InvariantCulture)}.{state}"
                 : null;
-            var note = summaryOnly || (offset == 0 && end == total && entryOffset == 0 && entryEnd == entryTotal)
+            List<string> ranges = [];
+            if (total > 0 && (offset > 0 || end < total))
+                ranges.Add($"findings {(end == 0 ? 0 : offset + 1)} to {end} of {total}");
+            if (entryTotal > 0 && (entryOffset > 0 || entryEnd < entryTotal))
+                ranges.Add($"entries {entryOffset + 1} to {entryEnd} of {entryTotal}");
+            var note = summaryOnly || (ranges.Count == 0 && next is null)
                 ? null
-                : $"Listed: {(listed.Count == 0 ? 0 : offset + 1)} to {end} of {total}"
-                    + (entryTotal == 0 ? "" : $"; entries {entryOffset + 1} to {entryEnd} of {entryTotal}")
-                    + (next is null ? "" : $"; next cursor: {next}");
+                : string.Join("; ", ranges.Concat(next is null ? [] : [$"next cursor: {next}"]));
             return new AnalyzeAnswer(
                 AnalyzeReport.JsonPage(answer, listed, listedEntries, summaryOnly, offset, entryOffset, next),
                 AnalyzeReport.Text(answer, listed, note, summaryOnly, includeEntries: false));
@@ -111,19 +114,32 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
         parse(text) ?? throw new PackageInputException($"unknown {name} '{text}'; use {string.Join(", ", names)}.");
 
     /// <summary>What a cursor counts in. Other findings or changed documents give another, so no page skips or repeats one.</summary>
-    private static string StateOf(AnalyzeQueryAnswer answer) {
+    private static string StateOf(AnalyzeQueryAnswer answer, IReadOnlyList<string> references) {
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         foreach (var part in answer.Result.Package.Documents.Select(static document => document.Sha256)
-            .Prepend(answer.Result.Package.Root).Concat(answer.Matched.Select(static finding => finding.Id)))
+            .Prepend(answer.Result.Package.Root)
+            .Concat(references)
+            .Concat(answer.Matched.Select(static finding => finding.Id))
+            .Concat(answer.Result.Coverage.Entries.Select(EntryState)))
             hash.AppendData(Encoding.UTF8.GetBytes(part + "\n"));
         return Convert.ToHexStringLower(hash.GetHashAndReset())[..16];
     }
 
+    internal static string EntryState(CoverageLedgerEntry entry) => string.Join('\u001f',
+        entry.Kind, entry.Construct, entry.Code, entry.Document, entry.Span?.Document,
+        entry.Span is SourceRange range ? range.Offset.ToString(CultureInfo.InvariantCulture) : "",
+        entry.Span is SourceRange range2 ? range2.Length.ToString(CultureInfo.InvariantCulture) : "",
+        entry.Span?.Line.ToString(CultureInfo.InvariantCulture),
+        entry.Span?.Column.ToString(CultureInfo.InvariantCulture),
+        entry.Span?.EndLine.ToString(CultureInfo.InvariantCulture),
+        entry.Span?.EndColumn.ToString(CultureInfo.InvariantCulture),
+        entry.Member, entry.Count?.ToString(CultureInfo.InvariantCulture), entry.Example);
+
     private static (int FindingOffset, int EntryOffset) OffsetsOf(
-        string cursor, string state, int findings, int entries, bool summaryOnly) {
+        string cursor, string state, int findings, int entries) {
         if (cursor.Split('.') is not [var findingText, var entryText, var other] || other != state)
             throw InvalidCursor();
-        if (!IsCanonicalOffset(findingText, findings, findings == 0) || !IsCanonicalOffset(entryText, entries, summaryOnly || entries == 0))
+        if (!IsCanonicalOffset(findingText, findings, findings == 0) || !IsCanonicalOffset(entryText, entries, entries == 0))
             throw InvalidCursor();
         var findingOffset = int.Parse(findingText, NumberStyles.None, CultureInfo.InvariantCulture);
         var entryOffset = int.Parse(entryText, NumberStyles.None, CultureInfo.InvariantCulture);

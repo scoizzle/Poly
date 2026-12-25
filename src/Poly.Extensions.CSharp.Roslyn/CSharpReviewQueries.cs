@@ -52,6 +52,12 @@ public static class CSharpReviewQueries {
         miscellaneousOptions: SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers
             | SymbolDisplayMiscellaneousOptions.UseSpecialTypes);
 
+    private static readonly SymbolDisplayFormat QualifiedTypeDisplay = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+
     private static readonly SymbolDisplayFormat MemberDisplay = TypeDisplay
         .WithMemberOptions(SymbolDisplayMemberOptions.IncludeContainingType
             | SymbolDisplayMemberOptions.IncludeType
@@ -442,9 +448,9 @@ public static class CSharpReviewQueries {
 
     private static string QualifiedName(ISymbol symbol) {
         if (symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor && constructor.ContainingType is { } owner)
-            return $"{owner.ToDisplayString(TypeDisplay)}.{owner.Name}";
+            return $"{owner.ToDisplayString(QualifiedTypeDisplay)}.{owner.Name}";
         if (symbol.ContainingType is { } type)
-            return $"{type.ToDisplayString(TypeDisplay)}.{symbol.Name}";
+            return $"{type.ToDisplayString(QualifiedTypeDisplay)}.{symbol.Name}";
         if (symbol.ContainingNamespace is { IsGlobalNamespace: false } ns)
             return $"{ns.ToDisplayString()}.{symbol.Name}";
         return symbol.Name;

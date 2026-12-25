@@ -8,6 +8,9 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// #1490: <c>EnvFingerprint</c> is the action-walk cache key. Constraint nodes carry a unique
 /// <see cref="Poly.AbstractSyntax.Node.Id"/>, so equality must compare constraint semantics
 /// (<see cref="ConstraintMerge.Identical"/>) and the hash must stay consistent with that equality.
+/// Tested directly because the cache-key contract (every constraint kind's semantic hash matching
+/// its <see cref="ConstraintMerge.Identical"/> arm) is not observable through one DSL document's
+/// diagnostics; the public-surface regression is in <c>NestedLoopInvokeAnalysisTests</c>.
 /// </summary>
 public class EnvFingerprintTests {
     private static EffectInvariantAnalyzer.EnvFingerprint Fingerprint(params AbstractValue[] values) {
@@ -17,18 +20,6 @@ public class EnvFingerprintTests {
     }
 
     private static AbstractValue Value(params Constraint[] constraints) => AbstractValue.From(constraints);
-
-    private static void AssertEquivalent(EffectInvariantAnalyzer.EnvFingerprint left, EffectInvariantAnalyzer.EnvFingerprint right) {
-        if (!left.Equals(right))
-            throw new InvalidOperationException("expected semantically equal fingerprints");
-        if (left.GetHashCode() != right.GetHashCode())
-            throw new InvalidOperationException("semantically equal fingerprints must have equal hash codes");
-    }
-
-    private static void AssertNotEquivalent(EffectInvariantAnalyzer.EnvFingerprint left, EffectInvariantAnalyzer.EnvFingerprint right) {
-        if (left.Equals(right))
-            throw new InvalidOperationException("expected semantically distinct fingerprints to be unequal");
-    }
 
     [Test]
     public async Task SemanticallyEqualDistinctConstraintNodes_AreEqualWithSameHash() {
@@ -103,7 +94,7 @@ public class EnvFingerprintTests {
         var range = new RangeConstraint(0L, 10L);
         var pattern = new PatternConstraint("a+");
         var left = Fingerprint(Value(range, pattern));
-        var right = Fingerprint(Value(new RangeConstraint(0m, 10m), new PatternConstraint("a+")));
+        var right = Fingerprint(Value(new PatternConstraint("a+"), new RangeConstraint(0m, 10m)));
         await Assert.That(left.Equals(right)).IsTrue();
         await Assert.That(left.GetHashCode()).IsEqualTo(right.GetHashCode());
     }

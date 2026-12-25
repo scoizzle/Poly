@@ -102,6 +102,14 @@ internal static class DomainModelDiagnosticCodes {
     public const string AmbiguousGuardName = "DMSEM007";
 
     /// <summary>
+    /// A named policy reaches itself through policy references (directly, through other policies, or
+    /// across a to-one navigation path). Recursive policy references are refused fail-closed, so a
+    /// path hop back to an enclosing policy is refused statically even though a finite linked chain
+    /// could terminate; break the reference chain.
+    /// </summary>
+    public const string PolicyReferenceCycle = "DMSEM008";
+
+    /// <summary>
     /// An integral division is stored into a Decimal (T-07a, #657): the quotient truncates before it widens, so
     /// <c>assign D to 7 / 2</c> stores 3. A warning; give one operand a Decimal to divide exactly.
     /// </summary>

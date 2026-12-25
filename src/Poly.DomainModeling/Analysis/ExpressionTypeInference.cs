@@ -98,11 +98,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             return InferNegate(context, negate, props, parameters, enumTypes);
 
         return expr switch {
-            PropertyAccess pa => ResolvePropertyType(pa.Name, props, parameters) is { } pt
-                ? ResolveName(context, pt, enumTypes).AsOptional(IsOptionalProperty(pa.Name, props))
-                : pa.Name is "Guid" ? ResolveName(context, "Guid", enumTypes)
-                : ReferencedEntity(context, pa.Name, props) is { } entityName ? ResolveName(context, entityName, enumTypes)
-                : ExprType.Unresolved,
+            PropertyAccess pa => InferPropertyAccess(context, pa, props, parameters, enumTypes),
             ParameterAccess pa => parameters?.TryGetValue(pa.Name, out var pt) == true
                 ? ResolveName(context, pt, enumTypes)
                 : ExprType.Unresolved,
@@ -119,7 +115,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             // A read through a navigation or an owned member may find nothing (an unlinked hop, an optional member). A
             // navigation to a condition (`advisor where Age < 30`) is never absent: an unlinked hop makes it false.
             RelationshipNavigation navigation => InferNavigation(context, navigation, props, parameters, enumTypes)
-                .AsOptional(!IsNavigationToCondition(navigation)),
+                .AsOptional(!IsNavigationToCondition(context, navigation, props, parameters)),
             OwnedAccess owned => InferOwned(context, owned, props, enumTypes).AsOptional(),
             MatchExpr match => InferMatch(context, match, props, parameters, enumTypes, hint: null),
             FunctionCall call => InferCall(context, call, props, parameters, enumTypes),
@@ -128,6 +124,42 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     }
 
     // ── the forms T-05a types ───────────────────────────────────
+
+    /// <summary>
+    /// A property read: the entity's property wins, then a named policy (which wins over an action parameter, as
+    /// named <c>require</c> already does), then the parameter, the <c>Guid</c> keyword, and an entity reference.
+    /// A policy reference is stamped on the node so lowering lowers it to a method call without re-deciding.
+    /// </summary>
+    private ExprType InferPropertyAccess(
+        AnalysisContext context, PropertyAccess pa,
+        Dictionary<string, string>? props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
+        if (props?.TryGetValue(pa.Name, out var pt) == true)
+            return ResolveName(context, pt, enumTypes).AsOptional(IsOptionalProperty(pa.Name, props));
+        if (StampPolicyReference(context, pa, props))
+            return BooleanFamily;
+        if (parameters?.TryGetValue(pa.Name, out var parameterType) == true)
+            return ResolveName(context, parameterType, enumTypes);
+        if (pa.Name is "Guid")
+            return ResolveName(context, "Guid", enumTypes);
+        return ReferencedEntity(context, pa.Name, props) is { } entityName
+            ? ResolveName(context, entityName, enumTypes)
+            : ExprType.Unresolved;
+    }
+
+    /// <summary>
+    /// Stamps <paramref name="property"/> as a named policy reference when the scope is an entity and no property
+    /// of that name exists. A policy name wins over a same-named action parameter (the existing named-<c>require</c>
+    /// precedence); a property of the same name is the structural collision reported by the structural pass.
+    /// </summary>
+    private static bool StampPolicyReference(
+        AnalysisContext context, PropertyAccess property, Dictionary<string, string>? props) {
+        if (props is not EntityScope scope || scope.ContainsKey(property.Name)
+            || !scope.TryGetPolicy(property.Name, out var policy))
+            return false;
+        if (context.GetMetadata<PolicyReferenceMetadata>(property) is null)
+            context.SetMetadata(property, new PolicyReferenceMetadata(policy, scope.Entity));
+        return true;
+    }
 
     /// <summary>
     /// The property map an expression on an entity reads, plus that entity's name and the binders in scope (a
@@ -141,10 +173,14 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             : base(entity.Properties
                 .GroupBy(p => p.Name, StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Last().Type.TypeName, StringComparer.Ordinal), StringComparer.Ordinal) {
+            Entity = entity;
             EntityName = entity.Name;
             Binders = new Dictionary<string, string>(StringComparer.Ordinal);
             Optional = entity.Properties.Where(p => !EntityStructureAnalyzer.IsRequired(p))
                 .Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
+            Policies = entity.Policies
+                .GroupBy(p => p.Name, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
         }
 
         /// <summary>
@@ -158,12 +194,21 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         }
 
         private EntityScope(EntityScope outer, string binder, string entityTypeName) : base(outer, StringComparer.Ordinal) {
+            Entity = outer.Entity;
             EntityName = outer.EntityName;
             Binders = new Dictionary<string, string>(outer.Binders, StringComparer.Ordinal) { [binder] = entityTypeName };
             Optional = outer.Optional;
+            Policies = outer.Policies;
         }
 
+        public Entity Entity { get; }
+
         public string EntityName { get; }
+
+        /// <summary>The entity's named policy definitions, resolved as Boolean expressions by <see cref="TryGetPolicy"/>.</summary>
+        public IReadOnlyDictionary<string, Policy> Policies { get; }
+
+        public bool TryGetPolicy(string name, out Policy policy) => Policies.TryGetValue(name, out policy!);
 
         public IReadOnlyDictionary<string, string> Binders { get; }
 
@@ -234,13 +279,43 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// <c>rel != null &amp;&amp; condition</c>: never absent, since an unlinked hop makes it false. The one list of
     /// condition shapes; lowering's path-prefix predicate reads it.
     /// </summary>
-    internal static bool IsCondition(DomainExpression expr) => expr switch {
+    internal static bool IsCondition(DomainExpression expr) => IsCondition(expr, null);
+
+    private static bool IsCondition(DomainExpression expr, AnalysisContext? context) => expr switch {
         Comparison or And or Or or Not or Exists or NotExists or AnyExpr or AllExpr or NoneExpr => true,
-        RelationshipNavigation inner => IsCondition(inner.TargetProperty),
+        RelationshipNavigation inner => IsCondition(inner.TargetProperty, context),
+        PropertyAccess property when context is not null
+            => context.GetMetadata<PolicyReferenceMetadata>(property) is not null,
         _ => false,
     };
 
-    private static bool IsNavigationToCondition(RelationshipNavigation navigation) => IsCondition(navigation.TargetProperty);
+    private static bool IsNavigationToCondition(
+        AnalysisContext context, RelationshipNavigation navigation,
+        Dictionary<string, string>? props, Dictionary<string, string>? parameters) =>
+        IsCondition(navigation.TargetProperty, context)
+        || PathLeafPolicy(context, navigation, props, parameters, out _) is not null;
+
+    /// <summary>The target entity and policy a path-prefix expression resolves to, or null. A property of the leaf's
+    /// name wins (the duplicate structural error owns a property/policy clash); otherwise the target entity's policy
+    /// is the predicate the path prefix reads.</summary>
+    private static Policy? PathLeafPolicy(
+        AnalysisContext context, RelationshipNavigation navigation,
+        Dictionary<string, string>? props, Dictionary<string, string>? parameters, out Entity targetEntity) {
+        var target = NavigationRoot(context, navigation.RelationshipName, props, parameters);
+        var hop = navigation.TargetProperty;
+        while (hop is RelationshipNavigation next && EntityNamed(context, target) is { } current) {
+            target = ToOneTarget(current, next.RelationshipName);
+            hop = next.TargetProperty;
+        }
+        if (hop is PropertyAccess leaf && EntityNamed(context, target) is { } entity
+            && !entity.Properties.Any(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal))
+            && entity.Policies.FirstOrDefault(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal)) is { } policy) {
+            targetEntity = entity;
+            return policy;
+        }
+        targetEntity = null!;
+        return null;
+    }
 
     /// <summary>
     /// A navigation to a condition is a condition on the entity its hops reach: it is walked in that entity's scope, with the
@@ -251,7 +326,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private void CheckNavigationCondition(
         AnalysisContext context, RelationshipNavigation navigation,
         Dictionary<string, string> props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
-        if (!IsNavigationToCondition(navigation)) return;
+        if (!IsNavigationToCondition(context, navigation, props, parameters)) return;
         var target = NavigationRoot(context, navigation.RelationshipName, props, parameters);
         var hop = navigation.TargetProperty;
         while (hop is RelationshipNavigation next && EntityNamed(context, target) is { } current) {
@@ -266,6 +341,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             CheckComparisonWithScopes(context, comparison, targetProps, rightProps, parameters, enumTypes);
         }
         else {
+            // A policy leaf is stamped here (and its body validated where it is defined); other condition
+            // shapes keep the target-scope walk they already had.
             WalkExpression(context, hop, targetProps, parameters, enumTypes);
         }
     }
@@ -281,7 +358,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         DomainExpression expr) {
         bool TargetDeclares(DomainExpression candidate) => candidate switch {
             PropertyAccess pa => targetProps.ContainsKey(pa.Name)
-                || (targetProps is EntityScope scoped && scoped.Binders.ContainsKey(pa.Name)),
+                || (targetProps is EntityScope scoped && (scoped.Binders.ContainsKey(pa.Name)
+                    || scoped.TryGetPolicy(pa.Name, out _))),
             RelationshipNavigation rn => targetProps is EntityScope scope
                 && (scope.Binders.ContainsKey(rn.RelationshipName)
                     || (EntityNamed(context, scope.EntityName) is { } related
@@ -329,6 +407,13 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         while (EntityNamed(context, target) is { } current) {
             switch (hop) {
                 case PropertyAccess property:
+                    if (current.Properties.Any(p => string.Equals(p.Name, property.Name, StringComparison.Ordinal)))
+                        return MemberType(context, current.Properties, property.Name, enumTypes);
+                    if (current.Policies.FirstOrDefault(p =>
+                            string.Equals(p.Name, property.Name, StringComparison.Ordinal)) is { } policy) {
+                        context.SetMetadata(property, new PolicyReferenceMetadata(policy, current));
+                        return BooleanFamily;
+                    }
                     return MemberType(context, current.Properties, property.Name, enumTypes);
                 case RelationshipNavigation next:
                     target = ToOneTarget(current, next.RelationshipName);

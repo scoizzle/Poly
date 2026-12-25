@@ -19,6 +19,9 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
     // Lint-only: reads DomainTypeLookupMetadata; publishes no bags others read.
     public void Analyze(AnalysisContext context, Node node) {
 
+        if (node is Domain domain) {
+            ValidatePolicyReferenceCycles(context, domain);
+        }
         if (node is Entity entity) {
             AnalyzeEntity(context, entity);
         }
@@ -92,6 +95,11 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         //     validated against target entity separately
         switch (expr) {
             case PropertyAccess pa:
+                // A named policy on the entity is a Boolean expression reference (the structural pass owns
+                // a property/policy name collision). A named policy wins over a same-named action parameter,
+                // matching the rule a named `require` already follows.
+                if (HasEntityPolicy(entity, pa.Name))
+                    return;
                 var hasParameter = parameterMap?.ContainsKey(pa.Name) == true;
                 var hasEntityMember = entityPropMap.ContainsKey(pa.Name)
                     || entity.Navigations.Any(n => string.Equals(n.Name, pa.Name, StringComparison.Ordinal));
@@ -435,6 +443,9 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         bool inlineGuard = false) {
         switch (expr) {
             case PropertyAccess pa:
+                // A named policy on the related entity resolves like a predicate property on it.
+                if (HasEntityPolicy(targetEntity, pa.Name))
+                    return;
                 var hasParameter = parameterMap?.ContainsKey(pa.Name) == true;
                 var hasTargetProperty = targetPropMap.ContainsKey(pa.Name);
                 if (inlineGuard && hasParameter && hasTargetProperty) {
@@ -514,7 +525,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         Dictionary<string, Property> targetPropMap) {
         switch (expr) {
             case PropertyAccess pa:
-                return targetPropMap.ContainsKey(pa.Name);
+                return targetPropMap.ContainsKey(pa.Name) || HasEntityPolicy(targetEntity, pa.Name);
             case RelationshipNavigation rn:
                 return IsRelationshipOnEntity(context, lookup.Domain, rn.RelationshipName, targetEntity, out _);
             case Literal:
@@ -605,6 +616,119 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                     DomainModelDiagnosticCodes.SemanticReferenceResolution);
             }
         }
+    }
+
+    private static bool HasEntityPolicy(Entity entity, string name) =>
+        entity.Policies.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Refuses recursive/cyclic named-policy references fail-closed (direct, through another policy, or
+    /// across a to-one path): the policy graph must be acyclic even where a linked chain could terminate.
+    /// Each cycle is reported once per cycle at the reference node that closes it.
+    /// </summary>
+    private static void ValidatePolicyReferenceCycles(AnalysisContext context, Domain domain) {
+        var entities = domain.Types.OfType<Entity>().ToList();
+        var byName = entities
+            .GroupBy(e => e.Name, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
+        var definitions = new Dictionary<(string Entity, string Policy), Policy>();
+        foreach (var entity in entities)
+            foreach (var policy in entity.Policies)
+                definitions.TryAdd((entity.Name, policy.Name), policy);
+
+        var edges = new Dictionary<(string Entity, string Policy), List<(Node At, (string Entity, string Policy) Target)>>();
+        foreach (var (key, policy) in definitions) {
+            var outgoing = new List<(Node At, (string Entity, string Policy) Target)>();
+            CollectPolicyEdges(policy.Expression, byName[key.Entity], byName, outgoing,
+                new HashSet<Node>(ReferenceEqualityComparer.Instance));
+            edges[key] = outgoing;
+        }
+
+        var state = new Dictionary<(string Entity, string Policy), int>();
+        var reported = new HashSet<Node>(ReferenceEqualityComparer.Instance);
+        void Visit((string Entity, string Policy) key) {
+            state[key] = 1;
+            if (edges.TryGetValue(key, out var outgoing)) {
+                foreach (var (at, target) in outgoing) {
+                    if (!definitions.ContainsKey(target)) continue;
+                    var targetState = state.GetValueOrDefault(target);
+                    if (targetState == 1) {
+                        if (reported.Add(at)) {
+                            context.ReportError(
+                                at,
+                                $"Policy '{key.Entity}.{key.Policy}' references policy '{target.Entity}.{target.Policy}', " +
+                                "which reaches it again; policies cannot form a reference cycle.",
+                                DomainModelDiagnosticCodes.PolicyReferenceCycle);
+                        }
+                    }
+                    else if (targetState == 0) {
+                        Visit(target);
+                    }
+                }
+            }
+            state[key] = 2;
+        }
+        foreach (var key in definitions.Keys)
+            if (!state.ContainsKey(key))
+                Visit(key);
+    }
+
+    private static void CollectPolicyEdges(
+        DomainExpression expr,
+        Entity current,
+        IReadOnlyDictionary<string, Entity> entities,
+        List<(Node At, (string Entity, string Policy) Target)> edges,
+        HashSet<Node> visited) {
+        if (!visited.Add(expr)) return;
+        switch (expr) {
+            case PropertyAccess pa:
+                if (!current.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal))
+                    && current.Policies.FirstOrDefault(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal)) is { } policy)
+                    edges.Add((pa, (current.Name, policy.Name)));
+                return;
+            case RelationshipNavigation rn:
+                if (current.Navigations.FirstOrDefault(n =>
+                        string.Equals(n.Name, rn.RelationshipName, StringComparison.Ordinal)) is { } navigation
+                    && entities.TryGetValue(navigation.Target.TypeName, out var target))
+                    CollectPolicyEdges(rn.TargetProperty, target, entities, edges, visited);
+                return;
+            case OwnedAccess:
+            case ParameterAccess:
+                return;
+            case AnyExpr any:
+                CollectQuantifierEdges(any.RelationshipName, any.Body, current, entities, edges, visited);
+                return;
+            case AllExpr all:
+                CollectQuantifierEdges(all.RelationshipName, all.Body, current, entities, edges, visited);
+                return;
+            case NoneExpr none:
+                CollectQuantifierEdges(none.RelationshipName, none.Body, current, entities, edges, visited);
+                return;
+            case CountExpr count:
+                if (count.Body is not null)
+                    CollectQuantifierEdges(count.RelationshipName, count.Body, current, entities, edges, visited);
+                return;
+            case SumExpr:
+            case Literal:
+                return;
+            default:
+                foreach (var child in expr.Children.OfType<DomainExpression>())
+                    CollectPolicyEdges(child, current, entities, edges, visited);
+                return;
+        }
+    }
+
+    private static void CollectQuantifierEdges(
+        string relationshipName,
+        DomainExpression body,
+        Entity current,
+        IReadOnlyDictionary<string, Entity> entities,
+        List<(Node At, (string Entity, string Policy) Target)> edges,
+        HashSet<Node> visited) {
+        if (current.Navigations.FirstOrDefault(n =>
+                string.Equals(n.Name, relationshipName, StringComparison.Ordinal)) is { } navigation
+            && entities.TryGetValue(navigation.Target.TypeName, out var target))
+            CollectPolicyEdges(body, target, entities, edges, visited);
     }
 
     private static Dictionary<string, Property> BuildPropertyMap(Entity entity) {

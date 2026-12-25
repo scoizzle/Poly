@@ -507,6 +507,10 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         WalkedExpressions? walked = null) {
         if (walked is not null && !walked.TryEnter(expr, parameters, props)) return;
         switch (expr) {
+            case PropertyAccess pa:
+                StampPolicyReference(context, pa, props);
+                _meaning.Checks.TryCheck(context, expr, CheckScope(context, expr, props, parameters, enumTypes));
+                return;
             case Comparison cmp:
                 CheckComparison(context, cmp, props, parameters, enumTypes);
                 return; // operands already checked
@@ -591,6 +595,9 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 // target-scoped (related-entity properties / store-aware) — no local type check,
                 // but an imported endpoint call in the body is still unlowerable (#426).
                 RejectEndpointCallsInBody(context, expr);
+                if (ExistsTargetsPolicy(context, expr, props, parameters))
+                    Report(context, expr,
+                        "an 'exists' test cannot target a named policy; a policy is a Boolean expression, not a value with presence");
                 return;
             case AnyExpr or AllExpr or NoneExpr or CountExpr:
                 RejectEndpointCallsInBody(context, expr);
@@ -610,6 +617,22 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     }
 
     /// <summary>An expression as the product spelling it, for a message that names what the user wrote.</summary>
+    private static bool ExistsTargetsPolicy(
+        AnalysisContext context, DomainExpression expr, Dictionary<string, string>? props, Dictionary<string, string>? parameters) {
+        var target = expr switch {
+            Exists exists => exists.Target,
+            NotExists notExists => notExists.Target,
+            _ => null,
+        };
+        return target switch {
+            PropertyAccess property => context.GetMetadata<PolicyReferenceMetadata>(property) is not null
+                || (props is EntityScope scope && !scope.ContainsKey(property.Name)
+                    && scope.TryGetPolicy(property.Name, out _)),
+            RelationshipNavigation navigation => PathLeafPolicy(context, navigation, props, parameters, out _) is not null,
+            _ => false,
+        };
+    }
+
     private static string PrintedText(AnalysisContext context, DomainExpression expr) {
         var allowTemporal = true;
         if (context.GetTypeLookup()?.Domain is { } domain)

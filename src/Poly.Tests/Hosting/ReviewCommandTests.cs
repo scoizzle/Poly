@@ -531,6 +531,42 @@ public class ReviewCommandTests {
     }
 
     [Test]
+    public async Task Refs_ExplicitInterfaceProperty_ResolvesByShortDisplayName() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public class Bar : System.Collections.IEnumerator {
+                object System.Collections.IEnumerator.Current => 1;
+                public bool MoveNext() => false;
+                public void Reset() { }
+            }
+            """);
+
+        var run = Run(["refs", "Bar.IEnumerator.Current", file, "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray()
+            .Any(static hit => (string)hit!["kind"]! == "declaration" && (int)hit["line"]! == 3)).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_AttributeConstructor_ReportsShortNameReferenceInsideQualifiedAttribute() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public sealed class FooAttribute : System.Attribute { public FooAttribute() { } }
+            [Demo.Foo] public class U { }
+            """);
+
+        var run = Run(["refs", "Demo.FooAttribute.FooAttribute()", file, "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var references = JsonNode.Parse(run.Out)!["references"]!.AsArray();
+        await Assert.That(references.Any(static hit =>
+            (string)hit!["kind"]! == "call" && (string)hit["text"]! == "Demo.Foo" && (int)hit["line"]! == 3)).IsTrue().Because(run.Out);
+        await Assert.That(references.Any(static hit =>
+            (string)hit!["kind"]! == "reference" && (string)hit["text"]! == "Foo" && (int)hit["line"]! == 3)).IsTrue().Because(run.Out);
+    }
+
+    [Test]
     public async Task Refs_WithReference_ResolvesMetadataSymbolAndReportsCallSites() {
         var dir = HostingTestSupport.TempDir();
         var source = Write(dir, "a.cs", """

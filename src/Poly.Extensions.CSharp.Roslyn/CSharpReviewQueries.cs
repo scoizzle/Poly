@@ -239,14 +239,17 @@ public static class CSharpReviewQueries {
 
     /// <summary>
     /// The identifier texts a simple name bound to <paramref name="target"/> can carry, so only those names are bound
-    /// rather than every name in the package. A name binds to a symbol of its own spelling, with three exceptions kept
-    /// here: a constructor's type name, an alias (which binds to what it aliases), and the contextual keywords that bind
-    /// to a type (<c>var</c>, <c>dynamic</c>, <c>nint</c>, <c>nuint</c>).
+    /// rather than every name in the package. A name binds to a symbol of its own spelling, with four exceptions kept
+    /// here: a constructor's or type's name, an attribute type's name without the <c>Attribute</c> suffix, an alias
+    /// (which binds to what it aliases), and the contextual keywords that bind to a type (<c>var</c>, <c>dynamic</c>,
+    /// <c>nint</c>, <c>nuint</c>).
     /// </summary>
     private static HashSet<string> BindableNames(ISymbol target, IReadOnlyList<SyntaxTree> trees, CancellationToken cancellationToken) {
         var names = new HashSet<string>(StringComparer.Ordinal) { target.Name };
         if (target is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { } owner })
-            names.Add(owner.Name);
+            AddTypeNames(names, owner);
+        if (target is ITypeSymbol type)
+            AddTypeNames(names, type);
         if (target is ITypeSymbol)
             names.UnionWith(["var", "dynamic", "nint", "nuint"]);
         foreach (var tree in trees) {
@@ -260,6 +263,12 @@ public static class CSharpReviewQueries {
             }
         }
         return names;
+    }
+
+    private static void AddTypeNames(HashSet<string> names, ISymbol type) {
+        names.Add(type.Name);
+        if (type.Name.EndsWith("Attribute", StringComparison.Ordinal) && type.Name.Length > "Attribute".Length)
+            names.Add(type.Name[..^"Attribute".Length]);
     }
 
     private static void FailIfUnreadable(SourcePackageRequest request, IReadOnlyList<CoverageLedgerEntry> ledger) {
@@ -590,9 +599,12 @@ public static class CSharpReviewQueries {
     /// built only for symbols that can match. Every form <see cref="Matches"/> compares for a namespace, type or member
     /// ends with the symbol's name (a constructor's: its own or its type's) or with <c>)</c>, <c>]</c>, <c>&gt;</c> or
     /// <c>?</c>, except a special type's, which is its keyword (<c>string</c>), so a special type is always compared.
+    /// An explicit interface member's name is the full interface path, but its short display form uses the interface's
+    /// simple name, so a dotted name is always compared too.
     /// </summary>
     private static bool MayMatch(ISymbol symbol, string query) =>
         symbol is ITypeSymbol { SpecialType: not SpecialType.None }
+        || symbol.Name.Contains('.')
         || MayMatchName(symbol.Name, query)
         || symbol is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { } owner } && MayMatchName(owner.Name, query);
 

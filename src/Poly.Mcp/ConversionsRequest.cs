@@ -6,7 +6,8 @@ namespace Poly.Mcp;
 /// and which directory may be read; this library checks no path.</summary>
 public sealed record ConversionsRequest(
     string Path, string? Language, IReadOnlyList<string> Schemas, string? LengthSemantics, bool ImplicitOnly, IReadOnlyList<string> Categories,
-    IReadOnlyList<string> Traits, IReadOnlyList<string> Sites, string? From, string? To, int? Limit, string? Cursor);
+    IReadOnlyList<string> Traits, IReadOnlyList<string> Sites, string? From, string? To, int? Limit, string? Cursor,
+    string? Framework = null);
 
 /// <summary>One page: the <c>structuredContent</c>, and the text block for a client that reads only text.</summary>
 public sealed record ConversionsAnswer(JsonElement Json, string Text);

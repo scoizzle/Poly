@@ -26,7 +26,8 @@ public static class PolyMcpHost {
         string? executionOverlayId = null,
         LibraryCatalog? gateCatalog = null,
         Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null,
-        Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null) {
+        Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null,
+        bool allowProjectEvaluation = false) {
         ArgumentNullException.ThrowIfNull(args);
         var composition = new McpSessionCatalog(catalog, implicitIds, executionOverlayId, gateCatalog);
         var builder = Host.CreateApplicationBuilder(args);
@@ -57,9 +58,9 @@ public static class PolyMcpHost {
         // text — is the same one the tests exercise.
         mcp.WithTools(PolySurfaceTools.McpTools());
         if (conversions is not null)
-            mcp.WithTools([ConversionsMcpTool.Create(conversions)]);
+            mcp.WithTools([ConversionsMcpTool.Create(conversions, allowProjectEvaluation)]);
         if (analyze is not null)
-            mcp.WithTools([AnalyzeMcpTool.Create(analyze)]);
+            mcp.WithTools([AnalyzeMcpTool.Create(analyze, allowProjectEvaluation)]);
 
         var app = builder.Build();
 

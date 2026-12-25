@@ -15,6 +15,7 @@ public sealed record AnalyzeRequest(
     bool AcrossBoundary = false,
     IReadOnlyList<string>? Consumers = null,
     IReadOnlyList<string>? Providers = null,
+    string? Framework = null,
     string? Contract = null,
     IReadOnlyList<string>? Dimensions = null,
     IReadOnlyList<string>? Tables = null,

@@ -58,13 +58,13 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
                 throw new PackageInputException("contract is empty.");
             var allowSchemas = request.Contract is not null;
             var input = new PackageInput(request.Path) {
-                Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics,
-                AllowSchemas = allowSchemas, Within = root,
+                Language = request.Language, Framework = request.Framework, Schemas = request.Schemas,
+                LengthSemantics = request.LengthSemantics, AllowSchemas = allowSchemas, Within = root,
             };
             var providerInputs = providerPaths
                 .Select(provider => new PackageInput(provider) {
-                    Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics,
-                    AllowSchemas = allowSchemas, Within = root,
+                    Language = request.Language, Framework = request.Framework, Schemas = request.Schemas,
+                    LengthSemantics = request.LengthSemantics, AllowSchemas = allowSchemas, Within = root,
                 })
                 .ToList();
             var options = new AnalyzeOptions(providerInputs, request.Boundary, root, request.Contract, root);

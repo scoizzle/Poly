@@ -211,7 +211,7 @@ public class DataContractAnalyzeToolTests {
 
         Write(root, "consumer/consumer.pks", "CREATE OR REPLACE PACKAGE consumer IS PROCEDURE P; END consumer; /");
         await AssertRefused(new JsonObject {
-            ["path"] = "consumer/consumer.pks", ["lang"] = "plsql", ["contract"] = "map.json",
+            ["path"] = "consumer/consumer.pks", ["language"] = "plsql", ["contract"] = "map.json",
         }, "INVALID_ARGUMENT");
     }
 

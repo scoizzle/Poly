@@ -14,6 +14,10 @@ public sealed partial class DomainExpressionLoweringPass {
             p, typeHint: null, EffectiveMeaning, EffectiveForms);
         if (runtime is not null) return LoweredExpression.Of(runtime);
 
+        // Parameter-backed names (action parameters, peer binders, loop/function binders)
+        // render as the bound parameter, never as a member of the current subject.
+        if (_parameters.TryGetValue(p.Name, out var bound))
+            return LoweredExpression.Of(bound);
         // Action parameters win over a property of the same name, including
         // inside a quantifier body (the nested pass inherits ActionParameterNames).
         if (_actionParameterNames?.Contains(p.Name) == true)

@@ -93,6 +93,9 @@ public sealed partial class DomainModuleLowering {
                             [peerBinding!] = new Parameter(peerBinding!, new NamedTypeReference(info.TargetEntity.Name))
                         };
                     }
+                    var peerEntityTypes = peerBinding is { Length: > 0 }
+                        ? new Dictionary<string, string>(StringComparer.Ordinal) { [peerBinding] = info.TargetEntity.Name }
+                        : null;
                     var context = new LoweringContext(
                         new ThisReference(),
                         Parameters: peerParams,
@@ -103,7 +106,9 @@ public sealed partial class DomainModuleLowering {
                         LifecycleEnumTypeName: esm.LifecycleEnumTypeName,
                         PostTransitionNotifyStages: postTransitionNotifyStages,
                         PreviousStageNotifyStages: previousStageNotifyStages,
-                        ActionResultType: new NamedTypeReference("DomainResult"));
+                        ActionResultType: new NamedTypeReference("DomainResult")) {
+                        ParameterEntityTypes = peerEntityTypes,
+                    };
                     var effectPass = new EffectLoweringPass(entity, context);
                     var composite = new CompositeEffect(subscriptionEffects);
                     handlerBody = effectPass.TryLowerVmNode(composite);

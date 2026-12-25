@@ -305,13 +305,54 @@ public class ReviewCommandTests {
 
         var stdin = Run(["dead", "--format", "json"], "domain Piped\n\nThing: entity {\n  Name: Text\n}\n");
         await Assert.That(stdin.Exit).IsEqualTo(0).Because(stdin.Err);
-        await Assert.That((int)JsonNode.Parse(stdin.Out)!["summary"]!["neverAssignedProperties"]!).IsEqualTo(1);
+        await Assert.That((int)JsonNode.Parse(stdin.Out)!["summary"]!["neverAssignedProperties"]!).IsEqualTo(0);
 
         var bad = Write(dir, "bad.poly", "not a domain @");
         var badRun = Run(["dead", bad]);
         await Assert.That(badRun.Exit).IsEqualTo(1);
         await Assert.That(badRun.Out).IsEmpty();
         await Assert.That(badRun.Err).StartsWith("poly: ");
+    }
+
+    [Test]
+    public async Task Dead_CreateInitializedAndRequiredProperties_AreNotFlagged() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "authoring.poly", """
+            domain Authoring
+            uses persistence
+
+            Document: entity key(Id) {
+              Id: Text unique
+              Name: Text
+              Kind: Text default("x")
+              OptionalBound: Text optional
+              OptionalUnset: Text optional
+              proposals: many Proposal
+              CreateOne: action (proposalId: Text) {
+                create in proposals { Id: proposalId  Kind: "made" }
+              }
+            }
+
+            Proposal: entity key(Id) {
+              Id: Text unique
+              Kind: Text
+              document: Document
+            }
+            """);
+
+        var run = Run(["dead", file, "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((int)json["summary"]!["neverAssignedProperties"]!).IsEqualTo(2);
+        var flagged = json["issues"]!.AsArray()
+            .Where(item => (string)item!["kind"]! == "never-assigned-property")
+            .Select(item => (string)item!["entity"]! + "." + (string)item["property"]!)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+        await Assert.That(flagged).IsEquivalentTo(new[] {
+            "Document.OptionalBound",
+            "Document.OptionalUnset",
+        });
     }
 
     [Test]
@@ -371,6 +412,41 @@ public class ReviewCommandTests {
         var run = Run(["refs", "Twice", file, "--callers", "--format", "json"]);
         await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
         await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray().Count).IsEqualTo(1).Because(run.Out);
+    }
+
+    // refs binds only names that can carry the symbol and formats only candidates that can match; these are the forms
+    // that do not carry the symbol's own name.
+    [Test]
+    public async Task Refs_FormsWithoutTheSymbolsName_StillResolveAndReport() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            using Alias = Demo.Foo;
+            namespace Demo;
+            public class Foo { }
+            public class U {
+                public void M(int? limit = null) {
+                    var made = Make();
+                    Alias other = made;
+                }
+                private static Foo Make() => new();
+            }
+            """);
+
+        var type = Run(["refs", "Foo", file, "--format", "json"]);
+        await Assert.That(type.Exit).IsEqualTo(0).Because(type.Err);
+        var typeLines = JsonNode.Parse(type.Out)!["references"]!.AsArray()
+            .Where(static hit => (string)hit!["kind"]! == "type").Select(static hit => (int)hit!["line"]!).ToList();
+        await Assert.That(typeLines).Contains(6).Because(type.Out);
+        await Assert.That(typeLines).Contains(7).Because(type.Out);
+
+        var keyword = Run(["refs", "string", file, "--format", "json"]);
+        await Assert.That(keyword.Exit).IsEqualTo(0).Because(keyword.Err);
+        await Assert.That((string)JsonNode.Parse(keyword.Out)!["symbolKind"]!).IsEqualTo("NamedType");
+
+        var parameter = Run(["refs", "int? limit = null", file, "--format", "json"]);
+        await Assert.That(parameter.Exit).IsEqualTo(0).Because(parameter.Err);
+        await Assert.That(JsonNode.Parse(parameter.Out)!["references"]!.AsArray()
+            .Any(static hit => (string)hit!["kind"]! == "declaration" && (int)hit["line"]! == 5)).IsTrue().Because(parameter.Out);
     }
 
     [Test]
@@ -469,6 +545,66 @@ public class ReviewCommandTests {
         var bareMiss = Assert.Throws<SymbolNotFoundException>(() => CSharpReviewQueries.References(request, "NoSuchSymbolHere"));
         await Assert.That(bareMiss.Query).IsEqualTo("NoSuchSymbolHere");
         await Assert.That(bareMiss.Candidates).IsEmpty();
+    }
+
+    // ResolveSymbol skips declarations whose name cannot match the query; an unresolved qualified query still
+    // scores those declarations so near-match hints stay complete.
+    [Test]
+    public async Task Refs_UnresolvedQualifiedSymbol_SuggestsDeclarationsSkippedByPrefilter() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "a.cs", """
+            namespace Demo;
+            public class Widget {
+                public int Counter;
+                public int Use(int limit) { int local = 1; return Counter + limit + local; }
+            }
+            """);
+
+        var request = new SourcePackageRequest("Demo", dir, ["a.cs"], references: RoslynPackage.Core);
+
+        var fieldMiss = Assert.Throws<SymbolNotFoundException>(() =>
+            CSharpReviewQueries.References(request, "Demo.Widget.Counterr"));
+        await Assert.That(fieldMiss.Candidates).Contains("Demo.Widget.Counter");
+
+        var localMiss = Assert.Throws<SymbolNotFoundException>(() =>
+            CSharpReviewQueries.References(request, "Demo.Widget.locl"));
+        await Assert.That(localMiss.Candidates).Contains("local");
+    }
+
+    [Test]
+    public async Task Refs_ExplicitInterfaceProperty_ResolvesByShortDisplayName() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public class Bar : System.Collections.IEnumerator {
+                object System.Collections.IEnumerator.Current => 1;
+                public bool MoveNext() => false;
+                public void Reset() { }
+            }
+            """);
+
+        var run = Run(["refs", "Bar.IEnumerator.Current", file, "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray()
+            .Any(static hit => (string)hit!["kind"]! == "declaration" && (int)hit["line"]! == 3)).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_AttributeConstructor_ReportsShortNameReferenceInsideQualifiedAttribute() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public sealed class FooAttribute : System.Attribute { public FooAttribute() { } }
+            [Demo.Foo] public class U { }
+            """);
+
+        var run = Run(["refs", "Demo.FooAttribute.FooAttribute()", file, "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var references = JsonNode.Parse(run.Out)!["references"]!.AsArray();
+        await Assert.That(references.Any(static hit =>
+            (string)hit!["kind"]! == "call" && (string)hit["text"]! == "Demo.Foo" && (int)hit["line"]! == 3)).IsTrue().Because(run.Out);
+        await Assert.That(references.Any(static hit =>
+            (string)hit!["kind"]! == "reference" && (string)hit["text"]! == "Foo" && (int)hit["line"]! == 3)).IsTrue().Because(run.Out);
     }
 
     [Test]

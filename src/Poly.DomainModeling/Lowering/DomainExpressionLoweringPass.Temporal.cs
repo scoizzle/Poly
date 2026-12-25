@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Libraries.Temporal;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
@@ -55,6 +56,10 @@ public sealed partial class DomainExpressionLoweringPass {
             // An add preserves the Kind of the value it offsets; analysis rejects an offset on an optional date (#648).
             case DateOperation { Kind: not DateOperationKind.DiffDays } operation:
                 return TryDateTimeRead(operation.Date, out _);
+            case RelationshipNavigation navigation when TryResolvePathLeaf(navigation, out _, out var pathProperty)
+                && pathProperty is not null:
+                optional = !EntityStructureAnalyzer.IsRequired(pathProperty);
+                return IsDateTimeType(pathProperty.Type.TypeName);
             default:
                 return false;
         }

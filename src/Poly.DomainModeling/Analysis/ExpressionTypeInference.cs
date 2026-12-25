@@ -258,9 +258,38 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             target = ToOneTarget(current, next.RelationshipName);
             hop = next.TargetProperty;
         }
-        if (EntityNamed(context, target) is { } entity)
-            WalkExpression(context, hop, new EntityScope(entity,
-                props is EntityScope outer ? outer.Binders : new Dictionary<string, string>(StringComparer.Ordinal)), parameters, enumTypes);
+        if (EntityNamed(context, target) is not { } entity) return;
+        var outerBinders = props is EntityScope outer ? outer.Binders : new Dictionary<string, string>(StringComparer.Ordinal);
+        var targetProps = new EntityScope(entity, outerBinders);
+        if (hop is Comparison comparison) {
+            var rightProps = ChoosePathComparisonRightScope(context, targetProps, props, comparison.Right);
+            CheckComparisonWithScopes(context, comparison, targetProps, rightProps, parameters, enumTypes);
+        }
+        else {
+            WalkExpression(context, hop, targetProps, parameters, enumTypes);
+        }
+    }
+
+    /// <summary>
+    /// The scope for the right operand of a path-prefix comparison: the related entity's scope
+    /// when it declares the referenced name (or a binder is in scope), else the enclosing scope.
+    /// </summary>
+    private static Dictionary<string, string> ChoosePathComparisonRightScope(
+        AnalysisContext context,
+        Dictionary<string, string> targetProps,
+        Dictionary<string, string> outerProps,
+        DomainExpression expr) {
+        bool TargetDeclares(DomainExpression candidate) => candidate switch {
+            PropertyAccess pa => targetProps.ContainsKey(pa.Name)
+                || (targetProps is EntityScope scoped && scoped.Binders.ContainsKey(pa.Name)),
+            RelationshipNavigation rn => targetProps is EntityScope scope
+                && (scope.Binders.ContainsKey(rn.RelationshipName)
+                    || (EntityNamed(context, scope.EntityName) is { } related
+                        && ToOneTarget(related, rn.RelationshipName) is not null)),
+            Literal => false,
+            _ => candidate.Children.OfType<DomainExpression>().Any(TargetDeclares),
+        };
+        return TargetDeclares(expr) ? targetProps : outerProps;
     }
 
     /// <summary>The entity declared under <paramref name="name"/>, first declaration first (the provider's order).</summary>

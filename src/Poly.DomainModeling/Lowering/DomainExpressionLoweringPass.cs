@@ -190,6 +190,13 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     private LoweredExpression LowerAgainstEntity(
         string? entityName, DomainExpression expression, Node subject, bool condition = false,
         Node? subjectPresence = null) {
+        var nested = EntityPass(entityName);
+        nested._subjectPresence = subjectPresence;
+        return condition ? nested.LowerCondition(expression, subject) : nested.LowerExpression(expression, subject);
+    }
+
+    /// <summary>A lowering pass reading <paramref name="entityName"/> as its source entity and enum map.</summary>
+    private DomainExpressionLoweringPass EntityPass(string? entityName) {
         IReadOnlyDictionary<string, string>? enums = _context.EnumPropertyNames;
         if (entityName is not null) {
             var targetEntity = _domain.Types.OfType<Entity>().FirstOrDefault(e =>
@@ -198,11 +205,56 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
                 enums = DomainModuleLowering.GetEnumPropertyNames(
                     targetEntity, _domain, _analysis);
         }
-        var nested = new DomainExpressionLoweringPass(_context with {
+        return new DomainExpressionLoweringPass(_context with {
             EnumPropertyNames = enums,
             SourceEntityName = entityName ?? _context.SourceEntityName
-        }) { _subjectPresence = subjectPresence };
-        return condition ? nested.LowerCondition(expression, subject) : nested.LowerExpression(expression, subject);
+        });
+    }
+
+    /// <summary>
+    /// The entity and subject node reached by a path-prefix expression's navigation hops, and the
+    /// leaf property it reads. Used to evaluate a path comparison's right operand in the related
+    /// entity's scope when that entity declares the name, falling back to the enclosing entity.
+    /// </summary>
+    private bool PathTarget(RelationshipNavigation leftPath, out Entity? targetEntity, out Node targetSubject) {
+        targetEntity = EntityOf(_context.SourceEntityName);
+        targetSubject = _currentSubject;
+        DomainExpression hop = leftPath;
+        while (hop is RelationshipNavigation navigation) {
+            if (_parameters.TryGetValue(navigation.RelationshipName, out var parameter)) {
+                targetSubject = parameter;
+                targetEntity = _context.ParameterEntityTypes is { } types
+                    && types.TryGetValue(navigation.RelationshipName, out var typeName)
+                    ? EntityOf(typeName)
+                    : null;
+            }
+            else {
+                targetSubject = new NullForgiving(new Member(targetSubject, ResolveNavName(navigation.RelationshipName)));
+                targetEntity = EntityOf(targetEntity?.Navigations.FirstOrDefault(n =>
+                        string.Equals(n.Name, navigation.RelationshipName, StringComparison.Ordinal))?.Target.TypeName
+                    ?? ResolveRelationshipTarget(navigation.RelationshipName));
+            }
+            hop = navigation.TargetProperty;
+        }
+        return targetEntity is not null;
+    }
+
+    private bool RightResolvesInTargetScope(DomainExpression expr, Entity? targetEntity) {
+        if (targetEntity is null) return false;
+        switch (expr) {
+            case PropertyAccess pa:
+                return _parameters.ContainsKey(pa.Name) != true
+                    && _actionParameterNames?.Contains(pa.Name) != true
+                    && targetEntity.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal));
+            case RelationshipNavigation rn:
+                if (_parameters.ContainsKey(rn.RelationshipName)
+                    || _actionParameterNames?.Contains(rn.RelationshipName) == true)
+                    return false;
+                return targetEntity.Navigations.Any(n =>
+                    string.Equals(n.Name, rn.RelationshipName, StringComparison.Ordinal));
+            default:
+                return expr.Children.OfType<DomainExpression>().Any(child => RightResolvesInTargetScope(child, targetEntity));
+        }
     }
 
     /// <summary>
@@ -261,11 +313,63 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     /// a lookup miss, not a second lowering mode.
     /// </summary>
     private DomainTypeReference? EnumTargetOf(DomainExpression expr) {
+        if (expr is RelationshipNavigation navigation) {
+            if (!TryResolvePathLeaf(navigation, out _, out var pathProperty)
+                || pathProperty is null
+                || !DomainModuleLowering.TryResolveEnumType(_domain, _analysis, pathProperty.Type.TypeName, out var pathEnum)
+                || pathEnum is null)
+                return null;
+            return new DomainTypeReference(pathEnum.Name);
+        }
         if (expr is not PropertyAccess property
             || _context.EnumPropertyNames is null
             || !_context.EnumPropertyNames.TryGetValue(property.Name, out var enumTypeName))
             return null;
         return new DomainTypeReference(enumTypeName);
+    }
+
+    /// <summary>The leaf property access of a path-prefix expression, or null.</summary>
+    private static PropertyAccess? PathLeaf(DomainExpression expression) => expression switch {
+        PropertyAccess leaf => leaf,
+        RelationshipNavigation navigation => PathLeaf(navigation.TargetProperty),
+        _ => null,
+    };
+
+    /// <summary>
+    /// Resolves the entity and declared property a path-prefix expression lands on. A binder root
+    /// resolves through <see cref="LoweringContext.ParameterEntityTypes"/>; an ordinary root walks
+    /// relationships from the source entity. Null when any hop is unknown.
+    /// </summary>
+    private bool TryResolvePathLeaf(DomainExpression expr, out Entity? entity, out Property? property) {
+        entity = null;
+        property = null;
+        if (expr is PropertyAccess direct) {
+            entity = EntityOf(_context.SourceEntityName);
+            property = entity?.Properties.FirstOrDefault(p => string.Equals(p.Name, direct.Name, StringComparison.Ordinal));
+            return property is not null;
+        }
+        if (expr is not RelationshipNavigation navigation)
+            return false;
+        DomainExpression hop = navigation;
+        while (hop is RelationshipNavigation nav) {
+            if (_parameters.ContainsKey(nav.RelationshipName)) {
+                entity = _context.ParameterEntityTypes is { } types
+                    && types.TryGetValue(nav.RelationshipName, out var boundTypeName)
+                    ? EntityOf(boundTypeName)
+                    : null;
+            }
+            else if (entity is not null || hop == navigation) {
+                var source = hop == navigation ? EntityOf(_context.SourceEntityName) : entity;
+                entity = EntityOf(source?.Navigations.FirstOrDefault(n =>
+                        string.Equals(n.Name, nav.RelationshipName, StringComparison.Ordinal))?.Target.TypeName
+                    ?? ResolveRelationshipTarget(nav.RelationshipName));
+            }
+            hop = nav.TargetProperty;
+        }
+        if (hop is not PropertyAccess leaf)
+            return false;
+        property = entity?.Properties.FirstOrDefault(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal));
+        return property is not null;
     }
 
     /// <summary>

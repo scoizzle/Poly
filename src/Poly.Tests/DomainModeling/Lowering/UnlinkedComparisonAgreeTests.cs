@@ -286,4 +286,56 @@ public class UnlinkedComparisonAgreeTests {
         await Assert.That(sim).IsEqualTo(expected);
         await Assert.That(print).IsEqualTo(expected);
     }
+
+    [Test]
+    public async Task UnlinkedHop_RightOperandInRelatedScope_IsAbsent_OnSimulateAndPrintedCsharp() {
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
+            domain Shop
+            Advisor: entity {
+              Age: Number
+              Rank: Number
+            }
+            Customer: entity {
+              Age: Number
+              advisor: Advisor optional
+              AgeIsRank: policy { advisor Age == Rank }
+              AgeNotRank: policy { advisor Age != Rank }
+            }
+            """);
+        var customer = exec.Create("Customer", new Dictionary<string, object?> { ["Age"] = 20L }).Instance!;
+        var asm = ExportedCSharp.CompileAndLoad(
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
+        var printed = ExportedCSharp.CreateEntity(asm, "Customer", ("age", 20L));
+
+        foreach (var (name, expected) in new[] { ("AgeIsRank", true), ("AgeNotRank", false) }) {
+            var sim = exec.EvaluatePolicy(customer, name);
+            var print = (bool)printed.GetType().GetMethod(name, PrintedMembers.Any)!.Invoke(printed, null)!;
+            await Assert.That(sim).IsEqualTo(expected).Because($"simulate {name}");
+            await Assert.That(print).IsEqualTo(expected).Because($"print {name}");
+        }
+    }
+
+    [Test]
+    public async Task UnlinkedHop_OptionalRightOperand_DoesNotDereferenceNull_OnSimulateAndPrintedCsharp() {
+        var (domain, analysis, exec) = EvolvedDomain.Executable("""
+            domain Shop
+            Advisor: entity {
+              Age: Number
+              Score: Number optional
+            }
+            Customer: entity {
+              advisor: Advisor optional
+              AgeIsScore: policy { advisor Age == Score }
+            }
+            """);
+        var customer = exec.Create("Customer", new Dictionary<string, object?>()).Instance!;
+        var asm = ExportedCSharp.CompileAndLoad(
+            new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean())));
+        var printed = ExportedCSharp.CreateEntity(asm, "Customer");
+
+        var sim = exec.EvaluatePolicy(customer, "AgeIsScore");
+        var print = (bool)printed.GetType().GetMethod("AgeIsScore", PrintedMembers.Any)!.Invoke(printed, null)!;
+        await Assert.That(sim).IsTrue();
+        await Assert.That(print).IsTrue();
+    }
 }

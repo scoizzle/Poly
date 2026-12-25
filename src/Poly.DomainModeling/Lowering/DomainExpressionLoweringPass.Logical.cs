@@ -24,14 +24,31 @@ public sealed partial class DomainExpressionLoweringPass {
         var right = EnumTargetOf(c.Left) is { } rightTarget
             ? AdaptTo(c.Right, rightTarget, _currentSubject)
             : Route(c.Right);
+        return LowerComparisonOperands(c, c.Left, left, c.Right, right);
+    }
+
+    /// <summary>
+    /// The shared comparison lowering. <paramref name="leftOperand"/> and
+    /// <paramref name="rightOperand"/> name the authored operand nodes (normalized path on the
+    /// left for a path-prefix comparison) used for presence, temporal and optional-Boolean rules.
+    /// </summary>
+    private LoweredExpression LowerComparisonOperands(
+        Comparison c,
+        DomainExpression leftOperand,
+        LoweredExpression left,
+        DomainExpression rightOperand,
+        LoweredExpression right,
+        ValuePresence? leftPresenceOverride = null,
+        ValuePresence? rightPresenceOverride = null,
+        DomainExpressionLoweringPass? rightPass = null) {
         var loweredLeft = left.Value;
         var loweredRight = right.Value;
 
         // A DateTime ordering compares instants, not clock times (#569): a Local value is its UTC instant.
         var presenceGuards = new List<Node>();
         if (IsInstantOrdering(c.Kind)) {
-            loweredLeft = AsUtcInstant(c.Left, loweredLeft, presenceGuards);
-            loweredRight = AsUtcInstant(c.Right, loweredRight, presenceGuards);
+            loweredLeft = AsUtcInstant(leftOperand, loweredLeft, presenceGuards);
+            loweredRight = (rightPass ?? this).AsUtcInstant(rightOperand, loweredRight, presenceGuards);
         }
 
         // Count is an int; compare it to an int literal so the printed form is
@@ -49,7 +66,7 @@ public sealed partial class DomainExpressionLoweringPass {
         //                            boolProp == false → !boolProp
         // An optional Boolean keeps the lifted comparison: `Flag is false` is false when Flag is absent.
         Node value;
-        var foldable = !IsOptionalBoolean(c.Left);
+        var foldable = !IsOptionalBoolean(leftOperand);
         if (foldable && c.Kind == ComparisonKind.Equal
             && loweredRight is Constant { Value: bool b }) {
             value = b ? loweredLeft : new SN.Not(loweredLeft);
@@ -79,8 +96,8 @@ public sealed partial class DomainExpressionLoweringPass {
         // both sides are absent, `!=` is true when exactly one is, and an ordering is false. The guard
         // precedes the operands inside `&&`, so a dereference is never evaluated on the absent side. When
         // no operand reads through a hop the comparison is unchanged: C# already lifts an optional value.
-        var leftPresence = PresenceOf(c.Left, _currentSubject);
-        var rightPresence = PresenceOf(c.Right, _currentSubject);
+        var leftPresence = leftPresenceOverride ?? PresenceOf(leftOperand, _currentSubject);
+        var rightPresence = rightPresenceOverride ?? PresenceOf(rightOperand, _currentSubject);
         if (leftPresence.ThroughHop || rightPresence.ThroughHop)
             value = AbsentAware(c, leftPresence.Guard, rightPresence.Guard, value);
 
@@ -135,9 +152,15 @@ public sealed partial class DomainExpressionLoweringPass {
             : lowered;
     }
 
-    private bool IsOptionalBoolean(DomainExpression expr) =>
-        _analysis.GetMetadata<TypedExpressionMetadata>(expr) is { Type: { Optional: true, Definition: { } definition } }
-        && Poly.DomainModeling.Meaning.DomainTypeSystem.WordOf(definition) is "Boolean";
+    private bool IsOptionalBoolean(DomainExpression expr) {
+        if (_analysis.GetMetadata<TypedExpressionMetadata>(expr) is { Type: { Optional: true, Definition: { } definition } }
+            && Poly.DomainModeling.Meaning.DomainTypeSystem.WordOf(definition) is "Boolean")
+            return true;
+        if (expr is RelationshipNavigation navigation && PathLeaf(navigation) is { } leaf)
+            return _analysis.GetMetadata<TypedExpressionMetadata>(leaf) is { Type: { Optional: true, Definition: { } leafDefinition } }
+                && Poly.DomainModeling.Meaning.DomainTypeSystem.WordOf(leafDefinition) is "Boolean";
+        return false;
+    }
 
     /// <summary>
     /// Preserves source-order short-circuit when the right operand has statements:

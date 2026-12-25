@@ -102,7 +102,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                 // Validate that the relationship is not a 'many' cardinality
                 // from the source entity's perspective. Path-prefix on a 'many'
                 // relationship is invalid (use Collection quantifiers instead).
-                ValidateRelationshipCardinality(context, lookup, rn, entity);
+                ValidateRelationshipCardinality(context, lookup, rn, entity, entity);
                 return;
             case ParameterAccess:
                 // Parameter references are not entity properties — skip.
@@ -156,7 +156,8 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
 
         // Build property map for target entity and validate body references
         var targetPropMap = BuildPropertyMap(targetEntity);
-        ValidateRelatedPropertyAccess(context, body, targetEntity, targetPropMap);
+        ValidateRelatedPropertyAccess(context, body, targetEntity, targetPropMap, targetEntity,
+            new HashSet<Node>(ReferenceEqualityComparer.Instance));
     }
 
     /// <summary>
@@ -288,7 +289,8 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         AnalysisContext context,
         DomainTypeLookupMetadata? lookup,
         RelationshipNavigation rn,
-        Entity entity) {
+        Entity entity,
+        Entity outerScope) {
         if (lookup is null) return;
 
         var domain = lookup.Domain;
@@ -348,7 +350,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         }
 
         // Q1'''''.4 + P2: Validate body against target; recurse nested path-prefix hops.
-        ValidateRelatedBodyProperties(context, lookup, rn, relationship);
+        ValidateRelatedBodyProperties(context, lookup, rn, relationship, outerScope);
     }
 
     /// <summary>
@@ -361,7 +363,8 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         AnalysisContext context,
         DomainTypeLookupMetadata lookup,
         RelationshipNavigation rn,
-        Relationship relationship) {
+        Relationship relationship,
+        Entity outerScope) {
         // Resolve target entity
         if (!lookup.Types.TryGetValue(relationship.Target.TypeName, out var targetType)
             || targetType is not Entity targetEntity)
@@ -369,7 +372,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
 
         // Nested hop: validate as path-prefix from the related entity (P2).
         if (rn.TargetProperty is RelationshipNavigation nested) {
-            ValidateRelationshipCardinality(context, lookup, nested, targetEntity);
+            ValidateRelationshipCardinality(context, lookup, nested, targetEntity, outerScope);
             return;
         }
 
@@ -377,19 +380,22 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         var targetPropMap = BuildPropertyMap(targetEntity);
 
         // Walk the body expression tree and validate PropertyAccess against target entity
-        ValidateRelatedPropertyAccess(context, rn.TargetProperty, targetEntity, targetPropMap);
+        ValidateRelatedPropertyAccess(context, rn.TargetProperty, targetEntity, targetPropMap, outerScope,
+            new HashSet<Node>(ReferenceEqualityComparer.Instance));
     }
 
     /// <summary>
     /// Recursively validates PropertyAccess nodes in the body expression against
-    /// the target entity's property map. Nested RelationshipNavigation is handled
-    /// by <see cref="ValidateRelatedBodyProperties"/> (hop recursion).
+    /// the target entity's property map. A comparison's left operand belongs to the
+    /// related entity, while its right operand resolves in <paramref name="outerScope"/>.
     /// </summary>
     private static void ValidateRelatedPropertyAccess(
         AnalysisContext context,
         DomainExpression expr,
         Entity targetEntity,
-        Dictionary<string, Property> targetPropMap) {
+        Dictionary<string, Property> targetPropMap,
+        Entity outerScope,
+        HashSet<Node> visited) {
         switch (expr) {
             case PropertyAccess pa:
                 if (!targetPropMap.ContainsKey(pa.Name)) {
@@ -399,38 +405,69 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                         DomainModelDiagnosticCodes.SemanticReferenceResolution);
                 }
                 return;
-            case RelationshipNavigation:
-                // Nested hop validated via ValidateRelatedBodyProperties.
+            case RelationshipNavigation rn:
+                ValidateRelationshipCardinality(context, context.GetTypeLookup(), rn, targetEntity, outerScope);
                 return;
             case ParameterAccess:
                 return;
             case Comparison cmp:
-                // `Status is Open`: the bare name is an enum member of the target
-                // entity's property, not a property of that entity.
                 var lookup = context.GetTypeLookup();
-                ValidateRelatedComparisonOperand(context, lookup, cmp.Left, cmp.Right, targetEntity, targetPropMap);
-                ValidateRelatedComparisonOperand(context, lookup, cmp.Right, cmp.Left, targetEntity, targetPropMap);
+                ValidateRelatedPropertyAccess(context, cmp.Left, targetEntity, targetPropMap, outerScope, visited);
+                ValidatePathComparisonRightOperand(
+                    context, lookup, cmp.Right, cmp.Left, targetEntity, targetPropMap, outerScope, visited);
                 return;
         }
 
         // Recurse into children
-        foreach (var child in expr.Children.OfType<DomainExpression>()) {
-            ValidateRelatedPropertyAccess(context, child, targetEntity, targetPropMap);
-        }
+        foreach (var child in expr.Children.OfType<DomainExpression>())
+            ValidateRelatedPropertyAccess(context, child, targetEntity, targetPropMap, outerScope, visited);
     }
 
-    private static void ValidateRelatedComparisonOperand(
+    private static void ValidatePathComparisonRightOperand(
         AnalysisContext context,
         DomainTypeLookupMetadata? lookup,
         DomainExpression side,
         DomainExpression other,
         Entity targetEntity,
-        Dictionary<string, Property> targetPropMap) {
+        Dictionary<string, Property> targetPropMap,
+        Entity outerScope,
+        HashSet<Node> visited) {
+        if (lookup is null) return;
+        // The related entity's scope is searched first (`advisor where Age < mentor Age`);
+        // when it does not declare the referenced name, the enclosing scope resolves it
+        // (`document revision == baseRevision`).
+        if (ReferencesTargetScope(context, lookup, side, targetEntity, targetPropMap)) {
+            ValidateRelatedPropertyAccess(context, side, targetEntity, targetPropMap, targetEntity, visited);
+            return;
+        }
+        var outerMap = BuildPropertyMap(outerScope);
+        // `Status is Open`: a bare name that is not a property on the target entity and is
+        // a member of the target property's enum is a value, not a property read (it keeps
+        // precedence over an enclosing-scope property of the same name).
         if (side is PropertyAccess pa
             && !targetPropMap.ContainsKey(pa.Name)
             && IsEnumMemberReference(lookup, other, targetPropMap, pa.Name))
             return;
-        ValidateRelatedPropertyAccess(context, side, targetEntity, targetPropMap);
+        ValidatePolicyPropertyReferences(context, lookup, side, outerScope, outerMap, visited);
+    }
+
+    private static bool ReferencesTargetScope(
+        AnalysisContext context,
+        DomainTypeLookupMetadata lookup,
+        DomainExpression expr,
+        Entity targetEntity,
+        Dictionary<string, Property> targetPropMap) {
+        switch (expr) {
+            case PropertyAccess pa:
+                return targetPropMap.ContainsKey(pa.Name);
+            case RelationshipNavigation rn:
+                return IsRelationshipOnEntity(context, lookup.Domain, rn.RelationshipName, targetEntity, out _);
+            case Literal:
+                return false;
+            default:
+                return expr.Children.OfType<DomainExpression>()
+                    .Any(child => ReferencesTargetScope(context, lookup, child, targetEntity, targetPropMap));
+        }
     }
 
     /// <summary>

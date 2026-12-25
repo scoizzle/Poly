@@ -60,6 +60,15 @@ internal sealed partial class EffectAnalyzer {
             .FirstOrDefault(p => string.Equals(p.Name, propAccess.Name, StringComparison.Ordinal));
 
         if (targetProp is null) {
+            if (entity.Navigations.Any(n => string.Equals(n.Name, propAccess.Name, StringComparison.Ordinal))) {
+                context.ReportError(
+                    ae,
+                    $"Assign effect targets '{propAccess.Name}', which is a relationship/navigation on entity '{entity.Name}', " +
+                    "not a scalar property. A navigation cannot be assigned directly; wire relationships through " +
+                    "'create in', 'link' or 'unlink'.",
+                    DomainModelDiagnosticCodes.EffectBinding);
+                return;
+            }
             context.ReportError(
                 ae,
                 $"Assign effect targets property '{propAccess.Name}' which does not exist on entity '{entity.Name}'.",

@@ -81,13 +81,14 @@ public sealed partial class DomainResolver {
             if (IsPolicyRequireListStart()) {
                 var policies = ParseIdentifierList();
                 foreach (var p in policies) {
-                    _pendingRequires.Add(new PendingRequire(actionName, stageName, p, negated, requireToken));
+                    _pendingRequires.Add(new PendingRequire(actionName, stageName, p, negated, requireToken,
+                        Parameters: paramList));
                 }
             }
             else {
                 // Action-local guard: `require <expression>` over the action's parameters and entity state.
                 _pendingRequires.Add(new PendingRequire(
-                    actionName, stageName, "", negated, requireToken, ParseExpression()));
+                    actionName, stageName, "", negated, requireToken, ParseExpression(), paramList));
             }
         }
 

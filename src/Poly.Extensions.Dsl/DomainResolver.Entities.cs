@@ -300,22 +300,34 @@ public sealed partial class DomainResolver {
             }
             else if (pr.Negated) {
                 // require not PolicyName
-                if (!_entityPolicies.TryGetValue(pr.PolicyName, out var expr)) {
+                if (_entityPolicies.TryGetValue(pr.PolicyName, out var expr)) {
+                    var policyName = PolicyNegation.NameOf(pr.PolicyName);
+                    changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
+                        new Policy(policyName, DomainExpression.Not(expr)), StageName: pr.StageName));
+                }
+                else if (IsDeclaredRequireGuardName(pr)) {
+                    // #1514: a declared property or action parameter is an inline guard, not an undefined policy.
+                    changes.Add(AddInlineRequireGuard(pr, negated: true));
+                }
+                else {
                     throw GrammarError.Error($"Action '{pr.ActionName}' requires policy '{pr.PolicyName}' " +
                         $"which is not defined on entity '{_currentEntityName}'.", pr.At.Line, pr.At.Col);
                 }
-                var policyName = PolicyNegation.NameOf(pr.PolicyName);
-                changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
-                    new Policy(policyName, DomainExpression.Not(expr)), StageName: pr.StageName));
             }
             else {
                 // require PolicyName
-                if (!_entityPolicies.TryGetValue(pr.PolicyName, out var expr)) {
+                if (_entityPolicies.TryGetValue(pr.PolicyName, out var expr)) {
+                    changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
+                        new Policy(pr.PolicyName, expr), StageName: pr.StageName));
+                }
+                else if (IsDeclaredRequireGuardName(pr)) {
+                    // #1514: a declared property or action parameter is an inline guard, not an undefined policy.
+                    changes.Add(AddInlineRequireGuard(pr, negated: false));
+                }
+                else {
                     throw GrammarError.Error($"Action '{pr.ActionName}' requires policy '{pr.PolicyName}' " +
                         $"which is not defined on entity '{_currentEntityName}'.", pr.At.Line, pr.At.Col);
                 }
-                changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
-                    new Policy(pr.PolicyName, expr), StageName: pr.StageName));
             }
         }
 
@@ -331,6 +343,34 @@ public sealed partial class DomainResolver {
                 : new Policy(sr.PolicyName, expr);
             changes.Add(new AddPolicyToStageChange(_currentEntityName, sr.StageName, policy));
         }
+    }
+
+    /// <summary>
+    /// #1514: a bare require name is an inline guard when it is a property declared in this entity's body or
+    /// a parameter of the enclosing action. Reads the parser's existing member order and the action's parsed
+    /// parameter list, so resolution allocates nothing extra.
+    /// </summary>
+    private bool IsDeclaredRequireGuardName(PendingRequire pr) {
+        foreach (var member in _entityMembers) {
+            if (member.Kind == EntityMemberKind.Property
+                && string.Equals(member.Name, pr.PolicyName, StringComparison.Ordinal))
+                return true;
+        }
+        if (pr.Parameters is { } parameters) {
+            foreach (var (name, _) in parameters) {
+                if (string.Equals(name, pr.PolicyName, StringComparison.Ordinal))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private AddPolicyToActionChange AddInlineRequireGuard(PendingRequire pr, bool negated) {
+        var guard = DomainExpression.Property(pr.PolicyName);
+        var expression = negated ? DomainExpression.Not(guard) : guard;
+        return new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
+            new Policy($"__require_{_guardSequence++}", expression) { IsInlineGuard = true },
+            StageName: pr.StageName);
     }
 
     private void ParseProperty(string name, TokenKind typeKind, List<DomainChange> changes) {

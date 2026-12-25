@@ -469,6 +469,6 @@ public sealed class EntryAssignedPropertyTests {
             """);
         await Assert.That(errors.Count).IsEqualTo(1);
         await Assert.That(errors[0].Code).IsEqualTo(DomainModelDiagnosticCodes.EffectBinding);
-        await Assert.That(errors[0].Message).Contains("does not exist on entity 'Token'");
+        await Assert.That(errors[0].Message).Contains("relationship/navigation on entity 'Token'");
     }
 }

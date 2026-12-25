@@ -108,7 +108,7 @@ jobs:
       - name: Stop build servers
         run: dotnet build-server shutdown
 
-      # The four unit-test shards must partition the discovered suite: their counts sum to the
+      # The unit-test shards must partition the discovered suite: their counts sum to the
       # unfiltered count, with no test in zero or two shards. A new namespace unassigned to a shard
       # fails here instead of silently falling through the matrix.
       - name: Check test shards are mutually exclusive and exhaustive
@@ -127,6 +127,9 @@ jobs:
 
   package:
     name: Packaging smoke
+    # The daily schedule exists for the audit job alone; every commit it would rebuild and retest
+    # already ran this job on its push.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

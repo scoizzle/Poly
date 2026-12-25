@@ -506,6 +506,30 @@ public class ReviewCommandTests {
         await Assert.That(bareMiss.Candidates).IsEmpty();
     }
 
+    // ResolveSymbol skips declarations whose name cannot match the query; an unresolved qualified query still
+    // scores those declarations so near-match hints stay complete.
+    [Test]
+    public async Task Refs_UnresolvedQualifiedSymbol_SuggestsDeclarationsSkippedByPrefilter() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "a.cs", """
+            namespace Demo;
+            public class Widget {
+                public int Counter;
+                public int Use(int limit) { int local = 1; return Counter + limit + local; }
+            }
+            """);
+
+        var request = new SourcePackageRequest("Demo", dir, ["a.cs"], references: RoslynPackage.Core);
+
+        var fieldMiss = Assert.Throws<SymbolNotFoundException>(() =>
+            CSharpReviewQueries.References(request, "Demo.Widget.Counterr"));
+        await Assert.That(fieldMiss.Candidates).Contains("Demo.Widget.Counter");
+
+        var localMiss = Assert.Throws<SymbolNotFoundException>(() =>
+            CSharpReviewQueries.References(request, "Demo.Widget.locl"));
+        await Assert.That(localMiss.Candidates).Contains("local");
+    }
+
     [Test]
     public async Task Refs_WithReference_ResolvesMetadataSymbolAndReportsCallSites() {
         var dir = HostingTestSupport.TempDir();

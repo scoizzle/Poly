@@ -302,13 +302,54 @@ public class ReviewCommandTests {
 
         var stdin = Run(["dead", "--format", "json"], "domain Piped\n\nThing: entity {\n  Name: Text\n}\n");
         await Assert.That(stdin.Exit).IsEqualTo(0).Because(stdin.Err);
-        await Assert.That((int)JsonNode.Parse(stdin.Out)!["summary"]!["neverAssignedProperties"]!).IsEqualTo(1);
+        await Assert.That((int)JsonNode.Parse(stdin.Out)!["summary"]!["neverAssignedProperties"]!).IsEqualTo(0);
 
         var bad = Write(dir, "bad.poly", "not a domain @");
         var badRun = Run(["dead", bad]);
         await Assert.That(badRun.Exit).IsEqualTo(1);
         await Assert.That(badRun.Out).IsEmpty();
         await Assert.That(badRun.Err).StartsWith("poly: ");
+    }
+
+    [Test]
+    public async Task Dead_CreateInitializedAndRequiredProperties_AreNotFlagged() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "authoring.poly", """
+            domain Authoring
+            uses persistence
+
+            Document: entity key(Id) {
+              Id: Text unique
+              Name: Text
+              Kind: Text default("x")
+              OptionalBound: Text optional
+              OptionalUnset: Text optional
+              proposals: many Proposal
+              CreateOne: action (proposalId: Text) {
+                create in proposals { Id: proposalId  Kind: "made" }
+              }
+            }
+
+            Proposal: entity key(Id) {
+              Id: Text unique
+              Kind: Text
+              document: Document
+            }
+            """);
+
+        var run = Run(["dead", file, "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((int)json["summary"]!["neverAssignedProperties"]!).IsEqualTo(2);
+        var flagged = json["issues"]!.AsArray()
+            .Where(item => (string)item!["kind"]! == "never-assigned-property")
+            .Select(item => (string)item!["entity"]! + "." + (string)item["property"]!)
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+        await Assert.That(flagged).IsEquivalentTo(new[] {
+            "Document.OptionalBound",
+            "Document.OptionalUnset",
+        });
     }
 
     [Test]

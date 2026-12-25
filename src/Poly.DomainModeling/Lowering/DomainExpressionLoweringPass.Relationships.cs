@@ -10,6 +10,12 @@ namespace Poly.DomainModeling.Lowering;
 
 public sealed partial class DomainExpressionLoweringPass {
     protected override LoweredExpression RelationshipNavigation(RelationshipNavigation rn) {
+        // A path-prefix comparison (`Rel Prop op value`) parses with the comparison under
+        // the navigation. Its left property belongs to the related entity, while its right
+        // operand belongs to the enclosing entity scope; lower those separately.
+        if (TryPathComparison(rn, out var pathComparison, out var leftPath))
+            return LowerPathComparison(pathComparison, leftPath);
+
         // Peer binder / other parameter-backed path-prefix roots: subject is the
         // parameter node, not Member(this, name). Nested path-prefix under that
         // root is unsupported (analysis rejects; fail loud here for defense).
@@ -66,6 +72,44 @@ public sealed partial class DomainExpressionLoweringPass {
             ResolveRelationshipTarget(rn.RelationshipName),
             rn.TargetProperty,
             new NullForgiving(relMember));
+    }
+
+    private LoweredExpression LowerPathComparison(Comparison comparison, RelationshipNavigation leftPath) {
+        var left = Route(leftPath);
+        var enumTarget = EnumTargetOf(leftPath);
+        var leftPresence = PresenceOf(leftPath, _currentSubject);
+        if (PathTarget(leftPath, out var targetEntity, out var targetSubject)
+            && RightResolvesInTargetScope(comparison.Right, targetEntity)) {
+            var rightPass = EntityPass(targetEntity!.Name);
+            var right = enumTarget is { } target
+                ? rightPass.AdaptTo(comparison.Right, target, targetSubject)
+                : rightPass.LowerExpression(comparison.Right, targetSubject);
+            var rightPresence = rightPass.PresenceOf(comparison.Right, targetSubject, targetEntity.Name);
+            return LowerComparisonOperands(
+                comparison, leftPath, left, comparison.Right, right, leftPresence, rightPresence, rightPass);
+        }
+        var rightOuter = enumTarget is { } rightTarget
+            ? AdaptTo(comparison.Right, rightTarget, _currentSubject)
+            : Route(comparison.Right);
+        return LowerComparisonOperands(
+            comparison, leftPath, left, comparison.Right, rightOuter, leftPresence);
+    }
+
+    private static bool TryPathComparison(
+        RelationshipNavigation rn, out Comparison comparison, out RelationshipNavigation leftPath) {
+        if (rn.TargetProperty is Comparison cmp && cmp.Left is PropertyAccess leaf) {
+            comparison = cmp;
+            leftPath = new RelationshipNavigation(rn.RelationshipName, leaf) { Location = rn.Location };
+            return true;
+        }
+        if (rn.TargetProperty is RelationshipNavigation nested
+            && TryPathComparison(nested, out comparison, out var nestedPath)) {
+            leftPath = new RelationshipNavigation(rn.RelationshipName, nestedPath) { Location = rn.Location };
+            return true;
+        }
+        comparison = null!;
+        leftPath = null!;
+        return false;
     }
 
     private static bool ContainsRelationshipNavigation(DomainExpression expr) =>

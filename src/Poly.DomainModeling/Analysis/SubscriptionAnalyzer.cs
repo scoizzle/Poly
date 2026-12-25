@@ -343,7 +343,8 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
 
         foreach (var effect in subscription.Effects) {
             var flags = new SubBindingFlags();
-            CollectPropertyAccesses(effect, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues);
+            CollectPropertyAccesses(effect, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues,
+                targetEntity.Name, subscriberEntity.Name);
 
             if (flags.UsesLegacyEvent) {
                 context.ReportError(
@@ -435,6 +436,12 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                 ? property.Type.TypeName
                 : null;
 
+        public string? RelationshipTargetTypeOf(string entityTypeName, string relationshipName) =>
+            lookup.Types.TryGetValue(entityTypeName, out var type) && type is Entity entity
+                ? entity.Navigations.FirstOrDefault(n =>
+                    string.Equals(n.Name, relationshipName, StringComparison.Ordinal))?.Target.TypeName
+                : null;
+
         public bool IsValue(string name, string? hintedEnumTypeName) =>
             (hintedEnumTypeName is not null
                 && _enums.TryGetValue(hintedEnumTypeName, out var hinted)
@@ -448,20 +455,25 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         string? peerBinding,
         HashSet<string> subscriberRelNames,
         SubBindingFlags flags,
-        EnumValues? enumValues) {
+        EnumValues? enumValues,
+        string? peerEntityTypeName,
+        string subscriberEntityTypeName) {
         switch (effect) {
             case AssignEffect ae:
                 // EffectAnalyzer reports every assign target other than a bare property
                 // (a peer or relationship path, an owned field), so only a bare one is read here.
                 if (ae.Target is PropertyAccess)
-                    CollectFromExpression(ae.Target, peerBinding, subscriberRelNames, flags, enumValues);
-                CollectFromExpression(ae.Value, peerBinding, subscriberRelNames, flags, enumValues);
+                    CollectFromExpression(ae.Target, peerBinding, subscriberRelNames, flags, enumValues,
+                        subscriberEntityTypeName, peerEntityTypeName);
+                CollectFromExpression(ae.Value, peerBinding, subscriberRelNames, flags, enumValues,
+                    subscriberEntityTypeName, peerEntityTypeName);
                 break;
             case StageTransitionEffect:
                 break;
             case CreateEntityInstance cei:
                 foreach (var init in cei.Initializers)
                     CollectFromExpression(init.Expression, peerBinding, subscriberRelNames, flags, enumValues,
+                        subscriberEntityTypeName, peerEntityTypeName,
                         enumValues?.DeclaredTypeOf(cei.Type.TypeName, init.PropertyName));
                 break;
             case CreateEntityInRelationshipEffect cir: {
@@ -470,30 +482,38 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                         ?.Target.TypeName;
                     foreach (var init in cir.Initializers)
                         CollectFromExpression(init.Expression, peerBinding, subscriberRelNames, flags, enumValues,
+                            subscriberEntityTypeName, peerEntityTypeName,
                             enumValues?.DeclaredTypeOf(createdTypeName, init.PropertyName));
                     break;
                 }
             case InvokeActionEffect iae:
                 foreach (var binding in iae.ParameterBindings)
-                    CollectFromExpression(binding.Expression, peerBinding, subscriberRelNames, flags, enumValues);
+                    CollectFromExpression(binding.Expression, peerBinding, subscriberRelNames, flags, enumValues,
+                        subscriberEntityTypeName, peerEntityTypeName);
                 break;
             case ConditionalEffect ce:
-                CollectFromExpression(ce.Condition, peerBinding, subscriberRelNames, flags, enumValues);
+                CollectFromExpression(ce.Condition, peerBinding, subscriberRelNames, flags, enumValues,
+                    subscriberEntityTypeName, peerEntityTypeName);
                 foreach (var e in ce.ThenEffects)
-                    CollectPropertyAccesses(e, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues);
+                    CollectPropertyAccesses(e, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues,
+                        peerEntityTypeName, subscriberEntityTypeName);
                 if (ce.ElseEffects is not null)
                     foreach (var e in ce.ElseEffects)
-                        CollectPropertyAccesses(e, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues);
+                        CollectPropertyAccesses(e, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues,
+                            peerEntityTypeName, subscriberEntityTypeName);
                 break;
             case CompositeEffect ce:
                 foreach (var e in ce.Effects)
-                    CollectPropertyAccesses(e, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues);
+                    CollectPropertyAccesses(e, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues,
+                        peerEntityTypeName, subscriberEntityTypeName);
                 break;
             case ForEachEffect fe:
                 if (fe.Where is not null)
-                    CollectFromExpression(fe.Where, peerBinding, subscriberRelNames, flags, enumValues);
+                    CollectFromExpression(fe.Where, peerBinding, subscriberRelNames, flags, enumValues,
+                        subscriberEntityTypeName, peerEntityTypeName);
                 foreach (var e in fe.Body)
-                    CollectPropertyAccesses(e, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues);
+                    CollectPropertyAccesses(e, subscriberEntity, peerBinding, subscriberRelNames, flags, enumValues,
+                        peerEntityTypeName, subscriberEntityTypeName);
                 break;
         }
     }
@@ -504,9 +524,17 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         HashSet<string> subscriberRelNames,
         SubBindingFlags flags,
         EnumValues? enumValues,
+        string subscriberEntityTypeName,
+        string? peerEntityTypeName,
         string? enumHint = null) {
         switch (expr) {
             case PropertyAccess pa:
+                if (peerBinding is { Length: > 0 }
+                    && string.Equals(pa.Name, peerBinding, StringComparison.Ordinal)) {
+                    // A bare peer binder is the peer instance itself (e.g. a navigation
+                    // initializer `proposal: p`), not a subscriber property read.
+                    break;
+                }
                 if (pa.Name.StartsWith(SubscriptionEventAccess.Prefix, StringComparison.Ordinal)
                     || string.Equals(pa.Name, SubscriptionEventAccess.RelationshipName, StringComparison.Ordinal)) {
                     flags.UsesLegacyEvent = true;
@@ -527,6 +555,14 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                         flags.NestedPeerPath = true;
                     else if (rn.TargetProperty is PropertyAccess peerPa)
                         flags.PeerRefs.Add(peerPa.Name);
+                    else if (rn.TargetProperty is Comparison peerCmp && peerCmp.Left is PropertyAccess peerLeft) {
+                        // `p payloadKind is Replace`: the peer property is the path leaf; the
+                        // right operand resolves in the subscriber/enclosing scope.
+                        flags.PeerRefs.Add(peerLeft.Name);
+                        CollectFromExpression(peerCmp.Right, peerBinding, subscriberRelNames, flags, enumValues,
+                            subscriberEntityTypeName, peerEntityTypeName,
+                            enumValues?.DeclaredTypeOf(peerEntityTypeName, peerLeft.Name));
+                    }
                     else {
                         // Comparisons under peer root still need leaf props; nested rel is rejected above.
                         CollectPeerScalars(rn.TargetProperty, flags);
@@ -543,12 +579,23 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
                 }
 
                 // Real subscriber relationship path-prefix (a read): walk its inner properties.
-                CollectFromExpression(rn.TargetProperty, peerBinding, subscriberRelNames, flags, enumValues);
+                if (rn.TargetProperty is Comparison relCmp && relCmp.Left is PropertyAccess relLeft) {
+                    // The left property belongs to the related entity; the right operand is in
+                    // the subscriber scope, with an enum hint from the related property.
+                    var relTargetType = enumValues?.RelationshipTargetTypeOf(subscriberEntityTypeName, rn.RelationshipName);
+                    CollectFromExpression(relCmp.Right, peerBinding, subscriberRelNames, flags, enumValues,
+                        subscriberEntityTypeName, peerEntityTypeName,
+                        enumValues?.DeclaredTypeOf(relTargetType, relLeft.Name));
+                    return;
+                }
+                CollectFromExpression(rn.TargetProperty, peerBinding, subscriberRelNames, flags, enumValues,
+                    subscriberEntityTypeName, peerEntityTypeName);
                 return;
         }
 
         foreach (var child in expr.Children.OfType<DomainExpression>())
-            CollectFromExpression(child, peerBinding, subscriberRelNames, flags, enumValues);
+            CollectFromExpression(child, peerBinding, subscriberRelNames, flags, enumValues,
+                subscriberEntityTypeName, peerEntityTypeName, enumHint);
     }
 
     private static void CollectPeerScalars(DomainExpression expr, SubBindingFlags flags) {

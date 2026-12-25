@@ -22,11 +22,21 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// <summary>A comparison operand is stamped with the other operand's type; only a leaf can be a pack-owned literal.</summary>
     private void StampComparisonSites(
         AnalysisContext context, Comparison cmp,
-        Dictionary<string, string> props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
+        Dictionary<string, string> props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) =>
+        StampComparisonSites(context, cmp, props, props, parameters, enumTypes);
+
+    /// <summary>
+    /// Stamps each leaf comparison operand with the other side's type, resolving each from its own
+    /// scope (a path-prefix comparison's left lives on the related entity, its right on the caller).
+    /// </summary>
+    private void StampComparisonSites(
+        AnalysisContext context, Comparison cmp,
+        Dictionary<string, string> leftProps, Dictionary<string, string> rightProps,
+        Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
         if (IsLeaf(cmp.Left))
-            StampOperand(context, cmp.Left, cmp.Right, props, parameters, enumTypes);
+            StampOperand(context, cmp.Left, cmp.Right, rightProps, parameters, enumTypes);
         if (IsLeaf(cmp.Right))
-            StampOperand(context, cmp.Right, cmp.Left, props, parameters, enumTypes);
+            StampOperand(context, cmp.Right, cmp.Left, leftProps, parameters, enumTypes);
     }
 
     /// <summary>A comparison operand is stamped with the other operand's type.</summary>

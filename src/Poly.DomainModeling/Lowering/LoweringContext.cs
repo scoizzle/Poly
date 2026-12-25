@@ -129,5 +129,11 @@ public sealed record LoweringContext(
     ExpressionMeaning? Meaning = null,
     ExpressionFormRegistry? Forms = null,
     LocalNames? Names = null,
-    string? SourceEntityName = null
-);
+    string? SourceEntityName = null) {
+    /// <summary>
+    /// Entity type name for a parameter-backed binder (a subscription peer binder or a
+    /// <c>for</c> binder), when known. A path-prefix rooted at such a parameter reads the
+    /// binder entity's members and enum types, not the source entity's.
+    /// </summary>
+    internal IReadOnlyDictionary<string, string>? ParameterEntityTypes { get; init; }
+}

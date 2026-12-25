@@ -127,8 +127,8 @@ public class ScenarioFuzzTests {
     /// The whole fuzz grid as one combined test: every default script runs clean (plain and traced),
     /// no-guard and no-transition rows are cases, and the summary case checks the generator's coverage.
     /// </summary>
-    [Test]
-    public async Task DefaultSeed_InterpreterAndPrintedCSharp_Agree() {
+    [Test, Timeout(600_000)]
+    public async Task DefaultSeed_InterpreterAndPrintedCSharp_Agree(CancellationToken ct) {
         var cleanRuns = CleanRuns.Value;
         var cleanOutcomes = new List<ParityOutcome>();
         var guardDiverged = 0;
@@ -212,7 +212,7 @@ public class ScenarioFuzzTests {
                     : CaseObservation.Fail(string.Join("; ", problems), problems);
             }));
 
-        await CaseRunner.RunAsync("scenario-fuzz", cases, expectedCount: cleanRuns.Count * 4 + 1);
+        await CaseRunner.RunAsync("scenario-fuzz", cases, expectedCount: cleanRuns.Count * 4 + 1, cancellationToken: ct);
     }
 
     static string StableId(string text) =>

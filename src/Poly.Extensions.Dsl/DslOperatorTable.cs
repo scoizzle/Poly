@@ -23,7 +23,9 @@ public sealed record BinaryRow(
 
 /// <summary>
 /// One prefix operator. Its operand parses at <paramref name="OperandPrecedence"/> (the loosest level the operand
-/// may contain), so <c>not a + b</c> negates the whole sum.
+/// may contain), and the prefix applies at the head of that same level: its operand is the level's chain and its result
+/// is an operand of the level below. So <c>not</c> at the compare level takes a comparison operand and binds tighter
+/// than <c>and</c>/<c>or</c>.
 /// </summary>
 public sealed record PrefixRow(
     DslTokenKind Op,
@@ -33,9 +35,9 @@ public sealed record PrefixRow(
 /// <summary>
 /// The expression driver's operator rows. A binary row sits at a precedence level; the levels (the distinct
 /// precedences, loosest first) are the driver's chain frames, so adding an operator is one row here and
-/// no grammar edit. A prefix row applies at the head of the level just below its operand precedence (where its
-/// result closes the level, so <c>not a &gt; b</c> stops after <c>not a</c>) and at any operand position (where
-/// its operand is the whole add-level chain, so <c>a + not b + c</c> negates <c>b + c</c>).
+/// no grammar edit. A prefix row applies at the head of the level its operand starts at (its operand is that
+/// level's chain and its result is an operand of the level below) and at any operand position (where its
+/// operand is the whole level chain, so <c>a + not b + c</c> negates <c>b + c</c>).
 /// Rows are immutable once built; <see cref="With(BinaryRow)"/> returns a new table and a duplicate throws.
 /// </summary>
 public sealed class DslOperatorTable {
@@ -122,7 +124,7 @@ public sealed class DslOperatorTable {
                 Row(DslTokenKind.Percent, mul, Assoc.Left, DomainExpression.Modulo),
             ],
             [
-                new PrefixRow(DslTokenKind.Not, add, DomainExpression.Not),
+                new PrefixRow(DslTokenKind.Not, compare, DomainExpression.Not),
                 new PrefixRow(DslTokenKind.Minus, unary, DomainExpression.Negate),
             ],
             claims);
@@ -153,10 +155,9 @@ public sealed class DslOperatorTable {
     }
 
     /// <summary>
-    /// A copy with one more binary row. A row whose precedence falls between a prefix row's head level and its operand
-    /// precedence would silently change how that prefix binds (<c>not a &gt; b</c> would become <c>(not a) &gt; b</c>), so it
-    /// is refused: give the row a precedence outside that gap, or change the prefix row deliberately. Binary rows with a precedence between the <c>not</c> head level and its operand precedence (41 to 49 in the core table) are refused;
-    /// <see cref="With(PrefixRow)"/> is not guarded.
+    /// A copy with one more binary row. A row whose precedence changes the head level a prefix applies at would
+    /// silently change how that prefix binds, so it is refused: give the row a precedence outside that gap, or change
+    /// the prefix row deliberately. <see cref="With(PrefixRow)"/> is not guarded.
     /// </summary>
     public DslOperatorTable With(BinaryRow row) {
         var next = new DslOperatorTable([.. _binary.Values, row], _prefix.Values, _claims);
@@ -223,13 +224,13 @@ public sealed class DslOperatorTable {
     }
 
     /// <summary>
-    /// The level at whose head <paramref name="row"/> applies: the highest level below its operand precedence.
+    /// The level at whose head <paramref name="row"/> applies: the level its operand parses at.
     /// A prefix whose operand is a primary (an operand precedence above every level) applies at no head
     /// (<c>-1</c>): it can only start where a primary starts, so <c>-x * y</c> parses as <c>(-x) * y</c>.
     /// </summary>
     public int HeadLevel(PrefixRow row) {
         var level = LevelAtOrAbove(row.OperandPrecedence);
-        return level >= Levels.Count ? -1 : level - 1;
+        return level >= Levels.Count ? -1 : level;
     }
 }
 

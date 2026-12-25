@@ -23,7 +23,7 @@ public sealed class DslOperatorTableTests {
                  })
             await Assert.That(binary.Contains((op, null))).IsTrue();
         await Assert.That(binary.Contains((DslTokenKind.Is, DslTokenKind.Not))).IsTrue();
-        // Two prefix rows and no others: `not` (operand = the add level) and unary minus (#501, operand = a primary).
+        // Two prefix rows and no others: `not` (operand = the compare level) and unary minus (#501, operand = a primary).
         await Assert.That(table.PrefixRows.Select(r => r.Op).OrderBy(op => op))
             .IsEquivalentTo(new[] { DslTokenKind.Minus, DslTokenKind.Not });
     }
@@ -59,14 +59,15 @@ public sealed class DslOperatorTableTests {
         await Assert.That(Binary(table, DslTokenKind.Is, DslTokenKind.Not).Assoc).IsEqualTo(Assoc.None);
     }
 
-    /// <summary><c>not</c> takes an add-level operand, and applies at the head of the compare level, so its result is closed to a comparison.</summary>
+    /// <summary><c>not</c> takes a comparison-level operand (comparisons bind tighter than <c>not</c>) and applies at that same head, so the result is an operand of <c>and</c>/<c>or</c> (#1526).</summary>
     [Test]
-    public async Task Core_NotOperandIsTheAddLevel_AndItAppliesAtTheCompareHead() {
+    public async Task Core_NotOperandIsTheCompareLevel_AndItAppliesThere() {
         var table = DslOperatorTable.Core();
         var not = table.PrefixRows.Single(r => r.Op == DslTokenKind.Not);
 
-        await Assert.That(not.OperandPrecedence).IsEqualTo(Binary(table, DslTokenKind.Plus).Precedence);
+        await Assert.That(not.OperandPrecedence).IsEqualTo(Binary(table, DslTokenKind.Gt).Precedence);
         await Assert.That(table.HeadLevel(not)).IsEqualTo(table.LevelOf(DslTokenKind.Gt));
+        await Assert.That(table.HeadLevel(not)).IsGreaterThan(table.LevelOf(DslTokenKind.And));
     }
 
     /// <summary>
@@ -112,25 +113,25 @@ public sealed class DslOperatorTableTests {
     }
 
     /// <summary>
-    /// F-04 / F-05 hazard, pinned: a binary row between the comparison level and the sum level (here 45) would move the
-    /// level at whose head <c>not</c> applies and silently turn <c>not a &gt; b</c> into <c>(not a) &gt; b</c>, so <c>With</c> refuses it.
-    /// A row outside that gap (55) leaves <c>not a &gt; b</c> a parse error exactly as in the core table.
+    /// The prefix-row guard is still live: a binary row that changes the head level of a prefix with a precedence
+    /// between levels (here a custom prefix at 45) is refused. A row tighter than comparison (55) is part of the
+    /// <c>not</c> operand, and <c>not a in b</c> parses as <c>not (a in b)</c>.
     /// </summary>
     [Test]
-    public async Task With_RowBetweenNotHeadAndOperand_IsRefused_AndOutsideRowKeepsNotClosedToCompare() {
-        var refused = Assert.Throws<InvalidOperationException>(() => DslOperatorTable.Core().With(new BinaryRow(
+    public async Task With_RowInsideACustomPrefixOperandGap_IsRefused_AndNotTakesATighterRow() {
+        var custom = DslOperatorTable.Core().With(new PrefixRow(DslTokenKind.Plus, 45, DomainExpression.Not));
+        var refused = Assert.Throws<InvalidOperationException>(() => custom.With(new BinaryRow(
             DslTokenKind.In, 45, Assoc.Left, DomainExpression.Equal)));
-        // The message names the refused precedence band's row (precedence 45, the 41 to 49 gap) and why: it would change how `not` binds.
         await Assert.That(refused.Message).Contains("precedence 45");
-        await Assert.That(refused.Message).Contains("would change how prefix 'Not' binds");
+        await Assert.That(refused.Message).Contains("would change how prefix 'Plus' binds");
 
         var table = DslOperatorTable.Core().With(new BinaryRow(DslTokenKind.In, 55, Assoc.Left, DomainExpression.Equal));
-        var reader = new DslTokenReader("not a > b");
+        var reader = new DslTokenReader("not a in b");
         var cursor = new DslCursor(reader, new Matcher<DslToken, DslTokenKind>(DslGrammar.Core, reader));
         var parsed = new DslExpressionParser(cursor, operators: table).ParseExpression();
 
         await Assert.That(parsed).IsTypeOf<Poly.DomainModeling.Ontology.Not>();
-        await Assert.That(cursor.Current.Kind).IsEqualTo(DslTokenKind.Gt);
+        await Assert.That(cursor.Current.Kind).IsEqualTo(DslTokenKind.EndOfFile);
     }
 
     private static ExpressionFormRegistry TemporalClaims() {

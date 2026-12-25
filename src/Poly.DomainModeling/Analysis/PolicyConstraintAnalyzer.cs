@@ -331,10 +331,31 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         Entity entity,
         Entity outerScope,
         Dictionary<string, Property>? parameterMap = null,
-        bool inlineGuard = false) {
+        bool inlineGuard = false,
+        bool allowParameterRoot = true) {
         if (lookup is null) return;
 
         var domain = lookup.Domain;
+
+        // An action parameter is a path-prefix root when its type is an entity: `callerDoc Id` reads
+        // the parameter's entity, not a relationship of the entity in the current scope (#1527).
+        // In an inline guard a name shared by the parameter and a member of this entity is ambiguous,
+        // matching the bare-name rule (#1496).
+        if (allowParameterRoot && parameterMap?.TryGetValue(rn.RelationshipName, out _) == true) {
+            if (inlineGuard && HasEntityMember(entity, rn.RelationshipName)) {
+                context.ReportError(
+                    rn,
+                    $"Guard references '{rn.RelationshipName}', which is both an action parameter and a member of " +
+                    $"entity '{entity.Name}'. Rename the parameter or the entity member.",
+                    DomainModelDiagnosticCodes.AmbiguousGuardName);
+                return;
+            }
+            if (TryResolveParameterPathRoot(context, lookup, rn, parameterMap, out var parameterTarget)) {
+                if (parameterTarget is not null)
+                    ValidatePathBody(context, lookup, rn, parameterTarget, outerScope, parameterMap, inlineGuard);
+                return;
+            }
+        }
 
         // amu-w1-2: catalog/RLM name resolve (no domain.Relationships scans).
         var relLookup = ResolveRelationshipLookup(context, lookup.Domain);
@@ -394,6 +415,64 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         ValidateRelatedBodyProperties(context, lookup, rn, relationship, outerScope, parameterMap, inlineGuard);
     }
 
+    private static bool HasEntityMember(Entity entity, string name) =>
+        entity.Properties.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal))
+        || entity.Navigations.Any(n => string.Equals(n.Name, name, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Resolves a path-prefix root named by an in-scope action parameter. The shared analysis metadata
+    /// (<see cref="PathRootMetadata"/>) is authoritative when stamped; a parameter map with an entity-typed
+    /// parameter is the fallback for a programmatic walk with no stamp.
+    /// </summary>
+    private static bool TryResolveParameterPathRoot(
+        AnalysisContext context,
+        DomainTypeLookupMetadata lookup,
+        RelationshipNavigation rn,
+        Dictionary<string, Property> parameterMap,
+        out Entity? targetEntity) {
+        targetEntity = null;
+        var meta = context.GetMetadata<PathRootMetadata>(rn);
+        if (meta is not null && !string.Equals(meta.ParameterName, rn.RelationshipName, StringComparison.Ordinal))
+            return false;
+        if (meta?.ParameterName == rn.RelationshipName) {
+            if (meta.TargetEntityName is { } metaType
+                && lookup.Types.TryGetValue(metaType, out var resolvedMeta)
+                && resolvedMeta is Entity metaEntity)
+                targetEntity = metaEntity;
+            return true;
+        }
+        if (parameterMap.TryGetValue(rn.RelationshipName, out var parameter)
+            && lookup.Types.TryGetValue(parameter.Type.TypeName, out var resolved)
+            && resolved is Entity entity) {
+            targetEntity = entity;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Validates the body of one path step against the entity the step reaches: a parameter root or a
+    /// relationship hop. Nested <see cref="RelationshipNavigation"/> hops are validated as path-prefix
+    /// from the reached entity (P2 multi-hop); a parameter root is only allowed at the root.
+    /// </summary>
+    private static void ValidatePathBody(
+        AnalysisContext context,
+        DomainTypeLookupMetadata lookup,
+        RelationshipNavigation rn,
+        Entity targetEntity,
+        Entity outerScope,
+        Dictionary<string, Property>? parameterMap = null,
+        bool inlineGuard = false) {
+        if (rn.TargetProperty is RelationshipNavigation nested) {
+            ValidateRelationshipCardinality(context, lookup, nested, targetEntity, outerScope, parameterMap, inlineGuard,
+                allowParameterRoot: false);
+            return;
+        }
+        var targetPropMap = BuildPropertyMap(targetEntity);
+        ValidateRelatedPropertyAccess(context, rn.TargetProperty, targetEntity, targetPropMap, outerScope,
+            new HashSet<Node>(ReferenceEqualityComparer.Instance), parameterMap, inlineGuard);
+    }
+
     /// <summary>
     /// Validates that the TargetProperty of a RelationshipNavigation references
     /// valid properties on the target entity type. Nested
@@ -413,18 +492,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
             || targetType is not Entity targetEntity)
             return;
 
-        // Nested hop: validate as path-prefix from the related entity (P2).
-        if (rn.TargetProperty is RelationshipNavigation nested) {
-            ValidateRelationshipCardinality(context, lookup, nested, targetEntity, outerScope, parameterMap, inlineGuard);
-            return;
-        }
-
-        // Build property map for target entity
-        var targetPropMap = BuildPropertyMap(targetEntity);
-
-        // Walk the body expression tree and validate PropertyAccess against target entity
-        ValidateRelatedPropertyAccess(context, rn.TargetProperty, targetEntity, targetPropMap, outerScope,
-            new HashSet<Node>(ReferenceEqualityComparer.Instance), parameterMap, inlineGuard);
+        ValidatePathBody(context, lookup, rn, targetEntity, outerScope, parameterMap, inlineGuard);
     }
 
     /// <summary>

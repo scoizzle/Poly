@@ -133,12 +133,14 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private ExprType InferPropertyAccess(
         AnalysisContext context, PropertyAccess pa,
         Dictionary<string, string>? props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
-        if (props?.TryGetValue(pa.Name, out var pt) == true)
-            return ResolveName(context, pt, enumTypes).AsOptional(IsOptionalProperty(pa.Name, props));
-        if (StampPolicyReference(context, pa, props))
+        // A named policy wins over a same-named action parameter, but only when no property owns the name.
+        if (props?.ContainsKey(pa.Name) != true && StampPolicyReference(context, pa, props))
             return BooleanFamily;
+        // Inside an action scope an action parameter shadows an entity property (including in a quantifier body).
         if (parameters?.TryGetValue(pa.Name, out var parameterType) == true)
             return ResolveName(context, parameterType, enumTypes);
+        if (props?.TryGetValue(pa.Name, out var pt) == true)
+            return ResolveName(context, pt, enumTypes).AsOptional(IsOptionalProperty(pa.Name, props));
         if (pa.Name is "Guid")
             return ResolveName(context, "Guid", enumTypes);
         return ReferencedEntity(context, pa.Name, props) is { } entityName
@@ -301,10 +303,10 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private static Policy? PathLeafPolicy(
         AnalysisContext context, RelationshipNavigation navigation,
         Dictionary<string, string>? props, Dictionary<string, string>? parameters, out Entity targetEntity) {
-        var target = NavigationRoot(context, navigation.RelationshipName, props, parameters);
+        var (target, _) = ResolveNavigationRoot(context, navigation, props, parameters);
         var hop = navigation.TargetProperty;
         while (hop is RelationshipNavigation next && EntityNamed(context, target) is { } current) {
-            target = ToOneTarget(current, next.RelationshipName);
+            target = StampNavigationHop(context, current, next);
             hop = next.TargetProperty;
         }
         if (hop is PropertyAccess leaf && EntityNamed(context, target) is { } entity
@@ -327,10 +329,10 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         AnalysisContext context, RelationshipNavigation navigation,
         Dictionary<string, string> props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
         if (!IsNavigationToCondition(context, navigation, props, parameters)) return;
-        var target = NavigationRoot(context, navigation.RelationshipName, props, parameters);
+        var (target, _) = ResolveNavigationRoot(context, navigation, props, parameters);
         var hop = navigation.TargetProperty;
         while (hop is RelationshipNavigation next && EntityNamed(context, target) is { } current) {
-            target = ToOneTarget(current, next.RelationshipName);
+            target = StampNavigationHop(context, current, next);
             hop = next.TargetProperty;
         }
         if (EntityNamed(context, target) is not { } entity) return;
@@ -402,7 +404,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     private ExprType InferNavigation(
         AnalysisContext context, RelationshipNavigation navigation,
         Dictionary<string, string>? props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
-        var target = NavigationRoot(context, navigation.RelationshipName, props, parameters);
+        var (target, _) = ResolveNavigationRoot(context, navigation, props, parameters);
         var hop = navigation.TargetProperty;
         while (EntityNamed(context, target) is { } current) {
             switch (hop) {
@@ -416,7 +418,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                     }
                     return MemberType(context, current.Properties, property.Name, enumTypes);
                 case RelationshipNavigation next:
-                    target = ToOneTarget(current, next.RelationshipName);
+                    target = StampNavigationHop(context, current, next);
                     hop = next.TargetProperty;
                     continue;
                 default:
@@ -438,18 +440,50 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 : EntityNamed(context, scope.EntityName) is { } entity ? ToOneTarget(entity, name) : null;
 
     /// <summary>
-    /// The entity a navigation's first hop reaches: a binder in scope, the scope entity's to-one navigation, or an action
-    /// parameter whose type is an entity. Null when none applies.
+    /// The entity a navigation's first hop reaches and the parameter/binder that roots it, if any, and stamps the
+    /// shared <see cref="PathRootMetadata"/> on the node. Precedence matches lowering: an in-scope binder, then an
+    /// entity-typed action parameter (which shadows a same-named related-entity navigation in an action scope), then
+    /// the scope entity's to-one navigation. Null when none applies.
     /// </summary>
-    private static string? NavigationRoot(
-        AnalysisContext context, string name, Dictionary<string, string>? props, Dictionary<string, string>? parameters) {
+    private static (string? EntityName, string? ParameterName) ResolveNavigationRoot(
+        AnalysisContext context, RelationshipNavigation navigation,
+        Dictionary<string, string>? props, Dictionary<string, string>? parameters) {
+        var name = navigation.RelationshipName;
+        string? entityName = null;
+        string? parameterName = null;
+        string? sourceEntityName = null;
         if (props is EntityScope scope) {
-            if (scope.Binders.TryGetValue(name, out var bound)) return bound;
-            if (EntityNamed(context, scope.EntityName) is { } entity && ToOneTarget(entity, name) is { } toOne) return toOne;
+            sourceEntityName = scope.EntityName;
+            if (scope.Binders.TryGetValue(name, out var bound)) {
+                entityName = bound;
+                parameterName = name;
+            }
+            else if (parameters?.TryGetValue(name, out var parameterType) == true
+                     && EntityNamed(context, parameterType) is { } parameterEntity) {
+                entityName = parameterEntity.Name;
+                parameterName = name;
+            }
+            else if (EntityNamed(context, scope.EntityName) is { } entity && ToOneTarget(entity, name) is { } toOne) {
+                entityName = toOne;
+            }
         }
-        return parameters?.TryGetValue(name, out var parameterType) == true && EntityNamed(context, parameterType) is not null
-            ? parameterType
-            : null;
+        else if (parameters?.TryGetValue(name, out var parameterType) == true
+                 && EntityNamed(context, parameterType) is { } parameterEntity) {
+            entityName = parameterEntity.Name;
+            parameterName = name;
+        }
+        context.SetMetadata(navigation, new PathRootMetadata(
+            parameterName,
+            parameterName is null ? sourceEntityName : null,
+            entityName));
+        return (entityName, parameterName);
+    }
+
+    /// <summary>Resolves and stamps one nested path hop on <paramref name="current"/>'s to-one navigation.</summary>
+    private static string? StampNavigationHop(AnalysisContext context, Entity current, RelationshipNavigation next) {
+        var target = ToOneTarget(current, next.RelationshipName);
+        context.SetMetadata(next, new PathRootMetadata(null, current.Name, target));
+        return target;
     }
 
     /// <summary>

@@ -366,10 +366,15 @@ public sealed partial class DomainModuleLowering {
         DomainExpression expression, Action action, Entity entity, Domain domain, INodeMetadataProvider analysis,
         LocalNames names) {
         var enumProps = GetEnumPropertyNames(entity, domain, analysis);
+        IReadOnlyDictionary<string, Node>? parameterNodes = action.Parameters.Count > 0
+            ? action.Parameters.ToDictionary(
+                p => p.Name, p => (Node)new Parameter(p.Name), StringComparer.Ordinal)
+            : null;
         var context = new LoweringContext(
             new ThisReference(),
             analysis,
             domain,
+            Parameters: parameterNodes,
             ActionParameterNames: new HashSet<string>(
                 action.Parameters.Select(p => p.Name), StringComparer.Ordinal),
             EnumPropertyNames: enumProps,
@@ -378,7 +383,8 @@ public sealed partial class DomainModuleLowering {
             PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
             SourceEntityName: entity.Name,
             Names: names) {
-            ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis)
+            ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis),
+            ParameterEntityTypes = ActionParameterEntityTypes(action, domain)
         };
         return new DomainExpressionLoweringPass(context).LowerCondition(expression, new ThisReference());
     }

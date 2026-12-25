@@ -150,13 +150,22 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     };
 
     private bool NavigationReadMayBeAbsent(RelationshipNavigation navigation, Func<string, string?>? binderEntity) {
-        var entityName = _parameters.ContainsKey(navigation.RelationshipName)
-            ? binderEntity?.Invoke(navigation.RelationshipName)
-            : ResolveRelationshipTarget(navigation.RelationshipName);
+        var meta = _analysis.GetMetadata<PathRootMetadata>(navigation);
+        var entityName = meta is not null
+            ? meta.TargetEntityName
+            : _parameters.ContainsKey(navigation.RelationshipName)
+                ? (_context.ParameterEntityTypes is { } parameterTypes
+                        && parameterTypes.TryGetValue(navigation.RelationshipName, out var parameterEntity)
+                        ? parameterEntity
+                        : binderEntity?.Invoke(navigation.RelationshipName))
+                : ResolveRelationshipTarget(navigation.RelationshipName);
         var hop = navigation.TargetProperty;
-        while (hop is RelationshipNavigation next && EntityOf(entityName) is { } current) {
-            entityName = current.Navigations.FirstOrDefault(n =>
-                string.Equals(n.Name, next.RelationshipName, StringComparison.Ordinal))?.Target.TypeName;
+        while (hop is RelationshipNavigation next) {
+            var nextMeta = _analysis.GetMetadata<PathRootMetadata>(next);
+            entityName = nextMeta is not null
+                ? nextMeta.TargetEntityName
+                : EntityOf(entityName)?.Navigations.FirstOrDefault(n =>
+                    string.Equals(n.Name, next.RelationshipName, StringComparison.Ordinal))?.Target.TypeName;
             hop = next.TargetProperty;
         }
         return hop is not PropertyAccess leaf || EntityOf(entityName) is null || IsOptionalMember(entityName, leaf.Name);
@@ -230,16 +239,21 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         targetSubject = _currentSubject;
         DomainExpression hop = leftPath;
         while (hop is RelationshipNavigation navigation) {
-            if (_parameters.TryGetValue(navigation.RelationshipName, out var parameter)) {
-                targetSubject = parameter;
-                targetEntity = _context.ParameterEntityTypes is { } types
-                    && types.TryGetValue(navigation.RelationshipName, out var typeName)
-                    ? EntityOf(typeName)
-                    : null;
+            var meta = _analysis.GetMetadata<PathRootMetadata>(navigation);
+            var parameterName = meta?.ParameterName
+                ?? (meta is null && _parameters.ContainsKey(navigation.RelationshipName) ? navigation.RelationshipName : null);
+            if (parameterName is not null) {
+                targetSubject = _parameters.TryGetValue(parameterName, out var parameter)
+                    ? parameter
+                    : new Parameter(parameterName);
+                targetEntity = EntityOf(meta?.TargetEntityName
+                    ?? (_context.ParameterEntityTypes is { } types
+                        && types.TryGetValue(parameterName, out var typeName) ? typeName : null));
             }
             else {
                 targetSubject = new NullForgiving(new Member(targetSubject, ResolveNavName(navigation.RelationshipName)));
-                targetEntity = EntityOf(targetEntity?.Navigations.FirstOrDefault(n =>
+                targetEntity = EntityOf(meta?.TargetEntityName
+                    ?? targetEntity?.Navigations.FirstOrDefault(n =>
                         string.Equals(n.Name, navigation.RelationshipName, StringComparison.Ordinal))?.Target.TypeName
                     ?? ResolveRelationshipTarget(navigation.RelationshipName));
             }
@@ -258,6 +272,11 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
                     && _actionParameterNames?.Contains(pa.Name) != true
                     && targetEntity.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal));
             case RelationshipNavigation rn:
+                var rootMeta = _analysis.GetMetadata<PathRootMetadata>(rn);
+                if (rootMeta is not null)
+                    return rootMeta.ParameterName is null
+                        && targetEntity.Navigations.Any(n =>
+                            string.Equals(n.Name, rn.RelationshipName, StringComparison.Ordinal));
                 if (_parameters.ContainsKey(rn.RelationshipName)
                     || _actionParameterNames?.Contains(rn.RelationshipName) == true)
                     return false;
@@ -371,7 +390,11 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
             return false;
         DomainExpression hop = navigation;
         while (hop is RelationshipNavigation nav) {
-            if (_parameters.ContainsKey(nav.RelationshipName)) {
+            var meta = _analysis.GetMetadata<PathRootMetadata>(nav);
+            if (meta is not null) {
+                entity = EntityOf(meta.TargetEntityName);
+            }
+            else if (_parameters.ContainsKey(nav.RelationshipName)) {
                 entity = _context.ParameterEntityTypes is { } types
                     && types.TryGetValue(nav.RelationshipName, out var boundTypeName)
                     ? EntityOf(boundTypeName)

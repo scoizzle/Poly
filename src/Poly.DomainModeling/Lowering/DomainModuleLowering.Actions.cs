@@ -366,10 +366,22 @@ public sealed partial class DomainModuleLowering {
             ActionName: action.Name,
             ActionResultType: actionResultType,
             Names: names) {
-            ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis)
+            ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis),
+            ParameterEntityTypes = ActionParameterEntityTypes(action, domain)
         };
         var effectPass = new EffectLoweringPass(entity, context);
         return effectPass.LowerActionBody(action.Effects);
+    }
+
+    /// <summary>Entity type name for each action parameter whose declared type is an entity.</summary>
+    private static IReadOnlyDictionary<string, string>? ActionParameterEntityTypes(Action action, Domain domain) {
+        if (action.Parameters.Count == 0) return null;
+        var entityNames = domain.Types.OfType<Entity>().Select(e => e.Name).ToHashSet(StringComparer.Ordinal);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var parameter in action.Parameters)
+            if (entityNames.Contains(parameter.Type.TypeName))
+                map[parameter.Name] = parameter.Type.TypeName;
+        return map.Count > 0 ? map : null;
     }
 
     /// <summary>

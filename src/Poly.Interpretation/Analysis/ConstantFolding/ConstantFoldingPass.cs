@@ -1031,10 +1031,9 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
     };
 
     private static object? ApplyNumber<T>(OperatorKind kind, T a, object? y) where T : INumber<T> {
-        if (typeof(T) == typeof(long))
-            return ApplyInt64(kind,
-                Convert.ToInt64(a, CultureInfo.InvariantCulture),
-                y is null ? null : Convert.ToInt64(y, CultureInfo.InvariantCulture));
+        if (a is long aLong)
+            return ApplyInt64(kind, aLong,
+                y is long yLong ? yLong : y is null ? null : Convert.ToInt64(y, CultureInfo.InvariantCulture));
         if (kind is OperatorKind.UnaryMinus)
             return unchecked(-a);
         var b = (T)y!;

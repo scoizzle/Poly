@@ -638,6 +638,22 @@ public static class ArithmeticOverflow
             return true;
         }
     }
+    public static bool DivideOverflows(decimal left, decimal right)
+    {
+        try
+        {
+            var __quotient = (decimal)(left / right);
+            return __quotient > 79228162514264337593543950335m || __quotient < -79228162514264337593543950335m;
+        }
+        catch (System.OverflowException)
+        {
+            return true;
+        }
+        catch (System.DivideByZeroException)
+        {
+            return false;
+        }
+    }
     public static bool AddOverflows(long? left, long? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.AddOverflows(left.Value, right.Value);
     public static bool SubtractOverflows(long? left, long? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.SubtractOverflows(left.Value, right.Value);
     public static bool MultiplyOverflows(long? left, long? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(left.Value, right.Value);
@@ -645,4 +661,5 @@ public static class ArithmeticOverflow
     public static bool AddOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.AddOverflows(left.Value, right.Value);
     public static bool SubtractOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.SubtractOverflows(left.Value, right.Value);
     public static bool MultiplyOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(left.Value, right.Value);
+    public static bool DivideOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.DivideOverflows(left.Value, right.Value);
 }

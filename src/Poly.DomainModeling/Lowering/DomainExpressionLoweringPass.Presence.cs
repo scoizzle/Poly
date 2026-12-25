@@ -43,7 +43,7 @@ public sealed partial class DomainExpressionLoweringPass {
             PropertyAccess property => PropertyPresence(property, subject, pending, entityName),
             RelationshipNavigation navigation => NavigationPresence(navigation, subject, pending, entityName),
             Ontology.Add or Ontology.Subtract or Ontology.Multiply or Ontology.Divide or Ontology.Modulo
-                or Ontology.Negate => OperandPresence(expr, subject, pending, entityName),
+                or Ontology.Negate => ArithmeticPresence(expr, subject, pending, entityName),
             MatchExpr match => MatchPresence(match, subject, pending, entityName),
             _ => ValuePresence.Present,
         };
@@ -116,6 +116,12 @@ public sealed partial class DomainExpressionLoweringPass {
 
         return Combine(pending, guards.Count == 0 ? null : Conjoin(guards), throughHop);
     }
+
+    private ValuePresence ArithmeticPresence(
+        DomainExpression expr, Node subject, Node? pending, string? entityName) =>
+        _arithmeticPresentLocals.TryGetValue(expr, out var present)
+            ? Combine(pending, present, true)
+            : OperandPresence(expr, subject, pending, entityName);
 
     private ValuePresence OperandPresence(
         DomainExpression expr, Node subject, Node? pending, string? entityName) {

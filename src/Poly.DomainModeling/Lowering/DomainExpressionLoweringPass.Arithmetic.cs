@@ -24,6 +24,20 @@ public sealed partial class DomainExpressionLoweringPass {
     /// </summary>
     private bool _typeArithmeticLocals;
 
+    /// <summary>
+    /// The presence guard of each arithmetic expression captured before its operands lower, so an outer
+    /// guard never reads a present local an inner operand has not assigned yet.
+    /// </summary>
+    private readonly Dictionary<DomainExpression, ValuePresence> _pendingArithmeticPresence =
+        new(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+
+    /// <summary>
+    /// The presence local each lowered arithmetic expression assigned once (#936); consumers test this
+    /// local instead of re-evaluating the hop guard, so a hop reached twice is guarded once.
+    /// </summary>
+    private readonly Dictionary<DomainExpression, Node> _arithmeticPresentLocals =
+        new(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+
     protected override LoweredExpression Add(Add a) {
         if (TryLowerLibrary(a, out var lowered))
             return lowered;
@@ -80,6 +94,7 @@ public sealed partial class DomainExpressionLoweringPass {
     private LoweredExpression LowerWithArithmeticOperands(
         DomainExpression node, Func<LoweredExpression> lower) {
         var presence = PresenceOf(node, _currentSubject);
+        _pendingArithmeticPresence[node] = presence;
         var typed = presence.ThroughHop && presence.Guard is not null;
         var saved = _typeArithmeticLocals;
         _typeArithmeticLocals = typed;
@@ -144,12 +159,17 @@ public sealed partial class DomainExpressionLoweringPass {
     /// </summary>
     private LoweredExpression GuardArithmeticByPresence(
         DomainExpression node, List<Node> statements, List<Variable> variables, Node value) {
-        var presence = PresenceOf(node, _currentSubject);
+        var presence = _pendingArithmeticPresence.TryGetValue(node, out var captured)
+            ? captured
+            : PresenceOf(node, _currentSubject);
         if (!presence.ThroughHop || presence.Guard is null)
             return new LoweredExpression(statements, variables, value);
+        var present = _names.Next("present") with { DeclaredType = TypeReference.To(typeof(bool)) };
+        _arithmeticPresentLocals[node] = present;
         return new LoweredExpression(
-            [new IfStatement(presence.Guard, new Block(statements))],
-            variables,
+            [new Assignment(present, presence.Guard),
+             new IfStatement(present, new Block(statements))],
+            [.. variables, present],
             value);
     }
 

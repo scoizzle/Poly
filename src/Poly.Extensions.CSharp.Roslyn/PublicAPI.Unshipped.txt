@@ -84,3 +84,7 @@ static Poly.Extensions.CSharp.Roslyn.CSharpReferenceHit.operator !=(Poly.Extensi
 static Poly.Extensions.CSharp.Roslyn.CSharpReferenceHit.operator ==(Poly.Extensions.CSharp.Roslyn.CSharpReferenceHit? left, Poly.Extensions.CSharp.Roslyn.CSharpReferenceHit? right) -> bool
 static Poly.Extensions.CSharp.Roslyn.CSharpReviewQueries.Outline(Poly.Extensions.Ingestion.SourcePackageRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.CSharp.Roslyn.CSharpOutlineItem!>!
 static Poly.Extensions.CSharp.Roslyn.CSharpReviewQueries.References(Poly.Extensions.Ingestion.SourcePackageRequest! request, string! symbol, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.CSharp.Roslyn.CSharpReferenceAnswer!
+Poly.Extensions.CSharp.Roslyn.SymbolNotFoundException
+Poly.Extensions.CSharp.Roslyn.SymbolNotFoundException.Candidates.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.CSharp.Roslyn.SymbolNotFoundException.Query.get -> string!
+Poly.Extensions.CSharp.Roslyn.SymbolNotFoundException.SymbolNotFoundException(string! query, System.Collections.Generic.IReadOnlyList<string!>! candidates) -> void

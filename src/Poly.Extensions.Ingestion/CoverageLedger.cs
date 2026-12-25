@@ -1,3 +1,5 @@
+using Poly.AbstractSyntax.Analysis;
+
 namespace Poly.Extensions.Ingestion;
 
 /// <summary>Why part of a package is not in the result.</summary>
@@ -96,4 +98,29 @@ public sealed class CoverageLedger {
 
     /// <summary>True when nothing was left out.</summary>
     public bool IsComplete => Entries.Count == 0;
+}
+
+/// <summary>The coverage ledger entries a contributed analyzer publishes for one analyzed tree, in its own order.</summary>
+/// <param name="entries">The entries the analyzer added; copied, never a caller-owned mutable list.</param>
+public sealed record CoverageLedgerMetadata(IReadOnlyList<CoverageLedgerEntry> entries) : IAnalysisMetadata {
+    public IReadOnlyList<CoverageLedgerEntry> Entries { get; } = Copy(entries);
+
+    /// <summary>Publishes <paramref name="entries"/> for the analyzed tree, keeping any entries earlier analyzers published.</summary>
+    public static void Append(AnalysisContext context, IReadOnlyList<CoverageLedgerEntry> entries) {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(entries);
+        var existing = context.GetModuleMetadata<CoverageLedgerMetadata>()?.Entries ?? [];
+        var combined = new List<CoverageLedgerEntry>(existing.Count + entries.Count);
+        combined.AddRange(existing);
+        combined.AddRange(entries);
+        context.SetModuleMetadata(new CoverageLedgerMetadata(combined));
+    }
+
+    private static IReadOnlyList<CoverageLedgerEntry> Copy(IReadOnlyList<CoverageLedgerEntry> entries) {
+        ArgumentNullException.ThrowIfNull(entries);
+        var copy = new CoverageLedgerEntry[entries.Count];
+        for (var i = 0; i < copy.Length; i++)
+            copy[i] = entries[i] ?? throw new ArgumentException("A coverage ledger entry cannot be null.", nameof(entries));
+        return copy;
+    }
 }

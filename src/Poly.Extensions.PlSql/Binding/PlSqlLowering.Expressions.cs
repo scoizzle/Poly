@@ -387,8 +387,6 @@ internal sealed partial class PlSqlLowering {
     /// An expression that is never NULL says so where the target refuses NULL.
     /// </summary>
     private void Adapt(PlSqlOperand operand, ITypeDefinition target) {
-        // Conformance gap (#1451): literal and NOT NULL typing still asks Oracle's conversion rules here, because the
-        // type it settles decides the node type the shared pass reads; moving it after lowering would change facts.
         if (operand.IsNull || target is not OracleType to)
             return;
         if (!operand.Results.IsEmpty)
@@ -398,8 +396,8 @@ internal sealed partial class PlSqlLowering {
         else if (operand.Literal is string && !OracleTypeSystem.Shared.IsAssignableWithoutConversion(to, operand.Type!) && Fits(operand, to))
             operand.Type = OfLiteral(to);
         if (operand is { IsNeverNull: true, Type: OracleType { NotNull: false } unsure } && to.NotNull
-            && (unsure with { NotNull = true }) is var certain && OracleConversions.Find(certain, to) != OracleConversions.Find(unsure, to))
-            Retype(operand, certain);
+            && OracleTypeSystem.Shared.ConversionChangesWithNotNull(unsure, to))
+            Retype(operand, unsure with { NotNull = true });
 
         // A subquery that selects a literal gives NULL when it has no row.
         OracleType OfLiteral(OracleType type) => operand.IsNeverNull ? type : type.OrNull;

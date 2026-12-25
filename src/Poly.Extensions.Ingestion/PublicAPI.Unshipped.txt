@@ -630,3 +630,18 @@ static Poly.Extensions.Ingestion.PostLoweringDocumentResult.operator ==(Poly.Ext
 static Poly.Extensions.Ingestion.PostLoweringIngestion.IngestPackage(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocument!>! documents, Poly.Introspection.ITypeSystem! typeSystem, Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! ledger, System.Func<Poly.Extensions.Ingestion.CoverageLedger!, int?>? members = null, bool includeExplicit = false, System.Func<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!, bool>? includeConversion = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? extraContractFields = null, string! contractFieldUnsitedCode = "tree-unsited", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.PostLoweringPackageResult!
 static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator !=(Poly.Extensions.Ingestion.PostLoweringPackageResult? left, Poly.Extensions.Ingestion.PostLoweringPackageResult? right) -> bool
 static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator ==(Poly.Extensions.Ingestion.PostLoweringPackageResult? left, Poly.Extensions.Ingestion.PostLoweringPackageResult? right) -> bool
+Poly.Extensions.Ingestion.CoverageLedgerMetadata
+Poly.Extensions.Ingestion.CoverageLedgerMetadata.<Clone>$() -> Poly.Extensions.Ingestion.CoverageLedgerMetadata!
+static Poly.Extensions.Ingestion.CoverageLedgerMetadata.Append(Poly.AbstractSyntax.Analysis.AnalysisContext! context, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! entries) -> void
+Poly.Extensions.Ingestion.CoverageLedgerMetadata.CoverageLedgerMetadata(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! entries) -> void
+Poly.Extensions.Ingestion.CoverageLedgerMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! entries) -> void
+Poly.Extensions.Ingestion.CoverageLedgerMetadata.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
+Poly.Extensions.Ingestion.CoverageLedgerMetadata.entries.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
+Poly.Extensions.Ingestion.CoverageLedgerMetadata.entries.init -> void
+Poly.Extensions.Ingestion.CoverageLedgerMetadata.Equals(Poly.Extensions.Ingestion.CoverageLedgerMetadata? other) -> bool
+override Poly.Extensions.Ingestion.CoverageLedgerMetadata.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.CoverageLedgerMetadata.GetHashCode() -> int
+override Poly.Extensions.Ingestion.CoverageLedgerMetadata.ToString() -> string!
+Poly.Extensions.Ingestion.IPostConversionAnalyzer
+static Poly.Extensions.Ingestion.CoverageLedgerMetadata.operator !=(Poly.Extensions.Ingestion.CoverageLedgerMetadata? left, Poly.Extensions.Ingestion.CoverageLedgerMetadata? right) -> bool
+static Poly.Extensions.Ingestion.CoverageLedgerMetadata.operator ==(Poly.Extensions.Ingestion.CoverageLedgerMetadata? left, Poly.Extensions.Ingestion.CoverageLedgerMetadata? right) -> bool

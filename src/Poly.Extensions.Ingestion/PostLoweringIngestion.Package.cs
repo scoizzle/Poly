@@ -98,7 +98,7 @@ public static partial class PostLoweringIngestion {
         bool includeExplicit, Func<ConversionMetadata, bool>? includeConversion,
         IEnumerable<ContractFieldFact>? extraContractFields, string contractFieldUnsitedCode,
         CancellationToken cancellationToken) {
-        var entries = new List<CoverageLedgerEntry>();
+        var entries = ledger.ToList();
         var analyses = new AnalysisResult?[inputs.Count];
         var conversions = new List<ConversionFact>[inputs.Count];
         var failures = new List<FailurePathFact>[inputs.Count];
@@ -125,6 +125,12 @@ public static partial class PostLoweringIngestion {
                 continue;
             }
             var analysis = analyses[i]!;
+            if (analysis.GetModuleMetadata<CoverageLedgerMetadata>() is { } ledgerMetadata) {
+                foreach (var entry in ledgerMetadata.Entries) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    entries.Add(entry);
+                }
+            }
             contractFields[i] = ContractFields(
                 analysis, package.Language, input.ContractFieldFallback, unsited[i], contractFieldUnsitedCode);
             var diagnostics = new Dictionary<NodeId, Queue<Poly.AbstractSyntax.Analysis.Diagnostic>>();
@@ -190,7 +196,6 @@ public static partial class PostLoweringIngestion {
             }
         }
 
-        entries.AddRange(ledger);
         var catalogs = analyses
             .Select(static analysis => analysis?.GetModuleMetadata<FailurePathCatalogMetadata>())
             .OfType<FailurePathCatalogMetadata>()

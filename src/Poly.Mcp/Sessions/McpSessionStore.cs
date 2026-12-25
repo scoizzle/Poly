@@ -123,7 +123,7 @@ internal sealed record McpSessionState(
 
     /// <summary>
     /// The fail-closed produce run (<see cref="PolyCompiler.Produce"/>) over <see cref="Execution"/>:
-    /// the files and the catalog every export of this state reads. The state is immutable and the
+    /// the files and the catalog every document export of this state reads. The state is immutable and the
     /// run depends only on its domain, session and analysis, so it runs once per state; a
     /// define or evolve builds a new state and so a new run. Throws what <see cref="Execution"/> throws.
     /// </summary>

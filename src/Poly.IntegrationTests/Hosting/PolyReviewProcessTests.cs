@@ -45,6 +45,43 @@ public class PolyReviewProcessTests {
     }
 
     [Test]
+    public async Task Refs_ProjectMode_ResolvesSymbolFromReferencedProject() {
+        var outer = HostingTestSupport.TempDir();
+        var library = Path.Combine(outer, "Lib");
+        var app = Path.Combine(outer, "App");
+        Directory.CreateDirectory(library);
+        Directory.CreateDirectory(app);
+        Write(library, "Lib.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+            </Project>
+            """);
+        Write(library, "Thing.cs", "namespace Lib; public class Thing { public static int Value() => 1; }");
+        Write(app, "App.csproj", """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup><TargetFramework>net11.0</TargetFramework></PropertyGroup>
+              <ItemGroup><ProjectReference Include="../Lib/Lib.csproj" /></ItemGroup>
+            </Project>
+            """);
+        Write(app, "Use.cs", "public class Use { public int M() => Lib.Thing.Value(); }");
+        var restore = await PolyProcess.RunAsync(new ChildSpec("restore", [Path.Combine(app, "App.csproj"), "-nodeReuse:false"]));
+        await Assert.That(restore.ExitCode).IsEqualTo(0).Because(restore.Stdout + restore.Stderr);
+        var build = await PolyProcess.RunAsync(new ChildSpec("build", [Path.Combine(app, "App.csproj"), "-nodeReuse:false"]));
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+
+        var jsonRun = await Review("refs", "Lib.Thing.Value", Path.Combine(app, "App.csproj"), "--callers", "--format", "json");
+        await Assert.That(jsonRun.ExitCode).IsEqualTo(0).Because(jsonRun.Stderr);
+        var answer = JsonNode.Parse(jsonRun.Stdout)!;
+        await Assert.That((string)answer["symbol"]!).Contains("Lib.Thing.Value");
+        await Assert.That(answer["references"]!.AsArray().Any(static item =>
+            (string)item!["file"]! == "Use.cs" && (string)item["kind"]! == "call")).IsTrue().Because(jsonRun.Stdout);
+
+        var typeRun = await Review("refs", "Thing", Path.Combine(app, "App.csproj"), "--format", "json");
+        await Assert.That(typeRun.ExitCode).IsEqualTo(0).Because(typeRun.Stderr);
+        await Assert.That((string)JsonNode.Parse(typeRun.Stdout)!["symbolKind"]!).IsEqualTo("NamedType");
+    }
+
+    [Test]
     public async Task Graph_Process_ReportsEdgesAndUnreferencedProjects() {
         var directory = HostingTestSupport.TempDir();
         Write(directory, "A/A.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../B/B.csproj\" /></ItemGroup></Project>");
@@ -119,7 +156,7 @@ public class PolyReviewProcessTests {
             var run = await Review(args);
             await Assert.That(run.ExitCode).IsEqualTo(1).Because(string.Join(' ', args));
             if (args[0] == "eval")
-                await Assert.That(run.Stdout).Contains("error:");
+                await Assert.That(run.Stdout).Contains("  error GrammarException  ");
             else
                 await Assert.That(run.Stderr).StartsWith("poly: ").Because(string.Join(' ', args));
         }

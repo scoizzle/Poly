@@ -792,7 +792,7 @@ internal sealed class ScopeValidator : INodeAnalyzer {
                 state.Meta.ParameterReferences[variable] = parameter;
         }
         else {
-            context.ReportError(variable, $"Variable '{variable.Name}' is not declared in this scope");
+            context.ReportError(variable, $"Variable '{variable.Name}' is not declared in this scope", "CS0103");
         }
     }
 

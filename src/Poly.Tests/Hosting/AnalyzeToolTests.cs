@@ -62,25 +62,33 @@ public class AnalyzeToolTests {
 
         var findings = new JsonArray();
         var diagnostics = new JsonArray();
+        var entries = new JsonArray();
         string? cursor = null;
         do {
             var page = (await Answer(root, Request("db", "s.sql") with { Limit = limit, Cursor = cursor })).AsObject();
             await Assert.That((int)page["page"]!["offset"]!).IsEqualTo(findings.Count);
+            await Assert.That((int)page["page"]!["entriesOffset"]!).IsEqualTo(entries.Count);
+            await Assert.That(page["coverage"]!["entries"]!.AsArray().Count).IsLessThanOrEqualTo(limit);
             foreach (var finding in page["findings"]!.AsArray())
                 findings.Add(finding!.DeepClone());
             foreach (var diagnostic in page["diagnostics"]!.AsArray())
                 diagnostics.Add(diagnostic!.DeepClone());
+            foreach (var entry in page["coverage"]!["entries"]!.AsArray())
+                entries.Add(entry!.DeepClone());
             await Assert.That(page["diagnostics"]!.AsArray().Count).IsEqualTo(page["findings"]!.AsArray().Count);
             cursor = (string?)page["page"]!["nextCursor"];
             page.Remove("page");
             page["findings"] = expected["findings"]!.DeepClone();
             page["diagnostics"] = expected["diagnostics"]!.DeepClone();
-            await Assert.That(page.ToJsonString()).IsEqualTo(expected.ToJsonString()).Because("everything but the listed findings is on every page");
+            var expectedPage = expected.DeepClone().AsObject();
+            expectedPage["coverage"]!["entries"] = page["coverage"]!["entries"]!.DeepClone();
+            await Assert.That(page.ToJsonString()).IsEqualTo(expectedPage.ToJsonString()).Because("every non-listed part of the answer is identical on every page");
         } while (cursor is not null);
 
         await Assert.That(findings.Count).IsGreaterThan(0);
         await Assert.That(findings.ToJsonString()).IsEqualTo(expected["findings"]!.ToJsonString());
         await Assert.That(diagnostics.ToJsonString()).IsEqualTo(expected["diagnostics"]!.ToJsonString());
+        await Assert.That(entries.ToJsonString()).IsEqualTo(expected["coverage"]!["entries"]!.ToJsonString());
     }
 
     [Test]
@@ -186,6 +194,82 @@ public class AnalyzeToolTests {
     }
 
     [Test]
+    public async Task Summary_ReturnsCountsAndCoverageSummaryWithoutEntries() {
+        var root = Demo();
+        var tool = new AnalyzeTool(_queries, new CodeRoot(root));
+        var answer = await tool.AnswerAsync(Request("db", "s.sql") with { Limit = 1, Summary = true }, default);
+
+        var page = JsonNode.Parse(answer.Json.GetRawText())!;
+        await Assert.That(page["findings"]!.AsArray().Count).IsEqualTo(0);
+        await Assert.That(page["diagnostics"]!.AsArray().Count).IsEqualTo(0);
+        await Assert.That(page["coverage"]!["entries"]!.AsArray().Count).IsEqualTo(0);
+        await Assert.That((int)page["coverage"]!["summary"]!["entries"]!).IsGreaterThan(0);
+        await Assert.That((int)page["summary"]!["found"]!).IsGreaterThan(0);
+        await Assert.That(page["page"]!["nextCursor"]).IsNull();
+        await Assert.That(answer.Text).Contains("Coverage: partial");
+        await Assert.That(answer.Text).DoesNotContain("Entries:");
+    }
+
+    [Test]
+    public async Task Page_TextOmitsTheLedger_AndEntriesRespectLimit() {
+        var root = Demo();
+        var tool = new AnalyzeTool(_queries, new CodeRoot(root));
+        var answer = await tool.AnswerAsync(Request("db", "s.sql") with { Limit = 1 }, default);
+
+        var page = JsonNode.Parse(answer.Json.GetRawText())!;
+        await Assert.That(page["findings"]!.AsArray().Count).IsLessThanOrEqualTo(1);
+        await Assert.That(page["coverage"]!["entries"]!.AsArray().Count).IsLessThanOrEqualTo(1);
+        await Assert.That(answer.Text).Contains("Coverage: partial");
+        await Assert.That(answer.Text).DoesNotContain("Entries:");
+    }
+
+    [Test]
+    public async Task References_InsideTheRoot_ArePassedToTheFrontEnd_AndOutsideRefused() {
+        var root = Tree(("lib/Poly.Compilation.dll", "placeholder"), ("src/a.cs", """
+            public class C {
+                public object Kind() => typeof(Poly.Compilation.HostCompilation);
+            }
+            """));
+        File.Copy(typeof(Poly.Compilation.HostCompilation).Assembly.Location, Path.Combine(root, "lib", "Poly.Compilation.dll"), overwrite: true);
+
+        var plain = await Answer(root, Request("src"));
+        await Assert.That(plain["coverage"]!["entries"]!.AsArray().Any(static entry =>
+            (string)entry!["kind"]! == "UnresolvedReferences"
+            || (string)entry["code"]! == "CS0234" || (string)entry["code"]! == "CS0246")).IsTrue();
+
+        var withReference = await Answer(root, Request("src") with { References = ["lib/Poly.Compilation.dll"] });
+        await Assert.That(withReference["coverage"]!["entries"]!.AsArray().Any(static entry =>
+            (string)entry!["code"]! is "CS0234" or "CS0246")).IsFalse().Because(withReference["coverage"]!.ToJsonString());
+        await Assert.That(await RefusalOf(root, Request("src") with { References = ["../secret.dll"] })).IsEqualTo("PATH_REFUSED");
+        await Assert.That(await RefusalOf(root, Request("src") with { References = [""] })).IsEqualTo("INVALID_ARGUMENT");
+    }
+
+    [Test]
+    public async Task ReferenceDirectory_LinkOutsideTheRoot_IsRefused() {
+        if (OperatingSystem.IsWindows())
+            return;
+        var outer = Tree(("secret.dll", "x"), ("root/lib/ok.dll", "x"), ("root/lib/linked.dll", "x"), ("root/src/a.cs", "class C { }"));
+        var root = Path.Combine(outer, "root");
+        File.Copy(typeof(Poly.Compilation.HostCompilation).Assembly.Location, Path.Combine(outer, "secret.dll"), overwrite: true);
+        File.Delete(Path.Combine(root, "lib", "linked.dll"));
+        File.CreateSymbolicLink(Path.Combine(root, "lib", "linked.dll"), Path.Combine(outer, "secret.dll"));
+
+        await Assert.That(await RefusalOf(root, Request("src") with { References = ["lib"] })).IsEqualTo("PATH_REFUSED");
+    }
+
+    [Test]
+    public async Task Cursor_OfAnotherReferenceSet_IsRefused() {
+        var root = Tree(("lib/Poly.Compilation.dll", "placeholder"), ("src/a.cs", "public class C { public object Kind() => typeof(Poly.Compilation.HostCompilation); }"));
+        File.Copy(typeof(Poly.Compilation.HostCompilation).Assembly.Location, Path.Combine(root, "lib", "Poly.Compilation.dll"), overwrite: true);
+        var first = Request("src") with { Limit = 1 };
+        var answer = await Answer(root, first);
+        var cursor = (string?)answer["page"]!["nextCursor"];
+        if (cursor is null)
+            return;
+        await Assert.That(await RefusalOf(root, first with { Cursor = cursor, References = ["lib/Poly.Compilation.dll"] })).IsEqualTo("INVALID_ARGUMENT");
+    }
+
+    [Test]
     public async Task Tool_PublishesItsContract() {
         var tool = AnalyzeMcpTool.Create(static (_, _) => throw new InvalidOperationException());
 
@@ -197,7 +281,7 @@ public class AnalyzeToolTests {
             .IsEqualTo("path!:string language:null|string framework:null|string schema:array|null lengthSemantics:null|string kind:array|null site:array|null category:array|null trait:array|null "
                 + "severity:array|null member:array|null fact:array|null implicitOnly:boolean lossy:boolean from:null|string to:null|string limit:integer|null cursor:null|string "
                 + "providerPaths:array|null boundary:null|string acrossBoundary:boolean consumer:array|null provider:array|null "
-                + "contract:null|string dimension:array|null table:array|null column:array|null");
+                + "contract:null|string dimension:array|null table:array|null column:array|null references:array|null summary:boolean");
         await Assert.That(published.Description).Contains("untrusted");
         await Assert.That(published.Description).Contains("nothing is written or run");
         await Assert.That(PolySurfaceTools.McpTools().Select(static own => own.ProtocolTool.Name)).DoesNotContain(published.Name);

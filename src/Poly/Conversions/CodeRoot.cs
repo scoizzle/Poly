@@ -13,7 +13,7 @@ internal sealed class CodeRoot {
     internal CodeRoot(
         string directory,
         bool allowProjectEvaluation = false,
-        Func<string, string?, CancellationToken, Task<ProjectEvaluation>>? evaluateProject = null) {
+        Func<string, string?, string?, CancellationToken, Task<ProjectEvaluation>>? evaluateProject = null) {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         FullPath = Follow(Path.GetFullPath(directory));
         if (!Directory.Exists(FullPath))
@@ -28,7 +28,7 @@ internal sealed class CodeRoot {
     internal bool AllowProjectEvaluation { get; }
 
     /// <summary>How a permitted project inside the root is evaluated.</summary>
-    internal Func<string, string?, CancellationToken, Task<ProjectEvaluation>> EvaluateProject { get; }
+    internal Func<string, string?, string?, CancellationToken, Task<ProjectEvaluation>> EvaluateProject { get; }
 
     /// <summary>What <paramref name="path"/>, relative to the root unless it is absolute, really names.</summary>
     /// <exception cref="PathRefusedException">It is not in the root.</exception>

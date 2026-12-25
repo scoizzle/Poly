@@ -176,7 +176,7 @@ public class FulfillmentCliTests {
             """));
 
         var order = result["orders"]![0]!;
-        await AssertRejection(order, "submit", "Range", "Order.Submit.OrderLine.Reserve.StockItem.Available", guard: null);
+        await AssertRejection(order, "submit", "Policy", "Order.Submit.OrderLine.Reserve", "StockAvailable");
         await Assert.That(Text(order["stage"])).IsEqualTo("Draft");
         await Assert.That(Owed(result)).IsEqualTo(0m);
         await AssertStock(result, "BOLT-10", available: 500, reserved: 0);
@@ -184,11 +184,11 @@ public class FulfillmentCliTests {
     }
 
     [Test]
-    public async Task AddLine_QuantityZero_IsOutOfRange() {
+    public async Task AddLine_QuantityZero_IsRejectedByQuantityInRange() {
         var result = await RejectedAsync(Request("""{"reference":"SO-1","customer":"ACME","lines":[{"sku":"BOLT-10","quantity":0}],"steps":["submit"]}"""));
 
         var order = result["orders"]![0]!;
-        await AssertRejection(order, "addLine", "Range", "Order.AddLine.OrderLine.Quantity", guard: null);
+        await AssertRejection(order, "addLine", "Policy", "Order.AddLine.OrderLine.Create", "QuantityInRange");
         await Assert.That(order["lines"]!.AsArray()).IsEmpty();
     }
 
@@ -219,6 +219,15 @@ public class FulfillmentCliTests {
         var order = result["orders"]![0]!;
         await AssertRejection(order, "create", "Required", "Order.Reference", guard: null);
         await Assert.That(string.Join(',', order.AsObject().Select(member => member.Key))).IsEqualTo("reference,rejection");
+    }
+
+    [Test]
+    public async Task Ship_TrackingTooShort_IsRejected() {
+        var result = await RejectedAsync(Request("""
+            {"reference":"SO-1","customer":"ACME","tracking":"ab","lines":[{"sku":"BOLT-10","quantity":10}],"steps":["submit","ship"]}
+            """));
+
+        await AssertRejection(result["orders"]![0]!, "ship", "Policy", "Order.Ship", "TrackingValid");
     }
 
     [Test]

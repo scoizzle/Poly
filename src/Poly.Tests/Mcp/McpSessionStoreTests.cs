@@ -1,5 +1,10 @@
+using System.Collections.Concurrent;
+
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+
+using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Ontology;
 
 using Poly.Mcp;
 using Poly.Mcp.Sessions;
@@ -102,6 +107,67 @@ public class McpSessionStoreTests {
 
         release.Set();
         await holding;
+    }
+
+
+    /// <summary>
+    /// N7: TryGet reads the per-session state while Replace and Evolve swap it under entry.Sync.
+    /// The volatile read publishes one whole immutable snapshot; this overlaps readers and writers,
+    /// checks every observed snapshot is one of the two domains, and checks the serialized writers
+    /// count every accepted revision exactly once.
+    /// </summary>
+    [Test]
+    public async Task TryGet_OverlappingEvolveAndReplace_ObservesWholeSnapshots() {
+        var store = NewStore(TimeProvider.System, TimeSpan.FromHours(1));
+        var (sessionId, initial) = store.Create("Race");
+        var alternate = initial.Domain with { Name = "RaceNext" };
+        var failures = new ConcurrentBag<string>();
+        using var start = new ManualResetEventSlim(false);
+
+        const int replaceIterations = 100;
+        const int evolveIterations = 100;
+
+        var readers = Enumerable.Range(0, 4).Select(reader => Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            for (var i = 0; i < 400; i++) {
+                if (!store.TryGet(sessionId, out var state)) {
+                    failures.Add($"reader {reader}: session missing");
+                    return;
+                }
+                if (state.Domain.Name is not ("Race" or "RaceNext"))
+                    failures.Add($"reader {reader}: unexpected domain '{state.Domain.Name}'");
+                if (state.Revision < 0)
+                    failures.Add($"reader {reader}: invalid revision {state.Revision}");
+            }
+        })).ToArray();
+
+        var replacer = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            for (var i = 0; i < replaceIterations; i++) {
+                var domain = i % 2 == 0 ? initial.Domain : alternate;
+                if (!store.Replace(sessionId, domain, null, initial.Modeling))
+                    failures.Add($"replace {i} was refused");
+            }
+        });
+
+        var evolver = Task.Run(() => {
+            start.Wait(TimeSpan.FromSeconds(10));
+            for (var i = 0; i < evolveIterations; i++) {
+                var outcome = store.Evolve(sessionId, (domain, session, _) =>
+                    new DomainEvolution(TestCatalogs.Core, domain).Evolve()
+                        .AddEntity($"Extra{i}")
+                        .Apply(session: session));
+                if (outcome is not { Succeeded: true })
+                    failures.Add($"evolve {i} was refused: {outcome?.FailureSummary}");
+            }
+        });
+
+        start.Set();
+        await Task.WhenAll(readers.Append<Task>(replacer).Append(evolver));
+
+        await Assert.That(failures).IsEmpty();
+        await Assert.That(store.TryGet(sessionId, out var final)).IsTrue();
+        await Assert.That(final.Revision).IsEqualTo(replaceIterations + evolveIterations);
     }
 
     [Test]

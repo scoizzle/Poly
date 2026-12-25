@@ -5032,3 +5032,49 @@ Poly.DomainModeling.Compile.PackageRequirement.Version.get -> string!
 Poly.DomainModeling.Compile.PackageRequirement.Version.init -> void
 static Poly.DomainModeling.Compile.PackageRequirement.operator !=(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool
 static Poly.DomainModeling.Compile.PackageRequirement.operator ==(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool
+Poly.DomainModeling.Queries.DomainDeadIssue
+Poly.DomainModeling.Queries.DomainDeadIssue.<Clone>$() -> Poly.DomainModeling.Queries.DomainDeadIssue!
+Poly.DomainModeling.Queries.DomainDeadIssue.Deconstruct(out string! Kind, out string! Entity, out string? Stage, out string? Property, out string! ElementPath, out string! Message) -> void
+Poly.DomainModeling.Queries.DomainDeadIssue.DomainDeadIssue(string! Kind, string! Entity, string? Stage, string? Property, string! ElementPath, string! Message) -> void
+Poly.DomainModeling.Queries.DomainDeadIssue.ElementPath.get -> string!
+Poly.DomainModeling.Queries.DomainDeadIssue.ElementPath.init -> void
+Poly.DomainModeling.Queries.DomainDeadIssue.Entity.get -> string!
+Poly.DomainModeling.Queries.DomainDeadIssue.Entity.init -> void
+Poly.DomainModeling.Queries.DomainDeadIssue.Equals(Poly.DomainModeling.Queries.DomainDeadIssue? other) -> bool
+Poly.DomainModeling.Queries.DomainDeadIssue.Kind.get -> string!
+Poly.DomainModeling.Queries.DomainDeadIssue.Kind.init -> void
+Poly.DomainModeling.Queries.DomainDeadIssue.Message.get -> string!
+Poly.DomainModeling.Queries.DomainDeadIssue.Message.init -> void
+Poly.DomainModeling.Queries.DomainDeadIssue.Property.get -> string?
+Poly.DomainModeling.Queries.DomainDeadIssue.Property.init -> void
+Poly.DomainModeling.Queries.DomainDeadIssue.Stage.get -> string?
+Poly.DomainModeling.Queries.DomainDeadIssue.Stage.init -> void
+Poly.DomainModeling.Queries.DomainDeadQueries
+Poly.DomainModeling.Queries.DomainDeadReport
+Poly.DomainModeling.Queries.DomainDeadReport.<Clone>$() -> Poly.DomainModeling.Queries.DomainDeadReport!
+Poly.DomainModeling.Queries.DomainDeadReport.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>! Issues, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>! UnreachableStages, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>! UnreachableSubscriptions, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>! NeverAssignedProperties) -> void
+Poly.DomainModeling.Queries.DomainDeadReport.DomainDeadReport(System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>! Issues, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>! UnreachableStages, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>! UnreachableSubscriptions, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>! NeverAssignedProperties) -> void
+Poly.DomainModeling.Queries.DomainDeadReport.Equals(Poly.DomainModeling.Queries.DomainDeadReport? other) -> bool
+Poly.DomainModeling.Queries.DomainDeadReport.Issues.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>!
+Poly.DomainModeling.Queries.DomainDeadReport.Issues.init -> void
+Poly.DomainModeling.Queries.DomainDeadReport.NeverAssignedProperties.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>!
+Poly.DomainModeling.Queries.DomainDeadReport.NeverAssignedProperties.init -> void
+Poly.DomainModeling.Queries.DomainDeadReport.UnreachableStages.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>!
+Poly.DomainModeling.Queries.DomainDeadReport.UnreachableStages.init -> void
+Poly.DomainModeling.Queries.DomainDeadReport.UnreachableSubscriptions.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Queries.DomainDeadIssue!>!
+Poly.DomainModeling.Queries.DomainDeadReport.UnreachableSubscriptions.init -> void
+const Poly.DomainModeling.Queries.DomainDeadQueries.NeverAssignedProperty = "never-assigned-property" -> string!
+const Poly.DomainModeling.Queries.DomainDeadQueries.UnreachableStage = "unreachable-stage" -> string!
+const Poly.DomainModeling.Queries.DomainDeadQueries.UnreachableSubscription = "unreachable-subscription" -> string!
+override Poly.DomainModeling.Queries.DomainDeadIssue.Equals(object? obj) -> bool
+override Poly.DomainModeling.Queries.DomainDeadIssue.GetHashCode() -> int
+override Poly.DomainModeling.Queries.DomainDeadIssue.ToString() -> string!
+override Poly.DomainModeling.Queries.DomainDeadReport.Equals(object? obj) -> bool
+override Poly.DomainModeling.Queries.DomainDeadReport.GetHashCode() -> int
+override Poly.DomainModeling.Queries.DomainDeadReport.ToString() -> string!
+static Poly.DomainModeling.Queries.DomainDeadIssue.operator !=(Poly.DomainModeling.Queries.DomainDeadIssue? left, Poly.DomainModeling.Queries.DomainDeadIssue? right) -> bool
+static Poly.DomainModeling.Queries.DomainDeadIssue.operator ==(Poly.DomainModeling.Queries.DomainDeadIssue? left, Poly.DomainModeling.Queries.DomainDeadIssue? right) -> bool
+static Poly.DomainModeling.Queries.DomainDeadQueries.Analyze(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.DomainModeling.Queries.DomainDeadReport!
+static Poly.DomainModeling.Queries.DomainDeadReport.operator !=(Poly.DomainModeling.Queries.DomainDeadReport? left, Poly.DomainModeling.Queries.DomainDeadReport? right) -> bool
+static Poly.DomainModeling.Queries.DomainDeadReport.operator ==(Poly.DomainModeling.Queries.DomainDeadReport? left, Poly.DomainModeling.Queries.DomainDeadReport? right) -> bool
+Poly.DomainModeling.Ontology.BuiltinNumericFunction.Length = 6 -> Poly.DomainModeling.Ontology.BuiltinNumericFunction

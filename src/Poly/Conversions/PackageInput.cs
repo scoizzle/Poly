@@ -22,6 +22,7 @@ internal sealed record PackageInput(string Path) {
     /// <summary>The stated language, or null to tell it from the files.</summary>
     internal string? Language { get; init; }
     internal string? Framework { get; init; }
+    internal string? Configuration { get; init; }
     internal IReadOnlyList<string> References { get; init; } = [];
     internal string? LangVersion { get; init; }
     internal IReadOnlyList<string> Defines { get; init; } = [];
@@ -87,8 +88,8 @@ internal sealed record PackageInput(string Path) {
     }
 
     private SourcePackageRequest PlSqlRequest(string full, bool isDirectory, List<string> schemas) {
-        if (Framework is not null || References.Count > 0 || LangVersion is not null || Defines.Count > 0)
-            throw new PackageInputException("--framework, --reference, --lang-version and --define are for C#.");
+        if (Framework is not null || Configuration is not null || References.Count > 0 || LangVersion is not null || Defines.Count > 0)
+            throw new PackageInputException("--framework, --configuration, --reference, --lang-version and --define are for C#.");
         if (!isDirectory && !IsPlSql(full) && !IsLooseSql(full))
             throw new PackageInputException($"not a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc, .sql) or a directory: {Path}");
         var options = new Dictionary<string, string>();
@@ -105,14 +106,16 @@ internal sealed record PackageInput(string Path) {
                 throw new PathRefusedException($"a .csproj is not read here, because evaluating it runs its build logic; start the server with --allow-project-eval or name its directory instead: {Path}");
             if (References.Count > 0 || LangVersion is not null || Defines.Count > 0)
                 throw new PackageInputException("--reference, --lang-version and --define are for a file or directory; a project states its own.");
-            var project = Within is { } root && root.AllowProjectEvaluation
-                ? await root.EvaluateProject(full, Framework, cancellationToken)
-                : await ProjectEvaluation.RunAsync(full, Framework, cancellationToken);
+            var project = Within is { } root
+                ? await root.EvaluateProject(full, Framework, Configuration, cancellationToken)
+                : await ProjectEvaluation.RunAsync(full, Framework, Configuration, cancellationToken);
             return Request(System.IO.Path.GetFileNameWithoutExtension(full), System.IO.Path.GetDirectoryName(full)!,
                 project.Documents, project.References, project.Options, ".cs");
         }
         if (Framework is not null)
             throw new PackageInputException("--framework is for a .csproj.");
+        if (Configuration is not null)
+            throw new PackageInputException("--configuration is for a .csproj.");
         if (!isDirectory && extension != ".cs")
             throw new PackageInputException($"not a .cs file, a .csproj or a directory: {Path}");
 

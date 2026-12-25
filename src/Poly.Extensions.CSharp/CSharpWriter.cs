@@ -22,6 +22,7 @@ namespace Poly.Extensions.CSharp;
 /// </summary>
 public sealed class CSharpWriter {
     private readonly AnalysisResult? _analysisResult;
+    private readonly bool _applyReplacements;
     private readonly Stack<LocalScope> _declScopes = new();
     private bool _fuseUndeclaredName;
     private bool _insideUnchecked;
@@ -36,6 +37,11 @@ public sealed class CSharpWriter {
     public CSharpWriter(AnalysisResult analysisResult) {
         ArgumentNullException.ThrowIfNull(analysisResult);
         _analysisResult = analysisResult;
+    }
+
+    /// <summary>Prints with analysis metadata and substitutes each analyzed node replacement (used for folded-node display).</summary>
+    internal CSharpWriter(AnalysisResult analysisResult, bool applyReplacements) : this(analysisResult) {
+        _applyReplacements = applyReplacements;
     }
 
     /// <summary>Prints a single AST node as a statement (expression nodes print
@@ -338,6 +344,10 @@ public sealed class CSharpWriter {
     // ── statements ───────────────────────────────────────────────────────────
 
     private void WriteStatement(StringBuilder sb, Node node, int indent) {
+        if (_applyReplacements && _analysisResult?.GetEffectiveNode(node) is { } effective && !ReferenceEquals(effective, node)) {
+            WriteStatement(sb, effective, indent);
+            return;
+        }
         switch (node) {
             case AttributedNode attrNode:
                 WriteAttributes(sb, attrNode.Attributes, indent);
@@ -1125,6 +1135,8 @@ public sealed class CSharpWriter {
     // ── expressions ──────────────────────────────────────────────────────────
 
     private string Expr(Node node) {
+        if (_applyReplacements && _analysisResult?.GetEffectiveNode(node) is { } effective && !ReferenceEquals(effective, node))
+            return Expr(effective);
         if (!_insideUnchecked && IsConstantIntegral(node) && FoldCanOverflow(node)) {
             _insideUnchecked = true;
             try {

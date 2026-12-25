@@ -5,6 +5,7 @@ using Poly.Interpretation.Vm;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Interpretation.Analysis.Semantics;
 
 using Poly.Interpretation;
 namespace Poly.Extensions.CSharp;
@@ -61,6 +62,53 @@ public static class CSharpScript {
         }
         catch (Exception ex) {
             return new ScriptResult(false, [Describe(ex)], null, null);
+        }
+    }
+
+    /// <summary>
+    /// Outcome of <see cref="Evaluate"/>: the folded program node, its static result type and the
+    /// runtime value, or the diagnostics that blocked the run.
+    /// </summary>
+    public sealed record EvaluationResult(
+        bool Success,
+        IReadOnlyList<string> Diagnostics,
+        string? FoldedNode,
+        string? ResultType,
+        string? Value);
+
+    /// <summary>
+    /// Reads, analyzes, folds, compiles and executes <paramref name="snippet"/>, reporting the node
+    /// left after the shared analysis rewrites, the result type and the runtime value. Never throws:
+    /// reader, analyzer and execution failures come back as <see cref="EvaluationResult.Diagnostics"/>.
+    /// </summary>
+    public static EvaluationResult Evaluate(string snippet, long maxLoopIterations = DefaultMaxLoopIterations) {
+        try {
+            var unit = ReadUnit(snippet);
+            var node = ProgramBlock(unit);
+            var analysis = Interpreter.Analyze(unit, CSharpTypeSystem.Shared);
+            var errors = Errors(analysis);
+            if (errors.Count > 0)
+                return new EvaluationResult(false, errors, null, null, null);
+
+            var effective = analysis.GetEffectiveNode(node);
+            var folded = new CSharpWriter(analysis, applyReplacements: true).Write(effective);
+            var program = Interpreter.Compile(node, analysis, CompilationMode.Normal);
+            using var exec = Interpreter.Execute(program, state => state.MaxLoopIterations = maxLoopIterations);
+            if (exec.IsSuspended)
+                return new EvaluationResult(true, [], folded, "suspend", "(suspended)");
+            if (!exec.HasValue)
+                return new EvaluationResult(true, [], folded, "void", "(void)");
+
+            var resultType = exec.State.Program.RootClrType?.FullName
+                ?? analysis.GetResolvedType(effective)?.FullName
+                ?? exec.Result.Value?.GetType().FullName;
+            var value = exec.State.Program.RootClrType == typeof(bool)
+                ? exec.Result.Value is long flag && flag != 0L ? "true" : "false"
+                : Describe(exec.Result.Value).Value;
+            return new EvaluationResult(true, [], folded, resultType, value);
+        }
+        catch (Exception ex) {
+            return new EvaluationResult(false, [Describe(ex)], null, null, null);
         }
     }
 

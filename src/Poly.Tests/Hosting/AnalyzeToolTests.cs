@@ -157,7 +157,7 @@ public class AnalyzeToolTests {
         var outer = Tree(("secret.cs", "class S { }"), ("root/App.csproj", "<Project />"), ("root/src/a.cs", source));
         var root = Path.Combine(outer, "root");
         var evaluated = 0;
-        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (project, _, _) => {
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (project, _, _, _) => {
             evaluated++;
             IReadOnlyList<string> documents = project.EndsWith("Bad.csproj", StringComparison.Ordinal) ? ["../secret.cs"] : ["src/a.cs"];
             return Task.FromResult(new ProjectEvaluation(

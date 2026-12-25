@@ -89,9 +89,11 @@ nothing. `build` writes `<out>/<DomainName>/`. A directory means every `*.poly` 
 each its own compilation unit; with no path and piped stdin, stdin is one document.
 
 - **Exit codes:** `0` no errors, `1` errors or usage, `2` unexpected failure. Warnings do not fail
-  unless `--warn-as-error`.
-- **`--format json`** prints a JSON array of every diagnostic record (file, line, column,
-  endLine, endColumn, severity, code, message, path, placed). It is not filtered. A build also
+  unless `--warn-as-error` (or its alias `--fail-on-warning`).
+- **`--format json`** on `poly check` prints one object with `summary` counts (`total`, `errors`,
+  `warnings`, `hints`, `information`) and a `diagnostics` array of every diagnostic record (file,
+  line, column, endLine, endColumn, severity, code, message, path, placed). `poly build --format
+  json` prints the bare array of those records. It is not filtered. A build also
   prints each written path on stderr as `wrote <path>`. Text shows errors and warnings, and
   `--verbosity info|hint` shows more. Codes: `DSL0001` parse, `DSL0002` unknown extension,
   `DSL0003` duplicate extension, `DSL0004` lower or emit refused, `DSL0005` unknown host target;

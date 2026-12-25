@@ -1,6 +1,8 @@
 using System.CommandLine;
 using System.CommandLine.Help;
 using System.Diagnostics;
+using System.Reflection;
+using System.Runtime.InteropServices;
 
 using Poly.Compilation;
 using Poly.DomainModeling.Compile;
@@ -18,6 +20,10 @@ internal static class PolyApp {
         TextWriter stderr) {
         var root = PolyCommand.CreateRoot(new PolyIo(stdin, stdinRedirected));
         try {
+            if (args is ["--version"]) {
+                stdout.WriteLine(VersionText());
+                return 0;
+            }
             if (args.Length == 0) {
                 WriteHelp(root, command: null, stderr);
                 return 1;
@@ -41,6 +47,19 @@ internal static class PolyApp {
             stderr.WriteLine($"poly: unexpected failure: {ex}");
             return 2;
         }
+    }
+
+    internal static string VersionText() {
+        var assembly = typeof(PolyApp).Assembly;
+        var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
+            ?? assembly.GetName().Version?.ToString() ?? "unknown";
+        var configuration = assembly.GetCustomAttribute<AssemblyConfigurationAttribute>()?.Configuration;
+        var parts = new List<string>();
+        if (!string.IsNullOrWhiteSpace(configuration))
+            parts.Add(configuration);
+        parts.Add(RuntimeInformation.FrameworkDescription);
+        parts.Add(RuntimeInformation.RuntimeIdentifier);
+        return $"poly {informational} ({string.Join("; ", parts)})";
     }
 
     private static ParseResult Parse(Command root, string[] args) =>
@@ -139,7 +158,9 @@ internal static class PolyApp {
         var errors = all.Count(d => d.IsError);
         var warnings = all.Count(d => d.IsWarning);
         if (options.Format == "json") {
-            stdout.WriteLine(DiagnosticFormat.Report(units, extra));
+            stdout.WriteLine(options.Command == "check"
+                ? CheckReport.Json(all)
+                : DiagnosticFormat.Report(units, extra));
             foreach (var output in outputs) {
                 foreach (var path in output.RemovedFiles)
                     stderr.WriteLine($"removed {path}");

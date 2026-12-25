@@ -258,7 +258,7 @@ public class PolyConversionsToolTests {
             """;
         var root = Tree(("App.csproj", "<Project />"), ("src/a.cs", source), ("outside.cs", "class O { }"));
         var calls = new List<(string Project, string? Framework)>();
-        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (project, framework, _) => {
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (project, framework, _, _) => {
             calls.Add((project, framework));
             return Task.FromResult(new ProjectEvaluation(
                 ["src/a.cs"], [typeof(object).Assembly.Location],
@@ -296,7 +296,7 @@ public class PolyConversionsToolTests {
     public async Task Project_WithoutOptIn_IsRefusedWithoutEvaluating() {
         var root = Tree(("App.csproj", "<Project />"), ("a.cs", "class C { }"));
         var called = false;
-        var codeRoot = new CodeRoot(root, allowProjectEvaluation: false, evaluateProject: (_, _, _) => {
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: false, evaluateProject: (_, _, _, _) => {
             called = true;
             return Task.FromResult(new ProjectEvaluation(["a.cs"], [], new()));
         });
@@ -309,7 +309,7 @@ public class PolyConversionsToolTests {
     public async Task Project_WithOptIn_CompileItemOutsideTheRoot_IsRefused() {
         var outer = Tree(("secret.cs", "class S { }"), ("root/App.csproj", "<Project />"), ("root/a.cs", "class C { }"));
         var root = Path.Combine(outer, "root");
-        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (_, _, _) =>
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (_, _, _, _) =>
             Task.FromResult(new ProjectEvaluation(["../secret.cs"], [], new())));
 
         await Assert.That(await RefusalOf(codeRoot, Request("App.csproj"))).IsEqualTo("PATH_REFUSED");
@@ -318,7 +318,7 @@ public class PolyConversionsToolTests {
     [Test]
     public async Task Project_WithOptIn_RequestedPathOutsideTheRoot_IsRefused() {
         var outer = Tree(("secret.cs", "class S { }"), ("root/App.csproj", "<Project />"));
-        var codeRoot = new CodeRoot(Path.Combine(outer, "root"), allowProjectEvaluation: true, evaluateProject: (_, _, _) =>
+        var codeRoot = new CodeRoot(Path.Combine(outer, "root"), allowProjectEvaluation: true, evaluateProject: (_, _, _, _) =>
             throw new InvalidOperationException("must not evaluate a path outside the root"));
 
         await Assert.That(await RefusalOf(codeRoot, Request("../secret.cs"))).IsEqualTo("PATH_REFUSED");

@@ -230,10 +230,13 @@ internal static class RoundTripMatrixCells {
                     new FunctionCall("Floor", [DomainExpression.Parameter("value")])),
                 new DomainFunction("CeilingFn", [Prop("value", "Decimal")], Ref("Decimal"),
                     new FunctionCall("Ceiling", [DomainExpression.Parameter("value")])),
+                new DomainFunction("LengthFn", [Prop("value", "Text")], Ref("Number"),
+                    new FunctionCall("Length", [DomainExpression.Parameter("value")])),
             ],
         }, covers: [
             Cov(BuiltinNumericFunction.Round), Cov(BuiltinNumericFunction.Abs), Cov(BuiltinNumericFunction.Min),
             Cov(BuiltinNumericFunction.Max), Cov(BuiltinNumericFunction.Floor), Cov(BuiltinNumericFunction.Ceiling),
+            Cov(BuiltinNumericFunction.Length),
         ]);
 
         // durations, one per unit (the temporal extension)

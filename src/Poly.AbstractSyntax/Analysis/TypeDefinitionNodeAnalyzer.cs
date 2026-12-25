@@ -1252,8 +1252,8 @@ internal static class RecordDeclarationValidator {
         try {
             baseDefinition = definition.BaseType as AstTypeDefinition;
         }
-        catch (InvalidOperationException ex) {
-            context.ReportError(node, $"base type of '{node.Name}' cannot be resolved: {ex.Message}", "CS0246");
+        catch (InvalidOperationException) {
+            // A forward or cyclic base reference is settled by the type pass; nothing to validate here.
         }
         if (baseDefinition is { Syntax: var baseSyntax }) {
             if (baseSyntax.IsSealed)
@@ -1311,6 +1311,23 @@ internal static class RecordDeclarationValidator {
     /// </summary>
     public static void ValidateInterfaceImplementation(
         AnalysisContext context, TypeDefinitionNode node, AstTypeDefinition definition) {
+        if (node.BaseType is not null && definition.Form is not (TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)) {
+            var resolved = false;
+            try {
+                resolved = AstTypeReferenceResolver.TryResolve(
+                    node.BaseType, definition.ResolutionScope, definition.System, definition) is not null;
+            }
+            catch (InvalidOperationException) {
+            }
+            if (!resolved) {
+                var spelled = node.BaseType switch {
+                    NamedTypeReference named => named.FullName,
+                    TypeReference reference => reference.TypeName,
+                    _ => node.BaseType.ToString() ?? "?"
+                };
+                context.ReportError(node, $"base type '{spelled}' of '{node.Name}' cannot be resolved.", "CS0246");
+            }
+        }
         if (definition.Form is TypeDeclarationForm.Interface or TypeDeclarationForm.Enum)
             return;
         var interfaces = ImplementedInterfaces(definition).ToArray();

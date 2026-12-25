@@ -79,6 +79,9 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             var members = 0;
             var membersByDocument = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var report = new RoslynTreeReport();
+            foreach (var entry in ledger.Where(static entry => entry is {
+                Kind: CoverageEntryKind.ConstructNotWalked, Construct: "document", Code: "too-complex", Document: { } }))
+                report.Gaps.Add(new RoslynGap(entry.Construct, entry.Code, entry.Document, entry.Span, entry.Member));
             var types = new RoslynTypeSystem(compilation);
             var package = new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents);
             var seamDocuments = new List<PostLoweringDocument>();

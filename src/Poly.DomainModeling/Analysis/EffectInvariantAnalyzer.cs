@@ -798,7 +798,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         Dictionary<string, AbstractValue> env,
         IReadOnlyDictionary<string, AbstractValue>? paramEnv,
         HashSet<Action> visited, List<EffectPostcondition> result, WalkTrust flow, Domain domain,
-        string? currentStage, DomainGuardAxes axes) {
+        string? currentStage, DomainGuardAxes axes, HashSet<string>? stageChain = null) {
         // A self-invoke steps the callee's body here (ApplyInvoke), so this walk's depth follows an invoke
         // chain (#1115): a chain deeper than the thread's stack is a typed failure, never an abort.
         ExecutionStack.Ensure();
@@ -829,7 +829,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     Refine(thenEnv, cond.Condition, axes.For(entity));
                     var thenDead = ArmIsDead(env, thenEnv);
                     var trustedBefore = flow.Trusted;
-                    ApplyEffects(cond.ThenEffects, entity, action, thenEnv, paramEnv, visited, result, flow, domain, currentStage, axes);
+                    ApplyEffects(cond.ThenEffects, entity, action, thenEnv, paramEnv, visited, result, flow, domain, currentStage, axes, stageChain);
                     var thenTrusted = flow.Trusted;
                     flow.Trusted = trustedBefore;
                     Dictionary<string, AbstractValue>? elseEnv = null;
@@ -838,7 +838,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                         elseEnv = CloneEnv(env);
                         RefineNegated(elseEnv, cond.Condition, axes.For(entity));
                         elseDead = ArmIsDead(env, elseEnv);
-                        ApplyEffects(cond.ElseEffects, entity, action, elseEnv, paramEnv, visited, result, flow, domain, currentStage, axes);
+                        ApplyEffects(cond.ElseEffects, entity, action, elseEnv, paramEnv, visited, result, flow, domain, currentStage, axes, stageChain);
                     }
                     // Each arm is its own path: an effect the walk does not model in one arm leaves the other arm
                     // trusted, and the join is trusted only when both arms are.
@@ -846,7 +846,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     JoinBranches(env, thenEnv, thenDead, elseEnv, elseDead, entity);
                     break;
                 case CompositeEffect composite:
-                    ApplyEffects(composite.Effects, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes);
+                    ApplyEffects(composite.Effects, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes, stageChain);
                     break;
                 case InvokeActionEffect invoke:
                     // A cross-entity callee can invoke back into this instance, and a callee the walk does not
@@ -862,7 +862,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     // it can write (widened to their declared constraints when it does not converge quickly) and
                     // the post-loop environment merges the entry environment with that fixpoint (#863, V-15).
                     flow.Untrust();
-                    ApplyLoop(fe, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes);
+                    ApplyLoop(fe, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes, stageChain);
                     break;
                 case ForEachInvokeEffect efe:
                     flow.Untrust();
@@ -897,7 +897,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     flow.Untrust();
                     RefreshToDeclared(env, entity);
                     DropAllRelations(env);
-                    ApplyStageEntry(transition, entity, action, env, paramEnv, visited, flow, domain, axes);
+                    var targetStage = transition.TargetStage.StageName;
+                    var chain = stageChain is null
+                        ? new HashSet<string>(StringComparer.Ordinal)
+                        : new HashSet<string>(stageChain, StringComparer.Ordinal);
+                    if (chain.Add(targetStage))
+                        ApplyStageEntry(transition, entity, action, env, paramEnv, visited, flow, domain, axes, chain);
                     break;
                 default:
                     // An effect without an arm here (a link or an unlink, which analysis refuses today, or a later
@@ -1014,7 +1019,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         Dictionary<string, AbstractValue> env,
         IReadOnlyDictionary<string, AbstractValue>? paramEnv,
         HashSet<Action> visited, List<EffectPostcondition> result, WalkTrust flow, Domain domain,
-        string? currentStage, DomainGuardAxes axes) {
+        string? currentStage, DomainGuardAxes axes, HashSet<string>? stageChain = null) {
         var writes = CollectLoopWrites(loop.Body, entity, domain, currentStage);
         var header = CloneEnv(env);
         if (writes.AllWrites) {
@@ -1034,7 +1039,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                 const int MaxFixpointRounds = 4;
                 for (var round = 0; ; round++) {
                     var bodyOut = CloneEnv(header);
-                    ApplyScratchEffects(loop.Body, entity, action, bodyOut, paramEnv, visited, flow, domain, currentStage, axes);
+                    ApplyScratchEffects(loop.Body, entity, action, bodyOut, paramEnv, visited, flow, domain, currentStage, axes, stageChain);
                     var next = CloneEnv(header);
                     var changed = false;
                     foreach (var name in writes.Names) {
@@ -1064,7 +1069,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
 
         var bodyEnv = CloneEnv(header);
-        ApplyEffects(loop.Body, entity, action, bodyEnv, paramEnv, visited, result, flow, domain, currentStage, axes);
+        ApplyEffects(loop.Body, entity, action, bodyEnv, paramEnv, visited, result, flow, domain, currentStage, axes, stageChain);
         foreach (var key in env.Keys.ToList()) env.Remove(key);
         foreach (var (key, value) in header) env[key] = value;
         DropAllRelations(env);
@@ -1077,11 +1082,11 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         Dictionary<string, AbstractValue> env,
         IReadOnlyDictionary<string, AbstractValue>? paramEnv,
         HashSet<Action> visited, WalkTrust parentFlow, Domain domain, string? currentStage,
-        DomainGuardAxes axes) {
+        DomainGuardAxes axes, HashSet<string>? stageChain = null) {
         var scratchFlow = new WalkTrust(action, parentFlow.PreconditionGuardsOnly, parentFlow.Cache) { Trusted = false };
         var scratchVisited = new HashSet<Action>(visited, ReferenceEqualityComparer.Instance);
         var scratchResult = new List<EffectPostcondition>();
-        ApplyEffects(effects, entity, action, env, paramEnv, scratchVisited, scratchResult, scratchFlow, domain, currentStage, axes);
+        ApplyEffects(effects, entity, action, env, paramEnv, scratchVisited, scratchResult, scratchFlow, domain, currentStage, axes, stageChain);
     }
 
     /// <summary>Steps the target stage's entry block on the caller's environment after a transition; the entry
@@ -1091,12 +1096,13 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         StageTransitionEffect transition, Entity entity, Action action,
         Dictionary<string, AbstractValue> env,
         IReadOnlyDictionary<string, AbstractValue>? paramEnv,
-        HashSet<Action> visited, WalkTrust flow, Domain domain, DomainGuardAxes axes) {
+        HashSet<Action> visited, WalkTrust flow, Domain domain, DomainGuardAxes axes,
+        HashSet<string> stageChain) {
         var target = entity.Stages.FirstOrDefault(s =>
             string.Equals(s.Name, transition.TargetStage.StageName, StringComparison.Ordinal));
         if (target is null || target.OnEntryEffects.Count == 0) return;
         ApplyScratchEffects(target.OnEntryEffects, entity, action, env, paramEnv, visited, flow, domain,
-            transition.TargetStage.StageName, axes);
+            transition.TargetStage.StageName, axes, stageChain);
     }
 
     /// <summary>Resets every tracked property to its declared constraints, dropping any guard or flow fact a

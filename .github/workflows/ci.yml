@@ -114,6 +114,33 @@ jobs:
       - name: Check test shards are mutually exclusive and exhaustive
         run: scripts/check-test-shards.sh src/Poly.Tests/bin/Debug/net11.0/Poly.Tests.dll
 
+      # The unit shards run this build's test assembly instead of each restoring and rebuilding it
+      # (about 2 minutes a shard). upload-artifact drops the execute bit, so the shards start the
+      # dll through dotnet, as the step above does.
+      - name: Upload Poly.Tests build
+        uses: actions/upload-artifact@v4
+        with:
+          name: poly-tests-build
+          path: src/Poly.Tests/bin/Debug/net11.0
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    name: Packaging smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore
+        run: dotnet restore src/Poly/Poly.csproj --nologo -p:NuGetAudit=false
+
       # The single shipped poly tool must pack in Release and install without nuget.org:
       # a <clear/> nuget.config with a local source to the packed nupkg keeps nuget.org's
       # older Poly package out of resolution. Runs the installed binary on --help and a probe.
@@ -207,6 +234,8 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Runs the test assembly the build job compiled and checked the shard partition against.
+    needs: build
     strategy:
       fail-fast: false
       matrix:
@@ -220,14 +249,11 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
-      - name: Restore
-        run: dotnet restore src/Poly.Tests/Poly.Tests.csproj --nologo -p:NuGetAudit=false
-
-      - name: Build
-        run: dotnet build src/Poly.Tests/Poly.Tests.csproj --no-restore --nologo
-
-      - name: Stop build servers
-        run: dotnet build-server shutdown
+      - name: Download Poly.Tests build
+        uses: actions/download-artifact@v4
+        with:
+          name: poly-tests-build
+          path: src/Poly.Tests/bin/Debug/net11.0
 
       # The test command runs under scripts/run-with-deadline.sh, which ends the step ITSELF (a
       # failed step, so the next steps run) in three ways, earliest first:
@@ -258,7 +284,7 @@ jobs:
           echo "shard: ${{ matrix.shard }}"
           echo "filter: $filter"
           scripts/run-with-deadline.sh 630 \
-            dotnet run --project src/Poly.Tests/Poly.Tests.csproj --no-restore --no-build -- \
+            dotnet src/Poly.Tests/bin/Debug/net11.0/Poly.Tests.dll \
             --timeout 10m \
             --treenode-filter "$filter" \
             --report-trx --report-trx-filename "Poly.Tests-${{ matrix.shard }}.trx" --results-directory "$RUNNER_TEMP/trx-unit-${{ matrix.shard }}" \

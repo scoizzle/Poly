@@ -1,6 +1,8 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Queries;
 
@@ -56,14 +58,20 @@ public static class DomainDeadQueries {
             }
         }
 
+        var createInitializedByEntity = ComputeCreateInitializedProperties(domain);
         foreach (var entity in entities) {
             var assigned = EntityStructureAnalyzer.ComputeAssignOnlyPropertyNames(entity);
-            foreach (var property in entity.Properties.Where(property => !assigned.Contains(property.Name))) {
+            var createInitialized = createInitializedByEntity.GetValueOrDefault(entity.Name) ?? [];
+            foreach (var property in entity.Properties.Where(property =>
+                !assigned.Contains(property.Name)
+                && !createInitialized.Contains(property.Name)
+                && !EntityStructureAnalyzer.IsRequired(property))) {
                 properties.Add(new DomainDeadIssue(
                     NeverAssignedProperty, entity.Name, null, property.Name,
                     DomainElementPath.Resolve(domain, property),
                     $"Property '{entity.Name}.{property.Name}' is never assigned by any action, entry/exit block, "
-                    + "or subscription effect; only a create initializer or default can set it."));
+                    + "or subscription effect, has no default, and is not supplied by any create initializer; "
+                    + "as an optional property it is never initialized."));
             }
 
             ReportSubscriptions(domain, entity, null, entity.Subscriptions, deadStageNames, subscriptions);
@@ -81,6 +89,79 @@ public static class DomainDeadQueries {
             [.. issues.Where(static issue => issue.Kind == UnreachableStage)],
             [.. issues.Where(static issue => issue.Kind == UnreachableSubscription)],
             [.. issues.Where(static issue => issue.Kind == NeverAssignedProperty)]);
+    }
+
+    /// <summary>
+    /// Property names initialized when an instance is created: a <c>default(...)</c> constraint, or an
+    /// initializer binding in a <c>create</c> / <c>create in</c> effect anywhere in the domain. Required
+    /// properties are supplied by the generated <c>Create</c> factory itself (see callers), so only an
+    /// optional property with none of these has no way to be initialized in authored logic.
+    /// </summary>
+    private static Dictionary<string, HashSet<string>> ComputeCreateInitializedProperties(Domain domain) {
+        var initialized = domain.Types.OfType<Entity>().ToDictionary(
+            e => e.Name,
+            e => e.Properties
+                .Where(property => property.Constraints.Any(static c => c is DefaultValueConstraint))
+                .Select(property => property.Name)
+                .ToHashSet(StringComparer.Ordinal),
+            StringComparer.Ordinal);
+
+        void AddInitializers(string? targetTypeName, IReadOnlyList<PropertyBinding> initializers) {
+            if (targetTypeName is null || !initialized.TryGetValue(targetTypeName, out var names))
+                return;
+            foreach (var initializer in initializers)
+                names.Add(initializer.PropertyName);
+        }
+
+        void Walk(Entity owner, Effect effect) {
+            switch (effect) {
+                case CreateEntityInstance create:
+                    AddInitializers(create.Type.TypeName, create.Initializers);
+                    break;
+                case CreateEntityInRelationshipEffect createIn:
+                    var target = owner.Navigations.FirstOrDefault(n =>
+                        string.Equals(n.Name, createIn.RelationshipName, StringComparison.Ordinal))?.Target.TypeName;
+                    AddInitializers(target, createIn.Initializers);
+                    break;
+                case CompositeEffect composite:
+                    foreach (var child in composite.Effects)
+                        Walk(owner, child);
+                    break;
+                case ForEachEffect forEach:
+                    foreach (var child in forEach.Body)
+                        Walk(owner, child);
+                    break;
+                case ConditionalEffect conditional:
+                    foreach (var child in conditional.ThenEffects)
+                        Walk(owner, child);
+                    if (conditional.ElseEffects is not null)
+                        foreach (var child in conditional.ElseEffects)
+                            Walk(owner, child);
+                    break;
+            }
+        }
+
+        foreach (var owner in domain.Types.OfType<Entity>()) {
+            foreach (var action in owner.Actions)
+                foreach (var effect in action.Effects)
+                    Walk(owner, effect);
+            foreach (var stage in owner.Stages) {
+                foreach (var action in stage.Actions)
+                    foreach (var effect in action.Effects)
+                        Walk(owner, effect);
+                foreach (var effect in stage.OnEntryEffects)
+                    Walk(owner, effect);
+                foreach (var effect in stage.OnExitEffects)
+                    Walk(owner, effect);
+                foreach (var subscription in stage.Subscriptions)
+                    foreach (var effect in subscription.Effects)
+                        Walk(owner, effect);
+            }
+            foreach (var subscription in owner.Subscriptions)
+                foreach (var effect in subscription.Effects)
+                    Walk(owner, effect);
+        }
+        return initialized;
     }
 
     private static void ReportSubscriptions(

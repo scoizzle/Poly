@@ -125,7 +125,7 @@ public class PolyReviewProcessTests {
         await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stderr);
         var json = JsonNode.Parse(run.Stdout)!;
         await Assert.That((int)json["summary"]!["unreachableStages"]!).IsEqualTo(1);
-        await Assert.That((int)json["summary"]!["neverAssignedProperties"]!).IsEqualTo(2);
+        await Assert.That((int)json["summary"]!["neverAssignedProperties"]!).IsEqualTo(1);
         await Assert.That(json["issues"]!.AsArray().Any(item => (string)item!["kind"]! == "unreachable-stage"
             && (string)item["stage"]! == "Ghost")).IsTrue();
     }

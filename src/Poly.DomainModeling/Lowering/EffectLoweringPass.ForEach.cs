@@ -29,7 +29,20 @@ public sealed partial class EffectLoweringPass {
         // The body's source is whatever stage the runtime instance is in at that
         // iteration, not the stage that declared the loop: seed the dynamic (null)
         // cursor, the per-stage exit switch.
-        var bodyContext = _context with { Parameters = mergedParams, SourceStageName = null };
+        var iteratedEntityName = _entity.Navigations.FirstOrDefault(n =>
+                string.Equals(n.Name, e.RelationshipName, StringComparison.Ordinal))?.Target.TypeName;
+        Dictionary<string, string>? binderEntityTypes = null;
+        if (_context.ParameterEntityTypes is { Count: > 0 } outerEntityTypes)
+            binderEntityTypes = new Dictionary<string, string>(outerEntityTypes, StringComparer.Ordinal);
+        if (iteratedEntityName is not null) {
+            binderEntityTypes ??= new Dictionary<string, string>(StringComparer.Ordinal);
+            binderEntityTypes[e.BinderName] = iteratedEntityName;
+        }
+        var bodyContext = _context with {
+            Parameters = mergedParams,
+            SourceStageName = null,
+            ParameterEntityTypes = binderEntityTypes,
+        };
 
         var binders = new Dictionary<string, Node>(_loopBinders ?? new Dictionary<string, Node>(), StringComparer.Ordinal) {
             [e.BinderName] = loopVar

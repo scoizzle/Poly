@@ -35,8 +35,8 @@ public sealed partial class DomainExpressionLoweringPass {
     /// <c>hop != null</c> per hop, the optional leaf contributes <c>leaf != null</c>, and arithmetic
     /// contributes its operands' guards, because arithmetic over an absent operand is absent.
     /// </summary>
-    internal ValuePresence PresenceOf(DomainExpression expr, Node subject) =>
-        PresenceIn(expr, subject, _subjectPresence, _context.SourceEntityName);
+    internal ValuePresence PresenceOf(DomainExpression expr, Node subject, string? entityName = null) =>
+        PresenceIn(expr, subject, _subjectPresence, entityName ?? _context.SourceEntityName);
 
     private ValuePresence PresenceIn(
         DomainExpression expr, Node subject, Node? pending, string? entityName) => expr switch {

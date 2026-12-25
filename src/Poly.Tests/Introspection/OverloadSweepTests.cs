@@ -63,6 +63,11 @@ public class OverloadSweepTests {
          "  errors: 0\n  System.OverflowException.ctor(System.String)\n",
          "#624: the policy body has no DomainResult channel, so its lowered overflow guard throws OverflowException "
          + "on both hosts; no overload winner changed"),
+        ("poly guide // ✅ Correct — create is the final statement #0",
+         "  errors: 0\n  System.NotSupportedException.ctor(System.String)\n",
+         "  errors: 0\n",
+         "#1521: a returning action whose final if/else produces the entity now returns DomainResult<T>.Success from "
+         + "each branch instead of appending the structural NotSupportedException throw; no overload winner changed"),
     ];
 
     /// <summary>

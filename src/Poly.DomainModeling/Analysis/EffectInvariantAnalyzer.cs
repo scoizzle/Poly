@@ -1152,41 +1152,51 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         if (CreateInWiring.FilledNavigation(creator, relationship, target) is null) return false;
         var seen = new HashSet<Action>(ReferenceEqualityComparer.Instance);
         return target.Stages.Any(stage =>
-            EffectsCanReachOther(stage.OnEntryEffects, target, domain, stage.Name, seen));
+            EffectsCanReachOther(stage.OnEntryEffects, target, domain, stage.Name, seen,
+                new HashSet<string>(StringComparer.Ordinal) { stage.Name }));
     }
 
     /// <summary>Conservatively true when any effect can invoke, create, transition into, or otherwise run
     /// code on another instance; pure assignments and conditions over the entity's own properties cannot.</summary>
     private static bool EffectsCanReachOther(
-        IReadOnlyList<Effect> effects, Entity entity, Domain domain, string? currentStage, HashSet<Action> seen) {
+        IReadOnlyList<Effect> effects, Entity entity, Domain domain, string? currentStage, HashSet<Action> seen,
+        HashSet<string>? stageChain = null) {
+        ExecutionStack.Ensure();
         foreach (var effect in effects) {
             switch (effect) {
                 case AssignEffect:
                     break;
                 case ConditionalEffect cond:
-                    if (EffectsCanReachOther(cond.ThenEffects, entity, domain, currentStage, seen)) return true;
-                    if (cond.ElseEffects is not null && EffectsCanReachOther(cond.ElseEffects, entity, domain, currentStage, seen))
+                    if (EffectsCanReachOther(cond.ThenEffects, entity, domain, currentStage, seen, stageChain)) return true;
+                    if (cond.ElseEffects is not null && EffectsCanReachOther(cond.ElseEffects, entity, domain, currentStage, seen, stageChain))
                         return true;
                     break;
                 case CompositeEffect composite:
-                    if (EffectsCanReachOther(composite.Effects, entity, domain, currentStage, seen)) return true;
+                    if (EffectsCanReachOther(composite.Effects, entity, domain, currentStage, seen, stageChain)) return true;
                     break;
                 case ForEachEffect loop:
-                    if (EffectsCanReachOther(loop.Body, entity, domain, currentStage, seen)) return true;
+                    if (EffectsCanReachOther(loop.Body, entity, domain, currentStage, seen, stageChain)) return true;
                     break;
                 case InvokeActionEffect { TargetRelationship: null } invoke:
                     var target = DomainAnalysis.FindAction(entity, invoke.ActionName, currentStage);
                     if (target is null) return true;
-                    if (seen.Add(target)
-                        && EffectsCanReachOther(target.Effects, entity, domain, currentStage: null, seen))
-                        return true;
-                    seen.Remove(target);
+                    if (seen.Add(target)) {
+                        var reaches = EffectsCanReachOther(target.Effects, entity, domain, currentStage: null, seen, stageChain);
+                        seen.Remove(target);
+                        if (reaches) return true;
+                    }
                     break;
                 case StageTransitionEffect transition:
                     var stage = entity.Stages.FirstOrDefault(s =>
                         string.Equals(s.Name, transition.TargetStage.StageName, StringComparison.Ordinal));
-                    if (stage is null
-                        || EffectsCanReachOther(stage.OnEntryEffects, entity, domain, stage.Name, seen))
+                    if (stage is null) return true;
+                    // A stage already on this chain adds nothing beyond its earlier visit: its entry effects are
+                    // the same walk, so a transition cycle is not by itself reachability.
+                    var chain = stageChain is null
+                        ? new HashSet<string>(StringComparer.Ordinal)
+                        : new HashSet<string>(stageChain, StringComparer.Ordinal);
+                    if (chain.Add(stage.Name)
+                        && EffectsCanReachOther(stage.OnEntryEffects, entity, domain, stage.Name, seen, chain))
                         return true;
                     break;
                 default:

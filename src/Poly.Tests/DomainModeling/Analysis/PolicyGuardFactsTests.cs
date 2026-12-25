@@ -379,6 +379,32 @@ public class PolicyGuardFactsTests {
         await Assert.That(outcome.Error ?? "").Contains("Qty");
     }
 
+    /// <summary>A created entity's stages transition to each other on entry; reachability must terminate and treat
+    /// the transition cycle as no external effect, while the create still writes back to the creator.</summary>
+    private const string CreateIntoGuardedEntryCycle = """
+        domain G
+        Order: entity {
+          Qty: Number range(0, 100)
+          Seen: Number range(0, 10) optional
+          lines: many Line
+          Small: policy { Qty <= 10 }
+          Go: action require Small { create in lines { N: 1 }  assign Seen to Qty }
+        }
+        Line: entity {
+          N: Number
+          order: Order via lines
+          A: stage { entry { if (N > 5) { transition to B } } }
+          B: stage { entry { if (N > 5) { transition to A } } }
+        }
+        """;
+
+    [Test]
+    public async Task ReviewRepro_CreateIntoGuardedEntryCycle_Analyzes() {
+        var exec = Simulator(CreateIntoGuardedEntryCycle, out _);
+        await Assert.That(Outcome(exec.Invoke(Make(exec, "Order", ("Qty", 5L)), "Go"))).IsEqualTo("ok");
+        await Assert.That(RangeFindings(Analyze(CreateIntoGuardedEntryCycle).Analysis)).IsEqualTo("clean");
+    }
+
     [Test]
     public async Task RequiredPolicy_RefinesEnv_AssignReadsNarrowedQty() {
         var (domain, analysis) = Analyze(AssignUnderRequire);

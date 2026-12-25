@@ -1,0 +1,410 @@
+using System.Text.Json.Nodes;
+
+using Poly.Hosting;
+
+namespace Poly.Tests.Hosting;
+
+/// <summary>The review commands: <c>outline</c>, <c>refs</c>, <c>graph</c>, <c>dead</c> and <c>eval</c>.</summary>
+public class ReviewCommandTests {
+    private static (int Exit, string Out, string Err) Run(string[] args, string? stdin = null) {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = PolyApp.Run(args, stdin is null ? TextReader.Null : new StringReader(stdin), stdin is not null, stdout, stderr);
+        return (exit, stdout.ToString(), stderr.ToString());
+    }
+
+    private static string Write(string directory, string relative, string text) {
+        var path = Path.Combine(directory, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private static string CSharpSample(string directory) => Write(directory, "a.cs", """
+        namespace Demo;
+        public class Greeter {
+            public int Count { get; set; }
+            public string Run(int x) => Helper(x);
+            private string Helper(int x) => x > 0 ? "ok" : "no";
+            public void Uses() { Run(1); Helper(2); var f = Helper; }
+        }
+        enum Color { Red, Green }
+        """);
+
+    private static string DeadSample(string directory) => Write(directory, "dead.poly", """
+        domain Sample
+
+        Owner: entity {
+          Title: Text
+          Never: Text optional
+          items: many Item
+          Open: stage {
+            Set: action { assign Title to "x" }
+            Go: action { transition to Done }
+          }
+          Done: stage { }
+          Ghost: stage { }
+          when items Dead { assign Title to "y" }
+        }
+
+        Item: entity {
+          Label: Text
+          Touch: action { assign Label to "x" }
+          Start: stage { }
+          Dead: stage { }
+        }
+        """);
+
+    [Test]
+    public async Task Outline_CSharpFile_ReportsTypesMembersAndSignaturesInTextAndJson() {
+        var dir = HostingTestSupport.TempDir();
+        var file = CSharpSample(dir);
+
+        var jsonRun = Run(["outline", file, "--format", "json"]);
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var items = JsonNode.Parse(jsonRun.Out)!.AsArray();
+        var greeter = items.Single(item => (string)item!["kind"]! == "class" && (string)item["name"]! == "Greeter")!;
+        await Assert.That((string)greeter["signature"]!).IsEqualTo("class Demo.Greeter");
+        await Assert.That((int)greeter["line"]!).IsEqualTo(2);
+        await Assert.That(greeter["container"]!.GetValue<string>()).IsEqualTo("Demo");
+        var run = items.Single(item => (string)item!["kind"]! == "method" && (string)item["name"]! == "Run")!;
+        await Assert.That((string)run["signature"]!).Contains("string Demo.Greeter.Run(int x)");
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "enum-member" && (string)item["name"]! == "Red")).IsTrue();
+
+        var textRun = Run(["outline", file]);
+        await Assert.That(textRun.Exit).IsEqualTo(0);
+        await Assert.That(textRun.Out).Contains("class  class Demo.Greeter");
+        await Assert.That(textRun.Out).Contains("method  string Demo.Greeter.Run(int x)");
+        await Assert.That(textRun.Out).Contains("enum-member  Red");
+    }
+
+    [Test]
+    public async Task Outline_CSharp_SymbolFilterKeepsTypeAndDirectMembers() {
+        var dir = HostingTestSupport.TempDir();
+        var file = CSharpSample(dir);
+
+        var run = Run(["outline", file, "--symbol", "Greeter", "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var names = JsonNode.Parse(run.Out)!.AsArray().Select(item => (string)item!["name"]!).ToList();
+        await Assert.That(names).Contains("Greeter");
+        await Assert.That(names).Contains("Helper");
+        await Assert.That(names).DoesNotContain("Color");
+    }
+
+    [Test]
+    public async Task Outline_Poly_ReportsDomainEntitiesStagesAndSignatures() {
+        var dir = HostingTestSupport.TempDir();
+        var file = DeadSample(dir);
+
+        var run = Run(["outline", file, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var items = JsonNode.Parse(run.Out)!.AsArray();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "domain" && (string)item["name"]! == "Sample")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "entity" && (string)item["name"]! == "Owner")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "stage" && (string)item["name"]! == "Ghost")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "property"
+            && (string)item["signature"]! == "Never: Text optional")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "action"
+            && (string)item["signature"]! == "action Go()")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "subscription"
+            && (string)item["signature"]! == "when items Dead")).IsTrue();
+
+        var text = Run(["outline", file]);
+        await Assert.That(text.Exit).IsEqualTo(0);
+        await Assert.That(text.Out).Contains("entity  entity Owner");
+        await Assert.That(text.Out).Contains("stage  stage Ghost");
+        await Assert.That(text.Out).DoesNotContain("primitive  primitive");
+    }
+
+    [Test]
+    public async Task Outline_InvalidInput_ExitsOne() {
+        var dir = HostingTestSupport.TempDir();
+        var bad = Write(dir, "bad.poly", "not a domain @");
+        string[][] invocations = [
+            ["outline", Path.Combine(dir, "missing.cs")],
+            ["outline", bad],
+            ["outline", bad, "--format", "xml"],
+        ];
+        foreach (var args in invocations) {
+            var run = Run(args);
+            await Assert.That(run.Exit).IsEqualTo(1).Because(string.Join(' ', args));
+            await Assert.That(run.Out).IsEmpty();
+            await Assert.That(run.Err).StartsWith("poly: ");
+        }
+    }
+
+    [Test]
+    public async Task Refs_ReportsDeclarationReferencesAndCallers() {
+        var dir = HostingTestSupport.TempDir();
+        var file = CSharpSample(dir);
+
+        var jsonRun = Run(["refs", "Helper", file, "--format", "json"]);
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var json = JsonNode.Parse(jsonRun.Out)!;
+        await Assert.That((string)json["symbol"]!).IsEqualTo("Demo.Greeter.Helper(int)");
+        await Assert.That((string)json["symbolKind"]!).IsEqualTo("Method");
+        var references = json["references"]!.AsArray();
+        await Assert.That(references.Count).IsEqualTo(4);
+        await Assert.That(references.Any(item => (string)item!["kind"]! == "declaration" && (int)item["line"]! == 5)).IsTrue();
+        await Assert.That(references.Count(item => (string)item!["kind"]! == "call")).IsEqualTo(2);
+        await Assert.That(references.Any(item => (string)item!["kind"]! == "reference" && (int)item["line"]! == 6)).IsTrue();
+        await Assert.That(references.Any(item => (string)item!["member"]! == "Greeter.Run(int)" && (int)item["line"]! == 4)).IsTrue();
+
+        var callerRun = Run(["refs", "Helper", file, "--callers", "--format", "json"]);
+        await Assert.That(callerRun.Exit).IsEqualTo(0);
+        var callers = JsonNode.Parse(callerRun.Out)!["references"]!.AsArray();
+        await Assert.That(callers.Count).IsEqualTo(2);
+        await Assert.That(callers.All(item => (string)item!["kind"]! == "call")).IsTrue();
+
+        var textRun = Run(["refs", file, "Helper"]);
+        await Assert.That(textRun.Exit).IsEqualTo(0);
+        await Assert.That(textRun.Out).Contains("a.cs:5:5  declaration  Demo.Greeter.Helper(int)");
+        await Assert.That(textRun.Out).Contains("call");
+    }
+
+    [Test]
+    public async Task Refs_Directory_ResolvesCallsAcrossFiles() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "A.cs", "namespace Demo; public class A { public static int Target() => 1; }");
+        Write(dir, "B.cs", "namespace Demo; public class B { public int Use() => A.Target(); }");
+
+        var run = Run(["refs", "Target", dir, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var references = JsonNode.Parse(run.Out)!["references"]!.AsArray();
+        await Assert.That(references.Any(item => (string)item!["file"]! == "A.cs" && (string)item["kind"]! == "declaration")).IsTrue();
+        await Assert.That(references.Any(item => (string)item!["file"]! == "B.cs" && (string)item["kind"]! == "call")).IsTrue();
+    }
+
+    [Test]
+    public async Task Refs_MissingAmbiguousOrBadInput_ExitsOne() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", "class C { void M(int x) { } void M(string x) { } void U() { M(1); M(\"a\"); } }");
+        string[][] invocations = [
+            ["refs", "Missing", file],
+            ["refs", "C.M", file],
+            ["refs", "M", Path.Combine(dir, "missing.cs")],
+        ];
+        foreach (var args in invocations) {
+            var run = Run(args);
+            await Assert.That(run.Exit).IsEqualTo(1).Because(string.Join(' ', args));
+            await Assert.That(run.Out).IsEmpty();
+            await Assert.That(run.Err).StartsWith("poly: ");
+        }
+    }
+
+    [Test]
+    public async Task Graph_Solution_ReportsEdgesUnreferencedAndMissing() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "A/A.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../B/B.csproj\" /></ItemGroup></Project>");
+        Write(dir, "B/B.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
+        Write(dir, "C/C.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../Missing/M.csproj\" /></ItemGroup></Project>");
+        var solution = Write(dir, "Test.slnx", """
+            <Solution>
+              <Project Path="A/A.csproj" />
+              <Project Path="B/B.csproj" />
+              <Project Path="C/C.csproj" />
+            </Solution>
+            """);
+
+        var jsonRun = Run(["graph", solution, "--format", "json"]);
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var json = JsonNode.Parse(jsonRun.Out)!;
+        await Assert.That(json["projects"]!.AsArray().Count).IsEqualTo(4);
+        var edges = json["edges"]!.AsArray();
+        await Assert.That(edges.Count).IsEqualTo(2);
+        await Assert.That(edges.Any(edge => (string)edge!["from"]! == "A/A.csproj" && (string)edge["to"]! == "B/B.csproj"
+            && (bool)edge["exists"]!)).IsTrue();
+        await Assert.That(edges.Any(edge => (string)edge!["to"]! == "Missing/M.csproj" && !(bool)edge["exists"]!)).IsTrue();
+        var unreferenced = json["unreferenced"]!.AsArray().Select(item => (string)item!).ToList();
+        await Assert.That(unreferenced).IsEquivalentTo(new[] { "A/A.csproj", "C/C.csproj" });
+        await Assert.That(json["missing"]!.AsArray().Count).IsEqualTo(1);
+        var b = json["projects"]!.AsArray().Single(project => (string)project!["name"]! == "B")!;
+        await Assert.That(b["referencedBy"]!.AsArray().Select(item => (string)item!).ToList()).IsEquivalentTo(new[] { "A/A.csproj" });
+        await Assert.That((bool)b["unreferenced"]!).IsFalse();
+
+        var textRun = Run(["graph", solution]);
+        await Assert.That(textRun.Exit).IsEqualTo(0);
+        await Assert.That(textRun.Out).Contains("A/A.csproj -> B/B.csproj");
+        await Assert.That(textRun.Out).Contains("unreferenced:");
+        await Assert.That(textRun.Out).Contains("C/C.csproj");
+    }
+
+    [Test]
+    public async Task Graph_ProjectFile_IncludesTransitiveReferences() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "C/C.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"></Project>");
+        Write(dir, "B/B.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../C/C.csproj\" /></ItemGroup></Project>");
+        var a = Write(dir, "A/A.csproj", "<Project Sdk=\"Microsoft.NET.Sdk\"><ItemGroup><ProjectReference Include=\"../B/B.csproj\" /></ItemGroup></Project>");
+
+        var run = Run(["graph", a, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That(json["projects"]!.AsArray().Select(project => (string)project!["path"]!).ToList())
+            .IsEquivalentTo(new[] { "A/A.csproj", "B/B.csproj", "C/C.csproj" });
+        await Assert.That(json["edges"]!.AsArray().Count).IsEqualTo(2);
+        await Assert.That(json["unreferenced"]!.AsArray().Select(item => (string)item!).ToList())
+            .IsEquivalentTo(new[] { "A/A.csproj" });
+    }
+
+    [Test]
+    public async Task Graph_BadInput_ExitsOne() {
+        var dir = HostingTestSupport.TempDir();
+        var malformed = Write(dir, "bad.slnx", "<Solution");
+        var text = Write(dir, "notes.txt", "not a project graph");
+        foreach (var args in new[] { new[] { "graph", Path.Combine(dir, "missing.slnx") }, ["graph", malformed], ["graph", text] }) {
+            var run = Run(args);
+            await Assert.That(run.Exit).IsEqualTo(1).Because(string.Join(' ', args));
+            await Assert.That(run.Out).IsEmpty();
+            await Assert.That(run.Err).StartsWith("poly: ");
+        }
+    }
+
+    [Test]
+    public async Task Dead_ReportsUnreachableStagesSubscriptionAndNeverAssignedField() {
+        var dir = HostingTestSupport.TempDir();
+        var file = DeadSample(dir);
+
+        var jsonRun = Run(["dead", file, "--format", "json"]);
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var json = JsonNode.Parse(jsonRun.Out)!;
+        await Assert.That((int)json["summary"]!["unreachableStages"]!).IsEqualTo(2);
+        await Assert.That((int)json["summary"]!["unreachableSubscriptions"]!).IsEqualTo(1);
+        await Assert.That((int)json["summary"]!["neverAssignedProperties"]!).IsEqualTo(1);
+        var issues = json["issues"]!.AsArray();
+        await Assert.That(issues.Any(item => (string)item!["kind"]! == "unreachable-stage"
+            && (string)item["entity"]! == "Owner" && (string)item["stage"]! == "Ghost")).IsTrue();
+        await Assert.That(issues.Any(item => (string)item!["kind"]! == "unreachable-stage"
+            && (string)item["entity"]! == "Item" && (string)item["stage"]! == "Dead")).IsTrue();
+        await Assert.That(issues.Any(item => (string)item!["kind"]! == "unreachable-subscription"
+            && (string)item["entity"]! == "Owner")).IsTrue();
+        await Assert.That(issues.Any(item => (string)item!["kind"]! == "never-assigned-property"
+            && (string)item["entity"]! == "Owner" && (string)item["property"]! == "Never")).IsTrue();
+        await Assert.That(issues.Any(item => (string)item!["stage"]! == "Done" || (string?)item["property"] == "Title")).IsFalse();
+
+        var textRun = Run(["dead", file]);
+        await Assert.That(textRun.Exit).IsEqualTo(0);
+        await Assert.That(textRun.Out).Contains("unreachable-stage");
+        await Assert.That(textRun.Out).Contains("Owner.Never");
+        await Assert.That(textRun.Out).Contains("summary: 4 issue(s)");
+    }
+
+    [Test]
+    public async Task Dead_DirectoryAndStdin_ReadDomainsAndInvalidInputExitsOne() {
+        var dir = HostingTestSupport.TempDir();
+        DeadSample(dir);
+        var valid = Run(["dead", dir, "--format", "json"]);
+        await Assert.That(valid.Exit).IsEqualTo(0).Because(valid.Err);
+        await Assert.That((int)JsonNode.Parse(valid.Out)!["summary"]!["issues"]!).IsEqualTo(4);
+
+        var stdin = Run(["dead", "--format", "json"], "domain Piped\n\nThing: entity {\n  Name: Text\n}\n");
+        await Assert.That(stdin.Exit).IsEqualTo(0).Because(stdin.Err);
+        await Assert.That((int)JsonNode.Parse(stdin.Out)!["summary"]!["neverAssignedProperties"]!).IsEqualTo(1);
+
+        var bad = Write(dir, "bad.poly", "not a domain @");
+        var badRun = Run(["dead", bad]);
+        await Assert.That(badRun.Exit).IsEqualTo(1);
+        await Assert.That(badRun.Out).IsEmpty();
+        await Assert.That(badRun.Err).StartsWith("poly: ");
+    }
+
+    [Test]
+    public async Task Eval_Expression_ReportsFoldedNodeResultTypeAndValue() {
+        var jsonRun = Run(["eval", "1 + 2 * 3", "--format", "json"]);
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var json = JsonNode.Parse(jsonRun.Out)!;
+        await Assert.That((bool)json["success"]!).IsTrue();
+        await Assert.That((string)json["foldedNode"]!).Contains("7");
+        await Assert.That(json["foldedNode"]!.GetValue<string>()).DoesNotContain("2 * 3");
+        await Assert.That((string)json["resultType"]!).IsEqualTo("System.Int32");
+        await Assert.That((string)json["value"]!).IsEqualTo("7");
+        await Assert.That(json["diagnostics"]!.AsArray().Count).IsEqualTo(0);
+
+        var textRun = Run(["eval", "int x = 5; x * 2"]);
+        await Assert.That(textRun.Exit).IsEqualTo(0).Because(textRun.Err);
+        await Assert.That(textRun.Out).Contains("folded:");
+        await Assert.That(textRun.Out).Contains("result type: System.Int32");
+        await Assert.That(textRun.Out).Contains("value: 10");
+
+        var exprRun = Run(["eval", "--expr", "40 + 2", "--format", "json"]);
+        await Assert.That(exprRun.Exit).IsEqualTo(0);
+        await Assert.That((string)JsonNode.Parse(exprRun.Out)!["value"]!).IsEqualTo("42");
+
+        var stdinRun = Run(["eval", "--format", "json"], "6 * 7");
+        await Assert.That(stdinRun.Exit).IsEqualTo(0);
+        await Assert.That((string)JsonNode.Parse(stdinRun.Out)!["value"]!).IsEqualTo("42");
+    }
+
+    [Test]
+    public async Task Eval_InvalidSnippet_ReportsDiagnosticsAndExitsOne() {
+        var jsonRun = Run(["eval", "1 +", "--format", "json"]);
+        await Assert.That(jsonRun.Exit).IsEqualTo(1);
+        var json = JsonNode.Parse(jsonRun.Out)!;
+        await Assert.That((bool)json["success"]!).IsFalse();
+        await Assert.That(json["foldedNode"]).IsNull();
+        await Assert.That(json["diagnostics"]!.AsArray().Count).IsGreaterThan(0);
+
+        var textRun = Run(["eval", "missingName + 1"]);
+        await Assert.That(textRun.Exit).IsEqualTo(1);
+        await Assert.That(textRun.Out).Contains("error:");
+
+        var badFormat = Run(["eval", "1 + 1", "--format", "xml"]);
+        await Assert.That(badFormat.Exit).IsEqualTo(1);
+        await Assert.That(badFormat.Out).IsEmpty();
+        await Assert.That(badFormat.Err).StartsWith("poly: ");
+    }
+
+    [Test]
+    public async Task Refs_ExtensionMethodCalledInReducedForm_ReportsCallSite() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public static class Ext { public static int Twice(this int x) => x * 2; }
+            public class U { public int M() => 3.Twice(); }
+            """);
+        var run = Run(["refs", "Twice", file, "--callers", "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray().Count).IsEqualTo(1).Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_Constructor_ReportsObjectCreationCallSite() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public class Foo { public Foo(int x) { } }
+            public class U { public Foo M() => new Foo(1); }
+            """);
+        var run = Run(["refs", "Foo.Foo", file, "--callers", "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray().Count).IsEqualTo(1).Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_AttributeClass_ReportsAttributeUsage() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public sealed class MarkerAttribute : System.Attribute { }
+            [Marker] public class U { }
+            """);
+        var run = Run(["refs", "MarkerAttribute", file, "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray().Any(item => (int)item!["line"]! == 3)).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Outline_SymbolFilterOnGenericType_KeepsDirectMembers() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            namespace Demo;
+            public class Repo<T> { public T Get() => default!; }
+            """);
+        var run = Run(["outline", file, "--symbol", "Repo", "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(JsonNode.Parse(run.Out)!.AsArray().Select(item => (string)item!["name"]!).ToList()).Contains("Get").Because(run.Out);
+    }
+}

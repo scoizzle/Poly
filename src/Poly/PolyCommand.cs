@@ -10,6 +10,7 @@ using Poly.Extensions.Product;
 using Poly.Hosting.Analyze;
 using Poly.Hosting.Conversions;
 using Poly.Hosting.Lsp;
+using Poly.Hosting.Review;
 using Poly.Mcp;
 
 namespace Poly.Hosting;
@@ -25,6 +26,11 @@ internal static class PolyCommand {
         BuildCheck("check", build: false, io),
         ConversionsCommand.Create(Conversions()),
         AnalyzeCommand.Create(Analyze()),
+        DeadCommand.Create(io),
+        EvalCommand.Create(io),
+        GraphCommand.Create(),
+        OutlineCommand.Create(),
+        RefsCommand.Create(),
         Lsp(),
         Mcp(),
     ];

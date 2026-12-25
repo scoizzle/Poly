@@ -59,43 +59,19 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
     private static (IngestResult Result, RoslynTreeReport Report) IngestOnParseStack(
         SourcePackageRequest request, CancellationToken cancellationToken) {
         var settings = CompilationSettings.Read(request);
-        var ledger = new List<CoverageLedgerEntry>();
-        var documents = new List<SourceDocument>();
-        var trees = new List<SyntaxTree>();
-        foreach (var unsupported in settings.UnsupportedDocuments)
-            ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.DocumentNotRead, "razor", "unsupported", unsupported));
-        foreach (var path in request.Documents) {
-            cancellationToken.ThrowIfCancellationRequested();
-            byte[] bytes;
-            try {
-                bytes = request.Contents.TryGetValue(path, out var content)
-                    ? Encoding.UTF8.GetBytes(content)
-                    : File.ReadAllBytes(Path.Combine(request.Root, path));
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-                ledger.Add(new(CoverageEntryKind.DocumentNotRead, "document", CodeOf(exception), path));
-                continue;
-            }
-            documents.Add(new(path, Convert.ToHexStringLower(SHA256.HashData(bytes))));
-            trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length), settings.Parse, path, cancellationToken));
-        }
-
-        var references = new List<AssemblyMetadata>();
+        var loaded = RoslynPackageLoader.Load(request, cancellationToken);
+        var ledger = loaded.Ledger.ToList();
+        var documents = loaded.Documents;
+        var trees = loaded.Trees;
+        var references = loaded.References;
         try {
-            foreach (var path in request.References) {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (Load(path, out var code) is { } metadata)
-                    references.Add(metadata);
-                else
-                    ledger.Add(new(CoverageEntryKind.ReferenceUnresolved, Path.GetFileName(path) is { Length: > 0 } name ? name : "reference", code));
-            }
-            var compilation = Compile(request.Id, trees, references, settings, cancellationToken);
+            var compilation = RoslynPackageLoader.Compile(request, trees, references, cancellationToken);
             if (settings.SourceGeneratorAssemblies.Count > 0) {
                 var generated = RoslynSourceGenerators.Run(compilation, settings, cancellationToken);
                 compilation = generated.Compilation;
                 ledger.AddRange(generated.Ledger);
             }
-            var membersWithErrors = AddErrors(compilation, trees, ledger, settings.UnsupportedDocuments, cancellationToken);
+            var membersWithErrors = AddErrors(compilation, trees.ToList(), ledger, settings.UnsupportedDocuments, cancellationToken);
             var facts = new List<ConversionFact>();
             var failures = new List<FailurePathFact>();
             var findings = new List<AnalysisFinding>();
@@ -196,21 +172,6 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         SourcePackageRequest request, CancellationToken cancellationToken = default) =>
         IngestCore(request, cancellationToken);
 
-    private static CSharpCompilation Compile(
-        string id, List<SyntaxTree> trees, List<AssemblyMetadata> references, CompilationSettings settings,
-        CancellationToken cancellationToken) {
-        var output = settings.OutputKind ?? (trees.Any(tree =>
-                ((CompilationUnitSyntax)tree.GetRoot(cancellationToken)).Members.Any(static member => member is GlobalStatementSyntax))
-            ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary);
-        IEnumerable<SyntaxTree> sources = settings.GlobalUsings.Length == 0
-            ? trees : [.. trees, CSharpSyntaxTree.ParseText(settings.GlobalUsings, settings.Parse, cancellationToken: cancellationToken)];
-        // The id is the assembly's name, so a reference's InternalsVisibleTo applies; a name cannot hold a path character.
-        return CSharpCompilation.Create(
-            settings.AssemblyName is { Length: > 0 } assemblyName ? assemblyName : id.Replace('/', '_').Replace('\\', '_').Replace(':', '_').Trim(),
-            sources, references.Select(static metadata => metadata.GetReference()),
-            new CSharpCompilationOptions(output, allowUnsafe: true, nullableContextOptions: settings.Nullable));
-    }
-
     /// <summary>Ledgers each distinct error once per document and returns, for each tree, the members that hold one.</summary>
     private static Dictionary<SyntaxTree, HashSet<string>> AddErrors(
         CSharpCompilation compilation, List<SyntaxTree> trees, List<CoverageLedgerEntry> ledger,
@@ -281,26 +242,4 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         return !string.IsNullOrEmpty(name) && (razorStems.Contains(name) || razorDirectories.Contains(name));
     }
 
-    private static AssemblyMetadata? Load(string path, out string code) {
-        code = "not-an-assembly";
-        try {
-            // Into memory, so a build can replace the file while it is read.
-            var image = ImmutableCollectionsMarshal.AsImmutableArray(File.ReadAllBytes(path));
-            using (var reader = new PEReader(image)) {
-                if (!reader.HasMetadata || !reader.GetMetadataReader().IsAssembly)
-                    return null;
-            }
-            return AssemblyMetadata.CreateFromImage(image);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-            code = CodeOf(exception);
-            return null;
-        }
-        catch (Exception exception) when (exception is BadImageFormatException or ArgumentException) {
-            return null;
-        }
-    }
-
-    private static string CodeOf(Exception exception) =>
-        exception is FileNotFoundException or DirectoryNotFoundException ? "not-found" : "unreadable";
 }

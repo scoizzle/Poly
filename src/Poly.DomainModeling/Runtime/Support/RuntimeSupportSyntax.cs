@@ -16,6 +16,7 @@ internal static class SupportSyntax {
     internal static Node StrType => TypeReference.To(typeof(string));
     internal static Node BoolType => TypeReference.To(typeof(bool));
     internal static Node IntType => TypeReference.To(typeof(int));
+    internal static Node LongType => TypeReference.To(typeof(long));
     internal static Node CharType => TypeReference.To(typeof(char));
     internal static Node ExcType => TypeReference.To(typeof(Exception));
 

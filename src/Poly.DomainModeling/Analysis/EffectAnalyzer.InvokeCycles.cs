@@ -452,12 +452,6 @@ internal sealed partial class EffectAnalyzer {
             _stagesByKey.ContainsKey((entityName, stageName))
             && ReachOf(self.Name, EntryNode(entityName, stageName));
 
-        /// <summary>A stage exit reached by a transition out of the possible current stages. Type-level reach does
-        /// not know the source stage, so every exit of the entity is followed.</summary>
-        private bool ReachExitOf(Entity self, string entityName, string stageName) =>
-            _stagesByKey.ContainsKey((entityName, stageName))
-            && ReachOf(self.Name, ExitNode(entityName, stageName));
-
         /// <summary>
         /// Whether <paramref name="stageName"/> is watched by a <c>when</c> handler on some entity whose relationship
         /// targets <paramref name="entity"/>, and that handler's body can move an instance of <paramref name="entity"/>.

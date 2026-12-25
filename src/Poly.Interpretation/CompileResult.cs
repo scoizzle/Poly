@@ -23,9 +23,4 @@ public sealed record StackBudgetSpent(string Message, Exception Exception);
 /// throwing <see cref="Interpreter.Compile(Node, AnalysisResult, CompilationMode)"/> carries.</summary>
 /// <param name="Message">The rejection text.</param>
 /// <param name="Exception">The rejection to rethrow unchanged.</param>
-public sealed record CompileRejected(string Message, Exception Exception) {
-    /// <summary>Rethrows the rejection this result carries, with its original stack.</summary>
-    [DoesNotReturn]
-    internal void Rethrow() =>
-        ExceptionDispatchInfo.Capture(Exception).Throw();
-}
+public sealed record CompileRejected(string Message, Exception Exception);

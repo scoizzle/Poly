@@ -16,7 +16,6 @@ internal static class SupportSyntax {
     internal static Node StrType => TypeReference.To(typeof(string));
     internal static Node BoolType => TypeReference.To(typeof(bool));
     internal static Node IntType => TypeReference.To(typeof(int));
-    internal static Node LongType => TypeReference.To(typeof(long));
     internal static Node CharType => TypeReference.To(typeof(char));
     internal static Node ExcType => TypeReference.To(typeof(Exception));
 
@@ -45,8 +44,6 @@ internal static class SupportSyntax {
     internal static Node Null => new Constant(null);
     internal static Node True => new Constant(true);
     internal static Node False => new Constant(false);
-    internal static Node Zero => new Constant(0);
-    internal static Node ZeroLong => new Constant(0L);
 
     internal static Parameter Param(string name, Node? type = null, Node? defaultValue = null) =>
         new(name, type, defaultValue);
@@ -88,15 +85,10 @@ internal static class SupportSyntax {
     internal static Node StrIsNullOrEmpty(Node value) =>
         OrElse(IsNull(value), Eq(Prop(value, "Length"), new Constant(0)));
 
-    internal static bool IsNullOrEmptyStr(Node value) =>
-        value is Constant { Value: null };
-
     internal static Node TypeIsPattern(Node operand, Node targetType, string variableName) =>
         new TypeIs(operand, targetType) { VariableName = variableName };
 
     internal static Node IsType(Node operand, Node targetType) => new TypeIs(operand, targetType);
-
-    internal static Node AsType(Node operand, Node targetType) => new TypeAs(operand, targetType);
 
     internal static Node Cast(Node operand, Node targetType) => new TypeCast(operand, targetType);
 
@@ -140,9 +132,6 @@ internal static class SupportSyntax {
             Setter: hasSetter ? new PropertySetterDefinitionNode() : null,
             IsStatic: isStatic,
             AccessModifier: access);
-
-    internal static FieldDefinitionNode ConstField(string name, Node type, Node value, AccessModifier access = AccessModifier.Public) =>
-        new(name, type, value, IsStatic: true, IsConst: true, AccessModifier: access);
 
     internal static Node SetLocal(Variable variable, Node type, Node value) =>
         Set(variable, Cast(value, type));

@@ -84,7 +84,7 @@ public static partial class AbiEmitter {
                             bridgeArgs[i] = bridgeArgument;
                             continue;
                         }
-                        argSlots[i] = args.Add(CompileNode(invoke.Arguments[i], ctx));
+                        argSlots[i] = args.Add(CompileValue(invoke.Arguments[i], ctx));
                     }
                     int slot = args.Base + args.Count;
                     ctx.RingDepth = slot + 1;
@@ -217,7 +217,7 @@ public static partial class AbiEmitter {
             var astArgs = ctx.OpenRing();
             var astArgSlots = new Value[invoke.Arguments.Length];
             for (int i = 0; i < invoke.Arguments.Length; i++)
-                astArgSlots[i] = astArgs.AddValue(CompileNode(invoke.Arguments[i], ctx));
+                astArgSlots[i] = astArgs.AddValue(CompileValue(invoke.Arguments[i], ctx));
 
             var astInstanceObj = MemberReceiver(
                 member.Value, astInstanceSlot.Read, ctx.ClrTypeOf(member.Value), typeof(object), ctx);
@@ -315,7 +315,7 @@ public static partial class AbiEmitter {
             ctx.ReserveFrameSlots(lambda.Parameters.Count);
 
             // Compile lambda body inline — leaves result on ring
-            var bodyExpr = WithoutCatch(ctx, () => CompileNode(lambda.Body, ctx));
+            var bodyExpr = WithoutCatch(ctx, () => CompileValue(lambda.Body, ctx));
             int bodyResultSlot = ctx.RingDepth - 1;
             preBody.Add(bodyExpr);
             // No copy-out is needed: the body's block allocates from saveDepth upward
@@ -440,7 +440,7 @@ public static partial class AbiEmitter {
                 continue;
             var hole = node.Holes[i];
             var holeRing = ctx.OpenRing();
-            var holeSlot = holeRing.AddValue(CompileNode(hole, ctx));
+            var holeSlot = holeRing.AddValue(CompileValue(hole, ctx));
             parts.Add(HoleToClrObject(hole, holeSlot.Read, ctx));
             seq.AddRange(holeRing.Steps);
         }
@@ -488,10 +488,10 @@ public static partial class AbiEmitter {
                     $"lambda has {stored.Lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
         }
         var ring = ctx.OpenRing();
-        var targetSlot = ring.AddValue(CompileNode(invoke.Delegate, ctx));
+        var targetSlot = ring.AddValue(CompileValue(invoke.Delegate, ctx));
         var argSlots = new Value[invoke.Arguments.Length];
         for (int i = 0; i < invoke.Arguments.Length; i++)
-            argSlots[i] = ring.AddValue(CompileNode(invoke.Arguments[i], ctx));
+            argSlots[i] = ring.AddValue(CompileValue(invoke.Arguments[i], ctx));
         var argInits = new Expression[invoke.Arguments.Length];
         for (int i = 0; i < invoke.Arguments.Length; i++)
             argInits[i] = argSlots[i].Read;
@@ -539,7 +539,7 @@ public static partial class AbiEmitter {
         ctx.PushInlineParameters();
         for (int i = 0; i < invoke.Arguments.Length; i++)
             ctx.MapInlineParameter(lambda.Parameters[i], argSlots[i]);
-        var bodyExpr = WithoutCatch(ctx, () => CompileNode(lambda.Body, ctx));
+        var bodyExpr = WithoutCatch(ctx, () => CompileValue(lambda.Body, ctx));
         ctx.PopInlineParameters();
         return ring.Then(bodyExpr);
     }
@@ -548,7 +548,7 @@ public static partial class AbiEmitter {
     /// declared CLR type through the one boundary helper when the representations differ.</summary>
     private static int AddConvertedArgument(
         Context.RingRegion ring, Node argument, Type? parameterClr, Context ctx) {
-        int slot = ring.Add(CompileNode(argument, ctx));
+        int slot = ring.Add(CompileValue(argument, ctx));
         if (LambdaArgumentNeedsConversion(argument, parameterClr, ctx))
             ring.AddUncounted(Assign(ctx.RingVar(slot),
                 ConvertLambdaArgument(argument, ctx.RingVar(slot), parameterClr!, ctx)));
@@ -849,7 +849,7 @@ public static partial class AbiEmitter {
             fnCtx.IteratorDisposeSlot = fnCtx.AllocFrameSlot();
             bodyExprs.Add(Assign(fnCtx.FrameSlotRead(fnCtx.IteratorMovedSlot), Constant(0L)));
             var rootRegion = fnCtx.BeginRegion();
-            var iteratorBody = fnCtx.EndRegion(rootRegion, CompileNode(body, fnCtx).Code);
+            var iteratorBody = fnCtx.EndRegion(rootRegion, CompileValue(body, fnCtx).Code);
             // The outer dispatch: region id -> region entry. It sits before the body, which owns
             // the entry labels, and a fresh start (id 0) falls through into the body.
             var resumable = Block(typeof(void), fnCtx.EmitRegionDispatch(), iteratorBody);
@@ -861,7 +861,7 @@ public static partial class AbiEmitter {
         }
         else {
             // Compile body
-            var bodyCompiled = CompileNode(body, fnCtx);
+            var bodyCompiled = CompileValue(body, fnCtx);
             bodyExprs.Add(bodyCompiled);
 
             // Flush result: the callee always leaves its result word at _slots[_fp] — 0L for
@@ -1263,7 +1263,7 @@ public static partial class AbiEmitter {
                 values.Add(ctx.RingVar(bridged));
                 continue;
             }
-            int got = ring.Add(CompileNode(argument, ctx));
+            int got = ring.Add(CompileValue(argument, ctx));
             values.Add(OwnerGenericParameterOf(parameters[i].TypeReference, erasedOwner, null, closedMethod).IsErased
                 ? AdaptArgumentToErased(
                     argument, ctx.RingVar(got),
@@ -1323,7 +1323,7 @@ public static partial class AbiEmitter {
         var slotElement = RingCodec.ArraySlotElementType(elementClr);
         var elements = new List<Expression>(trailing.Count);
         foreach (var argument in trailing) {
-            int slot = ring.Add(CompileNode(argument, ctx));
+            int slot = ring.Add(CompileValue(argument, ctx));
             if (slotElement == typeof(object)) {
                 elements.Add(Convert(RecordWordToObject(argument, ctx.RingVar(slot), ctx), typeof(object)));
             }

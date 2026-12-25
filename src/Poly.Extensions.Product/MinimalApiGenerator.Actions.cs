@@ -1,3 +1,4 @@
+using Poly.Extensions.Storage;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
@@ -18,7 +19,7 @@ public sealed partial class MinimalApiGenerator {
             var key = RouteKeyFor(store);
             var keyName = key.Name;
             var keyType = key.ClrType;
-            var pluralName = Pluralize(entity.Name);
+            var pluralName = Pluralizer.Pluralize(entity.Name);
             var parentCtx = GetStorageEntity(entity).IsRoot ? null : GetAggregateParent(entity);
             // The structural navigation plan from StorageModel/AggregateModel: every reachable path, guarded
             // against cycles, is loaded before the action. Shape-only generation has no catalog metadata, so
@@ -39,7 +40,7 @@ public sealed partial class MinimalApiGenerator {
                 var pKey = RouteKeyFor(pStore);
                 var pKeyName = pKey.Name;
                 var pKeyType = pKey.ClrType;
-                var pascalRel = Pascalize(relNameRaw);
+                var pascalRel = DomainTypeMapping.ToPascalCase(relNameRaw);
                 var childKeyParam = DistinctChildKeyParam(pKeyName, keyName, entity.Name);
                 var isCollection = IsCollectionNavigation(pStore, pascalRel);
                 routeKeyName = isCollection ? childKeyParam : pKeyName;
@@ -49,13 +50,13 @@ public sealed partial class MinimalApiGenerator {
                 if (ia.Parameters.Count > 0)
                     actionParams.Add(new Parameter("dto", new TypeReference(GetActionDtoName(entity, ia.Name))));
                 actionParams.Add(new Parameter("db", new TypeReference(dbContextName)));
-                backReference = ctx.BackRefName is null ? null : Pascalize(ctx.BackRefName);
+                backReference = ctx.BackRefName is null ? null : DomainTypeMapping.ToPascalCase(ctx.BackRefName);
                 parentLoaded = pStore.ReferenceNavigations.Select(n => n.PropertyName)
                     .Concat(isCollection ? [pascalRel] : []).ToHashSet(StringComparer.Ordinal);
 
                 // Parent + entity lookup + membership check
                 preActionNodes.Add(Init("parentEntity",
-                    LoadByRouteKey(Pluralize(pEntity.Name), pStore, new Variable(pKeyName))));
+                    LoadByRouteKey(Pluralizer.Pluralize(pEntity.Name), pStore, new Variable(pKeyName))));
                 preActionNodes.Add(new IfStatement(new Equal(new Variable("parentEntity"), new Constant(null!)),
                     new Block(new Return(ProblemResponse(404, "Not Found", $"{pEntity.Name} not found")))));
                 foreach (var nav in pStore.ReferenceNavigations.Where(n => n.PropertyName != pascalRel))
@@ -127,7 +128,7 @@ public sealed partial class MinimalApiGenerator {
             foreach (var param in ia.Parameters) {
                 if (param.IsEntityRef) {
                     // Two parameters of one entity type each get their own local: the first keeps the type's name.
-                    var lv = FreshLocal(locals, ToCamelCase(param.DomainType));
+                    var lv = FreshLocal(locals, DomainTypeMapping.ToCamelCase(param.DomainType));
                     // An absent key is no target, as the create route treats a missing link: a shadow key's
                     // `FindAsync(null)` throws, and a natural key's null finds nothing either way.
                     Node given = new Member(new Variable("dto"), ActionDtoPropertyName(param));
@@ -135,7 +136,7 @@ public sealed partial class MinimalApiGenerator {
                         new Equal(given, new Constant(null!)),
                         new Constant(null!),
                         LoadByRouteKey(
-                            Pluralize(param.DomainType),
+                            Pluralizer.Pluralize(param.DomainType),
                             _storageLookup[param.DomainType],
                             given))));
                     tryBody.Add(new IfStatement(new Equal(new Variable(lv), new Constant(null!)),

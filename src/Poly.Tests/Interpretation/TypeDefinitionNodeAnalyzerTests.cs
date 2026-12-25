@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
@@ -197,6 +198,21 @@ public class TypeDefinitionNodeAnalyzerTests {
         await Assert.That(() => resolved!.Properties.Single().MemberTypeDefinition)
             .Throws<InvalidOperationException>()
             .WithMessageContaining("DoesNotExist");
+    }
+
+    [Test]
+    public async Task Analyze_UnresolvedBase_ReportsBaseAndStillChecksInterfaces() {
+        const string source = """
+            public interface IFoo { void M(); }
+            public interface IBar { void M() { int x = 1; } }
+            public class C : Missing, IFoo, IBar { }
+            """;
+        var analysis = CSharpInterpreter.Analyze(CSharpLanguage.Read(source));
+        var errors = analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToList();
+
+        await Assert.That(errors.Count).IsEqualTo(2);
+        await Assert.That(errors.Any(static e => e.Message.Contains("Missing", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(errors.Any(static e => e.Message.Contains("IFoo.M", StringComparison.Ordinal))).IsTrue();
     }
 
     [Test]

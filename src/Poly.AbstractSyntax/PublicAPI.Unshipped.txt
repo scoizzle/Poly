@@ -67,13 +67,11 @@ Poly.AbstractSyntax.Analysis.AnalysisSettings.Get<TSetting>() -> TSetting?
 Poly.AbstractSyntax.Analysis.AnalysisSettings.With<TSetting>(TSetting! setting) -> Poly.AbstractSyntax.Analysis.AnalysisSettings!
 Poly.AbstractSyntax.Analysis.AnalysisTelemetry
 Poly.AbstractSyntax.Analysis.AnalysisTelemetry.<Clone>$() -> Poly.AbstractSyntax.Analysis.AnalysisTelemetry!
-Poly.AbstractSyntax.Analysis.AnalysisTelemetry.AnalysisTelemetry(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.AnalyzerPassTelemetry!>! Passes, System.TimeSpan TotalElapsed) -> void
-Poly.AbstractSyntax.Analysis.AnalysisTelemetry.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.AnalyzerPassTelemetry!>! Passes, out System.TimeSpan TotalElapsed) -> void
+Poly.AbstractSyntax.Analysis.AnalysisTelemetry.AnalysisTelemetry(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.AnalyzerPassTelemetry!>! Passes) -> void
+Poly.AbstractSyntax.Analysis.AnalysisTelemetry.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.AnalyzerPassTelemetry!>! Passes) -> void
 Poly.AbstractSyntax.Analysis.AnalysisTelemetry.Equals(Poly.AbstractSyntax.Analysis.AnalysisTelemetry? other) -> bool
 Poly.AbstractSyntax.Analysis.AnalysisTelemetry.Passes.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.AnalyzerPassTelemetry!>!
 Poly.AbstractSyntax.Analysis.AnalysisTelemetry.Passes.init -> void
-Poly.AbstractSyntax.Analysis.AnalysisTelemetry.TotalElapsed.get -> System.TimeSpan
-Poly.AbstractSyntax.Analysis.AnalysisTelemetry.TotalElapsed.init -> void
 Poly.AbstractSyntax.Analysis.Analyzer
 Poly.AbstractSyntax.Analysis.Analyzer.Analyze(Poly.AbstractSyntax.Node! root, System.Action<Poly.AbstractSyntax.Analysis.AnalysisContext!>? setup = null, Poly.AbstractSyntax.Analysis.AnalysisSettings? settings = null) -> Poly.AbstractSyntax.Analysis.AnalysisResult!
 Poly.AbstractSyntax.Analysis.Analyzer.Analyzer(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>! analyzers, Poly.AbstractSyntax.Analysis.AnalysisOptions? options = null) -> void
@@ -271,7 +269,6 @@ Poly.AbstractSyntax.Node.Node() -> void
 Poly.AbstractSyntax.Node.Node(Poly.AbstractSyntax.Node! original) -> void
 Poly.AbstractSyntax.NodeExtensions
 Poly.AbstractSyntax.NodeExtensions.extension(Poly.AbstractSyntax.Node!)
-Poly.AbstractSyntax.NodeExtensions.extension(Poly.AbstractSyntax.Node!).AggregateChildren<T>(System.Func<Poly.AbstractSyntax.Node!, T>! select, System.Func<T, T, T>! combine, T identity) -> T
 Poly.AbstractSyntax.NodeExtensions.extension(Poly.AbstractSyntax.Node!).AnyChild(System.Func<Poly.AbstractSyntax.Node!, bool>! predicate) -> bool
 Poly.AbstractSyntax.NodeExtensions.extension(Poly.AbstractSyntax.Node!).VisitChildren(System.Action<Poly.AbstractSyntax.Node!>! visit) -> void
 Poly.AbstractSyntax.NodeId
@@ -1604,7 +1601,7 @@ static Poly.AbstractSyntax.Analysis.ExecutionStack.Ensure() -> void
 static Poly.AbstractSyntax.Analysis.ExecutionStack.EnsureCompileFrame() -> void
 static Poly.AbstractSyntax.Analysis.NodeAnalyzerExtensions.AggregateChildren<T>(this Poly.AbstractSyntax.Analysis.INodeAnalyzer! _, Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node, System.Func<Poly.AbstractSyntax.Analysis.AnalysisContext!, Poly.AbstractSyntax.Node!, T>! childSelector, System.Func<T, T, T>! combiner, T identity) -> T
 static Poly.AbstractSyntax.Analysis.NodeAnalyzerExtensions.AnalyzeChildren(this Poly.AbstractSyntax.Analysis.INodeAnalyzer! analyzer, Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> void
-static Poly.AbstractSyntax.Analysis.NodeAnalyzerExtensions.AnyChild<TMetadata>(this Poly.AbstractSyntax.Analysis.INodeAnalyzer! _, Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node, System.Func<Poly.AbstractSyntax.Analysis.AnalysisContext!, Poly.AbstractSyntax.Node!, bool>! predicate) -> bool
+static Poly.AbstractSyntax.Analysis.NodeAnalyzerExtensions.AnyChild(this Poly.AbstractSyntax.Analysis.INodeAnalyzer! _, Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node, System.Func<Poly.AbstractSyntax.Analysis.AnalysisContext!, Poly.AbstractSyntax.Node!, bool>! predicate) -> bool
 static Poly.AbstractSyntax.Analysis.NodeReplacementMetadataExtensions.GetEffectiveNode(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node! node) -> Poly.AbstractSyntax.Node!
 static Poly.AbstractSyntax.Analysis.NodeReplacementMetadataExtensions.GetNodeReplacement(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node! node) -> Poly.AbstractSyntax.Node?
 static Poly.AbstractSyntax.Analysis.NodeReplacementMetadataExtensions.SetNodeReplacement(this Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node, Poly.AbstractSyntax.Node! replacement) -> void
@@ -1617,7 +1614,6 @@ static Poly.AbstractSyntax.Node.Present(params System.ReadOnlySpan<Poly.Abstract
 static Poly.AbstractSyntax.Node.operator !=(Poly.AbstractSyntax.Node? left, Poly.AbstractSyntax.Node? right) -> bool
 static Poly.AbstractSyntax.Node.operator ==(Poly.AbstractSyntax.Node? left, Poly.AbstractSyntax.Node? right) -> bool
 static Poly.AbstractSyntax.NodeExtensions.Add(this Poly.AbstractSyntax.Node! left, Poly.AbstractSyntax.Node! right) -> Poly.AbstractSyntax.Nodes.Add!
-static Poly.AbstractSyntax.NodeExtensions.AggregateChildren<T>(this Poly.AbstractSyntax.Node! node, System.Func<Poly.AbstractSyntax.Node!, T>! select, System.Func<T, T, T>! combine, T identity) -> T
 static Poly.AbstractSyntax.NodeExtensions.And(this Poly.AbstractSyntax.Node! left, Poly.AbstractSyntax.Node! right) -> Poly.AbstractSyntax.Nodes.And!
 static Poly.AbstractSyntax.NodeExtensions.AnyChild(this Poly.AbstractSyntax.Node! node, System.Func<Poly.AbstractSyntax.Node!, bool>! predicate) -> bool
 static Poly.AbstractSyntax.NodeExtensions.As(this Poly.AbstractSyntax.Node! operand, Poly.AbstractSyntax.Node! targetType) -> Poly.AbstractSyntax.Nodes.TypeAs!
@@ -1839,7 +1835,6 @@ static Poly.AbstractSyntax.Nodes.WhileLoop.operator !=(Poly.AbstractSyntax.Nodes
 static Poly.AbstractSyntax.Nodes.WhileLoop.operator ==(Poly.AbstractSyntax.Nodes.WhileLoop? left, Poly.AbstractSyntax.Nodes.WhileLoop? right) -> bool
 static Poly.AbstractSyntax.Nodes.YieldStatement.operator !=(Poly.AbstractSyntax.Nodes.YieldStatement? left, Poly.AbstractSyntax.Nodes.YieldStatement? right) -> bool
 static Poly.AbstractSyntax.Nodes.YieldStatement.operator ==(Poly.AbstractSyntax.Nodes.YieldStatement? left, Poly.AbstractSyntax.Nodes.YieldStatement? right) -> bool
-static readonly Poly.AbstractSyntax.Analysis.AnalysisTelemetry.Empty -> Poly.AbstractSyntax.Analysis.AnalysisTelemetry!
 static readonly Poly.AbstractSyntax.NodeExtensions.False -> Poly.AbstractSyntax.Nodes.Constant!
 static readonly Poly.AbstractSyntax.NodeExtensions.Null -> Poly.AbstractSyntax.Nodes.Constant!
 static readonly Poly.AbstractSyntax.NodeExtensions.True -> Poly.AbstractSyntax.Nodes.Constant!

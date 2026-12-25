@@ -231,7 +231,7 @@ internal static class ConstraintCheckWriter {
                         new Syntactic.Not(
                             new Invoke(
                                 new Member(style.RegexStatic(), "IsMatch"),
-                                [value, new Constant(AnchorEnd(p.Pattern))])),
+                                [value, new Constant(PatternSemantics.EndAnchored(p.Pattern))])),
                         AssignValuePresence(),
                         new Constant($"'{prop.Name}' does not match the required pattern.")));
                     break;
@@ -429,13 +429,6 @@ internal static class ConstraintCheckWriter {
         if (value is bool b) return new Constant(b);
         return new Constant(value.ToString());
     }
-
-    /// <summary>
-    /// Anchors a pattern constraint at the absolute end of the input. Delegates to
-    /// <see cref="PatternSemantics.EndAnchored"/>, the one end-anchor semantic shared
-    /// by Analyze, Lower and the contract boundary check.
-    /// </summary>
-    internal static string AnchorEnd(string pattern) => PatternSemantics.EndAnchored(pattern);
 
     /// <summary>Formats a constraint bound for a validation message. Invariant, so the message
     /// text is the same whatever the culture that simulates or emits it.</summary>

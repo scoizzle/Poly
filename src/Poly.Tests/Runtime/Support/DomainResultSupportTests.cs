@@ -12,9 +12,6 @@ namespace Poly.Tests.Runtime.Support;
 public class DomainResultSupportTests {
     static readonly string[] Factories = Enum.GetNames<FailureKind>();
 
-    static async Task Ok(SupportOutcome<bool> outcome, string because) =>
-        await Assert.That(outcome.Threw).IsFalse().Because(because + ": " + (outcome.Message ?? ""));
-
     [Test]
     public async Task Factory_CarriesKindMessageElementPathAndGuard() {
         var run = SupportSides.Start();

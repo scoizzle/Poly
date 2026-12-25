@@ -21,7 +21,6 @@ public sealed class Analyzer(
 
     private AnalysisResult RunPasses(AnalysisContext context, Node root) {
         var collector = new AnalysisTelemetryCollector();
-        var totalStart = Stopwatch.GetTimestamp();
 
         foreach (var analyzer in _analyzers) {
             if (Options.ShouldStopOnErrors && context.HasErrors)
@@ -32,7 +31,7 @@ public sealed class Analyzer(
             collector.RecordPass(analyzer.PassName, Stopwatch.GetElapsedTime(passStart));
         }
 
-        var telemetry = collector.ToSnapshot(Stopwatch.GetElapsedTime(totalStart));
+        var telemetry = collector.ToSnapshot();
         return new AnalysisResult(
             new NodeMetadataStore(context.Metadata),
             telemetry,

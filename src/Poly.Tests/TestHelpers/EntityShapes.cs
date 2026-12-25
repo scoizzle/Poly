@@ -44,21 +44,4 @@ internal static class EntityShapes {
     internal static string Document((string Shape, string Actions, string Functions, string ArgsJson) s) =>
         Fixture.Replace("ACTIONS", s.Actions, StringComparison.Ordinal).Replace("FUNCTIONS", s.Functions, StringComparison.Ordinal);
 
-    internal static string Rows() {
-        var lines = new List<string> { "B-entity DSL shape = analysis | doors" };
-        foreach (var s in Shapes) {
-            var dsl = Document(s);
-            var result = GateParity.Check(dsl, SimStep.Create("Order", alias: "o"), SimStep.Invoke("o", "Go", s.ArgsJson));
-            var doors = !result.Analysis
-                ? $"analysis rejects ({StrictGateCensus.Verdict(dsl)}: {result.AnalysisSummary.Split('\n')[0]})"
-                : $"analysis ok | simulate={Door(result.Simulate, result.SimulateSummary)} csharp={Door(result.CSharp, result.CSharpSummary)} poly={Door(result.PolyCheck, result.PolySummary)}";
-            lines.Add($"{s.Shape} = {doors}");
-        }
-        return string.Join('\n', lines);
-    }
-
-    private static string Door(bool? ok, string? summary) {
-        var first = (summary ?? "").Split('\n')[0].Trim();
-        return ok is true ? "ok" : $"REFUSES ({first[..Math.Min(140, first.Length)]})";
-    }
 }

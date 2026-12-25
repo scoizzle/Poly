@@ -90,10 +90,6 @@ internal static class ConstraintValidation {
 
     // ── Individual constraint checks ──────────────────────────────────────
 
-    /// <summary>In any interval of a union, or in the single interval of a plain range.</summary>
-    internal static bool IsInRangeUnion(object? value, RangeConstraint range) =>
-        RangeVerdict(range, value) == ConstraintVerdict.Satisfied;
-
     /// <summary>
     /// Tri-state range membership over a range's intervals. A value that cannot be ordered against a
     /// bound is <c>Undecided</c>, never <c>Violated</c>: an ordering analysis cannot make is not proof
@@ -118,9 +114,6 @@ internal static class ConstraintValidation {
         range.Intervals is { } set
             ? set.Select(interval => (interval.Minimum, interval.Maximum))
             : [(range.Minimum, range.Maximum)];
-
-    internal static bool IsInRange(object? value, object? min, object? max) =>
-        value is not null && InInterval(value, min, max) == ConstraintVerdict.Satisfied;
 
     /// <summary>One interval's membership. Same ordering rule as the merge/join
     /// (ConstraintMerge.TryCompare). A numeric pair that cannot be ordered is Undecided, never

@@ -27,7 +27,7 @@ public sealed partial class MinimalApiGenerator {
         foreach (var entity in _entities) {
             foreach (var ia in GetBehaviorActions(entity)) {
                 if (ia.Parameters.Count == 0) continue;
-                var name = $"{Pascalize(ia.Name)}Dto";
+                var name = $"{DomainTypeMapping.ToPascalCase(ia.Name)}Dto";
                 actionDtoCounts[name] = actionDtoCounts.GetValueOrDefault(name) + 1;
             }
         }

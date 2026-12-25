@@ -20,7 +20,6 @@ public class DomainModelAnalyzerContextTests {
     }
 
     private static readonly Property NameProp = new("Name", new DomainTypeReference("Text"), []);
-    private static readonly Property AmountProp = new("Amount", new DomainTypeReference("Number"), []);
 
     [Test]
     public async Task Analyze_WithDomainTree_DoesNotThrow() {

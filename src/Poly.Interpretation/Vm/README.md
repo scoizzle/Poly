@@ -83,7 +83,7 @@ lifts to its underlying type, and the slot stays the typed local.
 
 ### Where a result lives
 
-`CompileNode` returns a `Value`: the code, the read, and the `SlotLocation` its
+`CompileValue` returns a `Value`: the code, the read, and the `SlotLocation` its
 result occupies once that code has run. Naming the location is what lets a consumer
 release it, so the ring is a pool of result locations rather than an ambient
 cursor that every consumer re-derived as `RingDepth - 1`.

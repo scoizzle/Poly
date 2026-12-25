@@ -19,18 +19,13 @@ internal static class RuntimeShapeSyntax {
     private static Node Opt(Node inner) => new OptionalTypeReference(inner);
     private static Node Str => TypeReference.To(typeof(string));
     private static Node Bool => TypeReference.To(typeof(bool));
-    private static Node Int => TypeReference.To(typeof(int));
-    private static Node Long => TypeReference.To(typeof(long));
     private static Node Obj => TypeReference.To(typeof(object));
-    private static Node Void => new TypeReference("void");
     private static Node ThisM(string name) => new Member(new ThisReference(), name);
     private static Node TypeM(string type, string name) => new Member(T(type), name);
     private static Node Call(Node receiver, string name, params Node[] args) =>
         new Invoke(new Member(receiver, name), args);
-    private static Node ThisCall(string name, params Node[] args) => Call(new ThisReference(), name, args);
     private static Node StaticCall(string type, string name, params Node[] args) => Call(T(type), name, args);
     private static Parameter P(string name, Node? type = null, Node? defaultValue = null) => new(name, type, defaultValue);
-    private static Node Set(string name, Node value) => new Assignment(ThisM(name), value);
     private static Block ExprBody(Node value) => new([new Return(value)]);
 
     private static Node ErrorIsNull => new Equal(ThisM("Error"), new Constant(null));

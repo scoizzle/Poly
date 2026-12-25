@@ -52,8 +52,6 @@ public class MatchExpressionTests {
 
     private static AnalysisResult Analyze(string poly) => TestCatalogs.Analyze(Apply(poly));
 
-    private static string ParseError(string poly) => ParseException(poly).Detail;
-
     private static GrammarException ParseException(string poly) {
         GrammarException? caught = null;
         try { new PolyDslParser(poly).Parse(); }

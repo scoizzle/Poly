@@ -339,8 +339,6 @@ public static partial class AbiEmitter {
         SlotLocation? RootResult,
         IReadOnlySet<int>? RootParameterCellSlots = null);
 
-    private static Value CompileNode(Node node, Context ctx) => CompileValue(node, ctx);
-
     /// <summary>Compile a node and name its value. <see cref="Value.Code"/> is the
     /// expression to run; <see cref="Value.Read"/> is the value it leaves. The
     /// location is the node's <see cref="CompiledNode.Result"/>, so a consumer that
@@ -442,9 +440,9 @@ public static partial class AbiEmitter {
     }
 
     private static Expression CompileStatement(Node node, Context ctx) {
-        if (ctx.DebugHookProp is null) return CompileNode(node, ctx);
+        if (ctx.DebugHookProp is null) return CompileValue(node, ctx);
         var stores = ctx.EmitScopeStores();
-        var body = CompileNode(node, ctx);
+        var body = CompileValue(node, ctx);
         int localCount = ctx.FrameSlotHighWater;
         Expression spanExpr = localCount == 0
             ? New(ReadOnlySpanLongArrayCtor,
@@ -487,7 +485,7 @@ public static partial class AbiEmitter {
             ParameterReference => RejectCompile("ParameterReference is not a VM value; bind a Parameter."),
             NamedTypeReference or TypeReference =>
                 RejectCompile("Type name is not a VM value; use it as a Member/Invoke/New receiver."),
-            NullForgiving n => CompileNode(n.Operand, ctx),
+            NullForgiving n => CompileValue(n.Operand, ctx),
             TypeAs t => EmitTypeAs(t, ctx),
             TypeCast t => EmitTypeCast(t, ctx),
             Await aw => EmitAwait(aw, ctx),
@@ -590,7 +588,7 @@ public static partial class AbiEmitter {
             && parameters.Any(generic => string.Equals(generic.Name, parameterType.Name, StringComparison.Ordinal)));
 
     private static Value CompileMemberReceiver(Node receiver, Context ctx) =>
-        receiver is BaseConstructorInvocationNode ? CompileNode(new ThisReference(), ctx) : CompileNode(receiver, ctx);
+        receiver is BaseConstructorInvocationNode ? CompileValue(new ThisReference(), ctx) : CompileValue(receiver, ctx);
 
     private static Expression EmitNew(New n, Context ctx) =>
         EmitNewCore(n, n.Arguments, n.Type, ctx);
@@ -632,7 +630,7 @@ public static partial class AbiEmitter {
             var args = ctx.OpenRing();
             int[] argSlots = new int[arguments.Count];
             for (int i = 0; i < arguments.Count; i++)
-                argSlots[i] = args.Add(CompileNode(arguments[i], ctx));
+                argSlots[i] = args.Add(CompileValue(arguments[i], ctx));
             var ctorParams = ctor.GetParameters();
             var ctorArgs = new Expression[ctorParams.Length];
             for (int i = 0; i < ctorParams.Length; i++) {
@@ -680,7 +678,7 @@ public static partial class AbiEmitter {
         }
         else {
             var ring = ctx.OpenRing();
-            int got = ring.Add(CompileNode(arguments[0], ctx));
+            int got = ring.Add(CompileValue(arguments[0], ctx));
             seq.AddRange(ring.Steps);
             var source = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(got), typeof(int)));
             created = Call(null, CopyCollectionInfo, Constant((int)collection.Kind), source);
@@ -1076,7 +1074,7 @@ public static partial class AbiEmitter {
         for (var i = 0; i < expression.Elements.Count; i++) {
             var element = expression.Elements[i];
             spreads[i] = element.IsSpread;
-            slots.Add(ring.Add(CompileNode(element.Value, ctx)));
+            slots.Add(ring.Add(CompileValue(element.Value, ctx)));
             partNodes.Add(element.Value);
         }
         var partExpressions = new Expression[slots.Count];
@@ -1104,7 +1102,7 @@ public static partial class AbiEmitter {
     /// allocates once, so the local and the variable's slot hold the same object.</summary>
     private static Expression EmitNewArray(NewArray n, Context ctx, ParameterExpression? cacheLocal) {
         var ring = ctx.OpenRing();
-        var lenSlot = ring.AddValue(CompileNode(n.Length, ctx));
+        var lenSlot = ring.AddValue(CompileValue(n.Length, ctx));
         var slot = ctx.Reserve();
         // A VM array stores scalar slots in a `long[]` and heap handles in an `object[]`;
         // the index routes key on the element's CLR value-type-ness, so creation must agree
@@ -1145,15 +1143,15 @@ public static partial class AbiEmitter {
         // A promoted array is the CLR local the definition bound, so the element is the
         // array object indexed — one bounds check, no heap deref, no cast.
         if (n.Value is Variable cached && ctx.TryArrayCache(cached, out var arrayLocal)) {
-            var cachedIdxSlot = ring.AddValue(CompileNode(
+            var cachedIdxSlot = ring.AddValue(CompileValue(
                 n.Arguments.Length > 0 ? n.Arguments[0] : new Constant(0), ctx));
             var cachedOutSlot = ctx.Reserve();
             var cachedRead = RingCodec.CachedElementRead(
                 arrayLocal, cachedIdxSlot.Read, ctx.HeapLocal);
             return ring.Then(Assign(cachedOutSlot.Read, cachedRead));
         }
-        var arrSlot = ring.AddValue(CompileNode(n.Value, ctx));
-        var idxSlot = ring.AddValue(CompileNode(
+        var arrSlot = ring.AddValue(CompileValue(n.Value, ctx));
+        var idxSlot = ring.AddValue(CompileValue(
             n.Arguments.Length > 0 ? n.Arguments[0] : new Constant(0), ctx));
         var outSlot = ctx.Reserve();
         if (IsListStorageType(ctx.Analysis?.GetResolvedType(n.Value)) && n.Arguments.Length == 1
@@ -1843,12 +1841,6 @@ public static partial class AbiEmitter {
                 whenLeft,
                 rightVal));
     }
-
-    /// <summary>A coalesce arm whose frame is a word and whose CLR type is not a number: a
-    /// <c>bool</c> or a CLR enum. Its word is decoded by its own representation, never converted
-    /// numerically (#907).</summary>
-    private static bool IsWordDecoded(Type underlying) =>
-        underlying == typeof(bool) || underlying.IsEnum;
 
     private static Expression UnboxIfHeapNullable(Context ctx, Node node, Expression handle) {
         var clr = ctx.ClrTypeOf(node);

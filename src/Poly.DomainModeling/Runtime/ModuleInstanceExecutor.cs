@@ -777,9 +777,6 @@ public sealed partial class ModuleInstanceExecutor {
         }
     }
 
-    private static bool IsStoragePort(Parameter parameter) =>
-        RuntimeSupport.IsStoragePort(parameter.TypeReference);
-
     private static bool TryValue(
         IReadOnlyDictionary<string, object?> values, string parameterName, out object? value) {
         foreach (var (key, candidate) in values) {

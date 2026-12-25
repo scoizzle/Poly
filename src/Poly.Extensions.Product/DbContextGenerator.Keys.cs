@@ -54,7 +54,7 @@ public sealed partial class DbContextGenerator {
                     ? new Equal(member, valueParam)
                     : new Equal(member, ParsedKey(column, valueParam));
                 var any = new Invoke(
-                    new Member(new Member(new ThisReference(), Pluralize(store.Name)), "Any"),
+                    new Member(new Member(new ThisReference(), Pluralizer.Pluralize(store.Name)), "Any"),
                     new Lambda([row], match));
                 body.Add(new IfStatement(
                     new Equal(propertyParam, new Constant(column.Name)),

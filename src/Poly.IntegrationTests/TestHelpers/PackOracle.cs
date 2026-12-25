@@ -356,9 +356,6 @@ public sealed class PackOracle : IAsyncDisposable {
         set => _launcherOverride.Value = value;
     }
 
-    /// <summary>Test only: the directory the pidfile sweeps read, so a test can write a record and drive a sweep.</summary>
-    internal static string PidDirectoryForTests => PidRoot;
-
     private static string Diagnostics(RingBuffer stdout, RingBuffer stderr) =>
         $"--- child stderr tail ---\n{stderr.Tail()}\n--- child stdout tail ---\n{stdout.Tail()}";
 

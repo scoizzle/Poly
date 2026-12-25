@@ -49,6 +49,4 @@ public static class DelegateShape {
         return false;
     }
 
-    /// <summary>True for either bridgeable shape.</summary>
-    public static bool IsDelegateOrExpression(Type? type) => TryGet(type, out _, out _);
 }

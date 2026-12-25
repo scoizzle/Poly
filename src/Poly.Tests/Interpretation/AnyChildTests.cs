@@ -68,7 +68,7 @@ public class AnyChildTests {
     }
 
     private static bool Finds<TNode>(Node root) where TNode : Node =>
-        new NoOpAnalyzer().AnyChild<AnyChildTestMetadata>(
+        new NoOpAnalyzer().AnyChild(
             AnalysisContext.CreateDefault(CSharpTypeSystem.Shared),
             root,
             static (_, node) => node is TNode);

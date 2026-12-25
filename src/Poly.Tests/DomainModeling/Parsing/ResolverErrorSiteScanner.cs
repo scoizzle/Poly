@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using Poly.DomainModeling.Ontology;
+using Poly.Grammar;
 using Poly.Extensions.Product;
 using Poly.Tests.Docs;
 
@@ -247,6 +248,33 @@ internal static class ResolverErrorSiteScanner {
         return statement.Count == 1 ? statement[0] : null;
     }
 
+    /// <summary>
+    /// The site a frame in <paramref name="partial"/> names. An optimized Release frame can map its return
+    /// address to a sequence point before the throwing statement, so a line hit is accepted only when it
+    /// allows the exception's message; otherwise the method's sites whose message pattern allows it are
+    /// narrowed by the nearest line at or after the frame. Anything ambiguous fails closed (null).
+    /// </summary>
+    private static ErrorSite? SiteFor(string partial, string methodName, int line, Exception ex) {
+        var detail = ex is GrammarException g ? g.Detail : ex.Message;
+        bool Allows(ErrorSite site) => site.MessagePattern is null
+            || Regex.IsMatch(detail, site.MessagePattern, RegexOptions.Singleline);
+
+        var exact = At(partial, line);
+        if (exact is not null && exact.Method == methodName && Allows(exact))
+            return exact;
+
+        var inPartial = Sites.Where(s => s.Partial == partial && s.Method == methodName && Allows(s)).ToList();
+        if (inPartial.Count == 0)
+            inPartial = Sites.Where(s => s.Partial == partial && Allows(s)).ToList();
+        if (inPartial.Count == 0)
+            return null;
+        var after = inPartial.Where(s => s.Line >= line).OrderBy(s => s.Line).ToList();
+        if (after.Count > 0)
+            return after.Count == 1 || after[1].Line > after[0].Line ? after[0] : null;
+        var before = inPartial.OrderByDescending(s => s.Line).ToList();
+        return before.Count == 1 || before[1].Line < before[0].Line ? before[0] : null;
+    }
+
     // ── reach: the stack walk ─────────────────────────────────────────────────────────
 
     /// <summary>
@@ -360,9 +388,9 @@ internal static class ResolverErrorSiteScanner {
             if (line <= 0)
                 throw new InvalidOperationException($"No line number on {type?.Name}.{method?.Name}: the stack walk cannot prove reach. {ex.GetType().Name}: {ex.Message}");
             if (file is not null && Path.GetFileName(file).StartsWith("DomainResolver", StringComparison.Ordinal)) {
-                var site = At(PartialOf(file), line);
+                var site = SiteFor(PartialOf(file), method!.Name, line, ex);
                 return site is null
-                    ? new ErrorOrigin(null, $"resolver-non-site:{PartialOf(file)}.{method!.Name}", line)
+                    ? new ErrorOrigin(null, $"resolver-non-site:{PartialOf(file)}.{method.Name}", line)
                     : new ErrorOrigin(site.Id, "site", line);
             }
 

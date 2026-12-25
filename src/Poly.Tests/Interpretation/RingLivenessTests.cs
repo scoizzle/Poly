@@ -27,11 +27,6 @@ public class RingLivenessTests {
                 && name.StartsWith("_r", StringComparison.Ordinal)
                 && name.Length > 2 && char.IsDigit(name[2]));
 
-    /// <summary>A statement whose emission needs two ring slots: the binary
-    /// arithmetic spills its result, and the assignment stores it.</summary>
-    private static Assignment DeepAssignment(Variable target) =>
-        new(target, new Add(new Constant(1L), new Constant(2L)));
-
     [Test, Timeout(10_000)]
     public async Task ConsecutiveStatements_ReuseTheSameRingSlot(CancellationToken ct) {
         var a = new Variable("a");

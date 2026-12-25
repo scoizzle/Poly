@@ -65,12 +65,11 @@ public static class NodeAnalyzerExtensions {
     /// No visited set is needed: <see cref="Node"/> is a DAG of records, so a subtree
     /// cannot cycle.
     /// </summary>
-    public static bool AnyChild<TMetadata>(
+    public static bool AnyChild(
         this INodeAnalyzer _,
         AnalysisContext context,
         Node node,
-        Func<AnalysisContext, Node, bool> predicate)
-        where TMetadata : class, IAnalysisMetadata =>
+        Func<AnalysisContext, Node, bool> predicate) =>
         AnyDescendant(context, node, predicate);
 
     private static bool AnyDescendant(

@@ -247,7 +247,7 @@ public static partial class AbiEmitter {
             throw new VmCompileRejectedException($"static field '{field.Name}' has type void.");
 
         var ring = ctx.OpenRing();
-        int valueSlot = ring.Add(CompileNode(assignment.Value, ctx));
+        int valueSlot = ring.Add(CompileValue(assignment.Value, ctx));
         var stored = Convert(
             RingCodec.ToClr(
                 ctx.RingVar(valueSlot), fieldClr, assignment.Value, ctx.Analysis, ctx.HeapLocal),

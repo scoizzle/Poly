@@ -34,9 +34,6 @@ public sealed record ArtifactContribution {
     /// <summary>The refusal, or null when the contribution succeeded.</summary>
     public ArtifactRefusal? Refusal { get; }
 
-    /// <summary>True when the contributor refused to emit.</summary>
-    public bool IsRefusal => Refusal is not null;
-
     /// <summary>A successful contribution copying <paramref name="artifacts"/>; rejects null entries.</summary>
     public static ArtifactContribution From(IReadOnlyList<Artifact> artifacts) {
         ArgumentNullException.ThrowIfNull(artifacts);

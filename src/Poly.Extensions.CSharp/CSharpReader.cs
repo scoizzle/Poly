@@ -452,9 +452,6 @@ public static class CSharpReader {
 
         // ── members ──────────────────────────────────────────────────────────
 
-        private IReadOnlyList<FieldDefinitionNode> FoldFields(MatchResult<CSharpToken, CSharpTokenKind>? body) =>
-            body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "field").Select(FoldField)];
-
         private IReadOnlyList<PropertyDefinitionNode> FoldProperties(
             MatchResult<CSharpToken, CSharpTokenKind>? body, bool isInterface = false) =>
             body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "property").Select(m => FoldProperty(m, isInterface))];
@@ -462,10 +459,6 @@ public static class CSharpReader {
         private IReadOnlyList<MethodDefinitionNode> FoldMethods(
             MatchResult<CSharpToken, CSharpTokenKind>? body, bool isInterface = false) =>
             body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "method").Select(m => FoldMethod(m, isInterface))];
-
-        private IReadOnlyList<ConstructorDefinitionNode> FoldConstructors(
-            MatchResult<CSharpToken, CSharpTokenKind>? body, string typeName) =>
-            body is null ? [] : [.. Children(body, "member").Where(m => m.PatternName == "ctor").Select(m => FoldConstructor(m, typeName))];
 
         private FieldDefinitionNode FoldField(MatchResult<CSharpToken, CSharpTokenKind> match) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));

@@ -97,7 +97,7 @@ public sealed partial class MinimalApiGenerator {
             new Block(new Return(null))));
 
         if (seedableEntities.Count > 0) {
-            var firstSet = Pluralize(seedableEntities[0].Name);
+            var firstSet = Pluralizer.Pluralize(seedableEntities[0].Name);
 
             // if (await db.{FirstSet}.AnyAsync()) return;
             bodyNodes.Add(new IfStatement(
@@ -111,7 +111,7 @@ public sealed partial class MinimalApiGenerator {
             foreach (var entity in seedableEntities) {
                 var createArgs = BuildCreateCallArgs(entity, MakeSampleValue);
 
-                var dtoVar = ToCamelCase(entity.Name);
+                var dtoVar = DomainTypeMapping.ToCamelCase(entity.Name);
                 bodyNodes.Add(Init($"{dtoVar}Result",
                     new Invoke(new Member(new TypeReference(VisibleType(entity.Name)), "Create"), [.. createArgs])));
                 bodyNodes.Add(new IfStatement(

@@ -65,7 +65,7 @@ public sealed partial class DbContextGenerator {
 
         // DbSet properties for all entities
         foreach (var entity in _entities) {
-            var setName = Pluralize(entity.Name);
+            var setName = Pluralizer.Pluralize(entity.Name);
             props.Add(new PropertyDefinitionNode(
                 setName,
                 new NamedTypeReference("DbSet",
@@ -204,6 +204,4 @@ public sealed partial class DbContextGenerator {
             ]),
             AccessModifier: AccessModifier.Public);
     }
-
-    private static string Pluralize(string name) => Pluralizer.Pluralize(name);
 }

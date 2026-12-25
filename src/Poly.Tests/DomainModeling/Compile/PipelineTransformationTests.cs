@@ -241,7 +241,7 @@ public class PipelineTransformationTests {
             """);
         var exec = ModuleExec.For(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Code == DomainModelDiagnosticCodes.NestedDirectEffectDropped)).IsFalse();
+            d.Code == "DMEFF006")).IsFalse();
 
         var module = session.Lower(domain, analysis.RequireClean());
         var itemType = module.First(t => t.Name == "Item");
@@ -281,7 +281,7 @@ public class PipelineTransformationTests {
             """);
         var exec = ModuleExec.For(domain);
         await Assert.That(analysis.Diagnostics.Any(d =>
-            d.Code == DomainModelDiagnosticCodes.NestedDirectEffectDropped)).IsFalse();
+            d.Code == "DMEFF006")).IsFalse();
         session.Lower(domain, analysis.RequireClean());
 
         var parserE = domain.Types.OfType<Entity>().First(e => e.Name == "Parser");

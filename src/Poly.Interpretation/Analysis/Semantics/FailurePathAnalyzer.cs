@@ -931,7 +931,7 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         else if (kind == FailureCallKind.Returns || kind == FailureCallKind.None)
             observation = FailurePathObservation.None;
         else if (callable is not null)
-            observation = FailurePathObservation.SourceCall(callable.Id);
+            observation = FailurePathObservation.UnknownEffect(callable.Id);
         else
             observation = FailurePathObservation.UnknownEffect();
         if (!flow.Fallthrough || !observation.Clears)
@@ -1114,8 +1114,6 @@ internal readonly record struct FailurePathObservation(
                 ? []
                 : [new FailurePathCondition([new FailurePathConditionAtom(callableId, FailureCallableOutcome.ReturnsNormally)])],
             true, false, false);
-
-    public static FailurePathObservation SourceCall(string callableId) => UnknownEffect(callableId);
 
     public bool Clears => Paths is not null && (Paths.Count == 0 || !Paths.Any(static condition => condition.Atoms.Count == 0));
 

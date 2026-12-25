@@ -202,7 +202,7 @@ public sealed partial class MinimalApiGenerator {
         var keys = new Dictionary<WatchedNavigation, string>();
         foreach (var watched in WatchedNavigations) {
             var target = FindEntity(watched.Navigation.TargetEntityName)!;
-            var name = FreshLocal(locals, ToCamelCase(watched.Watcher.Name) + watched.Navigation.PropertyName + "Keys");
+            var name = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watched.Watcher.Name) + watched.Navigation.PropertyName + "Keys");
             keys[watched] = name;
             var tracked = new Invoke(new Member(Tracked(target), "Select"), On("e", e => KeyOfEntry(e, target)));
             round.Add(Init(name, new Invoke(new Member(new Invoke(new Member(tracked, "Where"),
@@ -211,14 +211,14 @@ public sealed partial class MinimalApiGenerator {
         foreach (var group in WatchedNavigations.GroupBy(w => w.Watcher)) {
             var watcher = group.Key;
             var type = new TypeReference(VisibleType(watcher.Name));
-            var rows = FreshLocal(locals, ToCamelCase(Pluralize(watcher.Name)));
-            var row = FreshLocal(locals, ToCamelCase(watcher.Name));
+            var rows = FreshLocal(locals, DomainTypeMapping.ToCamelCase(Pluralizer.Pluralize(watcher.Name)));
+            var row = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name));
             round.Add(Init(rows, new Invoke(new Member(new Invoke(new Member(new Invoke(new Member(Tracked(watcher), "Where"),
                 On("e", _ => Watching(watcher.Name))), "Select"), On("e", e => new Member(e, "Entity"))), "ToList"))));
             foreach (var watched in group) {
                 var target = FindEntity(watched.Navigation.TargetEntityName)!;
                 Node HasKey(Node key) => new Invoke(new Member(new Variable(keys[watched]), "Contains"), key);
-                var stored = new Invoke(new Member(new Member(new Variable("db"), Pluralize(watcher.Name)), "Where"), On("e", e =>
+                var stored = new Invoke(new Member(new Member(new Variable("db"), Pluralizer.Pluralize(watcher.Name)), "Where"), On("e", e =>
                     watched.Navigation.IsCollection
                         ? new Invoke(new Member(new Member(e, watched.Navigation.PropertyName), "Any"), On("t", t => HasKey(StoredKey(t, target))))
                         : HasKey(StoredKey(new NullForgiving(new Member(e, watched.Navigation.PropertyName)), target))));
@@ -249,7 +249,7 @@ public sealed partial class MinimalApiGenerator {
             new WhileLoop(new GreaterThan(new Member(new Variable("rounds"), "Count"), new Constant(0)), Stmts(round)),
         };
         foreach (var watcher in WatchedNavigations.Select(w => w.Watcher).Distinct()) {
-            var entry = FreshLocal(locals, ToCamelCase(watcher.Name) + "Entry");
+            var entry = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "Entry");
             nodes.Add(new ForEachLoop(new Variable(entry),
                 new Invoke(new Member(Tracked(watcher), "OrderBy"), On("e", e => KeyOfEntry(e, watcher))),
                 new Block(new Invoke(new Member(new Member(new Variable(entry), "Entity"), "InitializeSubscriptions")))));

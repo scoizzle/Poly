@@ -184,11 +184,6 @@ internal sealed class DomainMutationContext {
                     string.Equals(r.Name, name, StringComparison.Ordinal) ? Evolve(r, transform) : r).ToList()
             }, notFoundMessage);
 
-    public void UpdateImportedContract(
-        string name, Func<ImportedContract, ImportedContract> transform, string notFoundMessage) =>
-        ReplaceInList(ImportedContracts, c => string.Equals(c.Name, name, StringComparison.Ordinal),
-            c => transform(c), notFoundMessage);
-
     public void UpdateContractBinding(
         string name, Func<ContractBinding, ContractBinding> transform, string notFoundMessage) =>
         ReplaceInList(ContractBindings, b => string.Equals(b.Name, name, StringComparison.Ordinal),
@@ -316,24 +311,6 @@ internal sealed class DomainMutationContext {
             e => e with {
                 Properties = e.Properties.Select(p =>
                 string.Equals(p.Name, propertyName, StringComparison.Ordinal) ? Evolve(p, transform) : p).ToList()
-            }, notFoundMessage);
-
-    public void UpdateRelationshipStage(
-        string sourceEntityName, string relationshipName, string stageName, Func<Stage, Stage> transform,
-        string notFoundMessage) =>
-        ReplaceInEntity(sourceEntityName,
-            e => e.Navigations.Any(r =>
-                string.Equals(r.Name, relationshipName, StringComparison.Ordinal)
-                && r.Stages.Any(s => string.Equals(s.Name, stageName, StringComparison.Ordinal))),
-            e => e with {
-                Navigations = e.Navigations.Select(r =>
-                    string.Equals(r.Name, relationshipName, StringComparison.Ordinal)
-                        ? r with {
-                            Id = r.Id,
-                            Stages = r.Stages.Select(s =>
-                            string.Equals(s.Name, stageName, StringComparison.Ordinal) ? Evolve(s, transform) : s).ToList()
-                        }
-                        : r).ToList()
             }, notFoundMessage);
 
     public void AddPolicyToRelationship(

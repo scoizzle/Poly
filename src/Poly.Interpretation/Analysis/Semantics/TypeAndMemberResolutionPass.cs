@@ -2281,17 +2281,6 @@ internal static class MethodInvocationSemanticResolver {
         return true;
     }
 
-    private static bool OutShapeMatches(ITypeMethod candidate, Invoke invoke) {
-        var parameters = candidate.Parameters.ToArray();
-        for (var i = 0; i < invoke.Arguments.Length; i++) {
-            bool expectsOut = i < parameters.Length && IsOutParameter(candidate, i);
-            bool argumentIsOut = invoke.Arguments[i] is Variable { IsOut: true };
-            if (expectsOut != argumentIsOut)
-                return false;
-        }
-        return true;
-    }
-
     public static bool IsOutParameter(ITypeMethod method, int index) => method switch {
         AstMethodDefinition ast => ast.DefinitionNode.Parameters is { } ps
             && index < ps.Count && ps[index].Modifier == ParameterModifier.Out,

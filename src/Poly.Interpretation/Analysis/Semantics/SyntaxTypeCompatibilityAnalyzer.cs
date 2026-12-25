@@ -691,10 +691,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         return true;
     }
 
-    private static bool ArgumentMatches(
-        AnalysisContext context, IParameter parameter, ITypeDefinition argType, Node arg) =>
-        ArgumentMatchesCore(context, parameter, argType, arg, allowConstantConversion: true);
-
     private static bool ArgumentMatchesCore(
         AnalysisContext context, IParameter parameter, ITypeDefinition argType, Node arg,
         bool allowConstantConversion) {
@@ -1513,8 +1509,6 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         return false;
     }
 
-    internal static bool IsClrTimestamp(Type type) =>
-        type == typeof(DateTime) || type == typeof(DateTimeOffset);
 }
 
 /// <summary>

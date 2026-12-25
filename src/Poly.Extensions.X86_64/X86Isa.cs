@@ -56,9 +56,8 @@ internal enum X86OperandKind {
 }
 
 /// <summary>A neutral register: its architectural name and width, with no backend type.</summary>
-internal sealed record X86Register(string Name, int Bits, bool IsHighByte = false) {
-    public bool IsLowByte => Bits == 8 && !IsHighByte;
-    public bool IsGpr => Bits is 8 or 16 or 32 or 64;
+internal sealed record X86Register(string Name, int Bits, bool IsHighByte, bool IsGpr) {
+    public bool IsLowByte => Bits == 8 && IsGpr && !IsHighByte;
 }
 
 internal sealed record X86Memory(
@@ -133,8 +132,7 @@ internal static class X86Subset {
             case "push": return X86Mnemonic.Push;
             case "pop": return X86Mnemonic.Pop;
             case "ret":
-            case "retn":
-            case "retf": return X86Mnemonic.Ret;
+            case "retn": return X86Mnemonic.Ret;
             case "leave": return X86Mnemonic.Leave;
             case "nop": return X86Mnemonic.Nop;
             case "call": return X86Mnemonic.Call;
@@ -195,7 +193,7 @@ internal static class X86Subset {
             X86Mnemonic.Imul => Imul(ops),
             X86Mnemonic.Shl or X86Mnemonic.Shr or X86Mnemonic.Sar => Shift(ops),
             X86Mnemonic.Inc or X86Mnemonic.Dec or X86Mnemonic.Neg or X86Mnemonic.Not
-                or X86Mnemonic.Idiv or X86Mnemonic.Div => Result(ops is [var one] && one.IsRegisterOrMemory && one.WidthBits is 8 or 16 or 32 or 64),
+                => Result(ops is [var one] && one.IsRegisterOrMemory && one.WidthBits is 8 or 16 or 32 or 64),
             _ => X86UnsupportedReason.UnsupportedOpcode,
         };
     }

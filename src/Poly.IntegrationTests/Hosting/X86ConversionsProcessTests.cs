@@ -29,8 +29,9 @@ public class X86ConversionsProcessTests {
         await Assert.That((string)json["package"]!["language"]!).IsEqualTo("x86_64");
         await Assert.That((string)json["producer"]!).StartsWith("x86_64-poly@");
         await Assert.That(json["conversions"]!.AsArray().Count).IsEqualTo(29);
-        var entry = json["coverage"]!["entries"]!.AsArray().Single()!;
+        var entry = json["coverage"]!["entries"]!.AsArray().Single(entry => (string)entry!["code"]! == "x86-unsupported-mnemonic")!;
         await Assert.That(((string)entry["code"]!, (string)entry["construct"]!)).IsEqualTo(("x86-unsupported-mnemonic", "cpuid"));
+        await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(entry => (string)entry!["code"]! == "x86-uncovered-bytes")).IsTrue();
         await Assert.That(((long)entry["offset"]!, (long)entry["length"]!)).IsEqualTo((4404L, 2L));
         await Assert.That(json["conversions"]!.AsArray().Any(fact =>
             (string)fact!["category"]! == "x86.address-size-truncation" && (long)fact["offset"]! == 4401L)).IsTrue();

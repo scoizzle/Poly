@@ -384,14 +384,16 @@ internal sealed class IcedX86Backend : IX86DecoderBackend {
         private static X86Register NeutralRegister(Register register) {
             var name = register.ToString().ToLowerInvariant();
             var bits = register.GetInfo().Size * 8;
-            return new X86Register(name, bits, HighBytes.Contains(name));
+            return new X86Register(name, bits, HighBytes.Contains(name), register.IsGPR());
         }
 
         private static X86Memory NeutralMemory(Instruction iced) {
             var @base = iced.MemoryBase is Register.None ? null : iced.MemoryBase.ToString().ToLowerInvariant();
             var index = iced.MemoryIndex is Register.None ? null : iced.MemoryIndex.ToString().ToLowerInvariant();
             var sizeBits = iced.MemorySize.GetSize() * 8;
-            var addressBits = WidthOf(@base) == 32 || WidthOf(index) == 32 ? 32 : 64;
+            var addressBits = WidthOf(@base) == 32 || WidthOf(index) == 32
+                || (@base is null && index is null && !iced.IsIPRelativeMemoryOperand && iced.MemoryDisplSize == 4)
+                ? 32 : 64;
             var segment = iced.HasSegmentPrefix ? iced.SegmentPrefix.ToString().ToLowerInvariant() : null;
             return new X86Memory(@base, index, iced.MemoryIndexScale, unchecked((long)iced.MemoryDisplacement64),
                 sizeBits, addressBits, iced.IsIPRelativeMemoryOperand, segment);

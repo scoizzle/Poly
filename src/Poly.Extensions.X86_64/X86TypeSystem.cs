@@ -124,7 +124,7 @@ internal sealed class X86ConversionCategoryRule : IConversionCategoryRule {
                 return (X86ConversionCategories.ZeroExtend, ConversionTraits.None);
             if (source is "i8" or "i16" or "i32" && target is "r16" or "r32" or "r64" && Width(target) > Width(source))
                 return (X86ConversionCategories.SignExtend, ConversionTraits.None);
-            if (source == "r64" && target == "r32")
+            if (source is "r64" or "r32" or "r16" && target is "r32" or "r16" && Width(target) < Width(source))
                 return (X86ConversionCategories.Truncate, ConversionTraits.Lossy);
         }
         throw new InvalidOperationException($"x86_64 has no width conversion from '{source}' to '{target}' (implicit: {conversion.IsImplicit}).");

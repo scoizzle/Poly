@@ -149,11 +149,34 @@ internal static class Elf64Reader {
             .Select(static group => group.OrderBy(static function => function.Name, StringComparer.Ordinal).First())
             .OrderBy(static function => function.Offset).ThenBy(static function => function.Name, StringComparer.Ordinal)
             .ToList();
+        var executableSections = sections.Where(static section => section.IsExecutable).ToList();
         if (unique.Count == 0) {
-            var firstExecutable = sections.FirstOrDefault(static section => section.IsExecutable);
-            var (offset, length) = firstExecutable is null ? (0L, bytes.LongLength) : (firstExecutable.Offset, firstExecutable.Size);
-            entries.Add(new(CoverageEntryKind.ConstructNotWalked, X86Reason.FunctionSymbols, X86Reason.NoSymbols, document,
-                new SourceRange(document, offset, length)));
+            var nonEmpty = executableSections.Where(static section => section.Size > 0).ToList();
+            if (nonEmpty.Count == 0)
+                entries.Add(new(CoverageEntryKind.ConstructNotWalked, X86Reason.FunctionSymbols, X86Reason.NoSymbols, document,
+                    new SourceRange(document, 0, bytes.LongLength)));
+            else
+                foreach (var section in nonEmpty)
+                    entries.Add(new(CoverageEntryKind.ConstructNotWalked, X86Reason.FunctionSymbols, X86Reason.NoSymbols, document,
+                        new SourceRange(document, section.Offset, section.Size)));
+        }
+        else {
+            foreach (var section in executableSections) {
+                var cursor = 0L;
+                foreach (var function in unique.Where(function => function.Section == section.Index)
+                    .OrderBy(static function => function.Offset).ThenBy(static function => function.Length)) {
+                    var start = function.Offset - section.Offset;
+                    var end = start + function.Length;
+                    if (start > cursor)
+                        entries.Add(new(CoverageEntryKind.ConstructNotWalked, X86Reason.FunctionSymbols, X86Reason.UncoveredBytes,
+                            document, new SourceRange(document, section.Offset + cursor, start - cursor)));
+                    if (end > cursor)
+                        cursor = end;
+                }
+                if (cursor < section.Size)
+                    entries.Add(new(CoverageEntryKind.ConstructNotWalked, X86Reason.FunctionSymbols, X86Reason.UncoveredBytes,
+                        document, new SourceRange(document, section.Offset + cursor, section.Size - cursor)));
+            }
         }
         return new ElfImage(unique, entries);
     }

@@ -57,13 +57,95 @@ public class X86FrontEndTests {
         await Assert.That(sign.Any(static fact => fact.SourceType == "i16" && fact.TargetType == "r32" && !fact.IsImplicit)).IsTrue();
         await Assert.That(result.Conversions.Any(static fact => fact.Category == "x86.accumulator-widen" && fact.SourceType == "a64" && fact.TargetType == "a128")).IsTrue();
 
-        var entry = result.Coverage.Entries.Single();
-        await Assert.That((entry.Kind, entry.Code, entry.Construct, entry.Member)).IsEqualTo(
-            (CoverageEntryKind.ConstructNotWalked, "x86-unsupported-mnemonic", "cpuid", "x86_extra_ops"));
+        var entry = result.Coverage.Entries.Single(static entry => entry.Code == "x86-unsupported-mnemonic");
+        await Assert.That((entry.Kind, entry.Construct, entry.Member)).IsEqualTo(
+            (CoverageEntryKind.ConstructNotWalked, "cpuid", "x86_extra_ops"));
         var entryRange = (SourceRange)entry.Span!;
         await Assert.That((entryRange.Document, entryRange.Offset, entryRange.Length)).IsEqualTo(("fixture.elf", 4404L, 2L));
-        await Assert.That((result.Totals.Members, result.Totals.MembersCovered)).IsEqualTo((10, 9));
+        await Assert.That(result.Coverage.Entries.Count(static entry => entry.Code == "x86-uncovered-bytes")).IsEqualTo(9);
+        await Assert.That(result.Coverage.Entries.Count(static entry => entry.Code == "x86-unsupported-opcode")).IsEqualTo(2);
+        await Assert.That((result.Totals.Members, result.Totals.MembersCovered)).IsEqualTo((10, 7));
         await Assert.That(result.Coverage.IsComplete).IsFalse();
+    }
+
+    [Test]
+    public async Task SegmentControlAndDebugRegisters_AreUnsupportedOpcodesNotFacts() {
+        byte[] code = [0x66, 0x8E, 0xD8, 0x0F, 0x22, 0xC0, 0x0F, 0x23, 0xC0];
+        var bytes = X86Fixtures.Elf(code, [new("f", 0, code.Length)]);
+
+        var result = FrontEnd.Ingest(Request(("regs.elf", bytes)));
+
+        await Assert.That(result.Conversions).IsEmpty();
+        var entries = result.Coverage.Entries;
+        await Assert.That(entries.Count).IsEqualTo(3);
+        await Assert.That(entries.All(static entry => entry.Code == "x86-unsupported-opcode"
+            && entry.Kind == CoverageEntryKind.ConstructNotWalked && entry.Member == "f")).IsTrue();
+        await Assert.That(entries.Select(static entry => ((SourceRange)entry.Span!).Offset).ToArray())
+            .IsEquivalentTo(new[] { 0x100L, 0x103L, 0x106L });
+        await Assert.That(result.Coverage.IsComplete).IsFalse();
+    }
+
+    [Test]
+    public async Task ExecutableBytesOutsideSizedFunctionSymbols_AreLedgerEntries() {
+        byte[] code = [0xC3, 0x0F, 0x22, 0xC0, 0xC3];
+        var bytes = X86Fixtures.Elf(code, [new("f", 0, 1), new("g", 1, 0)]);
+
+        var result = FrontEnd.Ingest(Request(("gap.elf", bytes)));
+
+        await Assert.That(result.Conversions).IsEmpty();
+        var entry = result.Coverage.Entries.Single();
+        await Assert.That((entry.Kind, entry.Code, entry.Construct)).IsEqualTo(
+            (CoverageEntryKind.ConstructNotWalked, "x86-uncovered-bytes", "function symbols"));
+        await Assert.That(entry.Member is null).IsTrue();
+        var range = (SourceRange)entry.Span!;
+        await Assert.That((range.Document, range.Offset, range.Length)).IsEqualTo(("gap.elf", 0x101L, 4L));
+        await Assert.That(result.Coverage.IsComplete).IsFalse();
+    }
+
+    [Test]
+    public async Task DivisionAndFarReturn_AreUnsupportedNotSilentlyCovered() {
+        byte[] code = [0xF7, 0xF1, 0xF7, 0xF9, 0xCB];
+        var bytes = X86Fixtures.Elf(code, [new("f", 0, code.Length)]);
+
+        var result = FrontEnd.Ingest(Request(("div.elf", bytes)));
+
+        await Assert.That(result.Conversions).IsEmpty();
+        var entries = result.Coverage.Entries;
+        await Assert.That(entries.Count).IsEqualTo(3);
+        await Assert.That(entries.Select(static entry => entry.Code).ToArray()).IsEquivalentTo(new[] {
+            "x86-unsupported-opcode", "x86-unsupported-opcode", "x86-unsupported-mnemonic",
+        });
+        await Assert.That(entries.Select(static entry => ((SourceRange)entry.Span!).Offset).ToArray())
+            .IsEquivalentTo(new[] { 0x100L, 0x102L, 0x104L });
+        await Assert.That(result.Coverage.IsComplete).IsFalse();
+    }
+
+    [Test]
+    public async Task LeaInto16BitRegister_ReportsExplicitTruncationAndCategory() {
+        byte[] code = [0x66, 0x8D, 0x04, 0x18];
+        var bytes = X86Fixtures.Elf(code, [new("f", 0, code.Length)]);
+
+        var result = FrontEnd.Ingest(Request(("lea16.elf", bytes)));
+
+        var truncate = result.Conversions.Single(static fact => fact.Category == "x86.truncate");
+        await Assert.That((truncate.SourceType, truncate.TargetType, truncate.IsImplicit, truncate.Site))
+            .IsEqualTo(("r64", "r16", false, "x86.instruction"));
+        await Assert.That(truncate.Traits).IsEqualTo(Poly.Interpretation.Analysis.Semantics.ConversionTraits.Lossy);
+        await Assert.That(result.Conversions.Any(static fact => fact.Category == "x86.partial-register-write"
+            && fact.SourceType == "r16" && fact.TargetType == "r64")).IsTrue();
+    }
+
+    [Test]
+    public async Task AddressSize32WithoutBaseOrIndex_ReportsAddressTruncation() {
+        byte[] code = [0x67, 0x8B, 0x04, 0x25, 0x00, 0x00, 0x00, 0x00];
+        var bytes = X86Fixtures.Elf(code, [new("f", 0, code.Length)]);
+
+        var result = FrontEnd.Ingest(Request(("addr32.elf", bytes)));
+
+        var address = result.Conversions.Single(static fact => fact.Category == "x86.address-size-truncation");
+        await Assert.That((address.SourceType, address.TargetType, address.IsImplicit, address.Site))
+            .IsEqualTo(("r64", "r32", true, "x86.address"));
+        await Assert.That(address.Traits).IsEqualTo(Poly.Interpretation.Analysis.Semantics.ConversionTraits.Lossy);
     }
 
     [Test]

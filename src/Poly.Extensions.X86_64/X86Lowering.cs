@@ -76,10 +76,12 @@ internal static class X86Lowering {
                     break;
                 case X86Mnemonic.Lea:
                     if (ops is [var leaDest, var leaSource] && leaDest.IsRegister && leaSource.IsMemory) {
-                        if (leaDest.Register!.Bits == 32 && leaSource.Memory!.AddressBits == 64)
+                        var destinationBits = leaDest.Register!.Bits;
+                        var addressBits = leaSource.Memory!.AddressBits;
+                        if (destinationBits < addressBits)
                             Explicit(statements, range, member, X86Sites.Instruction,
-                                "r64", "r32", "r64", leaDest.Register.Name);
-                        RegisterWrite(statements, range, member, leaDest.Register!);
+                                $"r{addressBits}", $"r{destinationBits}", $"r{addressBits}", leaDest.Register.Name);
+                        RegisterWrite(statements, range, member, leaDest.Register);
                     }
                     break;
                 case X86Mnemonic.Cbw:

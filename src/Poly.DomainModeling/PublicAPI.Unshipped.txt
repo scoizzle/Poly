@@ -5032,6 +5032,33 @@ Poly.DomainModeling.Compile.PackageRequirement.Version.get -> string!
 Poly.DomainModeling.Compile.PackageRequirement.Version.init -> void
 static Poly.DomainModeling.Compile.PackageRequirement.operator !=(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool
 static Poly.DomainModeling.Compile.PackageRequirement.operator ==(Poly.DomainModeling.Compile.PackageRequirement? left, Poly.DomainModeling.Compile.PackageRequirement? right) -> bool
+
+*REMOVED*Poly.DomainModeling.Evolution.AddContractFieldMapChange.AddContractFieldMapChange(string! BindingName, Poly.DomainModeling.Ontology.Contract.ContractFieldMap! FieldMap) -> void
+*REMOVED*Poly.DomainModeling.Evolution.AddContractFieldMapChange.Deconstruct(out string! BindingName, out Poly.DomainModeling.Ontology.Contract.ContractFieldMap! FieldMap) -> void
+*REMOVED*Poly.DomainModeling.Evolution.AddContractFieldMapChange.FieldMap.get -> Poly.DomainModeling.Ontology.Contract.ContractFieldMap!
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractBinding.ContractBinding(string! Name, string! ContractName, string! EndpointName, string! ActionName, string! LocalParameterName, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractFieldMap!>! FieldMaps) -> void
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractBinding.Deconstruct(out string! Name, out string! ContractName, out string! EndpointName, out string! ActionName, out string! LocalParameterName, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractFieldMap!>! FieldMaps) -> void
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractBinding.FieldMaps.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractFieldMap!>!
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractFieldMap
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractFieldMap.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractFieldMap!
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractFieldMap.ContractFieldMap(string! RemoteFieldName, string! LocalFieldName) -> void
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractFieldMap.Deconstruct(out string! RemoteFieldName, out string! LocalFieldName) -> void
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractFieldMap.Equals(Poly.DomainModeling.Ontology.Contract.ContractFieldMap? other) -> bool
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractFieldMap.LocalFieldName.get -> string!
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractFieldMap.LocalFieldName.init -> void
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractFieldMap.RemoteFieldName.get -> string!
+*REMOVED*Poly.DomainModeling.Ontology.Contract.ContractFieldMap.RemoteFieldName.init -> void
+*REMOVED*override Poly.DomainModeling.Ontology.Contract.ContractFieldMap.Equals(object? obj) -> bool
+*REMOVED*override Poly.DomainModeling.Ontology.Contract.ContractFieldMap.GetHashCode() -> int
+*REMOVED*override Poly.DomainModeling.Ontology.Contract.ContractFieldMap.ToString() -> string!
+*REMOVED*static Poly.DomainModeling.Ontology.Contract.ContractFieldMap.operator !=(Poly.DomainModeling.Ontology.Contract.ContractFieldMap? left, Poly.DomainModeling.Ontology.Contract.ContractFieldMap? right) -> bool
+*REMOVED*static Poly.DomainModeling.Ontology.Contract.ContractFieldMap.operator ==(Poly.DomainModeling.Ontology.Contract.ContractFieldMap? left, Poly.DomainModeling.Ontology.Contract.ContractFieldMap? right) -> bool
+Poly.DomainModeling.Evolution.AddContractFieldMapChange.Deconstruct(out string! BindingName, out Poly.Interpretation.Contracts.ContractFieldMap! FieldMap) -> void
+Poly.DomainModeling.Evolution.AddContractFieldMapChange.FieldMap.get -> Poly.Interpretation.Contracts.ContractFieldMap!
+Poly.DomainModeling.Ontology.Contract.ContractBinding.Deconstruct(out string! Name, out string! ContractName, out string! EndpointName, out string! ActionName, out string! LocalParameterName, out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMap!>! FieldMaps) -> void
+Poly.DomainModeling.Ontology.Contract.ContractBinding.FieldMaps.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMap!>!
+Poly.DomainModeling.Ontology.Contract.ContractBinding.ContractBinding(string! Name, string! ContractName, string! EndpointName, string! ActionName, string! LocalParameterName, System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMap!>! FieldMaps) -> void
+Poly.DomainModeling.Evolution.AddContractFieldMapChange.AddContractFieldMapChange(string! BindingName, Poly.Interpretation.Contracts.ContractFieldMap! FieldMap) -> void
 Poly.DomainModeling.Queries.DomainDeadIssue
 Poly.DomainModeling.Queries.DomainDeadIssue.<Clone>$() -> Poly.DomainModeling.Queries.DomainDeadIssue!
 Poly.DomainModeling.Queries.DomainDeadIssue.Deconstruct(out string! Kind, out string! Entity, out string? Stage, out string? Property, out string! ElementPath, out string! Message) -> void

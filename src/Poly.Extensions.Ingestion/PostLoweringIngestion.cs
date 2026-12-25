@@ -1,6 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 using Poly.Introspection;
 
 namespace Poly.Extensions.Ingestion;
@@ -40,13 +41,17 @@ public static partial class PostLoweringIngestion {
     /// <param name="includeExplicit">True to state the conversions the source writes too.</param>
     /// <param name="includeConversion">The front end's own rule for which recorded conversions become facts, when it has one.</param>
     /// <param name="failureSites">Where each failure path happens, by its node; a failure with no site is a ledger entry.</param>
+    /// <param name="extraContractFields">Contract fields that a front end derives outside the tree, such as schema columns.</param>
+    /// <param name="contractFieldUnsitedCode">The coverage code for a contract field whose node has no usable source location.</param>
     public static IngestResult Ingest(
         Node root, ITypeSystem typeSystem, IEnumerable<INodeAnalyzer> analyzers,
         IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite> sites,
         SourcePackage package, string producer, IEnumerable<CoverageLedgerEntry> ledger,
         Func<CoverageLedger, int?>? members = null, bool includeExplicit = false,
         Func<ConversionMetadata, bool>? includeConversion = null,
-        IReadOnlyDictionary<NodeId, ConversionSite>? failureSites = null) {
+        IReadOnlyDictionary<NodeId, ConversionSite>? failureSites = null,
+        IEnumerable<ContractFieldFact>? extraContractFields = null,
+        string contractFieldUnsitedCode = "tree-unsited") {
         ArgumentNullException.ThrowIfNull(root);
         ArgumentNullException.ThrowIfNull(typeSystem);
         ArgumentNullException.ThrowIfNull(analyzers);
@@ -93,6 +98,9 @@ public static partial class PostLoweringIngestion {
         }
 
         var entries = new List<CoverageLedgerEntry>(ledger);
+        var contractFields = ContractFields(analysis, package.Language, fallbackDocument: null, entries, contractFieldUnsitedCode);
+        if (extraContractFields is not null)
+            contractFields.AddRange(extraContractFields);
         var failureFacts = new List<FailurePathFact>();
         var catalog = analysis.GetModuleMetadata<FailurePathCatalogMetadata>();
         var resolution = catalog is null ? null : FailurePathSummarizer.Resolve([catalog]);
@@ -109,6 +117,29 @@ public static partial class PostLoweringIngestion {
 
         var coverage = new CoverageLedger(entries);
         return new IngestResult(package, producer, conversions, coverage, members?.Invoke(coverage),
-            failureFacts, findings, callables);
+            failureFacts, findings, callables, contractFields: contractFields);
+    }
+
+    private static List<ContractFieldFact> ContractFields(
+        AnalysisResult analysis, string language, string? fallbackDocument, List<CoverageLedgerEntry> unsited,
+        string unsitedCode) {
+        var facts = new List<ContractFieldFact>();
+        foreach (var field in analysis.GetContractFields()) {
+            var document = field.Document ?? fallbackDocument;
+            var location = field.Node.Location;
+            if (document is null
+                || location is not { Line: > 0, Column: > 0 } located
+                || (located.HasEndPosition
+                    && (located.EndLine < located.Line
+                        || (located.EndLine == located.Line && located.EndColumn < located.Column)))) {
+                unsited.Add(new CoverageLedgerEntry(
+                    CoverageEntryKind.ConstructNotWalked, "contract-field", unsitedCode, document, null,
+                    field.Field.Origin.Member));
+                continue;
+            }
+            facts.Add(new ContractFieldFact(
+                language, SourceSpan.From(document, located), field.Field, field.Supported, field.GapCode));
+        }
+        return facts;
     }
 }

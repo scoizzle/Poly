@@ -1,4 +1,5 @@
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 
 namespace Poly.Extensions.Ingestion;
 
@@ -15,10 +16,14 @@ public sealed class IngestResult {
     /// <param name="failures">Every failure-path finding found, in any order.</param>
     /// <param name="findings">Every analysis finding (diagnostic-backed conversions and failure paths), in any order.</param>
     /// <param name="callables">Every source callable summary, in any order.</param>
+    /// <param name="boundaryCandidates">Every boundary command sink candidate, in any order.</param>
+    /// <param name="contractFields">Every contract field declaration, in any order.</param>
+    /// <param name="dataContracts">Every derived data-contract disagreement, in any order.</param>
     public IngestResult(
         SourcePackage package, string producer, IEnumerable<ConversionFact> conversions, CoverageLedger coverage,
         int? members = null, IEnumerable<FailurePathFact>? failures = null, IEnumerable<AnalysisFinding>? findings = null,
-        IEnumerable<CallableFact>? callables = null, IEnumerable<BoundaryCandidateFact>? boundaryCandidates = null) {
+        IEnumerable<CallableFact>? callables = null, IEnumerable<BoundaryCandidateFact>? boundaryCandidates = null,
+        IEnumerable<ContractFieldFact>? contractFields = null, IEnumerable<DataContractFact>? dataContracts = null) {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(producer);
         ArgumentNullException.ThrowIfNull(conversions);
@@ -28,7 +33,9 @@ public sealed class IngestResult {
         Coverage = coverage;
         Conversions = Number(package, conversions);
         Failures = NumberFailures(package, failures);
-        Findings = NumberFindings(package, findings, Conversions, Failures);
+        ContractFields = NumberContractFields(package, contractFields);
+        DataContracts = NumberDataContracts(package, dataContracts);
+        Findings = NumberFindings(package, findings, Conversions, Failures, ContractFields, DataContracts);
         Callables = NumberCallables(package, callables);
         BoundaryCandidates = NumberBoundaryCandidates(package, boundaryCandidates);
         Diagnostics = [.. Findings.Select(AnalysisDiagnostic.From)];
@@ -42,6 +49,8 @@ public sealed class IngestResult {
     public IReadOnlyList<AnalysisFinding> Findings { get; }
     public IReadOnlyList<CallableFact> Callables { get; }
     public IReadOnlyList<BoundaryCandidateFact> BoundaryCandidates { get; }
+    public IReadOnlyList<ContractFieldFact> ContractFields { get; }
+    public IReadOnlyList<DataContractFact> DataContracts { get; }
     /// <summary>The standard diagnostic projection of <see cref="Findings"/>, always the same length and order.</summary>
     public IReadOnlyList<AnalysisDiagnostic> Diagnostics { get; }
     public CoverageLedger Coverage { get; }
@@ -110,20 +119,144 @@ public sealed class IngestResult {
     }
 
 
+    private static IReadOnlyList<ContractFieldFact> NumberContractFields(
+        SourcePackage package, IEnumerable<ContractFieldFact>? contractFields) {
+        if (contractFields is null)
+            return [];
+        var documents = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var facts = new List<ContractFieldFact>();
+        foreach (var fact in contractFields.Order(ContractFieldContentOrder)) {
+            if (fact.Language != package.Language)
+                throw new ArgumentException($"A '{fact.Language}' contract field is not from a '{package.Language}' package.", nameof(contractFields));
+            if (fact.Span is not null && !documents.Contains(fact.Span.Document))
+                throw new ArgumentException($"The package does not list '{fact.Span.Document}'.", nameof(contractFields));
+            var first = fact.WithOccurrence(0);
+            var occurrence = occurrences.GetValueOrDefault(first.Id);
+            occurrences[first.Id] = occurrence + 1;
+            facts.Add(first.WithOccurrence(occurrence));
+        }
+        return [.. facts];
+    }
+
+    private static readonly Comparer<ContractFieldFact> ContractFieldContentOrder =
+        Comparer<ContractFieldFact>.Create(static (left, right) => {
+            var order = CompareNullableSpan(left.Span, right.Span);
+            if (order != 0)
+                return order;
+            order = CompareContractField(left.Field, right.Field);
+            if (order != 0)
+                return order;
+            order = CompareText((left.Language, right.Language),
+                (left.Supported.ToString(), right.Supported.ToString()), (left.GapCode, right.GapCode));
+            return order != 0 ? order : left.Occurrence.CompareTo(right.Occurrence);
+        });
+
+    private static int CompareNullableSpan(SourceSpan? left, SourceSpan? right) => (left, right) switch {
+        (null, null) => 0,
+        (null, _) => -1,
+        (_, null) => 1,
+        var (a, b) => SourceSpan.Compare(a, b),
+    };
+
+    private static int CompareContractField(ContractField left, ContractField right) {
+        var order = left.Origin.Role.CompareTo(right.Origin.Role);
+        if (order != 0)
+            return order;
+        order = CompareText(
+            (left.Origin.Identity, right.Origin.Identity), (left.Name, right.Name),
+            (left.Type.TypeSystem, right.Type.TypeSystem), (left.Type.Name, right.Type.Name));
+        if (order != 0)
+            return order;
+        order = left.Type.Family.CompareTo(right.Type.Family);
+        if (order != 0)
+            return order;
+        order = Nullable.Compare(left.Bounds.Length, right.Bounds.Length);
+        if (order != 0)
+            return order;
+        order = left.Bounds.Unit.CompareTo(right.Bounds.Unit);
+        if (order != 0)
+            return order;
+        order = Nullable.Compare(left.Bounds.Precision, right.Bounds.Precision);
+        if (order != 0)
+            return order;
+        order = Nullable.Compare(left.Bounds.Scale, right.Bounds.Scale);
+        if (order != 0)
+            return order;
+        order = left.Nullability.CompareTo(right.Nullability);
+        if (order != 0)
+            return order;
+        order = CompareText(
+            (left.Origin.Container, right.Origin.Container), (left.Origin.Member, right.Origin.Member),
+            (left.Origin.Column?.Owner, right.Origin.Column?.Owner),
+            (left.Origin.Column?.Table, right.Origin.Column?.Table),
+            (left.Origin.Column?.Column, right.Origin.Column?.Column),
+            (left.Origin.AnchorReference, right.Origin.AnchorReference));
+        return order != 0 ? order : left.Origin.ExplicitNotNull.CompareTo(right.Origin.ExplicitNotNull);
+    }
+
+    private static IReadOnlyList<DataContractFact> NumberDataContracts(
+        SourcePackage package, IEnumerable<DataContractFact>? dataContracts) {
+        if (dataContracts is null)
+            return [];
+        var documents = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);
+        var occurrences = new Dictionary<string, int>(StringComparer.Ordinal);
+        var facts = new List<DataContractFact>();
+        foreach (var fact in dataContracts.Order(DataContractContentOrder)) {
+            var providerAnchored = fact.Provider is { } provider
+                && provider.Language == fact.Language && provider.Document == fact.Span.Document;
+            if (fact.Language != package.Language && !providerAnchored)
+                throw new ArgumentException(
+                    $"A '{fact.Language}' data contract is not from a '{package.Language}' package and is not anchored by a matching provider.",
+                    nameof(dataContracts));
+            if (!documents.Contains(fact.Span.Document) && !providerAnchored)
+                throw new ArgumentException($"The package does not list '{fact.Span.Document}'.", nameof(dataContracts));
+            var first = fact.WithOccurrence(0);
+            var occurrence = occurrences.GetValueOrDefault(first.Id);
+            occurrences[first.Id] = occurrence + 1;
+            facts.Add(first.WithOccurrence(occurrence));
+        }
+        return [.. facts];
+    }
+
+    private static readonly Comparer<DataContractFact> DataContractContentOrder =
+        Comparer<DataContractFact>.Create(static (left, right) => {
+            var order = SourceSpan.Compare(left.Span, right.Span);
+            if (order != 0)
+                return order;
+            order = left.Dimension.CompareTo(right.Dimension);
+            if (order != 0)
+                return order;
+            order = left.Kind.CompareTo(right.Kind);
+            if (order != 0)
+                return order;
+            order = CompareText((left.Site, right.Site), (left.Member, right.Member),
+                (left.Local.Origin.Identity, right.Local.Origin.Identity),
+                (left.Remote.Origin.Identity, right.Remote.Origin.Identity));
+            return order != 0 ? order : left.Occurrence.CompareTo(right.Occurrence);
+        });
+
     private static IReadOnlyList<AnalysisFinding> NumberFindings(
         SourcePackage package, IEnumerable<AnalysisFinding>? findings, IReadOnlyList<ConversionFact> conversions,
-        IReadOnlyList<FailurePathFact> failures) {
+        IReadOnlyList<FailurePathFact> failures, IReadOnlyList<ContractFieldFact> contractFields,
+        IReadOnlyList<DataContractFact> dataContracts) {
         if (findings is null)
             return [];
         var documents = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);
-        var factIds = conversions.Select(static fact => fact.Id).Concat(failures.Select(static fact => fact.Id))
+        var factIds = conversions.Select(static fact => fact.Id)
+            .Concat(failures.Select(static fact => fact.Id))
+            .Concat(contractFields.Select(static fact => fact.Id))
+            .Concat(dataContracts.Select(static fact => fact.Id))
             .ToHashSet(StringComparer.Ordinal);
         var seen = new HashSet<string>(StringComparer.Ordinal);
         var ordered = new List<AnalysisFinding>();
         foreach (var finding in findings.Order(FindingOrder)) {
-            if (finding.Language != package.Language)
+            var providerAnchored = finding.FactKind == AnalysisFactKinds.DataContract
+                && finding.ContractProvider is { } provider
+                && provider.Language == finding.Language && provider.Document == finding.Span.Document;
+            if (finding.Language != package.Language && !providerAnchored)
                 throw new ArgumentException($"A '{finding.Language}' finding is not from a '{package.Language}' package.", nameof(findings));
-            if (!documents.Contains(finding.Span.Document))
+            if (!documents.Contains(finding.Span.Document) && !providerAnchored)
                 throw new ArgumentException($"The package does not list '{finding.Span.Document}'.", nameof(findings));
             if (!factIds.Contains(finding.Id))
                 throw new ArgumentException($"Finding '{finding.Id}' names no fact of the package.", nameof(findings));

@@ -48,10 +48,14 @@ public static partial class PostLoweringIngestion {
     /// is a <c>too-complex</c> or <c>lowering-failed</c> ledger entry and is left out, while the rest of the package
     /// still reports.
     /// </summary>
+    /// <param name="extraContractFields">Contract fields that a front end derives outside the trees, such as schema columns.</param>
+    /// <param name="contractFieldUnsitedCode">The coverage code for a contract field whose node has no usable source location.</param>
     public static PostLoweringPackageResult IngestPackage(
         IReadOnlyList<PostLoweringDocument> documents, ITypeSystem typeSystem, SourcePackage package,
         string producer, IEnumerable<CoverageLedgerEntry> ledger, Func<CoverageLedger, int?>? members = null,
         bool includeExplicit = false, Func<ConversionMetadata, bool>? includeConversion = null,
+        IEnumerable<ContractFieldFact>? extraContractFields = null,
+        string contractFieldUnsitedCode = "tree-unsited",
         CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(documents);
         ArgumentNullException.ThrowIfNull(typeSystem);
@@ -65,6 +69,7 @@ public static partial class PostLoweringIngestion {
         var findings = new List<AnalysisFinding>[documents.Count];
         var boundaries = new List<BoundaryCandidateFact>[documents.Count];
         var unsited = new List<CoverageLedgerEntry>[documents.Count];
+        var contractFields = new List<ContractFieldFact>[documents.Count];
         for (var i = 0; i < documents.Count; i++) {
             cancellationToken.ThrowIfCancellationRequested();
             conversions[i] = [];
@@ -72,6 +77,7 @@ public static partial class PostLoweringIngestion {
             findings[i] = [];
             boundaries[i] = [];
             unsited[i] = [];
+            contractFields[i] = [];
             var document = documents[i] ?? throw new ArgumentException("A package document is missing.", nameof(documents));
             ArgumentException.ThrowIfNullOrWhiteSpace(document.Document, nameof(document));
             ArgumentNullException.ThrowIfNull(document.Root, nameof(document));
@@ -89,6 +95,8 @@ public static partial class PostLoweringIngestion {
                 continue;
             }
             var analysis = analyses[i]!;
+            contractFields[i] = ContractFields(
+                analysis, package.Language, document.Document, unsited[i], contractFieldUnsitedCode);
             var diagnostics = new Dictionary<NodeId, Queue<Poly.AbstractSyntax.Analysis.Diagnostic>>();
             foreach (var diagnostic in analysis.Diagnostics.Where(static item => item.Code == "CNV0001")) {
                 if (!diagnostics.TryGetValue(diagnostic.Node.Id, out var queue))
@@ -197,6 +205,9 @@ public static partial class PostLoweringIngestion {
         var allFailures = new List<FailurePathFact>();
         var allFindings = new List<AnalysisFinding>();
         var allBoundaries = new List<BoundaryCandidateFact>();
+        var allContractFields = new List<ContractFieldFact>();
+        if (extraContractFields is not null)
+            allContractFields.AddRange(extraContractFields);
         for (var i = 0; i < documents.Count; i++) {
             cancellationToken.ThrowIfCancellationRequested();
             entries.AddRange(unsited[i]);
@@ -206,10 +217,11 @@ public static partial class PostLoweringIngestion {
             allFailures.AddRange(failures[i]);
             allFindings.AddRange(findings[i]);
             allBoundaries.AddRange(boundaries[i]);
+            allContractFields.AddRange(contractFields[i]);
         }
         var coverage = new CoverageLedger(entries);
         var result = new IngestResult(package, producer, allConversions, coverage, members?.Invoke(coverage),
-            allFailures, allFindings, callables, allBoundaries);
+            allFailures, allFindings, callables, allBoundaries, contractFields: allContractFields);
         return new PostLoweringPackageResult(result, documentResults);
 
         void AddFailure(int index, FailurePathMetadata failure) {

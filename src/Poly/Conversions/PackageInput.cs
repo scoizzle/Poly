@@ -29,6 +29,8 @@ internal sealed record PackageInput(string Path) {
     internal IReadOnlyList<string> Defines { get; init; } = [];
     internal IReadOnlyList<string> Schemas { get; init; } = [];
     internal string? LengthSemantics { get; init; }
+    /// <summary>When true, a C# package may carry schema files through the shared request path (data-contract analysis).</summary>
+    internal bool AllowSchemas { get; init; }
 
     /// <summary>When set, package source files are read only from inside it, and a project is evaluated only with <see cref="CodeRoot.AllowProjectEvaluation"/>; evaluation itself can read imports and referenced projects outside it.</summary>
     internal CodeRoot? Within { get; init; }
@@ -49,9 +51,9 @@ internal sealed record PackageInput(string Path) {
                 return (language, PlSqlRequest(full, isDirectory, schemas));
             if (language == X86_64)
                 return (language, X86_64Request(full, isDirectory));
-            if (Schemas.Count > 0 || LengthSemantics is not null)
+            if ((Schemas.Count > 0 || LengthSemantics is not null) && !AllowSchemas)
                 throw new PackageInputException("--schema and --length-semantics are for PL/SQL.");
-            return (language, await CSharpRequestAsync(full, isDirectory, cancellationToken));
+            return (language, await CSharpRequestAsync(full, isDirectory, schemas, cancellationToken));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
             throw new PackageInputException(ex.Message);
@@ -127,7 +129,9 @@ internal sealed record PackageInput(string Path) {
         return Request(full, isDirectory, documents, schemas, options, "PL/SQL");
     }
 
-    private async Task<SourcePackageRequest> CSharpRequestAsync(string full, bool isDirectory, CancellationToken cancellationToken) {
+    private async Task<SourcePackageRequest> CSharpRequestAsync(
+        string full, bool isDirectory, List<string> schemas, CancellationToken cancellationToken) {
+        var schemaReferences = AllowSchemas ? schemas : [];
         var extension = isDirectory ? "" : System.IO.Path.GetExtension(full).ToLowerInvariant();
         if (extension == ".csproj") {
             if (Within is { AllowProjectEvaluation: false })
@@ -140,7 +144,8 @@ internal sealed record PackageInput(string Path) {
             if (Within is not null)
                 RestrictEvaluatedInputs(project.Options);
             return Request(System.IO.Path.GetFileNameWithoutExtension(full), System.IO.Path.GetDirectoryName(full)!,
-                project.Documents, project.References, project.Options, ".cs");
+                project.Documents, project.References, project.Options, ".cs",
+                schemaReferences: schemaReferences);
         }
         if (Framework is not null)
             throw new PackageInputException("--framework is for a .csproj.");
@@ -154,18 +159,20 @@ internal sealed record PackageInput(string Path) {
         Add(options, "LangVersion", LangVersion);
         Add(options, "DefineConstants", string.Join(';', Defines));
         Add(options, "GlobalUsings", GlobalUsings(isDirectory ? full : System.IO.Path.GetDirectoryName(full)!, isDirectory));
-        return Request(full, isDirectory, documents, Assemblies(), options, ".cs");
+        return Request(full, isDirectory, documents, Assemblies(), options, ".cs",
+            schemaReferences: schemaReferences);
     }
 
     private SourcePackageRequest Request(
-        string full, bool isDirectory, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options, string kind) {
+        string full, bool isDirectory, IEnumerable<string> documents, IEnumerable<string> references,
+        Dictionary<string, string> options, string kind, IEnumerable<string>? schemaReferences = null) {
         var root = isDirectory ? full : System.IO.Path.GetDirectoryName(full)!;
         var name = System.IO.Path.GetFileName(full);
         var paths = documents.Select(file => System.IO.Path.GetRelativePath(root, file)).ToList();
         // A package path takes a backslash for a separator everywhere, so such a name would open another file.
         if (System.IO.Path.DirectorySeparatorChar != '\\' && paths.Find(static path => path.Contains('\\')) is { } misread)
             throw new PackageInputException($"a file name that holds a backslash cannot be read: {misread}");
-        return Request(name.Length > 0 ? name : full, root, paths, references, options, kind);
+        return Request(name.Length > 0 ? name : full, root, paths, references, options, kind, schemaReferences);
     }
 
     /// <summary>A file that was found, not asked for: its link may lead out of <see cref="Within"/>.</summary>
@@ -210,11 +217,13 @@ internal sealed record PackageInput(string Path) {
     }
 
     private SourcePackageRequest Request(
-        string id, string root, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options, string kind) {
+        string id, string root, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options,
+        string kind, IEnumerable<string>? schemaReferences = null) {
         options["IncludeExplicit"] = "true";
         SourcePackageRequest request;
         try {
-            request = new(id, root, documents, references: references, options: options);
+            request = new(id, root, documents, references: references, options: options,
+                schemaReferences: schemaReferences ?? []);
         }
         catch (ArgumentException ex) {
             // A name that this file system allows and a package path does not, such as C:a.cs.

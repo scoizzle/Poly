@@ -67,6 +67,11 @@ public class OverloadSweepTests {
          "  errors: 1\n",
          "#1445 1a: the refused user ToString test now keeps the class and the top-level call in one literal, so the "
          + "sweep records its analysis error instead of a clean unit; no production overload winner changed"),
+        ("poly file docs/probes/scratch-2026-10-14/fleet.poly",
+         "  errors: 0\n",
+         "  errors: 0\n  System.OverflowException.ctor(System.String)\n",
+         "#624: the policy body has no DomainResult channel, so its lowered overflow guard throws OverflowException "
+         + "on both hosts; no overload winner changed"),
     ];
 
     /// <summary>
@@ -81,6 +86,18 @@ public class OverloadSweepTests {
         ("System.IFormattable.ToString(System.String,System.IFormatProvider)",
          "#847: the C#-aligned overload resolver binds the null-literal format argument in RuntimeSupport PortSupport's "
          + "IFormattable key-part formatting; support-scaffold-only (no module-level site emits IFormattable.ToString)"),
+        ("System.Nullable`1[[System.Int64, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_HasValue()",
+         "#624: ArithmeticOverflow nullable overloads read Nullable<T>.HasValue/Value in the generated support scaffold; "
+         + "support-scaffold-only single-overload Nullable<T> members"),
+        ("System.Nullable`1[[System.Int64, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
+         "#624: ArithmeticOverflow nullable overloads read Nullable<T>.HasValue/Value in the generated support scaffold; "
+         + "support-scaffold-only single-overload Nullable<T> members"),
+        ("System.Nullable`1[[System.Decimal, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_HasValue()",
+         "#624: ArithmeticOverflow nullable overloads read Nullable<T>.HasValue/Value in the generated support scaffold; "
+         + "support-scaffold-only single-overload Nullable<T> members"),
+        ("System.Nullable`1[[System.Decimal, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
+         "#624: ArithmeticOverflow nullable overloads read Nullable<T>.HasValue/Value in the generated support scaffold; "
+         + "support-scaffold-only single-overload Nullable<T> members"),
     ];
 
     /// <summary>

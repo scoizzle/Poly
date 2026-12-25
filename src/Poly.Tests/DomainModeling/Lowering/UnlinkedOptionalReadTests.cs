@@ -364,6 +364,201 @@ public class UnlinkedOptionalReadTests {
         await Assert.That(linked[^1].State["Limited"]).IsEqualTo("-5");
     }
 
+    /// <summary>
+    /// The existing <c>SnapshotArith</c> action row: an optional Number target stores absent when
+    /// the arithmetic reads through an unlinked hop, on both hosts, without dereferencing the hop.
+    /// </summary>
+    [Test]
+    public async Task Assign_SnapshotArith_UnlinkedHop_StoresAbsent_OnBothHosts() {
+        var scenario = ParityScenario.FromDsl(AssignDsl, "UnlinkedSnapshotArith");
+        var outcomes = await scenario.AssertAgree(side => {
+            side.Create("Customer", ("MustScore", 7L));
+            side.Invoke("SnapshotArith");
+        });
+
+        await Assert.That(outcomes[^1].Success).IsTrue()
+            .Because($"{outcomes[^1].FailureKind} {outcomes[^1].Message}");
+        await Assert.That(outcomes[^1].State["Seen"]).IsNull();
+    }
+
+    const string HopArithmeticDsl = """
+        domain HopArithmetic
+        Advisor: entity { Score: Number }
+        Customer: entity {
+          Flag: Boolean default(false)
+          Before: Number
+          Seen: Number optional
+          MustScore: Number
+          advisor: Advisor optional
+          AddSeen: action { assign Before to 99 assign Seen to advisor Score + 1 }
+          NegSeen: action { assign Before to 99 assign Seen to -(advisor Score) }
+          DivSeen: action { assign Before to 99 assign Seen to 100 / advisor Score }
+          ModSeen: action { assign Before to 99 assign Seen to 100 % advisor Score }
+          MatchAddSeen: action { assign Before to 99 assign Seen to match { Flag -> advisor Score + 1, else -> 5 } }
+          MatchAddForce: action { assign Before to 99 assign MustScore to match { Flag -> advisor Score + 1, else -> 5 } }
+        }
+        """;
+
+    /// <summary>
+    /// Arithmetic through an unlinked hop is lifted to absent: <c>+</c>, unary <c>-</c>, <c>/</c>
+    /// and <c>%</c> into an optional target store absent and never dereference the missing hop, on
+    /// both hosts. A linked hop gives each operation its real value.
+    /// </summary>
+    [Test]
+    public async Task Assign_ArithmeticThroughUnlinkedHop_StoresAbsent_OnBothHosts() {
+        var scenario = ParityScenario.FromDsl(HopArithmeticDsl, "UnlinkedHopArithmeticAssign");
+        var actions = new[] { "AddSeen", "NegSeen", "DivSeen", "ModSeen" };
+        var unlinked = await scenario.AssertAgree(side => {
+            side.Create("Customer", ("Before", 1L), ("MustScore", 7L));
+            foreach (var action in actions)
+                side.Invoke(action);
+        });
+
+        for (var i = 0; i < actions.Length; i++) {
+            var outcome = Step(unlinked, "invoke " + actions[i]);
+            await Assert.That(outcome.Success).IsTrue()
+                .Because($"{actions[i]}: {outcome.FailureKind} {outcome.Message}");
+            await Assert.That(outcome.State["Seen"]).IsNull();
+        }
+
+        var linked = await scenario.AssertAgree(side => {
+            var advisor = side.Create("Advisor", ("Score", 3L));
+            side.Create("Customer", ("Before", 1L), ("MustScore", 7L), ("advisor", advisor));
+            foreach (var action in actions)
+                side.Invoke(action);
+        });
+        var expected = new[] { "4", "-3", "33", "1" };
+        for (var i = 0; i < actions.Length; i++) {
+            var outcome = Step(linked, "invoke " + actions[i]);
+            await Assert.That(outcome.Success).IsTrue()
+                .Because($"{actions[i]}: {outcome.FailureKind} {outcome.Message}");
+            await Assert.That(outcome.State["Seen"]).IsEqualTo(expected[i]);
+        }
+    }
+
+    /// <summary>
+    /// A policy comparison over arithmetic through an unlinked hop answers the absent rule
+    /// (false), never running the division/modulo/add guard or dereferencing the missing hop.
+    /// A linked hop evaluates the real comparison.
+    /// </summary>
+    [Test]
+    public async Task Policy_ArithmeticThroughUnlinkedHop_AnswersTheAbsentRule_OnBothHosts() {
+        const string dsl = """
+            domain HopArithmeticPolicy
+            Advisor: entity { Score: Number }
+            Customer: entity {
+              advisor: Advisor optional
+              AddOver: policy { advisor Score + 1 > 2 }
+              NegOver: policy { 0 > -(advisor Score) }
+              DivOver: policy { 100 / (advisor Score) > 2 }
+              ModIsZero: policy { 99 % (advisor Score) == 0 }
+            }
+            """;
+        var scenario = ParityScenario.FromDsl(dsl, "UnlinkedHopArithmeticPolicy");
+        var policies = new[] { "AddOver", "NegOver", "DivOver", "ModIsZero" };
+
+        var unlinked = await scenario.AssertAgree(side => {
+            side.Create("Customer");
+            foreach (var policy in policies)
+                side.EvaluatePolicy(policy);
+        });
+        foreach (var policy in policies)
+            await Assert.That(Step(unlinked, "policy " + policy).State[policy]).IsEqualTo("False");
+
+        var linked = await scenario.AssertAgree(side => {
+            var advisor = side.Create("Advisor", ("Score", 3L));
+            side.Create("Customer", ("advisor", advisor));
+            foreach (var policy in policies)
+                side.EvaluatePolicy(policy);
+        });
+        await AssertAnswers(linked, new() {
+            ["AddOver"] = true,
+            ["NegOver"] = true,
+            ["DivOver"] = true,
+            ["ModIsZero"] = true,
+        });
+    }
+
+    /// <summary>
+    /// A match arm whose value is arithmetic through an unlinked hop is absent like the same read
+    /// outside a match: the optional target stores absent and the required target fails Required,
+    /// without dereferencing the missing hop, on both hosts. A linked hop yields the real arm value.
+    /// </summary>
+    [Test]
+    public async Task Match_ArithmeticArmThroughUnlinkedHop_IsAbsent_OnBothHosts() {
+        var scenario = ParityScenario.FromDsl(HopArithmeticDsl, "MatchUnlinkedHopArithmetic");
+
+        var optional = await scenario.AssertAgree(side => {
+            side.Create("Customer", ("Flag", true), ("Before", 1L), ("MustScore", 7L));
+            side.Invoke("MatchAddSeen");
+        });
+        await Assert.That(optional[^1].Success).IsTrue()
+            .Because($"{optional[^1].FailureKind} {optional[^1].Message}");
+        await Assert.That(optional[^1].State["Seen"]).IsNull();
+
+        var required = await scenario.AssertAgree(side => {
+            side.Create("Customer", ("Flag", true), ("Before", 1L), ("MustScore", 7L));
+            side.Invoke("MatchAddForce");
+        });
+        var refused = required[^1];
+        await Assert.That(refused.Success).IsFalse();
+        await Assert.That(refused.FailureKind).IsEqualTo("Required");
+        await Assert.That(refused.FailurePath).IsEqualTo("Customer.MustScore");
+        await Assert.That(refused.State["MustScore"]).IsEqualTo("7");
+
+        var linked = await scenario.AssertAgree(side => {
+            var advisor = side.Create("Advisor", ("Score", 4L));
+            side.Create("Customer", ("Flag", true), ("Before", 1L), ("MustScore", 7L), ("advisor", advisor));
+            side.Invoke("MatchAddSeen");
+            side.Invoke("MatchAddForce");
+        });
+        await Assert.That(linked[^1].Success).IsTrue()
+            .Because($"{linked[^1].FailureKind} {linked[^1].Message}");
+        await Assert.That(linked[^1].State["Seen"]).IsEqualTo("5");
+        await Assert.That(linked[^1].State["MustScore"]).IsEqualTo("5");
+    }
+
+    /// <summary>
+    /// When the hop is linked, arithmetic failures through it still return
+    /// <c>FailureKind.Arithmetic</c> with the action's path and roll back the action. An unlinked
+    /// hop never fires those guards.
+    /// </summary>
+    [Test]
+    public async Task LinkedHop_ArithmeticFailures_StillFailArithmeticAndRollBack() {
+        const string dsl = """
+            domain HopFaults
+            Advisor: entity { Score: Number }
+            Acct: entity {
+              Before: Number
+              Out: Number
+              advisor: Advisor optional
+              DivHop: action { assign Before to 99 assign Out to 100 / advisor Score }
+              AddHop: action { assign Before to 99 assign Out to advisor Score + 1 }
+              NegHop: action { assign Before to 99 assign Out to -(advisor Score) }
+              MinDivHop: action { assign Before to 99 assign Out to advisor Score / -1 }
+            }
+            """;
+        var scenario = ParityScenario.FromDsl(dsl, "LinkedHopArithmeticFaults");
+
+        foreach (var (action, score) in new[] {
+            ("DivHop", 0L), ("AddHop", long.MaxValue), ("NegHop", long.MinValue), ("MinDivHop", long.MinValue),
+        }) {
+            var outcomes = await scenario.AssertAgree(side => {
+                var advisor = side.Create("Advisor", ("Score", score));
+                side.Create("Acct", ("Before", 1L), ("Out", 0L), ("advisor", advisor));
+                side.Invoke(action);
+            });
+            var outcome = outcomes[^1];
+            await Assert.That(outcome.Success).IsFalse()
+                .Because($"{action}: {outcome.ExceptionType} {outcome.Message}");
+            await Assert.That(outcome.ExceptionType).IsNull();
+            await Assert.That(outcome.FailureKind).IsEqualTo("Arithmetic");
+            await Assert.That(outcome.FailurePath).IsEqualTo("Acct." + action);
+            await Assert.That(outcome.State["Before"]).IsEqualTo("1");
+            await Assert.That(outcome.State["Out"]).IsEqualTo("0");
+        }
+    }
+
     static ParityOutcome Step(IReadOnlyList<ParityOutcome> outcomes, string step) =>
         outcomes.First(o => o.Step == step);
 

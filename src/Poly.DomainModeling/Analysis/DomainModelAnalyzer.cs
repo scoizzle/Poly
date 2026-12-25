@@ -1,6 +1,6 @@
-using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Ontology;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -31,6 +31,7 @@ public static class DomainModelAnalyzer {
         new ConstraintPropagationAnalyzer(),
         new EffectFactsPass(),
         new EffectInvariantAnalyzer(),
+        new NumericDivisionAnalyzer(),
         new EntityStructureAnalyzer(),
         new ActionParameterEnvelopePass(),
         new EffectAnalyzer(),

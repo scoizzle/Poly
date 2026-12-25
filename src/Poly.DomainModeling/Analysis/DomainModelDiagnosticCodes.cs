@@ -100,6 +100,12 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string NumericIntegerDivisionIntoDecimal = "DMNUM001";
 
+    /// <summary>
+    /// #502: numeric division or modulo by zero. A literal zero divisor is an error; a divisor whose
+    /// interval can include zero is a warning unless a declared range or guard proves it nonzero.
+    /// </summary>
+    public const string DivisionByZero = "DMNUM002";
+
     // #406 function calls (DMFUN): a declared function is callable from a domain expression.
 
     /// <summary>A call names a function the domain does not declare.</summary>

@@ -66,7 +66,8 @@ public static class DomainParityExclusions {
             + "since L-03c (every mutator touches its receiver), so the module has no divergence to ratchet; the "
             + "returned failure in place of the throw is L-05's done-when."),
         new(607, "L-25", "Both sides read a copy of the collection they iterate (#541), so growing it mid-loop is "
-            + "legal on both and the module has no divergence to ratchet; whether it should be is L-25's done-when."),
+            + "legal on both and the module has no divergence to ratchet; #607 accepted snapshot-iteration semantics "
+            + "and IteratedCollectionSnapshotParityTests pins them."),
         new(617, "L-05", "The sides agree and both roll the transition back since L-03c (AtomicityParityTests "
             + "proves the absolute state); the handler returns its range failure since L-04a (it threw before), "
             + "and L-05 owns the single Transition method."),

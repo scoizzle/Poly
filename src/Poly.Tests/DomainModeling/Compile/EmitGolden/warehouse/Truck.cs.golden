@@ -76,16 +76,22 @@ internal class Truck : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfLoad(long weight)
     {
-        var __assignValue0 = this.CurrentLoad + weight;
-        if (__assignValue0 < 0L)
+        var __arithLeft0 = this.CurrentLoad;
+        var __arithRight1 = weight;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Truck.Load"));
+        }
+        var __assignValue2 = __arithLeft0 + __arithRight1;
+        if (__assignValue2 < 0L)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad"));
         }
-        if (__assignValue0 > 40000L)
+        if (__assignValue2 > 40000L)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad"));
         }
-        this.CurrentLoad = __assignValue0;
+        this.CurrentLoad = __assignValue2;
         return DomainResult.Success();
     }
     internal DomainResult Dispatch()

@@ -273,13 +273,25 @@ internal class Section : Poly.Runtime.IActionScoped
     internal DomainResult WhenEachEnrollmentRegistered()
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.SeatsTaken = this.SeatsTaken + 1L;
+        var __arithLeft0 = this.SeatsTaken;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Section"));
+        }
+        this.SeatsTaken = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachEnrollmentDropped()
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.SeatsTaken = this.SeatsTaken - 1L;
+        var __arithLeft0 = this.SeatsTaken;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Section"));
+        }
+        this.SeatsTaken = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenAnyWaitOfferOffered()
@@ -297,7 +309,13 @@ internal class Section : Poly.Runtime.IActionScoped
             return DomainResult.Success();
         }
         Poly.Runtime.ActionScope.Touch(this);
-        this.OfferedSeats = this.OfferedSeats + 1L;
+        var __arithLeft0 = this.OfferedSeats;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Section"));
+        }
+        this.OfferedSeats = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenAllWaitOfferCancelled(WaitOfferStage? __previousStage)

@@ -368,6 +368,9 @@ public class DataContractModelTests {
             await Assert.That(compatibility.Compare(
                     integral, number, new ContractBounds(), new ContractBounds(Precision: 1, Scale: 1)))
                 .IsEqualTo(ContractTypeVerdict.Lossy).Because($"{name} vs NUMBER(1,1): no CLR capacity claim");
+            await Assert.That(compatibility.Compare(
+                    integral, number, new ContractBounds(), new ContractBounds(Precision: 5, Scale: -2)))
+                .IsEqualTo(ContractTypeVerdict.Lossy).Because($"{name} vs NUMBER(5,-2): negative scale rounds integral values");
         }
 
         var dec = CSharp("Decimal", ContractScalarFamily.Decimal);

@@ -61,6 +61,13 @@ Poly.Extensions.Ingestion.SourceDocument.Equals(Poly.Extensions.Ingestion.Source
 Poly.Extensions.Ingestion.SourceDocument.Path.get -> string!
 Poly.Extensions.Ingestion.SourceDocument.Sha256.get -> string!
 Poly.Extensions.Ingestion.SourceDocument.SourceDocument(string! Path, string! Sha256) -> void
+Poly.Extensions.Ingestion.SourceMember
+Poly.Extensions.Ingestion.SourceMember.<Clone>$() -> Poly.Extensions.Ingestion.SourceMember!
+Poly.Extensions.Ingestion.SourceMember.Deconstruct(out string! Document, out string! Member) -> void
+Poly.Extensions.Ingestion.SourceMember.Document.get -> string!
+Poly.Extensions.Ingestion.SourceMember.Equals(Poly.Extensions.Ingestion.SourceMember? other) -> bool
+Poly.Extensions.Ingestion.SourceMember.Member.get -> string!
+Poly.Extensions.Ingestion.SourceMember.SourceMember(string! Document, string! Member) -> void
 Poly.Extensions.Ingestion.SourcePackage
 Poly.Extensions.Ingestion.SourcePackage.Documents.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.SourceDocument!>!
 Poly.Extensions.Ingestion.SourcePackage.Id.get -> string!
@@ -95,6 +102,9 @@ override Poly.Extensions.Ingestion.CoverageLedgerEntry.ToString() -> string!
 override Poly.Extensions.Ingestion.SourceDocument.Equals(object? obj) -> bool
 override Poly.Extensions.Ingestion.SourceDocument.GetHashCode() -> int
 override Poly.Extensions.Ingestion.SourceDocument.ToString() -> string!
+override Poly.Extensions.Ingestion.SourceMember.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.SourceMember.GetHashCode() -> int
+override Poly.Extensions.Ingestion.SourceMember.ToString() -> string!
 override Poly.Extensions.Ingestion.SourceSpan.Equals(object? obj) -> bool
 override Poly.Extensions.Ingestion.SourceSpan.GetHashCode() -> int
 override Poly.Extensions.Ingestion.SourceSpan.ToString() -> string!
@@ -106,6 +116,8 @@ static Poly.Extensions.Ingestion.CoverageLedgerEntry.operator !=(Poly.Extensions
 static Poly.Extensions.Ingestion.CoverageLedgerEntry.operator ==(Poly.Extensions.Ingestion.CoverageLedgerEntry? left, Poly.Extensions.Ingestion.CoverageLedgerEntry? right) -> bool
 static Poly.Extensions.Ingestion.SourceDocument.operator !=(Poly.Extensions.Ingestion.SourceDocument? left, Poly.Extensions.Ingestion.SourceDocument? right) -> bool
 static Poly.Extensions.Ingestion.SourceDocument.operator ==(Poly.Extensions.Ingestion.SourceDocument? left, Poly.Extensions.Ingestion.SourceDocument? right) -> bool
+static Poly.Extensions.Ingestion.SourceMember.operator !=(Poly.Extensions.Ingestion.SourceMember? left, Poly.Extensions.Ingestion.SourceMember? right) -> bool
+static Poly.Extensions.Ingestion.SourceMember.operator ==(Poly.Extensions.Ingestion.SourceMember? left, Poly.Extensions.Ingestion.SourceMember? right) -> bool
 static Poly.Extensions.Ingestion.SourceSpan.operator !=(Poly.Extensions.Ingestion.SourceSpan? left, Poly.Extensions.Ingestion.SourceSpan? right) -> bool
 static Poly.Extensions.Ingestion.SourceSpan.operator ==(Poly.Extensions.Ingestion.SourceSpan? left, Poly.Extensions.Ingestion.SourceSpan? right) -> bool
 static Poly.Extensions.Ingestion.SourceSpan.From(string! document, Poly.AbstractSyntax.SourceLocation location) -> Poly.Extensions.Ingestion.SourceSpan!
@@ -495,27 +507,15 @@ Poly.Extensions.Ingestion.DataContractJoinResult
 Poly.Extensions.Ingestion.DataContractJoinResult.<Clone>$() -> Poly.Extensions.Ingestion.DataContractJoinResult!
 Poly.Extensions.Ingestion.DataContractJoinResult.Coverage.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
 Poly.Extensions.Ingestion.DataContractJoinResult.Coverage.init -> void
-Poly.Extensions.Ingestion.DataContractJoinResult.DataContractJoinResult(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractSearchedMember!>! SearchedMembers) -> void
-Poly.Extensions.Ingestion.DataContractJoinResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractSearchedMember!>! SearchedMembers) -> void
+Poly.Extensions.Ingestion.DataContractJoinResult.DataContractJoinResult(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.SourceMember!>! SearchedMembers) -> void
+Poly.Extensions.Ingestion.DataContractJoinResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.SourceMember!>! SearchedMembers) -> void
 Poly.Extensions.Ingestion.DataContractJoinResult.Equals(Poly.Extensions.Ingestion.DataContractJoinResult? other) -> bool
 Poly.Extensions.Ingestion.DataContractJoinResult.Facts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>!
 Poly.Extensions.Ingestion.DataContractJoinResult.Facts.init -> void
 Poly.Extensions.Ingestion.DataContractJoinResult.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>!
 Poly.Extensions.Ingestion.DataContractJoinResult.Findings.init -> void
-Poly.Extensions.Ingestion.DataContractJoinResult.SearchedMembers.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractSearchedMember!>!
+Poly.Extensions.Ingestion.DataContractJoinResult.SearchedMembers.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.SourceMember!>!
 Poly.Extensions.Ingestion.DataContractJoinResult.SearchedMembers.init -> void
-Poly.Extensions.Ingestion.DataContractSearchedMember
-Poly.Extensions.Ingestion.DataContractSearchedMember.<Clone>$() -> Poly.Extensions.Ingestion.DataContractSearchedMember!
-Poly.Extensions.Ingestion.DataContractSearchedMember.DataContractSearchedMember(string! Document, string! Member) -> void
-Poly.Extensions.Ingestion.DataContractSearchedMember.Deconstruct(out string! Document, out string! Member) -> void
-Poly.Extensions.Ingestion.DataContractSearchedMember.Document.get -> string!
-Poly.Extensions.Ingestion.DataContractSearchedMember.Equals(Poly.Extensions.Ingestion.DataContractSearchedMember? other) -> bool
-Poly.Extensions.Ingestion.DataContractSearchedMember.Member.get -> string!
-override Poly.Extensions.Ingestion.DataContractSearchedMember.Equals(object? obj) -> bool
-override Poly.Extensions.Ingestion.DataContractSearchedMember.GetHashCode() -> int
-override Poly.Extensions.Ingestion.DataContractSearchedMember.ToString() -> string!
-static Poly.Extensions.Ingestion.DataContractSearchedMember.operator !=(Poly.Extensions.Ingestion.DataContractSearchedMember? left, Poly.Extensions.Ingestion.DataContractSearchedMember? right) -> bool
-static Poly.Extensions.Ingestion.DataContractSearchedMember.operator ==(Poly.Extensions.Ingestion.DataContractSearchedMember? left, Poly.Extensions.Ingestion.DataContractSearchedMember? right) -> bool
 Poly.Extensions.Ingestion.DataContractMap
 Poly.Extensions.Ingestion.DataContractMap.Edges.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractMapEdge!>!
 Poly.Extensions.Ingestion.DataContractMap.IsColumnTarget(string! remoteIdentity) -> bool
@@ -548,7 +548,8 @@ Poly.Extensions.Ingestion.DataContractSeverity.Hint = 0 -> Poly.Extensions.Inges
 Poly.Extensions.Ingestion.DataContractSeverity.Information = 1 -> Poly.Extensions.Ingestion.DataContractSeverity
 Poly.Extensions.Ingestion.IngestResult.ContractFields.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ContractFieldFact!>!
 Poly.Extensions.Ingestion.IngestResult.DataContracts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>!
-Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.AnalysisFinding!>? findings = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CallableFact!>? callables = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.BoundaryCandidateFact!>? boundaryCandidates = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? contractFields = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.DataContractFact!>? dataContracts = null) -> void
+Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.AnalysisFinding!>? findings = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CallableFact!>? callables = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.BoundaryCandidateFact!>? boundaryCandidates = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? contractFields = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.DataContractFact!>? dataContracts = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.SourceMember!>? searchedMembers = null) -> void
+Poly.Extensions.Ingestion.IngestResult.SearchedMembers.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.SourceMember!>!
 Poly.Extensions.Ingestion.SourcePackageRequest.SchemaReferences.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.Extensions.Ingestion.SourcePackageRequest.SourcePackageRequest(string! id, string! root, System.Collections.Generic.IEnumerable<string!>! documents, string? revision = null, System.Collections.Generic.IEnumerable<string!>? references = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? options = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? contents = null, System.Collections.Generic.IEnumerable<string!>? schemaReferences = null) -> void
 const Poly.Extensions.Ingestion.AnalysisFactKinds.DataContract = "data-contract" -> string!
@@ -642,7 +643,7 @@ static Poly.Extensions.Ingestion.PostLoweringDocument.operator !=(Poly.Extension
 static Poly.Extensions.Ingestion.PostLoweringDocument.operator ==(Poly.Extensions.Ingestion.PostLoweringDocument? left, Poly.Extensions.Ingestion.PostLoweringDocument? right) -> bool
 static Poly.Extensions.Ingestion.PostLoweringDocumentResult.operator !=(Poly.Extensions.Ingestion.PostLoweringDocumentResult? left, Poly.Extensions.Ingestion.PostLoweringDocumentResult? right) -> bool
 static Poly.Extensions.Ingestion.PostLoweringDocumentResult.operator ==(Poly.Extensions.Ingestion.PostLoweringDocumentResult? left, Poly.Extensions.Ingestion.PostLoweringDocumentResult? right) -> bool
-static Poly.Extensions.Ingestion.PostLoweringIngestion.IngestPackage(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocument!>! documents, Poly.Introspection.ITypeSystem! typeSystem, Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! ledger, System.Func<Poly.Extensions.Ingestion.CoverageLedger!, int?>? members = null, bool includeExplicit = false, System.Func<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!, bool>? includeConversion = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? extraContractFields = null, string! contractFieldUnsitedCode = "tree-unsited", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.PostLoweringPackageResult!
+static Poly.Extensions.Ingestion.PostLoweringIngestion.IngestPackage(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocument!>! documents, Poly.Introspection.ITypeSystem! typeSystem, Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! ledger, System.Func<Poly.Extensions.Ingestion.CoverageLedger!, int?>? members = null, bool includeExplicit = false, System.Func<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!, bool>? includeConversion = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? extraContractFields = null, string! contractFieldUnsitedCode = "tree-unsited", System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.SourceMember!>? searchedMembers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.PostLoweringPackageResult!
 static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator !=(Poly.Extensions.Ingestion.PostLoweringPackageResult? left, Poly.Extensions.Ingestion.PostLoweringPackageResult? right) -> bool
 static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator ==(Poly.Extensions.Ingestion.PostLoweringPackageResult? left, Poly.Extensions.Ingestion.PostLoweringPackageResult? right) -> bool
 Poly.Extensions.Ingestion.CoverageLedgerMetadata

@@ -512,6 +512,8 @@ public class DataContractJoinTests {
                 ContractNullability.NotNull, 1, supported: false, gapCode: "generic-containing-type"),
             PropertyFact("Ns.Type.Id", CSharp("Int64", ContractScalarFamily.Integer), null,
                 ContractNullability.NotNull, 2),
+            PropertyFact("Ns.Type.Unsupported", CSharp("Other", ContractScalarFamily.Other), null,
+                ContractNullability.NotNull, 3, supported: false, gapCode: "unsupported-csharp-type"),
         ]);
         var provider = Result(Package("plsql", documents: "src/P.sql"), [
             ColumnFact("T", "ID", Oracle("NUMBER", ContractScalarFamily.Decimal)),
@@ -521,14 +523,15 @@ public class DataContractJoinTests {
         var joined = DataContractJoin.Join(new DataContractJoinRequest(consumer, [provider], map));
 
         await Assert.That(joined.Facts).IsEmpty();
-        var entry = joined.Coverage.Single();
-        await Assert.That(entry.Construct).IsEqualTo("contract-property");
-        await Assert.That(entry.Code).IsEqualTo("generic-containing-type");
-        await Assert.That(entry.Span).IsEqualTo(CSharpSpan(1));
-        await Assert.That(entry.Member).IsEqualTo("Box<T>.Count");
+        await Assert.That(joined.Coverage.Select(static entry => (
+                entry.Construct, entry.Code, entry.Span, entry.Member)).SequenceEqual([
+            ("contract-property", "generic-containing-type", CSharpSpan(1), "Box<T>.Count"),
+            ("contract-property", "unsupported-csharp-type", CSharpSpan(3), "Ns.Type.Unsupported"),
+        ])).IsTrue().Because("unsupported properties keep their own gap code instead of unmapped-property");
         await Assert.That(joined.SearchedMembers.Select(static member => (member.Document, member.Member)).SequenceEqual([
             ("src/T.cs", "Box<T>.Count"),
             ("src/T.cs", "Ns.Type.Id"),
+            ("src/T.cs", "Ns.Type.Unsupported"),
         ])).IsTrue();
     }
 

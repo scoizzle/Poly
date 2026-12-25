@@ -100,9 +100,10 @@ public class DataContractToolTests {
             Request() with { Contract = null, Schemas = [], Tables = [], Columns = [], Dimensions = [] }, default)).Json.GetRawText())!;
         var totals = json["coverage"]!["totals"]!;
         await Assert.That((int)totals["members"]!)
-            .IsEqualTo((int)plain["coverage"]!["totals"]!["members"]! + 4);
+            .IsEqualTo((int)plain["coverage"]!["totals"]!["members"]! + 2)
+            .Because("Id and Count were not counted by the front end; Name and Code already were");
         await Assert.That((int)totals["membersCovered"]!).IsEqualTo((int)totals["members"]! - 1)
-            .Because("the four mapped properties are searched; only the unknown local length is uncovered");
+            .Because("all four properties are searched; only the unknown local length is uncovered");
 
         var stdout = new StringWriter();
         var stderr = new StringWriter();

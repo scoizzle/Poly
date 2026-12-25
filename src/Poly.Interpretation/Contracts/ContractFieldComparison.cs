@@ -16,7 +16,8 @@ public interface IContractTypeCompatibility {
 
     /// <summary>
     /// Compares two contract scalars together with their declared bounds. The default ignores bounds so
-    /// implementations that only classify scalar pairs keep their existing verdicts.
+    /// implementations that only classify scalar pairs keep their existing verdicts; an implementation must
+    /// not call this four-argument overload back from its two-argument overload.
     /// </summary>
     ContractTypeVerdict Compare(
         ContractScalar local, ContractScalar remote, ContractBounds localBounds, ContractBounds remoteBounds) =>

@@ -67,6 +67,7 @@ public static partial class PostLoweringIngestion {
         bool includeExplicit = false, Func<ConversionMetadata, bool>? includeConversion = null,
         IEnumerable<ContractFieldFact>? extraContractFields = null,
         string contractFieldUnsitedCode = TreeUnsitedCode,
+        IEnumerable<SourceMember>? searchedMembers = null,
         CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(documents);
         ArgumentNullException.ThrowIfNull(typeSystem);
@@ -89,7 +90,7 @@ public static partial class PostLoweringIngestion {
         }
         return IngestCore(
             inputs, typeSystem, package, producer, ledger, members, includeExplicit, includeConversion,
-            extraContractFields, contractFieldUnsitedCode, cancellationToken);
+            extraContractFields, contractFieldUnsitedCode, searchedMembers, cancellationToken);
     }
 
     private static PostLoweringPackageResult IngestCore(
@@ -97,6 +98,7 @@ public static partial class PostLoweringIngestion {
         string producer, IEnumerable<CoverageLedgerEntry> ledger, Func<CoverageLedger, int?>? members,
         bool includeExplicit, Func<ConversionMetadata, bool>? includeConversion,
         IEnumerable<ContractFieldFact>? extraContractFields, string contractFieldUnsitedCode,
+        IEnumerable<SourceMember>? searchedMembers,
         CancellationToken cancellationToken) {
         var entries = ledger.ToList();
         var analyses = new AnalysisResult?[inputs.Count];
@@ -259,7 +261,8 @@ public static partial class PostLoweringIngestion {
             allContractFields.AddRange(extraContractFields);
         var coverage = new CoverageLedger(entries);
         var result = new IngestResult(package, producer, allConversions, coverage, members?.Invoke(coverage),
-            allFailures, allFindings, callables, allBoundaries, contractFields: allContractFields);
+            allFailures, allFindings, callables, allBoundaries, contractFields: allContractFields,
+            searchedMembers: searchedMembers);
         return new PostLoweringPackageResult(result, documentResults);
 
         void AddFailure(int index, FailurePathMetadata failure) {

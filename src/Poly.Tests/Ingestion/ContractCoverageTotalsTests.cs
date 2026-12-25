@@ -29,6 +29,9 @@ public class ContractCoverageTotalsTests {
                     public long Id { get; set; }
                     public int Count { get; set; }
                 }
+                public class Box<T> {
+                    public int Value { get; set; }
+                }
             }
             """);
         Write(root, "schema.sql", """
@@ -77,12 +80,17 @@ public class ContractCoverageTotalsTests {
         var totals = merged.Result.Totals;
         await Assert.That(plainTotals.Members).IsNotNull();
         await Assert.That(totals.Members).IsEqualTo(plainTotals.Members + 3)
-            .Because("all three consumer contract properties were searched, mapped or not");
-        await Assert.That(totals.MembersCovered).IsEqualTo(totals.Members - 1)
-            .Because("only the unmapped Count property is uncovered; mapped clean fields are covered");
-        await Assert.That(merged.Result.Coverage.Entries
-                .Where(static entry => entry.Construct == "contract-property")
-                .Select(static entry => entry.Member).SequenceEqual(["Demo.Rec.Count"])).IsTrue();
+            .Because("Id, unmapped Count and generic Box<T>.Value were searched by the join and not already counted; Name was already counted by the front end");
+        await Assert.That(totals.MembersCovered).IsEqualTo(totals.Members - 2)
+            .Because("unmapped Count and unsupported Box<T>.Value are uncovered; mapped clean fields are covered");
+        var propertyEntries = merged.Result.Coverage.Entries
+            .Where(static entry => entry.Construct == "contract-property")
+            .Select(static entry => (entry.Code, entry.Member))
+            .ToList();
+        await Assert.That(propertyEntries.SequenceEqual([
+            ("unmapped-property", "Demo.Rec.Count"),
+            ("generic-containing-type", "Demo.Box<T>.Value"),
+        ])).IsTrue().Because("the generic property ledgers its gap end to end instead of unmapped-property");
         await Assert.That(merged.Result.Coverage.Entries.Any(static entry =>
             entry.Construct.StartsWith("contract-provider:", StringComparison.Ordinal))).IsTrue()
             .Because("the provider declaration stays in the ledger without entering consumer totals");

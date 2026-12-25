@@ -11,22 +11,11 @@ public sealed record DataContractJoinRequest(
     IReadOnlyList<ContractFieldFact>? SchemaFields = null,
     bool SchemaProvided = false);
 
-/// <summary>A consumer contract member the join searched: its document and qualified member identity.</summary>
-public sealed record DataContractSearchedMember(string Document, string Member) {
-    public string Document { get; } = PackagePath.Normalize(Required(Document, nameof(Document)));
-    public string Member { get; } = Required(Member, nameof(Member));
-
-    private static string Required(string? value, string name) {
-        ArgumentException.ThrowIfNullOrWhiteSpace(value, name);
-        return value;
-    }
-}
-
 public sealed record DataContractJoinResult(
     IReadOnlyList<DataContractFact> Facts,
     IReadOnlyList<AnalysisFinding> Findings,
     IReadOnlyList<CoverageLedgerEntry> Coverage,
-    IReadOnlyList<DataContractSearchedMember> SearchedMembers);
+    IReadOnlyList<SourceMember> SearchedMembers);
 
 /// <summary>
 /// Joins explicit data-contract map edges to C# property fields, Oracle schema columns and PL/SQL
@@ -354,7 +343,7 @@ public static class DataContractJoin {
         var searchedMembers = localOwned
             .Select(static item => item.Fact)
             .Where(fact => fact.Span is not null && consumerDocuments.Contains(fact.Span.Document))
-            .Select(static fact => new DataContractSearchedMember(
+            .Select(static fact => new SourceMember(
                 fact.Span!.Document, fact.Field.Origin.Member ?? fact.Field.Name))
             .Distinct()
             .OrderBy(static member => member.Document, StringComparer.Ordinal)

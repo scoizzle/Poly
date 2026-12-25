@@ -156,7 +156,7 @@ public sealed class CSharpOracleTypeCompatibility : IContractTypeCompatibility {
                 or CSharpScalarType.UInt16 or CSharpScalarType.Int32 or CSharpScalarType.UInt32
                 or CSharpScalarType.Int64 or CSharpScalarType.UInt64)
             && oracle == OracleScalarType.Number
-            && remoteBounds.Scale is > 0)
+            && remoteBounds.Scale is { } scale && scale != 0)
             return ContractTypeVerdict.Lossy;
         return verdict;
     }

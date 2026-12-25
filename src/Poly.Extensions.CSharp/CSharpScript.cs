@@ -10,6 +10,34 @@ using Poly.Interpretation.Analysis.Semantics;
 using Poly.Interpretation;
 namespace Poly.Extensions.CSharp;
 
+/// <summary>One structured reader, analysis or execution diagnostic for a snippet, positioned in the snippet's text.</summary>
+public sealed record ScriptDiagnostic(
+    string Severity,
+    string? Code,
+    string Message,
+    int? Line,
+    int? Column,
+    int? EndLine,
+    int? EndColumn);
+
+/// <summary>A construct outside the snippet subset, refused before analysis with its source position.</summary>
+internal sealed class UnsupportedConstructException : FormatException {
+    public UnsupportedConstructException(string detail, int line, int column, int endLine, int endColumn)
+        : base($"{detail} (line {line}, col {column})") {
+        Detail = detail;
+        Line = line;
+        Column = column;
+        EndLine = endLine;
+        EndColumn = endColumn;
+    }
+
+    public string Detail { get; }
+    public int Line { get; }
+    public int Column { get; }
+    public int EndLine { get; }
+    public int EndColumn { get; }
+}
+
 /// <summary>
 /// Runs a C#-subset snippet on the Poly VM: reads the text with
 /// <see cref="CSharpReader"/>, analyzes and compiles it through
@@ -71,7 +99,7 @@ public static class CSharpScript {
     /// </summary>
     public sealed record EvaluationResult(
         bool Success,
-        IReadOnlyList<string> Diagnostics,
+        IReadOnlyList<ScriptDiagnostic> Diagnostics,
         string? FoldedNode,
         string? ResultType,
         string? Value);
@@ -82,11 +110,12 @@ public static class CSharpScript {
     /// reader, analyzer and execution failures come back as <see cref="EvaluationResult.Diagnostics"/>.
     /// </summary>
     public static EvaluationResult Evaluate(string snippet, long maxLoopIterations = DefaultMaxLoopIterations) {
+        var (firstLineShift, lineOffset, columnOffset) = (0, 0, 0);
         try {
-            var unit = ReadUnit(snippet);
+            var unit = ReadUnit(snippet, out firstLineShift, out lineOffset, out columnOffset);
             var node = ProgramBlock(unit);
             var analysis = Interpreter.Analyze(unit, CSharpTypeSystem.Shared);
-            var errors = Errors(analysis);
+            var errors = StructuredErrors(analysis, firstLineShift, lineOffset, columnOffset);
             if (errors.Count > 0)
                 return new EvaluationResult(false, errors, null, null, null);
 
@@ -108,7 +137,7 @@ public static class CSharpScript {
             return new EvaluationResult(true, [], folded, resultType, value);
         }
         catch (Exception ex) {
-            return new EvaluationResult(false, [Describe(ex)], null, null, null);
+            return new EvaluationResult(false, [StructuredFromException(ex, firstLineShift, lineOffset, columnOffset)], null, null, null);
         }
     }
 
@@ -129,11 +158,20 @@ public static class CSharpScript {
     /// <summary>The parsed snippet as one compilation unit: the wrapper block is
     /// the top-level statement and any type declarations stay in <c>Types</c>, so
     /// analysis walks them with the block. Emit compiles the block.</summary>
-    internal static CompilationUnitNode ReadUnit(string snippet) {
+    internal static CompilationUnitNode ReadUnit(string snippet) => ReadUnit(snippet, out _, out _, out _);
+
+    internal static CompilationUnitNode ReadUnit(string snippet, out int firstLineShift, out int lineOffset, out int columnOffset) {
         ArgumentNullException.ThrowIfNull(snippet);
-        var body = snippet.Trim();
+        firstLineShift = 0;
+        var start = 0;
+        while (start < snippet.Length && char.IsWhiteSpace(snippet[start]))
+            start++;
+        var body = snippet[start..].TrimEnd();
         if (body.Length == 0)
             throw new FormatException("Snippet is empty.");
+        var leading = snippet[..start];
+        lineOffset = leading.Count(static character => character == '\n');
+        columnOffset = start - leading.LastIndexOf('\n') - 1;
         if (!body.EndsWith('}') && !body.EndsWith(';'))
             body += ";";
 
@@ -158,6 +196,7 @@ public static class CSharpScript {
                 unit = unit with {
                     TopLevelStatements = [new Block(statements, Array.Empty<Node>())]
                 };
+            RefuseLocalFunctions(unit, firstLineShift, lineOffset, columnOffset);
             return unit;
         }
 
@@ -170,8 +209,11 @@ public static class CSharpScript {
         catch (FormatException ex) {
             blockError = ex;
         }
-        if (blockUnit is not null)
+        if (blockUnit is not null) {
+            firstLineShift = WrapperPrefix;
+            RefuseLocalFunctions(blockUnit, firstLineShift, lineOffset, columnOffset);
             return blockUnit;
+        }
 
         if (unitError is not null
             && (StartsAtTypeDeclaration(body) || IsFurtherIntoText(unitError, blockError!, WrapperPrefix)))
@@ -227,12 +269,81 @@ public static class CSharpScript {
     }
 
     internal static List<string> Errors(AnalysisResult analysis) =>
-        analysis.Diagnostics
+        [.. StructuredErrors(analysis, 0, 0, 0).Select(static diagnostic =>
+            diagnostic.Code is null ? diagnostic.Message : $"{diagnostic.Code}: {diagnostic.Message}")];
+
+    private static List<ScriptDiagnostic> StructuredErrors(
+        AnalysisResult analysis, int firstLineShift, int lineOffset, int columnOffset) =>
+        [.. analysis.Diagnostics
             .Where(diagnostic => diagnostic.Severity == DiagnosticSeverity.Error)
-            .Select(diagnostic => diagnostic.Code is null
-                ? diagnostic.Message
-                : $"{diagnostic.Code}: {diagnostic.Message}")
-            .ToList();
+            .Select(diagnostic => {
+                var (line, column, endLine, endColumn) = PositionOf(diagnostic.Node.Location, firstLineShift, lineOffset, columnOffset);
+                return new ScriptDiagnostic("error", diagnostic.Code, diagnostic.Message, line, column, endLine, endColumn);
+            })];
+
+    private static ScriptDiagnostic StructuredFromException(
+        Exception exception, int firstLineShift, int lineOffset, int columnOffset) {
+        switch (exception) {
+            case GrammarException grammar when grammar.Line > 0: {
+                    var grammarLine = grammar.Line + lineOffset;
+                    var grammarColumn = grammar.Column + (grammar.Line == 1 ? columnOffset : 0);
+                    return new("error", nameof(GrammarException), grammar.Detail, grammarLine, grammarColumn, grammarLine,
+                        grammarColumn + Math.Max(0, grammar.Length));
+                }
+            case GrammarException grammar:
+                return new("error", nameof(GrammarException), grammar.Detail, null, null, null, null);
+            case UnsupportedConstructException unsupported:
+                return new("error", "UnsupportedConstruct", unsupported.Detail, unsupported.Line, unsupported.Column,
+                    unsupported.EndLine, unsupported.EndColumn);
+            case VmCompileRejectedException rejected:
+                var (line, column, endLine, endColumn) = PositionOf(rejected.At?.Location, firstLineShift, lineOffset, columnOffset);
+                return new("error", rejected.Code ?? nameof(VmCompileRejectedException), rejected.Reason, line, column, endLine, endColumn);
+            default:
+                return new("error", exception.GetType().Name, exception.Message, null, null, null, null);
+        }
+    }
+
+    private static (int? Line, int? Column, int? EndLine, int? EndColumn) PositionOf(
+        SourceLocation? location, int firstLineShift, int lineOffset, int columnOffset) {
+        if (location is not { } loc || loc.Line <= 0)
+            return (null, null, null, null);
+        var bodyEndLine = loc.EndLine > 0 ? loc.EndLine : loc.Line;
+        var rawColumn = ShiftColumn(loc.Line, loc.Column, firstLineShift);
+        var rawEndColumn = loc.EndColumn > 0 ? ShiftColumn(bodyEndLine, loc.EndColumn, firstLineShift) : rawColumn;
+        var line = loc.Line + lineOffset;
+        var endLine = bodyEndLine + lineOffset;
+        var column = rawColumn + (loc.Line == 1 ? columnOffset : 0);
+        var endColumn = rawEndColumn + (bodyEndLine == 1 ? columnOffset : 0);
+        if (endLine == line && endColumn < column)
+            endColumn = column;
+        return (line, column, endLine, endColumn);
+
+        static int ShiftColumn(int line, int value, int shift) =>
+            shift > 0 && line == 1 && value > shift ? value - shift : Math.Max(1, value);
+    }
+
+    private static void RefuseLocalFunctions(Node root, int firstLineShift, int lineOffset, int columnOffset) {
+        if (FindLocalFunction(root) is not { } local)
+            return;
+        var (line, column, endLine, endColumn) = PositionOf(local.Location, firstLineShift, lineOffset, columnOffset);
+        throw new UnsupportedConstructException(
+            $"Local function '{local.Name}' is not supported by this C# snippet evaluator.",
+            line ?? 1, column ?? 1, endLine ?? line ?? 1, endColumn ?? column ?? 1);
+
+        static MethodDefinitionNode? FindLocalFunction(Node node) {
+            if (node is Block block) {
+                foreach (var statement in block.Nodes) {
+                    if (statement is MethodDefinitionNode method)
+                        return method;
+                }
+            }
+            foreach (var child in node.Children) {
+                if (FindLocalFunction(child) is { } found)
+                    return found;
+            }
+            return null;
+        }
+    }
 
     private static ScriptResult Describe(object? value) => value switch {
         null => new ScriptResult(true, [], "null", null),

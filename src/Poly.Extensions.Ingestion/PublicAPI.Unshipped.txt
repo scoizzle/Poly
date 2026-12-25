@@ -28,6 +28,7 @@ Poly.Extensions.Ingestion.CoverageEntryKind.DocumentNotRead = 0 -> Poly.Extensio
 Poly.Extensions.Ingestion.CoverageEntryKind.Excluded = 5 -> Poly.Extensions.Ingestion.CoverageEntryKind
 Poly.Extensions.Ingestion.CoverageEntryKind.MemberNotUnderstood = 3 -> Poly.Extensions.Ingestion.CoverageEntryKind
 Poly.Extensions.Ingestion.CoverageEntryKind.ReferenceUnresolved = 4 -> Poly.Extensions.Ingestion.CoverageEntryKind
+Poly.Extensions.Ingestion.CoverageEntryKind.UnresolvedReferences = 6 -> Poly.Extensions.Ingestion.CoverageEntryKind
 Poly.Extensions.Ingestion.CoverageLedger
 Poly.Extensions.Ingestion.CoverageLedger.CoverageLedger(System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! entries) -> void
 Poly.Extensions.Ingestion.CoverageLedger.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
@@ -36,10 +37,12 @@ Poly.Extensions.Ingestion.CoverageLedgerEntry
 Poly.Extensions.Ingestion.CoverageLedgerEntry.<Clone>$() -> Poly.Extensions.Ingestion.CoverageLedgerEntry!
 Poly.Extensions.Ingestion.CoverageLedgerEntry.Code.get -> string!
 Poly.Extensions.Ingestion.CoverageLedgerEntry.Construct.get -> string!
-Poly.Extensions.Ingestion.CoverageLedgerEntry.CoverageLedgerEntry(Poly.Extensions.Ingestion.CoverageEntryKind Kind, string! Construct, string! Code, string? Document = null, Poly.Extensions.Ingestion.SourceSpan? Span = null, string? Member = null) -> void
-Poly.Extensions.Ingestion.CoverageLedgerEntry.Deconstruct(out Poly.Extensions.Ingestion.CoverageEntryKind Kind, out string! Construct, out string! Code, out string? Document, out Poly.Extensions.Ingestion.SourceSpan? Span, out string? Member) -> void
+Poly.Extensions.Ingestion.CoverageLedgerEntry.CoverageLedgerEntry(Poly.Extensions.Ingestion.CoverageEntryKind Kind, string! Construct, string! Code, string? Document = null, Poly.Extensions.Ingestion.SourceSpan? Span = null, string? Member = null, int? Count = null, string? Example = null) -> void
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Count.get -> int?
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Deconstruct(out Poly.Extensions.Ingestion.CoverageEntryKind Kind, out string! Construct, out string! Code, out string? Document, out Poly.Extensions.Ingestion.SourceSpan? Span, out string? Member, out int? Count, out string? Example) -> void
 Poly.Extensions.Ingestion.CoverageLedgerEntry.Document.get -> string?
 Poly.Extensions.Ingestion.CoverageLedgerEntry.Equals(Poly.Extensions.Ingestion.CoverageLedgerEntry? other) -> bool
+Poly.Extensions.Ingestion.CoverageLedgerEntry.Example.get -> string?
 Poly.Extensions.Ingestion.CoverageLedgerEntry.Kind.get -> Poly.Extensions.Ingestion.CoverageEntryKind
 Poly.Extensions.Ingestion.CoverageLedgerEntry.Member.get -> string?
 Poly.Extensions.Ingestion.CoverageLedgerEntry.Span.get -> Poly.Extensions.Ingestion.SourceSpan?
@@ -144,8 +147,9 @@ Poly.Extensions.Ingestion.ConversionSite.ConversionSite(string! Name, Poly.Exten
 Poly.Extensions.Ingestion.ConversionSite.Member.get -> string?
 Poly.Extensions.Ingestion.ConversionSite.Name.get -> string!
 Poly.Extensions.Ingestion.ConversionSite.Span.get -> Poly.Extensions.Ingestion.SourceSpan!
+const Poly.Extensions.Ingestion.PostLoweringIngestion.TreeUnsitedCode = "tree-unsited" -> string!
 Poly.Extensions.Ingestion.PostLoweringIngestion
-static Poly.Extensions.Ingestion.PostLoweringIngestion.Ingest(Poly.AbstractSyntax.Node! root, Poly.Introspection.ITypeSystem! typeSystem, System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>! analyzers, System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>! sites, Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! ledger, System.Func<Poly.Extensions.Ingestion.CoverageLedger!, int?>? members = null, bool includeExplicit = false, System.Func<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!, bool>? includeConversion = null, System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>? failureSites = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? extraContractFields = null, string! contractFieldUnsitedCode = "tree-unsited") -> Poly.Extensions.Ingestion.IngestResult!
+static Poly.Extensions.Ingestion.PostLoweringIngestion.Ingest(Poly.AbstractSyntax.Node! root, Poly.Introspection.ITypeSystem! typeSystem, System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>! analyzers, System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>! sites, Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! ledger, System.Func<Poly.Extensions.Ingestion.CoverageLedger!, int?>? members = null, bool includeExplicit = false, System.Func<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!, bool>? includeConversion = null, System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>? failureSites = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? extraContractFields = null, string! contractFieldUnsitedCode = "tree-unsited", System.Collections.Generic.IReadOnlySet<string!>? unsoundMembers = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.IngestResult!
 Poly.Extensions.Ingestion.FailurePathFact
 Poly.Extensions.Ingestion.FailurePathFact.<Clone>$() -> Poly.Extensions.Ingestion.FailurePathFact!
 Poly.Extensions.Ingestion.FailurePathFact.Category.get -> string!

@@ -21,7 +21,8 @@ internal static class AnalyzeReport {
     };
 
     internal static string Text(
-        AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, string? note, bool summaryOnly = false) {
+        AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, string? note, bool summaryOnly = false,
+        bool includeEntries = true) {
         var (result, matched) = answer;
         var text = new StringBuilder();
         if (!summaryOnly) {
@@ -68,12 +69,10 @@ internal static class AnalyzeReport {
                     Line($"  {count}  {member}");
             }
         }
-        if (!summaryOnly && entries.Count > 0) {
+        if (includeEntries && !summaryOnly && entries.Count > 0) {
             Line("Entries:");
-            foreach (var entry in entries) {
-                Line($"  {(entry.Span is { } span ? Position(span) : entry.Document ?? "-")}  {entry.Kind} {entry.Code}  {entry.Construct}"
-                    + (entry.Member is null ? "" : $"  in {entry.Member}"));
-            }
+            foreach (var entry in entries)
+                Line(EntryLine(entry));
         }
         return text.ToString();
 
@@ -99,14 +98,21 @@ internal static class AnalyzeReport {
         return JsonSerializer.Serialize(json, JsonOptions) + "\n";
     }
 
-    /// <summary>The command's JSON with only <paramref name="listed"/> of the matched findings, and where they are among them.</summary>
-    internal static JsonElement JsonPage(AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, int offset, string? nextCursor) {
-        var json = JsonSerializer.SerializeToNode(Model(answer, listed, summaryOnly: false), JsonOptions)!.AsObject();
-        json["page"] = JsonSerializer.SerializeToNode(new { offset, count = listed.Count, total = answer.Matched.Count, nextCursor });
+    /// <summary>The command's JSON with only <paramref name="listed"/> findings and <paramref name="listedEntries"/> ledger entries, and where they are among them.</summary>
+    internal static JsonElement JsonPage(
+        AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, IReadOnlyList<CoverageLedgerEntry> listedEntries,
+        bool summaryOnly, int offset, int entryOffset, string? nextCursor) {
+        var json = JsonSerializer.SerializeToNode(Model(answer, listed, summaryOnly, listedEntries), JsonOptions)!.AsObject();
+        json["page"] = JsonSerializer.SerializeToNode(new {
+            offset, count = listed.Count, total = answer.Matched.Count, nextCursor,
+            entriesOffset = entryOffset, entriesCount = listedEntries.Count, entriesTotal = answer.Result.Coverage.Entries.Count,
+        });
         return JsonSerializer.SerializeToElement(json);
     }
 
-    private static object Model(AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, bool summaryOnly) {
+    private static object Model(
+        AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding> listed, bool summaryOnly,
+        IReadOnlyList<CoverageLedgerEntry>? listedEntries = null) {
         var (result, matched) = answer;
         var entries = result.Coverage.Entries;
         return new {
@@ -136,7 +142,7 @@ internal static class AnalyzeReport {
                     membersCovered = result.Totals.MembersCovered,
                 },
                 summary = CoverageSummary(entries),
-                entries = summaryOnly ? Enumerable.Empty<object>() : entries.Select(EntryJson),
+                entries = summaryOnly ? Enumerable.Empty<object>() : (listedEntries ?? entries).Select(EntryJson),
             },
         };
     }
@@ -252,27 +258,37 @@ internal static class AnalyzeReport {
         return json;
     }
 
-    private static object EntryJson(CoverageLedgerEntry entry) => entry.Span is SourceRange range
-        ? new {
-            kind = entry.Kind.ToString(),
-            construct = entry.Construct,
-            code = entry.Code,
-            file = entry.Document,
-            offset = range.Offset,
-            length = range.Length,
-            member = entry.Member,
-        }
-        : new {
-            kind = entry.Kind.ToString(),
-            construct = entry.Construct,
-            code = entry.Code,
-            file = entry.Document,
-            line = entry.Span?.Line,
-            column = entry.Span?.Column,
-            endLine = entry.Span?.EndLine,
-            endColumn = entry.Span?.EndColumn,
-            member = entry.Member,
-        };
+    private static string EntryLine(CoverageLedgerEntry entry) =>
+        $"  {(entry.Span is { } span ? Position(span) : entry.Document ?? "-")}  {entry.Kind} {entry.Code}  {entry.Construct}"
+        + (entry.Member is null ? "" : $"  in {entry.Member}")
+        + (entry.Count is { } count ? $"  ({count} occurrences" + (entry.Example is null ? ")" : $", e.g. {entry.Example})") : "");
+
+    private static Dictionary<string, object?> EntryJson(CoverageLedgerEntry entry) {
+        Dictionary<string, object?> json = entry.Span is SourceRange range
+            ? new() {
+                ["kind"] = entry.Kind.ToString(),
+                ["construct"] = entry.Construct,
+                ["code"] = entry.Code,
+                ["file"] = entry.Document,
+                ["offset"] = range.Offset,
+                ["length"] = range.Length,
+                ["member"] = entry.Member,
+            }
+            : new() {
+                ["kind"] = entry.Kind.ToString(),
+                ["construct"] = entry.Construct,
+                ["code"] = entry.Code,
+                ["file"] = entry.Document,
+                ["line"] = entry.Span?.Line,
+                ["column"] = entry.Span?.Column,
+                ["endLine"] = entry.Span?.EndLine,
+                ["endColumn"] = entry.Span?.EndColumn,
+                ["member"] = entry.Member,
+            };
+        json["count"] = entry.Count;
+        json["example"] = entry.Example;
+        return json;
+    }
 
     /// <summary>SARIF 2.1.0: one result per matched finding, and a tool notification per coverage entry.</summary>
     internal static string Sarif(AnalyzeQueryAnswer answer, IReadOnlyList<AnalysisFinding>? listed = null) {

@@ -52,6 +52,12 @@ public static class CSharpReviewQueries {
         miscellaneousOptions: SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers
             | SymbolDisplayMiscellaneousOptions.UseSpecialTypes);
 
+    private static readonly SymbolDisplayFormat QualifiedTypeDisplay = new(
+        globalNamespaceStyle: SymbolDisplayGlobalNamespaceStyle.Omitted,
+        typeQualificationStyle: SymbolDisplayTypeQualificationStyle.NameAndContainingTypesAndNamespaces,
+        genericsOptions: SymbolDisplayGenericsOptions.IncludeTypeParameters,
+        miscellaneousOptions: SymbolDisplayMiscellaneousOptions.EscapeKeywordIdentifiers);
+
     private static readonly SymbolDisplayFormat MemberDisplay = TypeDisplay
         .WithMemberOptions(SymbolDisplayMemberOptions.IncludeContainingType
             | SymbolDisplayMemberOptions.IncludeType
@@ -108,8 +114,10 @@ public static class CSharpReviewQueries {
         var (compilation, trees, metadata, ledger) = Compile(request, cancellationToken);
         try {
             FailIfUnreadable(request, ledger);
-            var target = ResolveSymbol(compilation, trees, symbol.Trim(), cancellationToken);
+            var target = ResolveSymbol(compilation, trees, symbol.Trim(), request, cancellationToken);
             var hits = new List<CSharpReferenceHit>();
+            if (target.DeclaringSyntaxReferences.IsEmpty)
+                hits.Add(new(MetadataFileName(target, request), 0, 0, 0, 0, "declaration (metadata)", target.Name, null));
             foreach (var declaration in target.DeclaringSyntaxReferences) {
                 cancellationToken.ThrowIfCancellationRequested();
                 var location = declaration.GetSyntax(cancellationToken).GetLocation();
@@ -331,7 +339,8 @@ public static class CSharpReviewQueries {
     }
 
     private static ISymbol ResolveSymbol(
-        CSharpCompilation compilation, IReadOnlyList<SyntaxTree> trees, string query, CancellationToken cancellationToken) {
+        CSharpCompilation compilation, IReadOnlyList<SyntaxTree> trees, string query, SourcePackageRequest request,
+        CancellationToken cancellationToken) {
         var candidates = new List<ISymbol>();
         var seen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
         foreach (var tree in trees) {
@@ -345,14 +354,83 @@ public static class CSharpReviewQueries {
             }
         }
         var matches = candidates.Where(symbol => Matches(symbol, query)).ToList();
+        if (matches.Count == 0) {
+            var metadataSeen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
+            var metadataCandidates = new List<ISymbol>();
+            foreach (var reference in compilation.References) {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
+                    CollectMetadataSymbols(assembly.GlobalNamespace, metadataSeen, metadataCandidates);
+            }
+            matches = metadataCandidates.Where(symbol => Matches(symbol, query)).ToList();
+        }
         if (matches.Count == 0)
             throw new KeyNotFoundException($"symbol '{query}' was not found in the package.");
+        if (CollapseTypeWithItsConstructors(matches) is { } type)
+            return type;
         if (matches.Count > 1) {
             var names = string.Join(", ", matches.Select(static symbol =>
                 symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat)).Order(StringComparer.Ordinal));
             throw new InvalidOperationException($"symbol '{query}' is ambiguous: {names}. Use a qualified name or signature.");
         }
         return matches[0];
+    }
+
+    private static void CollectMetadataSymbols(
+        ISymbol symbol, HashSet<ISymbol> seen, List<ISymbol> candidates) {
+        if (!seen.Add(symbol))
+            return;
+        switch (symbol) {
+            case INamespaceSymbol ns:
+                foreach (var member in ns.GetMembers())
+                    CollectMetadataSymbols(member, seen, candidates);
+                return;
+            case INamedTypeSymbol type:
+                candidates.Add(type);
+                foreach (var member in type.GetMembers())
+                    CollectMetadataSymbols(member, seen, candidates);
+                return;
+            default:
+                candidates.Add(symbol);
+                return;
+        }
+    }
+
+    /// <summary>A bare type name means the type, not its own constructors; a constructor still needs its signature or a qualified owner.</summary>
+    private static INamedTypeSymbol? CollapseTypeWithItsConstructors(IReadOnlyList<ISymbol> matches) {
+        INamedTypeSymbol? onlyType = null;
+        foreach (var symbol in matches) {
+            if (symbol is INamedTypeSymbol type) {
+                if (onlyType is not null)
+                    return null;
+                onlyType = type;
+            }
+            else if (symbol is not IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
+                || constructor.ContainingType is not { } owner
+                || (onlyType is not null && !SymbolEqualityComparer.Default.Equals(owner, onlyType))) {
+                return null;
+            }
+        }
+        if (onlyType is null)
+            return null;
+        foreach (var symbol in matches) {
+            if (symbol is IMethodSymbol constructor
+                && !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, onlyType))
+                return null;
+        }
+        return onlyType;
+    }
+
+    private static string MetadataFileName(ISymbol target, SourcePackageRequest request) {
+        var assembly = target.ContainingAssembly?.Name;
+        if (!string.IsNullOrEmpty(assembly)) {
+            foreach (var path in request.References) {
+                if (string.Equals(Path.GetFileNameWithoutExtension(path), assembly, StringComparison.OrdinalIgnoreCase))
+                    return Path.GetFileName(path);
+            }
+            return assembly + ".dll";
+        }
+        return target.Name;
     }
 
     private static IEnumerable<ISymbol?> DeclaredSymbols(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken) {
@@ -368,6 +446,16 @@ public static class CSharpReviewQueries {
         }
     }
 
+    private static string QualifiedName(ISymbol symbol) {
+        if (symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor && constructor.ContainingType is { } owner)
+            return $"{owner.ToDisplayString(QualifiedTypeDisplay)}.{owner.Name}";
+        if (symbol.ContainingType is { } type)
+            return $"{type.ToDisplayString(QualifiedTypeDisplay)}.{symbol.Name}";
+        if (symbol.ContainingNamespace is { IsGlobalNamespace: false } ns)
+            return $"{ns.ToDisplayString()}.{symbol.Name}";
+        return symbol.Name;
+    }
+
     private static bool Matches(ISymbol symbol, string query) {
         var forms = new List<string> {
             symbol.Name,
@@ -381,8 +469,11 @@ public static class CSharpReviewQueries {
             forms.Add(owner.Name);
             forms.Add($"{owner.Name}.{owner.Name}");
             forms.Add($"{owner.ToDisplayString(TypeDisplay)}.{owner.Name}");
-            forms.Add($"{owner.ToDisplayString(TypeDisplay)}.{owner.Name}({string.Join(", ", constructor.Parameters.Select(parameter => parameter.Type.ToDisplayString(TypeDisplay)))})");
+            var parameterTypes = string.Join(", ", constructor.Parameters.Select(parameter => parameter.Type.ToDisplayString(TypeDisplay)));
+            forms.Add($"{owner.Name}({parameterTypes})");
+            forms.Add($"{owner.ToDisplayString(TypeDisplay)}.{owner.Name}({parameterTypes})");
         }
+        forms.Add(QualifiedName(symbol));
         foreach (var form in forms) {
             if (string.Equals(form, query, StringComparison.Ordinal))
                 return true;

@@ -14,7 +14,6 @@ internal static class X86Reason {
 
     public const string Document = "document";
     public const string FunctionSymbols = "function symbols";
-    public const string Uncovered = "executable bytes";
     public const string DynamicLinking = "dynamic linking";
     public const string Relocation = "relocation";
     public const string Opcode = "opcode";

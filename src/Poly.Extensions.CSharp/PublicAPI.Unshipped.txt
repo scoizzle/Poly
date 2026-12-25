@@ -151,13 +151,37 @@ Poly.Extensions.CSharp.CSharpTypeSystem.TaskLikeOf(Poly.Introspection.ITypeDefin
 Poly.Extensions.CSharp.CSharpTypeSystem.TransactionActionOf(Poly.Introspection.ITypeMember! member) -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
 Poly.Extensions.CSharp.CSharpTypeSystem.CallableOf(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallable?
 Poly.Extensions.CSharp.CSharpTypeSystem.BoundarySinkKindOf(Poly.Introspection.ITypeMember? member, int? argumentIndex) -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Extensions.CSharp.ScriptDiagnostic
+Poly.Extensions.CSharp.ScriptDiagnostic.<Clone>$() -> Poly.Extensions.CSharp.ScriptDiagnostic!
+Poly.Extensions.CSharp.ScriptDiagnostic.Code.get -> string?
+Poly.Extensions.CSharp.ScriptDiagnostic.Code.init -> void
+Poly.Extensions.CSharp.ScriptDiagnostic.Column.get -> int?
+Poly.Extensions.CSharp.ScriptDiagnostic.Column.init -> void
+Poly.Extensions.CSharp.ScriptDiagnostic.Deconstruct(out string! Severity, out string? Code, out string! Message, out int? Line, out int? Column, out int? EndLine, out int? EndColumn) -> void
+Poly.Extensions.CSharp.ScriptDiagnostic.EndColumn.get -> int?
+Poly.Extensions.CSharp.ScriptDiagnostic.EndColumn.init -> void
+Poly.Extensions.CSharp.ScriptDiagnostic.EndLine.get -> int?
+Poly.Extensions.CSharp.ScriptDiagnostic.EndLine.init -> void
+Poly.Extensions.CSharp.ScriptDiagnostic.Equals(Poly.Extensions.CSharp.ScriptDiagnostic? other) -> bool
+Poly.Extensions.CSharp.ScriptDiagnostic.Line.get -> int?
+Poly.Extensions.CSharp.ScriptDiagnostic.Line.init -> void
+Poly.Extensions.CSharp.ScriptDiagnostic.Message.get -> string!
+Poly.Extensions.CSharp.ScriptDiagnostic.Message.init -> void
+Poly.Extensions.CSharp.ScriptDiagnostic.ScriptDiagnostic(string! Severity, string? Code, string! Message, int? Line, int? Column, int? EndLine, int? EndColumn) -> void
+Poly.Extensions.CSharp.ScriptDiagnostic.Severity.get -> string!
+Poly.Extensions.CSharp.ScriptDiagnostic.Severity.init -> void
+override Poly.Extensions.CSharp.ScriptDiagnostic.Equals(object? obj) -> bool
+override Poly.Extensions.CSharp.ScriptDiagnostic.GetHashCode() -> int
+override Poly.Extensions.CSharp.ScriptDiagnostic.ToString() -> string!
+static Poly.Extensions.CSharp.ScriptDiagnostic.operator !=(Poly.Extensions.CSharp.ScriptDiagnostic? left, Poly.Extensions.CSharp.ScriptDiagnostic? right) -> bool
+static Poly.Extensions.CSharp.ScriptDiagnostic.operator ==(Poly.Extensions.CSharp.ScriptDiagnostic? left, Poly.Extensions.CSharp.ScriptDiagnostic? right) -> bool
 Poly.Extensions.CSharp.CSharpScript.EvaluationResult
 Poly.Extensions.CSharp.CSharpScript.EvaluationResult.<Clone>$() -> Poly.Extensions.CSharp.CSharpScript.EvaluationResult!
-Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Deconstruct(out bool Success, out System.Collections.Generic.IReadOnlyList<string!>! Diagnostics, out string? FoldedNode, out string? ResultType, out string? Value) -> void
-Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Deconstruct(out bool Success, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.CSharp.ScriptDiagnostic!>! Diagnostics, out string? FoldedNode, out string? ResultType, out string? Value) -> void
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.CSharp.ScriptDiagnostic!>!
 Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Diagnostics.init -> void
 Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Equals(Poly.Extensions.CSharp.CSharpScript.EvaluationResult? other) -> bool
-Poly.Extensions.CSharp.CSharpScript.EvaluationResult.EvaluationResult(bool Success, System.Collections.Generic.IReadOnlyList<string!>! Diagnostics, string? FoldedNode, string? ResultType, string? Value) -> void
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.EvaluationResult(bool Success, System.Collections.Generic.IReadOnlyList<Poly.Extensions.CSharp.ScriptDiagnostic!>! Diagnostics, string? FoldedNode, string? ResultType, string? Value) -> void
 Poly.Extensions.CSharp.CSharpScript.EvaluationResult.FoldedNode.get -> string?
 Poly.Extensions.CSharp.CSharpScript.EvaluationResult.FoldedNode.init -> void
 Poly.Extensions.CSharp.CSharpScript.EvaluationResult.ResultType.get -> string?

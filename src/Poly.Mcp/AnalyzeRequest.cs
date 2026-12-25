@@ -19,7 +19,9 @@ public sealed record AnalyzeRequest(
     string? Contract = null,
     IReadOnlyList<string>? Dimensions = null,
     IReadOnlyList<string>? Tables = null,
-    IReadOnlyList<string>? Columns = null);
+    IReadOnlyList<string>? Columns = null,
+    IReadOnlyList<string>? References = null,
+    bool Summary = false);
 
 /// <summary>One page: the <c>structuredContent</c>, and the text block for a client that reads only text.</summary>
 public sealed record AnalyzeAnswer(JsonElement Json, string Text);

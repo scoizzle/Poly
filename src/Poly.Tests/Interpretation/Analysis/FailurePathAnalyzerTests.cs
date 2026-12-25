@@ -545,17 +545,7 @@ public class FailurePathAnalyzerTests {
         (CoverageEntryKind, string, string, string?, int?, string?)[] expectedCoverage = [
             (CoverageEntryKind.DocumentHasErrors, "compilation", "CS0246", "A.cs", 7, null),
             (CoverageEntryKind.DocumentHasErrors, "compilation", "CS0161", "A.cs", 7, null),
-            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression:invocation-target", "not-lowered", "A.cs", 16,
-                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
-            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression:invocation-target", "not-lowered", "A.cs", 20,
-                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
-            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression:invocation-target", "not-lowered", "A.cs", 27,
-                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
-            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression", "no-operation", "A.cs", 31,
-                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
-            (CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression:invocation-target", "not-lowered", "A.cs", 31,
-                "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
-            (CoverageEntryKind.ConstructNotWalked, "InvocationExpression", "invalid", "A.cs", 31,
+            (CoverageEntryKind.UnresolvedReferences, "unresolved-references", "CS0246", "A.cs", 31,
                 "Polly.Utils.DisposeHelper.TryDisposeSafeAsync<T>(T, bool)"),
         ];
         await Assert.That(coverage.SequenceEqual(expectedCoverage)).IsTrue();
@@ -979,9 +969,8 @@ public class FailurePathAnalyzerTests {
         await Assert.That(coverage.SequenceEqual(CoverageOf(second))).IsTrue();
         await Assert.That(first.Coverage.IsComplete).IsFalse();
         await Assert.That(coverage).Contains((CoverageEntryKind.DocumentHasErrors, "compilation", "CS0246", "A.cs", 7, null));
-        await Assert.That(coverage).Contains((CoverageEntryKind.ConstructNotWalked, "SimpleMemberAccessExpression:invocation-target",
-            "not-lowered", "A.cs", 16,
-            "Polly.Timeout.TimeoutEngine.Implementation<TResult>(Func<Context, CancellationToken, TResult>, Context, Func<Context, TimeSpan>, TimeoutStrategy, Action<Context, TimeSpan, Task, Exception>, CancellationToken)"));
+        await Assert.That(first.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.UnresolvedReferences)).IsTrue();
+        await Assert.That(first.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.ConstructNotWalked)).IsFalse();
         await Assert.That(document.Analysis.GetFailurePaths()).IsEmpty();
     }
 
@@ -994,7 +983,7 @@ public class FailurePathAnalyzerTests {
         await Assert.That(coverage.SequenceEqual(CoverageOf(second))).IsTrue();
         await Assert.That(first.Coverage.IsComplete).IsFalse();
         await Assert.That(coverage).Contains((CoverageEntryKind.DocumentHasErrors, "compilation", "CS0246", "A.cs", 11, null));
-        await Assert.That(coverage).Contains((CoverageEntryKind.ConstructNotWalked, "ThrowExpression", "invalid", "A.cs", 102,
+        await Assert.That(coverage).Contains((CoverageEntryKind.UnresolvedReferences, "unresolved-references", "CS0246", "A.cs", 102,
             "Polly.Specs.Timeout.TimeoutSpecsBase.Helper_ThrowException(Exception)"));
         await Assert.That(document.Analysis.GetFailurePaths()).IsEmpty();
     }

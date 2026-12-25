@@ -27,6 +27,8 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
     public const string LengthSemanticsOption = "NLS_LENGTH_SEMANTICS";
     /// <summary><c>true</c> to report the conversions the source writes (<c>CAST</c>) too. Default: <c>false</c>.</summary>
     public const string IncludeExplicitOption = "IncludeExplicit";
+    /// <summary>The coverage code for a contract field whose node has no usable source location.</summary>
+    public const string ContractFieldUnsitedCode = "plsql-unsited";
 
     internal const string LanguageName = "plsql";
 
@@ -84,7 +86,7 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
                 includeConversion: static conversion => conversion.Kind is not (ConversionKind.Identity or ConversionKind.ReferenceOrBoxing),
                 failureSites: lowered.FailureSites,
                 extraContractFields: PlSqlSchemaContractEndpoints.SchemaFacts(schema, session),
-                contractFieldUnsitedCode: "plsql-unsited");
+                contractFieldUnsitedCode: ContractFieldUnsitedCode);
         });
     }
 

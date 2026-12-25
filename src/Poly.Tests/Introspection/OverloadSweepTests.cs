@@ -62,6 +62,11 @@ public class OverloadSweepTests {
          "  errors: 1\n  System.Numerics.BitOperations.PopCount(System.UInt32)\n",
          "#847: the CLR overload resolver now lets a constant-converted candidate compete, so this already-refused "
          + "shadowed-receiver unit records the PopCount(uint) site too; its error count and refusal are unchanged"),
+        ("csharp src/Poly.Tests/Interpretation/RecordReviewFollowupTests.cs #64",
+         "  errors: 0\n",
+         "  errors: 1\n",
+         "#1445 1a: the refused user ToString test now keeps the class and the top-level call in one literal, so the "
+         + "sweep records its analysis error instead of a clean unit; no production overload winner changed"),
     ];
 
     /// <summary>

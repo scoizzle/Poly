@@ -582,10 +582,22 @@ public class RecordReviewFollowupTests {
             .IsEqualTo("\"a[Z]\"");
 
     [Test]
-    public async Task ClassWithUncompilableOverride_FallsBackToMasterBagText() =>
-        await Assert.That(Run("public class Z { public Z() { } public override string ToString() { var f = (long x) => x + 1; return \"z\"; } }",
-            "public string M() => \"a\" + new Z();"))
-            .IsEqualTo("\"aSystem.Collections.Generic.Dictionary`2[System.String,System.Object]\"");
+    public async Task ClassWithUncompilableOverride_IsPositionedRefusal() {
+        var unit = CSharpScript.ReadUnit(
+            "public class Z { public Z() { } public override string ToString() { var f = (long x) => x + 1; return \"z\"; } } "
+            + "public class H { public H() { } public string M() => \"a\" + new Z(); } new H().M();");
+        var analysis = Interpreter.Analyze(unit, CSharpTypeSystem.Shared);
+        var program = Interpreter.Compile(CSharpScript.ProgramBlock(unit), analysis, CompilationMode.Normal);
+        VmCompileRejectedException? rejected = null;
+        try {
+            using var exec = Interpreter.Execute(program, _ => { });
+        }
+        catch (VmCompileRejectedException ex) {
+            rejected = ex;
+        }
+        await Assert.That(rejected).IsNotNull();
+        await Assert.That(rejected!.At).IsNotNull();
+    }
 
     [Test]
     public async Task OpenGenericClassConstruction_IsPositionedCompileRefusal() {

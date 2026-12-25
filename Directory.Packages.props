@@ -16,6 +16,10 @@
     <PackageVersion Include="System.CommandLine" Version="2.0.9" />
   </ItemGroup>
 
+  <ItemGroup Label="Source front ends">
+    <PackageVersion Include="Iced" Version="1.21.0" />
+  </ItemGroup>
+
   <ItemGroup Label="Hosting and MCP">
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
     <PackageVersion Include="ModelContextProtocol" Version="2.2.0" />

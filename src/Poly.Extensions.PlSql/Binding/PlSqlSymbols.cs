@@ -37,6 +37,8 @@ internal sealed class PlSqlLazyType {
 internal sealed class PlSqlVariableSymbol(string name, PlSqlScope scope, int visibleFrom, PlSqlTypeReference? type) : PlSqlSymbol(name, scope, visibleFrom) {
     /// <summary>Null when a statement declares it and <see cref="LazyType"/> is given.</summary>
     public PlSqlTypeReference? TypeReference { get; } = type;
+    /// <summary>The declaration's own token range, for a contract fact anchored by it.</summary>
+    public TokenRange? DeclarationRange { get; init; }
     public PlSqlLazyType LazyType { get; init; } = new();
     public bool IsNotNull { get; init; }
     public bool IsConstant { get; init; }

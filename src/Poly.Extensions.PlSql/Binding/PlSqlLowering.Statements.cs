@@ -31,6 +31,7 @@ internal sealed partial class PlSqlLowering {
     }
 
     private FieldDefinitionNode LowerField(PlSqlVariableSymbol variable) {
+        EmitVariableContract(variable);
         var type = TypeOf(variable);
         var initial = variable.Initializer is null ? null : Lower(variable.Initializer, variable.Scope);
         if (initial is not null && IsRowAssignment(type, initial))
@@ -53,7 +54,10 @@ internal sealed partial class PlSqlLowering {
         PlSqlException or PlSqlPragma or PlSqlUnreadDeclaration => null,
     };
 
-    private Block LowerVariable(PlSqlVariableSymbol variable) => Initialize(variable.Name, TypeOf(variable), variable.Initializer, variable.Scope);
+    private Block LowerVariable(PlSqlVariableSymbol variable) {
+        EmitVariableContract(variable);
+        return Initialize(variable.Name, TypeOf(variable), variable.Initializer, variable.Scope);
+    }
 
     /// <summary>Resolved even when nothing uses it, so that a type it cannot have is in the ledger.</summary>
     private Block? LowerType(PlSqlTypeSymbol type) {
@@ -70,7 +74,13 @@ internal sealed partial class PlSqlLowering {
 
     private Block LowerFields(PlSqlRecordType record, PlSqlTypeSymbol symbol) {
         var fields = (TypeOf(symbol) as PlSqlRecord)?.Fields;
-        return new(record.Fields.Select((field, i) => Initialize(field.Name.Folded, fields is null ? PlSqlUnresolved.Type : fields[i].Type, field.Initializer, symbol.Scope)));
+        var nodes = new List<Node>();
+        for (var i = 0; i < record.Fields.Length; i++) {
+            var field = record.Fields[i];
+            EmitRecordFieldContract(symbol, field);
+            nodes.Add(Initialize(field.Name.Folded, fields is null ? PlSqlUnresolved.Type : fields[i].Type, field.Initializer, symbol.Scope));
+        }
+        return new(nodes);
     }
 
     private Block LowerCursor(PlSqlCursorSymbol cursor) {
@@ -110,6 +120,7 @@ internal sealed partial class PlSqlLowering {
         var parameters = new List<Parameter>();
         var oracleParameters = new List<OracleParameter>();
         foreach (var (i, formal) in (symbol?.Formals ?? []).Index()) {
+            EmitParameterContract(formal.Variable.Scope, member, formal.Variable);
             var type = TypeOf(formal.Variable);
             oracleParameters.Add(new OracleParameter(i, formal.Variable.Name, type));
             var initializer = FirstDefault(formal, earlier?.Formals[i]);
@@ -125,6 +136,8 @@ internal sealed partial class PlSqlLowering {
         if (!subprogram.Header.IsRead)
             scope.AddUnread(subprogram.Header.Range);
         var returned = symbol is null ? subprogram.Header.IsFunction ? PlSqlUnresolved.Type : null : ReturnTypeOf(symbol);
+        if (symbol is not null && subprogram.Header.ReturnType is PlSqlAnchoredType { IsRowType: false } returnAnchor)
+            EmitReturnContract(symbol.Scope, member, returnAnchor);
         Block? body = null;
         if (subprogram.Body is { } code) {
             var outerReturn = _returned;
@@ -184,7 +197,7 @@ internal sealed partial class PlSqlLowering {
                 ? handler.Range
                 : new TokenRange(handler.Statements[0].Range.Start, handler.Statements[^1].Range.End);
             handlerBody = handlerBody with { Location = LocationOf(scope.Document, range) };
-            _failureSites[handlerBody.Id] = new PlSqlSite("handler", scope.Document, range, scope.Member);
+            _failureSites[handlerBody.Id] = new("handler", scope.Document.SpanOf(range), scope.Member);
             catches.Add(new CatchClause(exceptionType, null, handlerBody) { AlsoCatches = alsoCatches });
         }
         return new TryCatchFinally(statements, catches) { Location = LocationOf(scope.Document, body.Range) };
@@ -224,13 +237,13 @@ internal sealed partial class PlSqlLowering {
             IsRethrow = raise.Exception is null,
             Location = location,
         };
-        _failureSites[node.Id] = new PlSqlSite("raise", scope.Document, raise.Range, scope.Member);
+        _failureSites[node.Id] = new("raise", scope.Document.SpanOf(raise.Range), scope.Member);
         return node;
     }
 
     private Node LowerNullStatement(PlSqlNullStatement statement, PlSqlScope scope) {
         var node = new Block { Location = LocationOf(scope.Document, statement.Range) };
-        _failureSites[node.Id] = new PlSqlSite("null", scope.Document, statement.Range, scope.Member);
+        _failureSites[node.Id] = new("null", scope.Document.SpanOf(statement.Range), scope.Member);
         return node;
     }
 
@@ -251,7 +264,7 @@ internal sealed partial class PlSqlLowering {
         var member = new Member(target, action.ToString()) { Location = location };
         var invoke = new Invoke(member, arguments) { Location = location };
         _members.Add((invoke, new OracleTransactionMember(action)));
-        _failureSites[invoke.Id] = new PlSqlSite("transaction", scope.Document, control.Range, scope.Member);
+        _failureSites[invoke.Id] = new("transaction", scope.Document.SpanOf(control.Range), scope.Member);
         return invoke;
     }
 

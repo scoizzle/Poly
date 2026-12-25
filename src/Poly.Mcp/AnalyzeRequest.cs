@@ -15,7 +15,11 @@ public sealed record AnalyzeRequest(
     bool AcrossBoundary = false,
     IReadOnlyList<string>? Consumers = null,
     IReadOnlyList<string>? Providers = null,
-    string? Framework = null);
+    string? Framework = null,
+    string? Contract = null,
+    IReadOnlyList<string>? Dimensions = null,
+    IReadOnlyList<string>? Tables = null,
+    IReadOnlyList<string>? Columns = null);
 
 /// <summary>One page: the <c>structuredContent</c>, and the text block for a client that reads only text.</summary>
 public sealed record AnalyzeAnswer(JsonElement Json, string Text);

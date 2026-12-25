@@ -1,0 +1,6 @@
+#nullable enable
+Poly.Extensions.X86_64.X86_64PackageFrontEnd
+Poly.Extensions.X86_64.X86_64PackageFrontEnd.Ingest(Poly.Extensions.Ingestion.SourcePackageRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.IngestResult!
+Poly.Extensions.X86_64.X86_64PackageFrontEnd.Language.get -> string!
+Poly.Extensions.X86_64.X86_64PackageFrontEnd.X86_64PackageFrontEnd() -> void
+const Poly.Extensions.X86_64.X86_64PackageFrontEnd.IncludeExplicitOption = "IncludeExplicit" -> string!

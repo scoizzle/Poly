@@ -1,11 +1,13 @@
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 
 namespace Poly.Extensions.Ingestion;
 
-/// <summary>The two kinds of finding one package analysis reports.</summary>
+/// <summary>The kinds of finding one package analysis reports.</summary>
 public static class AnalysisFactKinds {
     public const string Conversion = "conversion";
     public const string FailurePath = "failure-path";
+    public const string DataContract = "data-contract";
 }
 
 /// <summary>
@@ -38,12 +40,18 @@ public sealed record AnalysisFinding(
     FailureCrossing? Crossing = null,
     FailureTransaction? Transaction = null,
     BoundaryEvidence? Evidence = null,
-    FailureProviderReference? Provider = null) {
+    FailureProviderReference? Provider = null,
+    ContractFieldDimension? ContractDimension = null,
+    ContractField? ContractLocal = null,
+    ContractField? ContractRemote = null,
+    DataContractReference? ContractCounterpart = null,
+    DataContractReference? ContractProvider = null) {
     public string Id { get; } = Required(Id, nameof(Id));
     public string Language { get; } = Required(Language, nameof(Language));
     public SourceSpan Span { get; } = Span ?? throw new ArgumentNullException(nameof(Span));
     public string? Member { get; } = Optional(Member, nameof(Member));
     public string FactKind { get; } = FactKind is AnalysisFactKinds.Conversion or AnalysisFactKinds.FailurePath
+        or AnalysisFactKinds.DataContract
         ? FactKind : throw new ArgumentException($"'{FactKind}' is not a finding fact kind.", nameof(FactKind));
     public string Kind { get; } = Required(Kind, nameof(Kind));
     public string Site { get; } = Required(Site, nameof(Site));
@@ -67,6 +75,14 @@ public sealed record AnalysisFinding(
     public FailureTransaction? Transaction { get; } = Transaction;
     public BoundaryEvidence? Evidence { get; } = Evidence is null or BoundaryEvidence.None ? null : Evidence;
     public FailureProviderReference? Provider { get; } = Provider;
+    public ContractFieldDimension? ContractDimension { get; } =
+        ContractDimensionValue(FactKind, ContractDimension);
+    public ContractField? ContractLocal { get; } = ContractFieldValue(FactKind, ContractLocal, nameof(ContractLocal));
+    public ContractField? ContractRemote { get; } = ContractFieldValue(FactKind, ContractRemote, nameof(ContractRemote));
+    public DataContractReference? ContractCounterpart { get; } =
+        ContractReferenceValue(FactKind, ContractCounterpart, nameof(ContractCounterpart));
+    public DataContractReference? ContractProvider { get; } =
+        ContractReferenceValue(FactKind, ContractProvider, nameof(ContractProvider));
 
     /// <summary>Projects a conversion fact and its diagnostic into one finding.</summary>
     public static AnalysisFinding ForConversion(ConversionFact fact, string code, string severity, string message) {
@@ -91,6 +107,52 @@ public sealed record AnalysisFinding(
             fact.Code, fact.Message ?? "", fact.Occurrence,
             Handler: fact.Handler, Propagation: fact.Propagation, Crossing: fact.Crossing, Transaction: fact.Transaction,
             Evidence: fact.Evidence, Provider: fact.Provider);
+    }
+
+    /// <summary>Projects a data-contract fact into one finding.</summary>
+    public static AnalysisFinding ForDataContract(DataContractFact fact) {
+        ArgumentNullException.ThrowIfNull(fact);
+        return new(
+            fact.Id, fact.Language, fact.Span, fact.Member, AnalysisFactKinds.DataContract, fact.Kind.ToString(),
+            fact.Site, fact.Category, [], DataContractSeverityText(fact.Severity), fact.Code, fact.Message,
+            fact.Occurrence, ContractDimension: fact.Dimension, ContractLocal: fact.Local, ContractRemote: fact.Remote,
+            ContractCounterpart: fact.Counterpart, ContractProvider: fact.Provider);
+    }
+
+    private static string DataContractSeverityText(DataContractSeverity severity) => severity switch {
+        DataContractSeverity.Hint => "hint",
+        DataContractSeverity.Information => "information",
+        var other => throw new ArgumentOutOfRangeException(nameof(severity), other, "Unknown data-contract severity."),
+    };
+
+    private static ContractFieldDimension? ContractDimensionValue(
+        string factKind, ContractFieldDimension? dimension) {
+        if (factKind != AnalysisFactKinds.DataContract) {
+            if (dimension is not null)
+                throw new ArgumentException("Only a data-contract finding carries a contract dimension.", nameof(dimension));
+            return null;
+        }
+        if (dimension is null)
+            throw new ArgumentException("A data-contract finding must carry a contract dimension.", nameof(dimension));
+        if (!Enum.IsDefined(dimension.Value))
+            throw new ArgumentOutOfRangeException(nameof(dimension), dimension, "Value is not a defined contract dimension.");
+        return dimension;
+    }
+
+    private static ContractField? ContractFieldValue(string factKind, ContractField? field, string name) {
+        if (factKind != AnalysisFactKinds.DataContract) {
+            if (field is not null)
+                throw new ArgumentException("Only a data-contract finding carries a contract field.", name);
+            return null;
+        }
+        return field ?? throw new ArgumentException("A data-contract finding must carry both contract fields.", name);
+    }
+
+    private static DataContractReference? ContractReferenceValue(
+        string factKind, DataContractReference? reference, string name) {
+        if (factKind != AnalysisFactKinds.DataContract && reference is not null)
+            throw new ArgumentException("Only a data-contract finding carries a contract reference.", name);
+        return reference;
     }
 
     /// <summary>The trait names of a conversion, in declaration order.</summary>

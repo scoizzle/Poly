@@ -12,6 +12,7 @@ namespace Poly.Hosting.Conversions;
 internal sealed record PackageInput(string Path) {
     internal const string CSharp = "csharp";
     internal const string PlSql = "plsql";
+    internal const string X86_64 = "x86_64";
 
     // What ImplicitUsings adds for Microsoft.NET.Sdk.
     private static readonly string[] _sdkUsings = [
@@ -28,6 +29,8 @@ internal sealed record PackageInput(string Path) {
     internal IReadOnlyList<string> Defines { get; init; } = [];
     internal IReadOnlyList<string> Schemas { get; init; } = [];
     internal string? LengthSemantics { get; init; }
+    /// <summary>When true, a C# package may carry schema files through the shared request path (data-contract analysis).</summary>
+    internal bool AllowSchemas { get; init; }
 
     /// <summary>When set, package source files are read only from inside it, and a project is evaluated only with <see cref="CodeRoot.AllowProjectEvaluation"/>; evaluation itself can read imports and referenced projects outside it.</summary>
     internal CodeRoot? Within { get; init; }
@@ -46,9 +49,11 @@ internal sealed record PackageInput(string Path) {
             var language = Language ?? LanguageOf(full, isDirectory, schemas);
             if (language == PlSql)
                 return (language, PlSqlRequest(full, isDirectory, schemas));
-            if (Schemas.Count > 0 || LengthSemantics is not null)
+            if (language == X86_64)
+                return (language, X86_64Request(full, isDirectory));
+            if ((Schemas.Count > 0 || LengthSemantics is not null) && !AllowSchemas)
                 throw new PackageInputException("--schema and --length-semantics are for PL/SQL.");
-            return (language, await CSharpRequestAsync(full, isDirectory, cancellationToken));
+            return (language, await CSharpRequestAsync(full, isDirectory, schemas, cancellationToken));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
             throw new PackageInputException(ex.Message);
@@ -87,6 +92,31 @@ internal sealed record PackageInput(string Path) {
         return schemas.Exists(schema => System.IO.Path.GetRelativePath(schema, real) == ".");
     }
 
+
+    private SourcePackageRequest X86_64Request(string full, bool isDirectory) {
+        if (Schemas.Count > 0 || LengthSemantics is not null || Framework is not null || References.Count > 0
+            || LangVersion is not null || Defines.Count > 0)
+            throw new PackageInputException("--schema, --length-semantics, --framework, --reference, --lang-version and --define are not for x86_64.");
+        var documents = isDirectory
+            ? Find(full, recursive: true, static _ => true).Where(IsElfFile)
+            : [full];
+        if (isDirectory && !documents.Any())
+            throw new PackageInputException($"no x86_64 ELF files found: {Path}");
+        return Request(full, isDirectory, documents, [], new Dictionary<string, string>(), "x86_64 ELF");
+    }
+
+    private static bool IsElfFile(string file) {
+        try {
+            using var stream = File.OpenRead(file);
+            Span<byte> magic = stackalloc byte[4];
+            return stream.Read(magic) == 4 && magic[0] == 0x7f && magic[1] == (byte)'E' && magic[2] == (byte)'L' && magic[3] == (byte)'F';
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+            // The front end reports an unreadable document as one the ledger holds.
+            return true;
+        }
+    }
+
     private SourcePackageRequest PlSqlRequest(string full, bool isDirectory, List<string> schemas) {
         if (Framework is not null || Configuration is not null || References.Count > 0 || LangVersion is not null || Defines.Count > 0)
             throw new PackageInputException("--framework, --configuration, --reference, --lang-version and --define are for C#.");
@@ -99,7 +129,9 @@ internal sealed record PackageInput(string Path) {
         return Request(full, isDirectory, documents, schemas, options, "PL/SQL");
     }
 
-    private async Task<SourcePackageRequest> CSharpRequestAsync(string full, bool isDirectory, CancellationToken cancellationToken) {
+    private async Task<SourcePackageRequest> CSharpRequestAsync(
+        string full, bool isDirectory, List<string> schemas, CancellationToken cancellationToken) {
+        var schemaReferences = AllowSchemas ? schemas : [];
         var extension = isDirectory ? "" : System.IO.Path.GetExtension(full).ToLowerInvariant();
         if (extension == ".csproj") {
             if (Within is { AllowProjectEvaluation: false })
@@ -112,7 +144,8 @@ internal sealed record PackageInput(string Path) {
             if (Within is not null)
                 RestrictEvaluatedInputs(project.Options);
             return Request(System.IO.Path.GetFileNameWithoutExtension(full), System.IO.Path.GetDirectoryName(full)!,
-                project.Documents, project.References, project.Options, ".cs");
+                project.Documents, project.References, project.Options, ".cs",
+                schemaReferences: schemaReferences);
         }
         if (Framework is not null)
             throw new PackageInputException("--framework is for a .csproj.");
@@ -126,18 +159,20 @@ internal sealed record PackageInput(string Path) {
         Add(options, "LangVersion", LangVersion);
         Add(options, "DefineConstants", string.Join(';', Defines));
         Add(options, "GlobalUsings", GlobalUsings(isDirectory ? full : System.IO.Path.GetDirectoryName(full)!, isDirectory));
-        return Request(full, isDirectory, documents, Assemblies(), options, ".cs");
+        return Request(full, isDirectory, documents, Assemblies(), options, ".cs",
+            schemaReferences: schemaReferences);
     }
 
     private SourcePackageRequest Request(
-        string full, bool isDirectory, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options, string kind) {
+        string full, bool isDirectory, IEnumerable<string> documents, IEnumerable<string> references,
+        Dictionary<string, string> options, string kind, IEnumerable<string>? schemaReferences = null) {
         var root = isDirectory ? full : System.IO.Path.GetDirectoryName(full)!;
         var name = System.IO.Path.GetFileName(full);
         var paths = documents.Select(file => System.IO.Path.GetRelativePath(root, file)).ToList();
         // A package path takes a backslash for a separator everywhere, so such a name would open another file.
         if (System.IO.Path.DirectorySeparatorChar != '\\' && paths.Find(static path => path.Contains('\\')) is { } misread)
             throw new PackageInputException($"a file name that holds a backslash cannot be read: {misread}");
-        return Request(name.Length > 0 ? name : full, root, paths, references, options, kind);
+        return Request(name.Length > 0 ? name : full, root, paths, references, options, kind, schemaReferences);
     }
 
     /// <summary>A file that was found, not asked for: its link may lead out of <see cref="Within"/>.</summary>
@@ -182,11 +217,13 @@ internal sealed record PackageInput(string Path) {
     }
 
     private SourcePackageRequest Request(
-        string id, string root, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options, string kind) {
+        string id, string root, IEnumerable<string> documents, IEnumerable<string> references, Dictionary<string, string> options,
+        string kind, IEnumerable<string>? schemaReferences = null) {
         options["IncludeExplicit"] = "true";
         SourcePackageRequest request;
         try {
-            request = new(id, root, documents, references: references, options: options);
+            request = new(id, root, documents, references: references, options: options,
+                schemaReferences: schemaReferences ?? []);
         }
         catch (ArgumentException ex) {
             // A name that this file system allows and a package path does not, such as C:a.cs.

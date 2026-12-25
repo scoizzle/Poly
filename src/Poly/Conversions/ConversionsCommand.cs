@@ -12,7 +12,7 @@ internal static class ConversionsCommand {
 
     internal static Command Create(ConversionQueries queries) {
         var command = new Command("conversions",
-            "List every type conversion in C# or PL/SQL source, and what was not covered. "
+            "List every type conversion in C#, PL/SQL or x86_64 ELF source, and what was not covered. "
             + "A project is evaluated with MSBuild, which runs that project's build logic; "
             + "it must be restored and its references built. "
             + "Exit codes: 0 complete, 1 usage, bad path or failed evaluation, 2 unexpected failure, "
@@ -20,12 +20,12 @@ internal static class ConversionsCommand {
         command.Options.Add(new HelpOption());
 
         var path = new Argument<string>("path") {
-            Description = "A .cs file, a .csproj, a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc) or a directory (every such source file below it, except in bin, obj, node_modules and dot directories; no process is started).",
+            Description = "A .cs file, a .csproj, a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc), an x86_64 ELF file or a directory (every such source file below it, except in bin, obj, node_modules and dot directories; no process is started).",
         };
         command.Arguments.Add(path);
 
-        var language = PolyCommand.ValueOption("--lang", "csharp or plsql. Needed for a .sql file and a directory that holds .sql files or both languages; with plsql, .sql files count.");
-        language.OneOf(PackageInput.CSharp, PackageInput.PlSql);
+        var language = PolyCommand.ValueOption("--lang", "csharp, plsql or x86_64. Needed for a .sql file and a directory that holds .sql files or both languages; with plsql, .sql files count; with x86_64, ELF files count.");
+        language.OneOf(PackageInput.CSharp, PackageInput.PlSql, PackageInput.X86_64);
         var schemas = PolyCommand.ValueOption("--schema", "Schema file that types PL/SQL's tables: DDL (.sql), or an ALL_TAB_COLUMNS export (.csv, .json) (repeatable).");
         var lengthSemantics = PolyCommand.ValueOption("--length-semantics", "What a PL/SQL character length without a unit counts: byte or char (default byte).");
         lengthSemantics.OneOf("byte", "char");

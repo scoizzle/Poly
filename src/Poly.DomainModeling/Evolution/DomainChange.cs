@@ -2,6 +2,7 @@ using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Ontology.Effects;
+using Poly.Interpretation.Contracts;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using PrimitiveType = Poly.DomainModeling.Ontology.PrimitiveType;

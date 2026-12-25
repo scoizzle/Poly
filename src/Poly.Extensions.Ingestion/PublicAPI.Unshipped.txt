@@ -72,7 +72,6 @@ Poly.Extensions.Ingestion.SourcePackageRequest.Options.get -> System.Collections
 Poly.Extensions.Ingestion.SourcePackageRequest.References.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.Extensions.Ingestion.SourcePackageRequest.Revision.get -> string?
 Poly.Extensions.Ingestion.SourcePackageRequest.Root.get -> string!
-Poly.Extensions.Ingestion.SourcePackageRequest.SourcePackageRequest(string! id, string! root, System.Collections.Generic.IEnumerable<string!>! documents, string? revision = null, System.Collections.Generic.IEnumerable<string!>? references = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? options = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? contents = null) -> void
 Poly.Extensions.Ingestion.SourceSpan
 Poly.Extensions.Ingestion.SourceSpan.Deconstruct(out string! Document, out int Line, out int Column, out int EndLine, out int EndColumn) -> void
 Poly.Extensions.Ingestion.SourceSpan.Document.get -> string!
@@ -140,6 +139,13 @@ virtual Poly.Extensions.Ingestion.SourceSpan.EqualityContract.get -> System.Type
 virtual Poly.Extensions.Ingestion.SourceSpan.Equals(Poly.Extensions.Ingestion.SourceSpan? other) -> bool
 virtual Poly.Extensions.Ingestion.SourceSpan.Line.get -> int
 virtual Poly.Extensions.Ingestion.SourceSpan.PrintMembers(System.Text.StringBuilder! builder) -> bool
+Poly.Extensions.Ingestion.ConversionSite
+Poly.Extensions.Ingestion.ConversionSite.ConversionSite(string! Name, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member = null) -> void
+Poly.Extensions.Ingestion.ConversionSite.Member.get -> string?
+Poly.Extensions.Ingestion.ConversionSite.Name.get -> string!
+Poly.Extensions.Ingestion.ConversionSite.Span.get -> Poly.Extensions.Ingestion.SourceSpan!
+Poly.Extensions.Ingestion.PostLoweringIngestion
+static Poly.Extensions.Ingestion.PostLoweringIngestion.Ingest(Poly.AbstractSyntax.Node! root, Poly.Introspection.ITypeSystem! typeSystem, System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>! analyzers, System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>! sites, Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! ledger, System.Func<Poly.Extensions.Ingestion.CoverageLedger!, int?>? members = null, bool includeExplicit = false, System.Func<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!, bool>? includeConversion = null, System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>? failureSites = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? extraContractFields = null, string! contractFieldUnsitedCode = "tree-unsited") -> Poly.Extensions.Ingestion.IngestResult!
 Poly.Extensions.Ingestion.FailurePathFact
 Poly.Extensions.Ingestion.FailurePathFact.<Clone>$() -> Poly.Extensions.Ingestion.FailurePathFact!
 Poly.Extensions.Ingestion.FailurePathFact.Category.get -> string!
@@ -255,8 +261,6 @@ override Poly.Extensions.Ingestion.CallableFact.ToString() -> string!
 static Poly.Extensions.Ingestion.CallableFact.operator !=(Poly.Extensions.Ingestion.CallableFact? left, Poly.Extensions.Ingestion.CallableFact? right) -> bool
 static Poly.Extensions.Ingestion.CallableFact.operator ==(Poly.Extensions.Ingestion.CallableFact? left, Poly.Extensions.Ingestion.CallableFact? right) -> bool
 static Poly.Extensions.Ingestion.CallableFactAdapter.From(Poly.Interpretation.Analysis.Semantics.FailureCallableSummary! summary) -> Poly.Extensions.Ingestion.CallableFact!
-Poly.Extensions.Ingestion.AnalysisFinding.AnalysisFinding(string! Id, string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member, string! FactKind, string! Kind, string! Site, string? Category, System.Collections.Generic.IReadOnlyList<string!>! Traits, string! Severity, string! Code, string! Message, int Occurrence, string? SourceType = null, string? TargetType = null, string? InnerKind = null, bool? IsImplicit = null, string? Method = null, string? Constant = null, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler = null, Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation = null, Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing = null, Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction = null, Poly.Interpretation.Analysis.Semantics.BoundaryEvidence? Evidence = null, Poly.Extensions.Ingestion.FailureProviderReference? Provider = null) -> void
-Poly.Extensions.Ingestion.AnalysisFinding.Deconstruct(out string! Id, out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string? Member, out string! FactKind, out string! Kind, out string! Site, out string? Category, out System.Collections.Generic.IReadOnlyList<string!>! Traits, out string! Severity, out string! Code, out string! Message, out int Occurrence, out string? SourceType, out string? TargetType, out string? InnerKind, out bool? IsImplicit, out string? Method, out string? Constant, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation, out Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, out Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction, out Poly.Interpretation.Analysis.Semantics.BoundaryEvidence? Evidence, out Poly.Extensions.Ingestion.FailureProviderReference? Provider) -> void
 Poly.Extensions.Ingestion.AnalysisFinding.Evidence.get -> Poly.Interpretation.Analysis.Semantics.BoundaryEvidence?
 Poly.Extensions.Ingestion.AnalysisFinding.Provider.get -> Poly.Extensions.Ingestion.FailureProviderReference?
 Poly.Extensions.Ingestion.BoundaryCallResolution
@@ -374,7 +378,6 @@ Poly.Extensions.Ingestion.FailureProviderReference.Span.get -> Poly.Extensions.I
 Poly.Extensions.Ingestion.IBoundaryTextResolver
 Poly.Extensions.Ingestion.IBoundaryTextResolver.Resolve(string! commandText, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CallableFact!>! providerCallables) -> Poly.Extensions.Ingestion.BoundaryTextResolution!
 Poly.Extensions.Ingestion.IngestResult.BoundaryCandidates.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryCandidateFact!>!
-Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.AnalysisFinding!>? findings = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CallableFact!>? callables = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.BoundaryCandidateFact!>? boundaryCandidates = null) -> void
 const Poly.Extensions.Ingestion.BoundaryJoin.BoundaryCode = "FLP0100" -> string!
 override Poly.Extensions.Ingestion.BoundaryCandidateFact.Equals(object? obj) -> bool
 override Poly.Extensions.Ingestion.BoundaryCandidateFact.GetHashCode() -> int
@@ -424,3 +427,202 @@ static Poly.Extensions.Ingestion.BoundaryTextResolution.operator !=(Poly.Extensi
 static Poly.Extensions.Ingestion.BoundaryTextResolution.operator ==(Poly.Extensions.Ingestion.BoundaryTextResolution? left, Poly.Extensions.Ingestion.BoundaryTextResolution? right) -> bool
 static Poly.Extensions.Ingestion.FailureProviderReference.operator !=(Poly.Extensions.Ingestion.FailureProviderReference? left, Poly.Extensions.Ingestion.FailureProviderReference? right) -> bool
 static Poly.Extensions.Ingestion.FailureProviderReference.operator ==(Poly.Extensions.Ingestion.FailureProviderReference? left, Poly.Extensions.Ingestion.FailureProviderReference? right) -> bool
+Poly.Extensions.Ingestion.AnalysisFinding.AnalysisFinding(string! Id, string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member, string! FactKind, string! Kind, string! Site, string? Category, System.Collections.Generic.IReadOnlyList<string!>! Traits, string! Severity, string! Code, string! Message, int Occurrence, string? SourceType = null, string? TargetType = null, string? InnerKind = null, bool? IsImplicit = null, string? Method = null, string? Constant = null, Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler = null, Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation = null, Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing = null, Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction = null, Poly.Interpretation.Analysis.Semantics.BoundaryEvidence? Evidence = null, Poly.Extensions.Ingestion.FailureProviderReference? Provider = null, Poly.Interpretation.Contracts.ContractFieldDimension? ContractDimension = null, Poly.Interpretation.Contracts.ContractField? ContractLocal = null, Poly.Interpretation.Contracts.ContractField? ContractRemote = null, Poly.Extensions.Ingestion.DataContractReference? ContractCounterpart = null, Poly.Extensions.Ingestion.DataContractReference? ContractProvider = null) -> void
+Poly.Extensions.Ingestion.AnalysisFinding.ContractCounterpart.get -> Poly.Extensions.Ingestion.DataContractReference?
+Poly.Extensions.Ingestion.AnalysisFinding.ContractDimension.get -> Poly.Interpretation.Contracts.ContractFieldDimension?
+Poly.Extensions.Ingestion.AnalysisFinding.ContractLocal.get -> Poly.Interpretation.Contracts.ContractField?
+Poly.Extensions.Ingestion.AnalysisFinding.ContractProvider.get -> Poly.Extensions.Ingestion.DataContractReference?
+Poly.Extensions.Ingestion.AnalysisFinding.ContractRemote.get -> Poly.Interpretation.Contracts.ContractField?
+Poly.Extensions.Ingestion.AnalysisFinding.Deconstruct(out string! Id, out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string? Member, out string! FactKind, out string! Kind, out string! Site, out string? Category, out System.Collections.Generic.IReadOnlyList<string!>! Traits, out string! Severity, out string! Code, out string! Message, out int Occurrence, out string? SourceType, out string? TargetType, out string? InnerKind, out bool? IsImplicit, out string? Method, out string? Constant, out Poly.Interpretation.Analysis.Semantics.FailureHandler? Handler, out Poly.Interpretation.Analysis.Semantics.FailurePropagation? Propagation, out Poly.Interpretation.Analysis.Semantics.FailureCrossing? Crossing, out Poly.Interpretation.Analysis.Semantics.FailureTransaction? Transaction, out Poly.Interpretation.Analysis.Semantics.BoundaryEvidence? Evidence, out Poly.Extensions.Ingestion.FailureProviderReference? Provider, out Poly.Interpretation.Contracts.ContractFieldDimension? ContractDimension, out Poly.Interpretation.Contracts.ContractField? ContractLocal, out Poly.Interpretation.Contracts.ContractField? ContractRemote, out Poly.Extensions.Ingestion.DataContractReference? ContractCounterpart, out Poly.Extensions.Ingestion.DataContractReference? ContractProvider) -> void
+Poly.Extensions.Ingestion.CSharpOracleTypeCompatibility
+Poly.Extensions.Ingestion.CSharpOracleTypeCompatibility.Compare(Poly.Interpretation.Contracts.ContractScalar! local, Poly.Interpretation.Contracts.ContractScalar! remote) -> Poly.Interpretation.Contracts.ContractTypeVerdict
+Poly.Extensions.Ingestion.ContractFieldFact
+Poly.Extensions.Ingestion.ContractFieldFact.<Clone>$() -> Poly.Extensions.Ingestion.ContractFieldFact!
+Poly.Extensions.Ingestion.ContractFieldFact.ContractFieldFact(string! Language, Poly.Extensions.Ingestion.SourceSpan? Span, Poly.Interpretation.Contracts.ContractField! Field, bool Supported = true, string? GapCode = null, int Occurrence = 0) -> void
+Poly.Extensions.Ingestion.ContractFieldFact.Deconstruct(out string! Language, out Poly.Extensions.Ingestion.SourceSpan? Span, out Poly.Interpretation.Contracts.ContractField! Field, out bool Supported, out string? GapCode, out int Occurrence) -> void
+Poly.Extensions.Ingestion.ContractFieldFact.Equals(Poly.Extensions.Ingestion.ContractFieldFact? other) -> bool
+Poly.Extensions.Ingestion.ContractFieldFact.Field.get -> Poly.Interpretation.Contracts.ContractField!
+Poly.Extensions.Ingestion.ContractFieldFact.GapCode.get -> string?
+Poly.Extensions.Ingestion.ContractFieldFact.Id.get -> string!
+Poly.Extensions.Ingestion.ContractFieldFact.Language.get -> string!
+Poly.Extensions.Ingestion.ContractFieldFact.Occurrence.get -> int
+Poly.Extensions.Ingestion.ContractFieldFact.Span.get -> Poly.Extensions.Ingestion.SourceSpan?
+Poly.Extensions.Ingestion.ContractFieldFact.Supported.get -> bool
+Poly.Extensions.Ingestion.DataContractFact
+Poly.Extensions.Ingestion.DataContractFact.<Clone>$() -> Poly.Extensions.Ingestion.DataContractFact!
+Poly.Extensions.Ingestion.DataContractFact.Category.get -> string!
+Poly.Extensions.Ingestion.DataContractFact.Code.get -> string!
+Poly.Extensions.Ingestion.DataContractFact.Column.get -> Poly.Interpretation.Contracts.ContractColumnRef?
+Poly.Extensions.Ingestion.DataContractFact.Counterpart.get -> Poly.Extensions.Ingestion.DataContractReference?
+Poly.Extensions.Ingestion.DataContractFact.DataContractFact(string! Language, Poly.Extensions.Ingestion.SourceSpan! Span, string? Member, Poly.Interpretation.Contracts.ContractFieldDimension Dimension, Poly.Interpretation.Contracts.ContractFieldDifferenceKind Kind, string! Site, string! Category, Poly.Extensions.Ingestion.DataContractSeverity Severity, string! Code, string! Message, Poly.Interpretation.Contracts.ContractField! Local, Poly.Interpretation.Contracts.ContractField! Remote, Poly.Extensions.Ingestion.DataContractReference? Counterpart = null, Poly.Extensions.Ingestion.DataContractReference? Provider = null, int Occurrence = 0) -> void
+Poly.Extensions.Ingestion.DataContractFact.Deconstruct(out string! Language, out Poly.Extensions.Ingestion.SourceSpan! Span, out string? Member, out Poly.Interpretation.Contracts.ContractFieldDimension Dimension, out Poly.Interpretation.Contracts.ContractFieldDifferenceKind Kind, out string! Site, out string! Category, out Poly.Extensions.Ingestion.DataContractSeverity Severity, out string! Code, out string! Message, out Poly.Interpretation.Contracts.ContractField! Local, out Poly.Interpretation.Contracts.ContractField! Remote, out Poly.Extensions.Ingestion.DataContractReference? Counterpart, out Poly.Extensions.Ingestion.DataContractReference? Provider, out int Occurrence) -> void
+Poly.Extensions.Ingestion.DataContractFact.Dimension.get -> Poly.Interpretation.Contracts.ContractFieldDimension
+Poly.Extensions.Ingestion.DataContractFact.Equals(Poly.Extensions.Ingestion.DataContractFact? other) -> bool
+Poly.Extensions.Ingestion.DataContractFact.Id.get -> string!
+Poly.Extensions.Ingestion.DataContractFact.Kind.get -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Extensions.Ingestion.DataContractFact.Language.get -> string!
+Poly.Extensions.Ingestion.DataContractFact.Local.get -> Poly.Interpretation.Contracts.ContractField!
+Poly.Extensions.Ingestion.DataContractFact.Member.get -> string?
+Poly.Extensions.Ingestion.DataContractFact.Message.get -> string!
+Poly.Extensions.Ingestion.DataContractFact.Occurrence.get -> int
+Poly.Extensions.Ingestion.DataContractFact.Provider.get -> Poly.Extensions.Ingestion.DataContractReference?
+Poly.Extensions.Ingestion.DataContractFact.Remote.get -> Poly.Interpretation.Contracts.ContractField!
+Poly.Extensions.Ingestion.DataContractFact.Severity.get -> Poly.Extensions.Ingestion.DataContractSeverity
+Poly.Extensions.Ingestion.DataContractFact.Site.get -> string!
+Poly.Extensions.Ingestion.DataContractFact.Span.get -> Poly.Extensions.Ingestion.SourceSpan!
+Poly.Extensions.Ingestion.DataContractJoin
+Poly.Extensions.Ingestion.DataContractJoinRequest
+Poly.Extensions.Ingestion.DataContractJoinRequest.<Clone>$() -> Poly.Extensions.Ingestion.DataContractJoinRequest!
+Poly.Extensions.Ingestion.DataContractJoinRequest.Consumer.get -> Poly.Extensions.Ingestion.IngestResult!
+Poly.Extensions.Ingestion.DataContractJoinRequest.Consumer.init -> void
+Poly.Extensions.Ingestion.DataContractJoinRequest.DataContractJoinRequest(Poly.Extensions.Ingestion.IngestResult! Consumer, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.IngestResult!>! Providers, Poly.Extensions.Ingestion.DataContractMap! Map, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ContractFieldFact!>? SchemaFields = null, bool SchemaProvided = false) -> void
+Poly.Extensions.Ingestion.DataContractJoinRequest.Deconstruct(out Poly.Extensions.Ingestion.IngestResult! Consumer, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.IngestResult!>! Providers, out Poly.Extensions.Ingestion.DataContractMap! Map, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ContractFieldFact!>? SchemaFields, out bool SchemaProvided) -> void
+Poly.Extensions.Ingestion.DataContractJoinRequest.Equals(Poly.Extensions.Ingestion.DataContractJoinRequest? other) -> bool
+Poly.Extensions.Ingestion.DataContractJoinRequest.Map.get -> Poly.Extensions.Ingestion.DataContractMap!
+Poly.Extensions.Ingestion.DataContractJoinRequest.Map.init -> void
+Poly.Extensions.Ingestion.DataContractJoinRequest.Providers.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.IngestResult!>!
+Poly.Extensions.Ingestion.DataContractJoinRequest.Providers.init -> void
+Poly.Extensions.Ingestion.DataContractJoinRequest.SchemaFields.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ContractFieldFact!>?
+Poly.Extensions.Ingestion.DataContractJoinRequest.SchemaFields.init -> void
+Poly.Extensions.Ingestion.DataContractJoinRequest.SchemaProvided.get -> bool
+Poly.Extensions.Ingestion.DataContractJoinRequest.SchemaProvided.init -> void
+Poly.Extensions.Ingestion.DataContractJoinResult
+Poly.Extensions.Ingestion.DataContractJoinResult.<Clone>$() -> Poly.Extensions.Ingestion.DataContractJoinResult!
+Poly.Extensions.Ingestion.DataContractJoinResult.Coverage.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
+Poly.Extensions.Ingestion.DataContractJoinResult.Coverage.init -> void
+Poly.Extensions.Ingestion.DataContractJoinResult.DataContractJoinResult(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage) -> void
+Poly.Extensions.Ingestion.DataContractJoinResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage) -> void
+Poly.Extensions.Ingestion.DataContractJoinResult.Equals(Poly.Extensions.Ingestion.DataContractJoinResult? other) -> bool
+Poly.Extensions.Ingestion.DataContractJoinResult.Facts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>!
+Poly.Extensions.Ingestion.DataContractJoinResult.Facts.init -> void
+Poly.Extensions.Ingestion.DataContractJoinResult.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>!
+Poly.Extensions.Ingestion.DataContractJoinResult.Findings.init -> void
+Poly.Extensions.Ingestion.DataContractMap
+Poly.Extensions.Ingestion.DataContractMap.Edges.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractMapEdge!>!
+Poly.Extensions.Ingestion.DataContractMap.IsColumnTarget(string! remoteIdentity) -> bool
+Poly.Extensions.Ingestion.DataContractMap.ToFieldMaps() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMap!>!
+Poly.Extensions.Ingestion.DataContractMapEdge
+Poly.Extensions.Ingestion.DataContractMapEdge.<Clone>$() -> Poly.Extensions.Ingestion.DataContractMapEdge!
+Poly.Extensions.Ingestion.DataContractMapEdge.CSharp.get -> string!
+Poly.Extensions.Ingestion.DataContractMapEdge.Column.get -> string?
+Poly.Extensions.Ingestion.DataContractMapEdge.DataContractMapEdge(string! CSharp, string? Column, System.Collections.Generic.IReadOnlyList<string!>! PlSql) -> void
+Poly.Extensions.Ingestion.DataContractMapEdge.Deconstruct(out string! CSharp, out string? Column, out System.Collections.Generic.IReadOnlyList<string!>! PlSql) -> void
+Poly.Extensions.Ingestion.DataContractMapEdge.Equals(Poly.Extensions.Ingestion.DataContractMapEdge? other) -> bool
+Poly.Extensions.Ingestion.DataContractMapEdge.PlSql.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Ingestion.DataContractMapException
+Poly.Extensions.Ingestion.DataContractMapException.DataContractMapException(string! message) -> void
+Poly.Extensions.Ingestion.DataContractReference
+Poly.Extensions.Ingestion.DataContractReference.<Clone>$() -> Poly.Extensions.Ingestion.DataContractReference!
+Poly.Extensions.Ingestion.DataContractReference.DataContractReference(string! Language, string! PackageId, string! Root, Poly.Interpretation.Contracts.ContractFieldRole Role, string! Identity, string? Member = null, string? Document = null, Poly.Extensions.Ingestion.SourceSpan? Span = null) -> void
+Poly.Extensions.Ingestion.DataContractReference.Deconstruct(out string! Language, out string! PackageId, out string! Root, out Poly.Interpretation.Contracts.ContractFieldRole Role, out string! Identity, out string? Member, out string? Document, out Poly.Extensions.Ingestion.SourceSpan? Span) -> void
+Poly.Extensions.Ingestion.DataContractReference.Document.get -> string?
+Poly.Extensions.Ingestion.DataContractReference.Equals(Poly.Extensions.Ingestion.DataContractReference? other) -> bool
+Poly.Extensions.Ingestion.DataContractReference.Identity.get -> string!
+Poly.Extensions.Ingestion.DataContractReference.Language.get -> string!
+Poly.Extensions.Ingestion.DataContractReference.Member.get -> string?
+Poly.Extensions.Ingestion.DataContractReference.PackageId.get -> string!
+Poly.Extensions.Ingestion.DataContractReference.Role.get -> Poly.Interpretation.Contracts.ContractFieldRole
+Poly.Extensions.Ingestion.DataContractReference.Root.get -> string!
+Poly.Extensions.Ingestion.DataContractReference.Span.get -> Poly.Extensions.Ingestion.SourceSpan?
+Poly.Extensions.Ingestion.DataContractSeverity
+Poly.Extensions.Ingestion.DataContractSeverity.Hint = 0 -> Poly.Extensions.Ingestion.DataContractSeverity
+Poly.Extensions.Ingestion.DataContractSeverity.Information = 1 -> Poly.Extensions.Ingestion.DataContractSeverity
+Poly.Extensions.Ingestion.IngestResult.ContractFields.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ContractFieldFact!>!
+Poly.Extensions.Ingestion.IngestResult.DataContracts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>!
+Poly.Extensions.Ingestion.IngestResult.IngestResult(Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ConversionFact!>! conversions, Poly.Extensions.Ingestion.CoverageLedger! coverage, int? members = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.FailurePathFact!>? failures = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.AnalysisFinding!>? findings = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CallableFact!>? callables = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.BoundaryCandidateFact!>? boundaryCandidates = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? contractFields = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.DataContractFact!>? dataContracts = null) -> void
+Poly.Extensions.Ingestion.SourcePackageRequest.SchemaReferences.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Ingestion.SourcePackageRequest.SourcePackageRequest(string! id, string! root, System.Collections.Generic.IEnumerable<string!>! documents, string? revision = null, System.Collections.Generic.IEnumerable<string!>? references = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? options = null, System.Collections.Generic.IReadOnlyDictionary<string!, string!>? contents = null, System.Collections.Generic.IEnumerable<string!>? schemaReferences = null) -> void
+const Poly.Extensions.Ingestion.AnalysisFactKinds.DataContract = "data-contract" -> string!
+override Poly.Extensions.Ingestion.ContractFieldFact.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.ContractFieldFact.GetHashCode() -> int
+override Poly.Extensions.Ingestion.ContractFieldFact.ToString() -> string!
+override Poly.Extensions.Ingestion.DataContractFact.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.DataContractFact.GetHashCode() -> int
+override Poly.Extensions.Ingestion.DataContractFact.ToString() -> string!
+override Poly.Extensions.Ingestion.DataContractJoinRequest.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.DataContractJoinRequest.GetHashCode() -> int
+override Poly.Extensions.Ingestion.DataContractJoinRequest.ToString() -> string!
+override Poly.Extensions.Ingestion.DataContractJoinResult.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.DataContractJoinResult.GetHashCode() -> int
+override Poly.Extensions.Ingestion.DataContractJoinResult.ToString() -> string!
+override Poly.Extensions.Ingestion.DataContractMapEdge.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.DataContractMapEdge.GetHashCode() -> int
+override Poly.Extensions.Ingestion.DataContractMapEdge.ToString() -> string!
+override Poly.Extensions.Ingestion.DataContractReference.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.DataContractReference.GetHashCode() -> int
+override Poly.Extensions.Ingestion.DataContractReference.ToString() -> string!
+static Poly.Extensions.Ingestion.AnalysisFinding.ForDataContract(Poly.Extensions.Ingestion.DataContractFact! fact) -> Poly.Extensions.Ingestion.AnalysisFinding!
+static Poly.Extensions.Ingestion.CSharpOracleTypeCompatibility.Instance.get -> Poly.Extensions.Ingestion.CSharpOracleTypeCompatibility!
+static Poly.Extensions.Ingestion.ContractFieldFact.operator !=(Poly.Extensions.Ingestion.ContractFieldFact? left, Poly.Extensions.Ingestion.ContractFieldFact? right) -> bool
+static Poly.Extensions.Ingestion.ContractFieldFact.operator ==(Poly.Extensions.Ingestion.ContractFieldFact? left, Poly.Extensions.Ingestion.ContractFieldFact? right) -> bool
+static Poly.Extensions.Ingestion.DataContractFact.operator !=(Poly.Extensions.Ingestion.DataContractFact? left, Poly.Extensions.Ingestion.DataContractFact? right) -> bool
+static Poly.Extensions.Ingestion.DataContractFact.operator ==(Poly.Extensions.Ingestion.DataContractFact? left, Poly.Extensions.Ingestion.DataContractFact? right) -> bool
+static Poly.Extensions.Ingestion.DataContractJoin.Join(Poly.Extensions.Ingestion.DataContractJoinRequest! request) -> Poly.Extensions.Ingestion.DataContractJoinResult!
+static Poly.Extensions.Ingestion.DataContractJoinRequest.operator !=(Poly.Extensions.Ingestion.DataContractJoinRequest? left, Poly.Extensions.Ingestion.DataContractJoinRequest? right) -> bool
+static Poly.Extensions.Ingestion.DataContractJoinRequest.operator ==(Poly.Extensions.Ingestion.DataContractJoinRequest? left, Poly.Extensions.Ingestion.DataContractJoinRequest? right) -> bool
+static Poly.Extensions.Ingestion.DataContractJoinResult.operator !=(Poly.Extensions.Ingestion.DataContractJoinResult? left, Poly.Extensions.Ingestion.DataContractJoinResult? right) -> bool
+static Poly.Extensions.Ingestion.DataContractJoinResult.operator ==(Poly.Extensions.Ingestion.DataContractJoinResult? left, Poly.Extensions.Ingestion.DataContractJoinResult? right) -> bool
+static Poly.Extensions.Ingestion.DataContractMap.Parse(string! json) -> Poly.Extensions.Ingestion.DataContractMap!
+static Poly.Extensions.Ingestion.DataContractMapEdge.operator !=(Poly.Extensions.Ingestion.DataContractMapEdge? left, Poly.Extensions.Ingestion.DataContractMapEdge? right) -> bool
+static Poly.Extensions.Ingestion.DataContractMapEdge.operator ==(Poly.Extensions.Ingestion.DataContractMapEdge? left, Poly.Extensions.Ingestion.DataContractMapEdge? right) -> bool
+static Poly.Extensions.Ingestion.DataContractReference.operator !=(Poly.Extensions.Ingestion.DataContractReference? left, Poly.Extensions.Ingestion.DataContractReference? right) -> bool
+static Poly.Extensions.Ingestion.DataContractReference.operator ==(Poly.Extensions.Ingestion.DataContractReference? left, Poly.Extensions.Ingestion.DataContractReference? right) -> bool
+Poly.Extensions.Ingestion.PostLoweringDocument
+Poly.Extensions.Ingestion.PostLoweringDocument.<Clone>$() -> Poly.Extensions.Ingestion.PostLoweringDocument!
+Poly.Extensions.Ingestion.PostLoweringDocument.Analyzers.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>!
+Poly.Extensions.Ingestion.PostLoweringDocument.Analyzers.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Deconstruct(out string! Document, out Poly.AbstractSyntax.Node! Root, out System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>! Analyzers, out System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>! Sites, out System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>? FailureSites, out System.Collections.Generic.IReadOnlySet<string!>? UnsoundMembers) -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Document.get -> string!
+Poly.Extensions.Ingestion.PostLoweringDocument.Document.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Equals(Poly.Extensions.Ingestion.PostLoweringDocument? other) -> bool
+Poly.Extensions.Ingestion.PostLoweringDocument.FailureSites.get -> System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>?
+Poly.Extensions.Ingestion.PostLoweringDocument.FailureSites.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.PostLoweringDocument(string! Document, Poly.AbstractSyntax.Node! Root, System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Analysis.INodeAnalyzer!>! Analyzers, System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>! Sites, System.Collections.Generic.IReadOnlyDictionary<Poly.AbstractSyntax.NodeId, Poly.Extensions.Ingestion.ConversionSite!>? FailureSites = null, System.Collections.Generic.IReadOnlySet<string!>? UnsoundMembers = null) -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Root.get -> Poly.AbstractSyntax.Node!
+Poly.Extensions.Ingestion.PostLoweringDocument.Root.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.Sites.get -> System.Collections.Generic.IReadOnlyDictionary<(Poly.AbstractSyntax.NodeId Node, bool IsImplicit), Poly.Extensions.Ingestion.ConversionSite!>!
+Poly.Extensions.Ingestion.PostLoweringDocument.Sites.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocument.UnsoundMembers.get -> System.Collections.Generic.IReadOnlySet<string!>?
+Poly.Extensions.Ingestion.PostLoweringDocument.UnsoundMembers.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.<Clone>$() -> Poly.Extensions.Ingestion.PostLoweringDocumentResult!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Analysis.get -> Poly.AbstractSyntax.Analysis.AnalysisResult?
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Analysis.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.BoundaryCandidates.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryCandidateFact!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.BoundaryCandidates.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Conversions.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ConversionFact!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Conversions.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Deconstruct(out Poly.AbstractSyntax.Analysis.AnalysisResult? Analysis, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ConversionFact!>! Conversions, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>! Failures, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryCandidateFact!>! BoundaryCandidates, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Unsited) -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Equals(Poly.Extensions.Ingestion.PostLoweringDocumentResult? other) -> bool
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Failures.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Failures.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Findings.init -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.PostLoweringDocumentResult(Poly.AbstractSyntax.Analysis.AnalysisResult? Analysis, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.ConversionFact!>! Conversions, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.FailurePathFact!>! Failures, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.BoundaryCandidateFact!>! BoundaryCandidates, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Unsited) -> void
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Unsited.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
+Poly.Extensions.Ingestion.PostLoweringDocumentResult.Unsited.init -> void
+Poly.Extensions.Ingestion.PostLoweringPackageResult
+Poly.Extensions.Ingestion.PostLoweringPackageResult.<Clone>$() -> Poly.Extensions.Ingestion.PostLoweringPackageResult!
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Deconstruct(out Poly.Extensions.Ingestion.IngestResult! Result, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocumentResult!>! Documents) -> void
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Documents.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocumentResult!>!
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Documents.init -> void
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Equals(Poly.Extensions.Ingestion.PostLoweringPackageResult? other) -> bool
+Poly.Extensions.Ingestion.PostLoweringPackageResult.PostLoweringPackageResult(Poly.Extensions.Ingestion.IngestResult! Result, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocumentResult!>! Documents) -> void
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Result.get -> Poly.Extensions.Ingestion.IngestResult!
+Poly.Extensions.Ingestion.PostLoweringPackageResult.Result.init -> void
+override Poly.Extensions.Ingestion.PostLoweringDocument.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.PostLoweringDocument.GetHashCode() -> int
+override Poly.Extensions.Ingestion.PostLoweringDocument.ToString() -> string!
+override Poly.Extensions.Ingestion.PostLoweringDocumentResult.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.PostLoweringDocumentResult.GetHashCode() -> int
+override Poly.Extensions.Ingestion.PostLoweringDocumentResult.ToString() -> string!
+override Poly.Extensions.Ingestion.PostLoweringPackageResult.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.PostLoweringPackageResult.GetHashCode() -> int
+override Poly.Extensions.Ingestion.PostLoweringPackageResult.ToString() -> string!
+static Poly.Extensions.Ingestion.PostLoweringDocument.operator !=(Poly.Extensions.Ingestion.PostLoweringDocument? left, Poly.Extensions.Ingestion.PostLoweringDocument? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringDocument.operator ==(Poly.Extensions.Ingestion.PostLoweringDocument? left, Poly.Extensions.Ingestion.PostLoweringDocument? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringDocumentResult.operator !=(Poly.Extensions.Ingestion.PostLoweringDocumentResult? left, Poly.Extensions.Ingestion.PostLoweringDocumentResult? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringDocumentResult.operator ==(Poly.Extensions.Ingestion.PostLoweringDocumentResult? left, Poly.Extensions.Ingestion.PostLoweringDocumentResult? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringIngestion.IngestPackage(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.PostLoweringDocument!>! documents, Poly.Introspection.ITypeSystem! typeSystem, Poly.Extensions.Ingestion.SourcePackage! package, string! producer, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! ledger, System.Func<Poly.Extensions.Ingestion.CoverageLedger!, int?>? members = null, bool includeExplicit = false, System.Func<Poly.Interpretation.Analysis.Semantics.ConversionMetadata!, bool>? includeConversion = null, System.Collections.Generic.IEnumerable<Poly.Extensions.Ingestion.ContractFieldFact!>? extraContractFields = null, string! contractFieldUnsitedCode = "tree-unsited", System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.PostLoweringPackageResult!
+static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator !=(Poly.Extensions.Ingestion.PostLoweringPackageResult? left, Poly.Extensions.Ingestion.PostLoweringPackageResult? right) -> bool
+static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator ==(Poly.Extensions.Ingestion.PostLoweringPackageResult? left, Poly.Extensions.Ingestion.PostLoweringPackageResult? right) -> bool

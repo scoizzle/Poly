@@ -3,6 +3,7 @@ using System.IO.Enumeration;
 using Poly.Extensions.Ingestion;
 using Poly.Hosting.Conversions;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 
 namespace Poly.Hosting.Analyze;
 
@@ -18,6 +19,9 @@ internal sealed record AnalyzeFilter {
     internal IReadOnlyList<string> Paths { get; init; } = [];
     internal IReadOnlyList<string> Consumers { get; init; } = [];
     internal IReadOnlyList<string> Providers { get; init; } = [];
+    internal IReadOnlyList<string> Dimensions { get; init; } = [];
+    internal IReadOnlyList<string> Tables { get; init; } = [];
+    internal IReadOnlyList<string> Columns { get; init; } = [];
     internal bool BoundaryOnly { get; init; }
 
     internal bool ImplicitOnly { get; init; }
@@ -31,10 +35,13 @@ internal sealed record AnalyzeFilter {
             .Distinct(StringComparer.Ordinal)];
 
     internal static IReadOnlyList<string> KindNames { get; } =
-        [.. Enum.GetNames<ConversionKind>().Concat(Enum.GetNames<FailurePathKind>()).Distinct(StringComparer.Ordinal)];
+        [.. Enum.GetNames<ConversionKind>().Concat(Enum.GetNames<FailurePathKind>())
+            .Concat(Enum.GetNames<ContractFieldDifferenceKind>()).Distinct(StringComparer.Ordinal)];
 
-    internal static IReadOnlyList<string> FactKindNames { get; } = [AnalysisFactKinds.Conversion, AnalysisFactKinds.FailurePath];
+    internal static IReadOnlyList<string> FactKindNames { get; } =
+        [AnalysisFactKinds.Conversion, AnalysisFactKinds.FailurePath, AnalysisFactKinds.DataContract];
     internal static IReadOnlyList<string> SeverityNames { get; } = ["warning", "hint", "information"];
+    internal static IReadOnlyList<string> DimensionNames { get; } = [.. Enum.GetNames<ContractFieldDimension>()];
 
     internal static string? ParseFactKind(string text) =>
         FactKindNames.FirstOrDefault(name => name.Equals(text, StringComparison.OrdinalIgnoreCase));
@@ -47,6 +54,9 @@ internal sealed record AnalyzeFilter {
 
     internal static string? ParseSeverity(string text) =>
         SeverityNames.FirstOrDefault(name => name.Equals(text, StringComparison.OrdinalIgnoreCase));
+
+    internal static string? ParseDimension(string text) =>
+        DimensionNames.FirstOrDefault(name => name.Equals(text, StringComparison.OrdinalIgnoreCase));
 
     /// <summary>True when the caller chose conversions specifically, so only conversion findings can match.</summary>
     private bool ConversionOnly => ImplicitOnly || Lossy || From is not null || To is not null;
@@ -85,6 +95,19 @@ internal sealed record AnalyzeFilter {
             return false;
         if (Paths.Count > 0 && !Paths.Any(path => MatchesPath(finding.Span.Document, path)))
             return false;
+        if (Dimensions.Count > 0 || Tables.Count > 0 || Columns.Count > 0) {
+            if (finding.FactKind != AnalysisFactKinds.DataContract)
+                return false;
+            if (Dimensions.Count > 0 && (finding.ContractDimension is not { } dimension
+                || !Dimensions.Any(value => value.Equals(dimension.ToString(), StringComparison.OrdinalIgnoreCase))))
+                return false;
+            var column = finding.ContractRemote?.Origin.Column ?? finding.ContractLocal?.Origin.Column;
+            if (Tables.Count > 0 && (column is null || !Tables.Any(value => MatchesTable(column, value))))
+                return false;
+            if (Columns.Count > 0 && (column is null
+                || !Columns.Any(value => value.Equals(column.Column, StringComparison.OrdinalIgnoreCase))))
+                return false;
+        }
         if (finding.FactKind != AnalysisFactKinds.Conversion)
             return true;
         if (ImplicitOnly && finding.IsImplicit != true)
@@ -96,6 +119,12 @@ internal sealed record AnalyzeFilter {
         if (To is not null && (finding.TargetType is null || !ConversionFilter.IsType(finding.Language, finding.TargetType, To)))
             return false;
         return true;
+    }
+
+    private static bool MatchesTable(ContractColumnRef column, string table) {
+        var qualified = column.Owner is null ? column.Table : $"{column.Owner}.{column.Table}";
+        return table.Equals(column.Table, StringComparison.OrdinalIgnoreCase)
+            || table.Equals(qualified, StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool MatchesPath(string document, string pattern) {

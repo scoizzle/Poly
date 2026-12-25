@@ -48,7 +48,12 @@ internal static class RoslynPackageLoader {
                 continue;
             }
             documents.Add(new(path, Convert.ToHexStringLower(SHA256.HashData(bytes))));
-            trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length), settings.Parse, path, cancellationToken));
+            var tree = CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length), settings.Parse, path, cancellationToken);
+            if (RoslynSyntaxDepth.ExceedsLimit(tree.GetRoot(cancellationToken), cancellationToken)) {
+                ledger.Add(new(CoverageEntryKind.ConstructNotWalked, "document", "too-complex", path));
+                continue;
+            }
+            trees.Add(tree);
         }
 
         var references = new List<AssemblyMetadata>();

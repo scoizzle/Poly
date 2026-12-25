@@ -513,6 +513,7 @@ public class RoslynCSharpFrontEndTests {
     [Test]
     public async Task AnalysisTooComplex_IsALedgerEntry_AndOtherDocumentsStillReport() {
         var deep = new System.Text.StringBuilder("class Deep { long M(int x) { ");
+        // Well past the syntax depth guard, so the front end refuses it before Roslyn binds it on any OS stack.
         const int depth = 4000;
         for (var i = 0; i < depth; i++)
             deep.Append("if (x > ").Append(i).Append(") { ");
@@ -526,6 +527,17 @@ public class RoslynCSharpFrontEndTests {
         var result = package.Ingest();
         await Assert.That(result.Conversions.Any(static fact => fact.Span.Document == "Ok.cs"
             && fact.SourceType == "int" && fact.TargetType == "long")).IsTrue();
+        var entry = result.Coverage.Entries.Single(static entry => entry.Document == "Deep.cs" && entry.Construct == "document");
+        await Assert.That(entry.Code).IsEqualTo("too-complex");
+        await Assert.That(result.Conversions.Any(static fact => fact.Span.Document == "Deep.cs")).IsFalse();
+    }
+
+    [Test]
+    public async Task SyntaxDepthJustAboveLimit_IsALedgerEntry_WithoutBindingTheDocument() {
+        var depth = RoslynSyntaxDepth.MaxDepth + 1;
+        var source = "class Deep { long M(int x) => " + new string('(', depth) + "x" + new string(')', depth) + "; }";
+        using var package = new RoslynPackage(("Deep.cs", source));
+        var result = package.Ingest();
         var entry = result.Coverage.Entries.Single(static entry => entry.Document == "Deep.cs" && entry.Construct == "document");
         await Assert.That(entry.Code).IsEqualTo("too-complex");
         await Assert.That(result.Conversions.Any(static fact => fact.Span.Document == "Deep.cs")).IsFalse();

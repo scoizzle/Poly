@@ -191,6 +191,8 @@ public class DataContractModelTests {
             """{"version":1,"contracts":[{"csharp":"A.B","column":1}]}""",
             """{"version":1,"contracts":[{"csharp":"A","column":"A.B"}]}""",
             """{"version":1,"contracts":[{"csharp":"A.$B","column":"A.B"}]}""",
+            """{"version":1,"contracts":[{"csharp":"Box<T>.Count","column":"A.B"}]}""",
+            """{"version":1,"contracts":[{"csharp":"Outer<T>.Inner.Name","column":"A.B"}]}""",
             """{"version":1,"contracts":[{"csharp":"A.B","plsql":[]}]}""",
             """{"version":1,"contracts":[{"csharp":"A.B","plsql":"PKG.V"}]}""",
             """{"version":1,"contracts":[{"csharp":"A.B","plsql":[1]}]}""",

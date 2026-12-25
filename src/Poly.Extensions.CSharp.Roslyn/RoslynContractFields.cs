@@ -24,7 +24,9 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// Attribute class names are matched with or without the <c>Attribute</c> suffix in any namespace. A recognized
 /// attribute with no int value, a non-positive length/precision, or a scale outside -84..127 makes the field
 /// unsupported with <c>invalid-annotation</c>; distinct values for the same bound make it unsupported with
-/// <c>conflicting-annotations</c> and state no bound. Nullability comes only through <see cref="INullabilityRules"/>:
+/// <c>conflicting-annotations</c> and state no bound. A property declared inside a generic type or a nested type inside
+/// one is unsupported with <c>generic-containing-type</c>; its declared identity keeps the type arguments. Nullability
+/// comes only through <see cref="INullabilityRules"/>:
 /// a nullable value type or annotated reference is Nullable, an unannotated reference under enabled annotations is
 /// NotNull, an oblivious reference (<c>#nullable disable</c>) is Unknown, and a value type is NotNull.
 /// </summary>
@@ -32,6 +34,7 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
     private const string UnsupportedTypeGap = "unsupported-csharp-type";
     private const string InvalidAnnotationGap = "invalid-annotation";
     private const string ConflictingAnnotationsGap = "conflicting-annotations";
+    private const string GenericContainingTypeGap = "generic-containing-type";
 
     public ContractFieldMetadata? Field(AnalysisContext context, Node node) {
         ArgumentNullException.ThrowIfNull(context);
@@ -53,6 +56,10 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
             supported = false;
             gapCode = boundsGap;
         }
+        if (InGenericContainingType(symbol)) {
+            supported = false;
+            gapCode = GenericContainingTypeGap;
+        }
         var container = symbol.ContainingType.ToDisplayString(CSharpSpelling.Type);
         var identity = $"{container}.{symbol.Name}";
         var field = new ContractField(
@@ -60,6 +67,14 @@ internal sealed partial class RoslynTypeSystem : IContractFieldRules {
             new ContractFieldOrigin(
                 ContractFieldRole.Property, identity, Container: container, Member: identity));
         return new ContractFieldMetadata(node, null, field, supported, gapCode);
+    }
+
+    private static bool InGenericContainingType(IPropertySymbol symbol) {
+        for (var type = symbol.ContainingType; type is not null; type = type.ContainingType) {
+            if (type.TypeParameters.Length > 0)
+                return true;
+        }
+        return false;
     }
 
     private (ContractScalar Scalar, bool Supported, string? GapCode) ScalarOf(ITypeSymbol type) {

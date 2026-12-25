@@ -311,6 +311,11 @@ public static class DataContractJoin {
                 continue;
             if (local.Fact.Span is not { } localSpan)
                 throw new InvalidOperationException("A C# property contract field requires a source span.");
+            if (!local.Fact.Supported) {
+                AddFieldCoverage(local, "contract-property", local.Fact.GapCode ?? "unsupported-type",
+                    localSpan, localField.Origin.Member ?? localField.Name);
+                continue;
+            }
             AddCoverage("contract-property", "unmapped-property", localSpan,
                 localField.Origin.Member ?? localField.Name);
         }

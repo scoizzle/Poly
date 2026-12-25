@@ -53,11 +53,12 @@ internal static class LoweringSourceLocations {
     /// lowering when <paramref name="domain"/> is that domain, else by walking <paramref name="domain"/>.</summary>
     public static string Path(Domain domain, Node node) =>
         t_lowering is { } scope && ReferenceEquals(scope.Domain, domain)
-            ? scope.Paths.Resolve(node)
+            ? scope.Resolve(node)
             : DomainElementPath.Resolve(domain, node);
 
     /// <summary>
-    /// Indexes <paramref name="domain"/>'s element paths for the lowering pass the returned scope spans, on this thread.
+    /// Indexes <paramref name="domain"/>'s element paths, on first use, for the lowering pass the returned scope spans on
+    /// this thread.
     /// Lowering asks a path for every type, method and anchored subtree it emits, so one walk of the domain replaces a
     /// walk per question. Lowering does not change the domain it reads, so the index answers exactly as a walk would.
     /// </summary>
@@ -66,7 +67,7 @@ internal static class LoweringSourceLocations {
         var outer = t_lowering;
         if (outer is { } current && ReferenceEquals(current.Domain, domain))
             return new PathScope(outer);
-        t_lowering = new LoweringPaths(domain, DomainElementPath.Index(domain));
+        t_lowering = new LoweringPaths(domain);
         return new PathScope(outer);
     }
 
@@ -79,7 +80,14 @@ internal static class LoweringSourceLocations {
         public void Dispose() => t_lowering = _outer;
     }
 
-    internal sealed record LoweringPaths(Domain Domain, DomainElementPath.Paths Paths);
+    /// <summary>The domain a lowering pass reads, indexed on its first path question.</summary>
+    internal sealed class LoweringPaths(Domain domain) {
+        private DomainElementPath.Paths? _paths;
+
+        public Domain Domain => domain;
+
+        public string Resolve(Node node) => (_paths ??= DomainElementPath.Index(domain)).Resolve(node);
+    }
 
     [ThreadStatic]
     private static LoweringPaths? t_lowering;

@@ -31,6 +31,7 @@ internal sealed partial class PlSqlLowering {
     }
 
     private FieldDefinitionNode LowerField(PlSqlVariableSymbol variable) {
+        EmitVariableContract(variable);
         var type = TypeOf(variable);
         var initial = variable.Initializer is null ? null : Lower(variable.Initializer, variable.Scope);
         if (initial is not null && IsRowAssignment(type, initial))
@@ -53,7 +54,10 @@ internal sealed partial class PlSqlLowering {
         PlSqlException or PlSqlPragma or PlSqlUnreadDeclaration => null,
     };
 
-    private Block LowerVariable(PlSqlVariableSymbol variable) => Initialize(variable.Name, TypeOf(variable), variable.Initializer, variable.Scope);
+    private Block LowerVariable(PlSqlVariableSymbol variable) {
+        EmitVariableContract(variable);
+        return Initialize(variable.Name, TypeOf(variable), variable.Initializer, variable.Scope);
+    }
 
     /// <summary>Resolved even when nothing uses it, so that a type it cannot have is in the ledger.</summary>
     private Block? LowerType(PlSqlTypeSymbol type) {
@@ -70,7 +74,13 @@ internal sealed partial class PlSqlLowering {
 
     private Block LowerFields(PlSqlRecordType record, PlSqlTypeSymbol symbol) {
         var fields = (TypeOf(symbol) as PlSqlRecord)?.Fields;
-        return new(record.Fields.Select((field, i) => Initialize(field.Name.Folded, fields is null ? PlSqlUnresolved.Type : fields[i].Type, field.Initializer, symbol.Scope)));
+        var nodes = new List<Node>();
+        for (var i = 0; i < record.Fields.Length; i++) {
+            var field = record.Fields[i];
+            EmitRecordFieldContract(symbol, field);
+            nodes.Add(Initialize(field.Name.Folded, fields is null ? PlSqlUnresolved.Type : fields[i].Type, field.Initializer, symbol.Scope));
+        }
+        return new(nodes);
     }
 
     private Block LowerCursor(PlSqlCursorSymbol cursor) {
@@ -110,6 +120,7 @@ internal sealed partial class PlSqlLowering {
         var parameters = new List<Parameter>();
         var oracleParameters = new List<OracleParameter>();
         foreach (var (i, formal) in (symbol?.Formals ?? []).Index()) {
+            EmitParameterContract(formal.Variable.Scope, member, formal.Variable);
             var type = TypeOf(formal.Variable);
             oracleParameters.Add(new OracleParameter(i, formal.Variable.Name, type));
             var initializer = FirstDefault(formal, earlier?.Formals[i]);
@@ -125,6 +136,8 @@ internal sealed partial class PlSqlLowering {
         if (!subprogram.Header.IsRead)
             scope.AddUnread(subprogram.Header.Range);
         var returned = symbol is null ? subprogram.Header.IsFunction ? PlSqlUnresolved.Type : null : ReturnTypeOf(symbol);
+        if (symbol is not null && subprogram.Header.ReturnType is PlSqlAnchoredType { IsRowType: false } returnAnchor)
+            EmitReturnContract(symbol.Scope, member, returnAnchor);
         Block? body = null;
         if (subprogram.Body is { } code) {
             var outerReturn = _returned;

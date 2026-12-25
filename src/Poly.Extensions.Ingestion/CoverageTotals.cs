@@ -21,11 +21,21 @@ public sealed class CoverageTotals {
         var read = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);
         var unread = Documents(CoverageEntryKind.DocumentNotRead);
         unread.ExceptWith(read);
-        var uncovered = coverage.Entries.Where(static entry => entry.Member is not null)
+        // A merged join may carry a provider package's entries: only this package's documents count toward
+        // this package's totals. Provider entries stay in the ledger for the report.
+        var uncovered = coverage.Entries
+            .Where(entry => entry.Member is not null
+                && (entry.Document is null || read.Contains(entry.Document)))
             .Select(static entry => (entry.Document, entry.Member)).Distinct().Count();
         if (members < uncovered)
             throw new ArgumentException($"The ledger names {uncovered} members, more than the {members} searched.", nameof(members));
-        return new(read.Count + unread.Count, read.Count, Documents(CoverageEntryKind.DocumentHasErrors).Count,
+        var errors = coverage.Entries
+            .Where(entry => entry.Kind == CoverageEntryKind.DocumentHasErrors
+                && (entry.Document is null || read.Contains(entry.Document)))
+            .Select(static entry => entry.Document)
+            .Distinct(StringComparer.Ordinal)
+            .Count();
+        return new(read.Count + unread.Count, read.Count, errors,
             members, members - uncovered);
 
         HashSet<string> Documents(CoverageEntryKind kind) => coverage.Entries.Where(entry => entry.Kind == kind)

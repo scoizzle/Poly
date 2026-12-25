@@ -1438,3 +1438,243 @@ static Poly.Interpretation.Analysis.Semantics.BoundaryCandidateCatalogMetadata.o
 static Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.operator !=(Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata? left, Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata? right) -> bool
 static Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata.operator ==(Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata? left, Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata? right) -> bool
 static Poly.Interpretation.Analysis.Semantics.FailurePathMetadataExtensions.GetBoundaryCandidates(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Analysis.Semantics.BoundaryCandidateMetadata!>!
+
+Poly.Interpretation.Contracts.ContractFieldMetadata
+override Poly.Interpretation.Contracts.ContractFieldMetadata.ToString() -> string!
+static Poly.Interpretation.Contracts.ContractFieldMetadata.operator !=(Poly.Interpretation.Contracts.ContractFieldMetadata? left, Poly.Interpretation.Contracts.ContractFieldMetadata? right) -> bool
+static Poly.Interpretation.Contracts.ContractFieldMetadata.operator ==(Poly.Interpretation.Contracts.ContractFieldMetadata? left, Poly.Interpretation.Contracts.ContractFieldMetadata? right) -> bool
+override Poly.Interpretation.Contracts.ContractFieldMetadata.GetHashCode() -> int
+override Poly.Interpretation.Contracts.ContractFieldMetadata.Equals(object? obj) -> bool
+Poly.Interpretation.Contracts.ContractFieldMetadata.Equals(Poly.Interpretation.Contracts.ContractFieldMetadata? other) -> bool
+Poly.Interpretation.Contracts.ContractFieldMetadata.<Clone>$() -> Poly.Interpretation.Contracts.ContractFieldMetadata!
+Poly.Interpretation.Contracts.ContractFieldMetadata.Deconstruct(out Poly.AbstractSyntax.Node! Node, out string? Document, out Poly.Interpretation.Contracts.ContractField! Field, out bool Supported, out string? GapCode) -> void
+Poly.Interpretation.Contracts.IContractFieldRules
+Poly.Interpretation.Contracts.ContractFieldCatalogMetadata
+override Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.ToString() -> string!
+Poly.Interpretation.Contracts.ContractFieldAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!)
+Poly.Interpretation.Contracts.ContractFieldAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!)
+Poly.Interpretation.Contracts.ContractTypeVerdict.Unknown = 0 -> Poly.Interpretation.Contracts.ContractTypeVerdict
+Poly.Interpretation.Contracts.ContractTypeVerdict.Same = 1 -> Poly.Interpretation.Contracts.ContractTypeVerdict
+Poly.Interpretation.Contracts.ContractTypeVerdict.Widening = 2 -> Poly.Interpretation.Contracts.ContractTypeVerdict
+Poly.Interpretation.Contracts.ContractTypeVerdict.CrossFamily = 5 -> Poly.Interpretation.Contracts.ContractTypeVerdict
+static Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.operator !=(Poly.Interpretation.Contracts.ContractFieldCatalogMetadata? left, Poly.Interpretation.Contracts.ContractFieldCatalogMetadata? right) -> bool
+Poly.Interpretation.Contracts.ContractFieldAnalysisExtensions
+Poly.Interpretation.Contracts.ContractTypeVerdict
+Poly.Interpretation.Contracts.ContractTypeVerdict.Narrowing = 3 -> Poly.Interpretation.Contracts.ContractTypeVerdict
+Poly.Interpretation.Contracts.ContractLengthUnit
+Poly.Interpretation.Contracts.ContractLengthUnit.None = 0 -> Poly.Interpretation.Contracts.ContractLengthUnit
+Poly.Interpretation.Contracts.ContractLengthUnit.Byte = 1 -> Poly.Interpretation.Contracts.ContractLengthUnit
+Poly.Interpretation.Contracts.ContractNullability.Nullable = 1 -> Poly.Interpretation.Contracts.ContractNullability
+Poly.Interpretation.Contracts.ContractNullability.NotNull = 2 -> Poly.Interpretation.Contracts.ContractNullability
+Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractNullability.Unknown = 0 -> Poly.Interpretation.Contracts.ContractNullability
+Poly.Interpretation.Contracts.ContractScalarFamily.Integer = 2 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractScalarFamily.Unknown = 0 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractScalarFamily.Decimal = 3 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractScalarFamily.Float = 4 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractScalarFamily.Date = 6 -> Poly.Interpretation.Contracts.ContractScalarFamily
+static Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.operator ==(Poly.Interpretation.Contracts.ContractFieldCatalogMetadata? left, Poly.Interpretation.Contracts.ContractFieldCatalogMetadata? right) -> bool
+override Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.GetHashCode() -> int
+Poly.Interpretation.Contracts.ContractScalarFamily.Timestamp = 7 -> Poly.Interpretation.Contracts.ContractScalarFamily
+override Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.Equals(object? obj) -> bool
+Poly.Interpretation.Contracts.ContractScalarFamily.TimestampWithTimeZone = 8 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.Equals(Poly.Interpretation.Contracts.ContractFieldCatalogMetadata? other) -> bool
+Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.<Clone>$() -> Poly.Interpretation.Contracts.ContractFieldCatalogMetadata!
+Poly.Interpretation.Contracts.ContractScalarFamily.Interval = 9 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMetadata!>! Fields) -> void
+Poly.Interpretation.Contracts.ContractScalarFamily.Binary = 10 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractScalarFamily.Other = 12 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractScalarFamily.Guid = 11 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractTypeVerdict.Lossy = 4 -> Poly.Interpretation.Contracts.ContractTypeVerdict
+Poly.Interpretation.Contracts.IContractTypeCompatibility
+Poly.Interpretation.Contracts.ContractNullability
+static Poly.Interpretation.Contracts.ContractFieldAnalysisExtensions.UseContractFieldAnalysis(this Poly.AbstractSyntax.Analysis.AnalyzerBuilder! builder) -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Contracts.ContractFieldRole.Column = 1 -> Poly.Interpretation.Contracts.ContractFieldRole
+Poly.Interpretation.Contracts.ContractLengthUnit.Char = 2 -> Poly.Interpretation.Contracts.ContractLengthUnit
+Poly.Interpretation.Contracts.ContractFieldComparer
+Poly.Interpretation.Contracts.ContractFieldRole.Return = 5 -> Poly.Interpretation.Contracts.ContractFieldRole
+Poly.Interpretation.Contracts.ContractFieldRole.RecordField = 4 -> Poly.Interpretation.Contracts.ContractFieldRole
+Poly.Interpretation.Contracts.ContractScalarFamily.Text = 1 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractFieldDimension
+Poly.Interpretation.Contracts.ContractScalarFamily.Boolean = 5 -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractFieldDimension.PercentType = 3 -> Poly.Interpretation.Contracts.ContractFieldDimension
+Poly.Interpretation.Contracts.ContractFieldDimension.Nullability = 2 -> Poly.Interpretation.Contracts.ContractFieldDimension
+Poly.Interpretation.Contracts.ContractFieldDimension.LengthPrecisionScale = 1 -> Poly.Interpretation.Contracts.ContractFieldDimension
+Poly.Interpretation.Contracts.ContractFieldRole.Property = 0 -> Poly.Interpretation.Contracts.ContractFieldRole
+Poly.Interpretation.Contracts.ContractFieldDimension.Type = 0 -> Poly.Interpretation.Contracts.ContractFieldDimension
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.TypeLossy = 2 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.TypeNarrowing = 1 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.TypeCrossFamily = 3 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.LengthWidening = 4 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.NullabilityContradiction = 7 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+static Poly.Interpretation.Contracts.ContractFieldAnalysisExtensions.GetContractFieldMetadata(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider, Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Contracts.ContractFieldMetadata?
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.LengthNarrowing = 5 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.LengthUnitMismatch = 6 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.NullabilityAnnotationOnly = 8 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.PercentTypeMismatch = 9 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+static Poly.Interpretation.Contracts.ContractFieldAnalysisExtensions.GetContractFields(this Poly.AbstractSyntax.Analysis.INodeMetadataProvider! provider) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMetadata!>!
+Poly.Interpretation.Contracts.ContractFieldJoinErrorKind.UnknownLocal = 0 -> Poly.Interpretation.Contracts.ContractFieldJoinErrorKind
+Poly.Interpretation.Contracts.ContractFieldJoinErrorKind.UnknownRemote = 1 -> Poly.Interpretation.Contracts.ContractFieldJoinErrorKind
+Poly.Interpretation.Contracts.ContractFieldJoinErrorKind.AmbiguousRemote = 3 -> Poly.Interpretation.Contracts.ContractFieldJoinErrorKind
+Poly.Interpretation.Contracts.ContractFieldJoinErrorKind.DuplicateMap = 4 -> Poly.Interpretation.Contracts.ContractFieldJoinErrorKind
+Poly.Interpretation.Contracts.ContractFieldDifference
+Poly.Interpretation.Contracts.ContractFieldRole.Parameter = 3 -> Poly.Interpretation.Contracts.ContractFieldRole
+Poly.Interpretation.Contracts.ContractFieldJoinErrorKind
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind.TypeWidening = 0 -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractFieldJoinErrorKind.AmbiguousLocal = 2 -> Poly.Interpretation.Contracts.ContractFieldJoinErrorKind
+Poly.Interpretation.Contracts.ContractFieldRole.Variable = 2 -> Poly.Interpretation.Contracts.ContractFieldRole
+Poly.Interpretation.Contracts.ContractFieldJoinResult
+Poly.Interpretation.Contracts.ContractColumnRef
+override Poly.Interpretation.Contracts.ContractColumnRef.ToString() -> string!
+Poly.Interpretation.Contracts.ContractFieldRole
+override Poly.Interpretation.Contracts.ContractFieldDifference.ToString() -> string!
+override Poly.Interpretation.Contracts.ContractFieldJoinResult.ToString() -> string!
+static Poly.Interpretation.Contracts.ContractColumnRef.operator !=(Poly.Interpretation.Contracts.ContractColumnRef? left, Poly.Interpretation.Contracts.ContractColumnRef? right) -> bool
+static Poly.Interpretation.Contracts.ContractFieldJoinResult.operator !=(Poly.Interpretation.Contracts.ContractFieldJoinResult? left, Poly.Interpretation.Contracts.ContractFieldJoinResult? right) -> bool
+static Poly.Interpretation.Contracts.ContractColumnRef.operator ==(Poly.Interpretation.Contracts.ContractColumnRef? left, Poly.Interpretation.Contracts.ContractColumnRef? right) -> bool
+Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractScalar
+Poly.Interpretation.Contracts.ContractBounds
+override Poly.Interpretation.Contracts.ContractBounds.ToString() -> string!
+override Poly.Interpretation.Contracts.ContractScalar.ToString() -> string!
+Poly.Interpretation.Contracts.ContractFieldOrigin
+override Poly.Interpretation.Contracts.ContractFieldOrigin.ToString() -> string!
+static Poly.Interpretation.Contracts.ContractScalar.operator !=(Poly.Interpretation.Contracts.ContractScalar? left, Poly.Interpretation.Contracts.ContractScalar? right) -> bool
+static Poly.Interpretation.Contracts.ContractFieldOrigin.operator !=(Poly.Interpretation.Contracts.ContractFieldOrigin? left, Poly.Interpretation.Contracts.ContractFieldOrigin? right) -> bool
+static Poly.Interpretation.Contracts.ContractScalar.operator ==(Poly.Interpretation.Contracts.ContractScalar? left, Poly.Interpretation.Contracts.ContractScalar? right) -> bool
+static Poly.Interpretation.Contracts.ContractFieldOrigin.operator ==(Poly.Interpretation.Contracts.ContractFieldOrigin? left, Poly.Interpretation.Contracts.ContractFieldOrigin? right) -> bool
+override Poly.Interpretation.Contracts.ContractScalar.GetHashCode() -> int
+Poly.Interpretation.Contracts.ContractFieldJoin
+override Poly.Interpretation.Contracts.ContractScalar.Equals(object? obj) -> bool
+Poly.Interpretation.Contracts.ContractScalar.Equals(Poly.Interpretation.Contracts.ContractScalar? other) -> bool
+static Poly.Interpretation.Contracts.ContractFieldJoinResult.operator ==(Poly.Interpretation.Contracts.ContractFieldJoinResult? left, Poly.Interpretation.Contracts.ContractFieldJoinResult? right) -> bool
+Poly.Interpretation.Contracts.ContractScalar.<Clone>$() -> Poly.Interpretation.Contracts.ContractScalar!
+override Poly.Interpretation.Contracts.ContractColumnRef.GetHashCode() -> int
+override Poly.Interpretation.Contracts.ContractFieldJoinResult.GetHashCode() -> int
+Poly.Interpretation.Contracts.ContractScalar.Deconstruct(out string! TypeSystem, out string! Name, out Poly.Interpretation.Contracts.ContractScalarFamily Family) -> void
+override Poly.Interpretation.Contracts.ContractColumnRef.Equals(object? obj) -> bool
+override Poly.Interpretation.Contracts.ContractFieldJoinResult.Equals(object? obj) -> bool
+Poly.Interpretation.Contracts.ContractColumnRef.Equals(Poly.Interpretation.Contracts.ContractColumnRef? other) -> bool
+Poly.Interpretation.Contracts.ContractFieldJoinResult.Equals(Poly.Interpretation.Contracts.ContractFieldJoinResult? other) -> bool
+Poly.Interpretation.Contracts.ContractColumnRef.<Clone>$() -> Poly.Interpretation.Contracts.ContractColumnRef!
+Poly.Interpretation.Contracts.ContractFieldJoinResult.<Clone>$() -> Poly.Interpretation.Contracts.ContractFieldJoinResult!
+Poly.Interpretation.Contracts.ContractColumnRef.Deconstruct(out string? Owner, out string! Table, out string! Column) -> void
+Poly.Interpretation.Contracts.ContractFieldJoinResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldPair!>! Pairs, out System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldJoinError!>! Errors) -> void
+Poly.Interpretation.Contracts.ContractField
+Poly.Interpretation.Contracts.ContractFieldMap
+override Poly.Interpretation.Contracts.ContractField.ToString() -> string!
+override Poly.Interpretation.Contracts.ContractFieldMap.ToString() -> string!
+static Poly.Interpretation.Contracts.ContractFieldDifference.operator !=(Poly.Interpretation.Contracts.ContractFieldDifference? left, Poly.Interpretation.Contracts.ContractFieldDifference? right) -> bool
+static Poly.Interpretation.Contracts.ContractField.operator !=(Poly.Interpretation.Contracts.ContractField? left, Poly.Interpretation.Contracts.ContractField? right) -> bool
+static Poly.Interpretation.Contracts.ContractFieldMap.operator !=(Poly.Interpretation.Contracts.ContractFieldMap? left, Poly.Interpretation.Contracts.ContractFieldMap? right) -> bool
+static Poly.Interpretation.Contracts.ContractFieldDifference.operator ==(Poly.Interpretation.Contracts.ContractFieldDifference? left, Poly.Interpretation.Contracts.ContractFieldDifference? right) -> bool
+static Poly.Interpretation.Contracts.ContractField.operator ==(Poly.Interpretation.Contracts.ContractField? left, Poly.Interpretation.Contracts.ContractField? right) -> bool
+static Poly.Interpretation.Contracts.ContractFieldMap.operator ==(Poly.Interpretation.Contracts.ContractFieldMap? left, Poly.Interpretation.Contracts.ContractFieldMap? right) -> bool
+override Poly.Interpretation.Contracts.ContractFieldDifference.GetHashCode() -> int
+override Poly.Interpretation.Contracts.ContractField.GetHashCode() -> int
+override Poly.Interpretation.Contracts.ContractFieldMap.GetHashCode() -> int
+override Poly.Interpretation.Contracts.ContractFieldDifference.Equals(object? obj) -> bool
+override Poly.Interpretation.Contracts.ContractFieldMap.Equals(object? obj) -> bool
+override Poly.Interpretation.Contracts.ContractField.Equals(object? obj) -> bool
+Poly.Interpretation.Contracts.ContractFieldMap.Equals(Poly.Interpretation.Contracts.ContractFieldMap? other) -> bool
+Poly.Interpretation.Contracts.ContractFieldDifference.Equals(Poly.Interpretation.Contracts.ContractFieldDifference? other) -> bool
+Poly.Interpretation.Contracts.ContractField.Equals(Poly.Interpretation.Contracts.ContractField? other) -> bool
+Poly.Interpretation.Contracts.ContractFieldMap.<Clone>$() -> Poly.Interpretation.Contracts.ContractFieldMap!
+Poly.Interpretation.Contracts.ContractField.<Clone>$() -> Poly.Interpretation.Contracts.ContractField!
+Poly.Interpretation.Contracts.ContractFieldDifference.<Clone>$() -> Poly.Interpretation.Contracts.ContractFieldDifference!
+Poly.Interpretation.Contracts.ContractFieldMap.Deconstruct(out string! RemoteFieldName, out string! LocalFieldName) -> void
+Poly.Interpretation.Contracts.ContractFieldDifference.Deconstruct(out Poly.Interpretation.Contracts.ContractFieldDimension Dimension, out Poly.Interpretation.Contracts.ContractFieldDifferenceKind Kind) -> void
+Poly.Interpretation.Contracts.ContractField.Deconstruct(out string! Name, out Poly.Interpretation.Contracts.ContractScalar! Type, out Poly.Interpretation.Contracts.ContractBounds! Bounds, out Poly.Interpretation.Contracts.ContractNullability Nullability, out Poly.Interpretation.Contracts.ContractFieldOrigin! Origin) -> void
+Poly.Interpretation.Contracts.ContractFieldPair
+override Poly.Interpretation.Contracts.ContractFieldPair.ToString() -> string!
+static Poly.Interpretation.Contracts.ContractFieldPair.operator !=(Poly.Interpretation.Contracts.ContractFieldPair? left, Poly.Interpretation.Contracts.ContractFieldPair? right) -> bool
+static Poly.Interpretation.Contracts.ContractFieldPair.operator ==(Poly.Interpretation.Contracts.ContractFieldPair? left, Poly.Interpretation.Contracts.ContractFieldPair? right) -> bool
+override Poly.Interpretation.Contracts.ContractFieldOrigin.GetHashCode() -> int
+override Poly.Interpretation.Contracts.ContractFieldPair.GetHashCode() -> int
+override Poly.Interpretation.Contracts.ContractFieldOrigin.Equals(object? obj) -> bool
+Poly.Interpretation.Contracts.ContractFieldOrigin.Equals(Poly.Interpretation.Contracts.ContractFieldOrigin? other) -> bool
+override Poly.Interpretation.Contracts.ContractFieldPair.Equals(object? obj) -> bool
+Poly.Interpretation.Contracts.ContractFieldOrigin.<Clone>$() -> Poly.Interpretation.Contracts.ContractFieldOrigin!
+Poly.Interpretation.Contracts.ContractFieldPair.Equals(Poly.Interpretation.Contracts.ContractFieldPair? other) -> bool
+Poly.Interpretation.Contracts.ContractFieldOrigin.Deconstruct(out Poly.Interpretation.Contracts.ContractFieldRole Role, out string! Identity, out string? Container, out string? Member, out Poly.Interpretation.Contracts.ContractColumnRef? Column, out string? AnchorReference, out bool ExplicitNotNull) -> void
+static Poly.Interpretation.Contracts.ContractBounds.operator !=(Poly.Interpretation.Contracts.ContractBounds? left, Poly.Interpretation.Contracts.ContractBounds? right) -> bool
+Poly.Interpretation.Contracts.ContractFieldJoinError
+static Poly.Interpretation.Contracts.ContractBounds.operator ==(Poly.Interpretation.Contracts.ContractBounds? left, Poly.Interpretation.Contracts.ContractBounds? right) -> bool
+override Poly.Interpretation.Contracts.ContractFieldJoinError.ToString() -> string!
+override Poly.Interpretation.Contracts.ContractBounds.GetHashCode() -> int
+static Poly.Interpretation.Contracts.ContractFieldJoinError.operator !=(Poly.Interpretation.Contracts.ContractFieldJoinError? left, Poly.Interpretation.Contracts.ContractFieldJoinError? right) -> bool
+Poly.Interpretation.Contracts.ContractFieldPair.<Clone>$() -> Poly.Interpretation.Contracts.ContractFieldPair!
+override Poly.Interpretation.Contracts.ContractBounds.Equals(object? obj) -> bool
+static Poly.Interpretation.Contracts.ContractFieldJoinError.operator ==(Poly.Interpretation.Contracts.ContractFieldJoinError? left, Poly.Interpretation.Contracts.ContractFieldJoinError? right) -> bool
+Poly.Interpretation.Contracts.ContractBounds.Equals(Poly.Interpretation.Contracts.ContractBounds? other) -> bool
+override Poly.Interpretation.Contracts.ContractFieldJoinError.GetHashCode() -> int
+Poly.Interpretation.Contracts.ContractBounds.<Clone>$() -> Poly.Interpretation.Contracts.ContractBounds!
+Poly.Interpretation.Contracts.ContractFieldPair.Deconstruct(out Poly.Interpretation.Contracts.ContractField! Local, out Poly.Interpretation.Contracts.ContractField! Remote, out Poly.Interpretation.Contracts.ContractFieldMap! Map) -> void
+Poly.Interpretation.Contracts.ContractBounds.Deconstruct(out int? Length, out Poly.Interpretation.Contracts.ContractLengthUnit Unit, out int? Precision, out int? Scale) -> void
+override Poly.Interpretation.Contracts.ContractFieldJoinError.Equals(object? obj) -> bool
+Poly.Interpretation.Contracts.ContractFieldJoinError.Equals(Poly.Interpretation.Contracts.ContractFieldJoinError? other) -> bool
+Poly.Interpretation.Contracts.ContractFieldJoinError.<Clone>$() -> Poly.Interpretation.Contracts.ContractFieldJoinError!
+Poly.Interpretation.Contracts.ContractFieldJoinError.Deconstruct(out Poly.Interpretation.Contracts.ContractFieldJoinErrorKind Kind, out Poly.Interpretation.Contracts.ContractFieldMap! Map, out string? Detail) -> void
+Poly.Interpretation.Contracts.ContractFieldMap.ContractFieldMap(string! RemoteFieldName, string! LocalFieldName) -> void
+Poly.Interpretation.Contracts.ContractFieldMap.RemoteFieldName.get -> string!
+Poly.Interpretation.Contracts.ContractFieldMap.RemoteFieldName.init -> void
+Poly.Interpretation.Contracts.ContractFieldMap.LocalFieldName.get -> string!
+Poly.Interpretation.Contracts.ContractFieldMap.LocalFieldName.init -> void
+Poly.Interpretation.Contracts.ContractField.ContractField(string! Name, Poly.Interpretation.Contracts.ContractScalar! Type, Poly.Interpretation.Contracts.ContractBounds! Bounds, Poly.Interpretation.Contracts.ContractNullability Nullability, Poly.Interpretation.Contracts.ContractFieldOrigin! Origin) -> void
+Poly.Interpretation.Contracts.ContractField.Name.get -> string!
+Poly.Interpretation.Contracts.ContractField.Type.get -> Poly.Interpretation.Contracts.ContractScalar!
+Poly.Interpretation.Contracts.ContractField.Bounds.get -> Poly.Interpretation.Contracts.ContractBounds!
+Poly.Interpretation.Contracts.ContractField.Nullability.get -> Poly.Interpretation.Contracts.ContractNullability
+Poly.Interpretation.Contracts.ContractField.Origin.get -> Poly.Interpretation.Contracts.ContractFieldOrigin!
+Poly.Interpretation.Contracts.ContractFieldOrigin.ContractFieldOrigin(Poly.Interpretation.Contracts.ContractFieldRole Role, string! Identity, string? Container = null, string? Member = null, Poly.Interpretation.Contracts.ContractColumnRef? Column = null, string? AnchorReference = null, bool ExplicitNotNull = false) -> void
+Poly.Interpretation.Contracts.ContractFieldOrigin.Role.get -> Poly.Interpretation.Contracts.ContractFieldRole
+Poly.Interpretation.Contracts.ContractFieldOrigin.Container.get -> string?
+Poly.Interpretation.Contracts.ContractFieldOrigin.Identity.get -> string!
+Poly.Interpretation.Contracts.ContractFieldOrigin.Column.get -> Poly.Interpretation.Contracts.ContractColumnRef?
+Poly.Interpretation.Contracts.ContractFieldOrigin.Member.get -> string?
+Poly.Interpretation.Contracts.ContractFieldOrigin.ExplicitNotNull.get -> bool
+Poly.Interpretation.Contracts.ContractFieldOrigin.AnchorReference.get -> string?
+Poly.Interpretation.Contracts.ContractBounds.ContractBounds(int? Length = null, Poly.Interpretation.Contracts.ContractLengthUnit Unit = Poly.Interpretation.Contracts.ContractLengthUnit.None, int? Precision = null, int? Scale = null) -> void
+Poly.Interpretation.Contracts.ContractBounds.Length.get -> int?
+Poly.Interpretation.Contracts.ContractBounds.Unit.get -> Poly.Interpretation.Contracts.ContractLengthUnit
+Poly.Interpretation.Contracts.ContractBounds.Precision.get -> int?
+Poly.Interpretation.Contracts.ContractBounds.Scale.get -> int?
+Poly.Interpretation.Contracts.ContractFieldMetadata.ContractFieldMetadata(Poly.AbstractSyntax.Node! Node, string? Document, Poly.Interpretation.Contracts.ContractField! Field, bool Supported, string? GapCode = null) -> void
+Poly.Interpretation.Contracts.ContractFieldMetadata.Node.get -> Poly.AbstractSyntax.Node!
+Poly.Interpretation.Contracts.ContractFieldMetadata.Document.get -> string?
+Poly.Interpretation.Contracts.ContractFieldMetadata.Field.get -> Poly.Interpretation.Contracts.ContractField!
+Poly.Interpretation.Contracts.ContractFieldMetadata.Supported.get -> bool
+Poly.Interpretation.Contracts.ContractFieldMetadata.GapCode.get -> string?
+Poly.Interpretation.Contracts.ContractScalar.ContractScalar(string! TypeSystem, string! Name, Poly.Interpretation.Contracts.ContractScalarFamily Family) -> void
+Poly.Interpretation.Contracts.ContractScalar.TypeSystem.get -> string!
+Poly.Interpretation.Contracts.ContractScalar.Name.get -> string!
+Poly.Interpretation.Contracts.ContractScalar.Family.get -> Poly.Interpretation.Contracts.ContractScalarFamily
+Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.ContractFieldCatalogMetadata(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMetadata!>! Fields) -> void
+Poly.Interpretation.Contracts.ContractFieldCatalogMetadata.Fields.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMetadata!>!
+Poly.Interpretation.Contracts.IContractFieldRules.Language.get -> string!
+Poly.Interpretation.Contracts.IContractFieldRules.Field(Poly.AbstractSyntax.Analysis.AnalysisContext! context, Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Contracts.ContractFieldMetadata?
+Poly.Interpretation.Contracts.ContractColumnRef.Owner.get -> string?
+Poly.Interpretation.Contracts.ContractColumnRef.Table.get -> string!
+Poly.Interpretation.Contracts.ContractColumnRef.ContractColumnRef(string? Owner, string! Table, string! Column) -> void
+Poly.Interpretation.Contracts.ContractColumnRef.Column.get -> string!
+Poly.Interpretation.Contracts.ContractFieldAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.AnalyzerBuilder!).UseContractFieldAnalysis() -> Poly.AbstractSyntax.Analysis.AnalyzerBuilder!
+Poly.Interpretation.Contracts.ContractFieldAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetContractFieldMetadata(Poly.AbstractSyntax.Node! node) -> Poly.Interpretation.Contracts.ContractFieldMetadata?
+Poly.Interpretation.Contracts.ContractFieldAnalysisExtensions.extension(Poly.AbstractSyntax.Analysis.INodeMetadataProvider!).GetContractFields() -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMetadata!>!
+Poly.Interpretation.Contracts.ContractFieldDifference.ContractFieldDifference(Poly.Interpretation.Contracts.ContractFieldDimension Dimension, Poly.Interpretation.Contracts.ContractFieldDifferenceKind Kind) -> void
+Poly.Interpretation.Contracts.IContractTypeCompatibility.Compare(Poly.Interpretation.Contracts.ContractScalar! local, Poly.Interpretation.Contracts.ContractScalar! remote) -> Poly.Interpretation.Contracts.ContractTypeVerdict
+Poly.Interpretation.Contracts.ContractFieldDifference.Dimension.get -> Poly.Interpretation.Contracts.ContractFieldDimension
+Poly.Interpretation.Contracts.ContractFieldDifference.Kind.get -> Poly.Interpretation.Contracts.ContractFieldDifferenceKind
+Poly.Interpretation.Contracts.ContractFieldPair.ContractFieldPair(Poly.Interpretation.Contracts.ContractField! Local, Poly.Interpretation.Contracts.ContractField! Remote, Poly.Interpretation.Contracts.ContractFieldMap! Map) -> void
+Poly.Interpretation.Contracts.ContractFieldJoinError.Map.get -> Poly.Interpretation.Contracts.ContractFieldMap!
+Poly.Interpretation.Contracts.ContractFieldJoinError.Detail.get -> string?
+Poly.Interpretation.Contracts.ContractFieldPair.Map.get -> Poly.Interpretation.Contracts.ContractFieldMap!
+Poly.Interpretation.Contracts.ContractFieldJoinError.Kind.get -> Poly.Interpretation.Contracts.ContractFieldJoinErrorKind
+Poly.Interpretation.Contracts.ContractFieldPair.Remote.get -> Poly.Interpretation.Contracts.ContractField!
+Poly.Interpretation.Contracts.ContractFieldJoinError.ContractFieldJoinError(Poly.Interpretation.Contracts.ContractFieldJoinErrorKind Kind, Poly.Interpretation.Contracts.ContractFieldMap! Map, string? Detail = null) -> void
+Poly.Interpretation.Contracts.ContractFieldPair.Local.get -> Poly.Interpretation.Contracts.ContractField!
+Poly.Interpretation.Contracts.ContractFieldJoinResult.ContractFieldJoinResult(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldPair!>! Pairs, System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldJoinError!>! Errors) -> void
+Poly.Interpretation.Contracts.ContractFieldJoinResult.Errors.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldJoinError!>!
+static Poly.Interpretation.Contracts.ContractFieldJoin.Join(System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMap!>! maps, System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractField!>! localFields, System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractField!>! remoteFields) -> Poly.Interpretation.Contracts.ContractFieldJoinResult!
+Poly.Interpretation.Contracts.ContractFieldJoinResult.Pairs.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldPair!>!
+static Poly.Interpretation.Contracts.ContractFieldComparer.Compare(Poly.Interpretation.Contracts.ContractField! local, Poly.Interpretation.Contracts.ContractField! remote, Poly.Interpretation.Contracts.IContractTypeCompatibility! compatibility, bool compareNullability = true) -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldDifference!>!
+static Poly.Interpretation.Contracts.ContractFieldComparer.ComparePercentType(Poly.Interpretation.Contracts.ContractField! anchored, Poly.Interpretation.Contracts.ContractField! column) -> Poly.Interpretation.Contracts.ContractFieldDifference?

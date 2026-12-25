@@ -14,6 +14,7 @@ Domain models, discovered heuristics, and natural-language specifications all ex
 - **Canonical VM.** Every lowered program's meaning is determined by execution on a stack VM — the single source of truth for behavior. The same AST compiles to LINQ expressions, C# source, or runs directly through the VM.
 - **Domain as library.** A domain is a library of legal operations, not a process with a required `Main`. Product entry points (REST, HTTP) are opt-in extensions loaded via `uses`.
 - **Interactive harness.** The MCP server lets agents author, inspect, and simulate domain models — evaluating policies and invoking actions against runtime instances.
+- **Cross-boundary domain and invariant validation.** One field-level contract model in `Poly.Interpretation.Contracts` is shared by DSL contract importing/codegen and source data-contract analysis: a C# property's declared type, length/precision/scale and nullability can be checked against the Oracle column and PL/SQL `%TYPE` declarations it maps to, with unknown facts left in the coverage ledger rather than guessed. This data-shape foundation is first; follow-up [#1428](https://github.com/scoizzle/Poly/issues/1428) tracks broader third-party contract importing and DSL-side validation.
 - **Ontology terms.** Entities, properties, and enum members carry `iri`, `label`, `description`, and `term` metadata in `.poly`; the JSON Schema export keeps the model linked to its ontology instead of flattening it to a bare schema.
 
 ## Repository Layout
@@ -189,6 +190,43 @@ SARIF level is `warning` when the conversion can fail or converts a predicate's 
 The output always ends with, or holds, what was not covered, whatever the filters. Exit codes: `0` complete, `1` usage, bad path,
 bad schema file or failed evaluation, `2` unexpected failure, `3` partial coverage. Finding conversions changes none.
 
+### Validate cross-boundary data contracts
+
+```bash
+dotnet run --project src/Poly/Poly.csproj -- analyze ./consumer \
+  --schema ./schema.sql --contract ./contract.json --provider-path ./plsql \
+  --fact data-contract --dimension Nullability --table ODPT.REC --column NAME --json
+```
+
+`poly analyze` and `poly_analyze` (with `poly mcp --code-root <dir>`) compare a C# property's declared type,
+length/precision/scale and nullability with the Oracle schema column and/or PL/SQL `%TYPE` declaration named by an
+explicit contract map, over the one unified field-level contract model shared with DSL contract importing/codegen.
+This is the data-shape foundation of cross-boundary domain and invariant validation; wider third-party contract
+import and DSL-side validation are tracked in [#1428](https://github.com/scoizzle/Poly/issues/1428).
+
+The map is strict JSON (at most 1 MiB); `column` and/or `plsql` targets are required, and malformed, duplicate or
+unknown-property maps and unknown or ambiguous C# property targets are refused:
+
+```json
+{"version":1,"contracts":[
+  {"csharp":"Ns.Type.Prop","column":"ODPT.TABLE.COLUMN","plsql":["PKG.PROC.X"]}
+]}
+```
+
+The contract map requires a C# package path; pass PL/SQL packages as `--provider-path` providers (including
+`%TYPE` declarations and schema files). With `--contract`, a C# package may also carry `--schema` files (DDL or
+`ALL_TAB_COLUMNS` exports); without a contract, `--schema` remains PL/SQL-only, and a non-C# consumer path is
+refused. Providers contribute schema columns and PL/SQL declarations, with their own findings kept out of the
+consumer list; provider gaps appear in the consumer coverage ledger as `contract-provider:<packageId>:<construct>`
+entries without provider document paths, and `DCT0004` facts anchor at the mapped consumer property. Contract
+findings use `factKind data-contract`, codes `DCT0001` (type), `DCT0002` (length/precision/scale), `DCT0003`
+(nullability) and `DCT0004` (`%TYPE` type/length mismatch), severities `information` and `hint`, and standard
+diagnostics in JSON/SARIF. Filter them with `--fact data-contract`, `--dimension
+Type|LengthPrecisionScale|Nullability|PercentType`, `--table [OWNER.]TABLE`, `--column <name>` and `--kind <kind>`.
+Exit codes: `0` complete, `1` bad input (including a malformed or unknown contract map, or a non-C# consumer),
+`3` partial coverage (unknown length/nullability/types, unmapped properties or `%TYPE` declarations stay in the
+coverage ledger). Without a contract map, conversion and failure-path output is unchanged.
+
 ### Run the sample
 
 `src/Poly.Samples.Fulfillment.Cli` prices, submits, ships and cancels orders through the library generated
@@ -237,7 +275,7 @@ The MCP server (`poly mcp`, stdio) provides **seven outcome tools** for agents t
 - **Read:** `poly_inspect`.
 - **Produce:** `poly_export` (dsl, JSON Schema, C#, Markdown, HTML, JSON-LD, SHACL, or `project`: the runnable project `poly build` writes) and `poly_simulate` (ordered scenario with a trace).
 
-`poly mcp --code-root <directory>` adds two source-reading tools: `poly_conversions` and `poly_analyze`, the `poly conversions` and `poly analyze` queries over files in that directory and nowhere else. They are read-only and start no process by default. Add `--allow-project-eval` to let them evaluate a `.csproj` inside that root with MSBuild, resolving its references, `framework`, `ImplicitUsings`, `DefineConstants` and `Nullable`; MSBuild then runs that project's build logic and imports project files above the root and referenced projects outside it, so the tools are no longer marked read-only, and analyzer or `AdditionalFiles` inputs outside the root are skipped and listed in coverage. Without the flag a `.csproj` is refused. MCP tool arguments use one camelCase spelling across all tools (for example `language`).
+`poly mcp --code-root <directory>` adds two source-reading tools: `poly_conversions` and `poly_analyze`, the `poly conversions` and `poly analyze` queries over files in that directory and nowhere else. They are read-only and start no process by default. Add `--allow-project-eval` to let them evaluate a `.csproj` inside that root with MSBuild, resolving its references, `framework`, `ImplicitUsings`, `DefineConstants` and `Nullable`; MSBuild then runs that project's build logic and imports project files above the root and referenced projects outside it, so the tools are no longer marked read-only, and analyzer or `AdditionalFiles` inputs outside the root are skipped and listed in coverage. Without the flag a `.csproj` is refused. MCP tool arguments use one camelCase spelling across all tools (for example `language`). `poly_analyze` also accepts `contract`, `dimension`, `table` and `column` for data-contract validation, with the contract file confined to the code root.
 
 See [`src/Poly.Mcp/README.md`](src/Poly.Mcp/README.md) for the full tool surface and usage details.
 

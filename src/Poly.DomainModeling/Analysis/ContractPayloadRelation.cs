@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
+using Poly.Interpretation.Contracts;
 
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
 using Poly.DomainModeling.Ontology.Constraints;
@@ -44,17 +45,21 @@ internal static class ContractPayloadRelation {
             return false;
         if (FindValueType(contract, domain, payloadTypeName) is not { } payload)
             return false;
-        return SameShape(local, payload);
+        return SameShape(contract.Name, local, payload);
     }
 
-    private static bool SameShape(ValueType local, ValueType payload) {
+    private static bool SameShape(string contractName, ValueType local, ValueType payload) {
         if (local.Properties.Count != payload.Properties.Count)
             return false;
         foreach (var property in payload.Properties) {
             var candidate = local.Properties.FirstOrDefault(member =>
                 string.Equals(member.Name, property.Name, StringComparison.Ordinal));
-            if (candidate is null
-                || !string.Equals(candidate.Type.TypeName, property.Type.TypeName, StringComparison.Ordinal))
+            if (candidate is null)
+                return false;
+            var localField = ContractFieldProjection.Project(contractName, local, candidate);
+            var payloadField = ContractFieldProjection.Project(contractName, payload, property);
+            if (PolyTypeCompatibility.Instance.Compare(localField.Type, payloadField.Type)
+                != ContractTypeVerdict.Same)
                 return false;
         }
         return true;

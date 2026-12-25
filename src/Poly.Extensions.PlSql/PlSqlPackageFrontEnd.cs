@@ -5,10 +5,10 @@ using System.Text;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.Extensions.Ingestion;
-using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.PlSql.Binding;
 using Poly.Extensions.PlSql.Schema;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql;
@@ -27,6 +27,8 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
     public const string LengthSemanticsOption = "NLS_LENGTH_SEMANTICS";
     /// <summary><c>true</c> to report the conversions the source writes (<c>CAST</c>) too. Default: <c>false</c>.</summary>
     public const string IncludeExplicitOption = "IncludeExplicit";
+    /// <summary>The coverage code for a contract field whose node has no usable source location.</summary>
+    public const string ContractFieldUnsitedCode = "plsql-unsited";
 
     internal const string LanguageName = "plsql";
 
@@ -82,36 +84,45 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
                     new PlSqlConversionAnalyzer(lowered.Sites, lowered.Reported, lowered.Deferred, ledger),
                 ], lowered.Sites, package, Producer, ledger, coverage => CountMembers(set, coverage.Entries), includeExplicit,
                 includeConversion: static conversion => conversion.Kind is not (ConversionKind.Identity or ConversionKind.ReferenceOrBoxing),
-                failureSites: lowered.FailureSites);
+                failureSites: lowered.FailureSites,
+                extraContractFields: PlSqlSchemaContractEndpoints.SchemaFacts(schema, session),
+                contractFieldUnsitedCode: ContractFieldUnsitedCode);
         });
     }
 
-    private static SchemaCatalog ReadSchema(SourcePackageRequest request, OracleLengthSemantics session, CancellationToken cancellationToken) {
+    private static SchemaCatalog ReadSchema(SourcePackageRequest request, OracleLengthSemantics session, CancellationToken cancellationToken) =>
+        ReadSchemaFiles(request.SchemaReferences.Concat(request.References), session, cancellationToken);
+
+    internal static SchemaCatalog ReadSchemaFiles(
+        IEnumerable<string> paths, OracleLengthSemantics session, CancellationToken cancellationToken) {
         var files = new List<(string Path, string Text)>();
-        foreach (var path in request.References) {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in paths) {
             cancellationToken.ThrowIfCancellationRequested();
+            if (!seen.Add(path))
+                continue;
             if (!SchemaCatalog.IsSchemaFile(path))
-                throw new ArgumentException($"'{path}' is not a schema file: PL/SQL reads .sql, .csv and .json.", nameof(request));
+                throw new ArgumentException($"'{path}' is not a schema file: PL/SQL reads .sql, .csv and .json.", "request");
             byte[] bytes;
             try {
                 bytes = File.ReadAllBytes(path);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException) {
-                throw new ArgumentException($"The schema file '{path}' cannot be read: {exception.Message}", nameof(request), exception);
+                throw new ArgumentException($"The schema file '{path}' cannot be read: {exception.Message}", "request", exception);
             }
             try {
                 files.Add((path, StrictUtf8.GetString(bytes)));
             }
             catch (DecoderFallbackException exception) {
                 var line = bytes.AsSpan(0, Math.Clamp(exception.Index, 0, bytes.Length)).Count((byte)'\n') + 1;
-                throw new ArgumentException(new SchemaFileException(path, line, "the file is not UTF-8").Message, nameof(request), exception);
+                throw new ArgumentException(new SchemaFileException(path, line, "the file is not UTF-8").Message, "request", exception);
             }
         }
         try {
             return SchemaCatalog.Read(files, session, cancellationToken);
         }
         catch (SchemaFileException exception) {
-            throw new ArgumentException(exception.Message, nameof(request), exception);
+            throw new ArgumentException(exception.Message, "request", exception);
         }
     }
 

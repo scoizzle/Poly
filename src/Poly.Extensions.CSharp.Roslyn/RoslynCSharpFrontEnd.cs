@@ -71,95 +71,116 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 compilation = generated.Compilation;
                 ledger.AddRange(generated.Ledger);
             }
-            var membersWithErrors = AddErrors(compilation, trees.ToList(), ledger, settings.UnsupportedDocuments, cancellationToken);
-            var facts = new List<ConversionFact>();
-            var failures = new List<FailurePathFact>();
-            var findings = new List<AnalysisFinding>();
-            var callables = new List<CallableFact>();
-            var boundaryCandidates = new List<BoundaryCandidateFact>();
+            var errors = AddErrors(compilation, trees.ToList(), ledger, settings.UnsupportedDocuments, cancellationToken);
+            var membersWithErrors = errors.Members;
+            var unresolvedMembersByDocument = errors.UnresolvedMembers
+                .Where(static pair => pair.Value.Count > 0)
+                .ToDictionary(static pair => pair.Key.FilePath, static pair => pair.Value, StringComparer.Ordinal);
             var members = 0;
+            var membersByDocument = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
             var report = new RoslynTreeReport();
+            foreach (var entry in ledger.Where(static entry => entry is {
+                Kind: CoverageEntryKind.ConstructNotWalked, Construct: "document", Code: "too-complex", Document: { } }))
+                report.Gaps.Add(new RoslynGap(entry.Construct, entry.Code, entry.Document, entry.Span, entry.Member));
+            var types = new RoslynTypeSystem(compilation);
+            var package = new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents);
+            var seamDocuments = new List<PostLoweringDocument>();
+            var lowered = new List<(int SeamIndex, SyntaxTree Tree, RoslynLoweredDocument Document)>();
             foreach (var tree in trees) {
                 var coverage = new RoslynCoverage(tree.FilePath, compilation.GetSemanticModel(tree));
                 coverage.Walk(cancellationToken);
                 ledger.AddRange(coverage.Ledger);
                 members += coverage.Members.Count;
-                RoslynTreeDocument? lowered = null;
+                membersByDocument[tree.FilePath] = coverage.Members;
+                RoslynLoweredDocument? document = null;
                 try {
-                    lowered = RoslynTreeAnalyzer.Analyze(
-                        tree.FilePath, tree, compilation, settings.IncludeExplicit, membersWithErrors[tree], cancellationToken);
-                    report.Documents.Add(lowered);
+                    var model = compilation.GetSemanticModel(tree);
+                    document = new RoslynLowering(tree.FilePath, tree, model, compilation, types, cancellationToken).Lower();
                 }
                 catch (InsufficientExecutionStackException) {
-                    report.Gaps.Add(new RoslynGap("document", "too-complex", tree.FilePath, null, null));
+                    var gap = new RoslynGap("document", "too-complex", tree.FilePath, null, null);
+                    report.Gaps.Add(gap);
+                    ledger.Add(ToEntry(gap));
                 }
                 catch (Exception exception) when (exception is not OperationCanceledException) {
-                    report.Gaps.Add(new RoslynGap("document", "lowering-failed:" + exception.GetType().Name, tree.FilePath, null, null));
+                    var gap = new RoslynGap("document", "lowering-failed:" + exception.GetType().Name, tree.FilePath, null, null);
+                    report.Gaps.Add(gap);
+                    ledger.Add(ToEntry(gap));
                 }
-                if (lowered is null)
+                if (document is null)
                     continue;
-                facts.AddRange(lowered.TreeFacts);
-                report.TreeDerivedFacts.AddRange(lowered.TreeFacts);
-                report.Gaps.AddRange(lowered.Gaps);
-                boundaryCandidates.AddRange(lowered.BoundaryCandidates);
-                report.BoundaryCandidates.AddRange(lowered.BoundaryCandidates);
+                foreach (var gap in document.Gaps)
+                    ledger.Add(ToEntry(gap));
+                var seamIndex = seamDocuments.Count;
+                seamDocuments.Add(new PostLoweringDocument(
+                    tree.FilePath, document.Root,
+                    [new RoslynBinder(document.Types, document.Members, document.Constants)],
+                    document.Sites,
+                    UnsoundMembers: membersWithErrors[tree].Count > 0 ? membersWithErrors[tree] : null));
+                lowered.Add((seamIndex, tree, document));
             }
-            var catalogs = report.Documents
-                .Select(static document => document.Analysis.GetModuleMetadata<FailurePathCatalogMetadata>())
-                .OfType<FailurePathCatalogMetadata>()
-                .ToList();
-            if (catalogs.Count > 0) {
-                var resolution = FailurePathSummarizer.Resolve(catalogs);
-                var docFailures = report.Documents.ToDictionary(static document => document, static _ => new List<FailurePathFact>());
-                var docFailureFindings = report.Documents.ToDictionary(static document => document, static _ => new List<AnalysisFinding>());
-                var nodeDocuments = new Dictionary<NodeId, RoslynTreeDocument>();
-                foreach (var document in report.Documents) {
-                    foreach (var key in document.Sites.Keys) {
-                        if (key.IsImplicit)
-                            nodeDocuments[key.Node] = document;
-                    }
-                }
-                foreach (var failure in resolution.Findings) {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!nodeDocuments.TryGetValue(failure.Node.Id, out var document))
+            if (errors.UnresolvedNames.Count > 0) {
+                foreach (var tree in trees) {
+                    if (!unresolvedMembersByDocument.TryGetValue(tree.FilePath, out var affected))
                         continue;
-                    if (!document.Sites.TryGetValue((failure.Node.Id, true), out var site)) {
-                        var location = failure.Node.Location;
-                        report.Gaps.Add(new RoslynGap(
-                            $"failure-node:{failure.Node.GetType().Name}", "tree-unsited", document.Document,
-                            location is { } located
-                                ? new SourceSpan(document.Document, located.Line, located.Column, located.EndLine, located.EndColumn)
-                                : null,
-                            null));
+                    foreach (var entry in ledger) {
+                        if (entry is { Kind: CoverageEntryKind.ConstructNotWalked, Member: { } member }
+                            && entry.Document == tree.FilePath
+                            && (entry.Code is "error-type" or "unresolved-element-type"
+                                || membersWithErrors[tree].Contains(member)))
+                            affected.Add(member);
+                    }
+                }
+            }
+            var filteredLedger = ledger.Where(entry => !IsUnresolvedReferenceNoise(entry, unresolvedMembersByDocument)).ToList();
+            if (errors.UnresolvedNames.Count > 0) {
+                var codes = string.Join('+', errors.UnresolvedCodes.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+                foreach (var tree in trees) {
+                    if (!unresolvedMembersByDocument.TryGetValue(tree.FilePath, out var affected))
                         continue;
+                    var example = errors.UnresolvedExamples.GetValueOrDefault(tree) ?? errors.UnresolvedNames[0];
+                    var searched = membersByDocument.GetValueOrDefault(tree.FilePath) ?? [];
+                    foreach (var member in affected.Where(searched.Contains).Order(StringComparer.Ordinal)) {
+                        var pooled = ledger.Where(entry => IsUnresolvedReferenceNoise(entry, unresolvedMembersByDocument)
+                            && entry.Document == tree.FilePath && entry.Member == member).ToList();
+                        var span = pooled.FirstOrDefault()?.Span;
+                        filteredLedger.Add(new CoverageLedgerEntry(CoverageEntryKind.UnresolvedReferences,
+                            "unresolved-references", codes, span is null ? null : tree.FilePath, span, member,
+                            Count: pooled.Count > 0 ? pooled.Count : null, Example: example));
                     }
-                    var fact = FailurePathFactAdapter.From(failure, LanguageName, site.Span, site.Member);
-                    if (site.Member is not null && document.ErrorMembers?.Contains(site.Member) == true) {
-                        fact = new FailurePathFact(fact.Language, fact.Span, fact.Member, fact.Kind, fact.Site, fact.Category,
-                            fact.Handler, fact.Propagation, fact.Crossing, fact.Traits | FailurePathTraits.UnsoundRegion,
-                            fact.Code, fact.Severity, fact.Message, fact.Transaction, fact.Occurrence);
-                    }
-                    docFailures[document].Add(fact);
-                    docFailureFindings[document].Add(AnalysisFinding.ForFailure(fact));
                 }
-                foreach (var document in report.Documents) {
-                    var conversions = document.TreeFindings
-                        .Where(static finding => finding.FactKind == AnalysisFactKinds.Conversion).ToList();
-                    document.TreeFailures = docFailures[document];
-                    document.TreeFindings = [.. conversions, .. docFailureFindings[document]];
-                    findings.AddRange(document.TreeFindings);
-                    failures.AddRange(document.TreeFailures);
-                    report.TreeDerivedFailures.AddRange(document.TreeFailures);
-                    report.TreeDerivedFindings.AddRange(document.TreeFindings);
-                }
-                callables.AddRange(resolution.Callables.Select(CallableFactAdapter.From));
             }
-            foreach (var gap in report.Gaps) {
-                ledger.Add(new CoverageLedgerEntry(
-                    CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member));
+            var ingestion = PostLoweringIngestion.IngestPackage(
+                seamDocuments, types, package, Producer, filteredLedger, members: _ => members,
+                includeExplicit: settings.IncludeExplicit, cancellationToken: cancellationToken);
+            foreach (var (seamIndex, tree, document) in lowered) {
+                var found = ingestion.Documents[seamIndex];
+                var gaps = document.Gaps
+                    .Concat(found.Unsited.Select(static entry =>
+                        new RoslynGap(entry.Construct, entry.Code, entry.Document, entry.Span, entry.Member)))
+                    .ToList();
+                report.Gaps.AddRange(gaps);
+                if (found.Analysis is null)
+                    continue;
+                var result = new RoslynTreeDocument {
+                    Document = tree.FilePath,
+                    Root = document.Root,
+                    Gaps = gaps,
+                    Analysis = found.Analysis,
+                    TreeFacts = found.Conversions,
+                    TreeFailures = found.Failures,
+                    TreeFindings = found.Findings,
+                    BoundaryCandidates = found.BoundaryCandidates,
+                    Sites = document.Sites,
+                    ErrorMembers = membersWithErrors[tree],
+                };
+                report.Documents.Add(result);
+                report.TreeDerivedFacts.AddRange(result.TreeFacts);
+                report.TreeDerivedFailures.AddRange(result.TreeFailures);
+                report.TreeDerivedFindings.AddRange(result.TreeFindings);
+                report.BoundaryCandidates.AddRange(result.BoundaryCandidates);
             }
-            return (new IngestResult(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
-                new CoverageLedger(ledger), members, failures, findings, callables, boundaryCandidates), report);
+            return (ingestion.Result, report);
         }
         finally {
             foreach (var metadata in references)
@@ -167,16 +188,36 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         }
     }
 
+    private static CoverageLedgerEntry ToEntry(RoslynGap gap) => new(
+        CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member);
+
     /// <summary>Runs the same ingest and also returns the internal tree lowering report for conformance tests.</summary>
     internal (IngestResult Result, RoslynTreeReport Report) IngestWithTreeReport(
         SourcePackageRequest request, CancellationToken cancellationToken = default) =>
         IngestCore(request, cancellationToken);
 
+    private sealed record ErrorCoverage(
+        Dictionary<SyntaxTree, HashSet<string>> Members,
+        Dictionary<SyntaxTree, HashSet<string>> UnresolvedMembers,
+        List<string> UnresolvedNames,
+        List<string> UnresolvedCodes,
+        Dictionary<SyntaxTree, string> UnresolvedExamples);
+
+    private static bool IsUnresolvedReferenceNoise(
+        CoverageLedgerEntry entry, IReadOnlyDictionary<string, HashSet<string>> unresolvedByDocument) =>
+        entry is { Kind: CoverageEntryKind.ConstructNotWalked, Document: { } document, Member: { } member }
+        && unresolvedByDocument.TryGetValue(document, out var members)
+        && members.Contains(member);
+
     /// <summary>Ledgers each distinct error once per document and returns, for each tree, the members that hold one.</summary>
-    private static Dictionary<SyntaxTree, HashSet<string>> AddErrors(
+    private static ErrorCoverage AddErrors(
         CSharpCompilation compilation, List<SyntaxTree> trees, List<CoverageLedgerEntry> ledger,
         IReadOnlyList<string> unsupportedDocuments, CancellationToken cancellationToken) {
         var members = trees.ToDictionary(static tree => tree, static _ => new HashSet<string>(StringComparer.Ordinal));
+        var unresolvedMembers = trees.ToDictionary(static tree => tree, static _ => new HashSet<string>(StringComparer.Ordinal));
+        var unresolvedNames = new List<string>();
+        var unresolvedCodes = new List<string>();
+        var unresolvedExamples = new Dictionary<SyntaxTree, string>();
         var seen = new HashSet<(SyntaxTree?, string)>();
         var seenRazor = new HashSet<(SyntaxTree, string)>();
         var razorStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -211,20 +252,43 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                         Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
             if (tree is null || root is null || model is null)
                 continue;
-            MarkMember(tree, root, model, span);
+            var unresolved = error.Id is "CS0234" or "CS0246";
+            if (unresolved) {
+                var name = UnresolvedName(root, span, error.Id);
+                unresolvedCodes.Add(error.Id);
+                unresolvedNames.Add(name);
+                unresolvedExamples.TryAdd(tree, name);
+            }
+            MarkMember(tree, root, model, span, unresolved ? unresolvedMembers[tree] : null, markPrevious: !unresolved);
         }
-        return members;
+        return new ErrorCoverage(members, unresolvedMembers, unresolvedNames, unresolvedCodes, unresolvedExamples);
 
-        void MarkMember(SyntaxTree tree, SyntaxNode root, SemanticModel model, TextSpan span) {
+        void MarkMember(
+            SyntaxTree tree, SyntaxNode root, SemanticModel model, TextSpan span,
+            HashSet<string>? unresolved = null, bool markPrevious = true) {
             Mark(root.FindNode(span));
             // A missing token is reported where the next one starts, which can be past the member that lacks it.
-            if (span.Start > 0)
+            // An unresolved namespace/type names its own token, so the previous token would blame another member.
+            if (markPrevious && span.Start > 0)
                 Mark(root.FindToken(span.Start - 1).Parent);
 
             void Mark(SyntaxNode? node) {
-                if (node is not null && CSharpSpelling.MemberOf(node, model) is { } member)
+                if (node is not null && CSharpSpelling.MemberOf(node, model) is { } member) {
                     members[tree].Add(member);
+                    unresolved?.Add(member);
+                }
             }
+        }
+
+        static string UnresolvedName(SyntaxNode root, TextSpan span, string code) {
+            var name = root.DescendantTokens(span)
+                .Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
+                .Select(static token => token.ValueText)
+                .FirstOrDefault();
+            if (!string.IsNullOrEmpty(name))
+                return name;
+            var token = root.FindToken(Math.Min(span.Start, Math.Max(0, root.FullSpan.End - 1)));
+            return token.IsKind(SyntaxKind.IdentifierToken) ? token.ValueText : code;
         }
     }
 

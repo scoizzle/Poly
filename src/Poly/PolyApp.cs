@@ -101,23 +101,26 @@ internal static class PolyApp {
                 return PackageCheck.Run(options, stdout, stderr);
             }
         }
-        var inputs = new List<(string File, string Text)>();
+        var inputs = new List<(bool Workspace, IReadOnlyList<WorkspaceDocument> Documents)>();
         if (options.Paths.Count == 0) {
             if (!stdinRedirected) {
                 WriteHelp(PolyCommand.CreateRoot(new PolyIo(stdin, stdinRedirected)), options.Command, stderr);
                 return 1;
             }
-            inputs.Add(("<stdin>", stdin.ReadToEnd()));
+            inputs.Add((false, [new WorkspaceDocument("<stdin>", stdin.ReadToEnd())]));
         }
         else {
             foreach (var path in options.Paths) {
                 if (Directory.Exists(path)) {
-                    foreach (var file in Directory.EnumerateFiles(path, "*.poly", SearchOption.TopDirectoryOnly)
-                                 .OrderBy(f => f, StringComparer.Ordinal))
-                        inputs.Add((file, File.ReadAllText(file)));
+                    var documents = Directory.EnumerateFiles(path, "*.poly", SearchOption.TopDirectoryOnly)
+                        .OrderBy(f => f, StringComparer.Ordinal)
+                        .Select(file => new WorkspaceDocument(file, File.ReadAllText(file)))
+                        .ToList();
+                    if (documents.Count > 0)
+                        inputs.Add((true, documents));
                 }
                 else if (File.Exists(path)) {
-                    inputs.Add((path, File.ReadAllText(path)));
+                    inputs.Add((false, [new WorkspaceDocument(path, File.ReadAllText(path))]));
                 }
                 else {
                     stderr.WriteLine($"poly: no such file or directory: {path}");
@@ -130,8 +133,19 @@ internal static class PolyApp {
             }
         }
 
-        var compiler = Options.CreateCompiler(options.Seed);
-        var units = inputs.Select(i => compiler.Compile(i.Text, i.File, target: options.Target)).ToList();
+        var units = new List<CompileResult>();
+        PolyCompiler? compiler = null;
+        foreach (var input in inputs) {
+            if (input.Workspace) {
+                var workspace = Options.CreateWorkspaceCompiler(options.Seed);
+                units.AddRange(workspace.Compile(input.Documents, options.Target).Documents);
+            }
+            else {
+                compiler ??= Options.CreateCompiler(options.Seed);
+                var document = input.Documents[0];
+                units.Add(compiler.Compile(document.Text, document.File, target: options.Target));
+            }
+        }
 
         var extra = new List<CompileDiagnostic>();
         var outputs = new List<ProjectOutput>();

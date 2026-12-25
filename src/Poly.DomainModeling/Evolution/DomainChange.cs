@@ -1114,10 +1114,18 @@ public sealed record AddImportedContractChange(
     /// <summary>The surface version pinned on the seeding <c>uses</c> line, when one was written.</summary>
     public string? Pin { get; init; }
 
+    /// <summary>Enums on the seeded surface. Carried so the seeded contract fingerprints the same surface the package exported.</summary>
+    public IReadOnlyList<EnumType> Enums { get; init; } = [];
+
+    /// <summary>Public entity names on the seeded surface. Surface metadata only; never merged into the caller.</summary>
+    public IReadOnlyList<string> Entities { get; init; } = [];
+
     internal override void ApplyTo(DomainMutationContext context) {
         var contract = new ImportedContract(Name, SourceKind, SourceIdentifier, Version, []) {
             UsesId = UsesId,
             Pin = Pin,
+            Enums = Enums,
+            Entities = Entities,
         };
         context.ImportedContracts.Add(contract);
         context.ModifiedNodes.Add(contract);

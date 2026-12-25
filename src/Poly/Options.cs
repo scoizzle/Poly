@@ -34,4 +34,8 @@ internal sealed class Options {
     /// </summary>
     internal static PolyCompiler CreateCompiler(string? seed) =>
         HostCompilation.CreateCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds, seed);
+
+    /// <summary>The one workspace compiler factory for directory workspaces.</summary>
+    internal static WorkspaceCompiler CreateWorkspaceCompiler(string? seed) =>
+        HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds, seed);
 }

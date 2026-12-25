@@ -3,6 +3,7 @@ using System.CommandLine.Help;
 using System.Text;
 using System.Text.Json;
 
+using Poly.Compilation;
 using Poly.DomainModeling.Queries;
 using Poly.Hosting.Conversions;
 
@@ -28,45 +29,60 @@ internal static class DeadCommand {
             var stdout = parseResult.InvocationConfiguration.Output;
             var stderr = parseResult.InvocationConfiguration.Error;
             try {
-                var inputs = new List<(string File, string Text)>();
+                var items = new List<(bool Workspace, IReadOnlyList<WorkspaceDocument> Documents)>();
                 var pathValues = parseResult.GetValue(paths) ?? [];
                 if (pathValues.Length == 0) {
                     if (!io.StdinRedirected)
                         throw new PackageInputException("provide a .poly file or directory, or pipe a document on stdin.");
-                    inputs.Add(("<stdin>", io.Stdin.ReadToEnd()));
+                    items.Add((false, [new WorkspaceDocument("<stdin>", io.Stdin.ReadToEnd())]));
                 }
                 else {
                     foreach (var path in pathValues) {
                         if (Directory.Exists(path)) {
-                            foreach (var file in Directory.EnumerateFiles(path, "*.poly", SearchOption.TopDirectoryOnly)
-                                         .OrderBy(static file => file, StringComparer.Ordinal))
-                                inputs.Add((file, File.ReadAllText(file)));
+                            var documents = Directory.EnumerateFiles(path, "*.poly", SearchOption.TopDirectoryOnly)
+                                .OrderBy(static file => file, StringComparer.Ordinal)
+                                .Select(static file => new WorkspaceDocument(file, File.ReadAllText(file)))
+                                .ToList();
+                            if (documents.Count > 0)
+                                items.Add((true, documents));
                         }
                         else if (File.Exists(path)) {
                             if (!path.EndsWith(".poly", StringComparison.OrdinalIgnoreCase))
                                 throw new PackageInputException($"{path}: not a .poly file.");
-                            inputs.Add((path, File.ReadAllText(path)));
+                            items.Add((false, [new WorkspaceDocument(path, File.ReadAllText(path))]));
                         }
                         else {
                             throw new PackageInputException($"no such file or directory: {path}");
                         }
                     }
-                    if (inputs.Count == 0)
+                    if (items.Count == 0)
                         throw new PackageInputException("no .poly files found.");
                 }
 
-                var compiler = Options.CreateCompiler(seed: null);
                 var results = new List<(string File, string Domain, DomainDeadReport Report)>();
-                foreach (var (file, text) in inputs) {
+                PolyCompiler? compiler = null;
+                foreach (var item in items) {
                     cancellationToken.ThrowIfCancellationRequested();
-                    var compiled = compiler.Analyze(text, file, cancellationToken);
+                    if (item.Workspace) {
+                        var workspace = Options.CreateWorkspaceCompiler(seed: null);
+                        foreach (var compiled in workspace.Analyze(item.Documents, cancel: cancellationToken).Documents)
+                            Add(compiled);
+                    }
+                    else {
+                        compiler ??= Options.CreateCompiler(seed: null);
+                        var document = item.Documents[0];
+                        Add(compiler.Analyze(document.Text, document.File, cancellationToken));
+                    }
+                }
+
+                void Add(CompileResult compiled) {
                     if (compiled.Domain is not { } domain || compiled.Diagnostics.Any(static diagnostic => diagnostic.IsError)) {
                         var errors = string.Join("; ", compiled.Diagnostics
                             .Where(static diagnostic => diagnostic.IsError)
                             .Select(static diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
-                        throw new PackageInputException($"{file}: cannot analyze: {errors}");
+                        throw new PackageInputException($"{compiled.File}: cannot analyze: {errors}");
                     }
-                    results.Add((file, domain.Name, DomainDeadQueries.Analyze(domain)));
+                    results.Add((compiled.File, domain.Name, DomainDeadQueries.Analyze(domain)));
                 }
 
                 stdout.Write(ReviewCommandSupport.Format(parseResult, format) == ReviewCommandSupport.JsonFormat

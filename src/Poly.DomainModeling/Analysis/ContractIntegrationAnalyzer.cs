@@ -252,6 +252,8 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             return true;
         if (contract.Types.Any(t => string.Equals(t.Name, typeName, StringComparison.Ordinal)))
             return true;
+        if (contract.Enums.Any(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)))
+            return true;
         return domain.Types.Any(t => string.Equals(t.Name, typeName, StringComparison.Ordinal));
     }
 

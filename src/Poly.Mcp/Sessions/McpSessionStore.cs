@@ -121,6 +121,39 @@ internal sealed record McpSessionState(
         });
     }
 
+    /// <summary>
+    /// The fail-closed produce run (<see cref="PolyCompiler.Produce"/>) over <see cref="Execution"/>:
+    /// the files and the catalog every document export of this state reads. The state is immutable and the
+    /// run depends only on its domain, session and analysis, so it runs once per state; a
+    /// define or evolve builds a new state and so a new run. Throws what <see cref="Execution"/> throws.
+    /// </summary>
+    public CompileResult Produced {
+        get {
+            var execution = Execution;
+            lock (_produceGate)
+                return _produced ??= PolyCompiler.Produce(execution.Session, Domain, execution.Analysis, "<workspace>");
+        }
+    }
+
+    /// <summary>
+    /// <see cref="SourceText"/> compiled as <c>poly build</c> compiles it, with the host's wired
+    /// catalog: the files a project export writes and a C# export reports as left out. Null when the
+    /// host supplies no wired catalog or no document was applied. Runs once per state, like
+    /// <see cref="Produced"/>; the workspace's own model, revision and instances are not involved.
+    /// </summary>
+    public CompileResult? SourceBuild {
+        get {
+            if (Catalog.GateCatalog is not { } catalog || SourceText is not { } text)
+                return null;
+            lock (_produceGate)
+                return _sourceBuild ??= HostCompilation.CreateCompiler(catalog, Catalog.ImplicitIds).Compile(text, "<workspace>");
+        }
+    }
+
+    private readonly Lock _produceGate = new();
+    private CompileResult? _produced;
+    private CompileResult? _sourceBuild;
+
     /// <summary>The executor if one exists; read-only paths use it so they never lower.</summary>
     public ModuleInstanceExecutor? ExecutorIfCreated {
         get { lock (_executorGate) return _executor; }

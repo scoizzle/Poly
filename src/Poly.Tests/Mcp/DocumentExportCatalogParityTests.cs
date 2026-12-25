@@ -70,4 +70,22 @@ public sealed class DocumentExportCatalogParityTests {
                 .Because("poly build --artifact and poly_export share " + format);
         }
     }
+
+    [Test]
+    public async Task PolyExport_AfterRedefine_ReadsTheNewModel() {
+        var surface = McpTestTools.Surface;
+        var workspace = surface.Open("Redefine");
+        var first = surface.Define(workspace, "domain Redefine\n\nInvoice: entity {\n  Total: Number\n}\n");
+        await Assert.That(first.Success).IsTrue().Because(first.Summary);
+        var before = surface.Export(workspace, "markdown", inline: true);
+        await Assert.That(before.Success).IsTrue().Because(before.Summary);
+        await Assert.That(before.Content).Contains("Invoice");
+
+        var second = surface.Define(workspace, "domain Redefine\n\nReceipt: entity {\n  Total: Number\n}\n");
+        await Assert.That(second.Success).IsTrue().Because(second.Summary);
+        var after = surface.Export(workspace, "markdown", inline: true);
+        await Assert.That(after.Success).IsTrue().Because(after.Summary);
+        await Assert.That(after.Content).Contains("Receipt");
+        await Assert.That(after.Content).DoesNotContain("Invoice");
+    }
 }

@@ -166,7 +166,8 @@ public static class DataContractJoin {
                 return;
             }
             var compatibility = CSharpOracleTypeCompatibility.Instance;
-            var verdict = compatibility.Compare(localField.Type, remoteField.Type);
+            var verdict = compatibility.Compare(
+                localField.Type, remoteField.Type, localField.Bounds, remoteField.Bounds);
             if (verdict == ContractTypeVerdict.Unknown) {
                 if (LocalCausesTypeUnknown(localField))
                     AddFieldCoverage(local, "contract-property", "type-unknown", localSpan, localMember);

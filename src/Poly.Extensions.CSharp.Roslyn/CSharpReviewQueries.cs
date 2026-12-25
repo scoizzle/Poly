@@ -354,9 +354,10 @@ public static class CSharpReviewQueries {
             }
         }
         var matches = candidates.Where(symbol => Matches(symbol, query)).ToList();
+        List<ISymbol>? metadataCandidates = null;
         if (matches.Count == 0) {
             var metadataSeen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
-            var metadataCandidates = new List<ISymbol>();
+            metadataCandidates = [];
             foreach (var reference in compilation.References) {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
@@ -364,8 +365,10 @@ public static class CSharpReviewQueries {
             }
             matches = metadataCandidates.Where(symbol => Matches(symbol, query)).ToList();
         }
-        if (matches.Count == 0)
-            throw new KeyNotFoundException($"symbol '{query}' was not found in the package.");
+        if (matches.Count == 0) {
+            IEnumerable<ISymbol> pool = metadataCandidates is null ? candidates : candidates.Concat(metadataCandidates);
+            throw new KeyNotFoundException(MissingSymbolMessage(query, pool));
+        }
         if (CollapseTypeWithItsConstructors(matches) is { } type)
             return type;
         if (matches.Count > 1) {
@@ -454,6 +457,68 @@ public static class CSharpReviewQueries {
         if (symbol.ContainingNamespace is { IsGlobalNamespace: false } ns)
             return $"{ns.ToDisplayString()}.{symbol.Name}";
         return symbol.Name;
+    }
+
+    private static string MissingSymbolMessage(string query, IEnumerable<ISymbol> candidates) {
+        const string message = "was not found in the package.";
+        if (!query.Contains('.'))
+            return $"symbol '{query}' {message}";
+        var segments = query.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        if (segments.Length == 0)
+            return $"symbol '{query}' {message}";
+        var lastName = segments[^1];
+        var scored = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var symbol in candidates) {
+            if (symbol is INamespaceSymbol)
+                continue;
+            var name = symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } constructor
+                ? constructor.ContainingType?.Name ?? symbol.Name
+                : symbol.Name;
+            var score = 0;
+            if (string.Equals(name, lastName, StringComparison.Ordinal))
+                score += 100;
+            else if (string.Equals(name, lastName, StringComparison.OrdinalIgnoreCase))
+                score += 80;
+            else if (lastName.Length >= 3 && name.Contains(lastName, StringComparison.OrdinalIgnoreCase))
+                score += 30;
+            else if (name.Length >= 3 && lastName.Length >= 3
+                && EditDistance(name, lastName) <= Math.Min(3, Math.Max(1, lastName.Length / 3)))
+                score += 20;
+            if (score == 0)
+                continue;
+            score += QualifiedName(symbol).Split('.', StringSplitOptions.RemoveEmptyEntries)
+                .Count(segment => segments[..^1].Contains(segment, StringComparer.Ordinal)) * 10;
+            var display = symbol.ToDisplayString(SymbolDisplayFormat.CSharpErrorMessageFormat);
+            if (!scored.TryGetValue(display, out var existing) || score > existing)
+                scored[display] = score;
+        }
+        if (scored.Count == 0)
+            return $"symbol '{query}' {message}";
+        var suggestions = scored
+            .OrderByDescending(static pair => pair.Value)
+            .ThenBy(static pair => pair.Key, StringComparer.Ordinal)
+            .Take(5)
+            .Select(static pair => pair.Key)
+            .ToList();
+        return $"symbol '{query}' {message} Did you mean: {string.Join(", ", suggestions)}?";
+    }
+
+    private static int EditDistance(string left, string right) {
+        left = left.ToLowerInvariant();
+        right = right.ToLowerInvariant();
+        var previous = new int[right.Length + 1];
+        var current = new int[right.Length + 1];
+        for (var j = 0; j <= right.Length; j++)
+            previous[j] = j;
+        for (var i = 1; i <= left.Length; i++) {
+            current[0] = i;
+            for (var j = 1; j <= right.Length; j++) {
+                var cost = left[i - 1] == right[j - 1] ? 0 : 1;
+                current[j] = Math.Min(Math.Min(current[j - 1] + 1, previous[j] + 1), previous[j - 1] + cost);
+            }
+            (previous, current) = (current, previous);
+        }
+        return previous[right.Length];
     }
 
     private static bool Matches(ISymbol symbol, string query) {

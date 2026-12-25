@@ -1194,6 +1194,15 @@ entity body or an action parameter is the same inline guard (`Name` or `not Name
 parameter guards on that value directly, while a non-Boolean one is a type error (`DMSEM003`, action require guard
 must be Boolean). A named policy with that name still takes precedence over a same-named action parameter.
 
+A named policy is also a Boolean expression in an action `if` / `else if` condition, negatable and
+combinable like a Boolean property: `if (Ready)`, `else if (not Ready)`,
+`if (Ready and not Locked)`. A named policy wins over a same-named action parameter in this position,
+matching the named-`require` precedence above. A path-prefix expression can read a named policy on a
+to-one target the same way (`require parent Open`, `require not parent Open`, `if (parent Open)`, and
+multi-hop `a b Open`); an unlinked optional hop answers false, so its negation is true. Policies that
+reference themselves through other policies or a path-prefix hop (including recursive to-one
+policies such as `Up: policy { parent Up or Flag }`) are refused fail-closed as `DMSEM008`.
+
 A navigation/relationship is wired through `create in`, `link` or `unlink`; `assign` cannot target it directly
 (`DMEFF001` names the relationship rule rather than claiming the property is missing).
 

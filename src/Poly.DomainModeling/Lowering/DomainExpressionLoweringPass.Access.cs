@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Nodes;
 
@@ -13,6 +14,12 @@ public sealed partial class DomainExpressionLoweringPass {
         var runtime = EffectLoweringPass.LowerDefaultExpression(
             p, typeHint: null, EffectiveMeaning, EffectiveForms);
         if (runtime is not null) return LoweredExpression.Of(runtime);
+
+        // A name analysis resolved to a named policy is a call to the generated policy method.
+        // This precedes the parameter table: a policy wins over a same-named action parameter,
+        // matching the named `require` rule (analysis stamped the node).
+        if (_analysis.GetMetadata<PolicyReferenceMetadata>(p) is { } policyReference)
+            return LoweredExpression.Of(new Invoke(new Member(_currentSubject, policyReference.Policy.Name)));
 
         // Parameter-backed names (action parameters, peer binders, loop/function binders)
         // render as the bound parameter, never as a member of the current subject.

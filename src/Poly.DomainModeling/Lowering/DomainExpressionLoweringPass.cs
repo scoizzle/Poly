@@ -117,7 +117,16 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         return resolved == name ? DomainModuleLowering.ToPascalCase(name) : resolved;
     }
 
-    private static bool IsPathPrefixPredicate(DomainExpression expr) => ExpressionTypeAnalyzer.IsCondition(expr);
+    /// <summary>
+    /// A path-prefix leaf is a predicate when it is a condition shape or a named policy reference
+    /// (resolved by analysis and stamped on the leaf). A policy on a linked target is the target's
+    /// predicate; an unlinked target answers false.
+    /// </summary>
+    private bool IsPathPrefixPredicate(DomainExpression expr) =>
+        ExpressionTypeAnalyzer.IsCondition(expr)
+        || (expr is PropertyAccess property
+            && _analysis.GetMetadata<PolicyReferenceMetadata>(property) is not null)
+        || (expr is RelationshipNavigation navigation && IsPathPrefixPredicate(navigation.TargetProperty));
 
     /// <summary>
     /// True when the value lowered for <paramref name="value"/> can be absent at run time: <c>null</c>, a read of an optional
@@ -243,6 +252,8 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         if (targetEntity is null) return false;
         switch (expr) {
             case PropertyAccess pa:
+                if (_analysis.GetMetadata<PolicyReferenceMetadata>(pa) is not null)
+                    return true;
                 return _parameters.ContainsKey(pa.Name) != true
                     && _actionParameterNames?.Contains(pa.Name) != true
                     && targetEntity.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal));

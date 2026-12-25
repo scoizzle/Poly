@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using SN = Poly.AbstractSyntax.Nodes;
@@ -65,6 +66,10 @@ public sealed partial class DomainExpressionLoweringPass {
 
     private ValuePresence PropertyPresence(
         PropertyAccess property, Node subject, Node? pending, string? entityName) {
+        // A named policy is a Boolean predicate: a direct call is present; under a hop it shares the
+        // hop's presence guard so the call is not made on an unlinked target.
+        if (_analysis.GetMetadata<PolicyReferenceMetadata>(property) is not null)
+            return Combine(pending, own: null);
         // An action parameter or a binder names a value the host already holds, not a property read.
         if (_parameters.ContainsKey(property.Name) || _actionParameterNames?.Contains(property.Name) == true)
             return ValuePresence.Present;

@@ -18,11 +18,14 @@ references `Microsoft.CodeAnalysis`, and only `poly` and the tests reference it.
   (text and closed enums) and a `CoverageLedger`. No Roslyn symbol, node or operation leaves the module.
 - **It lowers internally to Poly's AST for analysis only.** Each document is lowered to the existing `Poly.AbstractSyntax`
   `Node` tree (an internal extension node only where C# has no existing form), and the shared
-  `PostLoweringIngestion.Ingest` seam runs the binder with Poly's shared conversion metadata pass over that tree. C#'s
-  conversion vocabulary comes through the shared type-system and category-rule interfaces (`CSharpConversionNames`).
-  Anything the lowered tree cannot yet match to the existing walker fact is kept from the existing implementation and
-  recorded as a gap in the internal gap list; unsupported constructs are explicit gaps, never silently skipped. There is
-  no new public tree API.
+  `PostLoweringIngestion.IngestPackage` seam runs each document's contributed `RoslynBinder` with Poly's shared
+  conversion, failure-path and boundary passes over the package's document trees, with shared resolved-type,
+  resolved-member, constant and conversion metadata and one cross-document failure-path resolution. C#'s conversion
+  vocabulary comes through the shared type-system and category-rule interfaces (`CSharpConversionNames`). The lowered
+  tree plus the shared seam is the only source of published facts and findings: no parallel walker, local
+  `AnalyzerBuilder` wiring or C#-private analysis pass remains. Constructs the tree cannot yet represent and nodes with
+  no site are recorded as explicit gaps in the internal gap list (copied to the coverage ledger) and publish no facts;
+  they are never silently skipped. There is no new public tree API.
 - **Nothing it produces is executed or generated.** The internal tree feeds no artifact and is not compiled or run, so it
   is not a second interpreter and not a second route to a program's meaning. The lowered Syntax module stays the only
   executable one.
@@ -43,10 +46,12 @@ references `Microsoft.CodeAnalysis`, and only `poly` and the tests reference it.
   construct is a ledger entry even when no conversion is possible there.
 - A conversion the compiler applies without stating it in its public API is reported only where the operation tree implies
   it: the boxing of a value receiver is, `using` to `IDisposable` and the receiver of a type parameter's member are not.
-- Constructs with no lowered Poly node form yet (properties, events, indexers, enums, attributes, generic
-  declaration parameters, record primary constructor parameters, constructor initializers, lambdas, query/pattern/
-  switch expressions, collection expressions, array creation, object/collection initializers, element access, tuples,
-  compound assignments and parameter modifiers) remain in the internal gap list; their reported facts stay with the
-  existing operation walker and are recorded as walker-fallback gaps until the shared analysis pass produces the same
-  fact. The shared `PostLoweringIngestion.Ingest` seam is consumed directly; no local `AnalyzerBuilder` wiring remains,
-  and the lowering contributes only its `RoslynBinder` stamping pass and shared `ConversionSite` map.
+- Every published fact comes from the shared post-lowering seam over the lowered tree: conversions (literals, reference
+  and boxing, lambdas, constructor initializers, conditional access, `is`/`is not` patterns, switch expressions,
+  collection expressions, tuples, deconstruction, compound assignments, increments, interpolated strings, query clauses,
+  attributes, local functions and the bodies of `foreach`, `try`, `switch`, `using`, `lock` and operators), failure
+  paths, findings, callables and boundary candidates. Constructs the lowering cannot yet represent and nodes with no
+  site are explicit gaps in the internal gap list and publish no facts. The narrow operation walk still records excluded
+  operation kinds, invalid conversion operations and error-typed conversion sites in the public coverage ledger, and
+  counts members; it publishes no conversion fact. `PostLoweringIngestion.IngestPackage` is that seam; the module has no
+  local `AnalyzerBuilder` wiring.

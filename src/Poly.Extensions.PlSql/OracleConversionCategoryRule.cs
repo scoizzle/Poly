@@ -18,4 +18,11 @@ public sealed class OracleConversionCategoryRule : IConversionCategoryRule {
             ? (entry.Category, entry.Traits)
             : throw new InvalidOperationException($"PL/SQL has no conversion from '{source.Name}' to '{target.Name}'.");
     }
+
+    bool IConversionCategoryRule.IsCrossFamilyConversion(ConversionMetadata conversion) {
+        ArgumentNullException.ThrowIfNull(conversion);
+        return conversion.IsImplicit
+            && conversion.Category is { } category
+            && category.Contains("-to-", StringComparison.Ordinal);
+    }
 }

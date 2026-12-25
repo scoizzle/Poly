@@ -3,6 +3,7 @@ using System.Collections.Immutable;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
 using Microsoft.CodeAnalysis.Operations;
 
@@ -76,7 +77,9 @@ public class RoslynConversionOracleTests {
         using (var package = new RoslynPackage(sources)) {
             // A front end runs no source generator, so the half of the method one writes is missing, and the ledger says so.
             var alone = package.Ingest(references: RoslynPackage.Platform, options: options);
-            await Assert.That(alone.Coverage.Entries.Select(static entry => $"{entry.Code} {entry.Document}")).IsEquivalentTo(["CS8795 MatchFailure.cs"]);
+            await Assert.That(alone.Coverage.Entries.Select(static entry => $"{entry.Kind} {entry.Code} {entry.Document}")).IsEquivalentTo([
+                "DocumentHasErrors CS8795 MatchFailure.cs",
+            ]);
             await Assert.That(alone.Totals.DocumentsRead).IsEqualTo(sources.Length);
         }
 
@@ -88,6 +91,7 @@ public class RoslynConversionOracleTests {
             """)];
         using var whole = new RoslynPackage(sources);
         var result = whole.Ingest(references: RoslynPackage.Platform, options: options);
+        await Assert.That(result.Coverage.Entries).IsEmpty();
         await Assert.That(result.Coverage.IsComplete).IsTrue();
         await Assert.That(result.Totals.DocumentsRead).IsEqualTo(sources.Length);
         await Assert.That(result.Totals.MembersCovered).IsEqualTo(result.Totals.Members);
@@ -99,18 +103,50 @@ public class RoslynConversionOracleTests {
     private static async Task AssertAgrees(IngestResult result, (string Path, string Text)[] sources, int atLeast) {
         var collector = await Collect(sources);
         await Assert.That(collector.Conversions.Count).IsGreaterThanOrEqualTo(atLeast);
-        var facts = result.Conversions.Select(static fact => $"{Position(fact.Span)} {fact.SourceType} -> {fact.TargetType}").ToList();
+        var remaining = result.Conversions.ToList();
         var missing = new List<string>();
         foreach (var conversion in collector.Conversions) {
-            if (!facts.Remove(conversion))
+            var index = remaining.FindIndex(fact => $"{Position(fact.Span)} {fact.SourceType} -> {fact.TargetType}" == conversion);
+            if (index >= 0)
+                remaining.RemoveAt(index);
+            else
                 missing.Add(conversion);
         }
         await Assert.That(string.Join("\n", missing)).IsEmpty();
-        var others = facts.Select(static fact => fact[..fact.IndexOf(' ')]).Order(StringComparer.Ordinal);
+        // The shared pass states the null literal's conversion in a constant pattern (`is null` / `is not null`),
+        // which the analyzer driver's conversion action does not surface. Pin those facts exactly, and require every
+        // other remaining fact to be one of the driver's stated non-conversion operations.
+        var patternNulls = PatternNullPositions(sources);
+        var driverPositions = collector.Conversions.Select(static conversion => conversion[..conversion.IndexOf(' ')]).ToHashSet();
+        var expectedPatternNulls = patternNulls.Except(driverPositions).Order(StringComparer.Ordinal).ToArray();
+        var patternNullFacts = remaining
+            .Where(fact => fact.SourceType == "null" && fact.Site == ConversionSites.Operand && patternNulls.Contains(Position(fact.Span)))
+            .ToArray();
+        await Assert.That(string.Join("\n", patternNullFacts.Select(static fact => Position(fact.Span)).Distinct().Order(StringComparer.Ordinal)))
+            .IsEqualTo(string.Join("\n", expectedPatternNulls));
+        await Assert.That(patternNullFacts.All(static fact => fact.Category == "csharp.null" && fact.IsImplicit)).IsTrue();
+        var others = remaining
+            .Where(fact => !(fact.SourceType == "null" && fact.Site == ConversionSites.Operand && patternNulls.Contains(Position(fact.Span))))
+            .Select(static fact => Position(fact.Span)).Order(StringComparer.Ordinal);
         await Assert.That(string.Join("\n", others)).IsEqualTo(string.Join("\n", collector.Others.Order(StringComparer.Ordinal)));
     }
 
     private static string Position(SourceSpan span) => $"{span.Document}:{span.Line}:{span.Column}-{span.EndLine}:{span.EndColumn}";
+
+    private static HashSet<string> PatternNullPositions((string Path, string Text)[] sources) {
+        var parse = new CSharpParseOptions(LanguageVersion.Preview);
+        var positions = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var source in sources) {
+            var tree = CSharpSyntaxTree.ParseText(source.Text, parse, source.Path);
+            foreach (var pattern in tree.GetRoot().DescendantNodes().OfType<ConstantPatternSyntax>()) {
+                if (pattern.Expression is not LiteralExpressionSyntax { RawKind: (int)SyntaxKind.NullLiteralExpression })
+                    continue;
+                var span = pattern.Expression.GetLocation().GetLineSpan();
+                positions.Add($"{source.Path}:{span.StartLinePosition.Line + 1}:{span.StartLinePosition.Character + 1}-{span.EndLinePosition.Line + 1}:{span.EndLinePosition.Character + 1}");
+            }
+        }
+        return positions;
+    }
 
     private static async Task<ConversionCollector> Collect((string Path, string Text)[] sources) {
         var parse = new CSharpParseOptions(LanguageVersion.Preview);
@@ -217,28 +253,15 @@ public class RoslynConversionOracleTests {
         "sbyte", "byte", "short", "ushort", "int", "uint", "long", "ulong", "nint", "nuint", "char", "float", "double", "decimal",
     ];
 
-    /// <summary>Where Poly's rule table states something the compiler does not do. Each names both answers, so the row fails
-    /// when either changes.</summary>
-    private static string? KnownDisagreement(string source, string target, bool isCast) => (source, target, isCast) switch {
-        // The compiler reads the value (and throws when there is none); it does not call Nullable<T>'s op_Explicit.
-        _ when isCast && source == target + "?" =>
-            $"Declared/None/csharp.nullable.unwrap/MayFail/System.Nullable`1[[{ClrName(target)}]].op_Explicit",
-        // C# 11 ignores IntPtr's and UIntPtr's own operators: these conversions are built in, as the table says without the "?".
-        ("long", "nint?", true) or ("nint", "int?", true) => "NullableLifted/Declared/csharp.nullable.lifted/Lossy/System.IntPtr.op_Explicit",
-        ("ulong", "nuint?", true) or ("nuint", "uint?", true) => "NullableLifted/Declared/csharp.nullable.lifted/Lossy/System.UIntPtr.op_Explicit",
-        // C# 11 converts an int constant to nuint when it fits; the table has no such conversion.
-        ("5", "nuint" or "nuint?", false) => "",
-        _ => null,
-    };
-
     [Test]
     public async Task Classification_EveryNumericPair_IsTheRuleTables() {
         string[] types = [.. Numbers, .. Numbers.Select(static type => type + "?")];
         (string Source, string Target, bool IsCast)[] pairs = [
             .. from isCast in new[] { false, true } from source in types from target in types where source != target select (source, target, isCast),
             .. types.Where(static type => type is not ("int" or "int?")).Select(static target => ("5", target, false)),
-            // The compiler casts a constant to a nullable type in two steps, each a fact; the table states one.
             .. Numbers.Where(static type => type is not "int").Select(static target => ("5", target, true)),
+            // A constant cast to a nullable type is two facts when the compiler accepts a constant conversion to the underlying type; an out-of-range constant is one.
+            .. Numbers.Select(static type => type + "?").Select(static target => ("5", target, true)),
         ];
         var result = RoslynPackage.Read(string.Concat(pairs.Select(static (pair, index) =>
             $"class P{index} {{ {Method(pair)} }}\n")));
@@ -247,15 +270,15 @@ public class RoslynConversionOracleTests {
         var compared = 0;
         for (var i = 0; i < pairs.Length; i++) {
             var pair = pairs[i];
-            var fact = facts[i + 1].Single();
+            var pairFacts = facts[i + 1].ToArray();
             // A pair with no implicit conversion does not compile without its cast.
-            if (fact.Traits.HasFlag(ConversionTraits.UnsoundRegion))
+            if (pairFacts.Any(static fact => fact.Traits.HasFlag(ConversionTraits.UnsoundRegion)))
                 continue;
             compared++;
             var table = FromRuleTable(pair);
-            var known = KnownDisagreement(pair.Source, pair.Target, pair.IsCast);
-            if (known is null ? table != Describe(fact) : table != known || table == Describe(fact))
-                differences.Add($"{pair}: compiler {Describe(fact)}, table {table}, listed {known}");
+            var compiler = string.Join(" & ", pairFacts.Select(Describe).Order(StringComparer.Ordinal));
+            if (table != compiler)
+                differences.Add($"{pair}: compiler {compiler}, table {table}");
         }
         await Assert.That(string.Join("\n", differences)).IsEmpty();
         await Assert.That(compared).IsGreaterThan(900);
@@ -274,14 +297,9 @@ public class RoslynConversionOracleTests {
         var analysis = CSharpInterpreter.Analyze(CSharpScript.ReadUnit("public class P { public P() { } " + member + " }"));
         return string.Join(" & ", analysis.GetConversions().Where(static conversion => conversion.Kind is not ConversionKind.Identity)
             .Select(conversion => Describe(ConversionFactAdapter.From(
-                conversion, analysis.TypeSystem, "csharp", new SourceSpan("P.cs", 1, 1, 1, 1), ConversionSites.Return))));
+                conversion, analysis.TypeSystem, "csharp", new SourceSpan("P.cs", 1, 1, 1, 1), ConversionSites.Return)))
+            .Order(StringComparer.Ordinal));
     }
-
-    private static string ClrName(string keyword) => keyword switch {
-        "nint" => "System.IntPtr",
-        "nuint" => "System.UIntPtr",
-        _ => CSharpTypeNames.TypeOf(keyword)!.FullName!,
-    };
 
     private static string FindRepo() {
         for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent) {

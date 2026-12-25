@@ -16,6 +16,20 @@ namespace Poly.Interpretation.Analysis.ConstantFolding;
 /// </summary>
 public sealed record ConstantValueMetadata(object? Value) : IAnalysisMetadata;
 
+/// <summary>The outcome of converting a constant to a target type: the value converted, the constant is
+/// outside the target's constant range, or this evaluator does not implement that conversion at all.</summary>
+internal enum ConstantConversionOutcome {
+    Unsupported,
+    OutOfRange,
+    Converted,
+}
+
+internal readonly record struct ConstantConversionResult(ConstantConversionOutcome Outcome, object? Value) {
+    public static ConstantConversionResult Unsupported => new(ConstantConversionOutcome.Unsupported, null);
+    public static ConstantConversionResult OutOfRange => new(ConstantConversionOutcome.OutOfRange, null);
+    public static ConstantConversionResult Converted(object? value) => new(ConstantConversionOutcome.Converted, value);
+}
+
 /// <summary>
 /// Performs constant folding optimization by evaluating constant expressions at analysis time.
 /// This pass identifies nodes that can be computed at compile time and stores their values.
@@ -35,7 +49,8 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             if (nameOfInvoke.Arguments.Length == 1
                 && NameOfArgument(context, nameOfInvoke.Arguments[0]) is { } name) {
                 context.SetMetadata(node, new ConstantValueMetadata(name));
-                context.SetNodeReplacement(node, TypeMatchReplacement(node, new Constant(name), context));
+                if (TypeMatchReplacement(node, new Constant(name), context) is { } nameNode)
+                    context.SetNodeReplacement(node, nameNode);
             }
             else {
                 context.ReportError(node, "nameof(...) requires a single name argument.");
@@ -51,14 +66,13 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         var foldedValue = TryFold(context, node);
         if (foldedValue.HasValue) {
             context.SetMetadata(node, new ConstantValueMetadata(foldedValue.Value));
-            var foldedNode = TypeMatchReplacement(node, new Constant(foldedValue.Value), context);
-            context.SetNodeReplacement(node, foldedNode);
+            if (TypeMatchReplacement(node, new Constant(foldedValue.Value), context) is { } foldedNode)
+                context.SetNodeReplacement(node, foldedNode);
             return;
         }
 
         var simplified = TrySimplify(context, node);
-        if (simplified != null) {
-            var typed = TypeMatchReplacement(node, simplified, context);
+        if (simplified != null && TypeMatchReplacement(node, simplified, context) is { } typed) {
             context.SetNodeReplacement(node, typed);
         }
     }
@@ -85,26 +99,32 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
     private static object? CastConstantValue(AnalysisContext context, TypeCast cast, object value) =>
         CastConstantValue((INodeMetadataProvider)context, cast, value);
 
-    /// <summary>C#'s explicit constant conversion to an integral type: truncate toward zero, then fail as not
-    /// constant when the value is outside the target range (the checked constant context §12.23).</summary>
-    private static object? CastConstantToIntegral(PrimitiveShape shape, object value) {
-        var truncated = value switch {
-            sbyte v => (decimal)v,
-            byte v => v,
-            short v => v,
-            ushort v => v,
-            int v => v,
-            uint v => v,
-            long v => v,
-            ulong v => v,
-            char v => v,
-            Enum e => Convert.ToDecimal(Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), CultureInfo.InvariantCulture)),
-            float v => decimal.Truncate(Convert.ToDecimal(v)),
-            double v => decimal.Truncate(Convert.ToDecimal(v)),
-            decimal v => decimal.Truncate(v),
-            _ => throw new InvalidCastException(),
-        };
-        var (min, max) = shape switch {
+    /// <summary>C#'s explicit constant conversion to an integral type: truncate toward zero, then reject a value
+    /// outside the target range (the checked constant context §12.23). Native integer targets use the constant
+    /// ranges Roslyn gives them (32-bit signed for <c>nint</c>, 32-bit unsigned for <c>nuint</c>).</summary>
+    private static ConstantConversionResult CastConstantToIntegral(PrimitiveShape shape, object value) {
+        decimal truncated;
+        switch (value) {
+            case sbyte v: truncated = v; break;
+            case byte v: truncated = v; break;
+            case short v: truncated = v; break;
+            case ushort v: truncated = v; break;
+            case int v: truncated = v; break;
+            case uint v: truncated = v; break;
+            case long v: truncated = v; break;
+            case ulong v: truncated = v; break;
+            case char v: truncated = v; break;
+            case IntPtr v: truncated = (long)v; break;
+            case UIntPtr v: truncated = (ulong)v; break;
+            case Enum e:
+                truncated = Convert.ToDecimal(Convert.ChangeType(e, Enum.GetUnderlyingType(e.GetType()), CultureInfo.InvariantCulture));
+                break;
+            case float v: truncated = decimal.Truncate(Convert.ToDecimal(v)); break;
+            case double v: truncated = decimal.Truncate(Convert.ToDecimal(v)); break;
+            case decimal v: truncated = decimal.Truncate(v); break;
+            default: return ConstantConversionResult.Unsupported;
+        }
+        (decimal Min, decimal Max)? range = shape switch {
             PrimitiveShape.SByte => ((decimal)sbyte.MinValue, (decimal)sbyte.MaxValue),
             PrimitiveShape.Byte => ((decimal)byte.MinValue, (decimal)byte.MaxValue),
             PrimitiveShape.Int16 => ((decimal)short.MinValue, (decimal)short.MaxValue),
@@ -114,11 +134,16 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             PrimitiveShape.Int64 => ((decimal)long.MinValue, (decimal)long.MaxValue),
             PrimitiveShape.UInt64 => ((decimal)ulong.MinValue, (decimal)ulong.MaxValue),
             PrimitiveShape.Character => ((decimal)char.MinValue, (decimal)char.MaxValue),
-            _ => throw new InvalidCastException(),
+            PrimitiveShape.NativeInt => ((decimal)int.MinValue, (decimal)int.MaxValue),
+            PrimitiveShape.NativeUInt => ((decimal)uint.MinValue, (decimal)uint.MaxValue),
+            _ => null,
         };
+        if (range is not { } bounds)
+            return ConstantConversionResult.Unsupported;
+        var (min, max) = bounds;
         if (truncated < min || truncated > max)
-            return null;
-        return shape switch {
+            return ConstantConversionResult.OutOfRange;
+        object converted = shape switch {
             PrimitiveShape.SByte => (sbyte)truncated,
             PrimitiveShape.Byte => (byte)truncated,
             PrimitiveShape.Int16 => (short)truncated,
@@ -128,8 +153,11 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
             PrimitiveShape.Int64 => (long)truncated,
             PrimitiveShape.UInt64 => (ulong)truncated,
             PrimitiveShape.Character => (char)truncated,
+            PrimitiveShape.NativeInt => (nint)(int)truncated,
+            PrimitiveShape.NativeUInt => (nuint)(uint)truncated,
             _ => throw new InvalidCastException(),
         };
+        return ConstantConversionResult.Converted(converted);
     }
 
     /// <summary>The folded value of a constant expression, one lookup shared by resolution and the emitter in the
@@ -170,24 +198,42 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
 
     private static object? CastConstantValue(INodeMetadataProvider provider, TypeCast cast, object value) {
         var target = CastTargetOf(provider, cast);
-        if (target is null || TypeContextOf(provider) is not var (system, _))
-            return null;
+        return target is null ? null : ConvertConstantValue(provider, target, value);
+    }
+
+    internal static object? ConvertConstantValue(INodeMetadataProvider provider, ITypeDefinition target, object value) {
+        var result = ConvertConstant(provider, target, value);
+        return result.Outcome is ConstantConversionOutcome.Converted ? result.Value : null;
+    }
+
+    /// <summary>Convert <paramref name="value"/> to <paramref name="target"/>, keeping "this evaluator does not
+    /// support the conversion" distinct from "the constant is outside the target's range".</summary>
+    internal static ConstantConversionResult ConvertConstant(INodeMetadataProvider provider, ITypeDefinition target, object value) {
+        if (TypeContextOf(provider) is not var (system, _))
+            return ConstantConversionResult.Unsupported;
         var targetType = system.NullableOf(target) ?? target;
         var shape = system.Rule<ITypeShapeRules>()?.ShapeOf(targetType);
         try {
             if (shape is PrimitiveShape.SByte or PrimitiveShape.Byte or PrimitiveShape.Int16 or PrimitiveShape.UInt16
                 or PrimitiveShape.Int32 or PrimitiveShape.UInt32 or PrimitiveShape.Int64 or PrimitiveShape.UInt64
-                or PrimitiveShape.Character)
+                or PrimitiveShape.Character or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt)
                 return CastConstantToIntegral(shape.Value, value);
             if (system.Rule<ITypeShapeRules>()?.IsEnumType(targetType) == true) {
-                if (value is Enum enumValue)
-                    return Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture);
-                return value is sbyte or byte or short or ushort or int or uint or long or ulong or char ? value : null;
+                if (value is Enum enumValue) {
+                    var enumValueConverted = Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture);
+                    return enumValueConverted is null ? ConstantConversionResult.Unsupported : ConstantConversionResult.Converted(enumValueConverted);
+                }
+                return value is sbyte or byte or short or ushort or int or uint or long or ulong or char
+                    ? ConstantConversionResult.Converted(value) : ConstantConversionResult.Unsupported;
             }
-            return TryConvert(value, target, out var converted) ? converted : null;
+            return TryConvert(value, target, out var converted)
+                ? ConstantConversionResult.Converted(converted) : ConstantConversionResult.Unsupported;
         }
-        catch (Exception ex) when (ex is InvalidCastException or OverflowException or FormatException) {
-            return null;
+        catch (OverflowException) {
+            return ConstantConversionResult.OutOfRange;
+        }
+        catch (Exception ex) when (ex is InvalidCastException or FormatException) {
+            return ConstantConversionResult.Unsupported;
         }
     }
 
@@ -242,20 +288,23 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
 
             Assignment or Comment or AttributeNode or AttributedNode => FoldResult.NotFoldable,
             Await or BaseConstructorInvocationNode or Block or BreakStatement => FoldResult.NotFoldable,
-            CollectionTypeReference or CompilationUnitNode or ConstructorDefinitionNode or ContinueStatement => FoldResult.NotFoldable,
+            CollectionExpression or CollectionTypeReference or CompilationUnitNode or ConstructorDefinitionNode or ContinueStatement => FoldResult.NotFoldable,
             Default or DoWhileLoop or FieldDefinitionNode or ForEachLoop => FoldResult.NotFoldable,
             ForLoop or GotoStatement or IndexAccess or InterpolatedString => FoldResult.NotFoldable,
             LabelDeclaration or Lambda or MapTypeReference or Member => FoldResult.NotFoldable,
-            MethodDefinitionNode or NamedTypeReference or New or NewArray => FoldResult.NotFoldable,
+            MethodDefinitionNode or NamedTypeReference or New or NewArray or TargetTypedNew => FoldResult.NotFoldable,
             NullForgiving or OptionalTypeReference or ParameterReference or PopCount => FoldResult.NotFoldable,
             PropertyDefinitionNode or PropertyGetterDefinitionNode or PropertyInitializerDefinitionNode or PropertySetterDefinitionNode => FoldResult.NotFoldable,
             WithExpression => FoldResult.NotFoldable,
             ResolvedTypeReference or Return or StridedSetBits or SuspendNode => FoldResult.NotFoldable,
-            SwitchStatement or ThisReference or ThrowExpression or ThrowStatement => FoldResult.NotFoldable,
+            SwitchExpression or SwitchStatement or ThisReference or ThrowExpression or ThrowStatement => FoldResult.NotFoldable,
             TryCatchFinally or TypeAs or TypeCast or TypeDefinitionNode => FoldResult.NotFoldable,
             TypeDefinitionReference or TypeIs or TypeOf or TypeReference => FoldResult.NotFoldable,
             UnionTypeReference or UsingStatement or Variable or YieldStatement => FoldResult.NotFoldable,
             WhileLoop => FoldResult.NotFoldable,
+            IsPattern or SwitchExpression => FoldResult.NotFoldable,
+            DiscardPattern or ConstantPattern or RelationalPattern or TypePattern or VarPattern
+                or LogicalPattern or PropertyPattern or SlicePattern or ListPattern => FoldResult.NotFoldable,
             Poly.AbstractSyntax.ExtensionNode => FoldResult.NotFoldable
         };
     }
@@ -287,38 +336,52 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         };
     }
 
-    /// <summary>If the replacement node's type differs from the original
-    /// node's resolved type, wrap in a <see cref="TypeCast"/> to preserve
-    /// the original type, and copy the resolved type onto the cast so
-    /// downstream passes see consistent types.</summary>
-    private static Node TypeMatchReplacement(Node original, Node replacement, AnalysisContext context) {
+    /// <summary>
+    /// Preserves the original operation's resolved result type on a fold or simplification. A
+    /// replacement inside the original tree is an operand the simplification kept: it may stand in
+    /// only when its type is the operation's result type. If their types differ, the operator
+    /// performed an implicit conversion (0L + int x is Int64, 1.0 * int x is Double), so the
+    /// simplification declines rather than dropping that conversion. A replacement that cannot be
+    /// type-checked declines as well. A new node (shift, mask) stamps the original type.
+    /// </summary>
+    private static Node? TypeMatchReplacement(Node original, Node replacement, AnalysisContext context) {
+        var originalType = context.GetResolvedType(original);
+        if (replacement is Constant c) {
+            if (c.Value is null || originalType is null)
+                return replacement;
+            if (context.TypeSystem.ClrDefinitionOf(c.Value.GetType()) is { } valueType
+                && TypeDefinitionExtensions.IsSameType(valueType, originalType))
+                return replacement;
+            return ConvertToType(replacement, originalType, context);
+        }
+
+        // Identity folds return an operand that is already in the tree. Stamping the operation's
+        // type onto it would relabel a real value (0 + date); returning it when its type differs
+        // would drop the conversion the operator performed.
+        if (IsWithin(original, replacement)) {
+            return originalType is not null
+                && ReplacementType(context, replacement) is { } replacementType
+                && TypeDefinitionExtensions.IsSameType(replacementType, originalType)
+                    ? replacement : null;
+        }
+
         // A lowered non-constant node (shift, mask) performs the same operation as
         // the original, so it carries the original's resolved type and emit can
         // classify it from the type alone.
-        if (replacement is not Constant) {
-            // Identity folds return an operand that is already in the tree; stamping
-            // the operation's type onto it would relabel a real value (0 + date).
-            if (context.GetResolvedType(original) is { } originalType
-                && !IsWithin(original, replacement))
-                context.SetResolvedType(replacement, originalType);
-            return replacement;
-        }
-        var c = (Constant)replacement;
-        if (c.Value is null)
-            return replacement;
+        if (originalType is not null)
+            context.SetResolvedType(replacement, originalType);
+        return replacement;
+    }
 
-        var resolvedType = context.GetResolvedType(original);
-        if (resolvedType is null)
-            return replacement;
+    private static ITypeDefinition? ReplacementType(AnalysisContext context, Node replacement) =>
+        context.GetResolvedType(replacement)
+        ?? (replacement is Constant { Value: not null } constant
+            ? context.TypeSystem.ClrDefinitionOf(constant.Value.GetType())
+            : null);
 
-        if (context.TypeSystem.ClrDefinitionOf(c.Value.GetType()) is { } valueType
-            && TypeDefinitionExtensions.IsSameType(valueType, resolvedType))
-            return replacement;
-
-        // Type mismatch — wrap in a cast to preserve the original type,
-        // and propagate the resolved type so backends can lower it.
-        var cast = new TypeCast(replacement, new TypeReference(resolvedType.FullName));
-        context.SetResolvedType(cast, resolvedType);
+    private static TypeCast ConvertToType(Node replacement, ITypeDefinition type, AnalysisContext context) {
+        var cast = new TypeCast(replacement, new TypeReference(type.FullName));
+        context.SetResolvedType(cast, type);
         context.SetMetadata(cast, InsertedImplicitCastMetadata.Instance);
         return cast;
     }
@@ -389,47 +452,117 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         return FoldResult.NotFoldable;
     }
 
+    /// <summary>An operand may be dropped only when running it is unobservable: no state effect and no throw.</summary>
+    private static bool IsProvablyFree(AnalysisContext context, Node node) =>
+        node is Constant || context.GetMetadata<SideEffectMetadata>(node) is { IsFree: true };
+
+    /// <summary>
+    /// The operator's result shape when it is a non-nullable exact integer. Absorbing zero/-1 folds are
+    /// valid there and nowhere else: floating point and decimal have NaN, infinity, signed-zero or scale
+    /// edges, and a lifted nullable operation answers null when an operand is absent.
+    /// </summary>
+    private static PrimitiveShape? ExactIntegralShape(AnalysisContext context, Node operation) {
+        if (context.GetResolvedType(operation) is not { } type
+            || context.TypeSystem.NullableOf(type) is not null)
+            return null;
+        var shape = context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(type);
+        return shape is PrimitiveShape.SByte or PrimitiveShape.Byte
+            or PrimitiveShape.Int16 or PrimitiveShape.UInt16
+            or PrimitiveShape.Int32 or PrimitiveShape.UInt32
+            or PrimitiveShape.Int64 or PrimitiveShape.UInt64
+            or PrimitiveShape.Character or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt
+            ? shape : null;
+    }
+
+    private static PrimitiveShape? BaseShape(AnalysisContext context, Node node) {
+        if (context.GetResolvedType(node) is not { } type)
+            return null;
+        var baseType = context.TypeSystem.NullableOf(type) ?? type;
+        return context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(baseType);
+    }
+
+    /// <summary>Floating-point addition/subtraction with zero is not an identity for -0.0, and decimal arithmetic
+    /// is not an identity for scale; those identities decline so the operation keeps its exact semantics.</summary>
+    private static bool KeepsExactIdentity(AnalysisContext context, Node operation, bool floatingZero) {
+        var shape = BaseShape(context, operation);
+        if (shape is PrimitiveShape.Decimal)
+            return false;
+        return !floatingZero || shape is not (PrimitiveShape.Float32 or PrimitiveShape.Float64);
+    }
+
+    private static Constant? IntegralConstant(PrimitiveShape shape, bool allOnes) => shape switch {
+        PrimitiveShape.SByte => new Constant(allOnes ? (sbyte)-1 : (sbyte)0),
+        PrimitiveShape.Byte => new Constant(allOnes ? byte.MaxValue : (byte)0),
+        PrimitiveShape.Int16 => new Constant(allOnes ? (short)-1 : (short)0),
+        PrimitiveShape.UInt16 => new Constant(allOnes ? ushort.MaxValue : (ushort)0),
+        PrimitiveShape.Int32 => new Constant(allOnes ? -1 : 0),
+        PrimitiveShape.UInt32 => new Constant(allOnes ? uint.MaxValue : 0u),
+        PrimitiveShape.Int64 => new Constant(allOnes ? -1L : 0L),
+        PrimitiveShape.UInt64 => new Constant(allOnes ? ulong.MaxValue : 0UL),
+        PrimitiveShape.Character => new Constant(allOnes ? char.MaxValue : '\0'),
+        PrimitiveShape.NativeInt => new Constant(allOnes ? (nint)(-1) : (nint)0),
+        PrimitiveShape.NativeUInt => new Constant(allOnes ? unchecked((nuint)ulong.MaxValue) : (nuint)0),
+        _ => null
+    };
+
+    private static Constant? AbsorbToConstant(AnalysisContext context, Node operation, Node left, Node right, bool allOnes) =>
+        IsProvablyFree(context, left) && IsProvablyFree(context, right)
+        && ExactIntegralShape(context, operation) is { } shape
+            ? IntegralConstant(shape, allOnes)
+            : null;
+
     private Node? SimplifyAddition(AnalysisContext context, Add add) {
-        if (IsZero(context, add.LeftHandValue)) {
+        if (!KeepsExactIdentity(context, add, floatingZero: true))
+            return null;
+        if (IsZero(context, add.LeftHandValue) && IsProvablyFree(context, add.LeftHandValue))
             return add.RightHandValue;
-        }
-
-        if (IsZero(context, add.RightHandValue)) {
+        if (IsZero(context, add.RightHandValue) && IsProvablyFree(context, add.RightHandValue))
             return add.LeftHandValue;
-        }
-
         return null;
     }
 
     private Node? SimplifySubtraction(AnalysisContext context, Subtract subtract) {
-        return IsZero(context, subtract.RightHandValue) ? subtract.LeftHandValue : null;
+        return KeepsExactIdentity(context, subtract, floatingZero: true)
+            && IsZero(context, subtract.RightHandValue) && IsProvablyFree(context, subtract.RightHandValue)
+                ? subtract.LeftHandValue : null;
     }
 
     private Node? SimplifyMultiplication(AnalysisContext context, Multiply multiply) {
-        if (IsOne(context, multiply.LeftHandValue))
-            return multiply.RightHandValue;
-        if (IsOne(context, multiply.RightHandValue))
-            return multiply.LeftHandValue;
+        if (KeepsExactIdentity(context, multiply, floatingZero: false)) {
+            if (IsOne(context, multiply.LeftHandValue) && IsProvablyFree(context, multiply.LeftHandValue))
+                return multiply.RightHandValue;
+            if (IsOne(context, multiply.RightHandValue) && IsProvablyFree(context, multiply.RightHandValue))
+                return multiply.LeftHandValue;
+        }
         if (IsZero(context, multiply.LeftHandValue) || IsZero(context, multiply.RightHandValue))
-            return new Constant(0L);
-        // x * 2^n → shift left by n (integer operands only)
-        if (IsIntegerOperand(context, multiply.LeftHandValue)) {
+            return AbsorbToConstant(context, multiply, multiply.LeftHandValue, multiply.RightHandValue, allOnes: false);
+        // x * 2^n → shift left by n (integer operands only, when the result has the left operand's type)
+        if (IsIntegerOperand(context, multiply.LeftHandValue)
+            && ShiftWidth(context, multiply, multiply.LeftHandValue) is int multiplyWidth) {
             var mulRightVal = GetConstantValue(context, multiply.RightHandValue);
-            if (mulRightVal.HasValue && ToLong(mulRightVal.Value) is long mr && IsPowerOf2(mr))
-                return new ShiftLeft(multiply.LeftHandValue, new Constant((int)double.Log2(mr)));
+            if (mulRightVal.HasValue && ToLong(mulRightVal.Value) is long mr && IsPowerOf2(mr)) {
+                var multiplyShift = (int)double.Log2(mr);
+                if (multiplyShift < multiplyWidth)
+                    return new ShiftLeft(multiply.LeftHandValue, new Constant(multiplyShift));
+            }
         }
         return null;
     }
 
     private Node? SimplifyDivision(AnalysisContext context, Divide divide) {
-        if (IsOne(context, divide.RightHandValue))
+        if (KeepsExactIdentity(context, divide, floatingZero: false)
+            && IsOne(context, divide.RightHandValue) && IsProvablyFree(context, divide.RightHandValue))
             return divide.LeftHandValue;
         // x / 2^n → shift right by n. Only for an unsigned dividend: a signed x >> n floors toward
         // negative infinity while x / 2^n truncates toward zero, so -7 / 2 is -3 but -7 >> 1 is -4.
-        if (IsUnsignedOperand(context, divide.LeftHandValue)) {
+        if (IsUnsignedOperand(context, divide.LeftHandValue)
+            && ShiftWidth(context, divide, divide.LeftHandValue) is int divideWidth) {
             var divRightVal = GetConstantValue(context, divide.RightHandValue);
-            if (divRightVal.HasValue && ToLong(divRightVal.Value) is long dr && IsPowerOf2(dr))
-                return new ShiftRight(divide.LeftHandValue, new Constant((int)double.Log2(dr)));
+            if (divRightVal.HasValue && ToLong(divRightVal.Value) is long dr && IsPowerOf2(dr)) {
+                var divideShift = (int)double.Log2(dr);
+                if (divideShift < divideWidth)
+                    return new ShiftRight(divide.LeftHandValue, new Constant(divideShift));
+            }
         }
         return null;
     }
@@ -438,15 +571,38 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         // x % 2^n → bitwise and with (2^n - 1); the mask must match the
         // left operand's unsigned type so the emitted And is type-correct.
         // Unsigned only, for the same reason as division: -7 % 2 is -1, and -7 & 1 is 1.
-        if (!IsUnsignedOperand(context, mod.LeftHandValue))
+        if (!IsUnsignedOperand(context, mod.LeftHandValue)
+            || ShiftWidth(context, mod, mod.LeftHandValue) is not int modWidth)
             return null;
 
         var modRightVal = GetConstantValue(context, mod.RightHandValue);
-        if (!modRightVal.HasValue || ToLong(modRightVal.Value) is not long mr || !IsPowerOf2(mr))
+        if (!modRightVal.HasValue || ToLong(modRightVal.Value) is not long mr || !IsPowerOf2(mr)
+            || (int)double.Log2(mr) >= modWidth)
             return null;
 
         var mask = BuildMaskConstant(context, mod.LeftHandValue, mr - 1);
         return mask is null ? null : new BitwiseAnd(mod.LeftHandValue, mask);
+    }
+
+    /// <summary>
+    /// The operand width for a shift/mask strength reduction, or null when the operation widens the
+    /// operand or lifts it to a nullable. Rewriting <c>int x * 2^32L</c> to <c>x &lt;&lt; 32</c> would
+    /// compute at Int32 and mask the shift count away, dropping the operator's Int64 conversion.
+    /// </summary>
+    private static int? ShiftWidth(AnalysisContext context, Node operation, Node operand) {
+        if (context.GetResolvedType(operation) is not { } result
+            || context.GetResolvedType(operand) is not { } operandType
+            || context.TypeSystem.NullableOf(result) is not null
+            || context.TypeSystem.NullableOf(operandType) is not null
+            || !TypeDefinitionExtensions.IsSameType(result, operandType))
+            return null;
+        return context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(result) switch {
+            PrimitiveShape.SByte or PrimitiveShape.Byte => 8,
+            PrimitiveShape.Int16 or PrimitiveShape.UInt16 => 16,
+            PrimitiveShape.Int32 or PrimitiveShape.UInt32 => 32,
+            PrimitiveShape.Int64 or PrimitiveShape.UInt64 => 64,
+            _ => null
+        };
     }
 
     // The primitive shape of the operand, asked of the analysis' target's neutral shape rule (#998 T6a): a target with
@@ -500,24 +656,24 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
 
     private Node? SimplifyBitwiseAnd(AnalysisContext context, BitwiseAnd ba) {
         if (IsZero(context, ba.RightHandValue))
-            return new Constant(0L);
+            return AbsorbToConstant(context, ba, ba.LeftHandValue, ba.RightHandValue, allOnes: false);
         var baVal = GetConstantValue(context, ba.RightHandValue);
-        if (baVal.HasValue && ToLong(baVal.Value) == -1)
+        if (baVal.HasValue && ToLong(baVal.Value) == -1 && IsProvablyFree(context, ba.RightHandValue))
             return ba.LeftHandValue;
         return null;
     }
 
     private Node? SimplifyBitwiseOr(AnalysisContext context, BitwiseOr bo) {
-        if (IsZero(context, bo.RightHandValue))
+        if (IsZero(context, bo.RightHandValue) && IsProvablyFree(context, bo.RightHandValue))
             return bo.LeftHandValue;
         var boVal = GetConstantValue(context, bo.RightHandValue);
         if (boVal.HasValue && ToLong(boVal.Value) == -1)
-            return new Constant(-1L);
+            return AbsorbToConstant(context, bo, bo.LeftHandValue, bo.RightHandValue, allOnes: true);
         return null;
     }
 
     private Node? SimplifyBitwiseXor(AnalysisContext context, BitwiseXor bx) {
-        if (IsZero(context, bx.RightHandValue))
+        if (IsZero(context, bx.RightHandValue) && IsProvablyFree(context, bx.RightHandValue))
             return bx.LeftHandValue;
         return null;
     }

@@ -56,7 +56,7 @@ public class CSharpBuiltInResolutionTests {
     [Arguments(typeof(int), typeof(decimal), "Implicit declared")]
     [Arguments(typeof(decimal), typeof(int), "Explicit declared")]
     [Arguments(typeof(nint), typeof(long), "Implicit built-in")]
-    [Arguments(typeof(nint), typeof(int), "Explicit declared")]
+    [Arguments(typeof(nint), typeof(int), "Explicit built-in")]
     [Arguments(typeof(nint), typeof(decimal), "Implicit built-in")]
     [Arguments(typeof(int), typeof(object), "Implicit built-in")]
     [Arguments(typeof(int), typeof(long?), "Implicit built-in")]

@@ -17,9 +17,10 @@ internal readonly record struct ConversionClassification(
 /// <summary>
 /// The one conversion rule table: whether and how <paramref name="source"/> converts to <paramref name="target"/> is
 /// answered here from the platform's answers (<see cref="ITypeSystem.IsAssignableWithoutConversion"/>,
-/// <see cref="ITypeSystem.Conversion"/>, <see cref="ITypeSystem.NullableOf"/>, <see cref="INumericConversionRules"/>
-/// and <see cref="ITypeShapeRules"/>). Analysis and the value emitter both ask this table, so they share one
-/// classification of whether a conversion exists and what kind it is. The table names no CLR type or spelling.
+/// <see cref="ITypeSystem.Conversion"/>, <see cref="ITypeSystem.NullableOf"/>, <see cref="INumericConversionRules"/>,
+/// <see cref="IConstantConversionRules"/> and <see cref="ITypeShapeRules"/>). Analysis and the value emitter both ask
+/// this table, so they share one classification of whether a conversion exists and what kind it is. The table names no
+/// CLR type or spelling.
 /// </summary>
 internal static class ConversionRules {
     /// <summary>Classify the conversion from <paramref name="source"/> to <paramref name="target"/>. When
@@ -34,6 +35,13 @@ internal static class ConversionRules {
 
         if (system.IsSame(source, target))
             return new(ConversionKind.Identity);
+
+        // A bare null literal has no runtime type; the language system owns whether it converts and as what kind.
+        if (source is NullLiteralTypeDefinition)
+            return system.Rule<INullLiteralConversionRules>()?.NullLiteralConversion(target) is { } nullKind
+                && nullKind is not ConversionKind.None
+                ? new ConversionClassification(nullKind)
+                : ConversionClassification.None;
 
         var sourceUnderlying = system.NullableOf(source);
         var targetUnderlying = system.NullableOf(target);
@@ -64,6 +72,10 @@ internal static class ConversionRules {
                 : ConversionClassification.None;
         }
         if (sourceUnderlying is not null) {
+            // T? -> interface/base boxing: the nullable boxes to T, then T boxes to the reference target.
+            if (targetUnderlying is null
+                && system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit, Method: null })
+                return new(ConversionKind.ReferenceOrBoxing);
             // S? -> T (or S? -> U through an underlying conversion): C# explicit nullable conversion.
             if (!explicitAllowed)
                 return ConversionClassification.None;
@@ -75,6 +87,9 @@ internal static class ConversionRules {
         }
         if (targetUnderlying is not null) {
             if (!IsValueType(system, source)) {
+                // A form that states a conversion of its own (a null literal, a target-typed expression) answers first.
+                if (system.Conversion(source, target) is { Kind: ConversionOperatorKind.Implicit, Method: null })
+                    return new(ConversionKind.BuiltIn);
                 // A reference unboxes into a nullable value type only when its underlying type is assignable to it.
                 return explicitAllowed && system.IsAssignableWithoutConversion(source, targetUnderlying)
                     ? new(ConversionKind.ExplicitReference)
@@ -95,6 +110,13 @@ internal static class ConversionRules {
             && system.Conversion(source, target) is not { Kind: ConversionOperatorKind.Implicit, Method: null })
             return explicitAllowed ? new(ConversionKind.ExplicitReference) : ConversionClassification.None;
 
+        // The language's implicit constant-expression conversions answer before the numeric rules for a value whose
+        // constant makes an otherwise explicit-only pair implicit (int -> nuint).
+        if (constant is not null
+            && system.Rule<IConstantConversionRules>()?.ConstantConversion(source, target, constant, system) is { } constantKind
+            && constantKind is not ConversionKind.None)
+            return new(constantKind);
+
         // Native integer built-in conversions (C# 11): the target's numeric rule answers.
         if (system.Rule<INumericConversionRules>()?.ImplicitConversion(target, source, system) is { } nativeKind) {
             if (!explicitAllowed && nativeKind is not ConversionOperatorKind.Implicit)
@@ -102,8 +124,10 @@ internal static class ConversionRules {
             return new(ConversionKind.NativeInteger);
         }
 
-        if (ConstantConversion(system, source, target, constant) is { } constantKind)
-            return constantKind;
+        if (explicitAllowed
+            && system.Conversion(source, target) is { Kind: ConversionOperatorKind.Explicit, Method: null }
+            && !IsValueType(system, source) && !IsValueType(system, target))
+            return new(ConversionKind.ExplicitReference);
 
         // The platform's conversion: a declared method, or one it applies itself. The latter is numeric only between
         // two numeric types; anything else (text to a number, a date to text) is a built-in conversion.
@@ -149,38 +173,6 @@ internal static class ConversionRules {
             if (provider.GetResolvedMember(member) is Poly.Introspection.CommonLanguageRuntime.ClrTypeField { FieldInfo.IsLiteral: true } clrLiteral
                 && clrLiteral.FieldInfo.GetRawConstantValue() is { } clrLiteralValue)
                 return clrLiteralValue;
-        }
-        return null;
-    }
-
-    /// <summary>C#'s implicit constant-expression conversions: an int constant into the integral
-    /// targets whose range holds it, a non-negative long constant into ulong, and constant zero
-    /// into any enum (and through the nullable path, its nullable form).</summary>
-    private static ConversionClassification? ConstantConversion(
-        ITypeSystem system, ITypeDefinition source, ITypeDefinition target, object? constant) {
-        if (constant is null || system.Rule<ITypeShapeRules>() is not { } shapes)
-            return null;
-        var sourceShape = shapes.ShapeOf(source);
-        var targetShape = shapes.ShapeOf(target);
-        if (sourceShape is PrimitiveShape.Int32 && constant is int i) {
-            if (i == 0 && shapes.IsEnumType(target))
-                return new(ConversionKind.EnumNumeric);
-            var fits = targetShape switch {
-                PrimitiveShape.SByte => i is >= sbyte.MinValue and <= sbyte.MaxValue,
-                PrimitiveShape.Byte => i is >= byte.MinValue and <= byte.MaxValue,
-                PrimitiveShape.Int16 => i is >= short.MinValue and <= short.MaxValue,
-                PrimitiveShape.UInt16 => i is >= ushort.MinValue and <= ushort.MaxValue,
-                PrimitiveShape.UInt32 => i >= 0,
-                PrimitiveShape.UInt64 => i >= 0,
-                _ => false,
-            };
-            return fits ? new(ConversionKind.Numeric) : null;
-        }
-        if (sourceShape is PrimitiveShape.Int64 && constant is long l) {
-            if (l == 0 && shapes.IsEnumType(target))
-                return new(ConversionKind.EnumNumeric);
-            return targetShape is PrimitiveShape.UInt64 && l >= 0
-                ? new(ConversionKind.Numeric) : null;
         }
         return null;
     }

@@ -37,10 +37,13 @@ public class NodeFactsTotalityTests {
             nameof(BitwiseXor), nameof(Divide), nameof(Equal), nameof(GreaterThan),
             nameof(GreaterThanOrEqual), nameof(IndexAccess), nameof(InterpolatedString),
             nameof(Invoke), nameof(LessThan), nameof(LessThanOrEqual), nameof(Member), nameof(Modulo),
-            nameof(Multiply), nameof(New), nameof(NewArray), nameof(Not), nameof(NotEqual),
+            nameof(Multiply), nameof(New), nameof(TargetTypedNew), nameof(NewArray), nameof(Not), nameof(NotEqual),
+            nameof(CollectionExpression),
             nameof(ShiftLeft), nameof(ShiftRight), nameof(StridedSetBits), nameof(Subtract),
             nameof(ThrowExpression), nameof(ThrowStatement), nameof(TypeCast), nameof(UnaryMinus),
             nameof(UsingStatement), nameof(ForEachLoop), nameof(WithExpression),
+            nameof(IsPattern), nameof(ConstantPattern), nameof(RelationalPattern),
+            nameof(PropertyPattern), nameof(ListPattern),
         ];
         var actual = Ordered().Where(kv => (kv.Value.Effects & NodeEffect.Throws) != 0).Select(kv => kv.Value.Label);
         await Assert.That(string.Join(", ", actual.OrderBy(n => n, StringComparer.Ordinal)))
@@ -55,11 +58,13 @@ public class NodeFactsTotalityTests {
     public async Task StateEffectKinds_AreTheExpectedSet() {
         string[] expected = [
             nameof(Assignment), nameof(Return), nameof(WhileLoop), nameof(DoWhileLoop), nameof(ForLoop),
+            nameof(CollectionExpression), nameof(TargetTypedNew), nameof(SwitchExpression),
             nameof(BreakStatement), nameof(ContinueStatement), nameof(GotoStatement),
             nameof(LabelDeclaration), nameof(IndexAccess), nameof(Member), nameof(New),
             nameof(NewArray), nameof(StridedSetBits), nameof(ForEachLoop), nameof(Invoke),
             nameof(Await), nameof(UsingStatement), nameof(IfStatement),
-            nameof(SwitchStatement), nameof(SuspendNode), nameof(YieldStatement), nameof(WithExpression),
+            nameof(SwitchStatement), nameof(SuspendNode), nameof(YieldStatement),
+            nameof(WithExpression), nameof(PropertyPattern), nameof(ListPattern),
         ];
         var actual = Ordered()
             .Where(kv => (kv.Value.Effects & ~NodeEffect.Throws) != NodeEffect.None)

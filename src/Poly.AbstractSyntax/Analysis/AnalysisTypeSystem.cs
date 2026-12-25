@@ -99,6 +99,9 @@ internal sealed class AnalysisTypeSystem(ITypeSystem target) : ITypeSystem, ITyp
     public ITypeConversion? Conversion(ITypeDefinition source, ITypeDefinition destination) =>
         target.Conversion(source, destination);
 
+    public int CompareConversionTargets(ITypeDefinition first, ITypeDefinition second) =>
+        target.CompareConversionTargets(first, second);
+
     public ITypeOperator? Operator(OperatorKind kind, ITypeDefinition left, ITypeDefinition? right) =>
         target.Operator(kind, left, right);
 

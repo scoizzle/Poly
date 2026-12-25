@@ -1,10 +1,8 @@
-using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
-
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
+using Poly.Interpretation.Analysis.ConstantFolding;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
@@ -17,7 +15,8 @@ namespace Poly.Extensions.CSharp.Roslyn;
 /// </summary>
 internal sealed class RoslynBinder(
     IReadOnlyList<(Node Node, ITypeDefinition Type)> types,
-    IReadOnlyList<(Node Node, ITypeMember Member)> members) : INodeAnalyzer {
+    IReadOnlyList<(Node Node, ITypeMember Member)> members,
+    IReadOnlyList<(Node Node, object? Value)> constants) : INodeAnalyzer {
     public const string Id = "RoslynBinder";
     public string PassName => Id;
 
@@ -26,6 +25,8 @@ internal sealed class RoslynBinder(
             context.SetResolvedMember(member, resolved);
         foreach (var (typed, type) in types)
             context.SetResolvedType(typed, type);
+        foreach (var (constantNode, constant) in constants)
+            context.SetMetadata(constantNode, new ConstantValueMetadata(constant));
     }
 }
 
@@ -33,82 +34,20 @@ internal sealed class RoslynTreeDocument {
     public required string Document { get; init; }
     public required CompilationUnitNode Root { get; init; }
     public required IReadOnlyList<RoslynGap> Gaps { get; init; }
-    public required IngestResult TreeResult { get; init; }
-    public IReadOnlyList<ConversionFact> TreeFacts => TreeResult.Conversions;
+    public required AnalysisResult Analysis { get; init; }
+    public required IReadOnlyList<ConversionFact> TreeFacts { get; init; }
+    public IReadOnlyList<FailurePathFact> TreeFailures { get; set; } = [];
+    public IReadOnlyList<AnalysisFinding> TreeFindings { get; set; } = [];
+    public IReadOnlyList<BoundaryCandidateFact> BoundaryCandidates { get; set; } = [];
+    internal required IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite> Sites { get; init; }
+    internal required IReadOnlySet<string>? ErrorMembers { get; init; }
 }
 
 internal sealed class RoslynTreeReport {
     public List<RoslynTreeDocument> Documents { get; } = [];
     public List<ConversionFact> TreeDerivedFacts { get; } = [];
+    public List<FailurePathFact> TreeDerivedFailures { get; } = [];
+    public List<AnalysisFinding> TreeDerivedFindings { get; } = [];
+    public List<BoundaryCandidateFact> BoundaryCandidates { get; } = [];
     public List<RoslynGap> Gaps { get; } = [];
-}
-
-internal static class RoslynTreeAnalyzer {
-    public static RoslynTreeDocument Analyze(
-        string document, SyntaxTree tree, CSharpCompilation compilation, bool includeExplicit,
-        SourcePackage package, string producer, IReadOnlyList<CoverageLedgerEntry> ledger,
-        Func<CoverageLedger, int?>? members, CancellationToken cancellationToken) {
-        var model = compilation.GetSemanticModel(tree);
-        var types = new RoslynTypeSystem(compilation);
-        var lowering = new RoslynLowering(document, tree, model, compilation, types, cancellationToken);
-        var lowered = lowering.Lower();
-        var treeResult = PostLoweringIngestion.Ingest(
-            lowered.Root, types, [new RoslynBinder(lowered.Types, lowered.Members)],
-            lowered.Sites, package, producer, ledger, members, includeExplicit);
-        return new RoslynTreeDocument {
-            Document = document,
-            Root = lowered.Root,
-            Gaps = lowered.Gaps,
-            TreeResult = treeResult,
-        };
-    }
-}
-
-internal static class RoslynFactReconciler {
-    public static (List<ConversionFact> Facts, List<ConversionFact> TreeDerived, List<RoslynGap> Gaps) Reconcile(
-        string document, IReadOnlyList<ConversionFact> walked, RoslynTreeDocument tree) {
-        var remaining = tree.TreeFacts.ToList();
-        var facts = new List<ConversionFact>(walked.Count);
-        var treeDerived = new List<ConversionFact>();
-        var gaps = new List<RoslynGap>(tree.Gaps);
-        var gapKeys = new HashSet<(string Construct, string Code)>();
-        foreach (var gap in tree.Gaps)
-            gapKeys.Add((gap.Construct, gap.Code));
-        foreach (var fact in walked) {
-            var index = remaining.FindIndex(candidate => SameFact(candidate, fact));
-            if (index >= 0) {
-                var candidate = remaining[index];
-                remaining.RemoveAt(index);
-                facts.Add(candidate);
-                treeDerived.Add(candidate);
-                continue;
-            }
-            facts.Add(fact);
-            RecordGap($"walker-fallback:{fact.Site}:{fact.Kind}:{fact.Category ?? "none"}", "walker-fallback", fact.Span, fact.Member);
-        }
-        foreach (var extra in remaining)
-            RecordGap($"tree-only:{extra.Site}:{extra.Kind}:{extra.Category ?? "none"}", "tree-only", extra.Span, extra.Member);
-        return (facts, treeDerived, gaps);
-
-        void RecordGap(string construct, string code, SourceSpan span, string? member) {
-            if (!gapKeys.Add((construct, code)))
-                return;
-            gaps.Add(new RoslynGap(construct, code, document, span, member));
-        }
-    }
-
-    private static bool SameFact(ConversionFact left, ConversionFact right) =>
-        left.Language == right.Language
-        && left.Span == right.Span
-        && left.SourceType == right.SourceType
-        && left.TargetType == right.TargetType
-        && left.Kind == right.Kind
-        && left.IsImplicit == right.IsImplicit
-        && left.Site == right.Site
-        && left.InnerKind == right.InnerKind
-        && left.Category == right.Category
-        && left.Traits == right.Traits
-        && left.Method == right.Method
-        && left.Member == right.Member
-        && left.Constant == right.Constant;
 }

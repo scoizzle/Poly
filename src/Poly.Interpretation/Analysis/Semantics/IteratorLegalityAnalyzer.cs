@@ -115,8 +115,11 @@ internal sealed class IteratorLegalityAnalyzer : INodeAnalyzer {
                         Lowered = scope.Lowered + (lowers ? 1 : 0),
                     });
                     if (tcf.CatchClauses is not null) {
-                        foreach (var clause in tcf.CatchClauses)
+                        foreach (var clause in tcf.CatchClauses) {
+                            if (clause.Filter is not null)
+                                Walk(context, clause.Filter, scope with { InCatch = true });
                             Walk(context, clause.Body, scope with { InCatch = true });
+                        }
                     }
                     if (tcf.FinallyBlock is not null)
                         Walk(context, tcf.FinallyBlock, scope with { InFinally = true });

@@ -3,13 +3,18 @@ using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Text;
 
+using Poly.AbstractSyntax;
 using Poly.Extensions.Ingestion;
+using Poly.Interpretation.Analysis.Semantics;
+
+using ExecutionStack = Poly.AbstractSyntax.Analysis.ExecutionStack;
 
 namespace Poly.Extensions.CSharp.Roslyn;
 
@@ -46,68 +51,94 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
     private (IngestResult Result, RoslynTreeReport Report) IngestCore(
         SourcePackageRequest request, CancellationToken cancellationToken) {
         ArgumentNullException.ThrowIfNull(request);
-        var settings = CompilationSettings.Read(request);
-        var ledger = new List<CoverageLedgerEntry>();
-        var documents = new List<SourceDocument>();
-        var trees = new List<SyntaxTree>();
-        foreach (var path in request.Documents) {
-            cancellationToken.ThrowIfCancellationRequested();
-            byte[] bytes;
-            try {
-                bytes = File.ReadAllBytes(Path.Combine(request.Root, path));
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-                ledger.Add(new(CoverageEntryKind.DocumentNotRead, "document", CodeOf(exception), path));
-                continue;
-            }
-            documents.Add(new(path, Convert.ToHexStringLower(SHA256.HashData(bytes))));
-            trees.Add(CSharpSyntaxTree.ParseText(SourceText.From(bytes, bytes.Length), settings.Parse, path, cancellationToken));
-        }
+        // The compiler's parser and the shared analysis recurse; the parse stack keeps malformed and deeply nested source
+        // from aborting the process instead of becoming a ledger entry.
+        return ExecutionStack.RunOnParseStack(() => IngestOnParseStack(request, cancellationToken));
+    }
 
-        var references = new List<AssemblyMetadata>();
+    private static (IngestResult Result, RoslynTreeReport Report) IngestOnParseStack(
+        SourcePackageRequest request, CancellationToken cancellationToken) {
+        var settings = CompilationSettings.Read(request);
+        var loaded = RoslynPackageLoader.Load(request, cancellationToken);
+        var ledger = loaded.Ledger.ToList();
+        var documents = loaded.Documents;
+        var trees = loaded.Trees;
+        var references = loaded.References;
         try {
-            foreach (var path in request.References) {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (Load(path, out var code) is { } metadata)
-                    references.Add(metadata);
-                else
-                    ledger.Add(new(CoverageEntryKind.ReferenceUnresolved, Path.GetFileName(path) is { Length: > 0 } name ? name : "reference", code));
+            var compilation = RoslynPackageLoader.Compile(request, trees, references, cancellationToken);
+            if (settings.SourceGeneratorAssemblies.Count > 0) {
+                var generated = RoslynSourceGenerators.Run(compilation, settings, cancellationToken);
+                compilation = generated.Compilation;
+                ledger.AddRange(generated.Ledger);
             }
-            var compilation = Compile(request.Id, trees, references, settings, cancellationToken);
-            var membersWithErrors = AddErrors(compilation, trees, ledger, cancellationToken);
-            var package = new SourcePackage(request.Id, Language, request.Root, request.Revision, documents);
-            var facts = new List<ConversionFact>();
+            var membersWithErrors = AddErrors(compilation, trees.ToList(), ledger, settings.UnsupportedDocuments, cancellationToken);
             var members = 0;
             var report = new RoslynTreeReport();
+            var types = new RoslynTypeSystem(compilation);
+            var package = new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents);
+            var seamDocuments = new List<PostLoweringDocument>();
+            var lowered = new List<(int SeamIndex, SyntaxTree Tree, RoslynLoweredDocument Document)>();
             foreach (var tree in trees) {
-                var walker = new ConversionWalker(
-                    tree.FilePath, compilation.GetSemanticModel(tree), compilation, membersWithErrors[tree], settings.IncludeExplicit);
-                walker.Walk(cancellationToken);
-                ledger.AddRange(walker.Ledger);
-                members += walker.Members.Count;
-                RoslynTreeDocument? lowered = null;
+                var coverage = new RoslynCoverage(tree.FilePath, compilation.GetSemanticModel(tree));
+                coverage.Walk(cancellationToken);
+                ledger.AddRange(coverage.Ledger);
+                members += coverage.Members.Count;
+                RoslynLoweredDocument? document = null;
                 try {
-                    lowered = RoslynTreeAnalyzer.Analyze(
-                        tree.FilePath, tree, compilation, settings.IncludeExplicit, package, Producer, ledger,
-                        _ => members, cancellationToken);
-                    report.Documents.Add(lowered);
+                    var model = compilation.GetSemanticModel(tree);
+                    document = new RoslynLowering(tree.FilePath, tree, model, compilation, types, cancellationToken).Lower();
                 }
                 catch (InsufficientExecutionStackException) {
-                    report.Gaps.Add(new RoslynGap("document", "too-complex", tree.FilePath, null, null));
+                    var gap = new RoslynGap("document", "too-complex", tree.FilePath, null, null);
+                    report.Gaps.Add(gap);
+                    ledger.Add(ToEntry(gap));
                 }
-                catch (Exception exception) when (exception is InvalidOperationException or ArgumentException) {
-                    report.Gaps.Add(new RoslynGap("document", "lowering-failed:" + exception.GetType().Name, tree.FilePath, null, null));
+                catch (Exception exception) when (exception is not OperationCanceledException) {
+                    var gap = new RoslynGap("document", "lowering-failed:" + exception.GetType().Name, tree.FilePath, null, null);
+                    report.Gaps.Add(gap);
+                    ledger.Add(ToEntry(gap));
                 }
-                if (lowered is null) {
-                    facts.AddRange(walker.Facts);
+                if (document is null)
                     continue;
-                }
-                var (documentFacts, treeDerived, gaps) = RoslynFactReconciler.Reconcile(tree.FilePath, walker.Facts, lowered);
-                facts.AddRange(documentFacts);
-                report.TreeDerivedFacts.AddRange(treeDerived);
+                foreach (var gap in document.Gaps)
+                    ledger.Add(ToEntry(gap));
+                var seamIndex = seamDocuments.Count;
+                seamDocuments.Add(new PostLoweringDocument(
+                    tree.FilePath, document.Root,
+                    [new RoslynBinder(document.Types, document.Members, document.Constants)],
+                    document.Sites,
+                    UnsoundMembers: membersWithErrors[tree].Count > 0 ? membersWithErrors[tree] : null));
+                lowered.Add((seamIndex, tree, document));
+            }
+            var ingestion = PostLoweringIngestion.IngestPackage(
+                seamDocuments, types, package, Producer, ledger, members: _ => members,
+                includeExplicit: settings.IncludeExplicit);
+            foreach (var (seamIndex, tree, document) in lowered) {
+                var found = ingestion.Documents[seamIndex];
+                var gaps = document.Gaps
+                    .Concat(found.Unsited.Select(static entry =>
+                        new RoslynGap(entry.Construct, entry.Code, entry.Document, entry.Span, entry.Member)))
+                    .ToList();
+                var result = new RoslynTreeDocument {
+                    Document = tree.FilePath,
+                    Root = document.Root,
+                    Gaps = gaps,
+                    Analysis = found.Analysis,
+                    TreeFacts = found.Conversions,
+                    TreeFailures = found.Failures,
+                    TreeFindings = found.Findings,
+                    BoundaryCandidates = found.BoundaryCandidates,
+                    Sites = document.Sites,
+                    ErrorMembers = membersWithErrors[tree],
+                };
+                report.Documents.Add(result);
+                report.TreeDerivedFacts.AddRange(result.TreeFacts);
+                report.TreeDerivedFailures.AddRange(result.TreeFailures);
+                report.TreeDerivedFindings.AddRange(result.TreeFindings);
+                report.BoundaryCandidates.AddRange(result.BoundaryCandidates);
                 report.Gaps.AddRange(gaps);
             }
-            return (new IngestResult(package, Producer, facts, new CoverageLedger(ledger), members), report);
+            return (ingestion.Result, report);
         }
         finally {
             foreach (var metadata in references)
@@ -115,45 +146,58 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         }
     }
 
+    private static CoverageLedgerEntry ToEntry(RoslynGap gap) => new(
+        CoverageEntryKind.ConstructNotWalked, gap.Construct, gap.Code, gap.Document, gap.Span, gap.Member);
+
     /// <summary>Runs the same ingest and also returns the internal tree lowering report for conformance tests.</summary>
     internal (IngestResult Result, RoslynTreeReport Report) IngestWithTreeReport(
         SourcePackageRequest request, CancellationToken cancellationToken = default) =>
         IngestCore(request, cancellationToken);
 
-    private static CSharpCompilation Compile(
-        string id, List<SyntaxTree> trees, List<AssemblyMetadata> references, CompilationSettings settings,
-        CancellationToken cancellationToken) {
-        var output = settings.OutputKind ?? (trees.Any(tree =>
-                ((CompilationUnitSyntax)tree.GetRoot(cancellationToken)).Members.Any(static member => member is GlobalStatementSyntax))
-            ? OutputKind.ConsoleApplication : OutputKind.DynamicallyLinkedLibrary);
-        IEnumerable<SyntaxTree> sources = settings.GlobalUsings.Length == 0
-            ? trees : [.. trees, CSharpSyntaxTree.ParseText(settings.GlobalUsings, settings.Parse, cancellationToken: cancellationToken)];
-        // The id is the assembly's name, so a reference's InternalsVisibleTo applies; a name cannot hold a path character.
-        return CSharpCompilation.Create(
-            id.Replace('/', '_').Replace('\\', '_').Replace(':', '_').Trim(), sources, references.Select(static metadata => metadata.GetReference()),
-            new CSharpCompilationOptions(output, allowUnsafe: true, nullableContextOptions: settings.Nullable));
-    }
-
     /// <summary>Ledgers each distinct error once per document and returns, for each tree, the members that hold one.</summary>
     private static Dictionary<SyntaxTree, HashSet<string>> AddErrors(
-        CSharpCompilation compilation, List<SyntaxTree> trees, List<CoverageLedgerEntry> ledger, CancellationToken cancellationToken) {
+        CSharpCompilation compilation, List<SyntaxTree> trees, List<CoverageLedgerEntry> ledger,
+        IReadOnlyList<string> unsupportedDocuments, CancellationToken cancellationToken) {
         var members = trees.ToDictionary(static tree => tree, static _ => new HashSet<string>(StringComparer.Ordinal));
         var seen = new HashSet<(SyntaxTree?, string)>();
+        var seenRazor = new HashSet<(SyntaxTree, string)>();
+        var razorStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var razorDirectories = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var document in unsupportedDocuments.Where(static path => path.EndsWith(".razor", StringComparison.OrdinalIgnoreCase))) {
+            razorStems.Add(Path.GetFileNameWithoutExtension(document));
+            foreach (var segment in Path.GetDirectoryName(document)?.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries) ?? [])
+                razorDirectories.Add(segment);
+        }
+        var hasRazor = razorStems.Count > 0 || razorDirectories.Count > 0;
         foreach (var error in compilation.GetDiagnostics(cancellationToken)
             .Where(static diagnostic => diagnostic is { Severity: DiagnosticSeverity.Error, IsSuppressed: false })
             .OrderBy(static diagnostic => diagnostic.Location.SourceSpan.Start).ThenBy(static diagnostic => diagnostic.Id, StringComparer.Ordinal)) {
             // An error in the synthetic global usings belongs to no document either.
             var tree = error.Location.SourceTree is { } located && members.ContainsKey(located) ? located : null;
+            var root = tree?.GetRoot(cancellationToken);
+            var model = tree is null ? null : compilation.GetSemanticModel(tree);
+            var span = error.Location.SourceSpan;
+            if (hasRazor && tree is not null && root is not null && model is not null
+                && error.Id is "CS0234" or "CS0246"
+                && IsRazorGeneratedSymbolError(root, span, razorStems, razorDirectories, cancellationToken)) {
+                if (seenRazor.Add((tree, error.Id)))
+                    ledger.Add(new(CoverageEntryKind.Excluded, "razor-generated-symbol", error.Id,
+                        Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
+                MarkMember(tree, root, model, span);
+                continue;
+            }
             if (seen.Add((tree, error.Id)))
                 ledger.Add(tree is null
                     ? new(CoverageEntryKind.ConstructNotWalked, "compilation", error.Id)
                     : new(CoverageEntryKind.DocumentHasErrors, "compilation", error.Id,
-                        Span: ConversionWalker.SpanOf(tree.FilePath, error.Location)));
-            if (tree is null)
+                        Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
+            if (tree is null || root is null || model is null)
                 continue;
-            var root = tree.GetRoot(cancellationToken);
-            var model = compilation.GetSemanticModel(tree);
-            var span = error.Location.SourceSpan;
+            MarkMember(tree, root, model, span);
+        }
+        return members;
+
+        void MarkMember(SyntaxTree tree, SyntaxNode root, SemanticModel model, TextSpan span) {
             Mark(root.FindNode(span));
             // A missing token is reported where the next one starts, which can be past the member that lacks it.
             if (span.Start > 0)
@@ -164,29 +208,20 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     members[tree].Add(member);
             }
         }
-        return members;
     }
 
-    private static AssemblyMetadata? Load(string path, out string code) {
-        code = "not-an-assembly";
-        try {
-            // Into memory, so a build can replace the file while it is read.
-            var image = ImmutableCollectionsMarshal.AsImmutableArray(File.ReadAllBytes(path));
-            using (var reader = new PEReader(image)) {
-                if (!reader.HasMetadata || !reader.GetMetadataReader().IsAssembly)
-                    return null;
-            }
-            return AssemblyMetadata.CreateFromImage(image);
+    private static bool IsRazorGeneratedSymbolError(
+        SyntaxNode root, TextSpan span, HashSet<string> razorStems, HashSet<string> razorDirectories,
+        CancellationToken cancellationToken) {
+        var name = root.DescendantTokens(span)
+            .Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
+            .Select(static token => token.ValueText)
+            .LastOrDefault();
+        if (string.IsNullOrEmpty(name)) {
+            var token = root.FindToken(Math.Min(span.Start, Math.Max(0, root.FullSpan.End - 1)));
+            name = token.IsKind(SyntaxKind.IdentifierToken) ? token.ValueText : "";
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
-            code = CodeOf(exception);
-            return null;
-        }
-        catch (Exception exception) when (exception is BadImageFormatException or ArgumentException) {
-            return null;
-        }
+        return !string.IsNullOrEmpty(name) && (razorStems.Contains(name) || razorDirectories.Contains(name));
     }
 
-    private static string CodeOf(Exception exception) =>
-        exception is FileNotFoundException or DirectoryNotFoundException ? "not-found" : "unreadable";
 }

@@ -78,6 +78,15 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("int M(int? x) => (int)x!;", "int? -> int: NullableUnwrap/Identity csharp.nullable.unwrap [MayFail] cast explicit")]
     [Arguments("float? M(long? x) => x;", "long? -> float?: NullableLifted/Numeric csharp.nullable.lifted [Lossy] return implicit")]
     [Arguments("byte? M() => 5;", "int -> byte?: NullableLifted/Numeric csharp.nullable.lifted return implicit")]
+    [Arguments("byte? M() => (byte?)5;", "int -> byte: Numeric csharp.numeric.constant cast implicit", "byte -> byte?: NullableLift csharp.nullable.lift cast explicit")]
+    [Arguments("int? M() => (int?)5;", "int -> int?: NullableLift csharp.nullable.lift cast explicit")]
+    [Arguments("long? M() => (long?)5;", "int -> long: Numeric csharp.numeric.widening cast implicit", "long -> long?: NullableLift csharp.nullable.lift cast explicit")]
+    [Arguments("char? M() => (char?)5;", "int -> char: Numeric csharp.numeric.explicit [Lossy] cast implicit", "char -> char?: NullableLift csharp.nullable.lift cast explicit")]
+    [Arguments("decimal? M() => (decimal?)5;", "int -> decimal: Declared csharp.numeric.widening cast implicit", "decimal -> decimal?: NullableLift csharp.nullable.lift cast explicit")]
+    [Arguments("nuint M() => 5;", "int -> nuint: Numeric csharp.numeric.constant return implicit")]
+    [Arguments("nuint M() { const int c = 7; return c; }", "int -> nuint: Numeric csharp.numeric.constant return implicit")]
+    [Arguments("nuint? M() => 5;", "int -> nuint?: NullableLifted/Numeric csharp.nullable.lifted return implicit")]
+    [Arguments("nuint? M() => (nuint?)5;", "int -> nuint: Numeric csharp.numeric.constant cast implicit", "nuint -> nuint?: NullableLift csharp.nullable.lift cast explicit")]
     [Arguments("long M(W x) => x;", "W -> long: Declared csharp.user-defined return implicit")]
     [Arguments("long? M(W? x) => x;", "W? -> long?: NullableLifted/Declared csharp.nullable.lifted return implicit")]
     [Arguments("string? M() => null;", "null -> string: ReferenceOrBoxing csharp.null return implicit")]
@@ -116,6 +125,10 @@ public class RoslynCSharpFrontEndTests {
     [Arguments("void M(byte? b) { b += 1; }",
         "byte? -> int?: NullableLifted/Numeric csharp.nullable.lifted operand implicit", "int -> int?: NullableLift csharp.nullable.lift operand implicit",
         "int? -> byte?: NullableLifted/Numeric csharp.nullable.lifted [Lossy] assignment implicit")]
+    [Arguments("void M(byte b) { b &= 1; }",
+        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
+    [Arguments("void M(byte b) { b |= 1; }",
+        "byte -> int: Numeric csharp.numeric.widening operand implicit", "int -> byte: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
     [Arguments("void M(short s, byte b) { s += b; }",
         "short -> int: Numeric csharp.numeric.widening operand implicit", "byte -> int: Numeric csharp.numeric.widening operand implicit",
         "int -> short: Numeric csharp.numeric.explicit [Lossy] assignment implicit")]
@@ -304,6 +317,142 @@ public class RoslynCSharpFrontEndTests {
     }
 
     [Test]
+    public async Task NamedArguments_OutOfOrder_PublishFactsForTheirParameters() {
+        const string source = """
+            class C {
+                static void M(long a, double b) { }
+                void N(int i, float f) { M(b: f, a: i); }
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("float -> double argument\nint -> long argument");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task NamedIndexerArguments_OutOfOrder_PublishFactsForTheirParameters() {
+        const string source = """
+            class D {
+                public long this[long a, double b] => a;
+            }
+            class C {
+                long N(D d, int i, float f) => d[b: f, a: i];
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("float -> double argument\nint -> long argument");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task NamedConditionalIndexerArguments_PublishFactsOrRecordAGap() {
+        const string source = """
+            class D {
+                public long this[long a, double b] => a;
+            }
+            class C {
+                long? N(D? d, int i, float f) => d?[b: f, a: i];
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        if (result.Coverage.IsComplete) {
+            await Assert.That(string.Join("\n", result.Conversions
+                    .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                    .Order(StringComparer.Ordinal)))
+                .IsEqualTo("float -> double argument\nint -> long argument");
+        }
+        else {
+            await Assert.That(result.Coverage.Entries.Any(static entry =>
+                entry.Kind is CoverageEntryKind.ConstructNotWalked
+                && (entry.Construct == "argument-name" || entry.Construct.Contains("ElementBindingExpression", StringComparison.Ordinal))))
+                .IsTrue();
+            await Assert.That(result.Conversions.Any(static fact =>
+                fact.SourceType == "float" && fact.TargetType == "long"
+                || fact.SourceType == "int" && fact.TargetType == "double")).IsFalse();
+        }
+    }
+
+    [Test]
+    public async Task NamedInitializerIndexArguments_PublishFactsForTheirParameters() {
+        const string source = """
+            class D {
+                public long this[long a, double b] { get => a; set { } }
+            }
+            class C {
+                D M(int i, float f) => new D { [b: f, a: i] = 1 };
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("float -> double argument\nint -> long argument\nint -> long initializer");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task PositionalInitializerIndexArguments_PublishArgumentFacts() {
+        const string source = """
+            class D {
+                public long this[long a] { get => a; set { } }
+            }
+            class C {
+                D M(int i) => new D { [i] = 1 };
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(string.Join("\n", result.Conversions
+                .Select(static fact => $"{fact.SourceType} -> {fact.TargetType} {fact.Site}")
+                .Order(StringComparer.Ordinal)))
+            .IsEqualTo("int -> long argument\nint -> long initializer");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task LoweringGap_ReachesPublicCoverageLedger() {
+        const string source = """
+            class C {
+                static void M(long a) { }
+                void N(int i) {
+                    M(a: i);
+                    var o = new { V = i };
+                }
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(result.Coverage.Entries).IsNotEmpty();
+        await Assert.That(result.Coverage.IsComplete).IsFalse();
+        var gap = result.Coverage.Entries.First(static entry =>
+            entry.Construct.Contains("AnonymousObjectCreationExpression", StringComparison.Ordinal));
+        await Assert.That(gap.Kind).IsEqualTo(CoverageEntryKind.ConstructNotWalked);
+        await Assert.That(gap.Code).IsEqualTo("not-lowered");
+        await Assert.That(gap.Document).IsEqualTo("A.cs");
+        await Assert.That(gap.Member).IsEqualTo("C.N(int)");
+        await Assert.That(gap.Span).IsNotNull();
+        await Assert.That(gap.Span!.Document).IsEqualTo("A.cs");
+    }
+
+    [Test]
+    public async Task NamedRefArgument_MatchesItsParameter_WithoutAGap() {
+        const string source = """
+            class C {
+                static void M(long a, ref double b) { }
+                void N(int i, double f) { M(b: ref f, a: i); }
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        await Assert.That(result.Conversions.Select(static fact => (fact.SourceType, fact.TargetType)))
+            .IsEquivalentTo([("int", "long")], CollectionOrdering.Matching);
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
     public async Task IncludeExplicit_Off_KeepsOnlyWhatTheSourceDoesNotWrite() {
         const string source = "class C { int M(W x) => (int)x; Action N() => (Action)O; void O() { } }";
         await Assert.That(Facts(ReadWithPrelude(source)).Count()).IsEqualTo(3);
@@ -381,8 +530,10 @@ public class RoslynCSharpFrontEndTests {
         await Assert.That(result.Coverage.Entries.Where(static entry => entry.Kind is CoverageEntryKind.ConstructNotWalked)
             .Select(static entry => $"{entry.Construct} {entry.Code} {entry.Member}")).IsEquivalentTo([
                 "PointerIndirectionExpression no-operation C.M(byte, int*)", "FixedStatement no-operation C.M(byte, int*)",
+                "FixedStatement:statement not-lowered C.M(byte, int*)",
                 "ArrayCreationExpression no-operation C.M(byte, int*)", "InvocationExpression invalid C.N(int)",
-                "IdentifierName invalid C.N(int)", "IdentifierName error-type C.N(int)",
+                "IdentifierName invalid C.N(int)", "IdentifierName:invocation-target not-lowered C.N(int)",
+                "IdentifierName error-type C.N(int)",
             ]);
         await Assert.That(result.Conversions.Select(static fact => $"{fact.SourceType} {fact.TargetType} {fact.Member}")).IsEquivalentTo([
             "int long C.M(byte, int*)", "int long C.M(byte, int*)", "byte int C.M(byte, int*)", "int long C.N(int)",
@@ -395,7 +546,9 @@ public class RoslynCSharpFrontEndTests {
             "using System; unsafe class C { void M(byte b, short i) { Span<int> x = stackalloc int[b]; long* y = stackalloc long[] { i }; Span<long> z = stackalloc[] { i, 1L }; } }");
         await Assert.That(result.Coverage.Entries).IsEmpty();
         await Assert.That(result.Conversions.Select(static fact => $"{fact.SourceType} {fact.TargetType}")).IsEquivalentTo([
-            "stackalloc System.Span<int>", "byte int", "short long", "stackalloc System.Span<long>", "short long",
+            "stackalloc System.Span<int>", "byte int",
+            "stackalloc System.Span<long>", "short long",
+            "stackalloc System.Span<long>", "short long",
         ]);
     }
 
@@ -448,6 +601,19 @@ public class RoslynCSharpFrontEndTests {
             new SourcePackageRequest("Demo", package.Root, package.Documents), new CancellationToken(canceled: true))).Throws<OperationCanceledException>();
     }
 
+    [Test]
+    public async Task ConstantCastToNullable_OutOfRange_StaysOneFact() {
+        var uncheckedResult = RoslynPackage.Read("class C { nuint? M() => unchecked((nuint?)(-1)); }");
+        await Assert.That(uncheckedResult.Conversions.Count).IsEqualTo(1);
+        await Assert.That(uncheckedResult.Conversions[0].IsImplicit).IsFalse();
+        await Assert.That(uncheckedResult.Conversions[0].TargetType).IsEqualTo("nuint?");
+
+        var wideResult = RoslynPackage.Read("class C { nint? M() => (nint?)3000000000; }");
+        await Assert.That(wideResult.Conversions.Count).IsEqualTo(1);
+        await Assert.That(wideResult.Conversions[0].IsImplicit).IsFalse();
+        await Assert.That(wideResult.Conversions[0].TargetType).IsEqualTo("nint?");
+    }
+
     // Internal, because no program can contain an operation kind the next compiler adds.
     [Test]
     public async Task OperationCoverage_WalkedAndExcluded_PartitionEveryKind() {
@@ -455,5 +621,94 @@ public class RoslynCSharpFrontEndTests {
         await Assert.That(OperationCoverage.Walked.Intersect(OperationCoverage.Excluded.Keys)).IsEmpty();
         await Assert.That(OperationCoverage.Walked.Concat(OperationCoverage.Excluded.Keys).Order().SequenceEqual(kinds.Order())).IsTrue()
             .Because("missing: " + string.Join(", ", kinds.Except(OperationCoverage.Walked).Except(OperationCoverage.Excluded.Keys)));
+    }
+
+    [Test]
+    public async Task NamedArgument_SkipsOptionalParameter_AndFillsItsSlotWithTypedDefault() {
+        const string source = """
+            class C {
+                static void M(long a, string? b = null, double c = 0) { }
+                void N(int i, float f) { M(c: f, a: i); }
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        var arguments = result.Conversions.Where(static fact => fact.Site == "argument")
+            .Select(static fact => $"{fact.SourceType}->{fact.TargetType}")
+            .Order(StringComparer.Ordinal);
+        await Assert.That(string.Join(", ", arguments)).IsEqualTo("float->double, int->long");
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
+    }
+
+    [Test]
+    public async Task UnsupportedRazorDocuments_AreLedgeredAndTheirMissingSymbolsAreNotDocumentErrors() {
+        const string source = """
+            using Demo.Components;
+            namespace Demo { class Marker { } }
+            class C { object M() => typeof(Components.App); }
+            """;
+        var razor = string.Join(Path.PathSeparator, "Components/App.razor", "Components/_Imports.razor");
+        using var package = new RoslynPackage(("A.cs", source));
+        var result = package.Ingest(options: ("UnsupportedDocuments", razor));
+        await Assert.That(result.Coverage.IsComplete).IsFalse();
+        await Assert.That(result.Coverage.Entries.Any(static entry => entry is {
+            Kind: CoverageEntryKind.DocumentNotRead, Construct: "razor", Code: "unsupported", Document: "Components/App.razor",
+        })).IsTrue();
+        await Assert.That(result.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.DocumentHasErrors)).IsFalse();
+        await Assert.That(result.Coverage.Entries.Any(static entry => entry is {
+            Kind: CoverageEntryKind.Excluded, Construct: "razor-generated-symbol",
+        })).IsTrue();
+        await Assert.That(result.Totals.DocumentsRead).IsEqualTo(1);
+        await Assert.That(result.Totals.Documents).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task ValuePreservingNullableTupleLift_IsNotLossy() {
+        const string source = """
+            enum E { A, B }
+            class C {
+                (E Left, E? Right) M(E value) { (E L, E? R) t = (value, value); return t; }
+            }
+            """;
+        var result = RoslynPackage.Read(source);
+        var tupleFacts = result.Conversions.Where(static fact => fact.Category == "csharp.tuple").ToList();
+        await Assert.That(tupleFacts.Count).IsGreaterThan(0);
+        await Assert.That(tupleFacts.Any(static fact => fact.Traits.HasFlag(Poly.Interpretation.Analysis.Semantics.ConversionTraits.Lossy))).IsFalse();
+    }
+
+#pragma warning disable RS1036, RS1041, RS1042
+    public sealed class TestPartialGenerator : ISourceGenerator {
+        public void Initialize(GeneratorInitializationContext context) { }
+
+        public void Execute(GeneratorExecutionContext context) {
+            if (context.Compilation.GetTypeByMetadataName("Demo.C") is null)
+                return;
+            context.AddSource("GeneratedPart.g.cs", """
+                namespace Demo;
+                partial class C {
+                    public partial int Value() => 1;
+                }
+                """);
+        }
+    }
+#pragma warning restore RS1036, RS1041, RS1042
+
+    [Test]
+    public async Task SourceGeneratorsOption_RunsGeneratorsFromTheProvidedAssemblies() {
+        const string source = """
+            namespace Demo;
+            partial class C {
+                public partial int Value();
+                public int Get() => Value();
+            }
+            """;
+        using var package = new RoslynPackage(("A.cs", source));
+        var without = package.Ingest();
+        await Assert.That(without.Coverage.Entries.Any(static entry => entry is {
+            Kind: CoverageEntryKind.DocumentHasErrors, Code: "CS8795",
+        })).IsTrue();
+        var with = package.Ingest(references: RoslynPackage.Platform,
+            options: ("SourceGenerators", typeof(RoslynCSharpFrontEndTests).Assembly.Location));
+        await Assert.That(with.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.DocumentHasErrors)).IsFalse();
+        await Assert.That(with.Conversions.Any(static fact => fact.SourceType == "int" && fact.TargetType == "object")).IsFalse();
     }
 }

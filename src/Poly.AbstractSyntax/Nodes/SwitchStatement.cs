@@ -25,9 +25,10 @@ public sealed record SwitchStatement(Node Value, IReadOnlyList<SwitchCase> Cases
 /// <remarks>
 /// A switch case matches a specific value (or set of values) and executes the associated body.
 /// </remarks>
-public sealed record SwitchCase(Node Pattern, Node Body) {
-    public IEnumerable<Node> Children => [Pattern, Body];
+public sealed record SwitchCase(Node Pattern, Node Body, Node? Guard = null) {
+    public Node? Guard { get; } = Guard;
+    public IEnumerable<Node> Children => [Pattern, .. (Guard is null ? Array.Empty<Node>() : [Guard]), Body];
 
     /// <inheritdoc />
-    public override string ToString() => $"case {Pattern}: {Body}";
+    public override string ToString() => $"case {Pattern}{(Guard is null ? "" : $" when {Guard}")}: {Body}";
 }

@@ -196,6 +196,11 @@ public class LoweredTreeOperandCoverageTests {
                 vd], [vd, vn]);
         }, [0m, 0L, 1L, 2L, 1.5m], typeof(decimal), 1.5m), // operand common type: none, not an operand pair (none merged, the bodies are statements; the variable reads back as decimal)
 
+        // SwitchExpression in value position: one arm matches and yields its value; the subject is an operand.
+        Row(typeof(SwitchExpression), "DiscardArmNumber", Accepts, () => Wrap(new SwitchExpression(Num("key"), [
+            new SwitchExpressionArm(new DiscardPattern(), null, new Constant(3L)),
+        ])), [2L], typeof(long), 3L),
+
         // Return, If, While, For, DoWhile, ForEach: a returned value agrees with the others, a condition is Boolean.
         Row(typeof(Return), "DecimalThenText", Rejects, () => Wrap(new IfStatement(Flag(), new Return(Dec())), new Return(Txt())), [true, 1.5m, "a"]), // operand common type: none, the returns share no type
         Row(typeof(Return), "DecimalThenNumber", Converts, () => Wrap(new IfStatement(Flag(), new Return(Dec())), new Return(Num())), [false, 1.5m, 2L], typeof(decimal), 2m, operandType: typeof(decimal)), // operand common type decimal: the integral return widens to decimal
@@ -241,6 +246,25 @@ public class LoweredTreeOperandCoverageTests {
         Row(typeof(New), "ArgumentNumberForDecimalParameter", Converts, () => Wrap(new New(TypeReference.To<Item>(), Num())), [2L], operandType: typeof(decimal)), // operand common type decimal: the argument widens to decimal
         Row(typeof(New), "ArgumentDecimalForDecimalParameter", Accepts, () => Wrap(new New(TypeReference.To<Item>(), Dec())), [1.5m], operandType: typeof(decimal)), // operand common type decimal: identical parameter type
         Row(typeof(New), "ArgumentEntityForDecimalParameter", Rejects, () => Wrap(new New(TypeReference.To<Item>(), Ent())), [new Item(1m)]), // operand common type: none, an entity does not convert to decimal
+        Row(typeof(TargetTypedNew), "NoExpectedTarget", Rejects, () => Wrap(new TargetTypedNew(new Constant(1L))), []), // operand common type: none, a target-typed new needs an expected target
+        Row(typeof(TargetTypedNew), "AssignmentTarget", Accepts, () => {
+            var x = new Variable("x") { DeclaredType = TypeReference.To(typeof(System.Text.StringBuilder)) };
+            return new Block([new Assignment(x, new TargetTypedNew())], [x]);
+        }, []),
+        Row(typeof(CollectionExpression), "NoExpectedTarget", Rejects, () => Wrap(new CollectionExpression([new CollectionElement(new Constant(1L))])), []), // operand common type: none, a collection expression needs an expected target
+        Row(typeof(CollectionExpression), "ArrayTarget", Accepts, () => {
+            var xs = new Variable("xs") { DeclaredType = TypeReference.To(typeof(long[])) };
+            return new Block([new Assignment(xs, new CollectionExpression([
+                new CollectionElement(new Constant(1L)), new CollectionElement(new Constant(2L))]))], [xs]);
+        }, []),
+        Row(typeof(SwitchExpression), "NonExhaustive", Rejects, () => Wrap(new SwitchExpression(new Constant(1L),
+            [new SwitchExpressionArm(new ConstantPattern(new Constant(1L)), null, new Constant(2L))])), []), // operand common type: none, a switch expression needs an exhaustive arm set
+        Row(typeof(SwitchExpression), "ConstantAndDiscard", Accepts, () => {
+            var x = new Variable("x") { DeclaredType = TypeReference.To(typeof(long)) };
+            return new Block([new Assignment(x, new SwitchExpression(new Constant(1L),
+                [new SwitchExpressionArm(new ConstantPattern(new Constant(1L)), null, new Constant(2L)),
+                    new SwitchExpressionArm(new DiscardPattern(), null, new Constant(3L))]))], [x]);
+        }, [], typeof(long), 2L),
         Row(typeof(NewArray), "LengthText", Rejects, () => Wrap(new NewArray(TypeReference.To<long>(), Txt())), ["a"]), // operand common type: none, a length is integral
         Row(typeof(NewArray), "LengthDecimal", Rejects, () => Wrap(new NewArray(TypeReference.To<long>(), Dec())), [1.5m]), // operand common type: none, a decimal length narrows only by cast
         Row(typeof(NewArray), "LengthNumber", Accepts, () => Wrap(new NewArray(TypeReference.To<long>(), Num())), [2L], operandType: typeof(long)), // operand common type long: long[] (no value checked)
@@ -332,6 +356,16 @@ public class LoweredTreeOperandCoverageTests {
         [typeof(ThisReference)] = "leaf: the current instance",
         [typeof(TryCatchFinally)] = "blocks only: no operand pair",
         [typeof(TypeIs)] = "one operand tested against a type: yields Boolean, nothing to merge",
+        [typeof(IsPattern)] = "one operand tested against a pattern: yields Boolean, nothing to merge",
+        [typeof(DiscardPattern)] = "matches any value: no operand pair",
+        [typeof(ConstantPattern)] = "one constant value tested against the subject: no operand pair",
+        [typeof(RelationalPattern)] = "one value and one operator tested against the subject: no operand pair",
+        [typeof(TypePattern)] = "a type test and optional binding: holds no operand pair",
+        [typeof(VarPattern)] = "a declaration binding: holds no operand",
+        [typeof(LogicalPattern)] = "logical pattern combination: combines patterns, not values",
+        [typeof(PropertyPattern)] = "member checks on a subject: holds no operand pair",
+        [typeof(SlicePattern)] = "a list-pattern slice marker: holds no operand",
+        [typeof(ListPattern)] = "element checks on a sequence: holds no operand pair",
         [typeof(TypeOf)] = "the Type object of one type: no operand",
         [typeof(Variable)] = "leaf: a named binding",
         [typeof(YieldStatement)] = "one operand: yields it",

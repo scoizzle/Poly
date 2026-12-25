@@ -68,6 +68,9 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             [typeof(BitwiseNot)] = static (a, c, n) => a.CheckUnaryOperator(c, ((BitwiseNot)n).Operand, OperatorKind.BitwiseNot),
             [typeof(TypeAs)] = static (a, c, n) => a.CheckTypeAs(c, (TypeAs)n),
             [typeof(New)] = static (a, c, n) => a.CheckNew(c, (New)n),
+            [typeof(TargetTypedNew)] = static (a, c, n) => a.CheckTargetTypedNew(c, (TargetTypedNew)n),
+            [typeof(CollectionExpression)] = static (a, c, n) => a.CheckCollectionExpression(c, (CollectionExpression)n),
+            [typeof(SwitchExpression)] = static (a, c, n) => a.CheckSwitchExpression(c, (SwitchExpression)n),
             [typeof(Not)] = static (a, c, n) => {
                 var operand = DefinitionOf(c, ((Not)n).Value);
                 if (operand is not null && !IsBool(c.TypeSystem, operand)
@@ -78,6 +81,10 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             [typeof(Or)] = static (a, c, n) => { var x = (Or)n; a.CheckBooleanOperands(c, x.LeftHandValue, x.RightHandValue); },
             [typeof(Assignment)] = static (a, c, n) => {
                 var assignment = (Assignment)n;
+                if (assignment.IsCompound) {
+                    a.CheckCompoundAssign(c, assignment);
+                    return;
+                }
                 if (assignment.Destination is Member destination)
                     a.CheckAssign(c, assignment, destination);
                 if (assignment.Destination is Variable variable)
@@ -430,6 +437,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
         if (context.GetResolvedMember(created) is ITypeConstructor)
             return;
+        if (context.GetMetadata<ConstructorInvocationSemanticResolver.AmbiguousConstructorMarker>(created) is not null)
+            return;
         if (created.Arguments.Length == 0
             && typeDef is IClrTypeDefinition { RuntimeType.IsValueType: true }) {
             var replacement = new Default(created.Type);
@@ -440,6 +449,153 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         var name = typeDef?.Name ?? created.Type.ToString();
         Report(context, created,
             $"no matching constructor for '{name}' with {created.Arguments.Length} argument(s)");
+    }
+
+    private void CheckTargetTypedNew(AnalysisContext context, TargetTypedNew created) {
+        var typeDef = context.GetResolvedType(created);
+        if (typeDef is null)
+            return;
+        if (typeDef is AstTypeDefinition { Syntax.IsStatic: true } staticType) {
+            Report(context, created, $"cannot create an instance of static class '{staticType.Name}'.");
+            return;
+        }
+        if (context.GetResolvedMember(created) is ITypeConstructor)
+            return;
+        if (context.GetMetadata<ConstructorInvocationSemanticResolver.AmbiguousConstructorMarker>(created) is not null)
+            return;
+        if (created.Arguments.Length == 0
+            && ShapeRules(context.TypeSystem)?.HasValueSemantics(typeDef) == true) {
+            var target = new TypeDefinitionReference(typeDef);
+            context.SetResolvedType(target, typeDef);
+            var replacement = new Default(target);
+            context.SetResolvedType(replacement, typeDef);
+            Replace(context, created, replacement);
+            return;
+        }
+        Report(context, created,
+            $"no matching constructor for '{typeDef.Name}' with {created.Arguments.Length} argument(s)");
+    }
+
+    private void CheckCollectionExpression(AnalysisContext context, CollectionExpression expression) {
+        if (context.GetResolvedType(expression) is not { } target)
+            return;
+        var elementType = context.TypeSystem.ElementType(target);
+        if (elementType is null) {
+            Report(context, expression, $"collection expression target type '{target.Name}' has no element type.");
+            return;
+        }
+        var elements = new CollectionElement[expression.Elements.Count];
+        var changed = false;
+        for (var i = 0; i < elements.Length; i++) {
+            var element = expression.Elements[i];
+            if (element.IsSpread) {
+                var spreadType = context.GetResolvedType(element.Value);
+                var sourceElement = spreadType is null ? null : context.TypeSystem.ElementType(spreadType);
+                if (spreadType is not null && sourceElement is null) {
+                    Report(context, element.Value,
+                        $"spread source type '{spreadType.Name}' is not a collection.");
+                }
+                else if (sourceElement is not null
+                    && !ConversionRules.Classify(context.TypeSystem, sourceElement, elementType,
+                        explicitAllowed: false, ConversionRules.ConstantValueOf(context, element.Value)).Exists) {
+                    Report(context, element.Value,
+                        $"cannot convert spread element type '{sourceElement.Name}' to '{elementType.Name}'.");
+                }
+                elements[i] = element;
+                continue;
+            }
+            if (!TryCoerceTo(context, element.Value, elementType, out var converted)) {
+                var source = context.GetResolvedType(element.Value);
+                Report(context, element.Value,
+                    $"cannot convert collection element of type '{source?.Name ?? "null"}' to '{elementType.Name}'.");
+                elements[i] = element;
+                continue;
+            }
+            if (!ReferenceEquals(converted, element.Value)) {
+                changed = true;
+                elements[i] = element with { Value = converted };
+            }
+            else {
+                elements[i] = element;
+            }
+        }
+        if (!changed)
+            return;
+        var rewritten = CopyReplacement(context, expression, expression with { Elements = elements });
+        context.SetResolvedType(rewritten, target);
+        Replace(context, expression, rewritten);
+    }
+
+    private void CheckSwitchExpression(AnalysisContext context, SwitchExpression expression) {
+        if (context.GetResolvedType(expression) is not { } target)
+            return;
+        var arms = new SwitchExpressionArm[expression.Arms.Count];
+        var changed = false;
+        for (var i = 0; i < arms.Length; i++) {
+            var arm = expression.Arms[i];
+            if (arm.Guard is not null
+                && DefinitionOf(context, arm.Guard) is { } guardType
+                && !IsBool(context.TypeSystem, guardType)) {
+                Report(context, arm.Guard, "a switch expression guard requires a Boolean expression.");
+            }
+            if (!TryCoerceTo(context, arm.Value, target, out var converted)) {
+                var source = context.GetResolvedType(arm.Value);
+                Report(context, arm.Value,
+                    $"cannot convert switch arm of type '{source?.Name ?? "null"}' to '{target.Name}'.");
+                arms[i] = arm;
+                continue;
+            }
+            if (!ReferenceEquals(converted, arm.Value)) {
+                changed = true;
+                arms[i] = new SwitchExpressionArm(arm.Pattern, arm.Guard, converted);
+            }
+            else {
+                arms[i] = arm;
+            }
+        }
+        if (!changed)
+            return;
+        var rewritten = CopyReplacement(context, expression, new SwitchExpression(expression.Subject, arms));
+        context.SetResolvedType(rewritten, target);
+        Replace(context, expression, rewritten);
+    }
+
+    /// <summary>State an implicit conversion of <paramref name="value"/> to <paramref name="target"/> as a
+    /// cast or declared-conversion call. Returns false when no implicit conversion exists (fail closed).</summary>
+    private static bool TryCoerceTo(AnalysisContext context, Node value, ITypeDefinition target, out Node converted) {
+        converted = value;
+        if (value is Constant { Value: null }) {
+            if (!AcceptsNull(context.TypeSystem, target))
+                return false;
+            return true;
+        }
+        var source = context.GetResolvedType(value)
+            ?? (ClrTypeOf(context, value) is { } clr
+                ? context.TypeSystem.ClrDefinitionOf(clr)
+                : null);
+        if (source is null)
+            return true;
+        if (TypeDefinitionExtensions.IsSameType(source, target))
+            return true;
+        var constant = ConversionRules.ConstantValueOf(context, value);
+        var classification = ConversionRules.Classify(context.TypeSystem, source, target,
+            explicitAllowed: false, constant);
+        if (!classification.Exists)
+            return false;
+        if (classification.Kind is ConversionKind.Identity)
+            return true;
+        if (classification.Method is not null
+            && TryConversionInvoke(context, value, target, source, implicitOnly: true) is { } invoke) {
+            converted = invoke;
+            return true;
+        }
+        var targetNode = new TypeDefinitionReference(target);
+        context.SetResolvedType(targetNode, target);
+        var cast = new TypeCast(value, targetNode);
+        context.SetResolvedType(cast, target);
+        context.SetMetadata(cast, InsertedImplicitCastMetadata.Instance);
+        converted = cast;
+        return true;
     }
 
     private void CheckBooleanOperands(AnalysisContext context, Node leftNode, Node rightNode) {
@@ -456,6 +612,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
 
     private void CheckInvokeTarget(AnalysisContext context, Invoke invoke) {
         if (invoke.Delegate is Member member) {
+            if (MethodInvocationSemanticResolver.HasResolutionFailure(context, invoke))
+                return;
             // Unmatched Member invoke must Error so Interpreter.Compile rejects (F12).
             // Preserve late-bind for numeric widening the overload scorer misses
             // (DateTime.AddDays(double) with a long arg) — only reject when no
@@ -504,6 +662,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             argTypes[i] = argType;
         }
         foreach (var candidate in targetType.Methods.WithName(member.MemberName)) {
+            if (!MethodInvocationSemanticResolver.IsCallableMethod(candidate))
+                continue;
             var parameters = candidate.Parameters?.ToArray() ?? [];
             if (!CallFits(parameters, invoke.Arguments.Length))
                 continue;
@@ -550,10 +710,11 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (ConversionRules.Classify(context.TypeSystem, argType, paramType, explicitAllowed: false,
                 allowConstantConversion ? ConversionRules.ConstantValueOf(context, arg) : null).Exists)
             return true;
-        if (IsEnumType(context.TypeSystem, paramType) && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
-            return true; // projected enums are string-valued consts (BuildEnumTypeDef)
+        if (ShapeRules(context.TypeSystem)?.AcceptsTextForEnumeration(paramType) == true
+            && argType.TryGetRuntimeType(out var enumArg) && enumArg == typeof(string))
+            return true; // projected/modeled enums are string-valued consts (BuildEnumTypeDef)
         if (arg is Constant { Value: null })
-            return AcceptsNull(paramType);
+            return AcceptsNull(context.TypeSystem, paramType);
         if (NullableValueAccepts(paramType, argType))
             return true;
         if (CollectionsMatch(context.TypeSystem, paramType, argType))
@@ -561,9 +722,15 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         return OptionalNullBoxMatches(context, parameter, paramType, argType, arg);
     }
 
-    internal static bool AcceptsNull(ITypeDefinition type) {
+    internal static bool AcceptsNull(ITypeSystem system, ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(system);
+        ArgumentNullException.ThrowIfNull(type);
+        if (system.Rule<INullLiteralConversionRules>() is { } rule)
+            return rule.NullLiteralConversion(type) is not null;
         if (!type.TryGetRuntimeType(out var runtimeType))
             return true;
+        if (runtimeType.IsByRef)
+            return false;
         if (!runtimeType.IsValueType)
             return true;
         return Nullable.GetUnderlyingType(runtimeType) is not null;
@@ -620,7 +787,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             return false;
         if (paramType is not (AstTypeDefinition or AstCollectionTypeDefinition))
             return false;
-        if (!AcceptsNull(paramType))
+        if (!AcceptsNull(context.TypeSystem, paramType))
             return false;
         if (!argType.TryGetRuntimeType(out var runtimeType) || runtimeType != typeof(object))
             return false;
@@ -685,6 +852,15 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         }
 
         var prior = context.GetMetadata<VariableAssignedTypeMetadata>(binding);
+        var declaredPrior = false;
+        // A declared local's written type is its prior for every write, including the
+        // declaration initializer, so that conversion is checked implicit-only.
+        if (prior is null
+            && binding is Variable { DeclaredType: not null } declaredVariable
+            && ClrTypeOf(context, declaredVariable) is { } declaredClrType) {
+            prior = new VariableAssignedTypeMetadata(declaredClrType);
+            declaredPrior = true;
+        }
         // A parameter's declared type is its prior, even on the first write. It is
         // not stored on the parameter so every write is checked against the signature.
         if (prior is null
@@ -707,7 +883,7 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
         if (rhsType is null) {
             if (prior is null)
                 context.SetMetadata(binding, new VariableAssignedTypeMetadata(null));
-            else
+            else if (!declaredPrior)
                 Report(context, assignment,
                     $"cannot assign an unresolved value to variable '{variable.Name}' (incompatible with prior '{TypeLabel(prior.ClrType)}')");
             return;
@@ -754,6 +930,35 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             $"cannot assign '{rhsType.Name}' to variable '{variable.Name}' (incompatible with prior '{priorType.Name}')");
     }
 
+    private void CheckCompoundAssign(AnalysisContext context, Assignment assignment) {
+        var destination = assignment.Destination;
+        if (destination is Variable variable
+            && StoredLambdaBinding.BindingOf(context, variable) is Variable { IsConst: true }) {
+            Report(context, assignment,
+                $"compound assignment cannot write constant local '{variable.Name}'");
+            return;
+        }
+        var destDef = CompoundAssignmentConversion.DestinationType(destination, context);
+        if (destDef is null)
+            return;
+        var conversion = CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem);
+        // An unresolved operand or operator result already named by an earlier pass
+        // keeps that error alone; the compound refusal repeats only when nothing else covers it.
+        if (conversion is CompoundConversionKind.None
+            || (conversion is CompoundConversionKind.Unresolved
+                && !HasExistingError(context, assignment.Value)))
+            Report(context, assignment,
+                $"compound assignment cannot convert the operator result to '{DestinationLabel(destination)}'");
+    }
+
+    private static string DestinationLabel(Node destination) => destination switch {
+        Member member => member.MemberName,
+        Variable variable => variable.Name,
+        Parameter parameter => parameter.Name,
+        IndexAccess indexAccess => indexAccess.ToString(),
+        _ => "destination",
+    };
+
     private static string TypeLabel(Type? type) => type?.Name ?? "unknown";
 
     private void CheckAssign(AnalysisContext context, Assignment assignment, Member destination) {
@@ -763,20 +968,8 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             ?? (target is null ? null : context.TypeSystem.ClrDefinitionOf(target));
         var srcDef = context.GetResolvedType(context.GetEffectiveNode(assignment.Value))
             ?? (rhs is null ? null : context.TypeSystem.ClrDefinitionOf(rhs));
-        if (assignment.IsCompound) {
-            var conversion = CompoundAssignmentConversion.Classify(assignment, context, context.TypeSystem);
-            // An unresolved operand or operator result already named by an earlier pass
-            // keeps that error alone; the compound refusal repeats only when nothing else covers it.
-            if (destDef is not null
-                && (conversion is CompoundConversionKind.None
-                    || (conversion is CompoundConversionKind.Unresolved
-                        && !HasExistingError(context, assignment.Value))))
-                Report(context, assignment,
-                    $"compound assignment cannot convert the operator result to '{destination.MemberName}'");
-            return;
-        }
         if (destDef is null || srcDef is null) return;
-        if (assignment.Value is Constant { Value: null } && AcceptsNull(destDef))
+        if (assignment.Value is Constant { Value: null } && AcceptsNull(context.TypeSystem, destDef))
             return;
         if (destDef.IsAssignableFrom(srcDef, context.TypeSystem)) {
             RewriteAssignmentConversion(context, assignment, destDef, srcDef);
@@ -1012,19 +1205,20 @@ internal sealed class SyntaxTypeCompatibilityAnalyzer : INodeAnalyzer {
             return true;
         }
 
+        var elementType = allStrings ? typeof(string) : typeof(object);
         if (parts.Count <= 4) {
             // All-string chains use the string overloads; any other part selects the object
             // overloads (string boxes to object too, so `"a" + r + "b"` finds Concat(object, object, object)).
-            var objectDef = context.TypeSystem.ClrDefinitionOf(typeof(object)) ?? stringDef;
+            var objectDef = context.TypeSystem.Resolve("System.Object") ?? stringDef;
             var argTypes = parts
                 .Select(_ => allStrings ? stringDef : objectDef)
                 .ToArray();
             method = stringDef.FindMatchingMethodOverloads("Concat", argTypes, context.TypeSystem).FirstOrDefault();
         }
         else {
-            method = FindConcatEnumerable(stringDef, allStrings ? typeof(string) : typeof(object));
+            method = FindConcatEnumerable(stringDef, elementType);
         }
-        method ??= FindConcatEnumerable(stringDef, allStrings ? typeof(string) : typeof(object));
+        method ??= FindConcatEnumerable(stringDef, elementType);
         if (method is null)
             return false;
         var invoke = StampStaticInvoke(context, method, [.. parts]);

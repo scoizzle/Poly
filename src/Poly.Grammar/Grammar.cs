@@ -13,14 +13,32 @@ public sealed class Grammar<TToken, TTokenKind>
     where TToken : struct, IToken<TTokenKind>
     where TTokenKind : struct {
     private readonly Dictionary<string, List<Pattern<TToken, TTokenKind>>> _rules;
+    private readonly Dictionary<string, int> _ruleIds;
+    private readonly string[] _ruleNames;
+    private readonly List<Pattern<TToken, TTokenKind>>[] _patternsByRule;
 
-    public Grammar() {
-        _rules = new Dictionary<string, List<Pattern<TToken, TTokenKind>>>(StringComparer.Ordinal);
+    public Grammar() : this(new Dictionary<string, List<Pattern<TToken, TTokenKind>>>(StringComparer.Ordinal)) {
     }
 
     internal Grammar(Dictionary<string, List<Pattern<TToken, TTokenKind>>> rules) {
         _rules = rules;
+        _ruleIds = new Dictionary<string, int>(rules.Count, StringComparer.Ordinal);
+        _ruleNames = new string[rules.Count];
+        _patternsByRule = new List<Pattern<TToken, TTokenKind>>[rules.Count];
+        var index = 0;
+        foreach (var (name, patterns) in rules) {
+            _ruleIds.Add(name, index);
+            _ruleNames[index] = name;
+            _patternsByRule[index] = patterns;
+            index++;
+        }
     }
+
+    internal bool TryGetRuleId(string ruleName, out int ruleId) => _ruleIds.TryGetValue(ruleName, out ruleId);
+
+    internal string RuleNameOf(int ruleId) => _ruleNames[ruleId];
+
+    internal List<Pattern<TToken, TTokenKind>> PatternsOf(int ruleId) => _patternsByRule[ruleId];
 
     /// <summary>
     /// Mutable copy of this table. Register many patterns, then

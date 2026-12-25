@@ -313,6 +313,11 @@ public sealed partial class DomainSession {
     /// <see cref="FormatException"/> when a domain or entity name cannot be part of an
     /// artifact id, and <see cref="InvalidOperationException"/> when two lowered types
     /// would collide (see <c>RegisterTrees</c>).
+    /// <para><b>Parity invariant:</b> this lowered module is the single meaning of the domain. The
+    /// interpreter host and the printed C# host execute this same module, so they must agree on every
+    /// row's success, failure kind/path/guard, exception type and entity state; a divergence is a
+    /// lowering or rule bug, never a host-specific allowance. Decision-table agreement, scenario fuzzing
+    /// and conversion-boundary agreement exercise that invariant through their public surfaces.</para>
     /// </summary>
     public IReadOnlyList<TypeDefinitionNode> Lower(Domain domain, CleanAnalysis analysis) {
         ArgumentNullException.ThrowIfNull(domain);

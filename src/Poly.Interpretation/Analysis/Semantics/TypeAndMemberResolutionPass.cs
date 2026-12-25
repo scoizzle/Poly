@@ -19,11 +19,17 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
 
     private sealed class EnclosingTypeStack {
         public Stack<AstTypeDefinition> Types { get; } = new();
+        public Stack<AstMethodDefinition> Methods { get; } = new();
     }
 
     private static AstTypeDefinition? CurrentEnclosing(AnalysisContext context) =>
         context.GetState<EnclosingTypeStack>() is { Types.Count: > 0 } stack
             ? stack.Types.Peek()
+            : null;
+
+    private static AstMethodDefinition? CurrentMethod(AnalysisContext context) =>
+        context.GetState<EnclosingTypeStack>() is { Methods.Count: > 0 } stack
+            ? stack.Methods.Peek()
             : null;
 
     private sealed class WalkState {
@@ -60,10 +66,27 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             }
             return;
         }
+        if (node is MethodDefinitionNode methodNode
+            && CurrentEnclosing(context) is { } enclosing
+            && enclosing.FindDeclaredMethod(methodNode) is { } methodDefinition) {
+            var stack = context.GetOrAddState(static () => new EnclosingTypeStack());
+            stack.Methods.Push(methodDefinition);
+            try {
+                AnalyzeNode(context, node);
+            }
+            finally {
+                stack.Methods.Pop();
+            }
+            return;
+        }
         AnalyzeNode(context, node);
     }
 
     internal sealed record ReturnSlotMetadata(ITypeDefinition Type) : IAnalysisMetadata;
+
+    private sealed record AmbiguousIndexerMarker : IAnalysisMetadata {
+        public static readonly AmbiguousIndexerMarker Instance = new();
+    }
 
     private static ITypeDefinition? DeclaredReturnType(AnalysisContext context, MethodDefinitionNode method) {
         var declared = ResolveNodeType(context, method.ReturnType);
@@ -95,6 +118,18 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             ApplyForLoopStoredLambdas(context, loop);
         if (node is Lambda declaring)
             MarkLambdaParameters(context, declaring);
+        if (node is IsPattern isPattern) {
+            ResolveIsPattern(context, isPattern);
+            return;
+        }
+        if (node is SwitchStatement switchStatement) {
+            ResolveSwitchStatement(context, switchStatement);
+            return;
+        }
+        if (node is SwitchExpression switchExpression) {
+            ResolveSwitchExpression(context, switchExpression);
+            return;
+        }
 
         var resolvedType = ResolveNodeType(context, node);
 
@@ -135,8 +170,12 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             || !variableMeta.AssignmentCount.TryGetValue(variable, out var writes)
             || writes != 1)
             return;
-        if (ConstantFoldingPass.EvaluateConstant(context, initializer) is { } constantValue)
+        if (ConstantFoldingPass.EvaluateConstant(context, initializer) is { } constantValue) {
+            if (context.GetResolvedType(variable) is { } declared
+                && ConstantFoldingPass.ConvertConstantValue(context, declared, constantValue) is { } declaredValue)
+                constantValue = declaredValue;
             context.SetMetadata(variable, new ConstantValueMetadata(constantValue));
+        }
     }
 
     /// <summary>Stamp the catch variable's synthetic declaration from the resolved
@@ -150,10 +189,16 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                     Analyze(context, clause.ExceptionType);
                     exType = context.GetResolvedType(clause.ExceptionType);
                 }
+                if (clause.AlsoCatches is not null) {
+                    foreach (var also in clause.AlsoCatches)
+                        Analyze(context, also);
+                }
                 exType ??= context.TypeSystem.ClrDefinitionOf(typeof(Exception));
                 if (exType is not null
                     && context.GetMetadata<CatchBindingMetadata>(clause.Body) is { } binding)
                     context.SetResolvedType(binding.Declaration, exType);
+                if (clause.Filter is not null)
+                    Analyze(context, clause.Filter);
                 Analyze(context, clause.Body);
             }
         }
@@ -169,6 +214,12 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     private static ITypeDefinition? ResolveVariableType(AnalysisContext context, Variable variable) {
         if (context.GetResolvedType(variable) is { } existing)
             return existing;
+        if (variable.DeclaredType is { } declaredType
+            && ResolveNodeType(context, declaredType) is { } declared) {
+            context.SetResolvedType(declaredType, declared);
+            context.SetResolvedType(variable, declared);
+            return declared;
+        }
         var binding = StoredLambdaBinding.BindingOf(context, variable);
         return ReferenceEquals(binding, variable) ? null : ResolveNodeType(context, binding);
     }
@@ -195,11 +246,11 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     /// declared type's cast; the binding still holds that lambda when the cast targets a
     /// delegate shape. Only the parameterless shape is recognized here; parameterized stored
     /// delegate bindings stay refused by analysis as on master (#1304).</summary>
-    private static Lambda? LambdaValueOf(AnalysisContext context, Node value) {
+    private static Lambda? LambdaValueOf(AnalysisContext context, Node value, Variable? declaration = null) {
         while (value is NullForgiving { Operand: { } operand })
             value = operand;
         if (value is Lambda lambda)
-            return lambda;
+            return declaration is { DeclaredType: not null } && lambda.Parameters.Count != 0 ? null : lambda;
         if (value is TypeCast { Operand: Lambda parameterless } cast
             && parameterless.Parameters.Count == 0
             && ResolveNodeType(context, cast.TargetTypeReference) is { } target
@@ -235,7 +286,8 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                 && ReferenceEquals(StoredLambdaBinding.BindingOf(context, destination), declaration)) {
                 assignments++;
                 direct |= isDirectStatement;
-                if (LambdaValueOf(context, assignment.Value) is { } assigned) {
+                if (LambdaValueOf(context, assignment.Value,
+                    ReferenceEquals(destination, declaration) ? destination : null) is { } assigned) {
                     singleLambda = assigned;
                     singleValueIsLambda = true;
                 }
@@ -321,6 +373,8 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             Member memberAccess => ResolveMemberAccessType(context, memberAccess),
             Invoke methodInv => ResolveMethodInvocationType(context, methodInv),
             New @new => ResolveConstructorInvocationType(context, @new),
+            TargetTypedNew => null,
+            CollectionExpression collectionExpression => ResolveCollectionExpressionType(context, collectionExpression),
             WithExpression withExpression => ResolveWithExpressionType(context, withExpression),
             NewArray newArr => ResolveNewArrayType(context, newArr),
             IndexAccess indexAccess => ResolveIndexAccessType(context, indexAccess),
@@ -329,7 +383,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             NamedTypeReference named => ResolveNamedReference(context, named),
             CollectionTypeReference collection => ResolveCollectionReference(context, collection),
             OptionalTypeReference optional => ResolveOptionalType(context, optional),
-            TypeReference typeRef => context.TypeSystem.Resolve(typeRef.TypeName),
+            TypeReference typeRef => ResolveTypeReference(context, typeRef),
             TypeCast cast => ResolveCastType(context, cast),
             Default d => d.TargetType is null ? null : ResolveNodeType(context, d.TargetType),
             TypeIs => context.TypeSystem.ClrDefinitionOf(typeof(bool)),
@@ -352,6 +406,8 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             UsingStatement => null,
             TryCatchFinally tcf => ResolveNodeType(context, tcf.TryBlock),
             SwitchStatement swt => ResolveSwitchType(context, swt),
+            IsPattern ip => context.GetResolvedType(ip) ?? ResolveNodeType(context, new Constant(true)),
+            SwitchExpression sw => context.GetResolvedType(sw),
             Await aw => ResolveAwaitType(context, aw),
             Return r => r.Value is null ? null : ResolveNodeType(context, r.Value),
             _ => null
@@ -378,10 +434,12 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
     }
 
     private static ITypeDefinition? ResolveCollectionReference(AnalysisContext context, CollectionTypeReference collection) {
-        var element = ResolveNodeType(context, collection.ElementType);
-        if (element is null)
-            return null;
         try {
+            if (CurrentMethod(context) is { } method && method.TryResolveType(collection) is { } methodCollection)
+                return methodCollection;
+            var element = ResolveNodeType(context, collection.ElementType);
+            if (element is null)
+                return null;
             return AstTypeReferenceResolver.TryResolve(collection, context.Layer, context.TypeSystem, CurrentEnclosing(context));
         }
         catch (InvalidOperationException) {
@@ -389,13 +447,26 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         }
     }
 
+    private static ITypeDefinition? ResolveTypeReference(AnalysisContext context, TypeReference typeRef) {
+        if (CurrentMethod(context) is { } method
+            && method.DefinitionNode.GenericParameters?.Any(parameter =>
+                string.Equals(parameter.Name, typeRef.TypeName, StringComparison.Ordinal)) == true
+            && method.TryResolveType(typeRef) is { } methodType)
+            return methodType;
+        return context.TypeSystem.Resolve(typeRef.TypeName);
+    }
+
     private static ITypeDefinition? ResolveNamedReference(AnalysisContext context, NamedTypeReference named) {
         ITypeDefinition? resolved;
         try {
-            resolved = AstTypeReferenceResolver.TryResolve(named, context.Layer, context.TypeSystem, CurrentEnclosing(context));
+            var method = CurrentMethod(context);
+            resolved = (method is not null && named.Namespace is null ? method.TryResolveType(named) : null)
+                ?? AstTypeReferenceResolver.TryResolve(named, context.Layer, context.TypeSystem, CurrentEnclosing(context));
             if (resolved is not null && named.TypeArguments is { Count: > 0 } arguments) {
                 resolved = ClrGenericErasure.Erase(
-                    resolved, arguments, argument => ResolveNodeType(context, argument));
+                    resolved, arguments, argument =>
+                        (CurrentMethod(context) is { } currentMethod ? currentMethod.TryResolveType(argument) : null)
+                        ?? ResolveNodeType(context, argument));
             }
         }
         catch (ArgumentException ex) {
@@ -653,6 +724,11 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                 return calleeType;
         }
 
+        foreach (var typeArgument in invoke.TypeArguments) {
+            var resolvedTypeArgument = ResolveNodeType(context, typeArgument);
+            if (resolvedTypeArgument != null)
+                context.SetResolvedType(typeArgument, resolvedTypeArgument);
+        }
         foreach (var argument in invoke.Arguments) {
             var argumentType = ResolveNodeType(context, argument);
             if (argumentType != null) {
@@ -682,10 +758,26 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         }
         if (method is null)
             return null;
-        return EraseSyntaxType(
-            context,
-            method is AstMethodDefinition astMethod ? astMethod.DefinitionNode.ReturnType : null,
-            method.MemberTypeDefinition);
+        if (method is AstMethodDefinition astClosedMethod)
+            return EraseMethodReturnType(context, astClosedMethod);
+        return EraseSyntaxType(context, null, method.MemberTypeDefinition);
+    }
+
+    /// <summary>Erases a CLR generic return type whose syntax argument is a method type parameter using the closed
+    /// method's substituted type, never the call-site scope (which does not know the callee's type parameters).</summary>
+    private static ITypeDefinition? EraseMethodReturnType(
+        AnalysisContext context, AstMethodDefinition method) {
+        var definition = method.MemberTypeDefinition;
+        if (method.DefinitionNode.ReturnType is not NamedTypeReference { TypeArguments: { Count: > 0 } arguments })
+            return definition;
+        try {
+            return ClrGenericErasure.Erase(
+                definition, arguments,
+                argument => method.TryResolveType(argument) ?? ResolveNodeType(context, argument));
+        }
+        catch (ArgumentException) {
+            return definition;
+        }
     }
 
     private static ITypeDefinition? ResolveWithExpressionType(
@@ -729,7 +821,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             if (valueType is not null) {
                 var destination = member.MemberTypeDefinition;
                 if (assignment.Value is Constant { Value: null }) {
-                    if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(destination))
+                    if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, destination))
                         context.ReportError(withExpression,
                             $"cannot assign 'null' to '{member.Name}' in a 'with' expression.");
                 }
@@ -793,15 +885,30 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         return baseType;
     }
 
+    private static ITypeDefinition? ResolveCollectionExpressionType(
+        AnalysisContext context,
+        CollectionExpression collectionExpression) {
+        _ = collectionExpression;
+        return null;
+    }
+
     private static ITypeDefinition? ResolveNewArrayType(AnalysisContext context, NewArray newArr) {
         var elemType = ResolveNodeType(context, newArr.ElementType);
         var lengthType = ResolveNodeType(context, newArr.Length);
         if (elemType is Introspection.CommonLanguageRuntime.ClrTypeDefinition elemClr)
             return context.TypeSystem.ClrDefinitionOf(elemClr.RuntimeType.MakeArrayType());
-        if (elemType is not null && elemType is not Introspection.CommonLanguageRuntime.ClrTypeDefinition)
-            return AstTypeReferenceResolver.TryResolve(
-                new CollectionTypeReference(newArr.ElementType, CollectionKind.Array),
-                context.Layer, context.TypeSystem, CurrentEnclosing(context));
+        if (elemType is not null && elemType is not Introspection.CommonLanguageRuntime.ClrTypeDefinition) {
+            var arraySyntax = new CollectionTypeReference(newArr.ElementType, CollectionKind.Array);
+            try {
+                if (CurrentMethod(context) is { } method && method.TryResolveType(arraySyntax) is { } methodArray)
+                    return methodArray;
+                return AstTypeReferenceResolver.TryResolve(
+                    arraySyntax, context.Layer, context.TypeSystem, CurrentEnclosing(context));
+            }
+            catch (InvalidOperationException) {
+                return null;
+            }
+        }
         if (elemType?.FullName is { } fn)
             return context.TypeSystem.Resolve(fn + "[]");
         return null;
@@ -820,7 +927,17 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
 
         // Also store the resolved indexer member (merged from MemberResolver)
         if (argumentTypes.All(static type => type is not null)) {
-            var matchedIndexer = instanceType.FindMatchingIndexers(argumentTypes!, context.TypeSystem).FirstOrDefault();
+            var matchedIndexers = instanceType.FindMatchingIndexers(argumentTypes!, context.TypeSystem).ToList();
+            if (matchedIndexers.Count > 1) {
+                if (context.GetMetadata<AmbiguousIndexerMarker>(indexAccess) is null) {
+                    context.SetMetadata(indexAccess, AmbiguousIndexerMarker.Instance);
+                    context.ReportError(indexAccess,
+                        $"the indexer access on '{instanceType.Name}' is ambiguous between {matchedIndexers.Count} overloads (C# CS0121).",
+                        "CS0121");
+                }
+                return null;
+            }
+            var matchedIndexer = matchedIndexers.FirstOrDefault();
             if (matchedIndexer is not null)
                 context.SetResolvedMember(indexAccess, matchedIndexer);
             // An array's synthetic indexer takes Int32, but C# accepts any integral
@@ -897,17 +1014,22 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             // A write to a bound local takes the declaration's type; the use projects
             // through the binding. Only the declaration's own initializer stamps the
             // declared shape.
-            // The declaration's type is its initializer's type. A later write to the
-            // same binding projects through the resolved declaration; it must not
-            // overwrite the declared shape with the value it happens to store.
-            if (valueType != null && ReferenceEquals(StoredLambdaBinding.BindingOf(context, variable), variable)
+            // The declaration's type is its declared type when one is written; otherwise its
+            // initializer's type. A later write to the same binding projects through the resolved
+            // declaration; it must not overwrite the declared shape with the value it stores.
+            var binding = StoredLambdaBinding.BindingOf(context, variable);
+            if (ReferenceEquals(binding, variable) && variable.DeclaredType is { } declaredType
+                && ResolveNodeType(context, declaredType) is { } declared) {
+                context.SetResolvedType(declaredType, declared);
+                context.SetResolvedType(variable, declared);
+            }
+            if (valueType != null && ReferenceEquals(binding, variable)
                 && context.GetResolvedType(variable) is null)
                 context.SetResolvedType(variable, valueType);
             // The shape and its quotability live on the binding, never on this write's
             // destination node. A closure produced or copied by the value keeps the
             // shape for the delegate adapter but is not the AST at this position.
-            var binding = StoredLambdaBinding.BindingOf(context, variable);
-            if (LambdaValueOf(context, assignment.Value) is { } assignedLambda) {
+            if (LambdaValueOf(context, assignment.Value, ReferenceEquals(binding, variable) ? variable : null) is { } assignedLambda) {
                 context.SetMetadata(binding, new StoredLambdaMetadata(assignedLambda));
             }
             else if (StoredLambdaBinding.TryGet(context, assignment.Value, out var produced)
@@ -931,6 +1053,11 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         int n = nodes.Count;
         foreach (var variable in block.Variables) {
             if (variable is not Variable v) continue;
+            if (v.DeclaredType is { } declaredType
+                && ResolveNodeType(context, declaredType) is { } declared) {
+                context.SetResolvedType(declaredType, declared);
+                context.SetResolvedType(v, declared);
+            }
             ITypeDefinition? resolved = null;
             Node? initializer = null;
             for (int i = 0; i < n; i++) {
@@ -942,7 +1069,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
                     break;
                 }
             }
-            if (resolved != null)
+            if (resolved != null && v.DeclaredType is null && context.GetResolvedType(v) is null)
                 context.SetResolvedType(v, resolved);
             if (initializer is not null)
                 StampConstLocal(context, v, initializer);
@@ -1114,7 +1241,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
         var ifFalse = ResolveNodeType(context, cond.IfFalse);
         var other = cond.IfTrue is Constant { Value: null } ? ifFalse
             : cond.IfFalse is Constant { Value: null } ? ifTrue : null;
-        if (other is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(other)) {
+        if (other is not null && SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, other)) {
             if (cond.IfTrue is Constant { Value: null }) ifTrue = other; else ifFalse = other;
             return other;
         }
@@ -1400,6 +1527,18 @@ public static class TypeResolutionMetadataExtensions {
 internal sealed record ParamsExpansionMetadata(bool Expanded) : IAnalysisMetadata;
 
 internal static class MethodInvocationSemanticResolver {
+    internal static bool IsAccessibleMember(ITypeMember member) =>
+        member is not ClrTypeMember clr || clr.AccessModifier == AccessModifier.Public;
+
+    /// <summary>The one candidate-eligibility rule for method overloads: a CLR member must be public. An open
+    /// generic CLR method or a generic AST method is closed by inference or explicit type arguments before
+    /// applicability is judged.</summary>
+    internal static bool IsCallableMethod(ITypeMethod method) => IsAccessibleMember(method);
+
+    private sealed record CallResolutionFailureMarker : IAnalysisMetadata {
+        public static readonly CallResolutionFailureMarker Instance = new();
+    }
+
     public static ITypeMethod? ResolveMethod(AnalysisContext context, Invoke methodInv) {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(methodInv);
@@ -1410,6 +1549,21 @@ internal static class MethodInvocationSemanticResolver {
         var targetType = context.GetResolvedType(memberAccess.Value);
         if (targetType == null)
             return null;
+
+        ITypeDefinition[]? explicitTypeArguments = null;
+        if (methodInv.TypeArguments.Count > 0) {
+            explicitTypeArguments = new ITypeDefinition[methodInv.TypeArguments.Count];
+            for (var i = 0; i < methodInv.TypeArguments.Count; i++) {
+                var resolved = context.GetResolvedType(methodInv.TypeArguments[i]);
+                if (resolved is null) {
+                    ReportResolutionFailure(context, methodInv,
+                        $"cannot resolve type argument '{methodInv.TypeArguments[i]}' of the call to '{memberAccess.MemberName}'.",
+                        "CS0246");
+                    return null;
+                }
+                explicitTypeArguments[i] = resolved;
+            }
+        }
 
         var argumentTypes = new ITypeDefinition?[methodInv.Arguments.Length];
         var hasUnresolved = false;
@@ -1422,77 +1576,99 @@ internal static class MethodInvocationSemanticResolver {
             argumentTypes[i] = argumentType;
         }
 
+        var candidateMethods = targetType.Methods.WithName(memberAccess.MemberName)
+            .Where(IsCallableMethod)
+            .ToList();
         if (hasUnresolved) {
-            var outApplicable = targetType.Methods.WithName(memberAccess.MemberName)
-                .Where(candidate => OutAwareArgumentsFit(context, candidate, methodInv, argumentTypes));
+            var outApplicable = candidateMethods
+                .Where(candidate => !IsGenericMethod(candidate)
+                    && OutAwareArgumentsFit(context, candidate, methodInv, argumentTypes));
             return MostDerivedApplicableMethods(outApplicable, context.TypeSystem).FirstOrDefault();
         }
 
         var completeArgumentTypes = new ITypeDefinition[argumentTypes.Length];
         for (var i = 0; i < argumentTypes.Length; i++)
             completeArgumentTypes[i] = argumentTypes[i]!;
+        var hasParamsOverload = candidateMethods.Any(method => IsAstParamsMethod(method, out _));
+        var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
+        string? genericFailure = null;
+        string? genericFailureCode = null;
+        foreach (var method in candidateMethods) {
+            var forms = new List<CallCandidate>();
+            if (IsGenericMethod(method)) {
+                if (!TryResolveGenericCandidate(context, method, methodInv, argumentTypes, explicitTypeArguments,
+                        forms, out var failure, out var failureCode)) {
+                    genericFailure ??= failure;
+                    genericFailureCode ??= failureCode;
+                    continue;
+                }
+                if (forms.Count > 0) {
+                    var closed = forms[0].Method;
+                    candidatesByMethod.Add((closed, forms));
+                }
+                continue;
+            }
+            if (explicitTypeArguments is { Length: > 0 }) {
+                genericFailure ??= $"method '{method.Name}' is not generic but {explicitTypeArguments.Length} type argument(s) were supplied.";
+                genericFailureCode ??= "CS0308";
+                continue;
+            }
+            if (method is AstMethodDefinition astMethod)
+                forms.AddRange(CSharpMethodCandidates(context, astMethod, methodInv, argumentTypes));
+            else if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var normal))
+                forms.Add(normal);
+            if (forms.Count > 0)
+                candidatesByMethod.Add((method, forms));
+        }
+        if (candidatesByMethod.Count == 0 && genericFailure is not null && candidateMethods.Count > 0) {
+            ReportResolutionFailure(context, methodInv, genericFailure, genericFailureCode);
+            return null;
+        }
+        var mostDerived = MostDerivedApplicableMethods(
+            candidatesByMethod.Select(static item => item.Method), context.TypeSystem);
+        var csharpCandidates = new List<CallCandidate>();
+        foreach (var (method, forms) in candidatesByMethod) {
+            if (!mostDerived.Any(surviving => ReferenceEquals(surviving, method)))
+                continue;
+            foreach (var candidate in forms) {
+                if (!csharpCandidates.Any(existing =>
+                    ReferenceEquals(existing.Method, candidate.Method) && existing.Expanded == candidate.Expanded))
+                    csharpCandidates.Add(candidate);
+            }
+        }
+        // A module-method call whose every applicable candidate needs a constant conversion stays refused as on
+        // master (#1290); with another non-constant candidate the constant-converted candidates compete as C# does.
+        if (!hasParamsOverload && csharpCandidates.Count > 0
+            && csharpCandidates.All(candidate => candidate.Method is AstMethodDefinition
+                && CandidateRequiresConstantConversion(context, methodInv, argumentTypes, candidate)))
+            csharpCandidates.Clear();
+        var winners = BestCSharpCandidates(context, methodInv, argumentTypes, csharpCandidates);
+        // A type-name receiver (`Person.Create(name)`) binds the static factory.
+        // An instance host job of the same arity stays for `this.Create(...)`.
+        // When no static overload matches, the instance method remains so the
+        // VM still rejects an instance call on a type name.
+        if (winners.Count > 1 && IsTypeName(context.GetNodeReplacement(memberAccess.Value) ?? memberAccess.Value)) {
+            var staticWinners = winners.Where(static candidate => candidate.Method.IsStatic).ToList();
+            if (staticWinners.Count > 0)
+                winners = staticWinners;
+        }
         List<ITypeMethod> matches;
         bool paramsExpansion = false;
-        var hasParamsOverload = targetType.Methods.WithName(memberAccess.MemberName)
-            .Any(method => IsAstParamsMethod(method, out _));
-        if (!hasParamsOverload) {
-            // Non-params calls keep the existing target-type-system resolver, over the
-            // applicable methods from the most derived declaring type first (§12.8.10.2).
-            var applicable = new List<ITypeMethod>();
-            foreach (var method in targetType.Methods.WithName(memberAccess.MemberName)) {
-                if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out _))
-                    applicable.Add(method);
+        if (winners.Count == 1) {
+            matches = [winners[0].Method];
+            paramsExpansion = winners[0].Expanded;
+        }
+        else if (winners.Count > 1) {
+            if (context.GetMetadata<AmbiguousCallMarker>(methodInv) is null) {
+                context.SetMetadata(methodInv, AmbiguousCallMarker.Instance);
+                context.ReportError(methodInv,
+                    $"the call to '{memberAccess.MemberName}' is ambiguous between {winners.Count} overloads (C# CS0121).",
+                    "CS0121");
             }
-            var mostDerived = MostDerivedApplicableMethods(applicable, context.TypeSystem);
-            var comparable = new List<CallCandidate>();
-            foreach (var method in mostDerived) {
-                if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var candidate)
-                    && LegacyParameterScore(context, candidate, methodInv.Arguments, argumentTypes) is not null)
-                    comparable.Add(candidate);
-            }
-            var narrowed = PreferNumericBetterConversionTargets(context, argumentTypes, comparable);
-            matches = SelectNormalMatches(context, methodInv.Arguments, argumentTypes, narrowed);
+            return null;
         }
         else {
-            var candidatesByMethod = new List<(ITypeMethod Method, List<CallCandidate> Candidates)>();
-            foreach (var method in targetType.Methods.WithName(memberAccess.MemberName)) {
-                var forms = new List<CallCandidate>();
-                if (method is AstMethodDefinition astMethod)
-                    forms.AddRange(CSharpMethodCandidates(context, astMethod, methodInv, argumentTypes));
-                else if (TryBuildNormalMethodCandidate(context, method, methodInv, argumentTypes, out var normal))
-                    forms.Add(normal);
-                if (forms.Count > 0)
-                    candidatesByMethod.Add((method, forms));
-            }
-            var mostDerived = MostDerivedApplicableMethods(
-                candidatesByMethod.Select(static item => item.Method), context.TypeSystem);
-            var csharpCandidates = new List<CallCandidate>();
-            foreach (var (method, forms) in candidatesByMethod) {
-                if (!mostDerived.Any(surviving => ReferenceEquals(surviving, method)))
-                    continue;
-                foreach (var candidate in forms) {
-                    if (!csharpCandidates.Any(existing =>
-                        ReferenceEquals(existing.Method, candidate.Method) && existing.Expanded == candidate.Expanded))
-                        csharpCandidates.Add(candidate);
-                }
-            }
-            var winners = BestCSharpCandidates(context, methodInv, argumentTypes, csharpCandidates);
-            if (winners.Count == 1) {
-                matches = [winners[0].Method];
-                paramsExpansion = winners[0].Expanded;
-            }
-            else if (winners.Count > 1) {
-                if (context.GetMetadata<AmbiguousCallMarker>(methodInv) is null) {
-                    context.SetMetadata(methodInv, AmbiguousCallMarker.Instance);
-                    context.ReportError(methodInv,
-                        $"the call to '{memberAccess.MemberName}' is ambiguous between {winners.Count} overloads (C# CS0121).",
-                        "CS0121");
-                }
-                return null;
-            }
-            else {
-                matches = [];
-            }
+            matches = [];
         }
 
         // A lambda argument's natural type is its Func/Action shape, not the
@@ -1537,6 +1713,151 @@ internal static class MethodInvocationSemanticResolver {
                 context.SetMetadata(methodInv, new ParamsExpansionMetadata(true));
             return method;
         }
+    }
+
+    internal static bool HasResolutionFailure(AnalysisContext context, Node node) =>
+        context.GetMetadata<CallResolutionFailureMarker>(node) is not null;
+
+    private static void ReportResolutionFailure(
+        AnalysisContext context, Node node, string message, string? code) {
+        if (context.GetMetadata<CallResolutionFailureMarker>(node) is not null)
+            return;
+        context.SetMetadata(node, CallResolutionFailureMarker.Instance);
+        context.ReportError(node, message, code);
+    }
+
+    /// <summary>Closes a generic method candidate with explicit type arguments or inferred ones, then builds its
+    /// applicable call forms. A generic candidate whose type arguments cannot be closed contributes no forms and
+    /// records why; the caller reports that reason only when no candidate survives.</summary>
+    private static bool TryResolveGenericCandidate(
+        AnalysisContext context, ITypeMethod method, Invoke invoke, ITypeDefinition?[] argumentTypes,
+        ITypeDefinition[]? explicitTypeArguments, List<CallCandidate> forms,
+        out string? failure, out string? failureCode) {
+        failure = null;
+        failureCode = null;
+        var markers = GenericParameterMarkers(context, method);
+        if (markers is null) {
+            failure = $"cannot resolve the generic parameters of method '{method.Name}'.";
+            failureCode = "CS0411";
+            return false;
+        }
+        if (explicitTypeArguments is { Length: > 0 }) {
+            if (explicitTypeArguments.Length != markers.Count) {
+                failure = $"method '{method.Name}' has {markers.Count} type parameter(s) but {explicitTypeArguments.Length} type argument(s) were supplied.";
+                failureCode = "CS0305";
+                return false;
+            }
+            if (CloseGenericCandidate(context, method, invoke, argumentTypes, explicitTypeArguments,
+                    forms, expandedOnly: false, out failure))
+                return true;
+            failureCode = method is ClrMethod ? "CS0452" : "CS0305";
+            return false;
+        }
+        var parameters = method.Parameters.ToArray();
+        var isParams = method is AstMethodDefinition && IsAstParamsMethod(method, out var syntaxParameters)
+            && syntaxParameters.Count > 0;
+        var shapeTried = false;
+        string? lastFailure = null;
+        var normalShapeValid = invoke.Arguments.Length <= parameters.Length;
+        if (normalShapeValid) {
+            shapeTried = true;
+            var normalParameterTypes = new ITypeDefinition[invoke.Arguments.Length];
+            for (var i = 0; i < invoke.Arguments.Length; i++)
+                normalParameterTypes[i] = parameters[i].ParameterTypeDefinition;
+            if (TryInfer(context, markers, normalParameterTypes, argumentTypes, out var inferred, out var failureReason)) {
+                if (CloseGenericCandidate(context, method, invoke, argumentTypes, inferred!, forms,
+                        expandedOnly: false, out var closeFailure)) {
+                    if (forms.Count > 0 || !isParams)
+                        return true;
+                }
+                else {
+                    lastFailure = closeFailure;
+                }
+            }
+            else {
+                lastFailure = failureReason;
+            }
+        }
+        if (isParams) {
+            shapeTried = true;
+            var fixedCount = parameters.Length - 1;
+            var paramsType = parameters[^1].ParameterTypeDefinition;
+            var elementType = context.TypeSystem.ElementType(paramsType);
+            if (elementType is not null) {
+                var expandedTypes = new ITypeDefinition[invoke.Arguments.Length];
+                for (var i = 0; i < invoke.Arguments.Length; i++)
+                    expandedTypes[i] = i < fixedCount && i < parameters.Length
+                        ? parameters[i].ParameterTypeDefinition
+                        : elementType;
+                if (TryInfer(context, markers, expandedTypes, argumentTypes, out var inferredExpanded, out var failureReason)) {
+                    if (CloseGenericCandidate(context, method, invoke, argumentTypes, inferredExpanded!, forms,
+                            expandedOnly: true, out var closeFailure))
+                        return true;
+                    lastFailure = closeFailure;
+                }
+                else {
+                    lastFailure = failureReason;
+                }
+            }
+        }
+        if (!shapeTried)
+            return true;
+        failure = lastFailure ?? $"type arguments for method '{method.Name}' could not be inferred from the given arguments.";
+        failureCode = "CS0411";
+        return false;
+    }
+
+    private static IReadOnlyList<ITypeDefinition>? GenericParameterMarkers(AnalysisContext context, ITypeMethod method) {
+        if (method is AstMethodDefinition ast)
+            return ast.GenericParameterTypes;
+        if (method is ClrMethod clr && clr.MethodInfo.IsGenericMethod) {
+            var arguments = clr.MethodInfo.GetGenericArguments();
+            var markers = new ITypeDefinition[arguments.Length];
+            for (var i = 0; i < arguments.Length; i++) {
+                if (context.TypeSystem.ClrDefinitionOf(arguments[i]) is not { } marker)
+                    return null;
+                markers[i] = marker;
+            }
+            return markers;
+        }
+        return null;
+    }
+
+    private static bool TryInfer(
+        AnalysisContext context, IReadOnlyList<ITypeDefinition> markers,
+        IReadOnlyList<ITypeDefinition> parameterTypes, IReadOnlyList<ITypeDefinition?> argumentTypes,
+        out IReadOnlyList<ITypeDefinition>? inferred, out string? failure) {
+        inferred = null;
+        failure = null;
+        if (context.TypeSystem.Rule<IGenericMethodInferenceRules>() is not { } rules) {
+            failure = "the target type system has no generic method type-argument inference rule.";
+            return false;
+        }
+        inferred = rules.InferTypeArguments(context.TypeSystem, markers, parameterTypes, argumentTypes, out failure);
+        return inferred is not null;
+    }
+
+    private static bool CloseGenericCandidate(
+        AnalysisContext context, ITypeMethod method, Invoke invoke, ITypeDefinition?[] argumentTypes,
+        IReadOnlyList<ITypeDefinition> typeArguments, List<CallCandidate> forms, bool expandedOnly,
+        out string? failure) {
+        failure = null;
+        if (context.TypeSystem.Rule<IGenericMethodInferenceRules>() is not { } rules) {
+            failure = "the target type system has no generic method type-argument inference rule.";
+            return false;
+        }
+        var closed = rules.CloseGenericMethod(context.TypeSystem, method, typeArguments, out failure);
+        if (closed is null)
+            return false;
+        if (closed is AstMethodDefinition astClosed) {
+            foreach (var candidate in CSharpMethodCandidates(context, astClosed, invoke, argumentTypes))
+                if (!expandedOnly || candidate.Expanded)
+                    forms.Add(candidate);
+            return true;
+        }
+        if (!expandedOnly && TryBuildNormalMethodCandidate(context, closed, invoke, argumentTypes, out var normal))
+            forms.Add(normal);
+        return true;
     }
 
     /// <summary>C# method invocation (§12.8.10.2): the applicable candidate methods from
@@ -1690,10 +2011,17 @@ internal static class MethodInvocationSemanticResolver {
             is { Kind: ConversionOperatorKind.Implicit };
     }
 
+    private static bool NeedsConstantConversion(
+        AnalysisContext context, Node argument, ITypeDefinition parameterType, ITypeDefinition? argumentType) =>
+        argumentType is not null
+        && !HasImplicitConversion(context, argumentType, parameterType)
+        && ConversionRules.Classify(context.TypeSystem, argumentType, parameterType, explicitAllowed: false,
+            ConversionRules.ConstantValueOf(context, argument)).Exists;
+
     internal static bool IsApplicableArgument(
         AnalysisContext context, Node argument, ITypeDefinition parameterType, ITypeDefinition? argumentType) {
         if (argument is Constant { Value: null })
-            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(parameterType);
+            return SyntaxTypeCompatibilityAnalyzer.AcceptsNull(context.TypeSystem, parameterType);
         if (argumentType is null)
             return false;
         return HasImplicitConversion(context, argumentType, parameterType)
@@ -1702,181 +2030,16 @@ internal static class MethodInvocationSemanticResolver {
     }
 
     /// <summary>C#'s better conversion target (§12.6.4): T1 is better than T2 when an
-    /// implicit conversion T1 → T2 exists but not T2 → T1.</summary>
+    /// implicit conversion T1 → T2 exists but not T2 → T1, or for two numeric targets
+    /// by the signed/unsigned ordering (§12.6.4.7).</summary>
     internal static int BetterConversionTarget(
-        AnalysisContext context, ITypeDefinition first, ITypeDefinition second) {
-        if (TypeDefinitionExtensions.IsSameType(first, second))
-            return 0;
-        var firstToSecond = HasImplicitConversion(context, first, second);
-        var secondToFirst = HasImplicitConversion(context, second, first);
-        if (firstToSecond && !secondToFirst)
-            return 1;
-        if (secondToFirst && !firstToSecond)
-            return -1;
-        return 0;
-    }
+        AnalysisContext context, ITypeDefinition first, ITypeDefinition second) =>
+        context.TypeSystem.CompareConversionTargets(first, second);
 
-    /// <summary>C#'s better conversion target (§12.6.4.7) for numeric targets only: an
-    /// implicit conversion T1 → T2 (through <see cref="ConversionRules"/>) makes T1 better,
-    /// and between a signed and an unsigned integral target the signed one wins when its
-    /// width does not exceed the unsigned one's (long over ulong, int over uint).</summary>
-    private static int CompareNumericBetterConversionTarget(
-        AnalysisContext context, ITypeDefinition first, ITypeDefinition second) {
-        var system = context.TypeSystem;
-        if (system.NullableOf(first) is not null || system.NullableOf(second) is not null)
-            return 0;
-        if (system.Rule<ITypeShapeRules>() is not { } shapes)
-            return 0;
-        var firstShape = shapes.ShapeOf(first);
-        var secondShape = shapes.ShapeOf(second);
-        if (!IsNumericTargetShape(firstShape) || !IsNumericTargetShape(secondShape))
-            return 0;
-        var firstToSecond = ConversionRules.Classify(system, first, second, explicitAllowed: false).Exists;
-        var secondToFirst = ConversionRules.Classify(system, second, first, explicitAllowed: false).Exists;
-        if (firstToSecond && !secondToFirst)
-            return 1;
-        if (secondToFirst && !firstToSecond)
-            return -1;
-        if (!firstToSecond && !secondToFirst) {
-            if (IsSignedIntegralShape(firstShape) && IsUnsignedIntegralShape(secondShape)
-                && IntegralWidth(firstShape) <= IntegralWidth(secondShape))
-                return 1;
-            if (IsUnsignedIntegralShape(firstShape) && IsSignedIntegralShape(secondShape)
-                && IntegralWidth(secondShape) <= IntegralWidth(firstShape))
-                return -1;
-        }
-        return 0;
-    }
-
-    private static bool IsNumericTargetShape(PrimitiveShape? shape) => shape is
-        PrimitiveShape.Character or PrimitiveShape.SByte or PrimitiveShape.Byte
-        or PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Int32 or PrimitiveShape.UInt32
-        or PrimitiveShape.Int64 or PrimitiveShape.UInt64 or PrimitiveShape.NativeInt or PrimitiveShape.NativeUInt
-        or PrimitiveShape.Float32 or PrimitiveShape.Float64 or PrimitiveShape.Decimal;
-
-    private static bool IsSignedIntegralShape(PrimitiveShape? shape) =>
-        shape is PrimitiveShape.SByte or PrimitiveShape.Int16 or PrimitiveShape.Int32 or PrimitiveShape.Int64;
-
-    private static bool IsUnsignedIntegralShape(PrimitiveShape? shape) =>
-        shape is PrimitiveShape.Byte or PrimitiveShape.UInt16 or PrimitiveShape.UInt32 or PrimitiveShape.UInt64;
-
-    private static int IntegralWidth(PrimitiveShape? shape) => shape switch {
-        PrimitiveShape.SByte or PrimitiveShape.Byte => 1,
-        PrimitiveShape.Int16 or PrimitiveShape.UInt16 or PrimitiveShape.Character => 2,
-        PrimitiveShape.Int32 or PrimitiveShape.UInt32 => 4,
-        PrimitiveShape.Int64 or PrimitiveShape.UInt64 => 8,
-        _ => 0,
-    };
-
-    /// <summary>Drops a candidate when another applicable candidate's numeric parameter
-    /// targets are better by §12.6.4.7 for every differing argument and equal for the rest.</summary>
-    private static List<CallCandidate> PreferNumericBetterConversionTargets(
-        AnalysisContext context, ITypeDefinition?[] argumentTypes, List<CallCandidate> candidates) {
-        if (candidates.Count <= 1)
-            return candidates;
-        var kept = new List<CallCandidate>(candidates.Count);
-        foreach (var candidate in candidates) {
-            var dominated = false;
-            foreach (var other in candidates) {
-                if (ReferenceEquals(other, candidate))
-                    continue;
-                if (NumericCandidateBetter(context, argumentTypes, other, candidate)) {
-                    dominated = true;
-                    break;
-                }
-            }
-            if (!dominated)
-                kept.Add(candidate);
-        }
-        return kept.Count == 0 ? candidates : kept;
-    }
-
-    private static bool NumericCandidateBetter(
-        AnalysisContext context, ITypeDefinition?[] argumentTypes,
-        CallCandidate first, CallCandidate second) {
-        var firstTypes = first.ArgumentParameterTypes;
-        var secondTypes = second.ArgumentParameterTypes;
-        if (firstTypes.Length != secondTypes.Length)
-            return false;
-        var better = false;
-        for (var i = 0; i < firstTypes.Length; i++) {
-            var firstType = firstTypes[i];
-            var secondType = secondTypes[i];
-            if (TypeDefinitionExtensions.IsSameType(firstType, secondType))
-                continue;
-            if (!IsNumericTargetType(context, firstType) || !IsNumericTargetType(context, secondType))
-                return false;
-            var comparison = 0;
-            if (argumentTypes[i] is { } argumentType) {
-                var firstExact = TypeDefinitionExtensions.IsSameType(firstType, argumentType);
-                var secondExact = TypeDefinitionExtensions.IsSameType(secondType, argumentType);
-                if (firstExact != secondExact)
-                    comparison = firstExact ? 1 : -1;
-            }
-            if (comparison == 0)
-                comparison = CompareNumericBetterConversionTarget(context, firstType, secondType);
-            if (comparison <= 0)
-                return false;
-            better = true;
-        }
-        return better;
-    }
-
-    private static bool IsNumericTargetType(AnalysisContext context, ITypeDefinition type) =>
-        context.TypeSystem.NullableOf(type) is null
-        && context.TypeSystem.Rule<ITypeShapeRules>()?.ShapeOf(type) is { } shape
-        && IsNumericTargetShape(shape);
-
-    /// <summary>The existing tier score (0 exact, 1 assignable or declared implicit, 2 a
-    /// conversion with no method or a constant conversion) over the surviving candidates.</summary>
-    private static List<ITypeMethod> SelectNormalMatches(
-        AnalysisContext context, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes,
-        List<CallCandidate> candidates) {
-        if (candidates.Count == 0)
-            return [];
-        var bestScore = int.MaxValue;
-        var best = new List<ITypeMethod>();
-        foreach (var candidate in candidates) {
-            if (LegacyParameterScore(context, candidate, arguments, argumentTypes) is not { } score)
-                continue;
-            if (score < bestScore) {
-                bestScore = score;
-                best = [candidate.Method];
-            }
-            else if (score == bestScore) {
-                best.Add(candidate.Method);
-            }
-        }
-        return best;
-    }
-
-    private static int? LegacyParameterScore(
-        AnalysisContext context, CallCandidate candidate, IReadOnlyList<Node> arguments,
-        ITypeDefinition?[] argumentTypes) {
-        var system = context.TypeSystem;
-        var score = 0;
-        for (var i = 0; i < candidate.ArgumentParameterTypes.Length && i < arguments.Count; i++) {
-            var parameter = candidate.ArgumentParameterTypes[i];
-            var argumentType = argumentTypes[i];
-            if (argumentType is null)
-                return null;
-            if (TypeDefinitionExtensions.IsSameType(parameter, argumentType))
-                continue;
-            if (parameter.IsAssignableFrom(argumentType, system)) {
-                score++;
-                continue;
-            }
-            if (TypeDefinitionExtensions.ConversionInto(parameter, argumentType, system) is { Kind: ConversionOperatorKind.Implicit }) {
-                score += 2;
-                continue;
-            }
-            // The tier score keeps the old applicability: a constant-only conversion (int constant
-            // into uint/byte) does not score here, module methods included (#1290); the numeric
-            // better-target rule ranks the candidates that survive this score.
-            return null;
-        }
-        return score;
-    }
+    private static bool CandidateRequiresConstantConversion(
+        AnalysisContext context, Invoke invoke, ITypeDefinition?[] argumentTypes, CallCandidate candidate) =>
+        Enumerable.Range(0, invoke.Arguments.Length).Any(i =>
+            NeedsConstantConversion(context, invoke.Arguments[i], candidate.ArgumentParameterTypes[i], argumentTypes[i]));
 
     private static int CompareArgumentConversion(
         AnalysisContext context, Node argument, ITypeDefinition? argumentType,
@@ -2171,6 +2334,9 @@ internal static class MethodInvocationSemanticResolver {
         IReadOnlyList<Node> arguments) {
         var applicable = new List<(ITypeMethod Candidate, int Score)>();
         foreach (var candidate in targetType.Methods.WithName(name)) {
+            if (!MethodInvocationSemanticResolver.IsCallableMethod(candidate)
+                || candidate is ClrMethod { MethodInfo.ContainsGenericParameters: true })
+                continue;
             if (LambdaOverloadScore(context, candidate, arguments) is { } score)
                 applicable.Add((candidate, score));
         }
@@ -2273,7 +2439,7 @@ internal static class ConstructorInvocationSemanticResolver {
     private sealed record ConstructorCandidate(
         ITypeConstructor Constructor, bool Expanded, ITypeDefinition[] ArgumentParameterTypes,
         int DeclaredParameterCount, bool UsesDefaultArguments);
-    private sealed record AmbiguousConstructorMarker : IAnalysisMetadata {
+    internal sealed record AmbiguousConstructorMarker : IAnalysisMetadata {
         public static readonly AmbiguousConstructorMarker Instance = new();
     }
 
@@ -2291,6 +2457,16 @@ internal static class ConstructorInvocationSemanticResolver {
         AnalysisContext context, ITypeDefinition? targetType, IReadOnlyList<Node> arguments, Node? at = null) =>
         ResolveConstructorCore(context, targetType, arguments, at, out _);
 
+    /// <summary>Resolve a constructor for a target-typed node once its target type is known, and
+    /// publish the params-expansion fact the conversion pass reads.</summary>
+    public static ITypeConstructor? ResolveConstructorForNode(
+        AnalysisContext context, ITypeDefinition? targetType, IReadOnlyList<Node> arguments, Node at) {
+        var constructor = ResolveConstructorCore(context, targetType, arguments, at, out var expanded);
+        if (constructor is not null)
+            context.SetMetadata(at, new ParamsExpansionMetadata(expanded));
+        return constructor;
+    }
+
     private static ITypeConstructor? ResolveConstructorCore(
         AnalysisContext context, ITypeDefinition? targetType, IReadOnlyList<Node> arguments,
         Node? at, out bool paramsExpanded) {
@@ -2307,25 +2483,24 @@ internal static class ConstructorInvocationSemanticResolver {
             argumentTypes[i] = context.GetResolvedType(arguments[i]);
         }
 
-        var baseline = ResolveNormalConstructor(context, targetType, arguments, argumentTypes);
-        var hasParamsConstructor = targetType.Constructors.OfType<AstConstructorDefinition>()
-            .Any(constructor => constructor.Definition.Parameters is { Count: > 0 } syntax
-                && syntax[^1].Modifier == ParameterModifier.Params);
-        if (!hasParamsConstructor)
-            return baseline;
+        var astConstructors = targetType.Constructors.OfType<AstConstructorDefinition>().ToArray();
+        var hasUntypedNonLiteral = false;
+        for (var i = 0; i < argumentTypes.Length; i++) {
+            if (argumentTypes[i] is null && arguments[i] is not Constant { Value: null }) {
+                hasUntypedNonLiteral = true;
+                break;
+            }
+        }
+        if (astConstructors.Length == 0 || hasUntypedNonLiteral)
+            return ResolveNormalConstructor(context, targetType, arguments, argumentTypes, at);
 
         var candidates = new List<ConstructorCandidate>();
-        foreach (var constructor in targetType.Constructors.OfType<AstConstructorDefinition>()) {
+        foreach (var constructor in astConstructors) {
             foreach (var item in CSharpConstructorCandidates(context, constructor, arguments, argumentTypes)) {
                 if (!candidates.Any(existing =>
                     ReferenceEquals(existing.Constructor, constructor) && existing.Expanded == item.Expanded))
                     candidates.Add(item);
             }
-        }
-        if (baseline is not null && baseline is not AstConstructorDefinition
-            && TryBuildNormalConstructorCandidate(context, baseline, arguments, argumentTypes, out var normal)
-            && !candidates.Any(existing => ReferenceEquals(existing.Constructor, baseline) && !existing.Expanded)) {
-            candidates.Add(normal);
         }
 
         var winners = candidates
@@ -2355,13 +2530,25 @@ internal static class ConstructorInvocationSemanticResolver {
     }
 
     private static ITypeConstructor? ResolveNormalConstructor(
-        AnalysisContext context, ITypeDefinition targetType, IReadOnlyList<Node> arguments, ITypeDefinition?[] argumentTypes) {
+        AnalysisContext context, ITypeDefinition targetType, IReadOnlyList<Node> arguments,
+        ITypeDefinition?[] argumentTypes, Node? at) {
         var incomplete = argumentTypes.Any(type => type is null);
         if (!incomplete) {
             var complete = new ITypeDefinition[argumentTypes.Length];
             for (var i = 0; i < argumentTypes.Length; i++)
                 complete[i] = argumentTypes[i]!;
-            return targetType.FindMatchingConstructors(complete, context.TypeSystem).FirstOrDefault();
+            var matches = targetType.FindMatchingConstructors(complete, context.TypeSystem).ToList();
+            if (matches.Count == 1)
+                return matches[0];
+            if (matches.Count > 1 && at is not null) {
+                if (context.GetMetadata<AmbiguousConstructorMarker>(at) is null) {
+                    context.SetMetadata(at, AmbiguousConstructorMarker.Instance);
+                    context.ReportError(at,
+                        $"the constructor call on '{targetType.Name}' is ambiguous between {matches.Count} overloads (C# CS0121).",
+                        "CS0121");
+                }
+            }
+            return null;
         }
         return MatchIncompleteConstructor(context.TypeSystem, targetType, arguments, argumentTypes);
     }
@@ -2463,6 +2650,8 @@ internal static class ConstructorInvocationSemanticResolver {
         var bestScore = int.MaxValue;
         var ties = 0;
         foreach (var constructor in targetType.Constructors) {
+            if (!MethodInvocationSemanticResolver.IsAccessibleMember(constructor))
+                continue;
             if (!TryScoreConstructor(system, constructor, arguments, argumentTypes, out var score))
                 continue;
             if (score < bestScore) {
@@ -2492,7 +2681,7 @@ internal static class ConstructorInvocationSemanticResolver {
         for (var i = 0; i < argumentTypes.Length; i++) {
             var paramType = parameters[i].ParameterTypeDefinition;
             if (arguments[i] is Constant { Value: null }) {
-                if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(paramType))
+                if (!SyntaxTypeCompatibilityAnalyzer.AcceptsNull(system, paramType))
                     return false;
                 score++;
                 continue;

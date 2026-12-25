@@ -503,6 +503,11 @@ public static partial class AbiEmitter {
             PopCount pc => EmitPopCount(pc, ctx),
             Member m => EmitMember(m, ctx),
             TypeIs t => EmitTypeIs(t, ctx),
+            IsPattern ip => EmitIsPattern(ip, ctx),
+            Poly.AbstractSyntax.Nodes.SwitchExpression se => EmitSwitchExpression(se, ctx),
+            DiscardPattern or ConstantPattern or RelationalPattern or TypePattern or VarPattern
+                or LogicalPattern or PropertyPattern or SlicePattern or ListPattern =>
+                throw new VmCompileRejectedException($"pattern node '{node.GetType().Name}' is only valid inside a pattern match.", at: node),
             Return r => Statement(ctx, () => EmitReturn(r, ctx)),
             IfStatement ifStmt => Statement(ctx, () => EmitIfStatement(ifStmt, ctx)),
             WhileLoop wl => Statement(ctx, () => EmitWhileLoop(wl, ctx)),
@@ -533,6 +538,8 @@ public static partial class AbiEmitter {
             Invoke inv => EmitInvoke(inv, ctx),
             InterpolatedString interp => EmitInterpolatedString(interp, ctx),
             New n => EmitNew(n, ctx),
+            TargetTypedNew n => EmitNewCore(n, n.Arguments, null, ctx),
+            CollectionExpression n => EmitCollectionExpression(n, ctx),
             NewArray n => EmitNewArray(n, ctx),
             IndexAccess n => EmitIndexAccess(n, ctx),
             StridedSetBits ssb => EmitStridedSetBits(ssb, ctx),
@@ -575,41 +582,63 @@ public static partial class AbiEmitter {
             RingCodec.Box(Convert(Constant(c.Value), typeof(object)), ctx.HeapLocal));
     }
 
-    private static bool IsOwnGenericFactoryForwarding(New n, AstTypeDefinition created, Context ctx) =>
-        n.Arguments.Length > 0
+    private static bool IsOwnGenericFactoryForwarding(Node n, IReadOnlyList<Node> arguments, AstTypeDefinition created, Context ctx) =>
+        arguments.Count > 0
         && created.Syntax.GenericParameters is { Count: > 0 } parameters
-        && n.Arguments.All(argument => argument is Parameter parameter
+        && arguments.All(argument => argument is Parameter parameter
             && ctx.Analysis?.GetResolvedType(parameter) is { } parameterType
             && parameters.Any(generic => string.Equals(generic.Name, parameterType.Name, StringComparison.Ordinal)));
 
     private static Value CompileMemberReceiver(Node receiver, Context ctx) =>
         receiver is BaseConstructorInvocationNode ? CompileNode(new ThisReference(), ctx) : CompileNode(receiver, ctx);
 
-    private static Expression EmitNew(New n, Context ctx) {
-        if (ctx.Analysis?.GetResolvedType(n) is AstTypeDefinition { Form: TypeDeclarationForm.Class } created
+    private static Expression EmitNew(New n, Context ctx) =>
+        EmitNewCore(n, n.Arguments, n.Type, ctx);
+
+    private static Expression EmitNewCore(Node n, IReadOnlyList<Node> arguments, Node? typeSyntax, Context ctx) {
+        var created = ctx.Analysis?.GetResolvedType(n) as AstTypeDefinition;
+        if (created is not null
+            && created.HasOpenTypeArguments
+            && ctx.ClosedMethodType is { IsClosedGeneric: true } closedMethod
+            && typeSyntax is not null) {
+            try {
+                if (closedMethod.TryResolveType(typeSyntax) is AstTypeDefinition substituted
+                    && !substituted.HasOpenTypeArguments)
+                    created = substituted;
+            }
+            catch (InvalidOperationException) { }
+            catch (ArgumentException) { }
+        }
+        if (created is { Form: TypeDeclarationForm.Class }
             && (created.HasForeignOpenTypeArguments
-                || (created.HasOpenTypeArguments && !IsOwnGenericFactoryForwarding(n, created, ctx))))
+                || (created.HasOpenTypeArguments && !IsOwnGenericFactoryForwarding(n, arguments, created, ctx))))
             throw new VmCompileRejectedException(
                 $"cannot construct '{created.FullName}' over an open type parameter.", at: n);
         var resolved = ctx.Analysis?.GetResolvedMember(n);
-        if (resolved is AstConstructorDefinition astCtor)
-            return EmitAstNew(n, astCtor, ctx);
+        if (resolved is AstConstructorDefinition astCtor) {
+            if (created is not null
+                && !ReferenceEquals(astCtor.DeclaringTypeDefinition, created)
+                && created.Constructors.OfType<AstConstructorDefinition>()
+                    .FirstOrDefault(candidate => ReferenceEquals(candidate.Definition, astCtor.Definition)) is { } closedCtor)
+                astCtor = closedCtor;
+            return EmitAstNew(n, typeSyntax, arguments, astCtor, ctx);
+        }
         if (resolved is AstCollectionParameterlessConstructor or AstCollectionCopyConstructor)
-            return EmitSyntheticCollection(n, (AstCollectionTypeDefinition)resolved.DeclaringTypeDefinition, ctx);
+            return EmitSyntheticCollection(n, arguments, (AstCollectionTypeDefinition)resolved.DeclaringTypeDefinition, ctx);
 
         ConstructorInfo? ctor = (resolved as ClrConstructor)?.ConstructorInfo;
-        Type? targetType = ctx.TryClrType(n);
+        Type? targetType = ctx.TryClrType(n) ?? (typeSyntax is null ? null : ctx.TryClrType(typeSyntax));
         if (ctor is not null) {
             var args = ctx.OpenRing();
-            int[] argSlots = new int[n.Arguments.Length];
-            for (int i = 0; i < n.Arguments.Length; i++)
-                argSlots[i] = args.Add(CompileNode(n.Arguments[i], ctx));
+            int[] argSlots = new int[arguments.Count];
+            for (int i = 0; i < arguments.Count; i++)
+                argSlots[i] = args.Add(CompileNode(arguments[i], ctx));
             var ctorParams = ctor.GetParameters();
             var ctorArgs = new Expression[ctorParams.Length];
             for (int i = 0; i < ctorParams.Length; i++) {
                 var paramType = ctorParams[i].ParameterType;
-                if (i < n.Arguments.Length) {
-                    ctorArgs[i] = ClrConstructorArgument(argSlots[i], n.Arguments[i], paramType, ctor, i, ctx);
+                if (i < arguments.Count) {
+                    ctorArgs[i] = ClrConstructorArgument(argSlots[i], arguments[i], paramType, ctor, i, ctx);
                 }
                 else if (ctorParams[i].HasDefaultValue) {
                     ctorArgs[i] = Constant(ctorParams[i].DefaultValue, paramType);
@@ -632,9 +661,9 @@ public static partial class AbiEmitter {
                     typeof(long));
             return args.Then(Assign(ctx.RingVar(slot), stored));
         }
-        var typeName = targetType?.Name ?? n.Type.ToString();
+        var typeName = targetType?.Name ?? typeSyntax?.ToString() ?? "type";
         throw new VmCompileRejectedException(
-            $"no matching constructor for {typeName} with {n.Arguments.Length} argument(s).");
+            $"no matching constructor for {typeName} with {arguments.Count} argument(s).", at: n);
     }
 
     /// <summary>
@@ -643,15 +672,15 @@ public static partial class AbiEmitter {
     /// <c>List&lt;T&gt;</c>. The instance is <c>List&lt;object&gt;</c> (or
     /// <c>HashSet&lt;object&gt;</c>), which <c>Add</c> finds by name.
     /// </summary>
-    private static Expression EmitSyntheticCollection(New n, AstCollectionTypeDefinition collection, Context ctx) {
+    private static Expression EmitSyntheticCollection(Node n, IReadOnlyList<Node> arguments, AstCollectionTypeDefinition collection, Context ctx) {
         var seq = new List<Expression>();
         Expression created;
-        if (n.Arguments.Length == 0) {
+        if (arguments.Count == 0) {
             created = Call(null, NewEmptyCollectionInfo, Constant((int)collection.Kind));
         }
         else {
             var ring = ctx.OpenRing();
-            int got = ring.Add(CompileNode(n.Arguments[0], ctx));
+            int got = ring.Add(CompileNode(arguments[0], ctx));
             seq.AddRange(ring.Steps);
             var source = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(ctx.RingVar(got), typeof(int)));
             created = Call(null, CopyCollectionInfo, Constant((int)collection.Kind), source);
@@ -693,12 +722,12 @@ public static partial class AbiEmitter {
 
     /// <summary>A compiled value as the CLR object stored in a synthetic list element of <paramref name="elementType"/>.</summary>
     private static Expression CollectionElementObject(
-        Node node, Expression word, ITypeDefinition elementType, Context ctx) {
+        Node node, Expression word, ITypeDefinition elementType, Context ctx, Type? sourceClr = null) {
         if (elementType is AstTypeDefinition or AstCollectionTypeDefinition)
             return RecordWordToObject(node, word, ctx);
         var clr = elementType.GetRuntimeType();
         if (clr is { IsValueType: true }) {
-            var source = ctx.ClrTypeOf(node) ?? clr;
+            var source = sourceClr ?? ctx.ClrTypeOf(node) ?? clr;
             return Convert(LocalType.Decode(word, source, clr, ctx.HeapLocal), typeof(object));
         }
         if (clr is not null && clr != typeof(object))
@@ -759,13 +788,14 @@ public static partial class AbiEmitter {
     /// The <c>new</c> result is the dictionary handle. A constructor
     /// <c>return</c> stays inside that function and is not the result.
     /// </summary>
-    private static Expression EmitAstNew(New n, AstConstructorDefinition astCtor, Context ctx) {
+    private static Expression EmitAstNew(Node n, Node? typeSyntax, IReadOnlyList<Node> arguments, AstConstructorDefinition astCtor, Context ctx) {
         var definition = astCtor.Definition;
         var parameters = definition.Parameters ?? [];
         var seq = new List<Expression>();
         var ctorExpanded = ctx.Analysis?.GetMetadata<ParamsExpansionMetadata>(n)?.Expanded ?? false;
-        var argumentPlan = EmitAstArguments(n, n.Arguments, parameters, astCtor.Parameters.ToArray(),
-            "constructor", seq, ctx, astCtor.DeclaringTypeDefinition as AstTypeDefinition, ctorExpanded);
+        var argumentPlan = EmitAstArguments(n, arguments, parameters, astCtor.Parameters.ToArray(),
+            "constructor", seq, ctx, astCtor.DeclaringTypeDefinition as AstTypeDefinition, ctorExpanded,
+            ctx.ClosedMethodType);
         var args = argumentPlan.Words;
 
         int slot = ctx.AllocSlot();
@@ -805,7 +835,7 @@ public static partial class AbiEmitter {
                 if (OwnerGenericParameterOf(parameters[i].TypeReference, syntaxType).IsErased)
                     obj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(args[i], typeof(int)));
                 else
-                    obj = RecordFrameWordValue(i < n.Arguments.Length ? n.Arguments[i] : null, args[i], declaredClr, ctx);
+                    obj = RecordFrameWordValue(i < arguments.Count ? arguments[i] : null, args[i], declaredClr, ctx);
                 seq.Add(Call(RecordSetMemberInfo, bagObj, Constant(parameters[i].Name), obj));
             }
         }
@@ -920,6 +950,150 @@ public static partial class AbiEmitter {
         var ignored = Variable(typeof(long), "_baseCtor");
         steps.Add(Assign(ignored, EmitCallFrame(ArrayIndex(Constant(baseTable), Constant(0)), inits, fnCtx)));
         return Block([ignored], steps);
+    }
+
+    private static readonly MethodInfo BuildCollectionArrayInfo = Ref.Method(
+        (Expression<Func<Type, bool[], object?[], object>>)((elementType, spreads, parts) =>
+            BuildCollectionArray(elementType, spreads, parts)));
+    private static readonly MethodInfo BuildCollectionListInfo = Ref.Method(
+        (Expression<Func<Type, bool[], object?[], object>>)((elementType, spreads, parts) =>
+            BuildCollectionList(elementType, spreads, parts)));
+
+    private static List<object?> FlattenCollectionParts(bool[] spreads, object?[] parts) {
+        var items = new List<object?>();
+        for (var i = 0; i < parts.Length; i++) {
+            if (i < spreads.Length && spreads[i]) {
+                if (parts[i] is not IEnumerable source)
+                    throw new InvalidOperationException("A collection spread source is not enumerable.");
+                foreach (var item in source)
+                    items.Add(item);
+            }
+            else {
+                items.Add(parts[i]);
+            }
+        }
+        return items;
+    }
+
+    private static long RawCollectionWord(object? item, Type elementType) {
+        if (item is null)
+            return 0L;
+        if (elementType == typeof(double))
+            return item is double d ? BitConverter.DoubleToInt64Bits(d)
+                : item is long bits ? bits
+                : BitConverter.DoubleToInt64Bits(System.Convert.ToDouble(item));
+        if (elementType == typeof(float))
+            return item is float f ? BitConverter.DoubleToInt64Bits(f)
+                : item is long fbits ? fbits
+                : BitConverter.DoubleToInt64Bits(System.Convert.ToDouble(item));
+        if (elementType == typeof(bool))
+            return System.Convert.ToBoolean(item) ? 1L : 0L;
+        if (elementType == typeof(char))
+            return System.Convert.ToUInt16(System.Convert.ToChar(item));
+        if (elementType == typeof(ulong))
+            return unchecked((long)System.Convert.ToUInt64(item));
+        if (elementType == typeof(uint))
+            return System.Convert.ToUInt32(item);
+        if (elementType == typeof(ushort))
+            return System.Convert.ToUInt16(item);
+        if (elementType == typeof(byte))
+            return System.Convert.ToByte(item);
+        if (elementType == typeof(sbyte))
+            return System.Convert.ToSByte(item);
+        if (elementType == typeof(short))
+            return System.Convert.ToInt16(item);
+        if (elementType == typeof(nint))
+            return item is nint ni ? ni : System.Convert.ToInt64(item);
+        if (elementType == typeof(nuint))
+            return unchecked((long)(nuint)(item is nuint nu ? nu : System.Convert.ToUInt64(item)));
+        return System.Convert.ToInt64(item);
+    }
+
+    private static object BuildCollectionArray(Type elementType, bool[] spreads, object?[] parts) {
+        var items = FlattenCollectionParts(spreads, parts);
+        if (elementType.IsValueType) {
+            var array = new long[items.Count];
+            for (var i = 0; i < items.Count; i++)
+                array[i] = RawCollectionWord(items[i], elementType);
+            return array;
+        }
+        var objects = new object?[items.Count];
+        for (var i = 0; i < items.Count; i++)
+            objects[i] = items[i];
+        return objects;
+    }
+
+    private static object BuildCollectionList(Type elementType, bool[] spreads, object?[] parts) {
+        var items = FlattenCollectionParts(spreads, parts);
+        var listType = typeof(List<>).MakeGenericType(elementType);
+        var list = (IList)Activator.CreateInstance(listType)!;
+        foreach (var item in items) {
+            if (elementType.IsValueType) {
+                object? value = item;
+                if (item is long raw && elementType != typeof(long)) {
+                    if (elementType == typeof(double)) value = BitConverter.Int64BitsToDouble(raw);
+                    else if (elementType == typeof(float)) value = (float)BitConverter.Int64BitsToDouble(raw);
+                    else if (elementType == typeof(int)) value = checked((int)raw);
+                    else if (elementType == typeof(uint)) value = checked((uint)raw);
+                    else if (elementType == typeof(bool)) value = raw != 0;
+                    else if (elementType == typeof(char)) value = (char)raw;
+                    else if (elementType == typeof(byte)) value = checked((byte)raw);
+                    else if (elementType == typeof(sbyte)) value = checked((sbyte)raw);
+                    else if (elementType == typeof(short)) value = checked((short)raw);
+                    else if (elementType == typeof(ushort)) value = checked((ushort)raw);
+                    else if (elementType == typeof(ulong)) value = unchecked((ulong)raw);
+                    else if (elementType == typeof(nint)) value = (nint)raw;
+                    else if (elementType == typeof(nuint)) value = (nuint)raw;
+                }
+                list.Add(value is null ? null : System.Convert.ChangeType(value, elementType));
+            }
+            else {
+                list.Add(item is null ? null : (elementType == typeof(object) || elementType.IsInstanceOfType(item)
+                    ? item : System.Convert.ChangeType(item, elementType)));
+            }
+        }
+        return list;
+    }
+
+    private static Expression EmitCollectionExpression(CollectionExpression expression, Context ctx) {
+        var target = ctx.Analysis?.GetResolvedType(expression)
+            ?? throw new VmCompileRejectedException("collection expression has no resolved target type.", at: expression);
+        var elementDefinition = ctx.Analysis!.TypeSystem.ElementType(target)
+            ?? throw new VmCompileRejectedException(
+                $"collection expression target type '{target.Name}' has no element type.", at: expression);
+        var elementClr = elementDefinition.GetRuntimeType();
+        var targetClr = target.GetRuntimeType();
+        var isArray = targetClr?.IsArray == true
+            || target is AstCollectionTypeDefinition { Kind: CollectionKind.Array };
+        var elementType = elementClr ?? typeof(object);
+        if (isArray && elementType.IsValueType && !RingCodec.IsInline(elementType))
+            throw new VmCompileRejectedException(
+                $"a collection expression array of '{elementType.Name}' is not supported.", at: expression);
+        var ring = ctx.OpenRing();
+        var slots = new List<int>();
+        var partNodes = new List<Node>();
+        var spreads = new bool[expression.Elements.Count];
+        for (var i = 0; i < expression.Elements.Count; i++) {
+            var element = expression.Elements[i];
+            spreads[i] = element.IsSpread;
+            slots.Add(ring.Add(CompileNode(element.Value, ctx)));
+            partNodes.Add(element.Value);
+        }
+        var partExpressions = new Expression[slots.Count];
+        for (var i = 0; i < slots.Count; i++) {
+            var word = ctx.RingVar(slots[i]);
+            var value = RecordWordToObject(partNodes[i], word, ctx);
+            partExpressions[i] = Convert(value, typeof(object));
+        }
+        var partsArray = NewArrayInit(typeof(object), partExpressions);
+        var spreadArray = Constant(spreads, typeof(bool[]));
+        Expression built = isArray
+            ? Call(null, BuildCollectionArrayInfo, Constant(elementType, typeof(Type)), spreadArray, partsArray)
+            : Call(null, BuildCollectionListInfo, Constant(elementType, typeof(Type)), spreadArray, partsArray);
+        int slot = ctx.AllocSlot();
+        ctx.RingDepth = slot + 1;
+        var handle = Call(ctx.HeapLocal, HeapAllocate, Convert(built, typeof(object)));
+        return ring.Then(Assign(ctx.RingVar(slot), Convert(handle, typeof(long))));
     }
 
     private static Expression EmitNewArray(NewArray n, Context ctx) =>
@@ -1243,8 +1417,18 @@ public static partial class AbiEmitter {
         if (value.Type == nullable)
             return value;
         var underlying = Nullable.GetUnderlyingType(nullable)!;
-        if (Nullable.GetUnderlyingType(value.Type) is not null || value.Type == underlying)
-            return Convert(LocalType.AsWordType(value), nullable);
+        if (Nullable.GetUnderlyingType(value.Type) is not null) {
+            var local = Variable(value.Type, "_nullable");
+            var present = ConvertScalar(Property(local, "Value"), underlying, node);
+            return Block([local],
+                Assign(local, value),
+                Condition(Property(local, "HasValue"), Convert(present, nullable), Default(nullable)));
+        }
+        var sourceClr = ctx.ClrTypeOf(node);
+        if (sourceClr is not null && Nullable.GetUnderlyingType(sourceClr) is not null)
+            return RingCodec.FromFrame(value, sourceClr, nullable, ctx.HeapLocal);
+        if (value.Type == underlying)
+            return Convert(ConvertScalar(value, underlying, node), nullable);
         value = RingCodec.FromFrame(value, UnderlyingOf(node, value, ctx) ?? value.Type, underlying, ctx.HeapLocal);
         return value.Type == nullable ? value : Convert(value, nullable);
     }
@@ -1598,8 +1782,8 @@ public static partial class AbiEmitter {
             var resultType = AnalysisClrOf(n, ctx) ?? Nullable.GetUnderlyingType(leftAnalysis!)!;
             var right = ConvertOperandTo(n.RightHandValue, rightRead, resultType, ctx);
             Expression whenPresent = Nullable.GetUnderlyingType(resultType) is { } resultUnderlying
-                ? Convert(ConvertScalar(Property(tmp, "Value"), resultUnderlying), resultType)
-                : ConvertScalar(Property(tmp, "Value"), resultType);
+                ? Convert(ConvertScalar(Property(tmp, "Value"), resultUnderlying, n), resultType)
+                : ConvertScalar(Property(tmp, "Value"), resultType, n);
             return Block(
                 leftCompiled.Code,
                 Assign(tmp, leftTyped),
@@ -1637,8 +1821,8 @@ public static partial class AbiEmitter {
             using var coal = ctx.LeaseHelper(leftAnalysis, "_coal");
             var leftLocal = coal.Local;
             Expression whenPresent = Nullable.GetUnderlyingType(resultType) is { } resultUnderlying
-                ? Convert(ConvertScalar(Property(leftLocal, "Value"), resultUnderlying), resultType)
-                : ConvertScalar(Property(leftLocal, "Value"), resultType);
+                ? Convert(ConvertScalar(Property(leftLocal, "Value"), resultUnderlying, n), resultType)
+                : ConvertScalar(Property(leftLocal, "Value"), resultType, n);
             return Block(Assign(leftLocal, leftTyped),
                 Condition(Property(leftLocal, "HasValue"), whenPresent, right));
         }
@@ -1683,10 +1867,12 @@ public static partial class AbiEmitter {
             GreaterThan n => CompileCompareTest(n.LeftHandValue, n.RightHandValue, GreaterThan, ctx),
             GreaterThanOrEqual n => CompileCompareTest(n.LeftHandValue, n.RightHandValue, GreaterThanOrEqual, ctx),
             Not n => Not(CompileConditionAsBool(n.Value, ctx)),
-            And n => AndAlso(CompileConditionAsBool(n.LeftHandValue, ctx),
-                CompileConditionAsBool(n.RightHandValue, ctx)),
-            Or n => OrElse(CompileConditionAsBool(n.LeftHandValue, ctx),
-                CompileConditionAsBool(n.RightHandValue, ctx)),
+            And n => WithPatternVariables(n, ctx, () => AndAlso(
+                CompileConditionAsBool(n.LeftHandValue, ctx),
+                CompileConditionAsBool(n.RightHandValue, ctx))),
+            Or n => WithPatternVariables(n, ctx, () => OrElse(
+                CompileConditionAsBool(n.LeftHandValue, ctx),
+                CompileConditionAsBool(n.RightHandValue, ctx))),
             _ => IsNonZero(ValueOf(node, ctx))
         };
 

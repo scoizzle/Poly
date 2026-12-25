@@ -1,3 +1,4 @@
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql;
@@ -60,7 +61,8 @@ internal sealed record OracleParameter(int Position, string Name, ITypeDefinitio
 
 /// <summary>A built-in resolved for one call: one parameter per argument, each what that argument becomes.</summary>
 internal sealed record OracleRoutine(
-    string Name, ITypeDefinition DeclaringTypeDefinition, IReadOnlyList<OracleParameter> Signature, ITypeDefinition MemberTypeDefinition)
+    string Name, ITypeDefinition DeclaringTypeDefinition, IReadOnlyList<OracleParameter> Signature, ITypeDefinition MemberTypeDefinition,
+    FailureCallable? Callable = null)
     : ITypeMethod {
     public MemberKind Kind => MemberKind.Method;
     public IEnumerable<IParameter> Parameters => Signature;

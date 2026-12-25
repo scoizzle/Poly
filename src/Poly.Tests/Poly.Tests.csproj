@@ -18,6 +18,7 @@
 	</ItemGroup>
 	<ItemGroup>
 		<AdditionalFiles Include="BannedSymbols.txt" />
+		<None Update="X86_64/Fixtures/**" CopyToOutputDirectory="PreserveNewest" />
 	</ItemGroup>
 	<ItemGroup>
 		<ProjectReference Include="..\Poly.Extensions.Storage\Poly.Extensions.Storage.csproj" />
@@ -30,6 +31,7 @@
 		<ProjectReference Include="..\Poly.Extensions.Dsl\Poly.Extensions.Dsl.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.Ingestion\Poly.Extensions.Ingestion.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.PlSql\Poly.Extensions.PlSql.csproj" />
+		<ProjectReference Include="..\Poly.Extensions.X86_64\Poly.Extensions.X86_64.csproj" />
 		<ProjectReference Include="..\Poly.Extensions.TestGeneration\Poly.Extensions.TestGeneration.csproj" />
 		<ProjectReference Include="..\Poly.Benchmarks\Poly.Benchmarks.csproj" />
 		<ProjectReference Include="..\Poly.Mcp\Poly.Mcp.csproj" />

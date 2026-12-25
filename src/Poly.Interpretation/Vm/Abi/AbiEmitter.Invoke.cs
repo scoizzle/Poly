@@ -46,8 +46,8 @@ public static partial class AbiEmitter {
             // The invoke carries the overload match. The member node keeps the
             // first same-named member, which is the wrong MethodInfo when the
             // callee is overloaded.
-            var resolved = ctx.Analysis?.GetResolvedMember(invoke)
-                ?? ctx.Analysis?.GetResolvedMember(member);
+            var resolved = ctx.ResolvedInvokeMember(invoke)
+                ?? ctx.ResolvedMember(member);
             var method = resolved as ITypeMethod;
             if (method is not null) {
                 if (TryEmitRecordVirtualInvoke(method, invoke, member, ctx) is { } recordInvoke)
@@ -161,7 +161,8 @@ public static partial class AbiEmitter {
                         rejection: out var rejection,
                         asyncReturn: asyncReturn,
                         iteratorElement: iteratorElement,
-                        closedOwner: ClosedCallOwner(astMethod.DeclaringTypeDefinition as AstTypeDefinition, ctx, invoke));
+                        closedOwner: ClosedCallOwner(astMethod.DeclaringTypeDefinition as AstTypeDefinition, ctx, invoke),
+                        closedMethod: astMethod.DefinitionNode.GenericParameters is { Count: > 0 } ? astMethod : null);
                     if (table is not null)
                         return EmitAstInvoke(invoke, member, astMethod, table, ctx, iteratorElement);
                     // The body exists and resolved to this AST method, so a name-dispatched
@@ -260,6 +261,7 @@ public static partial class AbiEmitter {
         }
 
         if (invoke.Delegate is Lambda lambda) {
+            RejectAsyncLambda(lambda);
             if (invoke.Arguments.Length > 0 && invoke.Arguments.Length != lambda.Parameters.Count)
                 throw new VmCompileRejectedException(
                     $"lambda has {lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
@@ -313,7 +315,7 @@ public static partial class AbiEmitter {
             ctx.ReserveFrameSlots(lambda.Parameters.Count);
 
             // Compile lambda body inline — leaves result on ring
-            var bodyExpr = CompileNode(lambda.Body, ctx);
+            var bodyExpr = WithoutCatch(ctx, () => CompileNode(lambda.Body, ctx));
             int bodyResultSlot = ctx.RingDepth - 1;
             preBody.Add(bodyExpr);
             // No copy-out is needed: the body's block allocates from saveDepth upward
@@ -479,10 +481,12 @@ public static partial class AbiEmitter {
     private static Expression EmitInvokeIndirect(Invoke invoke, Context ctx) {
         if (ctx.Analysis is { } analysis
             && StoredLambdaBinding.TryGet(analysis, invoke.Delegate, out var stored)
-            && stored is not null
-            && invoke.Arguments.Length != stored.Lambda.Parameters.Count)
-            throw new VmCompileRejectedException(
-                $"lambda has {stored.Lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
+            && stored is not null) {
+            RejectAsyncLambda(stored.Lambda);
+            if (invoke.Arguments.Length != stored.Lambda.Parameters.Count)
+                throw new VmCompileRejectedException(
+                    $"lambda has {stored.Lambda.Parameters.Count} parameter(s) but invoke has {invoke.Arguments.Length} argument(s).");
+        }
         var ring = ctx.OpenRing();
         var targetSlot = ring.AddValue(CompileNode(invoke.Delegate, ctx));
         var argSlots = new Value[invoke.Arguments.Length];
@@ -523,6 +527,7 @@ public static partial class AbiEmitter {
     /// Skips frame push, closure allocation, and ring save/restore — compiles
     /// arguments directly to the ring and maps parameter reads to argument slots.</summary>
     private static Expression EmitInlineInvoke(Lambda lambda, Invoke invoke, Context ctx) {
+        RejectAsyncLambda(lambda);
         // Compile every argument before mapping any parameter: an argument
         // expression belongs to the caller's scope, so it must not see this
         // lambda's parameter names.
@@ -534,7 +539,7 @@ public static partial class AbiEmitter {
         ctx.PushInlineParameters();
         for (int i = 0; i < invoke.Arguments.Length; i++)
             ctx.MapInlineParameter(lambda.Parameters[i], argSlots[i]);
-        var bodyExpr = CompileNode(lambda.Body, ctx);
+        var bodyExpr = WithoutCatch(ctx, () => CompileNode(lambda.Body, ctx));
         ctx.PopInlineParameters();
         return ring.Then(bodyExpr);
     }
@@ -639,6 +644,11 @@ public static partial class AbiEmitter {
                 var value = assignment.Value;
                 while (value is NullForgiving { Operand: { } operand })
                     value = operand;
+                if (value is Lambda direct && ReferenceEquals(direct, lambda)
+                    && assignment.Destination is Variable { DeclaredType: not null }) {
+                    found = true;
+                    return;
+                }
                 if (value is TypeCast { Operand: Lambda candidate } && ReferenceEquals(candidate, lambda)) {
                     found = true;
                     return;
@@ -762,13 +772,16 @@ public static partial class AbiEmitter {
         ConstructorDefinitionNode? constructorDefinition = null,
         AstTypeDefinition? constructorOwner = null,
         Node? declaredReturnSyntax = null,
-        Dictionary<Lambda, int>? lambdaIndices = null) {
+        Dictionary<Lambda, int>? lambdaIndices = null,
+        AstMethodDefinition? closedMethod = null) {
 
         var fnCtx = new Context();
+        fnCtx.CatchDepth = 0;
         fnCtx.StaticState = staticState ?? new StaticState();
         fnCtx.LambdaIndexMap = lambdaIndices
             ?? new Dictionary<Lambda, int>(ReferenceEqualityComparer.Instance);
         fnCtx.ClosedOwnerType = closedOwner;
+        fnCtx.ClosedMethodType = closedMethod;
         fnCtx.DeclaredReturnType = fnCtx.StaticState.CurrentDeclaredReturn;
         fnCtx.DeclaredReturnSyntax = declaredReturnSyntax;
         if (iteratorElement is not null) {
@@ -1032,6 +1045,7 @@ public static partial class AbiEmitter {
         Type? IteratorElement,
         AstTypeDefinition? ClosedOwner,
         AstTypeDefinition? ClosedKey,
+        AstMethodDefinition? ClosedMethod,
         ConstructorDefinitionNode? ConstructorDefinition,
         AstTypeDefinition? ConstructorOwner,
         CompilationMode Mode,
@@ -1200,7 +1214,8 @@ public static partial class AbiEmitter {
         Node call, IReadOnlyList<Node> arguments, IReadOnlyList<Parameter> parameters,
         IReadOnlyList<IParameter> declaredParameters,
         string callee, List<Expression> seq, Context ctx,
-        AstTypeDefinition? erasedOwner = null, bool paramsExpanded = false) {
+        AstTypeDefinition? erasedOwner = null, bool paramsExpanded = false,
+        AstMethodDefinition? closedMethod = null) {
         if (!paramsExpanded && arguments.Count > parameters.Count)
             throw new VmCompileRejectedException(
                 $"{callee} has {parameters.Count} parameter(s) but the call has {arguments.Count} argument(s).");
@@ -1249,7 +1264,7 @@ public static partial class AbiEmitter {
                 continue;
             }
             int got = ring.Add(CompileNode(argument, ctx));
-            values.Add(OwnerGenericParameterOf(parameters[i].TypeReference, erasedOwner).IsErased
+            values.Add(OwnerGenericParameterOf(parameters[i].TypeReference, erasedOwner, null, closedMethod).IsErased
                 ? AdaptArgumentToErased(
                     argument, ctx.RingVar(got),
                     declaredParameters[i].ParameterTypeDefinition.GetRuntimeType(), ctx)
@@ -1262,7 +1277,7 @@ public static partial class AbiEmitter {
             if (!declaredParameters[i].IsOptional)
                 throw new VmCompileRejectedException(
                     $"{callee} has {parameters.Count} parameter(s) but the call has {arguments.Count} argument(s).");
-            if (OwnerGenericParameterOf(parameters[i].TypeReference, erasedOwner).IsErased) {
+            if (OwnerGenericParameterOf(parameters[i].TypeReference, erasedOwner, null, closedMethod).IsErased) {
                 var defaultValue = parameters[i].DefaultValue is Constant constant ? constant.Value : null;
                 values.Add(defaultValue is null
                     ? Constant(0L)
@@ -1500,13 +1515,15 @@ public static partial class AbiEmitter {
     /// erased handle shape (null here); a concrete <c>Nullable&lt;T&gt;</c> resolves so
     /// every body returns the one handle representation.</summary>
     private static Type? ResolveCallableDeclaredReturn(
-        Node? syntax, Node key, AstTypeDefinition? owner, AnalysisResult analysis) {
-        if (syntax is null || OwnerGenericParameterOf(syntax, owner).IsErased)
+        Node? syntax, Node key, AstTypeDefinition? owner, AnalysisResult analysis,
+        AstMethodDefinition? method = null) {
+        if (syntax is null || OwnerGenericParameterOf(syntax, owner, null, method).IsErased)
             return null;
         if (analysis.TypeSystem is not ITypeNameLookup lookup)
             return null;
         try {
-            var resolved = AstTypeReferenceResolver.TryResolve(syntax, lookup, analysis.TypeSystem, owner)?.GetRuntimeType();
+            var resolved = (method is not null ? method.TryResolveType(syntax) : null)?.GetRuntimeType()
+                ?? AstTypeReferenceResolver.TryResolve(syntax, lookup, analysis.TypeSystem, owner)?.GetRuntimeType();
             if (key is MethodDefinitionNode { IsAsync: true }
                 && resolved is { } asyncReturn
                 && AsyncResultType(asyncReturn) is { } result)
@@ -1575,7 +1592,8 @@ public static partial class AbiEmitter {
         var parameters = definition.Parameters ?? [];
         var expanded = ctx.Analysis?.GetMetadata<ParamsExpansionMetadata>(invoke)?.Expanded ?? false;
         var argumentPlan = EmitAstArguments(invoke, invoke.Arguments, parameters, method.Parameters.ToArray(),
-            $"method '{method.Name}'", seq, ctx, method.DeclaringTypeDefinition as AstTypeDefinition, expanded);
+            $"method '{method.Name}'", seq, ctx, method.DeclaringTypeDefinition as AstTypeDefinition, expanded,
+            method.DefinitionNode.GenericParameters is { Count: > 0 } ? method : null);
         var args = argumentPlan.Words;
         var inits = new List<Expression>(parameters.Count + 1);
         if (receiver is not null)
@@ -1593,7 +1611,8 @@ public static partial class AbiEmitter {
         // contract, void included), so the caller only moves it into its own slot.
         seq.Add(Assign(ctx.RingVar(result), EmitCallFrame(
             ArrayIndex(Constant(table), Constant(0)), inits, ctx)));
-        if (OwnerGenericParameterOf(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition).IsErased
+        if (OwnerGenericParameterOf(definition.ReturnType, method.DeclaringTypeDefinition as AstTypeDefinition,
+                null, method.DefinitionNode.GenericParameters is { Count: > 0 } ? method : null).IsErased
             && method.MemberTypeDefinition.GetRuntimeType() is { IsValueType: true } returnClr) {
             var raw = ctx.RingVar(result);
             var boxed = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(raw, typeof(int)));
@@ -1679,6 +1698,16 @@ public static partial class AbiEmitter {
             ? delegateType.GetMethod("Invoke")?.ReturnType is { } returnType && returnType != typeof(void)
             : ctx.TryClrType(lambda.Body) is { } bodyType && bodyType != typeof(void);
 
+    private static string? ClosedCallableIdentity(AstTypeDefinition? owner, AstMethodDefinition? method) {
+        var ownerIdentity = owner is { IsClosedGeneric: true } ? owner.TypeIdentity : null;
+        var methodIdentity = method is not null && method.DefinitionNode.GenericParameters is { Count: > 0 }
+            ? method.TypeIdentity
+            : null;
+        if (ownerIdentity is null && methodIdentity is null)
+            return null;
+        return $"{ownerIdentity ?? ""}|{methodIdentity ?? ""}";
+    }
+
     private static Action<VmState>[]? TryCompileAstCallable(
         Node key,
         Node body,
@@ -1690,21 +1719,23 @@ public static partial class AbiEmitter {
         Type? iteratorElement = null,
         AstTypeDefinition? closedOwner = null,
         ConstructorDefinitionNode? constructorDefinition = null,
-        AstTypeDefinition? constructorOwner = null) {
+        AstTypeDefinition? constructorOwner = null,
+        AstMethodDefinition? closedMethod = null) {
         rejection = null;
         var mode = caller.Mode;
         var state = caller.StaticState ?? throw new VmCompileRejectedException(
             "AST member compile requires the program's static state.");
         var analysis = caller.Analysis;
         var closedKey = closedOwner is { IsClosedGeneric: true } ? closedOwner : null;
-        var identity = (key, mode, closedKey?.TypeIdentity);
+        var closedIdentity = ClosedCallableIdentity(closedOwner, closedMethod);
+        var identity = (key, mode, closedIdentity);
         if (state.Rejected.TryGetValue(identity, out var storedRejection)) {
             rejection = storedRejection;
             return null;
         }
-        if (closedKey is not null) {
+        if (closedIdentity is not null) {
             foreach (var entry in state.ClosedCallables) {
-                if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && string.Equals(entry.Owner?.TypeIdentity, closedKey?.TypeIdentity, StringComparison.Ordinal))
+                if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && string.Equals(entry.Owner, closedIdentity, StringComparison.Ordinal))
                     return entry.Slot;
             }
         }
@@ -1712,7 +1743,7 @@ public static partial class AbiEmitter {
             return done;
         var pending = state.Pending;
         foreach (var entry in pending) {
-            if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && string.Equals(entry.Owner?.TypeIdentity, closedKey?.TypeIdentity, StringComparison.Ordinal))
+            if (ReferenceEquals(entry.Key, key) && entry.Mode == mode && string.Equals(entry.Owner, closedIdentity, StringComparison.Ordinal))
                 return entry.Slot;
         }
         // The compile started from link 1, so this callee is link _astInlineDepth + 1. Depth, not the
@@ -1730,10 +1761,10 @@ public static partial class AbiEmitter {
             // outermost call's work queue. Call sites capture the slot array, so filling it
             // later is the same indirection recursion already used through pending (#1115).
             var deferredSlot = new Action<VmState>[1];
-            pending.Add((key, mode, closedKey, deferredSlot));
+            pending.Add((key, mode, closedIdentity, deferredSlot));
             state.DeferredWork.Add(new DeferredCallable(
                 key, body, parameters, instanceSlot, asyncReturn, iteratorElement,
-                closedOwner, closedKey, constructorDefinition, constructorOwner,
+                closedOwner, closedKey, closedMethod, constructorDefinition, constructorOwner,
                 mode, state, analysis, caller.LambdaIndexMap, deferredSlot, depth));
             return deferredSlot;
         }
@@ -1748,10 +1779,10 @@ public static partial class AbiEmitter {
             while (true) {
                 pending.Clear();
                 state.DeferredWork.Clear();
-                pending.Add((key, mode, closedKey, outerSlot));
+                pending.Add((key, mode, closedIdentity, outerSlot));
                 var ownWork = new DeferredCallable(
                     key, body, parameters, instanceSlot, asyncReturn, iteratorElement,
-                    closedOwner, closedKey, constructorDefinition, constructorOwner,
+                    closedOwner, closedKey, closedMethod, constructorDefinition, constructorOwner,
                     mode, state, analysis, caller.LambdaIndexMap, outerSlot, depth);
                 try {
                     CompileCallableBody(ownWork);
@@ -1775,7 +1806,7 @@ public static partial class AbiEmitter {
                     catch (Exception ex) when (IsLocalCallableRejection(ex)) {
                         if (EscalateLocalCallableRejection(ex, item))
                             throw;
-                        state.Rejected[(item.Key, item.Mode, item.ClosedKey?.TypeIdentity)] = ex;
+                        state.Rejected[(item.Key, item.Mode, ClosedCallableIdentity(item.ClosedOwner, item.ClosedMethod))] = ex;
                         pending.Clear();
                         state.DeferredWork.Clear();
                         restart = true;
@@ -1785,8 +1816,8 @@ public static partial class AbiEmitter {
                 if (restart)
                     continue;
 
-                if (closedKey is not null)
-                    state.ClosedCallables.Add((key, mode, closedKey, outerSlot));
+                if (closedIdentity is not null)
+                    state.ClosedCallables.Add((key, mode, closedIdentity, outerSlot));
                 else
                     foreach (var (k, m, owner, s) in pending) {
                         if (owner is null)
@@ -1847,7 +1878,7 @@ public static partial class AbiEmitter {
             // its own callee's diagnostics; handing it the narrowed copy would
             // make a dirty callee look clean.
             var returnSyntax = CallableDeclaredReturnSyntax(item.Key, unitAnalysis);
-            var declaredReturn = ResolveCallableDeclaredReturn(returnSyntax, item.Key, item.ClosedOwner, unitAnalysis);
+            var declaredReturn = ResolveCallableDeclaredReturn(returnSyntax, item.Key, item.ClosedOwner, unitAnalysis, item.ClosedMethod);
             state.PushDeclaredReturn(declaredReturn);
             pushed = true;
             item.Slot[0] = CompileFunctionBody(
@@ -1866,7 +1897,8 @@ public static partial class AbiEmitter {
                 constructorDefinition: item.ConstructorDefinition,
                 constructorOwner: item.ConstructorOwner,
                 declaredReturnSyntax: returnSyntax,
-                lambdaIndices: item.LambdaIndexMap);
+                lambdaIndices: item.LambdaIndexMap,
+                closedMethod: item.ClosedMethod);
             if (item.Mode != CompilationMode.NoDebug)
                 RegisterTracedCallable(item.Slot[0], item.Key, item.Parameters, item.InstanceSlot, unitAnalysis);
         }
@@ -2499,10 +2531,18 @@ public static partial class AbiEmitter {
             if (parameterType.IsGenericType
                 && parameterType.GetGenericTypeDefinition() == typeof(IEnumerable<>)) {
                 var rawEnumerable = RecordWordToObject(argument, ctx.RingVar(slot), ctx);
-                var materialized = Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
+                var materialized = IsCharCollection(argument, ctx)
+                    ? Call(RecordCharEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)))
+                    : Call(RecordEnumerableToObjectArrayInfo, Convert(rawEnumerable, typeof(object)));
                 var transformed = EmitConcatArrayTransform(materialized, ctx);
                 if (parameterType.IsAssignableFrom(typeof(object[])))
                     return Convert(transformed, parameterType);
+                var genericArguments = parameterType.GetGenericArguments();
+                if (genericArguments.Length == 1) {
+                    var cast = typeof(Enumerable).GetMethod(nameof(Enumerable.Cast))!
+                        .MakeGenericMethod(genericArguments[0]);
+                    return Call(null, cast, transformed);
+                }
                 throw new VmCompileRejectedException(
                     $"string.Concat over '{parameterType}' cannot carry converted record elements on the VM.", at: argument);
             }

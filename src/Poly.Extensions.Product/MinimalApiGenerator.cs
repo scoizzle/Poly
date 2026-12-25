@@ -90,8 +90,8 @@ public sealed partial class MinimalApiGenerator {
     /// <c>{Entity}{Action}Dto</c> when the plain name collides (see
     /// <see cref="_actionDtoCollisions"/>) so Program.cs stays a single compilation unit.</summary>
     private string GetActionDtoName(Entity entity, string actionName) {
-        var plain = $"{Pascalize(actionName)}Dto";
-        return _actionDtoCollisions.Value.Contains(plain) ? $"{entity.Name}{Pascalize(actionName)}Dto" : plain;
+        var plain = $"{DomainTypeMapping.ToPascalCase(actionName)}Dto";
+        return _actionDtoCollisions.Value.Contains(plain) ? $"{entity.Name}{DomainTypeMapping.ToPascalCase(actionName)}Dto" : plain;
     }
 
     private IReadOnlyList<BehaviorAction> GetBehaviorActions(Entity entity) =>
@@ -120,13 +120,6 @@ public sealed partial class MinimalApiGenerator {
     private IReadOnlyList<CreateSlot> GetScalarSlots(Entity entity) =>
         [.. GetCreateSlots(entity).Where(s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })];
 
-    /// <summary>True when the entity's POST body carries at least one member: any caller-supplied scalar create slot,
-    /// or a Required link. False means the route takes no body at all: a record with no members is a parameter no
-    /// client can set, and emitting it undeclared is a compile error (#641).</summary>
-    internal static bool HasCreateDto(Entity entity, IReadOnlyList<CreateSlot> slots) =>
-        slots.Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })
-        || slots.Any(IsRequiredLink);
-
     private bool HasCreateDto(Entity entity) =>
         GetCreateSlots(entity).Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })
         || GetRequiredLinkSlots(entity).Count > 0;
@@ -139,7 +132,7 @@ public sealed partial class MinimalApiGenerator {
         [.. GetCreateSlots(entity).Where(IsRequiredLink)];
 
     /// <summary>The create DTO member that carries a Required link: named as an action DTO names an entity ref.</summary>
-    internal static string CreateLinkMemberName(string slotName) => Pascalize(slotName) + "Id";
+    internal static string CreateLinkMemberName(string slotName) => DomainTypeMapping.ToPascalCase(slotName) + "Id";
 
     /// <summary>
     /// One argument per create slot, in slot order: a Required scalar slot comes from
@@ -155,19 +148,19 @@ public sealed partial class MinimalApiGenerator {
             if (slot.Kind == CreateSlotKind.Generated)
                 continue;
             if (link is not null && IsRequiredLink(slot)) {
-                args[ToCamelCase(slot.Name)] = link(slot);
+                args[DomainTypeMapping.ToCamelCase(slot.Name)] = link(slot);
                 continue;
             }
             if (slot is not { Shape: CreateSlotShape.Scalar, Kind: CreateSlotKind.Required }
                 && !(passAllScalars && slot.Shape == CreateSlotShape.Scalar)) {
-                args[ToCamelCase(slot.Name)] = new Constant(null!);
+                args[DomainTypeMapping.ToCamelCase(slot.Name)] = new Constant(null!);
                 continue;
             }
             var prop = entity.Properties.FirstOrDefault(p =>
                 string.Equals(p.Name, slot.Name, StringComparison.Ordinal))
                 ?? throw new InvalidOperationException(
                     $"Create slot '{slot.Name}' on entity '{entity.Name}' does not match a property.");
-            args[ToCamelCase(slot.Name)] = scalar(prop);
+            args[DomainTypeMapping.ToCamelCase(slot.Name)] = scalar(prop);
         }
         return args;
     }
@@ -206,13 +199,10 @@ public sealed partial class MinimalApiGenerator {
         return new Block(list, locals);
     }
 
-    internal static string Pluralize(string name) => Pluralizer.Pluralize(name);
-    internal static string ToCamelCase(string name) => DomainTypeMapping.ToCamelCase(name);
-    internal static string Pascalize(string name) => DomainTypeMapping.ToPascalCase(name);
 
     /// <summary>Action DTO member: PascalCase, like an entity DTO. An entity ref is the id string.</summary>
     internal static string ActionDtoPropertyName(BehaviorParameter param) =>
-        param.IsEntityRef ? Pascalize(param.Name) + "Id" : Pascalize(param.Name);
+        param.IsEntityRef ? DomainTypeMapping.ToPascalCase(param.Name) + "Id" : DomainTypeMapping.ToPascalCase(param.Name);
 
     /// <summary>
     /// When parent and child share a key token (both shadow <c>id</c>), the child
@@ -221,7 +211,7 @@ public sealed partial class MinimalApiGenerator {
     internal static string DistinctChildKeyParam(string parentKey, string childKey, string childEntityName) {
         if (!string.Equals(parentKey, childKey, StringComparison.OrdinalIgnoreCase))
             return childKey;
-        return ToCamelCase(childEntityName) + Pascalize(childKey);
+        return DomainTypeMapping.ToCamelCase(childEntityName) + DomainTypeMapping.ToPascalCase(childKey);
     }
 
     private static bool IsCollectionNavigation(StorageEntity parentStore, string pascalRel) =>

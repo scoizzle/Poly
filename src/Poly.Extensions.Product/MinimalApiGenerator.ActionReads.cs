@@ -49,8 +49,8 @@ public sealed partial class MinimalApiGenerator {
         ArgumentNullException.ThrowIfNull(entity);
         var slots = GetCreateSlots(entity).Where(IsRequiredLink).ToList();
         var links = linksOverride
-            ?? slots.Select(s => ToCamelCase(s.Name)).ToHashSet(StringComparer.Ordinal);
-        var byParameter = slots.ToDictionary(s => ToCamelCase(s.Name), StringComparer.Ordinal);
+            ?? slots.Select(s => DomainTypeMapping.ToCamelCase(s.Name)).ToHashSet(StringComparer.Ordinal);
+        var byParameter = slots.ToDictionary(s => DomainTypeMapping.ToCamelCase(s.Name), StringComparer.Ordinal);
         foreach (var link in links) {
             if (!byParameter.ContainsKey(link))
                 throw new ActionReadsRefusedException(

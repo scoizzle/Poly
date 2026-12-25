@@ -39,19 +39,6 @@ public class AnalysisGateParityTests {
         await CaseRunner.RunAsync(suite, tests, expectedCount: cases.Length);
     }
 
-    private static CaseObservation GateVerdict(GateParityResult result, string expected) {
-        var problems = new List<string>();
-        if (result.Analysis != expected.StartsWith("accepted", StringComparison.Ordinal))
-            problems.Add($"analysis={result.Analysis}");
-        if (expected.StartsWith("accepted", StringComparison.Ordinal) && !result.Holds)
-            problems.Add($"doors disagree: {result}");
-        if (expected.StartsWith("refused", StringComparison.Ordinal) && result.AnalysisSummary.Length == 0)
-            problems.Add("refusal has no summary");
-        return problems.Count == 0
-            ? CaseObservation.Pass(result.ToString())
-            : CaseObservation.Fail($"{result}; {string.Join("; ", problems)}", [result.ToString(), .. problems]);
-    }
-
     private static string Bank(string balanceType, string exact) => $$"""
         domain T
         Cust: entity {

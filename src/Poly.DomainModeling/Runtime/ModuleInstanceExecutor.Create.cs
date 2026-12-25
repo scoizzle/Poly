@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Runtime.Support;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
@@ -27,7 +28,7 @@ public sealed partial class ModuleInstanceExecutor {
                 var args = new object?[parameters.Count];
                 for (var i = 0; i < parameters.Count; i++) {
                     var parameter = parameters[i];
-                    if (IsStoragePort(parameter)) {
+                    if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
                         args[i] = _port;
                         continue;
                     }

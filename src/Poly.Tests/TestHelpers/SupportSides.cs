@@ -261,10 +261,7 @@ public static class SupportSides {
 
     private static Node Prop(Node receiver, string name) => new Member(receiver, name);
 
-    private static Node Eq(Node left, Node right) => new Equal(left, right);
-
     private static SupportOutcome<bool> Outcome(bool value) => SupportOutcome<bool>.Ok(value);
-    private static SupportOutcome<bool> VmOk() => SupportOutcome<bool>.Ok(true);
 
     /// <summary>The test double implementing Poly.Runtime.IActionScoped for side A and side B.</summary>
     internal static TypeDefinitionNode ScopedEntityType() {
@@ -326,24 +323,6 @@ public static class SupportSides {
 
         private void SetStaticField(string type, string field, object? value) =>
             Get(type).GetField(field, AnyStatic)!.SetValue(null, value);
-
-        private object ScopedField(IScopedHandle handle, string field) =>
-            ((PrintedScoped)handle).Instance.GetType().GetField(field, AnyInstance)!.GetValue(((PrintedScoped)handle).Instance)!;
-
-        private void SetScopedField(IScopedHandle handle, string field, object? value) =>
-            ((PrintedScoped)handle).Instance.GetType().GetField(field, AnyInstance)!.SetValue(((PrintedScoped)handle).Instance, value);
-
-        private static object?[] ToReflectionArgs(Type[] parameters, object?[] arguments) {
-            var count = parameters.Length;
-            var call = new object?[count];
-            if (count == 1 && parameters[0].IsArray && parameters[0] != typeof(string)) {
-                call[0] = arguments;
-                return call;
-            }
-            for (var i = 0; i < count; i++)
-                call[i] = i < arguments.Length ? arguments[i] : null;
-            return call;
-        }
 
         public SupportOutcome<string> Canonical(object?[] parts) {
             var method = Get("KeyCodec").GetMethods(BindingFlags.Public | BindingFlags.Static)

@@ -21,8 +21,6 @@ public static partial class AbiEmitter {
     private static readonly ConstructorInfo NullReferenceExceptionCtor = Ref.Constructor(() => new NullReferenceException());
     private static readonly MethodInfo StringBuilderAppendString =
         Ref.Method((Expression<Func<StringBuilder, string, StringBuilder>>)((sb, s) => sb.Append(s)));
-    private static readonly MethodInfo StringBuilderAppendObject =
-        Ref.Method((Expression<Func<StringBuilder, object?, StringBuilder>>)((sb, o) => sb.Append(o)));
     private static readonly MethodInfo StringBuilderToString =
         Ref.Method((Expression<Func<StringBuilder, string>>)(sb => sb.ToString()));
 
@@ -73,13 +71,9 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo RecordGuardBoundaryInfo =
         Ref.Method((Expression<Func<object?, string, Type?, object?>>)(
             (value, boundary, elementType) => RecordRuntime.GuardRecordToClr(value, boundary, elementType)));
-    private static readonly MethodInfo ObjectToStringInfo =
-        typeof(object).GetMethod(nameof(object.ToString), Type.EmptyTypes)!;
     private static readonly MethodInfo SyntaxTagCollectionInfo =
         Ref.Method((Expression<Func<object?, AstCollectionTypeDefinition, object?>>)(
             (value, type) => TagCollectionSyntax(value, type)));
-    private static readonly MethodInfo RecordIsTaggedCollectionInfo =
-        Ref.Method((Expression<Func<object?, bool>>)(value => RecordRuntime.IsTaggedCollection(value)));
     private static readonly MethodInfo RecordStringConversionArgumentInfo =
         Ref.Method((Expression<Func<object?, string, object?>>)(
             (value, boundary) => RecordRuntime.StringConversionArgument(value, boundary)));
@@ -145,7 +139,7 @@ public static partial class AbiEmitter {
     private static Expression EmitWith(WithExpression expression, Context ctx) {
         var seq = new List<Expression>();
         var receiverRing = ctx.OpenRing();
-        var receiverSlot = receiverRing.AddValue(CompileNode(expression.Target, ctx));
+        var receiverSlot = receiverRing.AddValue(CompileValue(expression.Target, ctx));
         seq.AddRange(receiverRing.Steps);
         var receiverObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverSlot.Read, typeof(int)));
         seq.Add(IfThen(
@@ -181,7 +175,7 @@ public static partial class AbiEmitter {
                 ? resolved
                 : ResolveWithMember(targetType, assignment.Name);
             var valueRing = ctx.OpenRing();
-            var valueSlot = valueRing.AddValue(CompileNode(assignment.Value, ctx));
+            var valueSlot = valueRing.AddValue(CompileValue(assignment.Value, ctx));
             seq.AddRange(valueRing.Steps);
             var memberClr = member?.MemberTypeDefinition.GetRuntimeType();
             var valueObj = RecordFrameWordValue(assignment.Value, valueSlot.Read, memberClr, ctx);
@@ -341,8 +335,8 @@ public static partial class AbiEmitter {
     private static Expression EmitRecordEqualityOperator(
         Node left, Node right, bool negate, AstTypeDefinition recordType, Context ctx) {
         var ring = ctx.OpenRing();
-        var leftSlot = ring.AddValue(CompileNode(left, ctx));
-        var rightSlot = ring.AddValue(CompileNode(right, ctx));
+        var leftSlot = ring.AddValue(CompileValue(left, ctx));
+        var rightSlot = ring.AddValue(CompileValue(right, ctx));
         var seq = new List<Expression>(ring.Steps);
         var leftObj = RecordArgumentObject(left, leftSlot.Read, ctx);
         var rightObj = RecordArgumentObject(right, rightSlot.Read, ctx);
@@ -388,7 +382,7 @@ public static partial class AbiEmitter {
         var receiverSlot = ring.AddValue(CompileMemberReceiver(member.Value, ctx));
         var argSlots = new List<Value>();
         foreach (var argument in invoke.Arguments)
-            argSlots.Add(ring.AddValue(CompileNode(argument, ctx)));
+            argSlots.Add(ring.AddValue(CompileValue(argument, ctx)));
         seq.AddRange(ring.Steps);
         var receiverObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverSlot.Read, typeof(int)));
         seq.Add(RecordNullGuard(receiverObj));
@@ -634,7 +628,7 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         var isBaseCall = member.Value is BaseConstructorInvocationNode;
         var receiverNode = isBaseCall ? (Node)new ThisReference() : member.Value;
-        var receiverSlot = ring.AddValue(CompileNode(receiverNode, ctx));
+        var receiverSlot = ring.AddValue(CompileValue(receiverNode, ctx));
         seq.AddRange(ring.Steps);
         var receiverObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(receiverSlot.Read, typeof(int)));
         int resultSlot = ctx.AllocSlot();

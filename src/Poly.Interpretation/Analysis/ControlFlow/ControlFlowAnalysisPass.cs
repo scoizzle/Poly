@@ -608,7 +608,7 @@ public sealed class ControlFlowAnalysisPass : INodeAnalyzer {
                 return true; // volatile access has un-knowable impact
             }
         }
-        return this.AnyChild<ControlFlowMetadata>(context, node, (ctx, ch) =>
+        return this.AnyChild(context, node, (ctx, ch) =>
             (ch is Assignment aa && ((aa.Destination is Variable vv && vars.Contains(vv.Name)) || (aa.Destination is Member mma && !HasCompileTimeConst(ctx, mma)) || aa.Destination is IndexAccess))
             || (ch is Invoke invv && ctx.HasSideEffects(invv))
             || ch is SuspendNode

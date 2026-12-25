@@ -6,6 +6,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
@@ -13,7 +14,7 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// #583 / S-10: <see cref="PatternShape"/> computes a sound UTF-16 length envelope for a
 /// regex, and <see cref="ConstraintQualityAnalyzer"/> rejects a Text property whose
 /// pattern envelope provably excludes its <c>length(...)</c>.
-/// The oracle pins soundness against the runtime (L-20's <c>ConstraintCheckWriter.AnchorEnd</c>),
+/// The oracle pins soundness against the runtime (L-20's <c>PatternSemantics.EndAnchored</c>),
 /// not against a second hand model.
 /// </summary>
 public class PatternShapeTests {
@@ -263,7 +264,7 @@ public class PatternShapeTests {
             await Assert.That(shape.MaxLength).IsEqualTo(row.ExpectedMax);
             await Assert.That(shape.Anchored).IsEqualTo(row.ExpectedAnchored);
 
-            var guarded = ConstraintCheckWriter.AnchorEnd(row.Pattern);
+            var guarded = PatternSemantics.EndAnchored(row.Pattern);
             var observedMin = int.MaxValue;
             var observedMax = -1;
 

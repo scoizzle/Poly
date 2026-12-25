@@ -623,9 +623,6 @@ public class VmCorrectnessTests {
 
     // ── New pipeline helpers ──────────────────────────────────────
 
-    private static VmProgram CompileNew(Node node) =>
-        CSharpInterpreter.Compile(node, CompilationMode.Normal);
-
     private static long ExecNew(Node node) {
         using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node), s => s.MaxLoopIterations = 10_000);
         return (long)(exec.Result.Value ?? 0);

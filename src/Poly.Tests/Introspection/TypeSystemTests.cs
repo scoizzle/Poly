@@ -94,14 +94,6 @@ public class TypeSystemTests {
         await Assert.That(declared).IsEmpty().Because("a rule's owner declares it, outside Introspection");
     }
 
-    private static string Describe(ITypeConversion? conversion) => conversion is null
-        ? "none"
-        : $"{conversion.Kind} {conversion.SourceTypeDefinition.FullName}->{conversion.ResultTypeDefinition.FullName} {conversion.Method?.Name}";
-
-    private static string Describe(ITypeOperator? op) => op is null
-        ? "none"
-        : $"{op.Kind} {op.DeclaringTypeDefinition.FullName}({string.Join(",", op.Parameters.Select(static p => p.ParameterTypeDefinition.FullName))})->{op.ResultTypeDefinition.FullName} {op.Method?.Name}";
-
     private interface IProbeRule : ITypeSystemRule;
 
     private sealed class ProbeRule : IProbeRule;

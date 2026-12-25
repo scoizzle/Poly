@@ -11,8 +11,6 @@ namespace Poly.Tests.Integration;
 /// </summary>
 public class ArithmeticParserEvaluatorTests {
 
-    private readonly record struct EvaluationOutcome<T>(bool IsSuccess, T? Value, Exception? Exception);
-
     /// <summary>
     /// Token kinds for arithmetic expressions, used with the engine's
     /// <see cref="BufferedTokenReader{TToken,TTokenKind}"/>.

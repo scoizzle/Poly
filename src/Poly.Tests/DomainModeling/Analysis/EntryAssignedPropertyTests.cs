@@ -51,15 +51,6 @@ public sealed class EntryAssignedPropertyTests {
         await Assert.That(errors[0].Message).DoesNotContain("single");
     }
 
-    private const string Token = """
-        Token: entity {
-          P: Number optional
-          N: Number default(0)
-          Flag: Boolean default(false)
-          Q: stage { entry { assign P to 1 } }
-        }
-        """;
-
     // ── Direct create ────────────────────────────────────────────────────────────────────
 
     [Test]

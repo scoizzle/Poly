@@ -5,9 +5,6 @@ namespace Poly.DomainModeling.Libraries.Temporal;
 /// <see cref="DurationUnits"/>: <c>Number</c> + a unit word is a duration, any other word is not.
 /// </summary>
 public static class DurationForm {
-    internal static bool TryGetUnit(string text, out DurationUnit unit) =>
-        DurationUnits.TryGetUnit(text, out unit);
-
     public static DateOperationKind ToKind(DurationUnit unit) => unit switch {
         DurationUnit.Milliseconds => DateOperationKind.AddMilliseconds,
         DurationUnit.Seconds => DateOperationKind.AddSeconds,

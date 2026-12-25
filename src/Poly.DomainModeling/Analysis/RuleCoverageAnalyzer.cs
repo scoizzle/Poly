@@ -39,10 +39,10 @@ internal sealed class RuleCoverageAnalyzer : INodeAnalyzer {
         // catalog, so a transition to a nonexistent stage would be silently skipped.
         // (Invalid targets are EffectAnalyzer's error domain; we just don't drop
         // the coverage check for them.)
-        var hasStageTransition = FlattenEffects(action.Effects).Any(static e => e is StageTransitionEffect);
+        var hasStageTransition = EffectHelpers.FlattenEffects(action.Effects).Any(static e => e is StageTransitionEffect);
         if (!hasStageTransition) return;
 
-        var coveredNames = FlattenEffects(action.Effects)
+        var coveredNames = EffectHelpers.FlattenEffects(action.Effects)
             .OfType<AssignEffect>()
             .Select(static ae => ae.Target)
             .OfType<PropertyAccess>()
@@ -60,7 +60,4 @@ internal sealed class RuleCoverageAnalyzer : INodeAnalyzer {
                 DomainModelDiagnosticCodes.RuleCoverage);
         }
     }
-
-    private static IEnumerable<Effect> FlattenEffects(IEnumerable<Effect> effects) =>
-        EffectHelpers.FlattenEffects(effects);
 }

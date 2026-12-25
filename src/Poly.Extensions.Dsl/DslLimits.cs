@@ -45,8 +45,6 @@ public static class DslLimits {
     /// frame, so both its compile and its run depth follow an invoke chain, and 34 legal links aborted a default
     /// thread before the hop.
     /// </summary>
-    internal const int ParseStackBytes = ExecutionStack.ParseStackBytes;
-
     /// <summary>
     /// Runs <paramref name="body"/> on the shared 16 MB parse stack. The stack itself belongs to
     /// <see cref="ExecutionStack.RunOnParseStack"/>; this entry keeps the DSL front end's public name.

@@ -21,9 +21,6 @@ public class DomainExpressionVmExecutionTests {
         LoweringFixtures.MinimalContext(new SN.Parameter("entity")) with { Meaning = TemporalMeaningHarness.Create() });
     private readonly ParameterReference Subject = new();
 
-    private static AnalysisResult Analyze(Node node) =>
-        CSharpInterpreter.Analyzer.Analyze(node);
-
     private static InterpreterResult Execute(Node node) {
         using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node, CompilationMode.Normal));
         return exec.Result;

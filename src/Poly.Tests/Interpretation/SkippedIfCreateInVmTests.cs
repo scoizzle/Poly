@@ -109,9 +109,4 @@ public class SkippedIfCreateInVmTests {
         var reading = result.Root!.Types.OfType<Entity>().First(t => t.Name == "Reading");
         return (result.Root, reading);
     }
-
-    private static ModuleInstance Instance(Domain domain, Entity reading, long usage) {
-        var exec = ModuleExec.For(domain);
-        return exec.Create(reading.Name, new Dictionary<string, object?> { ["Usage"] = usage }).Instance!;
-    }
 }

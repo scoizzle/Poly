@@ -40,7 +40,7 @@ public static partial class AbiEmitter {
 
             var ring = ctx.OpenRing();
             var instanceSlot = ring.AddValue(CompileMemberReceiver(member.Value, ctx));
-            var valueSlot = ring.AddValue(CompileNode(a.Value, ctx));
+            var valueSlot = ring.AddValue(CompileValue(a.Value, ctx));
 
             Expression instanceObj;
             var declaringTypeDef = resolved.DeclaringTypeDefinition;
@@ -82,7 +82,7 @@ public static partial class AbiEmitter {
         if (a.Destination is Parameter destParameter) {
             var parameterStorage = ctx.Resolve(destParameter);
             var parameterValue = ctx.OpenRing();
-            var compiledParameterValue = CompileNode(a.Value, ctx);
+            var compiledParameterValue = CompileValue(a.Value, ctx);
             int parameterValueIndex = ctx.RingDepth - 1;
             parameterValue.Add(compiledParameterValue);
             var written = parameterStorage.Write(
@@ -99,7 +99,7 @@ public static partial class AbiEmitter {
             ?? throw new VmCompileRejectedException(
                 $"assignment destination '{destVar.Name}' is not declared in any scope.");
         var value = ctx.OpenRing();
-        var compiled = CacheDefinition(a, destVar, ctx) ?? CompileNode(a.Value, ctx);
+        var compiled = CacheDefinition(a, destVar, ctx) ?? CompileValue(a.Value, ctx);
         int valueIndex = ctx.RingDepth - 1;
         value.Add(compiled);
         var result = destination.Write(ctx, AssignedValue(ctx, destVar, a.Value, valueIndex, compiled, compoundKind));
@@ -163,10 +163,10 @@ public static partial class AbiEmitter {
         ParameterExpression? cachedArray = null;
         bool cachedStore = indexAccess.Value is Variable cached
             && ctx.TryArrayCache(cached, out cachedArray);
-        Value? arrSlot = cachedStore ? null : ring.AddValue(CompileNode(indexAccess.Value, ctx));
-        var idxSlot = ring.AddValue(CompileNode(
+        Value? arrSlot = cachedStore ? null : ring.AddValue(CompileValue(indexAccess.Value, ctx));
+        var idxSlot = ring.AddValue(CompileValue(
             indexAccess.Arguments.Length > 0 ? indexAccess.Arguments[0] : new Constant(0), ctx));
-        var valSlot = ring.AddValue(CompileNode(a.Value, ctx));
+        var valSlot = ring.AddValue(CompileValue(a.Value, ctx));
         var sourceClr = a.Value is Constant { Value: null } ? null : ctx.ClrTypeOf(a.Value);
         bool compoundConversion = compoundKind is CompoundConversionKind.Implicit or CompoundConversionKind.Explicit;
 
@@ -569,12 +569,12 @@ public static partial class AbiEmitter {
             }
             Expression thenBody;
             using (ctx.OpenRingScope()) {
-                thenBody = CompileNode(ifStmt.ThenBranch, ctx);
+                thenBody = CompileValue(ifStmt.ThenBranch, ctx);
             }
             Expression elseBody = Empty();
             if (ifStmt.ElseBranch is not null) {
                 using (ctx.OpenRingScope()) {
-                    elseBody = CompileNode(ifStmt.ElseBranch, ctx);
+                    elseBody = CompileValue(ifStmt.ElseBranch, ctx);
                 }
             }
             var ifThen = IfThenElse(test, thenBody, elseBody);
@@ -607,7 +607,7 @@ public static partial class AbiEmitter {
 
     private static Expression EmitSwitch(SwitchStatement sw, Context ctx) {
         var ring = ctx.OpenRing();
-        var val = ring.AddValue(CompileNode(sw.Value, ctx));
+        var val = ring.AddValue(CompileValue(sw.Value, ctx));
         int savedDepth = val.RingSlot + 1;
         var subjectWord = val.Read;
         var subjectClr = StaticPatternClr(sw.Value, ctx)
@@ -766,7 +766,7 @@ public static partial class AbiEmitter {
                 LoopTestPosition.BeforeBody,
                 Test: c => CompileConditionAsBool(wl.Condition, c),
                 PerIteration: null,
-                Body: c => CompileNode(wl.Body, c),
+                Body: c => CompileValue(wl.Body, c),
                 AfterContinue: null),
             ctx);
 
@@ -793,7 +793,7 @@ public static partial class AbiEmitter {
                 LoopTestPosition.AfterBody,
                 Test: c => CompileConditionAsBool(dwl.Condition, c),
                 PerIteration: null,
-                Body: c => CompileNode(dwl.Body, c),
+                Body: c => CompileValue(dwl.Body, c),
                 AfterContinue: null),
             ctx);
 
@@ -805,8 +805,8 @@ public static partial class AbiEmitter {
             return Rethrow();
         }
         // Preserve the operand instance (Constant / Variable / New / ThrowExpression value).
-        // Match LINQ: Expression.Throw(CompileNode(exception)).
-        var compiled = CompileNode(ts.Exception, ctx);
+        // Match LINQ: Expression.Throw(CompileValue(exception)).
+        var compiled = CompileValue(ts.Exception, ctx);
         int resultSlot = ctx.RingDepth - 1;
         var heapObj = Call(ctx.HeapLocal,
             HeapUnsafeGet,
@@ -852,8 +852,8 @@ public static partial class AbiEmitter {
         if (ctx.IsIteratorBody && tcf.FinallyBlock is { } finallyBlock
             && tcf.CatchClauses is null or { Count: 0 } && ContainsYield(tcf.TryBlock))
             return EmitLoweredFinally(ctx, Empty(),
-                () => WithoutCatch(ctx, () => CompileNode(tcf.TryBlock, ctx).Code),
-                () => WithoutCatch(ctx, () => CompileNode(finallyBlock, ctx).Code));
+                () => WithoutCatch(ctx, () => CompileValue(tcf.TryBlock, ctx).Code),
+                () => WithoutCatch(ctx, () => CompileValue(finallyBlock, ctx).Code));
         ctx.EnterUnresumable();
         try {
             // A callee entered through VmCall.Invoke leaves its frame state behind when it
@@ -882,9 +882,9 @@ public static partial class AbiEmitter {
                 Assign(ctx.FramePosLocal, savedFp),
                 Assign(Property(ctx.State, nameof(VmState.FramePos)), savedFp),
                 Empty());
-            var tryBody = Block(saveFrame, CompileNode(tcf.TryBlock, ctx).Code);
+            var tryBody = Block(saveFrame, CompileValue(tcf.TryBlock, ctx).Code);
             var finallyBody = tcf.FinallyBlock != null
-                ? WithoutCatch(ctx, () => CompileNode(tcf.FinallyBlock, ctx).Code)
+                ? WithoutCatch(ctx, () => CompileValue(tcf.FinallyBlock, ctx).Code)
                 : null;
             if (tcf.CatchClauses == null || tcf.CatchClauses.Count == 0) {
                 return finallyBody != null
@@ -937,7 +937,7 @@ public static partial class AbiEmitter {
                     ctx.CatchDepth++;
                     Expression bodyExpr;
                     try {
-                        bodyExpr = CompileNode(clause.Body, ctx);
+                        bodyExpr = CompileValue(clause.Body, ctx);
                     }
                     finally {
                         ctx.CatchDepth--;
@@ -1008,7 +1008,7 @@ public static partial class AbiEmitter {
         int step = ctx.StepCounter++;
         ctx.RecordStepNode(step, sn);
         var resumeLabel = ctx.RegisterOrGetResumeLabel(step);
-        var innerExpr = CompileNode(sn.Inner, ctx);
+        var innerExpr = CompileValue(sn.Inner, ctx);
         var spill = new List<Expression>();
         var reload = new List<Expression>();
         ctx.SpillBarrier(ctx.RingDepth, spill, reload);
@@ -1063,7 +1063,7 @@ public static partial class AbiEmitter {
         var element = ctx.IteratorElement!;
 
         var ring = ctx.OpenRing();
-        var value = ring.AddValue(CompileNode(ys.Value, ctx));
+        var value = ring.AddValue(CompileValue(ys.Value, ctx));
         var (step, resumeLabel) = region.AddYield();
         var word = RingCodec.ToFrame(
             RingCodec.ToClr(value.Read, element, ys.Value, ctx.Analysis, ctx.HeapLocal),
@@ -1261,7 +1261,7 @@ public static partial class AbiEmitter {
             }
         }
         if (fl.Initializer != null)
-            stmts.Add(CompileNode(fl.Initializer, ctx));
+            stmts.Add(CompileValue(fl.Initializer, ctx));
 
         stmts.Add(EmitLoopScaffold(
             new LoopPlan(
@@ -1270,8 +1270,8 @@ public static partial class AbiEmitter {
                 LoopTestPosition.BeforeBody,
                 Test: c => CompileConditionAsBool(fl.Condition ?? new Constant(1L), c),
                 PerIteration: null,
-                Body: c => CompileNode(fl.Body, c),
-                AfterContinue: fl.Increment is null ? null : c => CompileNode(fl.Increment, c)),
+                Body: c => CompileValue(fl.Body, c),
+                AfterContinue: fl.Increment is null ? null : c => CompileValue(fl.Increment, c)),
             ctx));
 
         if (scoped)
@@ -1299,7 +1299,7 @@ public static partial class AbiEmitter {
                 : Empty();
 
             var ring = ctx.OpenRing();
-            var col = ring.AddValue(CompileNode(fel.Collection, ctx));
+            var col = ring.AddValue(CompileValue(fel.Collection, ctx));
 
             var enumerator = Variable(typeof(System.Collections.IEnumerator), "_en");
             var colObj = Variable(typeof(object), "_col");
@@ -1311,7 +1311,7 @@ public static partial class AbiEmitter {
                     LoopTestPosition.BeforeBody,
                     Test: _ => Call(enumerator, EnumeratorMoveNext),
                     PerIteration: c => c.VariableWrite(fel.LoopVariable, ForEachElementValue(fel, enumerator, c)),
-                    Body: c => CompileNode(fel.Body, c),
+                    Body: c => CompileValue(fel.Body, c),
                     AfterContinue: null),
                 ctx);
 
@@ -1398,7 +1398,7 @@ public static partial class AbiEmitter {
     /// <summary>Label declaration: emit a label marker in the expression tree.</summary>
     private static Expression EmitLabelDeclaration(LabelDeclaration ld, Context ctx) {
         var label = ctx.GetLabel(ld.Name);
-        return Block(Label(label), CompileNode(ld.Statement, ctx));
+        return Block(Label(label), CompileValue(ld.Statement, ctx));
     }
 
     /// <summary>UsingStatement: try/finally Dispose when the resource is IDisposable.</summary>
@@ -1410,9 +1410,9 @@ public static partial class AbiEmitter {
             // A using yields nothing: the resource slot and the body's slots are dead when
             // it completes, so the whole emission closes one ring scope.
             using var ringScope = ctx.OpenRingScope();
-            var resourceExpr = CompileNode(us.Resource, ctx);
+            var resourceExpr = CompileValue(us.Resource, ctx);
             int resSlot = ctx.RingDepth - 1;
-            var bodyExpr = CompileNode(us.Body, ctx);
+            var bodyExpr = CompileValue(us.Body, ctx);
             var resObj = Variable(typeof(object), "_using");
             return Block(
                 [resObj],
@@ -1481,7 +1481,7 @@ public static partial class AbiEmitter {
 
     private static Expression EmitResumableUsing(UsingStatement us, Context ctx) {
         using var ringScope = ctx.OpenRingScope();
-        var resourceExpr = CompileNode(us.Resource, ctx);
+        var resourceExpr = CompileValue(us.Resource, ctx);
         int resSlot = ctx.RingDepth - 1;
         // The resource handle lives in a frame word so it survives every yield.
         int handleSlot = ctx.AllocFrameSlot();
@@ -1489,7 +1489,7 @@ public static partial class AbiEmitter {
             resourceExpr,
             Assign(ctx.FrameSlotRead(handleSlot), ctx.RingVar(resSlot)));
         return EmitLoweredFinally(ctx, setup,
-            () => CompileNode(us.Body, ctx).Code,
+            () => CompileValue(us.Body, ctx).Code,
             () => {
                 var resource = Variable(typeof(object), "_using");
                 return Block(typeof(void), [resource],
@@ -1510,7 +1510,7 @@ public static partial class AbiEmitter {
             : Empty();
 
         var ring = ctx.OpenRing();
-        var col = ring.AddValue(CompileNode(fel.Collection, ctx));
+        var col = ring.AddValue(CompileValue(fel.Collection, ctx));
 
         // The enumerator lives on the heap and its handle in a frame word, so it survives every yield.
         int enumeratorSlot = ctx.AllocFrameSlot();
@@ -1535,7 +1535,7 @@ public static partial class AbiEmitter {
                     LoopTestPosition.BeforeBody,
                     Test: _ => Call(Enumerator(), EnumeratorMoveNext),
                     PerIteration: c => c.VariableWrite(fel.LoopVariable, ForEachElementValue(fel, Enumerator(), c)),
-                    Body: c => CompileNode(fel.Body, c),
+                    Body: c => CompileValue(fel.Body, c),
                     AfterContinue: null),
                 ctx),
             () => {
@@ -1586,7 +1586,7 @@ public static partial class AbiEmitter {
         }
 
         var ring = ctx.OpenRing();
-        var result = ring.AddValue(CompileNode(ret.Value, ctx));
+        var result = ring.AddValue(CompileValue(ret.Value, ctx));
         Expression value = result.Read;
         if (ctx.DeclaredReturnType is null
             && ctx.DeclaredReturnSyntax is { } erasedReturnSyntax

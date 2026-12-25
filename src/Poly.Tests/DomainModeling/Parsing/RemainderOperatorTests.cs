@@ -27,16 +27,6 @@ public sealed class RemainderOperatorTests {
         }
         """;
 
-    // A range-free target, so a negative remainder is stored rather than warned about.
-    private static string UnboundedDsl(string expression) => $$"""
-        domain Rem
-        A: entity {
-          N: Number range(0, 1000)
-          X: Number
-          Go: action { assign X to {{expression}} }
-        }
-        """;
-
     [Test]
     public async Task Parse_NumberRemainder_IsAccepted() {
         await Assert.That(ResolverBaselineTests.Resolve(Dsl("N % 7"))).StartsWith("OK ");

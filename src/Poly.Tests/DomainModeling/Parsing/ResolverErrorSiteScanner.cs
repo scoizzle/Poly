@@ -9,6 +9,7 @@ using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 
 using Poly.DomainModeling.Ontology;
+using Poly.Grammar;
 using Poly.Extensions.Product;
 using Poly.Tests.Docs;
 
@@ -247,6 +248,56 @@ internal static class ResolverErrorSiteScanner {
         return statement.Count == 1 ? statement[0] : null;
     }
 
+    /// <summary>
+    /// The site a frame in <paramref name="partial"/> names. The exact/statement line lookup is the Debug path. An
+    /// optimized Release frame can map its return address to a sequence point before the throwing statement, so a
+    /// refused hit is narrowed to non-exempt sites in the same method whose message pattern allows the exception and
+    /// whose line is at or after the frame, within the method's site span. Anything else fails closed (null).
+    /// </summary>
+    internal static ErrorSite? SiteFor(string partial, string methodName, int line, Exception ex) {
+        var detail = ex is GrammarException g ? g.Detail : ex.Message;
+        var exact = At(partial, line);
+        if (exact is not null
+            && (exact.MessagePattern is null
+                || Regex.IsMatch(detail, exact.MessagePattern, RegexOptions.Singleline)))
+            return exact;
+
+        var sourceMethod = SourceMethodName(methodName);
+        var methodSites = Sites.Where(s => s.Partial == partial && s.Method == sourceMethod).ToList();
+        if (methodSites.Count == 0
+            || line < methodSites.Min(static s => s.Line)
+            || line > methodSites.Max(static s => s.Line))
+            return null;
+        var matches = methodSites
+            .Where(s => s.MessagePattern is not null
+                && s.Line >= line
+                && Regex.IsMatch(detail, s.MessagePattern, RegexOptions.Singleline))
+            .OrderBy(static s => s.Line)
+            .ToList();
+        if (matches.Count == 0)
+            return null;
+        return matches.Count == 1 || matches[1].Line > matches[0].Line ? matches[0] : null;
+    }
+
+    /// <summary>The source method a runtime frame names: a lambda or local function carries its outer method
+    /// name in compiler-generated metadata (<c>&lt;Outer&gt;b__0</c>, <c>&lt;Outer&gt;g__Local|...</c>).</summary>
+    private static string SourceMethodName(string methodName) {
+        if (methodName.StartsWith('<')) {
+            var close = methodName.IndexOf('>');
+            if (close > 1) {
+                var outer = methodName[1..close];
+                var tail = methodName[(close + 1)..];
+                if (tail.StartsWith("g__", StringComparison.Ordinal)) {
+                    var end = tail.IndexOf('|', 3);
+                    if (end > 3)
+                        return tail[3..end];
+                }
+                return outer;
+            }
+        }
+        return methodName;
+    }
+
     // ── reach: the stack walk ─────────────────────────────────────────────────────────
 
     /// <summary>
@@ -360,9 +411,9 @@ internal static class ResolverErrorSiteScanner {
             if (line <= 0)
                 throw new InvalidOperationException($"No line number on {type?.Name}.{method?.Name}: the stack walk cannot prove reach. {ex.GetType().Name}: {ex.Message}");
             if (file is not null && Path.GetFileName(file).StartsWith("DomainResolver", StringComparison.Ordinal)) {
-                var site = At(PartialOf(file), line);
+                var site = SiteFor(PartialOf(file), method!.Name, line, ex);
                 return site is null
-                    ? new ErrorOrigin(null, $"resolver-non-site:{PartialOf(file)}.{method!.Name}", line)
+                    ? new ErrorOrigin(null, $"resolver-non-site:{PartialOf(file)}.{method.Name}", line)
                     : new ErrorOrigin(site.Id, "site", line);
             }
 

@@ -28,11 +28,6 @@ public class BoundaryReachabilityTests {
         }
         """;
 
-    private static IngestResult Consumer(string body) {
-        using var package = new RoslynPackage(("A.cs", SinkTypes + "\nnamespace Consumer { public class C { " + body + " } }"));
-        return package.Ingest();
-    }
-
     private static IngestResult Provider(string source) {
         using var package = new PlSqlSourcePackage(("pkg.pkb", source));
         return package.Ingest();

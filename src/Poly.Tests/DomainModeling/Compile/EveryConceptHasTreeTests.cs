@@ -287,6 +287,10 @@ public sealed class EveryConceptHasTreeTests {
                 entityType.Methods?.Any(m => m.Name == "EnsureUnique") == true,
             DefaultValueConstraint =>
                 HasDefaultValue(entityType, propName),
+            PrefixedConstraint prefixed =>
+                FlattenSyntax(entityType).Any(n => n is Constant { Value: string value }
+                    && string.Equals(value, prefixed.Prefix, StringComparison.Ordinal))
+                && FlattenSyntax(entityType).Any(n => n is Member { MemberName: "NewGuid" }),
             _ => false,
         };
     }

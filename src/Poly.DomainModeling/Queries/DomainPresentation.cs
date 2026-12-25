@@ -30,6 +30,7 @@ public static class DomainPresentation {
             LengthConstraint length => $"length({length.MinLength}, {length.MaxLength})",
             PatternConstraint pattern => $"pattern(\"{StructuralExpressionPrinter.EscapeStringLiteral(pattern.Pattern)}\")",
             DefaultValueConstraint defaultValue => $"default({Expression(defaultValue.Expression)})",
+            PrefixedConstraint prefixed => $"prefixed(\"{StructuralExpressionPrinter.EscapeStringLiteral(prefixed.Prefix)}\")",
             UniqueConstraint => "unique",
             OptionalConstraint => "optional",
             RequiredConstraint => "required",

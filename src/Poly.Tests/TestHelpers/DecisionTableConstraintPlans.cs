@@ -83,12 +83,15 @@ internal static class DecisionTableConstraintPlans {
     private static readonly ConstraintPlan DefaultValue = new(
         "default", typeof(DefaultValueConstraint),
         static () => new DefaultValueConstraint(DomainExpression.Literal(0)), DefaultValuePlan);
+    private static readonly ConstraintPlan Prefixed = new(
+        "prefixed", typeof(PrefixedConstraint),
+        static () => new PrefixedConstraint("p_"), PrefixedPlan);
     private static readonly ConstraintPlan Relational = new(
         "relational", typeof(RelationalConstraint),
         static () => new RelationalConstraint("Other", RelationalOrdering.Less), RelationalPlan);
 
     public static IReadOnlyList<ConstraintPlan> All { get; } =
-        [Range, Length, Required, Optional, Equality, Pattern, Unique, DefaultValue, Relational];
+        [Range, Length, Required, Optional, Equality, Pattern, Unique, DefaultValue, Prefixed, Relational];
 
     public static ConstraintPlan For(Constraint constraint) {
         ArgumentNullException.ThrowIfNull(constraint);
@@ -101,6 +104,7 @@ internal static class DecisionTableConstraintPlans {
             PatternConstraint => Pattern,
             UniqueConstraint => Unique,
             DefaultValueConstraint => DefaultValue,
+            PrefixedConstraint => Prefixed,
             RelationalConstraint => Relational,
         };
     }
@@ -245,6 +249,14 @@ internal static class DecisionTableConstraintPlans {
                 + "not constrain a supplied value, so no Invoke input can violate it."
             : $"Default on property '{input.Name}' on '{input.EntityName}' supplies a value only when a Create input "
                 + "omits the property; it does not constrain a supplied value, so no Create input can violate it.");
+    }
+
+    static ConstraintPlanOutcome PrefixedPlan(Constraint constraint, ConstraintInput input) {
+        if (EntryAssigned(input) is { } entry)
+            return entry;
+        return ConstraintPlanOutcome.Exclude(input.IsEnvelope
+            ? $"Prefixed on action parameter '{input.Name}' is not a caller constraint."
+            : $"Prefixed on property '{input.Name}' is minted at create and is not a caller input, so no Create row can violate it.");
     }
 
     static ConstraintPlanOutcome RelationalPlan(Constraint constraint, ConstraintInput input) {

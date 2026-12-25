@@ -145,8 +145,11 @@ public sealed partial class EffectLoweringPass {
         List<LoweredExpression> loweredInitializers) {
         var inits = BindingsByName(initializers);
         var slots = new List<(Node Node, bool OmitWhenTrailing)>();
-        foreach (var slot in DomainModuleLowering.CreateSlotsOf(target, _analysis))
+        foreach (var slot in DomainModuleLowering.CreateSlotsOf(target, _analysis)) {
+            if (slot.Kind == CreateSlotKind.Generated)
+                continue;
             slots.Add(ArgumentFor(target, slot, inits, loweredInitializers));
+        }
         return KeepThroughLastWritten(slots);
     }
 

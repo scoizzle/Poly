@@ -356,6 +356,25 @@ public class ReviewCommandTests {
     }
 
     [Test]
+    public async Task Dead_GeneratedPrefixedIdentity_IsNotFlaggedAsNeverAssigned() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "minted.poly", """
+            domain Minted
+            uses persistence
+
+            Item: entity key(Id) {
+              Id: Text unique prefixed("item_")
+              Label: Text
+            }
+            """);
+
+        var run = Run(["dead", file, "--format", "json"]);
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var json = JsonNode.Parse(run.Out)!;
+        await Assert.That((int)json["summary"]!["neverAssignedProperties"]!).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task Eval_Expression_ReportsFoldedNodeResultTypeAndValue() {
         var jsonRun = Run(["eval", "1 + 2 * 3", "--format", "json"]);
         await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);

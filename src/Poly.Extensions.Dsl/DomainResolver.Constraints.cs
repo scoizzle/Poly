@@ -64,6 +64,15 @@ public sealed partial class DomainResolver {
                 Expect(TokenKind.RParen);
                 return new PatternConstraint(pattern);
 
+            case TokenKind.Identifier when Current.TextEquals(PrefixedKeyword):
+                Advance();
+                Expect(TokenKind.LParen);
+                var prefix = Expect(TokenKind.StringLiteral).Unescape();
+                Expect(TokenKind.RParen);
+                if (prefix.Length == 0)
+                    throw Error("prefixed(\"\") requires a non-empty prefix.");
+                return new PrefixedConstraint(prefix);
+
             default:
                 return null;
         }
@@ -144,6 +153,11 @@ public sealed partial class DomainResolver {
         return whole.Length > 0 && whole.All(char.IsAsciiDigit)
             && fraction.Length > 0 && fraction.All(c => c == '0');
     }
+
+    private const string PrefixedKeyword = "prefixed";
+
+    private bool IsPrefixedConstraint() =>
+        Current.Kind == TokenKind.Identifier && Current.TextEquals(PrefixedKeyword) && PeekIs(TokenKind.LParen);
 
     private static bool IsConstraint(TokenKind kind) => kind switch {
         TokenKind.Optional or TokenKind.Unique or TokenKind.Range

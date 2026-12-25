@@ -62,6 +62,7 @@ internal static class ConstraintSamples {
         ("Text", new UniqueConstraint()),
         ("Text", new OptionalConstraint()),
         ("Text", new DefaultValueConstraint(DomainExpression.Literal("x"))),
+        ("Text", new PrefixedConstraint("p_")),
         ("Number", new RelationalConstraint("Other", RelationalOrdering.Less)),
     ];
 }

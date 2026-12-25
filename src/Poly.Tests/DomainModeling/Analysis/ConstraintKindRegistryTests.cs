@@ -18,6 +18,7 @@ public class ConstraintKindRegistryTests {
         new PatternConstraint("a+"),
         new UniqueConstraint(),
         new DefaultValueConstraint(new Literal(1)),
+        new PrefixedConstraint("p_"),
         new RelationalConstraint("End", RelationalOrdering.Less),
     ];
 

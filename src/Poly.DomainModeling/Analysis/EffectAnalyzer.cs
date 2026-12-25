@@ -611,6 +611,8 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
 
                 if (targetProp is null) continue; // nav binding — no property constraints to check
 
+                if (ValidateNotGeneratedProperty(context, targetProp, initializer)) continue;
+
                 if (ValidateNotEntryAssigned(context, targetEntity, entryAssigned, initializer)) continue;
 
                 // Every initializer write gets exactly one verdict, recorded once (A3): a literal
@@ -775,6 +777,18 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         return names;
     }
 
+    /// <summary>True (after reporting DMEFF001 on the initializer) when it supplies a prefixed generated property.</summary>
+    private static bool ValidateNotGeneratedProperty(
+        AnalysisContext context, Property targetProp, PropertyBinding initializer) {
+        if (!targetProp.Constraints.Any(static c => c is PrefixedConstraint))
+            return false;
+        context.ReportError(
+            initializer,
+            $"Create initializer cannot supply generated property '{targetProp.Name}': 'prefixed(...)' mints the value at create; omit it.",
+            DomainModelDiagnosticCodes.EffectBinding);
+        return true;
+    }
+
     /// <summary>
     /// True (after reporting DMEFF019 on the initializer) when it supplies a property the target's
     /// entry chain may assign. The caller skips the value verdict: the value can never reach the object.
@@ -858,6 +872,8 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
 
             if (targetProp is null) continue; // nav binding — no property constraints to check
 
+            if (ValidateNotGeneratedProperty(context, targetProp, initializer)) continue;
+
             if (ValidateNotEntryAssigned(context, targetEntity, entryAssigned, initializer)) continue;
 
             // Same channel, same creator scope: `create in` runs inside the source entity's action.
@@ -910,7 +926,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             ?? EntityStructureAnalyzer.ComputeEntryAssignedPropertyNames(targetEntity);
         foreach (var prop in targetEntity.Properties) {
             if (!required.Contains(prop.Name)) continue;
-            if (prop.Constraints.Any(static c => c is DefaultValueConstraint)) continue;
+            if (prop.Constraints.Any(static c => c is DefaultValueConstraint or PrefixedConstraint)) continue;
             if (entryAssigned.Contains(prop.Name)) continue;
             if (autoWireSourceEntity is not null
                 && string.Equals(prop.Type.TypeName, autoWireSourceEntity.Name, StringComparison.Ordinal))

@@ -14,6 +14,8 @@ public enum CoverageEntryKind {
     ReferenceUnresolved,
     /// <summary>Something was left out on purpose (generated code).</summary>
     Excluded,
+    /// <summary>Documents compile against namespaces or types that were not resolved; constructs in those members are pooled into one entry.</summary>
+    UnresolvedReferences,
 }
 
 /// <summary>One thing a front end did not cover.</summary>
@@ -23,19 +25,26 @@ public enum CoverageEntryKind {
 /// <param name="Document">The package-relative document, or null when it belongs to none (an unresolved reference).</param>
 /// <param name="Span">Where it is, when it has a position: a text <see cref="SourceSpan"/> or a byte <see cref="SourceRange"/>.</param>
 /// <param name="Member">The enclosing member, qualified.</param>
+/// <param name="Count">How many occurrences this entry pools, when it aggregates related entries.</param>
+/// <param name="Example">One representative occurrence of a pooled entry.</param>
 public sealed record CoverageLedgerEntry(
     CoverageEntryKind Kind,
     string Construct,
     string Code,
     string? Document = null,
     SourceSpan? Span = null,
-    string? Member = null) {
+    string? Member = null,
+    int? Count = null,
+    string? Example = null) {
     public CoverageEntryKind Kind { get; } = Kind;
     public string Construct { get; } = Required(Construct, nameof(Construct));
     public string Code { get; } = Required(Code, nameof(Code));
     public string? Document { get; } = DocumentOf(Kind, Document, Span);
     public SourceSpan? Span { get; } = Span;
     public string? Member { get; } = Member;
+    public int? Count { get; } = Count is null or > 0 ? Count
+        : throw new ArgumentOutOfRangeException(nameof(Count), "A pooled coverage entry counts at least one occurrence.");
+    public string? Example { get; } = Example is null ? null : Required(Example, nameof(Example));
 
     private static string Required(string value, string name) {
         ArgumentException.ThrowIfNullOrWhiteSpace(value, name);

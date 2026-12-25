@@ -48,7 +48,15 @@ internal static class EvalCommand {
                         foldedNode = result.FoldedNode,
                         resultType = result.ResultType,
                         value = result.Value,
-                        diagnostics = result.Diagnostics,
+                        diagnostics = result.Diagnostics.Select(static diagnostic => new {
+                            severity = diagnostic.Severity,
+                            code = diagnostic.Code,
+                            message = diagnostic.Message,
+                            line = diagnostic.Line,
+                            column = diagnostic.Column,
+                            endLine = diagnostic.EndLine,
+                            endColumn = diagnostic.EndColumn,
+                        }),
                     }, Poly.Hosting.Analyze.AnalyzeReport.JsonOptions) + "\n");
                 }
                 else if (result.Success) {
@@ -57,8 +65,10 @@ internal static class EvalCommand {
                     stdout.WriteLine($"value: {result.Value}");
                 }
                 else {
-                    foreach (var diagnostic in result.Diagnostics)
-                        stdout.WriteLine($"error: {diagnostic}");
+                    foreach (var diagnostic in result.Diagnostics) {
+                        var position = diagnostic.Line is { } line && diagnostic.Column is { } column ? $"{line}:{column}" : "-";
+                        stdout.WriteLine($"{position}  {diagnostic.Severity}{(diagnostic.Code is null ? "" : " " + diagnostic.Code)}  {diagnostic.Message}");
+                    }
                 }
                 return result.Success ? 0 : 1;
             }

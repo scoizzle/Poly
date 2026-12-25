@@ -29,25 +29,33 @@ public class AnalyzeToolTests {
 
         var listed = new JsonArray();
         var diagnostics = new JsonArray();
+        var entries = new JsonArray();
         string? cursor = null;
         do {
             var arguments = new JsonObject { ["path"] = "demo", ["schema"] = new JsonArray("demo/schema.sql"), ["limit"] = 3, ["cursor"] = cursor };
             var response = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_analyze", ["arguments"] = arguments }))["result"]!;
             var page = response["structuredContent"]!.DeepClone().AsObject();
-            await Assert.That(response["content"]!.AsArray().Single()!["text"]!.GetValue<string>()).Contains("Coverage: partial");
+            var text = response["content"]!.AsArray().Single()!["text"]!.GetValue<string>();
+            await Assert.That(text).Contains("Coverage: partial");
+            await Assert.That(text).DoesNotContain("Entries:");
             foreach (var finding in page["findings"]!.AsArray())
                 listed.Add(finding!.DeepClone());
             foreach (var diagnostic in page["diagnostics"]!.AsArray())
                 diagnostics.Add(diagnostic!.DeepClone());
+            foreach (var entry in page["coverage"]!["entries"]!.AsArray())
+                entries.Add(entry!.DeepClone());
             await Assert.That(page["diagnostics"]!.AsArray().Count).IsEqualTo(page["findings"]!.AsArray().Count);
             cursor = (string?)page["page"]!["nextCursor"];
             page.Remove("page");
             page["findings"] = expected["findings"]!.DeepClone();
             page["diagnostics"] = expected["diagnostics"]!.DeepClone();
-            await Assert.That(page.ToJsonString()).IsEqualTo(expected.ToJsonString());
+            var expectedPage = expected.DeepClone().AsObject();
+            expectedPage["coverage"]!["entries"] = page["coverage"]!["entries"]!.DeepClone();
+            await Assert.That(page.ToJsonString()).IsEqualTo(expectedPage.ToJsonString());
         } while (cursor is not null);
         await Assert.That(listed.ToJsonString()).IsEqualTo(expected["findings"]!.ToJsonString());
         await Assert.That(diagnostics.ToJsonString()).IsEqualTo(expected["diagnostics"]!.ToJsonString());
+        await Assert.That(entries.ToJsonString()).IsEqualTo(expected["coverage"]!["entries"]!.ToJsonString());
 
         (JsonObject Arguments, string Code)[] refusals = [
             (new() { ["path"] = "../" }, "PATH_REFUSED"),
@@ -110,6 +118,94 @@ public class AnalyzeToolTests {
             await Assert.That((bool?)refused["isError"]).IsTrue().Because(path);
             await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo("PATH_REFUSED").Because(path);
         }
+    }
+
+    [Test]
+    public async Task Directory_WithLimitOne_KeepsEveryPageBoundedAndOmitsTheLedgerText() {
+        var root = HostingTestSupport.TempDir();
+        var sourceDirectory = Path.Combine(root, "src");
+        Directory.CreateDirectory(sourceDirectory);
+        for (var i = 0; i < 8; i++) {
+            await File.WriteAllTextAsync(Path.Combine(sourceDirectory, $"C{i}.cs"), $$"""
+                namespace Demo;
+                public class C{{i}} {
+                    public MissingType M(long x) => null!;
+                    public float F(long x) => x;
+                }
+                """);
+        }
+        var command = await PolyProcess.RunAsync(new ChildSpec(PolyProcess.HostFiles("Poly").Dll, ["analyze", sourceDirectory, "--json"]));
+        var expected = JsonNode.Parse(command.Stdout)!.AsObject();
+
+        using var host = await StartAsync("--code-root", root);
+        await host.InitializeAsync();
+        var findings = new JsonArray();
+        var entries = new JsonArray();
+        string? cursor = null;
+        var pages = 0;
+        do {
+            var arguments = new JsonObject { ["path"] = "src", ["limit"] = 1, ["cursor"] = cursor };
+            var response = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_analyze", ["arguments"] = arguments }))["result"]!;
+            var rawLength = response.ToJsonString().Length;
+            await Assert.That(rawLength).IsLessThan(12_000).Because($"page {pages} was {rawLength} characters");
+            var page = response["structuredContent"]!.AsObject();
+            var text = response["content"]!.AsArray().Single()!["text"]!.GetValue<string>();
+            await Assert.That(text).DoesNotContain("Entries:");
+            await Assert.That(page["findings"]!.AsArray().Count).IsLessThanOrEqualTo(1);
+            await Assert.That(page["coverage"]!["entries"]!.AsArray().Count).IsLessThanOrEqualTo(1);
+            foreach (var finding in page["findings"]!.AsArray())
+                findings.Add(finding!.DeepClone());
+            foreach (var entry in page["coverage"]!["entries"]!.AsArray())
+                entries.Add(entry!.DeepClone());
+            cursor = (string?)page["page"]!["nextCursor"];
+            pages++;
+        } while (cursor is not null);
+        await Assert.That(pages).IsGreaterThan(1);
+        await Assert.That(findings.ToJsonString()).IsEqualTo(expected["findings"]!.ToJsonString());
+        await Assert.That(entries.ToJsonString()).IsEqualTo(expected["coverage"]!["entries"]!.ToJsonString());
+        await Assert.That(entries.Any(static entry => (string)entry!["kind"]! == "UnresolvedReferences")).IsTrue();
+        await Assert.That(entries.Any(static entry => (string)entry!["kind"]! == "ConstructNotWalked")).IsFalse();
+    }
+
+    [Test]
+    public async Task Directory_WithReferences_ResolvesProjectSymbolsInsideTheRoot() {
+        var root = HostingTestSupport.TempDir();
+        Directory.CreateDirectory(Path.Combine(root, "lib"));
+        Directory.CreateDirectory(Path.Combine(root, "src"));
+        File.Copy(typeof(Poly.Mcp.AnalyzeRequest).Assembly.Location, Path.Combine(root, "lib", "Poly.Mcp.dll"));
+        await File.WriteAllTextAsync(Path.Combine(root, "src", "A.cs"), """
+            public class C {
+                public Poly.Mcp.AnalyzeRequest Ref = null!;
+                public float F(long x) => x;
+            }
+            """);
+
+        using var host = await StartAsync("--code-root", root);
+        await host.InitializeAsync();
+        var plain = (await host.CallAsync("tools/call", new JsonObject {
+            ["name"] = "poly_analyze",
+            ["arguments"] = new JsonObject { ["path"] = "src" },
+        }))["result"]!["structuredContent"]!;
+        await Assert.That(plain["coverage"]!["entries"]!.AsArray().Any(static entry =>
+            (string)entry!["kind"]! == "UnresolvedReferences")).IsTrue();
+
+        var resolved = (await host.CallAsync("tools/call", new JsonObject {
+            ["name"] = "poly_analyze",
+            ["arguments"] = new JsonObject { ["path"] = "src", ["references"] = new JsonArray("lib/Poly.Mcp.dll") },
+        }))["result"]!;
+        await Assert.That((bool?)resolved["isError"] ?? false).IsFalse().Because(resolved.ToJsonString());
+        var page = resolved["structuredContent"]!;
+        await Assert.That(page["coverage"]!["entries"]!.AsArray().Any(static entry =>
+            (string)entry!["kind"]! == "UnresolvedReferences"
+            || (string)entry["code"]! is "CS0234" or "CS0246" or "CS0103")).IsFalse().Because(page["coverage"]!.ToJsonString());
+        await Assert.That(page["findings"]!.AsArray().Any(static finding =>
+            (string)finding!["source"]! == "long" && (string)finding["target"]! == "float")).IsTrue();
+
+        var refused = (await host.CallAsync("tools/call", new JsonObject {
+            ["name"] = "poly_analyze",
+            ["arguments"] = new JsonObject { ["path"] = "src", ["references"] = new JsonArray("../secret.dll") },
+        }))["result"]!;
+        await Assert.That((string?)refused["structuredContent"]!["errorCode"]).IsEqualTo("PATH_REFUSED");
     }
 
     [Test]

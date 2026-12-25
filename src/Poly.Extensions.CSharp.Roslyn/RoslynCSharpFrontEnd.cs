@@ -71,7 +71,17 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 compilation = generated.Compilation;
                 ledger.AddRange(generated.Ledger);
             }
-            var membersWithErrors = AddErrors(compilation, trees.ToList(), ledger, settings.UnsupportedDocuments, cancellationToken);
+            var errors = AddErrors(compilation, trees.ToList(), ledger, settings.UnsupportedDocuments, cancellationToken);
+            var membersWithErrors = errors.Members;
+            var unresolvedDocuments = errors.UnresolvedMembers
+                .Where(static pair => pair.Value.Count > 0)
+                .Select(static pair => pair.Key.FilePath)
+                .ToHashSet(StringComparer.Ordinal);
+            if (errors.UnresolvedNames.Count > 0) {
+                var codes = string.Join('+', errors.UnresolvedCodes.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal));
+                ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.UnresolvedReferences, "unresolved-references", codes,
+                    Count: errors.UnresolvedNames.Count, Example: errors.UnresolvedNames[0]));
+            }
             var members = 0;
             var report = new RoslynTreeReport();
             var types = new RoslynTypeSystem(compilation);
@@ -111,7 +121,8 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 lowered.Add((seamIndex, tree, document));
             }
             var ingestion = PostLoweringIngestion.IngestPackage(
-                seamDocuments, types, package, Producer, ledger, members: _ => members,
+                seamDocuments, types, package, Producer,
+                ledger.Where(entry => !IsUnresolvedReferenceNoise(entry, unresolvedDocuments)), members: _ => members,
                 includeExplicit: settings.IncludeExplicit, cancellationToken: cancellationToken);
             foreach (var (seamIndex, tree, document) in lowered) {
                 var found = ingestion.Documents[seamIndex];
@@ -156,11 +167,25 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
         SourcePackageRequest request, CancellationToken cancellationToken = default) =>
         IngestCore(request, cancellationToken);
 
+    private sealed record ErrorCoverage(
+        Dictionary<SyntaxTree, HashSet<string>> Members,
+        Dictionary<SyntaxTree, HashSet<string>> UnresolvedMembers,
+        List<string> UnresolvedNames,
+        List<string> UnresolvedCodes);
+
+    private static bool IsUnresolvedReferenceNoise(
+        CoverageLedgerEntry entry, IReadOnlySet<string> unresolvedDocuments) =>
+        entry is { Kind: CoverageEntryKind.ConstructNotWalked, Document: { } document }
+        && unresolvedDocuments.Contains(document);
+
     /// <summary>Ledgers each distinct error once per document and returns, for each tree, the members that hold one.</summary>
-    private static Dictionary<SyntaxTree, HashSet<string>> AddErrors(
+    private static ErrorCoverage AddErrors(
         CSharpCompilation compilation, List<SyntaxTree> trees, List<CoverageLedgerEntry> ledger,
         IReadOnlyList<string> unsupportedDocuments, CancellationToken cancellationToken) {
         var members = trees.ToDictionary(static tree => tree, static _ => new HashSet<string>(StringComparer.Ordinal));
+        var unresolvedMembers = trees.ToDictionary(static tree => tree, static _ => new HashSet<string>(StringComparer.Ordinal));
+        var unresolvedNames = new List<string>();
+        var unresolvedCodes = new List<string>();
         var seen = new HashSet<(SyntaxTree?, string)>();
         var seenRazor = new HashSet<(SyntaxTree, string)>();
         var razorStems = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -195,20 +220,38 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                         Span: RoslynSourceSpan.Of(tree.FilePath, error.Location)));
             if (tree is null || root is null || model is null)
                 continue;
-            MarkMember(tree, root, model, span);
+            var unresolved = error.Id is "CS0234" or "CS0246";
+            if (unresolved) {
+                unresolvedCodes.Add(error.Id);
+                unresolvedNames.Add(UnresolvedName(root, span, error.Id));
+            }
+            MarkMember(tree, root, model, span, unresolved ? unresolvedMembers[tree] : null);
         }
-        return members;
+        return new ErrorCoverage(members, unresolvedMembers, unresolvedNames, unresolvedCodes);
 
-        void MarkMember(SyntaxTree tree, SyntaxNode root, SemanticModel model, TextSpan span) {
+        void MarkMember(SyntaxTree tree, SyntaxNode root, SemanticModel model, TextSpan span, HashSet<string>? unresolved = null) {
             Mark(root.FindNode(span));
             // A missing token is reported where the next one starts, which can be past the member that lacks it.
             if (span.Start > 0)
                 Mark(root.FindToken(span.Start - 1).Parent);
 
             void Mark(SyntaxNode? node) {
-                if (node is not null && CSharpSpelling.MemberOf(node, model) is { } member)
+                if (node is not null && CSharpSpelling.MemberOf(node, model) is { } member) {
                     members[tree].Add(member);
+                    unresolved?.Add(member);
+                }
             }
+        }
+
+        static string UnresolvedName(SyntaxNode root, TextSpan span, string code) {
+            var name = root.DescendantTokens(span)
+                .Where(static token => token.IsKind(SyntaxKind.IdentifierToken))
+                .Select(static token => token.ValueText)
+                .FirstOrDefault();
+            if (!string.IsNullOrEmpty(name))
+                return name;
+            var token = root.FindToken(Math.Min(span.Start, Math.Max(0, root.FullSpan.End - 1)));
+            return token.IsKind(SyntaxKind.IdentifierToken) ? token.ValueText : code;
         }
     }
 

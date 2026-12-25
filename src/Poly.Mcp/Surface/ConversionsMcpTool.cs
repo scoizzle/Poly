@@ -15,7 +15,7 @@ internal static class ConversionsMcpTool {
     internal const string Name = "poly_conversions";
 
     private const string DescriptionStart = """
-        List every type conversion in C# or PL/SQL source files on this machine, and what was not covered. The result has package, producer, summary, conversions (this page), coverage and page; pass page.nextCursor as cursor, with the same other arguments, until it is null. coverage is of the whole package on every page: when complete is false, the list may be missing conversions.
+        List every type conversion in C# or PL/SQL source files on this machine, and what was not covered. The result has package, producer, summary, conversions (this page), coverage and page; pass page.nextCursor as cursor, with the same other arguments, until it is null. limit bounds both conversions and coverage ledger entries on a page; summary true returns only counts and coverage.summary without conversions or entries. coverage is of the whole package on every page: when complete is false, the list may be missing conversions. references names assemblies or assembly directories inside the code root to compile a source directory against, like the CLI --reference.
         """;
 
     private const string ReadOnlySource = """
@@ -76,15 +76,17 @@ internal static class ConversionsMcpTool {
             [Description("Only conversions at these sites, e.g. assignment or sql-predicate-column (a column that converts, which may block its index); any may match.")] string[]? site = null,
             [Description("Only conversions from this type: its whole spelling, or its family (VARCHAR2 for VARCHAR2(10)).")] string? from = null,
             [Description("Only conversions to this type, matched like from.")] string? to = null,
-            [Description("Conversions per page, 1 to 1000 (default 100).")] int? limit = null,
-            [Description("page.nextCursor of the previous page.")] string? cursor = null) {
+            [Description("Conversions per page, 1 to 1000 (default 100); bounds ledger entries too.")] int? limit = null,
+            [Description("page.nextCursor of the previous page.")] string? cursor = null,
+            [Description("Assemblies or directories of assemblies inside the code root that a C# file or directory compiles against; repeatable.")] string[]? references = null,
+            [Description("Return only summary counts and coverage.summary, with no conversions or ledger entries (default false).")] bool summary = false) {
             try {
-                foreach (var values in (string?[]?[])[schema, category, trait, site]) {
+                foreach (var values in (string?[]?[])[schema, category, trait, site, references]) {
                     if (values?.Any(string.IsNullOrWhiteSpace) == true)
                         throw new ConversionsRefusedException("INVALID_ARGUMENT", "A list argument holds an empty value.");
                 }
                 var page = await answer(new(path, language, schema ?? [], lengthSemantics, implicitOnly, category ?? [], trait ?? [], site ?? [],
-                    from, to, limit, cursor, framework), cancellationToken).ConfigureAwait(false);
+                    from, to, limit, cursor, framework, references ?? [], summary), cancellationToken).ConfigureAwait(false);
                 return new CallToolResult { StructuredContent = page.Json, Content = [new TextContentBlock { Text = page.Text }] };
             }
             catch (ConversionsRefusedException ex) {

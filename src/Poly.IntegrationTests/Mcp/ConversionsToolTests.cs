@@ -36,20 +36,28 @@ public class ConversionsToolTests {
         await Assert.That(await ToolNamesAsync(host)).IsEqualTo(string.Join(' ', _default.Concat(["poly_analyze", "poly_conversions"]).Order(StringComparer.Ordinal)));
 
         var listed = new JsonArray();
+        var entries = new JsonArray();
         string? cursor = null;
         do {
             var arguments = new JsonObject { ["path"] = "demo", ["schema"] = new JsonArray("demo/schema.sql"), ["limit"] = 4, ["cursor"] = cursor };
             var response = (await host.CallAsync("tools/call", new JsonObject { ["name"] = "poly_conversions", ["arguments"] = arguments }))["result"]!;
             var page = response["structuredContent"]!.DeepClone().AsObject();
-            await Assert.That(response["content"]!.AsArray().Single()!["text"]!.GetValue<string>()).Contains("Coverage: partial");
+            var text = response["content"]!.AsArray().Single()!["text"]!.GetValue<string>();
+            await Assert.That(text).Contains("Coverage: partial");
+            await Assert.That(text).DoesNotContain("Entries:");
             foreach (var fact in page["conversions"]!.AsArray())
                 listed.Add(fact!.DeepClone());
+            foreach (var entry in page["coverage"]!["entries"]!.AsArray())
+                entries.Add(entry!.DeepClone());
             cursor = (string?)page["page"]!["nextCursor"];
             page.Remove("page");
             page["conversions"] = expected["conversions"]!.DeepClone();
-            await Assert.That(page.ToJsonString()).IsEqualTo(expected.ToJsonString());
+            var expectedPage = expected.DeepClone().AsObject();
+            expectedPage["coverage"]!["entries"] = page["coverage"]!["entries"]!.DeepClone();
+            await Assert.That(page.ToJsonString()).IsEqualTo(expectedPage.ToJsonString());
         } while (cursor is not null);
         await Assert.That(listed.ToJsonString()).IsEqualTo(expected["conversions"]!.ToJsonString());
+        await Assert.That(entries.ToJsonString()).IsEqualTo(expected["coverage"]!["entries"]!.ToJsonString());
 
         (JsonObject Arguments, string Code)[] refusals = [
             (new() { ["path"] = "../" }, "PATH_REFUSED"),

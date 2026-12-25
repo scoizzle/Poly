@@ -349,7 +349,7 @@ public class ReviewCommandTests {
 
         var textRun = Run(["eval", "missingName + 1"]);
         await Assert.That(textRun.Exit).IsEqualTo(1);
-        await Assert.That(textRun.Out).Contains("error:");
+        await Assert.That(textRun.Out).Contains("1:1  error CS0103  ");
 
         var badFormat = Run(["eval", "1 + 1", "--format", "xml"]);
         await Assert.That(badFormat.Exit).IsEqualTo(1);
@@ -394,6 +394,96 @@ public class ReviewCommandTests {
         var run = Run(["refs", "MarkerAttribute", file, "--format", "json"]);
         await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
         await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray().Any(item => (int)item!["line"]! == 3)).IsTrue().Because(run.Out);
+    }
+
+    [Test]
+    public async Task Refs_TypeWithExplicitConstructor_ResolvesToTheType() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "foo.cs", """
+            namespace Demo;
+            public class Foo { public Foo(int x) { } }
+            public class U { public Foo M() => new Foo(1); }
+            """);
+
+        var typeRun = Run(["refs", "Foo", file, "--format", "json"]);
+        await Assert.That(typeRun.Exit).IsEqualTo(0).Because(typeRun.Err);
+        var typeAnswer = JsonNode.Parse(typeRun.Out)!;
+        await Assert.That((string)typeAnswer["symbolKind"]!).IsEqualTo("NamedType");
+        await Assert.That((string)typeAnswer["symbol"]!).IsEqualTo("Demo.Foo");
+
+        var constructorRun = Run(["refs", "Foo(int)", file, "--callers", "--format", "json"]);
+        await Assert.That(constructorRun.Exit).IsEqualTo(0).Because(constructorRun.Err);
+        await Assert.That(JsonNode.Parse(constructorRun.Out)!["references"]!.AsArray().Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Refs_WithReference_ResolvesMetadataSymbolAndReportsCallSites() {
+        var dir = HostingTestSupport.TempDir();
+        var source = Write(dir, "a.cs", """
+            using Poly.Compilation;
+            public class C {
+                public object Kind() => typeof(HostCompilation);
+                public HostCompilation Make() => HostCompilation.CreateCompiler(null!, null!, null);
+            }
+            """);
+
+        var jsonRun = Run(["refs", "Poly.Compilation.HostCompilation", dir, "--reference", AppContext.BaseDirectory, "--format", "json"]);
+        await Assert.That(jsonRun.Exit).IsEqualTo(0).Because(jsonRun.Err);
+        var answer = JsonNode.Parse(jsonRun.Out)!;
+        await Assert.That((string)answer["symbol"]!).IsEqualTo("Poly.Compilation.HostCompilation");
+        var references = answer["references"]!.AsArray();
+        await Assert.That(references.Any(static hit => (string)hit!["file"]! == "a.cs" && (string)hit["kind"]! == "type")).IsTrue().Because(jsonRun.Out);
+        await Assert.That(references.Any(static hit => (string)hit!["kind"]! == "declaration (metadata)"
+            && (string)hit["file"]! == "Poly.Compilation.dll")).IsTrue().Because(jsonRun.Out);
+
+        var textRun = Run(["refs", "Poly.Compilation.HostCompilation", dir, "--reference", AppContext.BaseDirectory]);
+        await Assert.That(textRun.Exit).IsEqualTo(0).Because(textRun.Err);
+        await Assert.That(textRun.Out).Contains("declaration (metadata) Poly.Compilation.dll");
+        await Assert.That(textRun.Out).Contains("a.cs:");
+
+        var callerRun = Run(["refs", "Poly.Compilation.HostCompilation.CreateCompiler", dir, "--reference", AppContext.BaseDirectory, "--callers", "--format", "json"]);
+        await Assert.That(callerRun.Exit).IsEqualTo(0).Because(callerRun.Err);
+        await Assert.That(JsonNode.Parse(callerRun.Out)!["references"]!.AsArray().Any(static hit =>
+            (string)hit!["file"]! == "a.cs" && (string)hit["kind"]! == "call")).IsTrue().Because(callerRun.Out);
+        _ = source;
+    }
+
+    [Test]
+    public async Task Eval_LocalFunction_FailsClosedWithPositionedUnsupportedConstruct() {
+        var jsonRun = Run(["eval", "int G(int n) => n + 1; return G(10);", "--format", "json"]);
+
+        await Assert.That(jsonRun.Exit).IsEqualTo(1);
+        var diagnostics = JsonNode.Parse(jsonRun.Out)!["diagnostics"]!.AsArray();
+        var diagnostic = diagnostics.Single()!;
+        await Assert.That((string)diagnostic["severity"]!).IsEqualTo("error");
+        await Assert.That((string)diagnostic["code"]!).IsEqualTo("UnsupportedConstruct");
+        await Assert.That((string)diagnostic["message"]!).Contains("Local function");
+        await Assert.That(((int)diagnostic["line"]!, (int)diagnostic["column"]!)).IsEqualTo((1, 1));
+        await Assert.That(diagnostics.Any(static item => ((string)item!["message"]!).Contains("not declared"))).IsFalse();
+
+        var textRun = Run(["eval", "int G(int n) => n + 1; return G(10);"]);
+        await Assert.That(textRun.Exit).IsEqualTo(1);
+        await Assert.That(textRun.Out).StartsWith("1:1  error UnsupportedConstruct  ");
+    }
+
+    [Test]
+    public async Task Eval_Diagnostics_AreStructuredObjectsWithPositionAndCode() {
+        var undeclaredRun = Run(["eval", "missingName + 1", "--format", "json"]);
+        await Assert.That(undeclaredRun.Exit).IsEqualTo(1);
+        var undeclared = JsonNode.Parse(undeclaredRun.Out)!["diagnostics"]!.AsArray().Single()!;
+        await Assert.That((string)undeclared["severity"]!).IsEqualTo("error");
+        await Assert.That((string)undeclared["code"]!).IsEqualTo("CS0103");
+        await Assert.That((string)undeclared["message"]!).Contains("not declared");
+        await Assert.That(((int)undeclared["line"]!, (int)undeclared["column"]!)).IsEqualTo((1, 1));
+        await Assert.That(undeclared["endLine"]!.GetValue<int>()).IsEqualTo(1);
+        await Assert.That(undeclared["endColumn"]!.GetValue<int>()).IsGreaterThan(1);
+
+        var grammarRun = Run(["eval", "new int[]{1,2,3}", "--format", "json"]);
+        await Assert.That(grammarRun.Exit).IsEqualTo(1);
+        var grammar = JsonNode.Parse(grammarRun.Out)!["diagnostics"]!.AsArray().Single()!;
+        await Assert.That((string)grammar["code"]!).IsEqualTo("GrammarException");
+        await Assert.That((string)grammar["message"]!).DoesNotContain("(line ");
+        await Assert.That(((int)grammar["line"]!, (int)grammar["column"]!)).IsEqualTo((1, 10));
     }
 
     [Test]

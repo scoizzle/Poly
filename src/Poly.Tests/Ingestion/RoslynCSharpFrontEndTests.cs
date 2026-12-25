@@ -550,24 +550,31 @@ public class RoslynCSharpFrontEndTests {
     }
 
     [Test]
-    public async Task Ledger_ConstructWithoutAnOperationOrType_IsStatedOnceAndItsChildrenAreRead() {
+    public async Task Ledger_UnresolvedReferences_PoolConstructGaps_WithoutDroppingConversions() {
         var result = RoslynPackage.Read("""
             unsafe class C {
                 void M(byte b, int* p) { long x = *p; long y = *p; fixed (int* q = new int[b]) { } }
                 void N(int x) { Missing(1L + x); Unknown u = x; }
             }
             """);
-        await Assert.That(result.Coverage.Entries.Where(static entry => entry.Kind is CoverageEntryKind.ConstructNotWalked)
-            .Select(static entry => $"{entry.Construct} {entry.Code} {entry.Member}")).IsEquivalentTo([
-                "PointerIndirectionExpression no-operation C.M(byte, int*)", "FixedStatement no-operation C.M(byte, int*)",
-                "FixedStatement:statement not-lowered C.M(byte, int*)",
-                "ArrayCreationExpression no-operation C.M(byte, int*)", "InvocationExpression invalid C.N(int)",
-                "IdentifierName invalid C.N(int)", "IdentifierName:invocation-target not-lowered C.N(int)",
-                "IdentifierName error-type C.N(int)",
-            ]);
+        await Assert.That(result.Coverage.Entries.Any(static entry => entry.Kind == CoverageEntryKind.ConstructNotWalked)).IsFalse();
+        var unresolved = result.Coverage.Entries.Single(static entry => entry.Kind == CoverageEntryKind.UnresolvedReferences);
+        await Assert.That((unresolved.Code, unresolved.Count, unresolved.Example)).IsEqualTo(("CS0246", 1, "Unknown"));
         await Assert.That(result.Conversions.Select(static fact => $"{fact.SourceType} {fact.TargetType} {fact.Member}")).IsEquivalentTo([
             "int long C.M(byte, int*)", "int long C.M(byte, int*)", "byte int C.M(byte, int*)", "int long C.N(int)",
         ]);
+
+        var clean = RoslynPackage.Read("""
+            unsafe class C {
+                void M(byte b, int* p) { long x = *p; long y = *p; fixed (int* q = new int[b]) { } }
+            }
+            """);
+        await Assert.That(clean.Coverage.Entries.Where(static entry => entry.Kind is CoverageEntryKind.ConstructNotWalked)
+            .Select(static entry => $"{entry.Construct} {entry.Code} {entry.Member}")).IsEquivalentTo([
+                "PointerIndirectionExpression no-operation C.M(byte, int*)", "FixedStatement no-operation C.M(byte, int*)",
+                "FixedStatement:statement not-lowered C.M(byte, int*)",
+                "ArrayCreationExpression no-operation C.M(byte, int*)",
+            ]);
     }
 
     [Test]

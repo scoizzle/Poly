@@ -260,7 +260,7 @@ public class PolyConversionsTests {
         await Assert.That(json["coverage"]!["totals"]!.ToJsonString()).IsEqualTo(
             """{"documents":2,"documentsRead":1,"documentsWithErrors":0,"members":3,"membersCovered":2}""");
         await Assert.That(json["coverage"]!["entries"]![0]!.ToJsonString()).IsEqualTo(
-            """{"kind":"ReferenceUnresolved","construct":"Missing.dll","code":"not-found","file":null,"line":null,"column":null,"endLine":null,"endColumn":null,"member":null}""");
+            """{"kind":"ReferenceUnresolved","construct":"Missing.dll","code":"not-found","file":null,"line":null,"column":null,"endLine":null,"endColumn":null,"member":null,"count":null,"example":null}""");
         await Assert.That((int)json["coverage"]!["entries"]![1]!["line"]!).IsEqualTo(9);
     }
 
@@ -549,6 +549,10 @@ public class PolyConversionsTests {
             await Assert.That(notifications.Count).IsEqualTo(entries.Count);
             foreach (var (entry, notification) in entries.Zip(notifications)) {
                 await Assert.That((string)notification!["descriptor"]!["id"]!).IsEqualTo((string)entry!["code"]!);
+                if (entry!["file"] is null) {
+                    await Assert.That(notification["locations"]).IsNull().Because((string)entry["kind"]!);
+                    continue;
+                }
                 await AssertPlace(notification["locations"]![0]!, entry);
             }
 

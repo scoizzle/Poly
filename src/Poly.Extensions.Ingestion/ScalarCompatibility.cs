@@ -131,9 +131,15 @@ public sealed class CSharpOracleTypeCompatibility : IContractTypeCompatibility {
 
     public static CSharpOracleTypeCompatibility Instance { get; } = new();
 
-    public ContractTypeVerdict Compare(ContractScalar local, ContractScalar remote) {
+    public ContractTypeVerdict Compare(ContractScalar local, ContractScalar remote) =>
+        Compare(local, remote, new ContractBounds(), new ContractBounds());
+
+    public ContractTypeVerdict Compare(
+        ContractScalar local, ContractScalar remote, ContractBounds localBounds, ContractBounds remoteBounds) {
         ArgumentNullException.ThrowIfNull(local);
         ArgumentNullException.ThrowIfNull(remote);
+        ArgumentNullException.ThrowIfNull(localBounds);
+        ArgumentNullException.ThrowIfNull(remoteBounds);
         if (local.TypeSystem != "csharp" || remote.TypeSystem != "oracle")
             return ContractTypeVerdict.Unknown;
         if (!ScalarNameParser.TryParseCSharp(local.Name, out var csharp)
@@ -142,7 +148,17 @@ public sealed class CSharpOracleTypeCompatibility : IContractTypeCompatibility {
         if (csharp is CSharpScalarType.Object or CSharpScalarType.Other or CSharpScalarType.Unknown
             || oracle is OracleScalarType.Other or OracleScalarType.Unknown)
             return ContractTypeVerdict.Unknown;
-        return CompareParsed(csharp, oracle);
+        var verdict = CompareParsed(csharp, oracle);
+        // A declared fractional scale cannot hold an integral C# value exactly. CLR capacity is never inferred:
+        // only the declared Oracle scale drives this verdict.
+        if (verdict == ContractTypeVerdict.Same
+            && (csharp is CSharpScalarType.SByte or CSharpScalarType.Byte or CSharpScalarType.Int16
+                or CSharpScalarType.UInt16 or CSharpScalarType.Int32 or CSharpScalarType.UInt32
+                or CSharpScalarType.Int64 or CSharpScalarType.UInt64)
+            && oracle == OracleScalarType.Number
+            && remoteBounds.Scale is { } scale && scale != 0)
+            return ContractTypeVerdict.Lossy;
+        return verdict;
     }
 
     private static ContractTypeVerdict CompareParsed(CSharpScalarType local, OracleScalarType remote) => local switch {

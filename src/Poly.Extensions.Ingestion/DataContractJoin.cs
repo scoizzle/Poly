@@ -14,7 +14,8 @@ public sealed record DataContractJoinRequest(
 public sealed record DataContractJoinResult(
     IReadOnlyList<DataContractFact> Facts,
     IReadOnlyList<AnalysisFinding> Findings,
-    IReadOnlyList<CoverageLedgerEntry> Coverage);
+    IReadOnlyList<CoverageLedgerEntry> Coverage,
+    IReadOnlyList<SourceMember> SearchedMembers);
 
 /// <summary>
 /// Joins explicit data-contract map edges to C# property fields, Oracle schema columns and PL/SQL
@@ -154,7 +155,8 @@ public static class DataContractJoin {
                 return;
             }
             var compatibility = CSharpOracleTypeCompatibility.Instance;
-            var verdict = compatibility.Compare(localField.Type, remoteField.Type);
+            var verdict = compatibility.Compare(
+                localField.Type, remoteField.Type, localField.Bounds, remoteField.Bounds);
             if (verdict == ContractTypeVerdict.Unknown) {
                 if (LocalCausesTypeUnknown(localField))
                     AddFieldCoverage(local, "contract-property", "type-unknown", localSpan, localMember);
@@ -298,6 +300,13 @@ public static class DataContractJoin {
                 continue;
             if (local.Fact.Span is not { } localSpan)
                 throw new InvalidOperationException("A C# property contract field requires a source span.");
+            if (local.Fact.Supported is false && local.Fact.GapCode is "generic-containing-type") {
+                // A generic containing type puts type arguments in the identity, which the map grammar cannot name;
+                // ledger that gap instead of blaming an omission as unmapped-property.
+                AddFieldCoverage(local, "contract-property", local.Fact.GapCode, localSpan,
+                    localField.Origin.Member ?? localField.Name);
+                continue;
+            }
             AddCoverage("contract-property", "unmapped-property", localSpan,
                 localField.Origin.Member ?? localField.Name);
         }
@@ -331,7 +340,18 @@ public static class DataContractJoin {
             .ThenBy(static entry => entry.Code, StringComparer.Ordinal)
             .ThenBy(static entry => entry.Member, StringComparer.Ordinal)
             .ToList();
-        return new DataContractJoinResult(orderedFacts, findings, orderedCoverage);
+        var consumerDocuments = consumer.Package.Documents.Select(static document => document.Path)
+            .ToHashSet(StringComparer.Ordinal);
+        var searchedMembers = localOwned
+            .Select(static item => item.Fact)
+            .Where(fact => fact.Span is not null && consumerDocuments.Contains(fact.Span.Document))
+            .Select(static fact => new SourceMember(
+                fact.Span!.Document, fact.Field.Origin.Member ?? fact.Field.Name))
+            .Distinct()
+            .OrderBy(static member => member.Document, StringComparer.Ordinal)
+            .ThenBy(static member => member.Member, StringComparer.Ordinal)
+            .ToList();
+        return new DataContractJoinResult(orderedFacts, findings, orderedCoverage, searchedMembers);
     }
 
     private static List<OwnedField> CollectFields(DataContractJoinRequest request) {

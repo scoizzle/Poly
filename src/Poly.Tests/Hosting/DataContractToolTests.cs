@@ -96,6 +96,14 @@ public class DataContractToolTests {
         await Assert.That(json["diagnostics"]!.AsArray().Count).IsEqualTo(json["findings"]!.AsArray().Count);
         await Assert.That((int)json["page"]!["total"]!).IsEqualTo(1);
         await Assert.That(page.Text).Contains("Findings: 1 matched, 4 found");
+        var plain = JsonNode.Parse((await new AnalyzeTool(_queries, new CodeRoot(root)).AnswerAsync(
+            Request() with { Contract = null, Schemas = [], Tables = [], Columns = [], Dimensions = [] }, default)).Json.GetRawText())!;
+        var totals = json["coverage"]!["totals"]!;
+        await Assert.That((int)totals["members"]!)
+            .IsEqualTo((int)plain["coverage"]!["totals"]!["members"]! + 2)
+            .Because("Id and Count were not counted by the front end; Name and Code already were");
+        await Assert.That((int)totals["membersCovered"]!).IsEqualTo((int)totals["members"]! - 1)
+            .Because("all four properties are searched; only the unknown local length is uncovered");
 
         var stdout = new StringWriter();
         var stderr = new StringWriter();

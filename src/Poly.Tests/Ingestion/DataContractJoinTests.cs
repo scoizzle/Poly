@@ -342,6 +342,16 @@ public class DataContractJoinTests {
         await Expect("nullability-unknown", "contract-property", 6, "Ns.Type.NullabilityUnknownLocal");
         await ExpectProvider("nullability-unknown", "contract-provider:Demo:contract-column");
         await Assert.That(joined.Coverage.Any(static entry => entry.Span == CSharpSpan(8))).IsFalse();
+        await Assert.That(joined.SearchedMembers.Select(static member => (member.Document, member.Member)).SequenceEqual([
+            ("src/T.cs", "Ns.Type.Agreement"),
+            ("src/T.cs", "Ns.Type.LengthUnknown"),
+            ("src/T.cs", "Ns.Type.LocalUnsupported"),
+            ("src/T.cs", "Ns.Type.NullabilityUnknownLocal"),
+            ("src/T.cs", "Ns.Type.NullabilityUnknownRemote"),
+            ("src/T.cs", "Ns.Type.NumericLengthUnknown"),
+            ("src/T.cs", "Ns.Type.RemoteUnsupported"),
+            ("src/T.cs", "Ns.Type.TypeUnknown"),
+        ])).IsTrue();
     }
 
     [Test]
@@ -373,6 +383,10 @@ public class DataContractJoinTests {
         await Assert.That(property.Code).IsEqualTo("unmapped-property");
         await Assert.That(property.Span).IsEqualTo(CSharpSpan(2));
         await Assert.That(property.Member).IsEqualTo("Ns.Type.Unmapped");
+        await Assert.That(joined.SearchedMembers.Select(static member => (member.Document, member.Member)).SequenceEqual([
+            ("src/T.cs", "Ns.Type.Mapped"),
+            ("src/T.cs", "Ns.Type.Unmapped"),
+        ])).IsTrue();
         var plsql = joined.Coverage.Single(static entry => entry.Construct == "contract-provider:Demo:contract-plsql");
         await Assert.That(plsql.Code).IsEqualTo("unmapped-percent-type");
         await Assert.That(plsql.Span).IsNull();
@@ -437,6 +451,88 @@ public class DataContractJoinTests {
         await Assert.That(coverage.Span).IsEqualTo(CSharpSpan(1));
         await Assert.That(coverage.Member).IsEqualTo("Ns.Type.MissingScale");
         await Assert.That(joined.Coverage.Any(static entry => entry.Span == CSharpSpan(3))).IsFalse();
+    }
+
+    [Test]
+    public async Task Join_IntegralAgainstOracleNumber_ScaleDrivesTypeLossy_ZeroAndUndeclaredStaySame() {
+        var consumer = Result(Package("csharp", documents: "src/T.cs"), [
+            PropertyFact("Ns.Type.IntegralScaled", CSharp("Int32", ContractScalarFamily.Integer), null,
+                ContractNullability.NotNull, 1),
+            PropertyFact("Ns.Type.IntegralZeroScale", CSharp("Int64", ContractScalarFamily.Integer), null,
+                ContractNullability.NotNull, 2),
+            PropertyFact("Ns.Type.IntegralUndeclared", CSharp("Int32", ContractScalarFamily.Integer), null,
+                ContractNullability.NotNull, 3),
+            PropertyFact("Ns.Type.DecimalAgree", CSharp("Decimal", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 2), ContractNullability.NotNull, 4),
+            PropertyFact("Ns.Type.DecimalWiden", CSharp("Decimal", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 0), ContractNullability.NotNull, 5),
+        ]);
+        var provider = Result(Package("plsql", documents: "src/P.sql"), [
+            ColumnFact("T", "INTEGRALSCALED", Oracle("NUMBER", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 2)),
+            ColumnFact("T", "INTEGRALZEROSCALE", Oracle("NUMBER", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 0)),
+            ColumnFact("T", "INTEGRALUNDECLARED", Oracle("NUMBER", ContractScalarFamily.Decimal)),
+            ColumnFact("T", "DECIMALAGREE", Oracle("NUMBER", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 2)),
+            ColumnFact("T", "DECIMALWIDEN", Oracle("NUMBER", ContractScalarFamily.Decimal),
+                new ContractBounds(Precision: 10, Scale: 2)),
+        ]);
+        var map = DataContractMap.Parse(MapJson(
+            ContractEntry("Ns.Type.IntegralScaled", "odpt.t.integralscaled"),
+            ContractEntry("Ns.Type.IntegralZeroScale", "odpt.t.integralzeroscale"),
+            ContractEntry("Ns.Type.IntegralUndeclared", "odpt.t.integralundeclared"),
+            ContractEntry("Ns.Type.DecimalAgree", "odpt.t.decimalagree"),
+            ContractEntry("Ns.Type.DecimalWiden", "odpt.t.decimalwiden")));
+
+        var joined = DataContractJoin.Join(new DataContractJoinRequest(consumer, [provider], map));
+
+        await Assert.That(joined.Facts.Select(static fact => (
+                fact.Local.Origin.Identity, fact.Dimension, fact.Kind, fact.Code, fact.Site, fact.Category,
+                fact.Severity, fact.Message.Contains("Ns.Type.IntegralScaled", StringComparison.Ordinal)))
+            .SequenceEqual([
+                ("Ns.Type.IntegralScaled", ContractFieldDimension.Type, ContractFieldDifferenceKind.TypeLossy,
+                    "DCT0001", "csharp.oracle", "csharp.oracle.type", DataContractSeverity.Information, true),
+                ("Ns.Type.DecimalWiden", ContractFieldDimension.LengthPrecisionScale,
+                    ContractFieldDifferenceKind.LengthWidening, "DCT0002", "csharp.oracle", "csharp.oracle.length",
+                    DataContractSeverity.Hint, false),
+            ])).IsTrue();
+        var coverage = joined.Coverage.Select(static entry => (
+            entry.Construct, entry.Code, entry.Span, entry.Member)).ToList();
+        await Assert.That(coverage.SequenceEqual([
+            ("contract-property", "length-unknown", CSharpSpan(1), "Ns.Type.IntegralScaled"),
+            ("contract-property", "length-unknown", CSharpSpan(2), "Ns.Type.IntegralZeroScale"),
+        ])).IsTrue().Because("CLR capacities stay unknown; a declared precision on the Oracle side leaves local length unknown");
+    }
+
+    [Test]
+    public async Task Join_GenericContainingTypeProperty_IsUnsupportedCoverageNotSilentUnmapped() {
+        var consumer = Result(Package("csharp", documents: "src/T.cs"), [
+            PropertyFact("Box<T>.Count", CSharp("Int32", ContractScalarFamily.Integer), null,
+                ContractNullability.NotNull, 1, supported: false, gapCode: "generic-containing-type"),
+            PropertyFact("Ns.Type.Id", CSharp("Int64", ContractScalarFamily.Integer), null,
+                ContractNullability.NotNull, 2),
+            PropertyFact("Ns.Type.Unsupported", CSharp("Other", ContractScalarFamily.Other), null,
+                ContractNullability.NotNull, 3, supported: false, gapCode: "unsupported-csharp-type"),
+        ]);
+        var provider = Result(Package("plsql", documents: "src/P.sql"), [
+            ColumnFact("T", "ID", Oracle("NUMBER", ContractScalarFamily.Decimal)),
+        ]);
+        var map = DataContractMap.Parse(MapJson(ContractEntry("Ns.Type.Id", "odpt.t.id")));
+
+        var joined = DataContractJoin.Join(new DataContractJoinRequest(consumer, [provider], map));
+
+        await Assert.That(joined.Facts).IsEmpty();
+        await Assert.That(joined.Coverage.Select(static entry => (
+                entry.Construct, entry.Code, entry.Span, entry.Member)).SequenceEqual([
+            ("contract-property", "generic-containing-type", CSharpSpan(1), "Box<T>.Count"),
+            ("contract-property", "unmapped-property", CSharpSpan(3), "Ns.Type.Unsupported"),
+        ])).IsTrue().Because("only the generic identity ledgers its gap; other unmapped properties stay unmapped-property");
+        await Assert.That(joined.SearchedMembers.Select(static member => (member.Document, member.Member)).SequenceEqual([
+            ("src/T.cs", "Box<T>.Count"),
+            ("src/T.cs", "Ns.Type.Id"),
+            ("src/T.cs", "Ns.Type.Unsupported"),
+        ])).IsTrue();
     }
 
     [Test]

@@ -145,6 +145,12 @@ public class DataContractCliTests {
         await Assert.That(json["diagnostics"]!.AsArray().Count).IsEqualTo(0);
         await Assert.That(json["coverage"]!["complete"]!.GetValue<bool>()).IsTrue();
         await Assert.That(json["coverage"]!["entries"]!.AsArray().Count).IsEqualTo(0);
+        var plain = JsonNode.Parse(Run([Path.Combine(root, "consumer"), "--json"]).Out)!;
+        await Assert.That((int)json["coverage"]!["totals"]!["members"]!)
+            .IsEqualTo((int)plain["coverage"]!["totals"]!["members"]! + 2)
+            .Because("Id and Count were not counted by the front end; Name already was");
+        await Assert.That(json["coverage"]!["totals"]!["membersCovered"]!.GetValue<int>())
+            .IsEqualTo(json["coverage"]!["totals"]!["members"]!.GetValue<int>());
 
         // Without a contract the C# schema refusal is unchanged.
         var refused = Run(ContractArgs(root, includeSchema: true, includeContract: false));

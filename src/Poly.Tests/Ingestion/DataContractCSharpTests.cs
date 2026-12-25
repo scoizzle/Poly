@@ -336,6 +336,62 @@ public class DataContractCSharpTests {
     }
 
     [Test]
+    public async Task GenericContainingTypes_MarkPropertiesUnsupportedWithGap_AndPlainPropertiesStaySupported() {
+        var result = Read("""
+            public class Box<T> {
+                public T Value { get; set; } = default!;
+                public int Count { get; set; }
+            }
+            public struct Pair<T> {
+                public long Id { get; set; }
+            }
+            public class Outer<T> {
+                public class Inner {
+                    public string Name { get; set; } = "";
+                }
+                public class Deep<U> {
+                    public int Size { get; set; }
+                }
+            }
+            public class Plain<T> {
+            }
+            public class Supported {
+                public int Count { get; set; }
+            }
+            """);
+
+        var boxCount = Field(result, "Box<T>.Count");
+        await Assert.That(boxCount.Supported).IsFalse();
+        await Assert.That(boxCount.GapCode).IsEqualTo("generic-containing-type");
+        await Assert.That(boxCount.Field.Origin.Container).IsEqualTo("Box<T>");
+        await Assert.That(boxCount.Field.Origin.Member).IsEqualTo("Box<T>.Count");
+        await Assert.That(boxCount.Field.Type).IsEqualTo(new ContractScalar("csharp", "Int32", ContractScalarFamily.Integer));
+
+        var boxValue = Field(result, "Box<T>.Value");
+        await Assert.That(boxValue.Supported).IsFalse();
+        await Assert.That(boxValue.GapCode).IsEqualTo("generic-containing-type");
+
+        var pairId = Field(result, "Pair<T>.Id");
+        await Assert.That(pairId.Supported).IsFalse();
+        await Assert.That(pairId.GapCode).IsEqualTo("generic-containing-type");
+        await Assert.That(pairId.Field.Origin.Container).IsEqualTo("Pair<T>");
+
+        var nestedName = Field(result, "Outer<T>.Inner.Name");
+        await Assert.That(nestedName.Supported).IsFalse();
+        await Assert.That(nestedName.GapCode).IsEqualTo("generic-containing-type");
+        await Assert.That(nestedName.Field.Origin.Container).IsEqualTo("Outer<T>.Inner");
+
+        var deepSize = Field(result, "Outer<T>.Deep<U>.Size");
+        await Assert.That(deepSize.Supported).IsFalse();
+        await Assert.That(deepSize.GapCode).IsEqualTo("generic-containing-type");
+        await Assert.That(deepSize.Field.Origin.Container).IsEqualTo("Outer<T>.Deep<U>");
+
+        var supported = Field(result, "Supported.Count");
+        await Assert.That(supported.Supported).IsTrue();
+        await Assert.That(supported.GapCode).IsNull();
+    }
+
+    [Test]
     public async Task OrdinaryProperties_AddNoCoverageFindingsOrDataContracts_AndSchemaReferencesAreIgnored() {
         const string source = """
             public class P {

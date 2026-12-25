@@ -191,6 +191,8 @@ public class DataContractModelTests {
             """{"version":1,"contracts":[{"csharp":"A.B","column":1}]}""",
             """{"version":1,"contracts":[{"csharp":"A","column":"A.B"}]}""",
             """{"version":1,"contracts":[{"csharp":"A.$B","column":"A.B"}]}""",
+            """{"version":1,"contracts":[{"csharp":"Box<T>.Count","column":"A.B"}]}""",
+            """{"version":1,"contracts":[{"csharp":"Outer<T>.Inner.Name","column":"A.B"}]}""",
             """{"version":1,"contracts":[{"csharp":"A.B","plsql":[]}]}""",
             """{"version":1,"contracts":[{"csharp":"A.B","plsql":"PKG.V"}]}""",
             """{"version":1,"contracts":[{"csharp":"A.B","plsql":[1]}]}""",
@@ -344,6 +346,50 @@ public class DataContractModelTests {
                     CSharp("Int32", ContractScalarFamily.Integer),
                     Oracle(oracle, ContractScalarFamily.Unknown))).IsEqualTo(ContractTypeVerdict.Unknown)
                 .Because(oracle);
+    }
+
+    [Test]
+    public async Task CSharpOracleTypeCompatibility_IntegralAgainstOracleNumber_UsesDeclaredScaleOnly() {
+        var compatibility = CSharpOracleTypeCompatibility.Instance;
+        var number = Oracle("NUMBER", ContractScalarFamily.Decimal);
+        foreach (var name in new[] { "SByte", "Byte", "Int16", "UInt16", "Int32", "UInt32", "Int64", "UInt64" }) {
+            var integral = CSharp(name, ContractScalarFamily.Integer);
+            await Assert.That(compatibility.Compare(
+                    integral, number, new ContractBounds(), new ContractBounds(Precision: 10, Scale: 2)))
+                .IsEqualTo(ContractTypeVerdict.Lossy).Because($"{name} vs NUMBER(10,2)");
+            await Assert.That(compatibility.Compare(
+                    integral, number, new ContractBounds(), new ContractBounds(Precision: 10, Scale: 0)))
+                .IsEqualTo(ContractTypeVerdict.Same).Because($"{name} vs NUMBER(10,0)");
+            await Assert.That(compatibility.Compare(
+                    integral, number, new ContractBounds(), new ContractBounds(Precision: 10)))
+                .IsEqualTo(ContractTypeVerdict.Same).Because($"{name} vs NUMBER(10) with undeclared scale");
+            await Assert.That(compatibility.Compare(integral, number, new ContractBounds(), new ContractBounds()))
+                .IsEqualTo(ContractTypeVerdict.Same).Because($"{name} vs undeclared NUMBER");
+            await Assert.That(compatibility.Compare(
+                    integral, number, new ContractBounds(), new ContractBounds(Precision: 1, Scale: 1)))
+                .IsEqualTo(ContractTypeVerdict.Lossy).Because($"{name} vs NUMBER(1,1): no CLR capacity claim");
+            await Assert.That(compatibility.Compare(
+                    integral, number, new ContractBounds(), new ContractBounds(Precision: 5, Scale: -2)))
+                .IsEqualTo(ContractTypeVerdict.Lossy).Because($"{name} vs NUMBER(5,-2): negative scale rounds integral values");
+        }
+
+        var dec = CSharp("Decimal", ContractScalarFamily.Decimal);
+        await Assert.That(compatibility.Compare(
+                dec, number, new ContractBounds(), new ContractBounds(Precision: 10, Scale: 2)))
+            .IsEqualTo(ContractTypeVerdict.Same)
+            .Because("decimal compatibility stays governed by existing bounds and scale logic");
+
+        var localDecimal = Property("Ns.T.Amount", dec, new ContractBounds(Precision: 10, Scale: 2),
+            ContractNullability.NotNull);
+        var remoteNumber = Column("ODPT", "T", "AMOUNT", number,
+            new ContractBounds(Precision: 10, Scale: 2), ContractNullability.NotNull);
+        await Assert.That(ContractFieldComparer.Compare(localDecimal, remoteNumber, compatibility)).IsEmpty();
+
+        var localIntegral = Property("Ns.T.Count", CSharp("Int32", ContractScalarFamily.Integer),
+            null, ContractNullability.NotNull);
+        var differences = ContractFieldComparer.Compare(localIntegral, remoteNumber, compatibility);
+        await Assert.That(differences.Single()).IsEqualTo(new ContractFieldDifference(
+            ContractFieldDimension.Type, ContractFieldDifferenceKind.TypeLossy));
     }
 
     private static DataContractFact SampleFact(

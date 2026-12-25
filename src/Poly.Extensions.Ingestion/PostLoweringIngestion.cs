@@ -73,7 +73,7 @@ public static partial class PostLoweringIngestion {
             CatchAnalysisFailure: false, RefuseUnsitedConversion: true);
         return IngestCore(
             [document], typeSystem, package, producer, ledger, members, includeExplicit, includeConversion,
-            extraContractFields, contractFieldUnsitedCode, cancellationToken).Result;
+            extraContractFields, contractFieldUnsitedCode, searchedMembers: null, cancellationToken).Result;
     }
 
     private static List<ContractFieldFact> ContractFields(

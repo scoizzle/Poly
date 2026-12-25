@@ -150,9 +150,13 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     }
                 }
             }
+            var searchedMembers = membersByDocument
+                .SelectMany(static pair => pair.Value.Select(member => new SourceMember(pair.Key, member)))
+                .ToList();
             var ingestion = PostLoweringIngestion.IngestPackage(
                 seamDocuments, types, package, Producer, filteredLedger, members: _ => members,
-                includeExplicit: settings.IncludeExplicit, cancellationToken: cancellationToken);
+                includeExplicit: settings.IncludeExplicit, searchedMembers: searchedMembers,
+                cancellationToken: cancellationToken);
             foreach (var (seamIndex, tree, document) in lowered) {
                 var found = ingestion.Documents[seamIndex];
                 var gaps = document.Gaps

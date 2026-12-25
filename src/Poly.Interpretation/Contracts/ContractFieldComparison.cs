@@ -13,6 +13,15 @@ public enum ContractTypeVerdict {
 /// <summary>Language-neutral scalar compatibility rule used by the field comparer.</summary>
 public interface IContractTypeCompatibility {
     ContractTypeVerdict Compare(ContractScalar local, ContractScalar remote);
+
+    /// <summary>
+    /// Compares two contract scalars together with their declared bounds. The default ignores bounds so
+    /// implementations that only classify scalar pairs keep their existing verdicts; an implementation must
+    /// not call this four-argument overload back from its two-argument overload.
+    /// </summary>
+    ContractTypeVerdict Compare(
+        ContractScalar local, ContractScalar remote, ContractBounds localBounds, ContractBounds remoteBounds) =>
+        Compare(local, remote);
 }
 
 /// <summary>One disagreement between two contract fields on a single dimension.</summary>
@@ -42,7 +51,7 @@ public static class ContractFieldComparer {
         ArgumentNullException.ThrowIfNull(compatibility);
 
         var differences = new List<ContractFieldDifference>(3);
-        var verdict = compatibility.Compare(local.Type, remote.Type);
+        var verdict = compatibility.Compare(local.Type, remote.Type, local.Bounds, remote.Bounds);
         ContractFieldDifference? typeDifference = verdict switch {
             ContractTypeVerdict.Unknown => null,
             ContractTypeVerdict.Same => null,

@@ -167,7 +167,8 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
             consumer.Callables,
             consumer.BoundaryCandidates,
             consumer.ContractFields,
-            consumer.DataContracts);
+            consumer.DataContracts,
+            consumer.SearchedMembers);
     }
 
     private static IngestResult MergeContract(IngestResult consumer, DataContractJoinResult joined) {
@@ -176,12 +177,18 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
             .ToHashSet(StringComparer.Ordinal);
         var known = consumer.Coverage.Entries
             .Where(static entry => entry.Member is not null)
-            .Select(static entry => (entry.Document, entry.Member))
+            .Select(static entry => (Document: entry.Document, Member: entry.Member))
+            .Concat(consumer.SearchedMembers.Select(static member =>
+                (Document: (string?)member.Document, Member: (string?)member.Member)))
             .ToHashSet();
         // Contract fields are additional members the join searched in this package's own documents.
-        var extraMembers = joined.Coverage
-            .Where(entry => entry.Member is not null && entry.Document is not null && ownDocuments.Contains(entry.Document))
-            .Select(static entry => (entry.Document, entry.Member))
+        var extraMembers = joined.SearchedMembers
+            .Where(member => ownDocuments.Contains(member.Document))
+            .Select(static member => (member.Document, member.Member))
+            .Concat(joined.Coverage
+                .Where(entry => entry.Member is not null && entry.Document is not null
+                    && ownDocuments.Contains(entry.Document))
+                .Select(static entry => (entry.Document!, entry.Member!)))
             .Where(pair => !known.Contains(pair))
             .Distinct()
             .Count();
@@ -193,6 +200,7 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
             consumer.Callables,
             consumer.BoundaryCandidates,
             consumer.ContractFields,
-            [.. consumer.DataContracts, .. joined.Facts]);
+            [.. consumer.DataContracts, .. joined.Facts],
+            consumer.SearchedMembers);
     }
 }

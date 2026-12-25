@@ -19,11 +19,13 @@ public sealed class IngestResult {
     /// <param name="boundaryCandidates">Every boundary command sink candidate, in any order.</param>
     /// <param name="contractFields">Every contract field declaration, in any order.</param>
     /// <param name="dataContracts">Every derived data-contract disagreement, in any order.</param>
+    /// <param name="searchedMembers">The document and qualified identity of every member the front end counted, when it can state them.</param>
     public IngestResult(
         SourcePackage package, string producer, IEnumerable<ConversionFact> conversions, CoverageLedger coverage,
         int? members = null, IEnumerable<FailurePathFact>? failures = null, IEnumerable<AnalysisFinding>? findings = null,
         IEnumerable<CallableFact>? callables = null, IEnumerable<BoundaryCandidateFact>? boundaryCandidates = null,
-        IEnumerable<ContractFieldFact>? contractFields = null, IEnumerable<DataContractFact>? dataContracts = null) {
+        IEnumerable<ContractFieldFact>? contractFields = null, IEnumerable<DataContractFact>? dataContracts = null,
+        IEnumerable<SourceMember>? searchedMembers = null) {
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(producer);
         ArgumentNullException.ThrowIfNull(conversions);
@@ -35,6 +37,7 @@ public sealed class IngestResult {
         Failures = NumberFailures(package, failures);
         ContractFields = NumberContractFields(package, contractFields);
         DataContracts = NumberDataContracts(package, dataContracts);
+        SearchedMembers = NumberSearchedMembers(package, searchedMembers);
         Findings = NumberFindings(package, findings, Conversions, Failures, ContractFields, DataContracts);
         Callables = NumberCallables(package, callables);
         BoundaryCandidates = NumberBoundaryCandidates(package, boundaryCandidates);
@@ -51,6 +54,8 @@ public sealed class IngestResult {
     public IReadOnlyList<BoundaryCandidateFact> BoundaryCandidates { get; }
     public IReadOnlyList<ContractFieldFact> ContractFields { get; }
     public IReadOnlyList<DataContractFact> DataContracts { get; }
+    /// <summary>The document and qualified identity of each member the front end counted, in document then member order.</summary>
+    public IReadOnlyList<SourceMember> SearchedMembers { get; }
     /// <summary>The standard diagnostic projection of <see cref="Findings"/>, always the same length and order.</summary>
     public IReadOnlyList<AnalysisDiagnostic> Diagnostics { get; }
     public CoverageLedger Coverage { get; }
@@ -137,6 +142,25 @@ public sealed class IngestResult {
             facts.Add(first.WithOccurrence(occurrence));
         }
         return [.. facts];
+    }
+
+    private static IReadOnlyList<SourceMember> NumberSearchedMembers(
+        SourcePackage package, IEnumerable<SourceMember>? searchedMembers) {
+        if (searchedMembers is null)
+            return [];
+        var documents = package.Documents.Select(static document => document.Path).ToHashSet(StringComparer.Ordinal);
+        var seen = new HashSet<(string Document, string Member)>();
+        var ordered = new List<SourceMember>();
+        foreach (var member in searchedMembers
+                     .OrderBy(static item => item.Document, StringComparer.Ordinal)
+                     .ThenBy(static item => item.Member, StringComparer.Ordinal)) {
+            ArgumentNullException.ThrowIfNull(member);
+            if (!documents.Contains(member.Document))
+                throw new ArgumentException($"The package does not list '{member.Document}'.", nameof(searchedMembers));
+            if (seen.Add((member.Document, member.Member)))
+                ordered.Add(member);
+        }
+        return ordered;
     }
 
     private static readonly Comparer<ContractFieldFact> ContractFieldContentOrder =

@@ -116,11 +116,12 @@ internal sealed class DefiniteAssignmentAnalyzer : INodeAnalyzer {
         var before = new HashSet<string>(assigned);
         AnalyzeImpl(context, ifStmt.Condition, scopeStack, ref assigned);
 
-        assigned = [.. before];
-        if (ifStmt.ThenBranch is not null) AnalyzeImpl(context, ifStmt.ThenBranch, scopeStack, ref assigned);
-        var afterThen = new HashSet<string>(assigned);
+        // The then branch works on its own copy of the entry state, which is then its exit state; the else branch
+        // works on the entry state itself, which nothing reads after it.
+        var afterThen = new HashSet<string>(before);
+        if (ifStmt.ThenBranch is not null) AnalyzeImpl(context, ifStmt.ThenBranch, scopeStack, ref afterThen);
 
-        assigned = [.. before];
+        assigned = before;
         if (ifStmt.ElseBranch is not null) AnalyzeImpl(context, ifStmt.ElseBranch, scopeStack, ref assigned);
 
         assigned.IntersectWith(afterThen);

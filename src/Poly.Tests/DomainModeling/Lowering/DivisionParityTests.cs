@@ -1,0 +1,218 @@
+namespace Poly.Tests.DomainModeling.Lowering;
+
+/// <summary>
+/// #502: numeric division and modulo by zero return the same typed
+/// <c>FailureKind.Arithmetic</c> on the simulator and the printed C#, with the action's element
+/// path and the action scope rolled back. A match arm's failure guard is lazy: an untaken arm
+/// never fires it.
+/// </summary>
+public class DivisionParityTests {
+    private const string Dsl = """
+        domain DivZero
+        Acct: entity {
+          Q: Number
+          Qty: Number
+          Before: Number
+          R: Number
+          Dec: Decimal
+          Part: Decimal
+          Div: action {
+            assign Before to 99
+            assign R to 100 / Q
+          }
+          Mod: action {
+            assign Before to 99
+            assign R to 100 % Q
+          }
+          DecDiv: action {
+            assign Before to 99
+            assign Part to 10.5 / Dec
+          }
+          DecMod: action {
+            assign Before to 99
+            assign Part to 10.5 % Dec
+          }
+          MatchArm: action {
+            assign Before to 99
+            assign R to match { Qty == 0 -> 0, else -> 10 / Qty }
+          }
+          OverflowDiv: action {
+            assign Before to 99
+            assign R to Q / -1
+          }
+          OverflowMod: action {
+            assign Before to 99
+            assign R to Q % -1
+          }
+          Soft: action {
+            assign R to 100 / Q
+          }
+        }
+        """;
+
+    private static void Create(ParitySide side, long q, long qty, decimal dec = 2.5m) =>
+        side.Create("Acct", ("Q", q), ("Qty", qty), ("Before", 1L), ("R", 0L), ("Dec", dec), ("Part", 0m));
+
+    [Test]
+    [Arguments("Div")]
+    [Arguments("Mod")]
+    public async Task NumberZeroDivisor_FailsArithmeticWithPathAndRollback(string action) {
+        var outcomes = await ParityScenario.FromDsl(Dsl, "ParityDivZeroNumber" + action)
+            .AssertAgree(side => {
+                Create(side, q: 0, qty: 0);
+                side.Invoke(action);
+            });
+        var outcome = outcomes[^1];
+        await Assert.That(outcome.Success).IsFalse();
+        await Assert.That(outcome.ExceptionType).IsNull();
+        await Assert.That(outcome.FailureKind).IsEqualTo("Arithmetic");
+        await Assert.That(outcome.FailurePath).IsEqualTo("Acct." + action);
+        await Assert.That(outcome.State["Before"]).IsEqualTo("1");
+        await Assert.That(outcome.State["R"]).IsEqualTo("0");
+    }
+
+    [Test]
+    [Arguments("DecDiv")]
+    [Arguments("DecMod")]
+    public async Task DecimalZeroDivisor_FailsArithmeticWithPathAndRollback(string action) {
+        var outcomes = await ParityScenario.FromDsl(Dsl, "ParityDivZeroDecimal" + action)
+            .AssertAgree(side => {
+                Create(side, q: 1, qty: 0, dec: 0m);
+                side.Invoke(action);
+            });
+        var outcome = outcomes[^1];
+        await Assert.That(outcome.Success).IsFalse();
+        await Assert.That(outcome.ExceptionType).IsNull();
+        await Assert.That(outcome.FailureKind).IsEqualTo("Arithmetic");
+        await Assert.That(outcome.FailurePath).IsEqualTo("Acct." + action);
+        await Assert.That(outcome.State["Before"]).IsEqualTo("1");
+        await Assert.That(outcome.State["Part"]).IsEqualTo("0");
+    }
+
+    [Test]
+    [Arguments("OverflowDiv")]
+    [Arguments("OverflowMod")]
+    public async Task MinValueDividedByMinusOne_FailsArithmeticInsteadOfThrowing(string action) {
+        var outcomes = await ParityScenario.FromDsl(Dsl, "ParityDivOverflow" + action)
+            .AssertAgree(side => {
+                Create(side, q: long.MinValue, qty: 0);
+                side.Invoke(action);
+            });
+        var outcome = outcomes[^1];
+        await Assert.That(outcome.Success).IsFalse();
+        await Assert.That(outcome.ExceptionType).IsNull();
+        await Assert.That(outcome.FailureKind).IsEqualTo("Arithmetic");
+        await Assert.That(outcome.FailurePath).IsEqualTo("Acct." + action);
+        await Assert.That(outcome.State["Before"]).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task NonzeroDivisor_StillSucceeds() {
+        var outcomes = await ParityScenario.FromDsl(Dsl, "ParityDivNonzero")
+            .AssertAgree(side => {
+                Create(side, q: 4, qty: 2);
+                side.Invoke("Soft");
+                side.Invoke("DecDiv");
+            });
+        await Assert.That(outcomes[1].Success).IsTrue();
+        await Assert.That(outcomes[1].State["R"]).IsEqualTo("25");
+        await Assert.That(outcomes[2].Success).IsTrue()
+            .Because($"{outcomes[2].ExceptionType} {outcomes[2].Message}");
+        await Assert.That(decimal.Parse(outcomes[2].State["Part"]!, System.Globalization.CultureInfo.InvariantCulture))
+            .IsEqualTo(10.5m / 2.5m);
+    }
+
+    [Test]
+    [Arguments(0L, "0")]
+    [Arguments(2L, "5")]
+    public async Task MatchArmGuard_RunsOnlyWhenTheArmIsTaken(long qty, string expected) {
+        var outcomes = await ParityScenario.FromDsl(Dsl, "ParityDivMatchArm" + qty)
+            .AssertAgree(side => {
+                Create(side, q: 1, qty: qty);
+                side.Invoke("MatchArm");
+            });
+        var outcome = outcomes[^1];
+        await Assert.That(outcome.Success).IsTrue()
+            .Because($"{outcome.ExceptionType} {outcome.Message}");
+        await Assert.That(outcome.State["R"]).IsEqualTo(expected);
+        await Assert.That(outcome.State["Before"]).IsEqualTo("99");
+    }
+
+    [Test]
+    public async Task PolicyWithNoResultChannel_ThrowsInsteadOfProducingAValueOnBothHosts() {
+        const string policyDsl = """
+            domain DivPolicy
+            Acct: entity {
+              Q: Number
+              Positive: policy { 100 / Q > 0 }
+            }
+            """;
+        var outcomes = await ParityScenario.FromDsl(policyDsl, "ParityDivPolicyZero",
+                recordedExceptions: ["DivideByZeroException"])
+            .AssertAgree(side => {
+                side.Create("Acct", ("Q", 0L));
+                side.EvaluatePolicy("Positive");
+            });
+        await Assert.That(outcomes[^1].Success).IsFalse();
+        await Assert.That(outcomes[^1].ExceptionType).IsEqualTo("DivideByZeroException");
+    }
+
+    [Test]
+    public async Task ShortCircuitAndIfElse_GuardRunsOnlyOnTheTakenPath() {
+        const string dsl = """
+            domain DivPlacement
+            Acct: entity {
+              Q: Number
+              R: Number
+              ShortOr: action { if (Q == 0 or 100 / Q > 0) { assign R to 7 } }
+              ShortAnd: action { if (Q != 0 and 100 / Q > 0) { assign R to 8 } }
+              Branch: action { if (Q == 0) { assign R to 9 } else { assign R to 100 / Q } }
+            }
+            """;
+        var outcomes = await ParityScenario.FromDsl(dsl, "ParityDivPlacementShortCircuit")
+            .AssertAgree(side => {
+                side.Create("Acct", ("Q", 0L), ("R", 0L));
+                side.Invoke("ShortOr");
+                side.Invoke("ShortAnd");
+                side.Invoke("Branch");
+                side.Create("Acct", ("Q", 2L), ("R", 0L));
+                side.Invoke("ShortOr");
+                side.Invoke("ShortAnd");
+                side.Invoke("Branch");
+            });
+        await Assert.That(outcomes[1].Success).IsTrue().Because($"{outcomes[1].ExceptionType} {outcomes[1].Message}");
+        await Assert.That(outcomes[1].State["R"]).IsEqualTo("7");
+        await Assert.That(outcomes[2].Success).IsTrue().Because($"{outcomes[2].ExceptionType} {outcomes[2].Message}");
+        await Assert.That(outcomes[2].State["R"]).IsEqualTo("7");
+        await Assert.That(outcomes[3].Success).IsTrue().Because($"{outcomes[3].ExceptionType} {outcomes[3].Message}");
+        await Assert.That(outcomes[3].State["R"]).IsEqualTo("9");
+        await Assert.That(outcomes[5].Success).IsTrue().Because($"{outcomes[5].ExceptionType} {outcomes[5].Message}");
+        await Assert.That(outcomes[5].State["R"]).IsEqualTo("7");
+        await Assert.That(outcomes[6].Success).IsTrue().Because($"{outcomes[6].ExceptionType} {outcomes[6].Message}");
+        await Assert.That(outcomes[6].State["R"]).IsEqualTo("8");
+        await Assert.That(outcomes[7].Success).IsTrue().Because($"{outcomes[7].ExceptionType} {outcomes[7].Message}");
+        await Assert.That(outcomes[7].State["R"]).IsEqualTo("50");
+    }
+
+    [Test]
+    public async Task ForLoop_GuardInBodyRunsOnlyForAnIteration() {
+        const string dsl = """
+            domain DivLoop
+            Kid: entity { N: Number }
+            Acct: entity {
+              Q: Number
+              R: Number
+              kids: many Kid
+              Run: action { for k in kids { assign R to 100 / Q } }
+            }
+            """;
+        var outcomes = await ParityScenario.FromDsl(dsl, "ParityDivLoopEmpty")
+            .AssertAgree(side => {
+                side.Create("Acct", ("Q", 0L), ("R", 0L));
+                side.Invoke("Run");
+            });
+        await Assert.That(outcomes[^1].Success).IsTrue()
+            .Because($"{outcomes[^1].ExceptionType} {outcomes[^1].Message}");
+        await Assert.That(outcomes[^1].State["R"]).IsEqualTo("0");
+    }
+}

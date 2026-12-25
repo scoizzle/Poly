@@ -460,24 +460,24 @@ public class NativeIntegerTests {
         await Assert.That(cells.Where(static c => c.Class is not ("runs right" or "right word, stated type differs" or "undefined: rejected")).Select(static c => c.Line).ToArray()).IsEmpty();
         await Assert.That(cells.Length).IsEqualTo(704);
         await Assert.That(cells.Count(static c => c.Class == "runs right")).IsEqualTo(DefinedConstantCells);
-        // T-17 typed 78 of the 104 right-word cells as C#'s type. The 26 that remain are a `long` constant beside a native form: nuint beside it is judged by ConstantOperandRule as nuint where C# says ulong (T-26), and `x * 1L`, `x / 1L`, `x % 1L` fold to x typed as x (identity fold keeps the operand's type; found, not fixed).
+        // T-17 typed 78 of the 104 right-word cells as C#'s type. The 20 that remain are a `long` constant beside `nuint`/`nuint?`: nuint beside it is judged by ConstantOperandRule as nuint where C# says ulong (T-26), and `x * 1L`, `x / 1L`, `x % 1L` fold to x with the rule's nuint result type (T-26). Issue #1439 removed the six `nint` cells by keeping the long result type on identity folds.
         var stated = cells.Where(static c => c.Class == "right word, stated type differs").Select(static c => c.Key).ToArray();
         await Assert.That((stated.Length, Poly.Tests.DomainModeling.Analysis.LedgerCheck.Checksum(stated))).IsEqualTo(StatedTypeConstantCells);
         // T-26's, two groups: nuint beside a long constant under Add or Subtract (ConstantOperandRule judges it as nuint, C# says ulong), and the
-        // identity folds x * 1L, x / 1L, x % 1L (the fold keeps x's own type, C# says long); both are removed with the constant conversion (T-26).
+        // nuint identity folds x * 1L, x / 1L, x % 1L (the rule's nuint result type; C# says long); both are removed with the constant conversion (T-26).
         var rule = stated.Where(static key => key.Contains(" Add ", StringComparison.Ordinal) || key.Contains(" Subtract ", StringComparison.Ordinal)).ToArray();
         var folds = stated.Except(rule).ToArray();
         await Assert.That((rule.Length, Poly.Tests.DomainModeling.Analysis.LedgerCheck.Checksum(rule))).IsEqualTo(StatedTypeConstantRuleCells);
         await Assert.That((folds.Length, Poly.Tests.DomainModeling.Analysis.LedgerCheck.Checksum(folds))).IsEqualTo(StatedTypeConstantFoldCells);
     }
 
-    private const int DefinedConstantCells = 414;
+    private const int DefinedConstantCells = 420;
 
-    private static readonly (int, string) StatedTypeConstantCells = (26, "ec6c6896f8c181cd");
+    private static readonly (int, string) StatedTypeConstantCells = (20, "82a78aa24181a217");
 
     private static readonly (int, string) StatedTypeConstantRuleCells = (8, "d0fdea1e57dc3890");
 
-    private static readonly (int, string) StatedTypeConstantFoldCells = (18, "a130fa72c63b56b3");
+    private static readonly (int, string) StatedTypeConstantFoldCells = (12, "11e5f774b57d9fda");
 
     // ---- F2, F3, F5 ----
 

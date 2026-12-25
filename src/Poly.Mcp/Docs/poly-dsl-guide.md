@@ -2121,9 +2121,9 @@ function Square(a: Number): Number = a * a
 - **Recursion is rejected**, not supported: a body is one expression with no base case, so a
   recursive function never terminates, and lowering would expand it without end.
 
-#### Built-in numeric functions (#547)
+#### Built-in functions (#547)
 
-Six numeric functions are built in, so a `Decimal` can be rounded to cents without a declaration:
+Six numeric functions and `Length` over `Text` are built in, so a `Decimal` can be rounded to cents without a declaration:
 
 | Call | Meaning | Result |
 |------|---------|--------|
@@ -2133,6 +2133,7 @@ Six numeric functions are built in, so a `Decimal` can be rounded to cents witho
 | `Max(left, right)` | the larger operand | the operands' common type |
 | `Floor(value)` | the largest whole value at or below | the operand's type |
 | `Ceiling(value)` | the smallest whole value at or above | the operand's type |
+| `Length(value)` | the number of characters of a `Text` (null counts as 0) | `Number` |
 
 `Round(Balance * 0.015, 2)` rounds a computed fee to cents and assigns it to a `Decimal`;
 `Round(1.005, 2)` is `1.01` and `Round(-1.005, 2)` is `-1.01` (banker's rounding would give
@@ -2140,8 +2141,9 @@ Six numeric functions are built in, so a `Decimal` can be rounded to cents witho
 interval analysis knows `Abs` is never negative and takes the hull of `Min`/`Max` operands;
 `Round`'s result range is not modelled.
 
-- Each call lowers to one `System.Math` call (`Round`, `Abs`, `Min`, `Max`, `Floor`,
-  `Ceiling`), so the simulator, the printed C#, `poly check` and the generated host agree.
+- Each numeric call lowers to one `System.Math` call (`Round`, `Abs`, `Min`, `Max`, `Floor`,
+  `Ceiling`); `Length` lowers to the text's `Length` (null coalesced to `""`), so the simulator,
+  the printed C#, `poly check` and the generated host agree.
 - `digits` is a whole `Number` from `0` to `28`. `2` and `2.0` are both whole; `2.5` is refused.
 - Every argument is a present numeric value: `Number`, `Int32`, `Float` or `Decimal`. `Min` and
   `Max` need two operands with a common type (`Decimal` with `Float` has none).

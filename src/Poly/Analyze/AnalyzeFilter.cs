@@ -1,3 +1,5 @@
+using System.IO.Enumeration;
+
 using Poly.Extensions.Ingestion;
 using Poly.Hosting.Conversions;
 using Poly.Interpretation.Analysis.Semantics;
@@ -14,6 +16,7 @@ internal sealed record AnalyzeFilter {
     internal IReadOnlyList<string> Traits { get; init; } = [];
     internal IReadOnlyList<string> Severities { get; init; } = [];
     internal IReadOnlyList<string> Members { get; init; } = [];
+    internal IReadOnlyList<string> Paths { get; init; } = [];
     internal IReadOnlyList<string> Consumers { get; init; } = [];
     internal IReadOnlyList<string> Providers { get; init; } = [];
     internal IReadOnlyList<string> Dimensions { get; init; } = [];
@@ -90,6 +93,8 @@ internal sealed record AnalyzeFilter {
             return false;
         if (Members.Count > 0 && (finding.Member is null || !Members.Contains(finding.Member, StringComparer.Ordinal)))
             return false;
+        if (Paths.Count > 0 && !Paths.Any(path => MatchesPath(finding.Span.Document, path)))
+            return false;
         if (Dimensions.Count > 0 || Tables.Count > 0 || Columns.Count > 0) {
             if (finding.FactKind != AnalysisFactKinds.DataContract)
                 return false;
@@ -120,5 +125,27 @@ internal sealed record AnalyzeFilter {
         var qualified = column.Owner is null ? column.Table : $"{column.Owner}.{column.Table}";
         return table.Equals(column.Table, StringComparison.OrdinalIgnoreCase)
             || table.Equals(qualified, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool MatchesPath(string document, string pattern) {
+        var normalizedDocument = document.Replace('\\', '/');
+        var normalizedPattern = pattern.Replace('\\', '/');
+        while (normalizedPattern.StartsWith("./", StringComparison.Ordinal))
+            normalizedPattern = normalizedPattern[2..];
+        if (normalizedPattern.Length == 0)
+            return true;
+        if (normalizedDocument.Equals(normalizedPattern, StringComparison.OrdinalIgnoreCase))
+            return true;
+        var prefix = normalizedPattern.EndsWith('/') ? normalizedPattern : normalizedPattern + "/";
+        if (normalizedDocument.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (normalizedPattern.IndexOfAny(['*', '?']) >= 0) {
+            if (FileSystemName.MatchesSimpleExpression(normalizedPattern, normalizedDocument, ignoreCase: true))
+                return true;
+            var fileName = normalizedDocument[(normalizedDocument.LastIndexOf('/') + 1)..];
+            if (FileSystemName.MatchesSimpleExpression(normalizedPattern, fileName, ignoreCase: true))
+                return true;
+        }
+        return false;
     }
 }

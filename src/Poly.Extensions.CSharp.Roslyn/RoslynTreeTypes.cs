@@ -664,16 +664,8 @@ internal sealed partial class RoslynTypeSystem(CSharpCompilation compilation) : 
             if (from.Symbol is INamedTypeSymbol { IsTupleType: true } fromTuple
                 && to.Symbol is INamedTypeSymbol { IsTupleType: true } toTuple) {
                 var traits = ConversionTraits.None;
-                for (var i = 0; i < fromTuple.TupleElements.Length && i < toTuple.TupleElements.Length; i++) {
-                    var elementSource = ShapeOfSymbol(fromTuple.TupleElements[i].Type);
-                    var elementTarget = ShapeOfSymbol(toTuple.TupleElements[i].Type);
-                    if (elementSource is not null and not PrimitiveShape.Boolean
-                        && elementTarget is not null and not PrimitiveShape.Boolean)
-                        traits |= CSharpConversionNames.NumericTraits(elementSource, elementTarget);
-                    else if (fromTuple.TupleElements[i].Type.TypeKind is TypeKind.Enum
-                        || toTuple.TupleElements[i].Type.TypeKind is TypeKind.Enum)
-                        traits |= CSharpConversionNames.EnumTraits(elementSource, elementTarget, false);
-                }
+                for (var i = 0; i < fromTuple.TupleElements.Length && i < toTuple.TupleElements.Length; i++)
+                    traits |= TupleElementTraits(fromTuple.TupleElements[i].Type, toTuple.TupleElements[i].Type);
                 return (CSharpConversionNames.Tuple, traits);
             }
             if (from.Symbol.TypeKind is TypeKind.Dynamic || to.Symbol.TypeKind is TypeKind.Dynamic)
@@ -691,6 +683,32 @@ internal sealed partial class RoslynTypeSystem(CSharpCompilation compilation) : 
         }
         return (CSharpConversionNames.BuiltIn, ConversionTraits.None);
     }
+
+
+    private ConversionTraits TupleElementTraits(ITypeSymbol source, ITypeSymbol target) {
+        var sourceUnderlying = NullableUnderlying(source);
+        var targetUnderlying = NullableUnderlying(target);
+        var nullableUnwrap = IsNullableType(source) && !IsNullableType(target);
+        if (SymbolEqualityComparer.Default.Equals(sourceUnderlying, targetUnderlying))
+            return nullableUnwrap ? ConversionTraits.MayFail : ConversionTraits.None;
+        var elementSource = ShapeOfSymbol(sourceUnderlying);
+        var elementTarget = ShapeOfSymbol(targetUnderlying);
+        var traits = nullableUnwrap ? ConversionTraits.MayFail : ConversionTraits.None;
+        if (elementSource is not null and not PrimitiveShape.Boolean
+            && elementTarget is not null and not PrimitiveShape.Boolean)
+            return traits | CSharpConversionNames.NumericTraits(elementSource, elementTarget);
+        if (sourceUnderlying.TypeKind is TypeKind.Enum || targetUnderlying.TypeKind is TypeKind.Enum)
+            return traits | CSharpConversionNames.EnumTraits(elementSource, elementTarget, false);
+        return traits;
+    }
+
+    private static bool IsNullableType(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
+
+    private static ITypeSymbol NullableUnderlying(ITypeSymbol type) =>
+        type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T, TypeArguments.Length: 1 } nullable
+            ? nullable.TypeArguments[0]
+            : type;
 
     private ConversionTraits UnderlyingTraits(ConversionMetadata conversion, ITypeSystem system) {
         var source = system.NullableOf(conversion.SourceType) ?? conversion.SourceType;

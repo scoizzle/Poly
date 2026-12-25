@@ -1402,9 +1402,10 @@ internal sealed partial class RoslynLowering {
 
     /// <summary>
     /// Lowers an argument list and places each argument at its parameter's position. A named argument whose parameter
-    /// can be resolved is matched to it, so the shared pass reads the right target type; a call whose named argument
-    /// cannot be matched, or whose arguments would leave a hole before a provided parameter, is refused rather than
-    /// lowered positionally. Ref and out arguments keep their explicit gap.
+    /// can be resolved is matched to it, and an omitted optional parameter before a named argument is represented by a
+    /// typed default placeholder, so the shared pass reads the right target type for every argument. A call whose named
+    /// argument cannot be matched is refused rather than lowered positionally. Ref and out arguments keep their
+    /// lowered value at the parameter position; their modifier semantics are not part of conversion analysis.
     /// </summary>
     private bool TryLowerArguments(
         IReadOnlyList<ArgumentSyntax> syntaxArguments,
@@ -1423,8 +1424,6 @@ internal sealed partial class RoslynLowering {
         foreach (var argument in syntaxArguments) {
             if (argument.NameColon is not null)
                 hasNamed = true;
-            if (argument.RefKindKeyword.IsKind(SyntaxKind.RefKeyword) || argument.RefKindKeyword.IsKind(SyntaxKind.OutKeyword))
-                Gap(argument, "argument-modifier");
             lowered.Add(LowerExpression(argument.Expression, ConversionSites.Argument));
         }
         if (!hasNamed) {
@@ -1472,15 +1471,23 @@ internal sealed partial class RoslynLowering {
             slots[parameterIndex] = lowered[i];
         }
         var last = Array.FindLastIndex(slots, static slot => slot is not null);
+        var anchor = syntaxArguments.Count > 0 ? syntaxArguments[0] : null;
         for (var i = 0; i <= last; i++) {
-            if (slots[i] is null) {
-                Gap(syntaxArguments[0], "argument-name");
-                arguments = lowered;
-                return false;
-            }
+            if (slots[i] is null && anchor is not null)
+                slots[i] = OmittedArgument(anchor, parameters[i]);
         }
         arguments = [.. prefix, .. slots.Take(last + 1).Select(static slot => slot!)];
         return true;
+    }
+
+    private Node OmittedArgument(SyntaxNode anchor, IParameterSymbol parameter) {
+        if (parameter.Type is { TypeKind: not TypeKind.Enum } type
+            && parameter.HasExplicitDefaultValue && parameter.ExplicitDefaultValue is { } value
+            && value is bool or char or string or sbyte or byte or short or ushort or int or uint or long or ulong
+                or float or double or decimal) {
+            return Stamp(new Constant(value), anchor, ConversionSites.Argument, type: type);
+        }
+        return Stamp(new Default(), anchor, ConversionSites.Argument, type: parameter.Type);
     }
 
     private Node Unsupported(SyntaxNode syntax, string role, params Node[] operands) {

@@ -5059,3 +5059,5 @@ Poly.DomainModeling.Ontology.Contract.ContractBinding.Deconstruct(out string! Na
 Poly.DomainModeling.Ontology.Contract.ContractBinding.FieldMaps.get -> System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMap!>!
 Poly.DomainModeling.Ontology.Contract.ContractBinding.ContractBinding(string! Name, string! ContractName, string! EndpointName, string! ActionName, string! LocalParameterName, System.Collections.Generic.IReadOnlyList<Poly.Interpretation.Contracts.ContractFieldMap!>! FieldMaps) -> void
 Poly.DomainModeling.Evolution.AddContractFieldMapChange.AddContractFieldMapChange(string! BindingName, Poly.Interpretation.Contracts.ContractFieldMap! FieldMap) -> void
+
+Poly.DomainModeling.Ontology.BuiltinNumericFunction.Length = 6 -> Poly.DomainModeling.Ontology.BuiltinNumericFunction

@@ -68,6 +68,9 @@ public sealed partial class DomainExpressionLoweringPass {
             ? DomainTypeSystem.WordOf(result)
             : null;
         var value = (builtin.Function, word) switch {
+            (BuiltinNumericFunction.Length, _) => new TypeCast(
+                new Member(new Coalesce(values[0], new Constant("")), "Length"),
+                TypeReference.To<long>()),
             (BuiltinNumericFunction.Abs, "Decimal" or "Float" or "Number" or "Int32") =>
                 MathCall("Abs", values[0]),
             (BuiltinNumericFunction.Min, "Decimal" or "Float" or "Number" or "Int32") =>

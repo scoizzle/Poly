@@ -67,6 +67,22 @@ public class OrderLine : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reserve' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Reserve", "Priced"));
         }
+        if (!this.StockAvailable())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'StockAvailable'.", "OrderLine.Reserve", "StockAvailable"));
+        }
+        if (!this.QuantityInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'QuantityInRange'.", "OrderLine.Reserve", "QuantityInRange"));
+        }
+        if (!this.UnitPriceInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'UnitPriceInRange'.", "OrderLine.Reserve", "UnitPriceInRange"));
+        }
+        if (!this.AmountInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'AmountInRange'.", "OrderLine.Reserve", "AmountInRange"));
+        }
         if (this.Item == null)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'Reserve' requires a linked 'item' on entity 'OrderLine'.", "OrderLine.item"));
@@ -75,6 +91,21 @@ public class OrderLine : Poly.Runtime.IActionScoped
         if (!__invoke0.IsSuccess)
         {
             return DomainResult.Failure(__invoke0.Error!.At("OrderLine.Reserve"));
+        }
+        if (this.CurrentStage == OrderLineStage.Priced)
+        {
+            if (!this.QuantityInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Reserve", "QuantityInRange"));
+            }
+            if (!this.UnitPriceInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Reserve", "UnitPriceInRange"));
+            }
+            if (!this.AmountInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Reserve", "AmountInRange"));
+            }
         }
         return DomainResult.Success();
     }
@@ -108,6 +139,22 @@ public class OrderLine : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Release' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Release", "Priced"));
         }
+        if (!this.StockReserved())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'StockReserved'.", "OrderLine.Release", "StockReserved"));
+        }
+        if (!this.QuantityInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'QuantityInRange'.", "OrderLine.Release", "QuantityInRange"));
+        }
+        if (!this.UnitPriceInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'UnitPriceInRange'.", "OrderLine.Release", "UnitPriceInRange"));
+        }
+        if (!this.AmountInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'AmountInRange'.", "OrderLine.Release", "AmountInRange"));
+        }
         if (this.Item == null)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'Release' requires a linked 'item' on entity 'OrderLine'.", "OrderLine.item"));
@@ -116,6 +163,21 @@ public class OrderLine : Poly.Runtime.IActionScoped
         if (!__invoke0.IsSuccess)
         {
             return DomainResult.Failure(__invoke0.Error!.At("OrderLine.Release"));
+        }
+        if (this.CurrentStage == OrderLineStage.Priced)
+        {
+            if (!this.QuantityInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Release", "QuantityInRange"));
+            }
+            if (!this.UnitPriceInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Release", "UnitPriceInRange"));
+            }
+            if (!this.AmountInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Release", "AmountInRange"));
+            }
         }
         return DomainResult.Success();
     }
@@ -149,6 +211,22 @@ public class OrderLine : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Withdraw' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Withdraw", "Priced"));
         }
+        if (!this.StockReserved())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'StockReserved'.", "OrderLine.Withdraw", "StockReserved"));
+        }
+        if (!this.QuantityInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'QuantityInRange'.", "OrderLine.Withdraw", "QuantityInRange"));
+        }
+        if (!this.UnitPriceInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'UnitPriceInRange'.", "OrderLine.Withdraw", "UnitPriceInRange"));
+        }
+        if (!this.AmountInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'AmountInRange'.", "OrderLine.Withdraw", "AmountInRange"));
+        }
         if (this.Item == null)
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'Withdraw' requires a linked 'item' on entity 'OrderLine'.", "OrderLine.item"));
@@ -158,24 +236,33 @@ public class OrderLine : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(__invoke0.Error!.At("OrderLine.Withdraw"));
         }
+        if (this.CurrentStage == OrderLineStage.Priced)
+        {
+            if (!this.QuantityInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Withdraw", "QuantityInRange"));
+            }
+            if (!this.UnitPriceInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Withdraw", "UnitPriceInRange"));
+            }
+            if (!this.AmountInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Withdraw", "AmountInRange"));
+            }
+        }
         return DomainResult.Success();
     }
+    public bool QuantityInRange() => this.Quantity >= 1L && this.Quantity <= 10000L;
+    public bool UnitPriceInRange() => this.UnitPrice >= 0L && this.UnitPrice <= 100000L;
+    public bool AmountInRange() => this.Amount >= 0L && this.Amount <= 1000000000L;
+    public bool StockAvailable() => this.Item != null && this.Quantity <= this.Item!.Available;
+    public bool StockReserved() => this.Item != null && this.Quantity <= this.Item!.Reserved;
     private DomainResult __EnterInitialStage()
     {
         Poly.Runtime.ActionScope.Touch(this);
         {
-            {
-                var __assignValue0 = this.Quantity * this.UnitPrice;
-                if (__assignValue0 < 0m)
-                {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be >= 0.", "OrderLine.Amount"));
-                }
-                if (__assignValue0 > 1000000000m)
-                {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be <= 1000000000.", "OrderLine.Amount"));
-                }
-                this.Amount = __assignValue0;
-            }
+            this.Amount = this.Quantity * this.UnitPrice;
         }
         return DomainResult.Success();
     }
@@ -209,27 +296,11 @@ public class OrderLine : Poly.Runtime.IActionScoped
             return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Required("'Quantity' is required.", "OrderLine.Quantity"));
         }
         var __quantity = (long)quantity;
-        if (__quantity < 1L)
-        {
-            return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Range("'Quantity' must be >= 1.", "OrderLine.Quantity"));
-        }
-        if (__quantity > 10000L)
-        {
-            return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Range("'Quantity' must be <= 10000.", "OrderLine.Quantity"));
-        }
         if (unitPrice == null)
         {
             return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Required("'UnitPrice' is required.", "OrderLine.UnitPrice"));
         }
         var __unitPrice = (decimal)unitPrice;
-        if (__unitPrice < 0m)
-        {
-            return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Range("'UnitPrice' must be >= 0.", "OrderLine.UnitPrice"));
-        }
-        if (__unitPrice > 100000m)
-        {
-            return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Range("'UnitPrice' must be <= 100000.", "OrderLine.UnitPrice"));
-        }
         if (item == null)
         {
             return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Required("'item' is required.", "OrderLine.item"));
@@ -246,6 +317,21 @@ public class OrderLine : Poly.Runtime.IActionScoped
         if (!__entry.IsSuccess)
         {
             return DomainResult<OrderLine>.Failure(__entry.Error!);
+        }
+        if (__created.CurrentStage == OrderLineStage.Priced)
+        {
+            if (!__created.QuantityInRange())
+            {
+                return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "QuantityInRange"));
+            }
+            if (!__created.UnitPriceInRange())
+            {
+                return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "UnitPriceInRange"));
+            }
+            if (!__created.AmountInRange())
+            {
+                return DomainResult<OrderLine>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "AmountInRange"));
+            }
         }
         if (order != null)
         {

@@ -14,10 +14,12 @@ internal static class AnalyzeCommand {
         var command = new Command("analyze",
             "Cross-boundary domain and invariant validation: list every analysis finding (type conversions, failure paths "
             + "and data-contract disagreements) in C# or PL/SQL source, and what was not covered. "
-            + "A project is evaluated with MSBuild, which runs that project's build logic; "
-            + "it must be restored and its references built. "
-            + "Exit codes: 0 complete, 1 usage, bad path or failed evaluation, 2 unexpected failure, "
-            + "3 partial (the coverage ledger has entries).");
+            + "A project is evaluated with MSBuild, which runs that project's build logic; before analyzing a .csproj, "
+            + "restore and build it in the same configuration and framework, for example: "
+            + "dotnet build <project> -c Debug (or pass --configuration Release after building Release). "
+            + "Exit codes: 0 complete (or no requested failure condition), 1 usage, bad path, failed evaluation, "
+            + "or a --fail-on/--require-complete condition failed, 2 unexpected failure, "
+            + "3 partial by default (the coverage ledger has entries).");
         command.Options.Add(new HelpOption());
 
         var path = new Argument<string>("path") {
@@ -31,6 +33,7 @@ internal static class AnalyzeCommand {
         var lengthSemantics = PolyCommand.ValueOption("--length-semantics", "What a PL/SQL character length without a unit counts: byte or char (default byte). With --contract, also applies to schema files a C# package carries.");
         lengthSemantics.OneOf("byte", "char");
         var framework = PolyCommand.ValueOption("--framework", "Target framework to evaluate a .csproj for; needed when it has several.");
+        var configuration = PolyCommand.ValueOption("--configuration", "MSBuild configuration to evaluate a .csproj for (default: Debug when built, otherwise the sole built configuration such as Release). Build the project and its references in that configuration first: dotnet build <project> -c <configuration>.");
         var references = PolyCommand.ValueOption("--reference", "Assembly, or directory of assemblies, a C# file or directory compiles against besides the .NET runtime (repeatable).");
         var langVersion = PolyCommand.ValueOption("--lang-version", "C# language version of a file or directory.");
         var defines = PolyCommand.ValueOption("--define", "Preprocessor symbol for a file or directory (repeatable).");
@@ -45,6 +48,18 @@ internal static class AnalyzeCommand {
         var severities = PolyCommand.ValueOption("--severity", "Only findings with this severity: warning, hint or information (repeatable; any may match).");
         severities.Validators.Add(result => Validate(result, severities.Name, AnalyzeFilter.ParseSeverity, AnalyzeFilter.SeverityNames));
         var members = PolyCommand.ValueOption("--member", "Only findings in this qualified member (repeatable; any exact match).");
+        var pathFilter = PolyCommand.ValueOption("--path", "Only findings in this package-relative path or under this directory (repeatable; * and ? match a file name).");
+        var signal = PolyCommand.ValueOption("--signal", "Severity preset: all (default), warning/warnings, hint/hints (warning and hint), or test (failure-path findings at warning severity; combine with --summary to tame test projects).");
+        signal.OneOf("all", "warning", "warnings", "hint", "hints", "test");
+        var failOn = PolyCommand.ValueOption("--fail-on", "Exit 1 instead of 3 when a condition fails: findings (any matched finding), coverage (incomplete coverage), or both.");
+        failOn.OneOf("findings", "coverage", "both");
+        var requireComplete = new Option<bool>("--require-complete") { Description = "Same as --fail-on coverage: exit 1 when coverage is incomplete." };
+        var summary = new Option<bool>("--summary") { Description = "Print only summary counts and the compact coverage summary, not every finding or ledger entry." };
+        var limit = new Option<int?>("--limit") { Description = "List at most this many matched findings (the summary still counts every match)." };
+        limit.Validators.Add(result => {
+            if (result.GetValueOrDefault<int?>() is <= 0)
+                result.AddError("--limit must be a positive integer.");
+        });
         var providerPaths = PolyCommand.ValueOption("--provider-path", "A provider source package (.cs file, .csproj or directory; or PL/SQL file or directory) to join across a boundary; its findings are not listed, only its callable summaries and failure paths feed the join (repeatable). --lang, --framework, --reference, --lang-version, --define, --schema and --length-semantics also apply to every provider package.");
         var contractOption = new Option<string?>("--contract") {
             Description = "Explicit data-contract map JSON file (at most 1 MiB); requires a C# package path (pass PL/SQL with --provider-path). Strict schema: {\"version\":1,\"contracts\":[{\"csharp\":\"Ns.Type.Prop\",\"column\":\"ODPT.TABLE.COLUMN\",\"plsql\":[\"PKG.PROC.X\"]}]}; column and/or plsql are optional targets. Malformed, duplicate or unknown-property maps are refused; unknown or ambiguous C# property targets are refused. Schema files may then be given for C# packages.",
@@ -66,8 +81,9 @@ internal static class AnalyzeCommand {
         var format = PolyCommand.FormatOption("Output format: text, json or sarif (default text).", "sarif");
         var json = new Option<bool>("--json") { Description = "Same as --format json." };
         foreach (var option in (Option[])[
-            language, schemas, lengthSemantics, framework, references, langVersion, defines,
-            factKinds, kinds, sites, categories, traits, severities, members,
+            language, schemas, lengthSemantics, framework, configuration, references, langVersion, defines,
+            factKinds, kinds, sites, categories, traits, severities, members, pathFilter, signal, failOn,
+            requireComplete, summary, limit,
             providerPaths, boundaryOption, acrossBoundary, consumers, providers,
             contractOption, dimensions, tables, columns,
             implicitOnly, lossy, from, to, format, json,
@@ -81,14 +97,27 @@ internal static class AnalyzeCommand {
         command.SetAction(async (parseResult, cancellationToken) => {
             var stdout = parseResult.InvocationConfiguration.Output;
             var stderr = parseResult.InvocationConfiguration.Error;
+            var selectedSignal = PolyCommand.LastValue(parseResult, signal) ?? "all";
+            IReadOnlyList<string> signalSeverities = selectedSignal switch {
+                "warning" or "warnings" => ["warning"],
+                "hint" or "hints" => ["warning", "hint"],
+                "test" => ["warning"],
+                _ => [],
+            };
+            IReadOnlyList<string> signalFacts = selectedSignal == "test" ? [AnalysisFactKinds.FailurePath] : [];
+            var explicitFacts = parseResult.GetValue(factKinds) ?? [];
+            var explicitSeverities = parseResult.GetValue(severities) ?? [];
             var filter = new AnalyzeFilter {
-                FactKinds = [.. (parseResult.GetValue(factKinds) ?? []).Select(static value => AnalyzeFilter.ParseFactKind(value)!)],
+                FactKinds = explicitFacts.Length > 0 ? [.. explicitFacts.Select(static value => AnalyzeFilter.ParseFactKind(value)!)] : signalFacts,
                 Kinds = [.. (parseResult.GetValue(kinds) ?? []).Select(static value => AnalyzeFilter.ParseKind(value)!)],
                 Sites = parseResult.GetValue(sites) ?? [],
                 Categories = parseResult.GetValue(categories) ?? [],
                 Traits = [.. (parseResult.GetValue(traits) ?? []).Select(static value => AnalyzeFilter.ParseTrait(value)!)],
-                Severities = [.. (parseResult.GetValue(severities) ?? []).Select(static value => AnalyzeFilter.ParseSeverity(value)!)],
+                Severities = explicitSeverities.Length > 0
+                    ? [.. explicitSeverities.Select(static value => AnalyzeFilter.ParseSeverity(value)!)]
+                    : signalSeverities,
                 Members = parseResult.GetValue(members) ?? [],
+                Paths = parseResult.GetValue(pathFilter) ?? [],
                 Consumers = parseResult.GetValue(consumers) ?? [],
                 Providers = parseResult.GetValue(providers) ?? [],
                 Dimensions = [.. (parseResult.GetValue(dimensions) ?? []).Select(static value => AnalyzeFilter.ParseDimension(value)!)],
@@ -102,9 +131,11 @@ internal static class AnalyzeCommand {
             };
             var contract = parseResult.GetValue(contractOption);
             var allowSchemas = contract is not null;
+            var selectedConfiguration = PolyCommand.LastValue(parseResult, configuration);
             var input = new PackageInput(parseResult.GetValue(path)!) {
                 Language = PolyCommand.LastValue(parseResult, language),
                 Framework = PolyCommand.LastValue(parseResult, framework),
+                Configuration = selectedConfiguration,
                 References = parseResult.GetValue(references) ?? [],
                 LangVersion = PolyCommand.LastValue(parseResult, langVersion),
                 Defines = parseResult.GetValue(defines) ?? [],
@@ -116,6 +147,7 @@ internal static class AnalyzeCommand {
                 .Select(provider => new PackageInput(provider) {
                     Language = PolyCommand.LastValue(parseResult, language),
                     Framework = PolyCommand.LastValue(parseResult, framework),
+                    Configuration = selectedConfiguration,
                     References = parseResult.GetValue(references) ?? [],
                     LangVersion = PolyCommand.LastValue(parseResult, langVersion),
                     Defines = parseResult.GetValue(defines) ?? [],
@@ -132,11 +164,29 @@ internal static class AnalyzeCommand {
                 if (contract is not null && string.IsNullOrWhiteSpace(contract))
                     throw new PackageInputException("--contract needs a file path.");
                 var answer = await queries.RunAsync(input, filter, cancellationToken, options);
-                stdout.Write((parseResult.GetValue(json) ? "json" : PolyCommand.LastValue(parseResult, format)) switch {
-                    "json" => AnalyzeReport.Json(answer),
-                    "sarif" => AnalyzeReport.Sarif(answer),
-                    _ => AnalyzeReport.Text(answer, answer.Matched, note: null),
+                var summaryOnly = parseResult.GetValue(summary);
+                var selectedLimit = parseResult.GetValue(limit);
+                IReadOnlyList<AnalysisFinding> listed = selectedLimit is { } max && max < answer.Matched.Count
+                    ? [.. answer.Matched.Take(max)]
+                    : answer.Matched;
+                var truncated = selectedLimit is { } cap && cap < answer.Matched.Count;
+                var note = truncated && !summaryOnly && listed.Count > 0
+                    ? $"Listed: 1 to {listed.Count} of {answer.Matched.Count}"
+                    : null;
+                var selectedFormat = parseResult.GetValue(json) ? "json" : PolyCommand.LastValue(parseResult, format);
+                stdout.Write(selectedFormat switch {
+                    "json" => AnalyzeReport.Json(answer, summaryOnly, listed,
+                        truncated && !summaryOnly ? listed.Count : null),
+                    "sarif" => AnalyzeReport.Sarif(answer, summaryOnly ? [] : listed),
+                    _ => AnalyzeReport.Text(answer, listed, note, summaryOnly),
                 });
+                var failFindings = PolyCommand.LastValue(parseResult, failOn) is "findings" or "both";
+                var failCoverage = parseResult.GetValue(requireComplete) || PolyCommand.LastValue(parseResult, failOn) is "coverage" or "both";
+                if (failFindings || failCoverage) {
+                    var failed = (failFindings && answer.Matched.Count > 0)
+                        || (failCoverage && !answer.Result.Coverage.IsComplete);
+                    return failed ? 1 : answer.Result.Coverage.IsComplete ? 0 : 3;
+                }
                 return answer.Result.Coverage.IsComplete ? 0 : 3;
             }
             catch (PackageInputException ex) {

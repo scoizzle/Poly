@@ -29,7 +29,7 @@ builder.Services.AddScoped<Poly.Runtime.IStoragePort, LibraryDbContext>();
 
 var app = builder.Build();
 
-var schemaId = 1929210175;
+var schemaId = 1203836895;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -37,7 +37,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1929210175");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1203836895");
     }
     else
     {
@@ -405,6 +405,50 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
     catch (Exception ex)
     {
         app.Logger.LogError(ex, "Action {Action} failed", "Loan.Renew");
+        return StatusProblem(500, "Internal Server Error");
+    }
+});
+
+app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, int id, LibraryDbContext db) => {
+    var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
+    if (parentEntity == null)
+    {
+        return StatusProblem(404, "Not Found", "Patron not found");
+    }
+    var entity = await db.Loans.FindAsync(id);
+    if (entity == null)
+    {
+        return StatusProblem(404, "Not Found", "Loan not found");
+    }
+    await db.Entry(parentEntity).Collection(e => e.Loans).LoadAsync();
+    if (!parentEntity.Loans.Any(e => e == entity))
+    {
+        return StatusProblem(404, "Not Found", "Loan not found for this Patron");
+    }
+    await db.Entry(entity).Reference(e => e.Book).LoadAsync();
+    await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
+    try
+    {
+        await RestoreSubscribersAsync(db, "Patron.Loans", "Patron.Loans");
+        var result = entity.MarkOverdue();
+        if (result.IsSuccess)
+        {
+            db.BumpVersions(entity);
+            await db.SaveChangesAsync();
+            return Results.Ok("ok");
+        }
+        else
+        {
+            return Problem(result.Error!);
+        }
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "Action {Action} failed", "Loan.MarkOverdue");
         return StatusProblem(500, "Internal Server Error");
     }
 });

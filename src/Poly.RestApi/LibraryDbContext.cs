@@ -77,7 +77,7 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
     b.Property(x => x.CheckedOutAt).HasColumnName("checkedOutAt").HasColumnType("TEXT").HasConversion(v => (v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : DateTime.SpecifyKind(v, DateTimeKind.Utc)), v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
     b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(v => (v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : DateTime.SpecifyKind(v, DateTimeKind.Utc)), v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
     b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? (DateTime?)null : (v.Value.Kind == DateTimeKind.Local ? v.Value.ToUniversalTime() : DateTime.SpecifyKind(v.Value, DateTimeKind.Utc))), v => (v == null ? (DateTime?)null : DateTime.SpecifyKind(v.Value, DateTimeKind.Utc)));
-    b.Property(x => x.TimesRenewed).HasColumnName("timesRenewed").HasColumnType("INTEGER");
+    b.Property(x => x.TimesRenewed).HasColumnName("timesRenewed").HasColumnType("INTEGER").HasDefaultValue(0L);
 });
         modelBuilder.Entity<Fine>(b => {
     b.ToTable("Fines");

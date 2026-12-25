@@ -22,8 +22,11 @@ public class PackageCheckTests {
         return path;
     }
 
+    private static JsonArray DiagnosticsArray(string json) =>
+        JsonNode.Parse(json)!.AsObject()["diagnostics"]!.AsArray();
+
     private static List<CompileDiagnostic> Diagnostics(string json) =>
-        [.. JsonNode.Parse(json)!.AsArray().Select(node => DiagnosticFormat.FromJson(node!))];
+        [.. DiagnosticsArray(json).Select(node => DiagnosticFormat.FromJson(node!))];
 
     [Test]
     public async Task CSharp_PackageDiagnostics_TextAndJson() {

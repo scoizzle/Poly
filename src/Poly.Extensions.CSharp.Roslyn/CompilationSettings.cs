@@ -11,10 +11,12 @@ namespace Poly.Extensions.CSharp.Roslyn;
 internal sealed record CompilationSettings(
     CSharpParseOptions Parse, NullableContextOptions Nullable, string GlobalUsings, bool IncludeExplicit, OutputKind? OutputKind,
     IReadOnlyList<string> SourceGeneratorAssemblies, IReadOnlyList<string> AdditionalFiles,
+    IReadOnlyList<string> ExcludedInputs,
     IReadOnlyList<string> UnsupportedDocuments, string RootNamespace, string AssemblyName,
     IReadOnlyDictionary<string, string> BuildProperties) {
     internal const string SourceGeneratorsOption = "SourceGenerators";
     internal const string AdditionalFilesOption = "AdditionalFiles";
+    internal const string ExcludedInputsOption = "ExcludedInputs";
     internal const string UnsupportedDocumentsOption = "UnsupportedDocuments";
     internal const string RootNamespaceOption = "RootNamespace";
     internal const string AssemblyNameOption = "AssemblyName";
@@ -26,6 +28,7 @@ internal sealed record CompilationSettings(
         var (symbols, usings, includeExplicit, output) = (Array.Empty<string>(), "", false, (OutputKind?)null);
         IReadOnlyList<string> generators = [];
         IReadOnlyList<string> additionalFiles = [];
+        IReadOnlyList<string> excludedInputs = [];
         IReadOnlyList<string> unsupported = [];
         var rootNamespace = "";
         var assemblyName = "";
@@ -68,6 +71,9 @@ internal sealed record CompilationSettings(
                 case AdditionalFilesOption:
                     additionalFiles = SplitList(value);
                     break;
+                case ExcludedInputsOption:
+                    excludedInputs = Split(value, ';');
+                    break;
                 case UnsupportedDocumentsOption:
                     unsupported = SplitList(value);
                     break;
@@ -93,7 +99,7 @@ internal sealed record CompilationSettings(
             ArgumentException Invalid() => new($"'{value}' is not a value of the option '{name}'.", nameof(request));
         }
         return new(new CSharpParseOptions(language, preprocessorSymbols: symbols), nullable, usings, includeExplicit, output,
-            generators, additionalFiles, unsupported, rootNamespace, assemblyName, buildProperties);
+            generators, additionalFiles, excludedInputs, unsupported, rootNamespace, assemblyName, buildProperties);
     }
 
     private static string[] Split(string value, params char[] separators) =>

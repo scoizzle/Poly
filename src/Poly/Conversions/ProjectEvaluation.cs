@@ -187,14 +187,14 @@ internal sealed record ProjectEvaluation(
         });
         PackageInput.Add(options, "RootNamespace", Property("RootNamespace"));
         PackageInput.Add(options, "AssemblyName", Property("AssemblyName"));
-        List<string> Paths(string itemName) => [.. Items(itemName)
+        List<string> AbsolutePaths(string itemName) => [.. Items(itemName)
             .Select(item => Text(item, "FullPath") ?? Text(item, "Identity"))
             .Where(static path => !string.IsNullOrWhiteSpace(path))
-            .Select(static path => path!)];
-        var analyzers = Paths("Analyzer");
+            .Select(path => Path.GetFullPath(Path.IsPathFullyQualified(path!) ? path! : Path.Combine(directory, path!)))];
+        var analyzers = AbsolutePaths("Analyzer");
         if (analyzers.Count > 0)
             options["SourceGenerators"] = string.Join(PathListSeparator, analyzers.Distinct(StringComparer.Ordinal));
-        var additionalFiles = Paths("AdditionalFiles");
+        var additionalFiles = AbsolutePaths("AdditionalFiles");
         if (additionalFiles.Count > 0)
             options["AdditionalFiles"] = string.Join(PathListSeparator, additionalFiles.Distinct(StringComparer.Ordinal));
         var razorDocuments = Items("RazorComponent")

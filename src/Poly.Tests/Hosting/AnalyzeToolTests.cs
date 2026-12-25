@@ -29,10 +29,12 @@ public class AnalyzeToolTests {
     private static AnalyzeRequest Request(string path, params string[] schemas) =>
         new(path, null, schemas, null, [], [], [], [], [], [], [], false, false, null, null, null, null);
 
-    private static async Task<JsonNode> Answer(string root, AnalyzeRequest request) =>
-        JsonNode.Parse((await new AnalyzeTool(_queries, new CodeRoot(root)).AnswerAsync(request, default)).Json.GetRawText())!;
+    private static async Task<JsonNode> Answer(CodeRoot root, AnalyzeRequest request) =>
+        JsonNode.Parse((await new AnalyzeTool(_queries, root).AnswerAsync(request, default)).Json.GetRawText())!;
 
-    private static async Task<string?> RefusalOf(string root, AnalyzeRequest request) {
+    private static Task<JsonNode> Answer(string root, AnalyzeRequest request) => Answer(new CodeRoot(root), request);
+
+    private static async Task<string?> RefusalOf(CodeRoot root, AnalyzeRequest request) {
         try {
             await Answer(root, request);
             return null;
@@ -41,6 +43,8 @@ public class AnalyzeToolTests {
             return refusal.ErrorCode;
         }
     }
+
+    private static Task<string?> RefusalOf(string root, AnalyzeRequest request) => RefusalOf(new CodeRoot(root), request);
 
     private static string Demo() => Tree(("db/demo_pkg.pkb", PlSqlFixtures.Demo), ("s.sql", PlSqlSchemaFixture.Ddl));
 
@@ -133,10 +137,52 @@ public class AnalyzeToolTests {
     }
 
     [Test]
-    public async Task Project_IsNeverEvaluated() {
+    public async Task Project_IsNeverEvaluated_WithoutOptIn() {
         var root = Tree(("App.csproj", "<Project"), ("src/a.cs", "class C { float F(long x) => x; }"));
         await Assert.That(await RefusalOf(root, Request("App.csproj"))).IsEqualTo("PATH_REFUSED");
         await Assert.That((int)(await Answer(root, Request("src")))["summary"]!["found"]!).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Project_WithOptIn_UsesItsEvaluatedOptionsAndRefusesEscapes() {
+        const string source = """
+            #if POLY_PROJECT
+            public class C {
+              public List<int> Items = new();
+              public object M(string? s) => s;
+              public float F(long x) => x;
+            }
+            #endif
+            """;
+        var outer = Tree(("secret.cs", "class S { }"), ("root/App.csproj", "<Project />"), ("root/src/a.cs", source));
+        var root = Path.Combine(outer, "root");
+        var evaluated = 0;
+        var frameworks = new List<string?>();
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (project, framework, _, _) => {
+            evaluated++;
+            frameworks.Add(framework);
+            IReadOnlyList<string> documents = project.EndsWith("Bad.csproj", StringComparison.Ordinal) ? ["../secret.cs"] : ["src/a.cs"];
+            return Task.FromResult(new ProjectEvaluation(
+                documents, [typeof(object).Assembly.Location],
+                new Dictionary<string, string> {
+                    [RoslynCSharpFrontEnd.DefineConstantsOption] = "POLY_PROJECT",
+                    [RoslynCSharpFrontEnd.NullableOption] = "enable",
+                    [RoslynCSharpFrontEnd.GlobalUsingsOption] = "System.Collections.Generic",
+                    [RoslynCSharpFrontEnd.OutputKindOption] = "library",
+                }));
+        });
+        File.WriteAllText(Path.Combine(root, "Bad.csproj"), "<Project />");
+
+        var answer = await Answer(codeRoot, Request("App.csproj") with { Framework = "net11.0" });
+
+        await Assert.That(evaluated).IsEqualTo(1);
+        await Assert.That(frameworks).IsEquivalentTo(new string?[] { "net11.0" });
+        await Assert.That(answer["coverage"]!["entries"]!.AsArray().All(static entry =>
+            (string?)entry!["code"] is not "CS0103" and not "CS0246" and not "CS8632")).IsTrue()
+            .Because(answer["coverage"]!.ToJsonString());
+        await Assert.That((int)answer["summary"]!["found"]!).IsGreaterThan(0);
+        await Assert.That(await RefusalOf(codeRoot, Request("Bad.csproj"))).IsEqualTo("PATH_REFUSED");
+        await Assert.That(await RefusalOf(codeRoot, Request("../secret.cs"))).IsEqualTo("PATH_REFUSED");
     }
 
     [Test]
@@ -148,10 +194,17 @@ public class AnalyzeToolTests {
             .IsEqualTo(("poly_analyze", true, false, true));
         await Assert.That(string.Join(' ', ArgumentSpecCatalog.Map(published.Name, published.InputSchema)
             .Select(static argument => $"{argument.Name}{(argument.Required ? "!" : "")}:{string.Join('|', argument.JsonTypes.Order(StringComparer.Ordinal))}")))
-            .IsEqualTo("path!:string lang:null|string schema:array|null lengthSemantics:null|string kind:array|null site:array|null category:array|null trait:array|null "
+            .IsEqualTo("path!:string language:null|string framework:null|string schema:array|null lengthSemantics:null|string kind:array|null site:array|null category:array|null trait:array|null "
                 + "severity:array|null member:array|null fact:array|null implicitOnly:boolean lossy:boolean from:null|string to:null|string limit:integer|null cursor:null|string "
                 + "providerPaths:array|null boundary:null|string acrossBoundary:boolean consumer:array|null provider:array|null");
         await Assert.That(published.Description).Contains("untrusted");
+        await Assert.That(published.Description).Contains("nothing is written or run");
         await Assert.That(PolySurfaceTools.McpTools().Select(static own => own.ProtocolTool.Name)).DoesNotContain(published.Name);
+
+        var evaluating = AnalyzeMcpTool.Create(static (_, _) => throw new InvalidOperationException(), allowProjectEvaluation: true).ProtocolTool;
+        await Assert.That((evaluating.Annotations!.ReadOnlyHint, evaluating.Annotations.IdempotentHint, evaluating.Annotations.OpenWorldHint))
+            .IsEqualTo((false, false, true));
+        await Assert.That(evaluating.Description).Contains("build targets");
+        await Assert.That(evaluating.Description).Contains("outside the code root");
     }
 }

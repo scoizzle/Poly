@@ -138,9 +138,15 @@ jobs:
           "$TOOLS/poly" check docs/probes/smoke/smoke.poly
 
   integration:
-    name: Integration tests
+    name: Integration tests (${{ matrix.part }})
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # scripts/integration-shard-filter.sh --list names these parts; they split the suite by
+    # namespace so that every test runs on exactly one of them.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [domainmodeling-mcp, hosting]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -170,11 +176,15 @@ jobs:
         env:
           MALLOC_ARENA_MAX: '2'
           DOTNET_GCConserveMemory: '7'
-        run: >
-          scripts/run-with-deadline.sh 630
-          dotnet run --project src/Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build --
-          --timeout 10m
-          --report-trx --report-trx-filename Poly.IntegrationTests.trx --results-directory "$RUNNER_TEMP/trx-integration"
+        run: |
+          filter="$(scripts/integration-shard-filter.sh '${{ matrix.part }}')"
+          echo "shard: ${{ matrix.part }}"
+          echo "filter: $filter"
+          scripts/run-with-deadline.sh 630 \
+            dotnet run --project src/Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build -- \
+            --timeout 10m \
+            --treenode-filter "$filter" \
+            --report-trx --report-trx-filename "Poly.IntegrationTests-${{ matrix.part }}.trx" --results-directory "$RUNNER_TEMP/trx-integration-${{ matrix.part }}"
 
       # Prints nothing on a healthy run and never fails the job: the kernel's own account of an
       # out-of-memory kill, if the runner was starved (#870).
@@ -188,8 +198,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: trx-integration
-          path: ${{ runner.temp }}/trx-integration
+          name: trx-integration-${{ matrix.part }}
+          path: ${{ runner.temp }}/trx-integration-${{ matrix.part }}
           if-no-files-found: warn
           retention-days: 7
 

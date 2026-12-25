@@ -204,6 +204,7 @@ public static class ConstraintKinds {
             : ConstraintMergeResult.Empty,
         join: null,
         identical: (x, y) => string.Equals(x.Prefix, y.Prefix, StringComparison.Ordinal),
+        hash: p => StringComparer.Ordinal.GetHashCode(p.Prefix),
         evaluate: (_, _) => ConstraintVerdict.Satisfied, // a create-time mint, not a value predicate
         describe: p => $"prefixed(\"{p.Prefix}\")",
         print: (p, host) => $"prefixed(\"{host.EscapeString(p.Prefix)}\")");

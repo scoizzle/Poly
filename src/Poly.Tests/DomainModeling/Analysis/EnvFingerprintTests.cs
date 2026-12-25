@@ -49,6 +49,7 @@ public class EnvFingerprintTests {
             ("pattern", new PatternConstraint("a+"), new PatternConstraint("a+")),
             ("unique", new UniqueConstraint(), new UniqueConstraint()),
             ("default", new DefaultValueConstraint(new Literal(1)), new DefaultValueConstraint(new Literal(1))),
+            ("prefixed", new PrefixedConstraint("p_"), new PrefixedConstraint("p_")),
             ("relational", new RelationalConstraint("End", RelationalOrdering.Less),
                 new RelationalConstraint("End", RelationalOrdering.Less)),
         };
@@ -75,6 +76,7 @@ public class EnvFingerprintTests {
             ("equality", new EqualityConstraint("x"), new EqualityConstraint("y")),
             ("pattern", new PatternConstraint("a+"), new PatternConstraint("b+")),
             ("default", new DefaultValueConstraint(new Literal(1)), new DefaultValueConstraint(new Literal(2))),
+            ("prefixed prefix", new PrefixedConstraint("p_"), new PrefixedConstraint("q_")),
             ("relational other", new RelationalConstraint("End", RelationalOrdering.Less),
                 new RelationalConstraint("Start", RelationalOrdering.Less)),
             ("relational ordering", new RelationalConstraint("End", RelationalOrdering.Less),

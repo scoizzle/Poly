@@ -292,7 +292,13 @@ public sealed partial class DomainResolver {
         foreach (var pr in _pendingRequires) {
             // The require token is the anchor for both refusals: the cursor has already passed the
             // entity's '}', so the current token is the next declaration.
-            if (pr.Negated) {
+            if (pr.InlineExpression is { } inline) {
+                var expression = pr.Negated ? DomainExpression.Not(inline) : inline;
+                changes.Add(new AddPolicyToActionChange(_currentEntityName, pr.ActionName,
+                    new Policy($"__require_{_guardSequence++}", expression) { IsInlineGuard = true },
+                    StageName: pr.StageName));
+            }
+            else if (pr.Negated) {
                 // require not PolicyName
                 if (!_entityPolicies.TryGetValue(pr.PolicyName, out var expr)) {
                     throw GrammarError.Error($"Action '{pr.ActionName}' requires policy '{pr.PolicyName}' " +

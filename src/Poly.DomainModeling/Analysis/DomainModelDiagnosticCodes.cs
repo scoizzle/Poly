@@ -95,6 +95,13 @@ internal static class DomainModelDiagnosticCodes {
     public const string SemanticUntypedExpression = "DMSEM006";
 
     /// <summary>
+    /// An action-local <c>require</c> guard reads a name that is both a parameter of the action and a member
+    /// (property or navigation) of its entity. Lowering would silently pick the parameter, so the ambiguity is
+    /// refused with a positioned error; rename the parameter or the entity member.
+    /// </summary>
+    public const string AmbiguousGuardName = "DMSEM007";
+
+    /// <summary>
     /// An integral division is stored into a Decimal (T-07a, #657): the quotient truncates before it widens, so
     /// <c>assign D to 7 / 2</c> stores 3. A warning; give one operand a Decimal to divide exactly.
     /// </summary>

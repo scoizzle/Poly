@@ -219,7 +219,7 @@ internal static class OutlineCommand {
         AddActionInner(action);
 
         void AddActionInner(Poly.DomainModeling.Ontology.Action action) {
-            foreach (var policy in action.Policies)
+            foreach (var policy in action.Policies.Where(p => !p.IsInlineGuard))
                 items.Add(new ReviewOutlineItem(file, null, null, null, null, "policy", policy.Name, $"policy {policy.Name}", $"{entityScope}.{action.Name}"));
         }
     }

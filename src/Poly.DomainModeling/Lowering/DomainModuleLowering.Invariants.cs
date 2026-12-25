@@ -74,6 +74,9 @@ public sealed partial class DomainModuleLowering {
         // name clash throws (analysis reports it first).
         var definedPolicies = new Dictionary<string, Policy>(StringComparer.Ordinal);
         void AddPolicyMethod(Policy policy) {
+            if (policy.IsInlineGuard)
+                throw new InvalidOperationException(
+                    $"Inline guard '{policy.Name}' on entity '{entity.Name}' is lowered into its action body, not as a policy method.");
             if (methods.Exists(m => string.Equals(m.Name, policy.Name, StringComparison.Ordinal)))
                 throw new InvalidOperationException(
                     $"Policy '{policy.Name}' is already defined on entity '{entity.Name}'.");
@@ -94,7 +97,8 @@ public sealed partial class DomainModuleLowering {
         }
 
         bool IsRequireUse(Policy policy) =>
-            PolicyNegation.IsMarker(policy)
+            policy.IsInlineGuard
+            || PolicyNegation.IsMarker(policy)
             || (definedPolicies.TryGetValue(policy.Name, out var existing)
                 && ReferenceEquals(existing.Expression, policy.Expression));
 

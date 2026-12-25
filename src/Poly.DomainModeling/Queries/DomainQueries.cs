@@ -179,7 +179,7 @@ public static class DomainQueries {
             .Select(a => new ActionDetail(
                 a.Name,
                 a.Parameters.Select(p => p.Name).ToList(),
-                a.Policies.Select(p => p.Name).ToList(),
+                a.Policies.Where(p => !p.IsInlineGuard).Select(p => p.Name).ToList(),
                 a.Effects.Count))
             .ToList();
 

@@ -61,7 +61,7 @@ public static class StructuralExpressionPrinter {
         sb.AppendLine();
         sb.Append("require:");
         foreach (var policy in action.Policies)
-            sb.Append(policy.Name).Append(',');
+            sb.Append(policy.IsInlineGuard ? "guard:" + PrintExpression(policy.Expression, true) : policy.Name).Append(',');
         sb.AppendLine();
         sb.AppendLine("effects:");
         foreach (var effect in action.Effects)

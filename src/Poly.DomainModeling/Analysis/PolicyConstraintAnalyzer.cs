@@ -1,9 +1,10 @@
 using Poly.DomainModeling.Ontology;
-
-using ValueType = Poly.DomainModeling.Ontology.ValueType;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.DomainModeling.Meaning;
+
+using ValueType = Poly.DomainModeling.Ontology.ValueType;
+using Action = Poly.DomainModeling.Ontology.Action;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -45,18 +46,29 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         }
 
         foreach (var action in entity.Actions) {
+            var parameters = BuildParameterMap(action);
             foreach (var policy in action.Policies) {
-                ValidatePolicyPropertyReferences(context, lookup, policy.Expression, entity, entityPropMap, visited);
+                ValidatePolicyPropertyReferences(context, lookup, policy.Expression, entity, entityPropMap, visited,
+                    policy.IsInlineGuard ? parameters : null, policy.IsInlineGuard);
             }
         }
         foreach (var stage in entity.Stages) {
             foreach (var action in stage.Actions) {
+                var parameters = BuildParameterMap(action);
                 foreach (var policy in action.Policies) {
-                    ValidatePolicyPropertyReferences(context, lookup, policy.Expression, entity, entityPropMap, visited);
+                    ValidatePolicyPropertyReferences(context, lookup, policy.Expression, entity, entityPropMap, visited,
+                        policy.IsInlineGuard ? parameters : null, policy.IsInlineGuard);
                 }
             }
         }
     }
+
+    private static Dictionary<string, Property>? BuildParameterMap(Action action) =>
+        action.Parameters.Count == 0
+            ? null
+            : action.Parameters
+                .GroupBy(p => p.Name, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
     private static void ValidatePolicyPropertyReferences(
         AnalysisContext context,
@@ -64,7 +76,9 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         DomainExpression expr,
         Entity entity,
         Dictionary<string, Property> entityPropMap,
-        HashSet<Node> visited) {
+        HashSet<Node> visited,
+        Dictionary<string, Property>? parameterMap = null,
+        bool inlineGuard = false) {
 
         if (!visited.Add(expr)) return;
 
@@ -78,6 +92,18 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         //     validated against target entity separately
         switch (expr) {
             case PropertyAccess pa:
+                var hasParameter = parameterMap?.ContainsKey(pa.Name) == true;
+                var hasEntityMember = entityPropMap.ContainsKey(pa.Name)
+                    || entity.Navigations.Any(n => string.Equals(n.Name, pa.Name, StringComparison.Ordinal));
+                if (inlineGuard && hasParameter && hasEntityMember) {
+                    context.ReportError(
+                        expr,
+                        $"Guard references '{pa.Name}', which is both an action parameter and a member of " +
+                        $"entity '{entity.Name}'. Rename the parameter or the entity member.",
+                        DomainModelDiagnosticCodes.AmbiguousGuardName);
+                    return;
+                }
+                if (inlineGuard && hasParameter) return;
                 if (!entityPropMap.ContainsKey(pa.Name)) {
                     // Q1''''''.1: Before reporting error, check if the name matches a
                     // relationship (N1 nav). `Rel exists` produces Exists(PropertyAccess(relName))
@@ -102,22 +128,22 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                 // Validate that the relationship is not a 'many' cardinality
                 // from the source entity's perspective. Path-prefix on a 'many'
                 // relationship is invalid (use Collection quantifiers instead).
-                ValidateRelationshipCardinality(context, lookup, rn, entity);
+                ValidateRelationshipCardinality(context, lookup, rn, entity, parameterMap, inlineGuard);
                 return;
             case ParameterAccess:
                 // Parameter references are not entity properties — skip.
                 return;
             case AnyExpr a:
-                ValidateQuantifierExpression(context, lookup, a.RelationshipName, a.Body, entity);
+                ValidateQuantifierExpression(context, lookup, a.RelationshipName, a.Body, entity, parameterMap, inlineGuard);
                 return;
             case AllExpr a:
-                ValidateQuantifierExpression(context, lookup, a.RelationshipName, a.Body, entity);
+                ValidateQuantifierExpression(context, lookup, a.RelationshipName, a.Body, entity, parameterMap, inlineGuard);
                 return;
             case NoneExpr n:
-                ValidateQuantifierExpression(context, lookup, n.RelationshipName, n.Body, entity);
+                ValidateQuantifierExpression(context, lookup, n.RelationshipName, n.Body, entity, parameterMap, inlineGuard);
                 return;
             case CountExpr c when c.Body is not null:
-                ValidateQuantifierExpression(context, lookup, c.RelationshipName, c.Body, entity);
+                ValidateQuantifierExpression(context, lookup, c.RelationshipName, c.Body, entity, parameterMap, inlineGuard);
                 return;
             case CountExpr:
                 // Bare count Rel (no body) — just validate relationship existence.
@@ -129,14 +155,17 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
             case Comparison cmp:
                 // `Outcome == Pending` / `Outcome is Pending`: the bare name is an
                 // enum member, not a property of the entity.
-                ValidateComparisonOperand(context, lookup, cmp.Left, cmp.Right, entity, entityPropMap, visited);
-                ValidateComparisonOperand(context, lookup, cmp.Right, cmp.Left, entity, entityPropMap, visited);
+                ValidateComparisonOperand(context, lookup, cmp.Left, cmp.Right, entity, entityPropMap, visited,
+                    parameterMap, inlineGuard);
+                ValidateComparisonOperand(context, lookup, cmp.Right, cmp.Left, entity, entityPropMap, visited,
+                    parameterMap, inlineGuard);
                 return;
         }
 
         // Recurse into children for composite expressions (And, Or, Not, Comparison, etc.)
         foreach (var child in expr.Children.OfType<DomainExpression>()) {
-            ValidatePolicyPropertyReferences(context, lookup, child, entity, entityPropMap, visited);
+            ValidatePolicyPropertyReferences(context, lookup, child, entity, entityPropMap, visited,
+                parameterMap, inlineGuard);
         }
     }
 
@@ -150,13 +179,15 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         DomainTypeLookupMetadata? lookup,
         string relationshipName,
         DomainExpression body,
-        Entity entity) {
+        Entity entity,
+        Dictionary<string, Property>? parameterMap = null,
+        bool inlineGuard = false) {
         var (targetEntity, _) = ValidateQuantifierRelationship(context, lookup, body, entity, relationshipName);
         if (targetEntity is null) return;
 
         // Build property map for target entity and validate body references
         var targetPropMap = BuildPropertyMap(targetEntity);
-        ValidateRelatedPropertyAccess(context, body, targetEntity, targetPropMap);
+        ValidateRelatedPropertyAccess(context, body, targetEntity, targetPropMap, parameterMap, inlineGuard);
     }
 
     /// <summary>
@@ -288,7 +319,9 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         AnalysisContext context,
         DomainTypeLookupMetadata? lookup,
         RelationshipNavigation rn,
-        Entity entity) {
+        Entity entity,
+        Dictionary<string, Property>? parameterMap = null,
+        bool inlineGuard = false) {
         if (lookup is null) return;
 
         var domain = lookup.Domain;
@@ -348,7 +381,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         }
 
         // Q1'''''.4 + P2: Validate body against target; recurse nested path-prefix hops.
-        ValidateRelatedBodyProperties(context, lookup, rn, relationship);
+        ValidateRelatedBodyProperties(context, lookup, rn, relationship, parameterMap, inlineGuard);
     }
 
     /// <summary>
@@ -361,7 +394,9 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         AnalysisContext context,
         DomainTypeLookupMetadata lookup,
         RelationshipNavigation rn,
-        Relationship relationship) {
+        Relationship relationship,
+        Dictionary<string, Property>? parameterMap = null,
+        bool inlineGuard = false) {
         // Resolve target entity
         if (!lookup.Types.TryGetValue(relationship.Target.TypeName, out var targetType)
             || targetType is not Entity targetEntity)
@@ -369,7 +404,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
 
         // Nested hop: validate as path-prefix from the related entity (P2).
         if (rn.TargetProperty is RelationshipNavigation nested) {
-            ValidateRelationshipCardinality(context, lookup, nested, targetEntity);
+            ValidateRelationshipCardinality(context, lookup, nested, targetEntity, parameterMap, inlineGuard);
             return;
         }
 
@@ -377,7 +412,7 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         var targetPropMap = BuildPropertyMap(targetEntity);
 
         // Walk the body expression tree and validate PropertyAccess against target entity
-        ValidateRelatedPropertyAccess(context, rn.TargetProperty, targetEntity, targetPropMap);
+        ValidateRelatedPropertyAccess(context, rn.TargetProperty, targetEntity, targetPropMap, parameterMap, inlineGuard);
     }
 
     /// <summary>
@@ -389,10 +424,22 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         AnalysisContext context,
         DomainExpression expr,
         Entity targetEntity,
-        Dictionary<string, Property> targetPropMap) {
+        Dictionary<string, Property> targetPropMap,
+        Dictionary<string, Property>? parameterMap = null,
+        bool inlineGuard = false) {
         switch (expr) {
             case PropertyAccess pa:
-                if (!targetPropMap.ContainsKey(pa.Name)) {
+                var hasParameter = parameterMap?.ContainsKey(pa.Name) == true;
+                var hasTargetProperty = targetPropMap.ContainsKey(pa.Name);
+                if (inlineGuard && hasParameter && hasTargetProperty) {
+                    context.ReportError(expr,
+                        $"Guard references '{pa.Name}', which is both an action parameter and a property of " +
+                        $"entity '{targetEntity.Name}'. Rename the parameter or the property.",
+                        DomainModelDiagnosticCodes.AmbiguousGuardName);
+                    return;
+                }
+                if (inlineGuard && hasParameter) return;
+                if (!hasTargetProperty) {
                     context.ReportError(expr,
                         $"Path-prefix body references property '{pa.Name}' which does not exist " +
                         $"on target entity '{targetEntity.Name}'.",
@@ -408,14 +455,16 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
                 // `Status is Open`: the bare name is an enum member of the target
                 // entity's property, not a property of that entity.
                 var lookup = context.GetTypeLookup();
-                ValidateRelatedComparisonOperand(context, lookup, cmp.Left, cmp.Right, targetEntity, targetPropMap);
-                ValidateRelatedComparisonOperand(context, lookup, cmp.Right, cmp.Left, targetEntity, targetPropMap);
+                ValidateRelatedComparisonOperand(context, lookup, cmp.Left, cmp.Right, targetEntity, targetPropMap,
+                    parameterMap, inlineGuard);
+                ValidateRelatedComparisonOperand(context, lookup, cmp.Right, cmp.Left, targetEntity, targetPropMap,
+                    parameterMap, inlineGuard);
                 return;
         }
 
         // Recurse into children
         foreach (var child in expr.Children.OfType<DomainExpression>()) {
-            ValidateRelatedPropertyAccess(context, child, targetEntity, targetPropMap);
+            ValidateRelatedPropertyAccess(context, child, targetEntity, targetPropMap, parameterMap, inlineGuard);
         }
     }
 
@@ -425,12 +474,14 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         DomainExpression side,
         DomainExpression other,
         Entity targetEntity,
-        Dictionary<string, Property> targetPropMap) {
+        Dictionary<string, Property> targetPropMap,
+        Dictionary<string, Property>? parameterMap = null,
+        bool inlineGuard = false) {
         if (side is PropertyAccess pa
             && !targetPropMap.ContainsKey(pa.Name)
-            && IsEnumMemberReference(lookup, other, targetPropMap, pa.Name))
+            && IsEnumMemberReference(lookup, other, targetPropMap, parameterMap, pa.Name))
             return;
-        ValidateRelatedPropertyAccess(context, side, targetEntity, targetPropMap);
+        ValidateRelatedPropertyAccess(context, side, targetEntity, targetPropMap, parameterMap, inlineGuard);
     }
 
     /// <summary>
@@ -464,22 +515,28 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         DomainExpression other,
         Entity entity,
         Dictionary<string, Property> entityPropMap,
-        HashSet<Node> visited) {
+        HashSet<Node> visited,
+        Dictionary<string, Property>? parameterMap = null,
+        bool inlineGuard = false) {
         if (side is PropertyAccess pa
             && !entityPropMap.ContainsKey(pa.Name)
-            && IsEnumMemberReference(lookup, other, entityPropMap, pa.Name))
+            && IsEnumMemberReference(lookup, other, entityPropMap, parameterMap, pa.Name))
             return;
-        ValidatePolicyPropertyReferences(context, lookup, side, entity, entityPropMap, visited);
+        ValidatePolicyPropertyReferences(context, lookup, side, entity, entityPropMap, visited,
+            parameterMap, inlineGuard);
     }
 
     private static bool IsEnumMemberReference(
         DomainTypeLookupMetadata? lookup,
         DomainExpression enumSide,
         Dictionary<string, Property> entityPropMap,
+        Dictionary<string, Property>? parameterMap,
         string memberName) {
         if (lookup is null || enumSide is not PropertyAccess prop)
             return false;
-        if (!entityPropMap.TryGetValue(prop.Name, out var property))
+        Property? property = null;
+        if (!entityPropMap.TryGetValue(prop.Name, out property)
+            && (parameterMap is null || !parameterMap.TryGetValue(prop.Name, out property)))
             return false;
         if (!lookup.Types.TryGetValue(property.Type.TypeName, out var type) || type is not EnumType enumType)
             return false;

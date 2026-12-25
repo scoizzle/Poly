@@ -252,26 +252,19 @@ public class GuardNarrowingTests {
         await Assert.That(Codes(analysis)).IsEqualTo("DMEFF008?");
     }
 
-    /// <summary>Lock amendment 9: whether an inline comparison parses as an action guard (#580's
-    /// <c>Dec: action require X &gt; 0</c>).</summary>
+    /// <summary>#1496: an inline comparison parses as an action guard (<c>Dec: action require X &gt; 0</c>) and
+    /// narrows the action's entry environment like the equivalent named policy.</summary>
     [Test]
     public async Task Pin_InlineRequireComparison_Parse() {
-        string outcome;
-        try {
-            var (domain, analysis) = Analyze("""
-                domain G
-                E: entity {
-                  X: Number range(0, 10)
-                  Dec: action require X > 0 { assign X to X - 1 }
-                }
-                """);
-            outcome = $"X={Narrowed(Context(domain, analysis, action: "Dec"), "X")} {Codes(analysis)}";
-        }
-        catch (Exception ex) {
-            outcome = "throws " + ex.GetType().Name;
-        }
-        // An inline comparison is not a guard in the DSL: `require` takes policy names, so V-02's tests use a named policy.
-        await Assert.That(outcome).IsEqualTo("throws GrammarException");
+        var (domain, analysis) = Analyze("""
+            domain G
+            E: entity {
+              X: Number range(0, 10)
+              Dec: action require X > 0 { assign X to X - 1 }
+            }
+            """);
+        var outcome = $"X={Narrowed(Context(domain, analysis, action: "Dec"), "X")} {Codes(analysis)}";
+        await Assert.That(outcome).IsEqualTo("X=[1,10] clean");
     }
 
     /// <summary>S1 pin (green on master): the T-04 stamp is on the Domain node after analysis and names

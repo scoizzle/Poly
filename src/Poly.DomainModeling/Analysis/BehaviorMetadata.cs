@@ -56,7 +56,8 @@ public sealed record BehaviorMetadata(BehaviorModel Behavior) {
         var resultTypeName = isVoid ? null : action.Result.Members[0].Type.TypeName;
 
         var capability = analysis.GetMetadata<ActionCapabilityMetadata>(action);
-        var policies = capability?.View.EffectivePolicies.Select(p => p.Name).ToList() ?? [];
+        var policies = capability?.View.EffectivePolicies
+            .Where(p => !p.IsInlineGuard).Select(p => p.Name).ToList() ?? [];
 
         var parameters = action.Parameters.Select(p => {
             var isEntityRef = IsEntityRefParam(analysis, p, entityLookup);

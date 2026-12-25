@@ -104,7 +104,8 @@ internal static class NameScopes {
         var defined = new Dictionary<string, Policy>(StringComparer.Ordinal);
 
         bool IsUse(Policy policy) =>
-            PolicyNegation.IsMarker(policy.Name)
+            policy.IsInlineGuard
+            || PolicyNegation.IsMarker(policy.Name)
             || (defined.TryGetValue(policy.Name, out var existing)
                 && ReferenceEquals(existing.Expression, policy.Expression));
 

@@ -78,9 +78,16 @@ public sealed partial class DomainResolver {
                 negated = true;
                 Advance();
             }
-            var policies = ParseIdentifierList();
-            foreach (var p in policies) {
-                _pendingRequires.Add(new PendingRequire(actionName, stageName, p, negated, requireToken));
+            if (IsPolicyRequireListStart()) {
+                var policies = ParseIdentifierList();
+                foreach (var p in policies) {
+                    _pendingRequires.Add(new PendingRequire(actionName, stageName, p, negated, requireToken));
+                }
+            }
+            else {
+                // Action-local guard: `require <expression>` over the action's parameters and entity state.
+                _pendingRequires.Add(new PendingRequire(
+                    actionName, stageName, "", negated, requireToken, ParseExpression()));
             }
         }
 
@@ -121,6 +128,15 @@ public sealed partial class DomainResolver {
 
         Expect(TokenKind.RBrace);
     }
+
+    /// <summary>
+    /// True when the tokens after <c>require</c> (or <c>require not</c>) are a policy reference list rather than an
+    /// inline guard expression: a bare identifier followed by another list item, the header's opening brace, or
+    /// the next header clause.
+    /// </summary>
+    private bool IsPolicyRequireListStart() =>
+        Current.Kind == TokenKind.Identifier
+        && Peek(1).Kind is TokenKind.Comma or TokenKind.LBrace or TokenKind.Require or TokenKind.When or TokenKind.EndOfFile;
 
     private void ParsePolicy(string name, List<DomainChange> changes) {
         Advance(); // consume 'policy'

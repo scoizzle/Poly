@@ -1253,7 +1253,7 @@ internal static class RecordDeclarationValidator {
             baseDefinition = definition.BaseType as AstTypeDefinition;
         }
         catch (InvalidOperationException ex) {
-            context.ReportError(node, $"base type of '{node.Name}' cannot be resolved: {ex.Message}");
+            context.ReportError(node, $"base type of '{node.Name}' cannot be resolved: {ex.Message}", "CS0246");
         }
         if (baseDefinition is { Syntax: var baseSyntax }) {
             if (baseSyntax.IsSealed)
@@ -1324,7 +1324,8 @@ internal static class RecordDeclarationValidator {
                     continue;
                 if (HasDefaultElsewhere(definition, interfaceDef, contract.Name, contract.Parameters.ToArray()))
                     context.ReportError(node,
-                        $"class '{node.Name}' does not implement interface member '{interfaceDef.Name}.{contract.Name}' (C# CS0535); another interface's default member does not satisfy it.");
+                        $"class '{node.Name}' does not implement interface member '{interfaceDef.Name}.{contract.Name}' (C# CS0535); another interface's default member does not satisfy it.",
+                        "CS0535");
             }
             foreach (var contractProperty in interfaceDef.Properties.OfType<AstPropertyDefinition>()) {
                 if (!ReferenceEquals(contractProperty.DeclaringTypeDefinition, interfaceDef)
@@ -1336,7 +1337,8 @@ internal static class RecordDeclarationValidator {
                     continue;
                 if (HasDefaultPropertyElsewhere(definition, interfaceDef, contractProperty.Name))
                     context.ReportError(node,
-                        $"class '{node.Name}' does not implement interface member '{interfaceDef.Name}.{contractProperty.Name}' (C# CS0535); another interface's default member does not satisfy it.");
+                        $"class '{node.Name}' does not implement interface member '{interfaceDef.Name}.{contractProperty.Name}' (C# CS0535); another interface's default member does not satisfy it.",
+                        "CS0535");
             }
         }
     }
@@ -1351,9 +1353,7 @@ internal static class RecordDeclarationValidator {
         }
     }
 
-    private static IEnumerable<AstTypeDefinition> ImplementedInterfaces(AstTypeDefinition definition) {
-        if (ResolvedBase(definition) is { Form: TypeDeclarationForm.Interface } baseInterface)
-            yield return baseInterface;
+    private static IEnumerable<AstTypeDefinition> ResolvedInterfaces(AstTypeDefinition definition) {
         foreach (var interfaceNode in definition.Syntax.Interfaces ?? []) {
             AstTypeDefinition? interfaceDef = null;
             try {
@@ -1365,6 +1365,13 @@ internal static class RecordDeclarationValidator {
             if (interfaceDef is not null)
                 yield return interfaceDef;
         }
+    }
+
+    private static IEnumerable<AstTypeDefinition> ImplementedInterfaces(AstTypeDefinition definition) {
+        if (ResolvedBase(definition) is { Form: TypeDeclarationForm.Interface } baseInterface)
+            yield return baseInterface;
+        foreach (var interfaceDef in ResolvedInterfaces(definition))
+            yield return interfaceDef;
     }
 
     private static bool HasExecutableBody(Node? body) =>
@@ -1451,7 +1458,7 @@ internal static class RecordDeclarationValidator {
             list.Add(iface);
             if (ResolvedBase(iface) is { Form: TypeDeclarationForm.Interface } baseInterface)
                 Visit(baseInterface);
-            foreach (var parent in iface.Interfaces)
+            foreach (var parent in ResolvedInterfaces(iface))
                 Visit(parent);
         }
         for (var current = type; current is not null; current = ResolvedBase(current)) {
@@ -1459,7 +1466,7 @@ internal static class RecordDeclarationValidator {
                 break;
             if (ResolvedBase(current) is { Form: TypeDeclarationForm.Interface } baseInterface)
                 Visit(baseInterface);
-            foreach (var iface in current.Interfaces)
+            foreach (var iface in ResolvedInterfaces(current))
                 Visit(iface);
         }
         return list;

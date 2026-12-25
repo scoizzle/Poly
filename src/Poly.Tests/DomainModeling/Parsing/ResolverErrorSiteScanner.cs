@@ -249,30 +249,53 @@ internal static class ResolverErrorSiteScanner {
     }
 
     /// <summary>
-    /// The site a frame in <paramref name="partial"/> names. An optimized Release frame can map its return
-    /// address to a sequence point before the throwing statement, so a line hit is accepted only when it
-    /// allows the exception's message; otherwise the method's sites whose message pattern allows it are
-    /// narrowed by the nearest line at or after the frame. Anything ambiguous fails closed (null).
+    /// The site a frame in <paramref name="partial"/> names. The exact/statement line lookup is the Debug path. An
+    /// optimized Release frame can map its return address to a sequence point before the throwing statement, so a
+    /// refused hit is narrowed to non-exempt sites in the same method whose message pattern allows the exception and
+    /// whose line is at or after the frame, within the method's site span. Anything else fails closed (null).
     /// </summary>
-    private static ErrorSite? SiteFor(string partial, string methodName, int line, Exception ex) {
+    internal static ErrorSite? SiteFor(string partial, string methodName, int line, Exception ex) {
         var detail = ex is GrammarException g ? g.Detail : ex.Message;
-        bool Allows(ErrorSite site) => site.MessagePattern is null
-            || Regex.IsMatch(detail, site.MessagePattern, RegexOptions.Singleline);
-
         var exact = At(partial, line);
-        if (exact is not null && exact.Method == methodName && Allows(exact))
+        if (exact is not null
+            && (exact.MessagePattern is null
+                || Regex.IsMatch(detail, exact.MessagePattern, RegexOptions.Singleline)))
             return exact;
 
-        var inPartial = Sites.Where(s => s.Partial == partial && s.Method == methodName && Allows(s)).ToList();
-        if (inPartial.Count == 0)
-            inPartial = Sites.Where(s => s.Partial == partial && Allows(s)).ToList();
-        if (inPartial.Count == 0)
+        var sourceMethod = SourceMethodName(methodName);
+        var methodSites = Sites.Where(s => s.Partial == partial && s.Method == sourceMethod).ToList();
+        if (methodSites.Count == 0
+            || line < methodSites.Min(static s => s.Line)
+            || line > methodSites.Max(static s => s.Line))
             return null;
-        var after = inPartial.Where(s => s.Line >= line).OrderBy(s => s.Line).ToList();
-        if (after.Count > 0)
-            return after.Count == 1 || after[1].Line > after[0].Line ? after[0] : null;
-        var before = inPartial.OrderByDescending(s => s.Line).ToList();
-        return before.Count == 1 || before[1].Line < before[0].Line ? before[0] : null;
+        var matches = methodSites
+            .Where(s => s.MessagePattern is not null
+                && s.Line >= line
+                && Regex.IsMatch(detail, s.MessagePattern, RegexOptions.Singleline))
+            .OrderBy(static s => s.Line)
+            .ToList();
+        if (matches.Count == 0)
+            return null;
+        return matches.Count == 1 || matches[1].Line > matches[0].Line ? matches[0] : null;
+    }
+
+    /// <summary>The source method a runtime frame names: a lambda or local function carries its outer method
+    /// name in compiler-generated metadata (<c>&lt;Outer&gt;b__0</c>, <c>&lt;Outer&gt;g__Local|...</c>).</summary>
+    private static string SourceMethodName(string methodName) {
+        if (methodName.StartsWith('<')) {
+            var close = methodName.IndexOf('>');
+            if (close > 1) {
+                var outer = methodName[1..close];
+                var tail = methodName[(close + 1)..];
+                if (tail.StartsWith("g__", StringComparison.Ordinal)) {
+                    var end = tail.IndexOf('|', 3);
+                    if (end > 3)
+                        return tail[3..end];
+                }
+                return outer;
+            }
+        }
+        return methodName;
     }
 
     // ── reach: the stack walk ─────────────────────────────────────────────────────────

@@ -60,6 +60,21 @@ public sealed class ResolverErrorSiteTests {
         await Assert.That(sites.Where(s => s.ExemptReason is not null).Select(s => s.Id)).IsEquivalentTo(ExemptFromLiteralCheck);
     }
 
+    [Test]
+    public async Task SiteFor_NonSiteLineWithUnmatchedException_ReturnsNull() {
+        var site = ResolverErrorSiteScanner.SiteFor("Core", "ResolveOnParseStack", 157, new NullReferenceException("boom"));
+        await Assert.That(site).IsNull();
+    }
+
+    [Test]
+    public async Task SiteFor_ReleaseDriftLine_MapsOnlyMatchingSameMethodSite() {
+        var site = ResolverErrorSiteScanner.SiteFor(
+            "Effects", "ParseForEffect", 343, new GrammarException("Expected Dot, got 'to' (To)"));
+        await Assert.That(site?.Id).IsEqualTo("Effects:ParseForEffect#12");
+        await Assert.That(ResolverErrorSiteScanner.SiteFor(
+            "Effects", "ParseForEffect", 1, new GrammarException("Expected Dot, got 'to' (To)"))).IsNull();
+    }
+
     // ── the file ─────────────────────────────────────────────────────────────────────
 
     [Test]

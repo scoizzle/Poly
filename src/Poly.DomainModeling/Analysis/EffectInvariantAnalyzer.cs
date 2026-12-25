@@ -875,14 +875,21 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                 case CreateEntityInstance create:
                     RecordInitializers(create.Initializers, entity, action, env, paramEnv, flow);
                     flow.Untrust();
-                    RefreshToDeclared(env, entity);
-                    DropAllRelations(env);
+                    // A bare create has no link back to the creator, so it cannot rewrite the creator's
+                    // properties; a create that links into a relationship can only do so through the
+                    // created record's initial entry or a subscription the creator declared on it.
+                    if (CreateCanReachCreator(entity, create.RelationshipName, domain)) {
+                        RefreshToDeclared(env, entity);
+                        DropAllRelations(env);
+                    }
                     break;
                 case CreateEntityInRelationshipEffect createIn:
                     RecordInitializers(createIn.Initializers, entity, action, env, paramEnv, flow);
                     flow.Untrust();
-                    RefreshToDeclared(env, entity);
-                    DropAllRelations(env);
+                    if (CreateCanReachCreator(entity, createIn.RelationshipName, domain)) {
+                        RefreshToDeclared(env, entity);
+                        DropAllRelations(env);
+                    }
                     break;
                 case StageTransitionEffect transition:
                     // A transition runs the source stage's exit and the target stage's entry block; entry assigns
@@ -1013,35 +1020,46 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         if (writes.AllWrites) {
             RefreshToDeclared(header, entity);
         }
-        else if (writes.Names.Count > 0) {
-            const int MaxFixpointRounds = 4;
-            for (var round = 0; ; round++) {
-                var bodyOut = CloneEnv(header);
-                ApplyScratchEffects(loop.Body, entity, action, bodyOut, paramEnv, visited, flow, domain, currentStage, axes);
-                var next = CloneEnv(header);
-                var changed = false;
-                foreach (var name in writes.Names) {
-                    if (!next.TryGetValue(name, out var current) || !bodyOut.TryGetValue(name, out var after))
-                        continue;
-                    var joined = SoundArm(current, name, entity).Join(SoundArm(after, name, entity));
-                    if (!SameAbstractValue(current, joined)) changed = true;
-                    next[name] = joined;
+        else {
+            // A written property may change on any iteration, so relations naming it are stale at
+            // every loop header (and a written property's own relations cannot be carried either).
+            foreach (var name in writes.Names) {
+                foreach (var key in header.Keys.ToList()) {
+                    header[key] = string.Equals(key, name, StringComparison.Ordinal)
+                        ? header[key].WithoutRelations()
+                        : header[key].WithoutRelationsTo(name);
                 }
-                if (!changed) {
-                    header = next;
-                    break;
-                }
-                if (round >= MaxFixpointRounds) {
+            }
+            if (writes.Names.Count > 0) {
+                const int MaxFixpointRounds = 4;
+                for (var round = 0; ; round++) {
+                    var bodyOut = CloneEnv(header);
+                    ApplyScratchEffects(loop.Body, entity, action, bodyOut, paramEnv, visited, flow, domain, currentStage, axes);
+                    var next = CloneEnv(header);
+                    var changed = false;
                     foreach (var name in writes.Names) {
-                        if (!next.ContainsKey(name)) continue;
-                        var prop = entity.Properties.FirstOrDefault(p =>
-                            string.Equals(p.Name, name, StringComparison.Ordinal));
-                        if (prop is not null) next[name] = AbstractValue.From(prop.Constraints);
+                        if (!next.TryGetValue(name, out var current) || !bodyOut.TryGetValue(name, out var after))
+                            continue;
+                        var joined = SoundArm(current, name, entity).Join(SoundArm(after, name, entity));
+                        if (!SameAbstractValue(current, joined)) changed = true;
+                        next[name] = joined;
+                    }
+                    if (!changed) {
+                        header = next;
+                        break;
+                    }
+                    if (round >= MaxFixpointRounds) {
+                        foreach (var name in writes.Names) {
+                            if (!next.ContainsKey(name)) continue;
+                            var prop = entity.Properties.FirstOrDefault(p =>
+                                string.Equals(p.Name, name, StringComparison.Ordinal));
+                            if (prop is not null) next[name] = AbstractValue.From(prop.Constraints);
+                        }
+                        header = next;
+                        break;
                     }
                     header = next;
-                    break;
                 }
-                header = next;
             }
         }
 
@@ -1091,9 +1109,86 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
     }
 
-    private static bool SameAbstractValue(AbstractValue left, AbstractValue right) =>
-        ReferenceEquals(left, right)
-        || (left.Unsatisfiable == right.Unsatisfiable && left.Constraints.SequenceEqual(right.Constraints));
+    private static bool SameAbstractValue(AbstractValue left, AbstractValue right) {
+        if (ReferenceEquals(left, right)) return true;
+        if (left.Unsatisfiable != right.Unsatisfiable) return false;
+        if (left.Constraints.Count != right.Constraints.Count) return false;
+        foreach (var constraint in left.Constraints) {
+            if (!right.Constraints.Any(candidate => ConstraintMerge.Identical(constraint, candidate)))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// True when creating a record through <paramref name="relationshipName"/> can run code that writes
+    /// back into the creator: the creator declares a subscription on that relationship (the created
+    /// record's initial stage or a replayed transition notifies it), or the created entity's entry
+    /// effects can reach outside themselves (for example an invoke through its navigation back to the
+    /// creator). A bare create, or one with no back link, cannot reach the creator.
+    /// </summary>
+    private static bool CreateCanReachCreator(Entity creator, string? relationshipName, Domain domain) {
+        if (string.IsNullOrEmpty(relationshipName)) return false;
+        if (creator.Subscriptions.Any(s =>
+                string.Equals(s.RelationshipName, relationshipName, StringComparison.Ordinal)))
+            return true;
+        foreach (var stage in creator.Stages) {
+            if (stage.Subscriptions.Any(s =>
+                    string.Equals(s.RelationshipName, relationshipName, StringComparison.Ordinal)))
+                return true;
+        }
+        var relationship = creator.Navigations.FirstOrDefault(r =>
+            string.Equals(r.Name, relationshipName, StringComparison.Ordinal));
+        if (relationship is null) return true;
+        var target = domain.Types.OfType<Entity>().FirstOrDefault(e =>
+            string.Equals(e.Name, relationship.Target.TypeName, StringComparison.Ordinal));
+        if (target is null) return true;
+        if (CreateInWiring.FilledNavigation(creator, relationship, target) is null) return false;
+        var seen = new HashSet<Action>(ReferenceEqualityComparer.Instance);
+        return target.Stages.Any(stage =>
+            EffectsCanReachOther(stage.OnEntryEffects, target, domain, stage.Name, seen));
+    }
+
+    /// <summary>Conservatively true when any effect can invoke, create, transition into, or otherwise run
+    /// code on another instance; pure assignments and conditions over the entity's own properties cannot.</summary>
+    private static bool EffectsCanReachOther(
+        IReadOnlyList<Effect> effects, Entity entity, Domain domain, string? currentStage, HashSet<Action> seen) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case AssignEffect:
+                    break;
+                case ConditionalEffect cond:
+                    if (EffectsCanReachOther(cond.ThenEffects, entity, domain, currentStage, seen)) return true;
+                    if (cond.ElseEffects is not null && EffectsCanReachOther(cond.ElseEffects, entity, domain, currentStage, seen))
+                        return true;
+                    break;
+                case CompositeEffect composite:
+                    if (EffectsCanReachOther(composite.Effects, entity, domain, currentStage, seen)) return true;
+                    break;
+                case ForEachEffect loop:
+                    if (EffectsCanReachOther(loop.Body, entity, domain, currentStage, seen)) return true;
+                    break;
+                case InvokeActionEffect { TargetRelationship: null } invoke:
+                    var target = DomainAnalysis.FindAction(entity, invoke.ActionName, currentStage);
+                    if (target is null) return true;
+                    if (seen.Add(target)
+                        && EffectsCanReachOther(target.Effects, entity, domain, currentStage: null, seen))
+                        return true;
+                    seen.Remove(target);
+                    break;
+                case StageTransitionEffect transition:
+                    var stage = entity.Stages.FirstOrDefault(s =>
+                        string.Equals(s.Name, transition.TargetStage.StageName, StringComparison.Ordinal));
+                    if (stage is null
+                        || EffectsCanReachOther(stage.OnEntryEffects, entity, domain, stage.Name, seen))
+                        return true;
+                    break;
+                default:
+                    return true;
+            }
+        }
+        return false;
+    }
 
     /// <summary>Records each initializer's value, evaluated in the creator's scope as
     /// <see cref="InferValue"/> evaluates it (no domain, so a navigation stays Unknown), under the walk's

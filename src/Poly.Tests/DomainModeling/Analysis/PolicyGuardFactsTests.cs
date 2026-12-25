@@ -1382,4 +1382,93 @@ public class PolicyGuardFactsTests {
         await Assert.That(outcome.Succeeded).IsFalse();
         await Assert.That(Outcome(outcome)).IsEqualTo("fail: 'Seen' must be <= 10.");
     }
+
+    // ── F. Precision and create write-back (review fixes) ────────
+
+    /// <summary>A loop body that writes a constant reaches the same range on every round, so the fixpoint
+    /// converges on the guard-narrowed value instead of widening to the declaration; the post-loop read
+    /// stays narrowed and clean, and every simulator run succeeds.</summary>
+    private const string ConstantWriteLoop = """
+        domain K
+        Line: entity { N: Number optional }
+        Order: entity {
+          Qty: Number range(0, 100)
+          Y: Number range(0, 10) optional
+          lines: many Line
+          Small: policy { Qty <= 10 }
+          Go: action require Small { for l in lines { assign Qty to 5 }  assign Y to Qty }
+        }
+        """;
+
+    [Test]
+    public async Task ConstantWriteLoop_ConvergesAndRunsCleanOnSimulator() {
+        var (_, analysis) = Analyze(ConstantWriteLoop);
+        await Assert.That(RangeFindings(analysis)).IsEqualTo("clean");
+
+        var exec = Simulator(ConstantWriteLoop, out _);
+        foreach (var (qty, lines) in new[] { (10L, 0), (10L, 2), (0L, 3) }) {
+            var order = Make(exec, "Order", ("Qty", qty));
+            foreach (var _ in Enumerable.Range(0, lines))
+                await Assert.That(exec.Link("lines", order, Make(exec, "Line")).Succeeded).IsTrue();
+            await Assert.That(Outcome(exec.Invoke(order, "Go"))).IsEqualTo("ok");
+        }
+    }
+
+    /// <summary>A bare create of a plain entity cannot reach the creator, so it keeps the creator's
+    /// guard narrowing; the post-create assign is clean and the simulator succeeds at the guard edge.</summary>
+    private const string CreatePlainThenAssign = """
+        domain K
+        Item: entity { N: Number optional }
+        Order: entity {
+          Qty: Number range(0, 100)
+          Seen: Number range(0, 10) optional
+          Small: policy { Qty <= 10 }
+          Go: action require Small { create Item { N: 1 }  assign Seen to Qty }
+        }
+        """;
+
+    [Test]
+    public async Task CreatePlainThenAssign_KeepsCreatorNarrowingAndRunsClean() {
+        var (_, analysis) = Analyze(CreatePlainThenAssign);
+        await Assert.That(RangeFindings(analysis)).IsEqualTo("clean");
+
+        var exec = Simulator(CreatePlainThenAssign, out _);
+        await Assert.That(Outcome(exec.Invoke(Make(exec, "Order", ("Qty", 10L)), "Go"))).IsEqualTo("ok");
+    }
+
+    /// <summary>A loop writes <c>B</c>, so the header relation <c>A &lt; B</c> is stale; the next iteration
+    /// can take the branch that writes 50 into <c>Qty</c>, so the post-loop read into <c>Y</c> is flagged
+    /// and the simulator fails on the second iteration.</summary>
+    private const string StaleRelationLoopHeader = """
+        domain R
+        Line: entity { N: Number optional }
+        Order: entity {
+          A: Number range(0, 100)
+          B: Number range(0, 100)
+          Qty: Number range(0, 100)
+          Y: Number range(0, 10) optional
+          lines: many Line
+          Guard: policy { Qty <= 10 and A < B }
+          Go: action require Guard {
+            for l in lines {
+              if (B <= A) { assign Qty to 50 }
+              assign B to 0
+            }
+            assign Y to Qty
+          }
+        }
+        """;
+
+    [Test]
+    public async Task StaleRelationLoopHeader_DoesNotAllowFalseClean() {
+        var (_, analysis) = Analyze(StaleRelationLoopHeader);
+        await Assert.That(RangeFindings(analysis)).IsEqualTo(
+            "DMEFF008? Assigned expression value range [0, 50] can fall outside constraint range(0, 10) on property 'Y'.");
+
+        var exec = Simulator(StaleRelationLoopHeader, out _);
+        var order = Make(exec, "Order", ("A", 0L), ("B", 10L), ("Qty", 5L));
+        foreach (var _ in Enumerable.Range(0, 2))
+            await Assert.That(exec.Link("lines", order, Make(exec, "Line")).Succeeded).IsTrue();
+        await Assert.That(Outcome(exec.Invoke(order, "Go"))).IsEqualTo("fail: 'Y' must be <= 10.");
+    }
 }

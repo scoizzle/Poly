@@ -12,6 +12,7 @@ namespace Poly.Hosting.Conversions;
 internal sealed record PackageInput(string Path) {
     internal const string CSharp = "csharp";
     internal const string PlSql = "plsql";
+    internal const string X86_64 = "x86_64";
 
     // What ImplicitUsings adds for Microsoft.NET.Sdk.
     private static readonly string[] _sdkUsings = [
@@ -46,6 +47,8 @@ internal sealed record PackageInput(string Path) {
             var language = Language ?? LanguageOf(full, isDirectory, schemas);
             if (language == PlSql)
                 return (language, PlSqlRequest(full, isDirectory, schemas));
+            if (language == X86_64)
+                return (language, X86_64Request(full, isDirectory));
             if (Schemas.Count > 0 || LengthSemantics is not null)
                 throw new PackageInputException("--schema and --length-semantics are for PL/SQL.");
             return (language, await CSharpRequestAsync(full, isDirectory, cancellationToken));
@@ -85,6 +88,31 @@ internal sealed record PackageInput(string Path) {
         // Within a root, the schemas are named by what their links lead to.
         var real = Within?.Resolve(file) ?? file;
         return schemas.Exists(schema => System.IO.Path.GetRelativePath(schema, real) == ".");
+    }
+
+
+    private SourcePackageRequest X86_64Request(string full, bool isDirectory) {
+        if (Schemas.Count > 0 || LengthSemantics is not null || Framework is not null || References.Count > 0
+            || LangVersion is not null || Defines.Count > 0)
+            throw new PackageInputException("--schema, --length-semantics, --framework, --reference, --lang-version and --define are not for x86_64.");
+        var documents = isDirectory
+            ? Find(full, recursive: true, static _ => true).Where(IsElfFile)
+            : [full];
+        if (isDirectory && !documents.Any())
+            throw new PackageInputException($"no x86_64 ELF files found: {Path}");
+        return Request(full, isDirectory, documents, [], new Dictionary<string, string>(), "x86_64 ELF");
+    }
+
+    private static bool IsElfFile(string file) {
+        try {
+            using var stream = File.OpenRead(file);
+            Span<byte> magic = stackalloc byte[4];
+            return stream.Read(magic) == 4 && magic[0] == 0x7f && magic[1] == (byte)'E' && magic[2] == (byte)'L' && magic[3] == (byte)'F';
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
+            // The front end reports an unreadable document as one the ledger holds.
+            return true;
+        }
     }
 
     private SourcePackageRequest PlSqlRequest(string full, bool isDirectory, List<string> schemas) {

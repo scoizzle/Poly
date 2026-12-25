@@ -507,7 +507,6 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         if (walked is not null && !walked.TryEnter(expr, parameters, props)) return;
         switch (expr) {
             case Comparison cmp:
-                StampComparisonSites(context, cmp, props, parameters, enumTypes);
                 CheckComparison(context, cmp, props, parameters, enumTypes);
                 return; // operands already checked
             case Add add:

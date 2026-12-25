@@ -12,14 +12,31 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         Comparison cmp,
         Dictionary<string, string> props,
         Dictionary<string, string>? parameters,
+        Dictionary<string, EnumType> enumTypes) =>
+        CheckComparisonWithScopes(context, cmp, props, props, parameters, enumTypes);
+
+    /// <summary>
+    /// Checks a comparison whose operands live in different scopes: a path-prefix comparison
+    /// (<c>Rel Prop op value</c>) has its left property on the related entity and its right
+    /// operand in the enclosing entity scope.
+    /// </summary>
+    private void CheckComparisonWithScopes(
+        AnalysisContext context,
+        Comparison cmp,
+        Dictionary<string, string> leftProps,
+        Dictionary<string, string> rightProps,
+        Dictionary<string, string>? parameters,
         Dictionary<string, EnumType> enumTypes) {
-        StampComparedMatch(context, cmp.Left, cmp.Right, props, parameters, enumTypes);
-        StampComparedMatch(context, cmp.Right, cmp.Left, props, parameters, enumTypes);
-        var left = InferType(context, cmp.Left, props, parameters, enumTypes);
-        var right = InferType(context, cmp.Right, props, parameters, enumTypes);
+        StampComparisonSites(context, cmp, leftProps, rightProps, parameters, enumTypes);
+        StampComparedMatch(context, cmp.Left, cmp.Right, rightProps, parameters, enumTypes);
+        StampComparedMatch(context, cmp.Right, cmp.Left, leftProps, parameters, enumTypes);
+        var left = InferType(context, cmp.Left, leftProps, parameters, enumTypes);
+        var right = InferType(context, cmp.Right, rightProps, parameters, enumTypes);
         // A6: a bare name against an enum operand is a member of that enum (`Level is High`).
-        left = AsEnumMember(cmp.Left, left, right, props, parameters, enumTypes);
-        right = AsEnumMember(cmp.Right, right, left, props, parameters, enumTypes);
+        left = AsEnumMember(cmp.Left, left, right, leftProps, parameters, enumTypes);
+        // A path comparison's right enum member keeps precedence over an enclosing-scope
+        // property of the same name, matching the related entity's own scope (master).
+        right = AsEnumMember(cmp.Right, right, left, leftProps, parameters, enumTypes);
 
         // enum member literal validity: Enum prop compared to a string must be a member
         if (Family(left) is TypeFamily.Enum && cmp.Right is Literal { Value: string s })
@@ -30,10 +47,10 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         // C4e (c): if (Level is Nope) — bare identifier on the other side of an enum
         // comparison must be a member of that enum (string literals already checked).
         if (Family(left) is TypeFamily.Enum && cmp.Right is PropertyAccess { Name: var rightName }
-            && ResolvePropertyType(rightName, props, parameters) is null)
+            && ResolvePropertyType(rightName, rightProps, parameters) is null)
             CheckEnumMember(context, cmp.Right, left.DomainName!, rightName, enumTypes);
         if (Family(right) is TypeFamily.Enum && cmp.Left is PropertyAccess { Name: var leftName }
-            && ResolvePropertyType(leftName, props, parameters) is null)
+            && ResolvePropertyType(leftName, leftProps, parameters) is null)
             CheckEnumMember(context, cmp.Left, right.DomainName!, leftName, enumTypes);
 
         // Date (DateOnly) and DateTime do not compare. Now is DateTime; Today is Date.
@@ -41,14 +58,14 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         // A fractional literal against Number / Int / Int64 is rejected here. Both
         // sides are category Number, so Compatible would allow the pair.
         ReportFractionalLiteral(context, cmp.Left, left, cmp.Right, right);
-        if (!IsTyped(left)) RequireTyped(context, cmp.Left, left, cmp, props, parameters, enumTypes);
-        if (!IsTyped(right)) RequireTyped(context, cmp.Right, right, cmp, props, parameters, enumTypes);
+        if (!IsTyped(left)) RequireTyped(context, cmp.Left, left, cmp, leftProps, parameters, enumTypes);
+        if (!IsTyped(right)) RequireTyped(context, cmp.Right, right, cmp, rightProps, parameters, enumTypes);
         // `Flag is true` on an optional Boolean is the lifted comparison: lowering must not fold it to `Flag`.
         if (cmp.Right is Literal { Value: bool })
             StampOptionalBoolean(context, cmp.Left, left);
         // The null rule is for `==` and `!=`: an ordering against `null` is never defined.
         if (MixedDateGranularity(left, right)
-            || (IsTyped(left) && IsTyped(right) && !Compatible(left, right) && !NullEqualityInsideHop(cmp, left, right, props))
+            || (IsTyped(left) && IsTyped(right) && !Compatible(left, right) && !NullEqualityInsideHop(cmp, left, right, leftProps))
             || (IsOrdering(cmp.Kind) && (Family(left) is TypeFamily.Null || Family(right) is TypeFamily.Null)))
             Report(context, cmp,
                 $"comparison between incompatible types '{Describe(left)}' and '{Describe(right)}'");
@@ -57,8 +74,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             && context.TypeSystem.Operator(OperatorTable.KindOf(cmp.Kind), leftDefinition, rightDefinition) is null)
             Report(context, cmp, $"ordering is not defined for '{Describe(left)}'");
 
-        WalkExpression(context, cmp.Left, props, parameters, enumTypes);
-        WalkExpression(context, cmp.Right, props, parameters, enumTypes);
+        WalkExpression(context, cmp.Left, leftProps, parameters, enumTypes);
+        WalkExpression(context, cmp.Right, rightProps, parameters, enumTypes);
     }
 
     /// <summary>
@@ -68,11 +85,11 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     /// </summary>
     private void StampComparedMatch(
         AnalysisContext context, DomainExpression operand, DomainExpression other,
-        Dictionary<string, string> props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
+        Dictionary<string, string> otherProps, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
         if (RewriteLibraryIdent(operand) is not MatchExpr match
-            || other is not PropertyAccess { Name: var name } || parameters?.ContainsKey(name) == true || !props.ContainsKey(name))
+            || other is not PropertyAccess { Name: var name } || parameters?.ContainsKey(name) == true || !otherProps.ContainsKey(name))
             return;
-        var slot = InferType(context, other, props, parameters, enumTypes);
+        var slot = InferType(context, other, otherProps, parameters, enumTypes);
         if (Family(slot) is TypeFamily.Enum)
             StampMatchTarget(context, match, slot.AsOptional(false));
     }

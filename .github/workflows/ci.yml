@@ -108,11 +108,41 @@ jobs:
       - name: Stop build servers
         run: dotnet build-server shutdown
 
-      # The four unit-test shards must partition the discovered suite: their counts sum to the
+      # The unit-test shards must partition the discovered suite: their counts sum to the
       # unfiltered count, with no test in zero or two shards. A new namespace unassigned to a shard
       # fails here instead of silently falling through the matrix.
       - name: Check test shards are mutually exclusive and exhaustive
         run: scripts/check-test-shards.sh src/Poly.Tests/bin/Debug/net11.0/Poly.Tests.dll
+
+      # The unit shards run this build's test assembly instead of each restoring and rebuilding it
+      # (about 2 minutes a shard). upload-artifact drops the execute bit, so the shards start the
+      # dll through dotnet, as the step above does.
+      - name: Upload Poly.Tests build
+        uses: actions/upload-artifact@v4
+        with:
+          name: poly-tests-build
+          path: src/Poly.Tests/bin/Debug/net11.0
+          if-no-files-found: error
+          retention-days: 1
+
+  package:
+    name: Packaging smoke
+    # The daily schedule exists for the audit job alone; every commit it would rebuild and retest
+    # already ran this job on its push.
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Restore
+        run: dotnet restore src/Poly/Poly.csproj --nologo -p:NuGetAudit=false
 
       # The single shipped poly tool must pack in Release and install without nuget.org:
       # a <clear/> nuget.config with a local source to the packed nupkg keeps nuget.org's
@@ -142,12 +172,18 @@ jobs:
           "$TOOLS/poly" check docs/probes/smoke/smoke.poly
 
   integration:
-    name: Integration tests
+    name: Integration tests (${{ matrix.part }})
     # The daily schedule exists for the audit job alone; every commit it would rebuild and retest
     # already ran this job on its push.
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # scripts/integration-shard-filter.sh --list names these parts; they split the suite by
+    # namespace so that every test runs on exactly one of them.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [domainmodeling-mcp, hosting]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -177,11 +213,15 @@ jobs:
         env:
           MALLOC_ARENA_MAX: '2'
           DOTNET_GCConserveMemory: '7'
-        run: >
-          scripts/run-with-deadline.sh 630
-          dotnet run --project src/Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build --
-          --timeout 10m
-          --report-trx --report-trx-filename Poly.IntegrationTests.trx --results-directory "$RUNNER_TEMP/trx-integration"
+        run: |
+          filter="$(scripts/integration-shard-filter.sh '${{ matrix.part }}')"
+          echo "shard: ${{ matrix.part }}"
+          echo "filter: $filter"
+          scripts/run-with-deadline.sh 630 \
+            dotnet run --project src/Poly.IntegrationTests/Poly.IntegrationTests.csproj --no-restore --no-build -- \
+            --timeout 10m \
+            --treenode-filter "$filter" \
+            --report-trx --report-trx-filename "Poly.IntegrationTests-${{ matrix.part }}.trx" --results-directory "$RUNNER_TEMP/trx-integration-${{ matrix.part }}"
 
       # Prints nothing on a healthy run and never fails the job: the kernel's own account of an
       # out-of-memory kill, if the runner was starved (#870).
@@ -195,8 +235,8 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: trx-integration
-          path: ${{ runner.temp }}/trx-integration
+          name: trx-integration-${{ matrix.part }}
+          path: ${{ runner.temp }}/trx-integration-${{ matrix.part }}
           if-no-files-found: warn
           retention-days: 7
 
@@ -207,10 +247,12 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Runs the test assembly the build job compiled and checked the shard partition against.
+    needs: build
     strategy:
       fail-fast: false
       matrix:
-        shard: [lowering, interpretation, domainmodeling, rest]
+        shard: [lowering-a, lowering-d, lowering-n, runtime, interpretation, domainmodeling, mcp-hosting, rest]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -220,14 +262,11 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
-      - name: Restore
-        run: dotnet restore src/Poly.Tests/Poly.Tests.csproj --nologo -p:NuGetAudit=false
-
-      - name: Build
-        run: dotnet build src/Poly.Tests/Poly.Tests.csproj --no-restore --nologo
-
-      - name: Stop build servers
-        run: dotnet build-server shutdown
+      - name: Download Poly.Tests build
+        uses: actions/download-artifact@v4
+        with:
+          name: poly-tests-build
+          path: src/Poly.Tests/bin/Debug/net11.0
 
       # The test command runs under scripts/run-with-deadline.sh, which ends the step ITSELF (a
       # failed step, so the next steps run) in three ways, earliest first:
@@ -253,12 +292,15 @@ jobs:
           # On top of the arena cap: peak 6.0 GB and 6.1 GB (two runs: 5,996 and 6,082 MB), lowest
           # available memory 8.8 and 8.7 GB, durations 4m29s and 3m50s against about 4m30s before.
           DOTNET_GCConserveMemory: '7'
+          # dotnet run applied this from src/Poly.Tests/Properties/launchSettings.json; started as a dll
+          # the reporter's ActivityListener is on, and the tracing tests that assert no listener fail.
+          TUNIT_DISABLE_HTML_REPORTER: 'true'
         run: |
           filter="$(scripts/test-shard-filter.sh '${{ matrix.shard }}')"
           echo "shard: ${{ matrix.shard }}"
           echo "filter: $filter"
           scripts/run-with-deadline.sh 630 \
-            dotnet run --project src/Poly.Tests/Poly.Tests.csproj --no-restore --no-build -- \
+            dotnet src/Poly.Tests/bin/Debug/net11.0/Poly.Tests.dll \
             --timeout 10m \
             --treenode-filter "$filter" \
             --report-trx --report-trx-filename "Poly.Tests-${{ matrix.shard }}.trx" --results-directory "$RUNNER_TEMP/trx-unit-${{ matrix.shard }}" \

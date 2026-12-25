@@ -112,13 +112,16 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
             }
             var ingestion = PostLoweringIngestion.IngestPackage(
                 seamDocuments, types, package, Producer, ledger, members: _ => members,
-                includeExplicit: settings.IncludeExplicit);
+                includeExplicit: settings.IncludeExplicit, cancellationToken: cancellationToken);
             foreach (var (seamIndex, tree, document) in lowered) {
                 var found = ingestion.Documents[seamIndex];
                 var gaps = document.Gaps
                     .Concat(found.Unsited.Select(static entry =>
                         new RoslynGap(entry.Construct, entry.Code, entry.Document, entry.Span, entry.Member)))
                     .ToList();
+                report.Gaps.AddRange(gaps);
+                if (found.Analysis is null)
+                    continue;
                 var result = new RoslynTreeDocument {
                     Document = tree.FilePath,
                     Root = document.Root,
@@ -136,7 +139,6 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 report.TreeDerivedFailures.AddRange(result.TreeFailures);
                 report.TreeDerivedFindings.AddRange(result.TreeFindings);
                 report.BoundaryCandidates.AddRange(result.BoundaryCandidates);
-                report.Gaps.AddRange(gaps);
             }
             return (ingestion.Result, report);
         }

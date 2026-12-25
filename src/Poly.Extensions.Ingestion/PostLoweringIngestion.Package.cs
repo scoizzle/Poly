@@ -21,8 +21,14 @@ public sealed record PostLoweringDocument(
     IReadOnlySet<string>? UnsoundMembers = null);
 
 /// <summary>What the shared post-lowering seam found in one document of a package.</summary>
+/// <param name="Analysis">The shared analysis result, or null when the document could not be analyzed within the stack.</param>
+/// <param name="Conversions">The conversion facts of the document.</param>
+/// <param name="Failures">The failure-path facts of the document, after package resolution.</param>
+/// <param name="Findings">The findings of the document.</param>
+/// <param name="BoundaryCandidates">The boundary candidates of the document.</param>
+/// <param name="Unsited">The <c>tree-unsited</c> entries the seam added for this document.</param>
 public sealed record PostLoweringDocumentResult(
-    AnalysisResult Analysis,
+    AnalysisResult? Analysis,
     IReadOnlyList<ConversionFact> Conversions,
     IReadOnlyList<FailurePathFact> Failures,
     IReadOnlyList<AnalysisFinding> Findings,
@@ -38,20 +44,34 @@ public static partial class PostLoweringIngestion {
     /// document's contributed analyzers with the shared conversion and failure-path passes, resolves failure-path
     /// summaries across all documents of the package, and maps every recorded conversion, failure path, finding,
     /// callable and boundary candidate through its document's site map. A node with no site is an explicit
-    /// <c>tree-unsited</c> coverage entry and publishes no fact.
+    /// <c>tree-unsited</c> coverage entry and publishes no fact; a document whose analysis runs out of stack or fails
+    /// is a <c>too-complex</c> or <c>lowering-failed</c> ledger entry and is left out, while the rest of the package
+    /// still reports.
     /// </summary>
     public static PostLoweringPackageResult IngestPackage(
         IReadOnlyList<PostLoweringDocument> documents, ITypeSystem typeSystem, SourcePackage package,
         string producer, IEnumerable<CoverageLedgerEntry> ledger, Func<CoverageLedger, int?>? members = null,
-        bool includeExplicit = false, Func<ConversionMetadata, bool>? includeConversion = null) {
+        bool includeExplicit = false, Func<ConversionMetadata, bool>? includeConversion = null,
+        CancellationToken cancellationToken = default) {
         ArgumentNullException.ThrowIfNull(documents);
         ArgumentNullException.ThrowIfNull(typeSystem);
         ArgumentNullException.ThrowIfNull(package);
         ArgumentException.ThrowIfNullOrWhiteSpace(producer);
         ArgumentNullException.ThrowIfNull(ledger);
         var entries = new List<CoverageLedgerEntry>(ledger);
-        var analyses = new AnalysisResult[documents.Count];
+        var analyses = new AnalysisResult?[documents.Count];
+        var conversions = new List<ConversionFact>[documents.Count];
+        var failures = new List<FailurePathFact>[documents.Count];
+        var findings = new List<AnalysisFinding>[documents.Count];
+        var boundaries = new List<BoundaryCandidateFact>[documents.Count];
+        var unsited = new List<CoverageLedgerEntry>[documents.Count];
         for (var i = 0; i < documents.Count; i++) {
+            cancellationToken.ThrowIfCancellationRequested();
+            conversions[i] = [];
+            failures[i] = [];
+            findings[i] = [];
+            boundaries[i] = [];
+            unsited[i] = [];
             var document = documents[i] ?? throw new ArgumentException("A package document is missing.", nameof(documents));
             ArgumentException.ThrowIfNullOrWhiteSpace(document.Document, nameof(document));
             ArgumentNullException.ThrowIfNull(document.Root, nameof(document));
@@ -59,22 +79,16 @@ public static partial class PostLoweringIngestion {
             ArgumentNullException.ThrowIfNull(document.Sites, nameof(document));
             foreach (var analyzer in document.Analyzers)
                 ArgumentNullException.ThrowIfNull(analyzer, nameof(document));
-            analyses[i] = SharedPackageAnalysis.Analyze(document.Root, typeSystem, [.. document.Analyzers]);
-        }
-
-        var conversions = new List<ConversionFact>[documents.Count];
-        var failures = new List<FailurePathFact>[documents.Count];
-        var findings = new List<AnalysisFinding>[documents.Count];
-        var boundaries = new List<BoundaryCandidateFact>[documents.Count];
-        var unsited = new List<CoverageLedgerEntry>[documents.Count];
-        for (var i = 0; i < documents.Count; i++) {
-            conversions[i] = [];
-            failures[i] = [];
-            findings[i] = [];
-            boundaries[i] = [];
-            unsited[i] = [];
-            var document = documents[i];
-            var analysis = analyses[i];
+            try {
+                analyses[i] = SharedPackageAnalysis.Analyze(document.Root, typeSystem, [.. document.Analyzers]);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException) {
+                var code = exception is InsufficientExecutionStackException
+                    ? "too-complex" : "lowering-failed:" + exception.GetType().Name;
+                unsited[i].Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "document", code, document.Document));
+                continue;
+            }
+            var analysis = analyses[i]!;
             var diagnostics = new Dictionary<NodeId, Queue<Poly.AbstractSyntax.Analysis.Diagnostic>>();
             foreach (var diagnostic in analysis.Diagnostics.Where(static item => item.Code == "CNV0001")) {
                 if (!diagnostics.TryGetValue(diagnostic.Node.Id, out var queue))
@@ -90,6 +104,7 @@ public static partial class PostLoweringIngestion {
                 return null;
             }
             foreach (var conversion in analysis.GetConversions()) {
+                cancellationToken.ThrowIfCancellationRequested();
                 if ((conversion.IsExplicit && !includeExplicit)
                     || (includeConversion is not null && !includeConversion(conversion)))
                     continue;
@@ -116,6 +131,7 @@ public static partial class PostLoweringIngestion {
                         }, diagnostic.Message));
             }
             foreach (var candidate in analysis.GetBoundaryCandidates()) {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (!document.Sites.TryGetValue((candidate.Node.Id, true), out var site)) {
                     var location = candidate.Node.Location;
                     unsited[i].Add(new CoverageLedgerEntry(
@@ -135,7 +151,7 @@ public static partial class PostLoweringIngestion {
         }
 
         var catalogs = analyses
-            .Select(static analysis => analysis.GetModuleMetadata<FailurePathCatalogMetadata>())
+            .Select(static analysis => analysis?.GetModuleMetadata<FailurePathCatalogMetadata>())
             .OfType<FailurePathCatalogMetadata>()
             .ToList();
         var resolution = catalogs.Count > 0 ? FailurePathSummarizer.Resolve(catalogs) : null;
@@ -154,14 +170,25 @@ public static partial class PostLoweringIngestion {
                 }
             }
             foreach (var failure in resolution.Findings) {
-                if (nodeDocuments.TryGetValue(failure.Node.Id, out var index))
+                cancellationToken.ThrowIfCancellationRequested();
+                if (nodeDocuments.TryGetValue(failure.Node.Id, out var index)) {
                     AddFailure(index, failure);
+                }
+                else {
+                    entries.Add(new CoverageLedgerEntry(
+                        CoverageEntryKind.ConstructNotWalked, $"failure-node:{failure.Node.GetType().Name}", "tree-unsited"));
+                }
             }
         }
         else {
-            for (var i = 0; i < documents.Count; i++)
-                foreach (var failure in analyses[i].GetFailurePaths())
+            for (var i = 0; i < documents.Count; i++) {
+                if (analyses[i] is not { } analysis)
+                    continue;
+                foreach (var failure in analysis.GetFailurePaths()) {
+                    cancellationToken.ThrowIfCancellationRequested();
                     AddFailure(i, failure);
+                }
+            }
         }
         var callables = resolution?.Callables.Select(CallableFactAdapter.From).ToList() ?? [];
 
@@ -171,6 +198,7 @@ public static partial class PostLoweringIngestion {
         var allFindings = new List<AnalysisFinding>();
         var allBoundaries = new List<BoundaryCandidateFact>();
         for (var i = 0; i < documents.Count; i++) {
+            cancellationToken.ThrowIfCancellationRequested();
             entries.AddRange(unsited[i]);
             documentResults[i] = new PostLoweringDocumentResult(
                 analyses[i], conversions[i], failures[i], findings[i], boundaries[i], unsited[i]);

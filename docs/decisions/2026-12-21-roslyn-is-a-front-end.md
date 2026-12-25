@@ -25,7 +25,8 @@ references `Microsoft.CodeAnalysis`, and only `poly` and the tests reference it.
   tree plus the shared seam is the only source of published facts and findings: no parallel walker, local
   `AnalyzerBuilder` wiring or C#-private analysis pass remains. Constructs the tree cannot yet represent and nodes with
   no site are recorded as explicit gaps in the internal gap list (copied to the coverage ledger) and publish no facts;
-  they are never silently skipped. There is no new public tree API.
+  they are never silently skipped. The shared seam's per-document result is the Ingestion-to-front-end contract used
+  for cross-document failure resolution and conformance tests; there is no new public tree API on the Roslyn module.
 - **Nothing it produces is executed or generated.** The internal tree feeds no artifact and is not compiled or run, so it
   is not a second interpreter and not a second route to a program's meaning. The lowered Syntax module stays the only
   executable one.

@@ -51,16 +51,27 @@ public class RecordReviewRound12FollowupTests {
     }
 
     [Test]
-    public async Task UncompilableRecordOverride_FallbackIsSameAtAllSites() {
+    public async Task UncompilableRecordOverride_RefusesPositionedAtAllSites() {
         const string types = "public record Z(long X) { public override string ToString() { var f = (long x) => x + 1; return \"n\" + f(1); } }";
-        var recordTyped = Run(Program(types, "public string M() { Z z = new Z(1); return \"a\" + z; }"));
-        var objectTyped = Run(Program(types, "public string M() { object z = new Z(1); return \"a\" + z; }"));
-        var direct = Run(Program(types, "public string M() { Z z = new Z(1); return z.ToString(); }"));
-        var interpolated = Run(Program(types, "public string M() { Z z = new Z(1); return $\"a{z}\"; }"));
-        await Assert.That(recordTyped).IsEqualTo("a" + MasterBagText);
-        await Assert.That(objectTyped).IsEqualTo(recordTyped);
-        await Assert.That(interpolated).IsEqualTo(recordTyped);
-        await Assert.That(direct).IsEqualTo(MasterBagText);
+        static VmCompileRejectedException Refused(Func<string> run) {
+            try {
+                run();
+            }
+            catch (VmCompileRejectedException rejected) {
+                return rejected;
+            }
+            throw new InvalidOperationException("the refused override fell back instead of refusing.");
+        }
+        var refusals = new[] {
+            Refused(() => Run(Program(types, "public string M() { Z z = new Z(1); return \"a\" + z; }"))),
+            Refused(() => Run(Program(types, "public string M() { object z = new Z(1); return \"a\" + z; }"))),
+            Refused(() => Run(Program(types, "public string M() { Z z = new Z(1); return z.ToString(); }"))),
+            Refused(() => Run(Program(types, "public string M() { Z z = new Z(1); return $\"a{z}\"; }"))),
+        };
+        foreach (var rejected in refusals) {
+            await Assert.That(rejected.At).IsNotNull();
+            await Assert.That(rejected.Reason).IsNotEmpty();
+        }
     }
 
     [Test]

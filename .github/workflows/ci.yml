@@ -6,7 +6,8 @@ on:
   workflow_dispatch:
   schedule:
     # Vulnerability data changes without a commit; one audit a day keeps a clean
-    # pull request from hiding a package that was fine when it was written.
+    # pull request from hiding a package that was fine when it was written. Only the
+    # audit job runs on the schedule.
     - cron: '17 6 * * *'
 
 permissions:
@@ -15,6 +16,9 @@ permissions:
 jobs:
   build:
     name: Build & conventions
+    # The daily schedule exists for the audit job alone; every commit it would rebuild and retest
+    # already ran this job on its push.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     # A normal build is about 2 minutes; this is the backstop for everything else, not a budget:
     # it replaces GitHub's 360-minute default.
@@ -139,6 +143,9 @@ jobs:
 
   integration:
     name: Integration tests
+    # The daily schedule exists for the audit job alone; every commit it would rebuild and retest
+    # already ran this job on its push.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -195,6 +202,9 @@ jobs:
 
   unit:
     name: Unit tests (${{ matrix.shard }})
+    # The daily schedule exists for the audit job alone; every commit it would rebuild and retest
+    # already ran this job on its push.
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:

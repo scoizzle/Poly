@@ -81,13 +81,6 @@ public class AbiEmitterCompareDomainTests {
         await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
     }
 
-    /// <summary>Was a value test of the same pair with different values; the pair is rejected before any value is read (T-18).</summary>
-    [Test]
-    public async Task DecimalParameter_Equal_DoubleParameter_DifferentValues_IsCompileRejected() {
-        var rejected = await Assert.That(() => CSharpInterpreter.Compile(new Equal(Param<decimal>("amount"), Param<double>("width")))).Throws<VmCompileRejectedException>();
-        await Assert.That(rejected!.Code).IsEqualTo(SyntaxTypeCompatibilityAnalyzer.DiagnosticCode);
-    }
-
     [Test]
     public async Task DecimalParameter_Equal_ULongParameter_SameValue_IsTrue() {
         await Assert.That(Run(new Equal(Param<decimal>("amount"), Param<ulong>("count")), 5m, 5UL)).IsEqualTo(1L);

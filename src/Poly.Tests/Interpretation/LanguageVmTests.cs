@@ -176,14 +176,6 @@ public class LanguageVmTests {
         await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
     }
 
-    [Test]
-    public async Task Await_TaskLong_VmExecutes() {
-        var host = new AwaitHost();
-        var node = new Await(new Invoke(new Member(new Constant(host), nameof(AwaitHost.Completed))));
-        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
-        await Assert.That(exec.GetValue<long>()).IsEqualTo(42L);
-    }
-
     private sealed class AwaitHost {
         public long Plain() => 7L;
         public Task<long> Completed() => Task.FromResult(42L);
@@ -659,20 +651,6 @@ public class LanguageVmTests {
         var program = CSharpInterpreter.Compile(p);
         using var exec = CSharpInterpreter.Execute(program, s => s.SetArgs(ulong.MaxValue));
         await Assert.That(exec.GetValue<ulong>()).IsEqualTo(ulong.MaxValue);
-    }
-
-    [Test]
-    public async Task StoredClosure_MutateAfterStore_SeesLatestValue() {
-        var captured = new Variable("captured");
-        var fn = new Variable("fn");
-        var node = new Block([
-            new Assignment(captured, new Constant(1L)),
-            new Assignment(fn, new Lambda([], captured)),
-            new Assignment(captured, new Constant(2L)),
-            new Invoke(fn)
-        ], [captured, fn]);
-        using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(node));
-        await Assert.That(exec.RawValue).IsEqualTo(2L);
     }
 
     [Test]

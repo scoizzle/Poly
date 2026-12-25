@@ -10,7 +10,7 @@ internal sealed record X86DecodedFunction(string Document, ElfFunction Function,
 internal sealed record X86Lowered(
     X86ModuleNode Root,
     IReadOnlyList<(Node Node, ITypeDefinition Type)> Types,
-    IReadOnlyList<(Node Node, X86SiteMetadata Site)> Sites);
+    IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite> Sites);
 
 /// <summary>
 /// Lowers the decoded width-conversion subset to an internal analysis-only Poly.AbstractSyntax tree. Every implicit
@@ -29,12 +29,12 @@ internal static class X86Lowering {
                 lowered.Lower(statements, function.Document, function.Function.Name, instruction);
             nodes.Add(new X86FunctionNode(function.Function.Name, new Block(statements)));
         }
-        return new X86Lowered(new X86ModuleNode(nodes), lowered.TypeEntries, lowered.SiteEntries);
+        return new X86Lowered(new X86ModuleNode(nodes), lowered.TypeEntries, lowered.Sites);
     }
 
     private sealed class Builder {
         public List<(Node Node, ITypeDefinition Type)> TypeEntries { get; } = [];
-        public List<(Node Node, X86SiteMetadata Site)> SiteEntries { get; } = [];
+        public Dictionary<(NodeId Node, bool IsImplicit), ConversionSite> Sites { get; } = [];
 
         public void Lower(List<Node> statements, string document, string member, X86Instruction instruction) {
             var range = new SourceRange(document, instruction.Offset, instruction.Length);
@@ -129,7 +129,7 @@ internal static class X86Lowering {
             var assignment = new Assignment(destination, value);
             TypeEntries.Add((value, source));
             TypeEntries.Add((destination, target));
-            SiteEntries.Add((assignment, new X86SiteMetadata(range, site, member)));
+            Sites[(assignment.Id, true)] = new ConversionSite(site, range, member);
             statements.Add(assignment);
         }
 
@@ -144,7 +144,7 @@ internal static class X86Lowering {
             TypeEntries.Add((operand, source));
             TypeEntries.Add((targetReference, target));
             TypeEntries.Add((cast, target));
-            SiteEntries.Add((cast, new X86SiteMetadata(range, site, member)));
+            Sites[(cast.Id, false)] = new ConversionSite(site, range, member);
             statements.Add(cast);
         }
 

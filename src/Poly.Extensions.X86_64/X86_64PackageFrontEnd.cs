@@ -83,26 +83,12 @@ public sealed class X86_64PackageFrontEnd : ISourcePackageFrontEnd {
             }
         }
 
+        var package = new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents);
         var lowered = X86Lowering.Lower(decoded);
-        var facts = ExecutionStack.RunOnParseStack(() => {
-            var analysis = new AnalyzerBuilder().AddAnalyzer(new X86Binder(lowered.Types, lowered.Sites)).UseConversionMetadata().Build()
-                .Analyze(lowered.Root, settings: AnalysisSettings.Default.With<ITypeSystem>(X86TypeSystem.Shared));
-            var facts = new List<ConversionFact>();
-            foreach (var conversion in analysis.GetConversions()) {
-                if (conversion.Kind is ConversionKind.Identity or ConversionKind.ReferenceOrBoxing)
-                    continue;
-                if (conversion.IsExplicit && !includeExplicit)
-                    continue;
-                var site = analysis.GetMetadata<X86SiteMetadata>(conversion.Node)
-                    ?? analysis.GetMetadata<X86SiteMetadata>(analysis.GetEffectiveNode(conversion.Node))
-                    ?? throw new InvalidOperationException($"The conversion on node {conversion.Node.Id} has no x86_64 site.");
-                facts.Add(ConversionFactAdapter.From(conversion, X86TypeSystem.Shared, LanguageName,
-                    site.Span, site.Site, site.Member));
-            }
-            return facts;
-        });
-        return new(new SourcePackage(request.Id, LanguageName, request.Root, request.Revision, documents), Producer, facts,
-            new CoverageLedger(ledger), members);
+        return ExecutionStack.RunOnParseStack(() => PostLoweringIngestion.Ingest(
+            lowered.Root, X86TypeSystem.Shared, [new X86Binder(lowered.Types)], lowered.Sites,
+            package, Producer, ledger, coverage => members, includeExplicit,
+            includeConversion: static conversion => conversion.Kind is not (ConversionKind.Identity or ConversionKind.ReferenceOrBoxing)));
     }
 
     private static bool ReadOptions(SourcePackageRequest request) {

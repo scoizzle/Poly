@@ -10,9 +10,9 @@
 # exactly one of lowering-a, lowering-d and lowering-n whatever it is called. The split follows
 # the per-class durations of the TRX from CI runs 51718074031 and 51709452828 (summed test time:
 # A-C+E-M about 390 s, D about 505 s, N-Z about 370 s, runtime about 535 s; the other shards
-# 350-520 s).
+# 350-520 s). Hosting and Mcp, about half of the old rest shard, run as mcp-hosting.
 set -euo pipefail
-shards=(lowering-a lowering-d lowering-n runtime interpretation domainmodeling rest)
+shards=(lowering-a lowering-d lowering-n runtime interpretation domainmodeling mcp-hosting rest)
 shard=${1:-}
 case "$shard" in
   --list)
@@ -36,8 +36,11 @@ case "$shard" in
   domainmodeling)
     echo '/*/(Poly.Tests.DomainModeling)|(Poly.Tests.DomainModeling.Analysis*)|(Poly.Tests.DomainModeling.Bootstrap*)|(Poly.Tests.DomainModeling.Evolution*)|(Poly.Tests.DomainModeling.Language*)|(Poly.Tests.DomainModeling.Ontology*)|(Poly.Tests.DomainModeling.Parsing*)|(Poly.Tests.DomainModeling.Queries*)|(Poly.Tests.DomainModeling.Seams*)/*/*'
     ;;
+  mcp-hosting)
+    echo '/*/(Poly.Tests.Hosting*)|(Poly.Tests.Mcp*)/*/*'
+    ;;
   rest)
-    echo '/*/(Poly.Tests)|(Poly.Tests.Analysis*)|(Poly.Tests.Docs*)|(Poly.Tests.DomainModeling.Packs*)|(Poly.Tests.Grammar*)|(Poly.Tests.Hosting*)|(Poly.Tests.Ingestion*)|(Poly.Tests.Integration*)|(Poly.Tests.Introspection*)|(Poly.Tests.Mcp*)|(Poly.Tests.PlSql*)|(Poly.Tests.Style*)|(Poly.Tests.Syntax*)|(Poly.Tests.TestHelpers*)|(Poly.Tests.X86_64*)/*/*'
+    echo '/*/(Poly.Tests)|(Poly.Tests.Analysis*)|(Poly.Tests.Docs*)|(Poly.Tests.DomainModeling.Packs*)|(Poly.Tests.Grammar*)|(Poly.Tests.Ingestion*)|(Poly.Tests.Integration*)|(Poly.Tests.Introspection*)|(Poly.Tests.PlSql*)|(Poly.Tests.Style*)|(Poly.Tests.Syntax*)|(Poly.Tests.TestHelpers*)|(Poly.Tests.X86_64*)/*/*'
     ;;
   *)
     echo "usage: $0 <$(IFS='|'; echo "${shards[*]}")>|--list" >&2

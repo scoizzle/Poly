@@ -22,13 +22,14 @@ internal sealed record PackageInput(string Path) {
     /// <summary>The stated language, or null to tell it from the files.</summary>
     internal string? Language { get; init; }
     internal string? Framework { get; init; }
+    internal string? Configuration { get; init; }
     internal IReadOnlyList<string> References { get; init; } = [];
     internal string? LangVersion { get; init; }
     internal IReadOnlyList<string> Defines { get; init; } = [];
     internal IReadOnlyList<string> Schemas { get; init; } = [];
     internal string? LengthSemantics { get; init; }
 
-    /// <summary>When set, no file outside it is read and no project is evaluated.</summary>
+    /// <summary>When set, package source files are read only from inside it, and a project is evaluated only with <see cref="CodeRoot.AllowProjectEvaluation"/>; evaluation itself can read imports and referenced projects outside it.</summary>
     internal CodeRoot? Within { get; init; }
 
     /// <summary>The language and what its front end is asked to read.</summary>
@@ -87,8 +88,8 @@ internal sealed record PackageInput(string Path) {
     }
 
     private SourcePackageRequest PlSqlRequest(string full, bool isDirectory, List<string> schemas) {
-        if (Framework is not null || References.Count > 0 || LangVersion is not null || Defines.Count > 0)
-            throw new PackageInputException("--framework, --reference, --lang-version and --define are for C#.");
+        if (Framework is not null || Configuration is not null || References.Count > 0 || LangVersion is not null || Defines.Count > 0)
+            throw new PackageInputException("--framework, --configuration, --reference, --lang-version and --define are for C#.");
         if (!isDirectory && !IsPlSql(full) && !IsLooseSql(full))
             throw new PackageInputException($"not a PL/SQL file (.pks, .pkb, .pls, .plb, .prc, .fnc, .sql) or a directory: {Path}");
         var options = new Dictionary<string, string>();
@@ -101,16 +102,22 @@ internal sealed record PackageInput(string Path) {
     private async Task<SourcePackageRequest> CSharpRequestAsync(string full, bool isDirectory, CancellationToken cancellationToken) {
         var extension = isDirectory ? "" : System.IO.Path.GetExtension(full).ToLowerInvariant();
         if (extension == ".csproj") {
-            if (Within is not null)
-                throw new PathRefusedException($"a .csproj is not read here, because evaluating it runs its build logic; name its directory instead: {Path}");
+            if (Within is { AllowProjectEvaluation: false })
+                throw new PathRefusedException($"a .csproj is not read here, because evaluating it runs its build logic; start the server with --allow-project-eval or name its directory instead: {Path}");
             if (References.Count > 0 || LangVersion is not null || Defines.Count > 0)
                 throw new PackageInputException("--reference, --lang-version and --define are for a file or directory; a project states its own.");
-            var project = await ProjectEvaluation.RunAsync(full, Framework, cancellationToken);
+            var project = Within is { } root
+                ? await root.EvaluateProject(full, Framework, Configuration, cancellationToken)
+                : await ProjectEvaluation.RunAsync(full, Framework, Configuration, cancellationToken);
+            if (Within is not null)
+                RestrictEvaluatedInputs(project.Options);
             return Request(System.IO.Path.GetFileNameWithoutExtension(full), System.IO.Path.GetDirectoryName(full)!,
                 project.Documents, project.References, project.Options, ".cs");
         }
         if (Framework is not null)
             throw new PackageInputException("--framework is for a .csproj.");
+        if (Configuration is not null)
+            throw new PackageInputException("--configuration is for a .csproj.");
         if (!isDirectory && extension != ".cs")
             throw new PackageInputException($"not a .cs file, a .csproj or a directory: {Path}");
 
@@ -137,6 +144,36 @@ internal sealed record PackageInput(string Path) {
     private string Allowed(string file) {
         Within?.Resolve(file);
         return file;
+    }
+
+    /// <summary>Drops evaluated analyzer and AdditionalFiles inputs that lead out of the code root, and ledgers what was dropped.</summary>
+    private void RestrictEvaluatedInputs(Dictionary<string, string> options) {
+        var excluded = new List<string>();
+        foreach (var (option, construct) in new (string Option, string Construct)[] {
+            ("SourceGenerators", "source-generator"),
+            ("AdditionalFiles", "additional-file"),
+        }) {
+            if (!options.TryGetValue(option, out var value))
+                continue;
+            var kept = new List<string>();
+            var skipped = false;
+            foreach (var path in value.Split(System.IO.Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)) {
+                try {
+                    kept.Add(Within!.Resolve(path));
+                }
+                catch (PackageInputException) {
+                    skipped = true;
+                }
+            }
+            if (kept.Count > 0)
+                options[option] = string.Join(System.IO.Path.PathSeparator, kept);
+            else
+                options.Remove(option);
+            if (skipped && !excluded.Contains(construct))
+                excluded.Add(construct);
+        }
+        if (excluded.Count > 0)
+            options["ExcludedInputs"] = string.Join(';', excluded);
     }
 
     internal static void Add(Dictionary<string, string> options, string name, string? value) {
@@ -173,8 +210,11 @@ internal sealed record PackageInput(string Path) {
         return [.. files.Order(StringComparer.Ordinal)];
     }
 
+    internal static List<string> DefaultAssemblies() =>
+        [.. Managed(System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!)];
+
     private List<string> Assemblies() {
-        var assemblies = Managed(System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!).ToList();
+        var assemblies = DefaultAssemblies();
         var names = assemblies.Select(SimpleName).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var reference in References) {
             if (Directory.Exists(reference)) {
@@ -192,10 +232,10 @@ internal sealed record PackageInput(string Path) {
         return assemblies;
 
         static string SimpleName(string file) => System.IO.Path.GetFileNameWithoutExtension(file);
-
-        static IEnumerable<string> Managed(string directory) =>
-            Find(directory, recursive: false, static name => name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Where(IsManaged);
     }
+
+    private static IEnumerable<string> Managed(string directory) =>
+        Find(directory, recursive: false, static name => name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Where(IsManaged);
 
     private static bool IsManaged(string file) {
         try {

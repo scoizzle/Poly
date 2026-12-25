@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace Poly.Grammar;
 
 /// <summary>
@@ -24,6 +26,12 @@ namespace Poly.Grammar;
 public sealed class Matcher<TToken, TTokenKind>
     where TToken : struct, IToken<TTokenKind>
     where TTokenKind : struct {
+    private static readonly IReadOnlyList<TToken> NoTokens = new ReadOnlyCollection<TToken>(Array.Empty<TToken>());
+    private static readonly IReadOnlyList<MatchResult<TToken, TTokenKind>> NoChildren =
+        new ReadOnlyCollection<MatchResult<TToken, TTokenKind>>(Array.Empty<MatchResult<TToken, TTokenKind>>());
+    private static readonly IReadOnlyDictionary<string, IReadOnlyList<TToken>> NoCaptures =
+        new ReadOnlyDictionary<string, IReadOnlyList<TToken>>(new Dictionary<string, IReadOnlyList<TToken>>(StringComparer.Ordinal));
+
     private readonly Grammar<TToken, TTokenKind> _grammar;
     private readonly ITokenReader<TToken, TTokenKind> _reader;
 
@@ -34,16 +42,27 @@ public sealed class Matcher<TToken, TTokenKind>
 
     public Grammar<TToken, TTokenKind> Grammar => _grammar;
 
-    private MatchResult<TToken, TTokenKind>? TryMatchRuleAt(string ruleName, int offset) {
-        EnsureKnownRule(ruleName);
-        var key = (ruleName, offset);
+    private int RuleIdOf(string ruleName) {
+        if (!_grammar.TryGetRuleId(ruleName, out var ruleId))
+            throw new ArgumentException($"Unknown grammar rule '{ruleName}'", nameof(ruleName));
+        return ruleId;
+    }
+
+    private MatchResult<TToken, TTokenKind>? TryMatchRuleAt(string ruleName, int offset) =>
+        TryMatchRuleAt(RuleIdOf(ruleName), offset);
+
+    private MatchResult<TToken, TTokenKind>? TryMatchRuleAt(int ruleId, int offset) {
+        var key = (RuleId: ruleId, Offset: offset);
         if (_memo is not null && _memo.TryGetValue(key, out var cached))
             return cached;
 
         MatchResult<TToken, TTokenKind>? best = null;
         Pattern<TToken, TTokenKind>? bestPattern = null;
         Commit? committed = null;
-        foreach (var pattern in _grammar.GetPatterns(ruleName)) {
+        var ruleName = _grammar.RuleNameOf(ruleId);
+        var patterns = _grammar.PatternsOf(ruleId);
+        for (var patternIndex = 0; patternIndex < patterns.Count; patternIndex++) {
+            var pattern = patterns[patternIndex];
             if (!TryMatchPattern(ruleName, pattern, offset, out var match, ref committed))
                 continue;
             // Longest, then highest priority, then earliest declared; never the enumeration order.
@@ -93,16 +112,20 @@ public sealed class Matcher<TToken, TTokenKind>
         if (_grammar.CanCommit(ruleName))
             throw new InvalidOperationException(
                 $"Rule '{ruleName}' holds a Cut or a Refuse (directly or through a rule it references); match it with Match, which reports the committed failure.");
-        var previous = _memo;
+        var ruleId = RuleIdOf(ruleName);
+        var previousMemo = PushMemo();
         var previousTracker = _tracker;
-        _memo = new Dictionary<(string Rule, int Offset), MatchResult<TToken, TTokenKind>?>();
+        var previousFrame = _frame;
         _tracker = null;
         try {
-            return TryMatchRuleAt(ruleName, offset: 0);
+            return TryMatchRuleAt(ruleId, offset: 0);
         }
         finally {
-            _memo = previous;
+            _memo = previousMemo;
+            if (previousMemo is null)
+                _reusableMemo.Clear();
             _tracker = previousTracker;
+            _frame = previousFrame;
         }
     }
 
@@ -120,18 +143,18 @@ public sealed class Matcher<TToken, TTokenKind>
     /// </para>
     /// </summary>
     public MatchOutcome<TToken, TTokenKind> Match(string ruleName) {
-        EnsureKnownRule(ruleName);
-        var previous = _memo;
+        var ruleId = RuleIdOf(ruleName);
         var previousTracker = _tracker;
+        var previousFrame = _frame;
         // The accumulator is created on the first Match of this matcher and reused (a nested Match gets its own).
         var tracker = previousTracker is null ? _spareTracker ??= new FailureTracker() : new FailureTracker();
         tracker.Reset();
-        _memo = new Dictionary<(string Rule, int Offset), MatchResult<TToken, TTokenKind>?>();
+        var previousMemo = PushMemo();
         _tracker = tracker;
         var scopeDepth = (_scopes ??= []).Count;
         MatchFailure<TToken, TTokenKind> failure;
         try {
-            if (TryMatchRuleAt(ruleName, offset: 0) is { } result)
+            if (TryMatchRuleAt(ruleId, offset: 0) is { } result)
                 return new(result, null);
             failure = Report(tracker.Entries, tracker.Far, committed: false);
         }
@@ -140,8 +163,11 @@ public sealed class Matcher<TToken, TTokenKind>
             failure = abort.Failure;
         }
         finally {
-            _memo = previous;
+            _memo = previousMemo;
+            if (previousMemo is null)
+                _reusableMemo.Clear();
             _tracker = previousTracker;
+            _frame = previousFrame;
             // An abort leaves the rows it escaped on the stack.
             _scopes.RemoveRange(scopeDepth, _scopes.Count - scopeDepth);
         }
@@ -149,7 +175,21 @@ public sealed class Matcher<TToken, TTokenKind>
         return new(null, failure);
     }
 
-    private Dictionary<(string Rule, int Offset), MatchResult<TToken, TTokenKind>?>? _memo;
+    private readonly Dictionary<(int RuleId, int Offset), MatchResult<TToken, TTokenKind>?> _reusableMemo = new();
+    private Dictionary<(int RuleId, int Offset), MatchResult<TToken, TTokenKind>?>? _memo;
+
+    /// <summary>
+    /// Enters a memo scope. A top-level call reuses the per-matcher table (cleared when that call exits); a nested
+    /// or re-entrant call while one is active gets its own table so it cannot clear or overwrite the outer call's entries.
+    /// </summary>
+    private Dictionary<(int RuleId, int Offset), MatchResult<TToken, TTokenKind>?>? PushMemo() {
+        var previous = _memo;
+        if (previous is null)
+            _memo = _reusableMemo;
+        else
+            _memo = new Dictionary<(int RuleId, int Offset), MatchResult<TToken, TTokenKind>?>();
+        return previous;
+    }
 
     // Failure tracking: non-null only inside Match. _frame names the row element being matched, for the record.
     private FailureTracker? _tracker;
@@ -157,12 +197,7 @@ public sealed class Matcher<TToken, TTokenKind>
     private Frame _frame;
 
     // The captures of the rows being matched, outermost first (Match only): what a template's enclosing names read.
-    private List<Dictionary<string, IReadOnlyList<TToken>>>? _scopes;
-
-    private void EnsureKnownRule(string ruleName) {
-        if (!_grammar.HasRule(ruleName))
-            throw new ArgumentException($"Unknown grammar rule '{ruleName}'", nameof(ruleName));
-    }
+    private List<Dictionary<string, IReadOnlyList<TToken>>?>? _scopes;
 
     /// <summary>
     /// Returns the distinct first-token kinds that can start a pattern in the
@@ -173,7 +208,9 @@ public sealed class Matcher<TToken, TTokenKind>
     /// </summary>
     public IEnumerable<TTokenKind> ExpectedTokens(string ruleName) {
         var seen = new HashSet<TTokenKind>();
-        foreach (var pattern in _grammar.GetPatterns(ruleName)) {
+        var patterns = _grammar.GetPatterns(ruleName);
+        for (var patternIndex = 0; patternIndex < patterns.Count; patternIndex++) {
+            var pattern = patterns[patternIndex];
             if (pattern.Elements.Count == 0) continue;
             switch (pattern.Elements[0]) {
                 case MatchKind<TToken, TTokenKind> mk:
@@ -193,10 +230,10 @@ public sealed class Matcher<TToken, TTokenKind>
         int offset,
         out MatchResult<TToken, TTokenKind> match,
         ref Commit? committed) {
-        var tokens = new List<TToken>();
-        var children = new List<MatchResult<TToken, TTokenKind>>();
-        var operators = new List<TToken>();
-        var captures = new Dictionary<string, IReadOnlyList<TToken>>(StringComparer.Ordinal);
+        List<TToken>? tokens = null;
+        List<MatchResult<TToken, TTokenKind>>? children = null;
+        List<TToken>? operators = null;
+        Dictionary<string, IReadOnlyList<TToken>>? captures = null;
         var pos = offset;
         var cut = false;
         var elements = pattern.Elements;
@@ -204,8 +241,11 @@ public sealed class Matcher<TToken, TTokenKind>
         // A refusal that names its position stands on that element's first token (Match only: a Refuse is never under TryMatch).
         var anchor = tracking && elements[^1] is Refuse<TToken, TTokenKind> { At: { } at } ? Refuse<TToken, TTokenKind>.AnchorOf(elements, at) : -1;
         var anchorPos = -1;
-        if (tracking)
-            _scopes!.Add(captures);
+        var scopeIndex = -1;
+        if (tracking) {
+            _scopes!.Add(null);
+            scopeIndex = _scopes.Count - 1;
+        }
         for (var index = 0; index < elements.Count; index++) {
             var element = elements[index];
             if (index == anchor)
@@ -225,32 +265,49 @@ public sealed class Matcher<TToken, TTokenKind>
                     match = null!;
                     return false;
             }
-            if (!TryMatchElement(element, pos, captures, tokens, out var piece)) {
+            if (!TryMatchElement(element, pos, ref captures, tokens ?? NoTokens, out var piece)) {
                 if (cut)
-                    Commit.Add(ref committed, CommitAt(new Frame(ruleName, pattern, index, captures), element, pos, tokens));
+                    Commit.Add(ref committed, CommitAt(new Frame(ruleName, pattern, index, captures), element, pos, tokens ?? NoTokens));
                 if (tracking)
                     _scopes!.RemoveAt(_scopes.Count - 1);
                 match = null!;
                 return false;
             }
-            tokens.AddRange(piece.Tokens);
-            children.AddRange(piece.Children);
-            operators.AddRange(piece.Operators);
+            if (tracking)
+                _scopes![scopeIndex] = captures;
+            if (piece.Tokens.Count > 0) {
+                tokens ??= new List<TToken>();
+                tokens.AddRange(piece.Tokens);
+            }
+            if (piece.Children.Count > 0) {
+                children ??= new List<MatchResult<TToken, TTokenKind>>();
+                children.AddRange(piece.Children);
+            }
+            if (piece.Operators.Count > 0) {
+                operators ??= new List<TToken>();
+                operators.AddRange(piece.Operators);
+            }
             pos += piece.Tokens.Count;
         }
         if (tracking)
             _scopes!.RemoveAt(_scopes.Count - 1);
         match = new MatchResult<TToken, TTokenKind>(
-            pattern.Name, tokens, captures, ruleName, children, operators, pattern);
+            pattern,
+            tokens ?? NoTokens,
+            captures ?? NoCaptures,
+            ruleName,
+            children ?? NoChildren,
+            operators ?? NoTokens);
         return true;
     }
 
     private void RecordCapture(
-        Dictionary<string, IReadOnlyList<TToken>> captures,
+        ref Dictionary<string, IReadOnlyList<TToken>>? captures,
         string? name,
         IReadOnlyList<TToken> tokens) {
         if (string.IsNullOrEmpty(name) || tokens.Count == 0)
             return;
+        captures ??= new Dictionary<string, IReadOnlyList<TToken>>(StringComparer.Ordinal);
         captures[name] = tokens;
     }
 
@@ -258,26 +315,27 @@ public sealed class Matcher<TToken, TTokenKind>
     private bool TryMatchElement(
         IPatternElement<TToken, TTokenKind> element,
         int offset,
-        Dictionary<string, IReadOnlyList<TToken>> captures,
+        ref Dictionary<string, IReadOnlyList<TToken>>? captures,
         IReadOnlyList<TToken> matched,
         out Piece piece) {
         switch (element) {
             case MatchKind<TToken, TTokenKind> k:
-                if (!TryMatchKind(k.Kind, offset, out var kindTokens)) {
+                if (!TryMatchKind(k.Kind, offset, out var kindToken)) {
                     Fail(k, offset, k.Kind);
                     piece = default;
                     return false;
                 }
-                piece = Piece.TokensOnly(kindTokens);
+                piece = Piece.TokensOnly([kindToken]);
                 return true;
 
             case Value<TToken, TTokenKind> v:
-                if (!TryMatchKind(v.Kind, offset, out var valueTokens)) {
+                if (!TryMatchKind(v.Kind, offset, out var valueToken)) {
                     Fail(v, offset, v.Kind);
                     piece = default;
                     return false;
                 }
-                RecordCapture(captures, v.Name, valueTokens);
+                List<TToken> valueTokens = [valueToken];
+                RecordCapture(ref captures, v.Name, valueTokens);
                 piece = Piece.TokensOnly(valueTokens);
                 return true;
 
@@ -289,12 +347,12 @@ public sealed class Matcher<TToken, TTokenKind>
                     return false;
                 }
                 List<TToken> predTokens = [pt];
-                RecordCapture(captures, p.Label, predTokens);
+                RecordCapture(ref captures, p.Label, predTokens);
                 piece = Piece.TokensOnly(predTokens);
                 return true;
 
             case Optional<TToken, TTokenKind> o:
-                if (TryMatchElement(o.Inner, offset, captures, matched, out piece))
+                if (TryMatchElement(o.Inner, offset, ref captures, matched, out piece))
                     return true;
                 piece = Piece.Empty;
                 return true;
@@ -319,7 +377,7 @@ public sealed class Matcher<TToken, TTokenKind>
                     piece = default;
                     return false;
                 }
-                piece = Piece.TokensOnly(balancedTokens);
+                piece = Piece.TokensOnly(balancedTokens!);
                 return true;
 
             case Any<TToken, TTokenKind>:
@@ -363,8 +421,8 @@ public sealed class Matcher<TToken, TTokenKind>
                     piece = default;
                     return false;
                 }
-                RecordCapture(captures, run.Name, runTokens);
-                piece = Piece.TokensOnly(runTokens);
+                RecordCapture(ref captures, run.Name, runTokens!);
+                piece = Piece.TokensOnly(runTokens!);
                 return true;
 
             case Cut<TToken, TTokenKind>:
@@ -377,41 +435,43 @@ public sealed class Matcher<TToken, TTokenKind>
         }
     }
 
-    private bool TryMatchKind(TTokenKind kind, int offset, out List<TToken> consumed) {
-        var t = _reader.Peek(offset);
-        if (!EqualityComparer<TTokenKind>.Default.Equals(t.Kind, kind)) {
-            consumed = [];
-            return false;
-        }
-        consumed = [t];
-        return true;
+    private bool TryMatchKind(TTokenKind kind, int offset, out TToken token) {
+        token = _reader.Peek(offset);
+        return EqualityComparer<TTokenKind>.Default.Equals(token.Kind, kind);
     }
 
     /// <summary>Takes tokens while each continues the one before it; the first's previous token is the last one matched.</summary>
-    private bool TryRun(Run<TToken, TTokenKind> run, int offset, IReadOnlyList<TToken> matched, out List<TToken> consumed) {
-        consumed = [];
+    private bool TryRun(Run<TToken, TTokenKind> run, int offset, IReadOnlyList<TToken> matched, out List<TToken>? consumed) {
+        consumed = null;
         if (matched.Count == 0)
             return false;
         var previous = matched[^1];
+        List<TToken>? tokens = null;
         for (var index = 0; ; index++) {
             var candidate = _reader.Peek(offset + index);
             if (_reader.EndOfStream(candidate.Kind) || !run.Continues(previous, candidate, index))
                 break;
-            consumed.Add(candidate);
+            (tokens ??= new List<TToken>()).Add(candidate);
             previous = candidate;
         }
-        return consumed.Count > 0;
+        if (tokens is null)
+            return false;
+        consumed = tokens;
+        return true;
     }
 
     private bool TryRepeat(Repeat<TToken, TTokenKind> r, int offset, out Piece piece) {
-        var tokens = new List<TToken>();
-        var children = new List<MatchResult<TToken, TTokenKind>>();
+        List<TToken>? tokens = null;
+        List<MatchResult<TToken, TTokenKind>>? children = null;
+        var ruleId = RuleIdOf(r.RuleName);
         var pos = offset;
         var count = 0;
         while (count < r.Max) {
-            var item = TryMatchRuleAt(r.RuleName, pos);
+            var item = TryMatchRuleAt(ruleId, pos);
             if (item is null || item.Consumed == 0)
                 break;
+            tokens ??= new List<TToken>();
+            children ??= new List<MatchResult<TToken, TTokenKind>>();
             tokens.AddRange(item.Tokens);
             children.Add(item);
             pos += item.Consumed;
@@ -421,51 +481,53 @@ public sealed class Matcher<TToken, TTokenKind>
             piece = default;
             return false;
         }
-        piece = new Piece(tokens, children, []);
+        piece = count == 0 ? Piece.Empty : new Piece(tokens!, children!, NoTokens);
         return true;
     }
 
     private bool TryLeftAssoc(LeftAssoc<TToken, TTokenKind> la, int offset, out Piece piece) {
-        var first = TryMatchRuleAt(la.OperandRule, offset);
+        var operandRuleId = RuleIdOf(la.OperandRule);
+        var first = TryMatchRuleAt(operandRuleId, offset);
         if (first is null || first.Consumed == 0) {
             piece = default;
             return false;
         }
         var tokens = new List<TToken>(first.Tokens);
         var children = new List<MatchResult<TToken, TTokenKind>> { first };
-        var operators = new List<TToken>();
+        List<TToken>? operators = null;
         var pos = offset + first.Consumed;
+        var operatorKinds = la.OperatorKinds;
         while (true) {
             var op = _reader.Peek(pos);
             var opMatched = false;
-            foreach (var kind in la.OperatorKinds) {
-                if (EqualityComparer<TTokenKind>.Default.Equals(op.Kind, kind)) {
+            for (var kindIndex = 0; kindIndex < operatorKinds.Count; kindIndex++) {
+                if (EqualityComparer<TTokenKind>.Default.Equals(op.Kind, operatorKinds[kindIndex])) {
                     opMatched = true;
                     break;
                 }
             }
             if (!opMatched) break;
 
-            var next = TryMatchRuleAt(la.OperandRule, pos + 1);
+            var next = TryMatchRuleAt(operandRuleId, pos + 1);
             if (next is null || next.Consumed == 0) {
                 piece = default;
                 return false;
             }
-            operators.Add(op);
+            (operators ??= new List<TToken>()).Add(op);
             children.Add(next);
             tokens.Add(op);
             tokens.AddRange(next.Tokens);
             pos += 1 + next.Consumed;
         }
-        piece = new Piece(tokens, children, operators);
+        piece = new Piece(tokens, children, operators ?? NoTokens);
         return true;
     }
 
-    private bool TryBalanced(Balanced<TToken, TTokenKind> b, int offset, out List<TToken> consumed) {
+    private bool TryBalanced(Balanced<TToken, TTokenKind> b, int offset, out List<TToken>? consumed) {
+        consumed = null;
         var first = _reader.Peek(offset);
         if (!EqualityComparer<TTokenKind>.Default.Equals(first.Kind, b.Open)) {
             Fail(b, offset, b.Open);
-            consumed = [];
             return false;
         }
         var tokens = new List<TToken> { first };
@@ -475,7 +537,6 @@ public sealed class Matcher<TToken, TTokenKind>
             var t = _reader.Peek(pos);
             if (_reader.EndOfStream(t.Kind)) {
                 Fail(b, pos, b.Close);
-                consumed = [];
                 return false;
             }
             tokens.Add(t);
@@ -505,13 +566,15 @@ public sealed class Matcher<TToken, TTokenKind>
     /// The captures a template reads, as they stand now: every row on the match stack merged outermost first, so the
     /// innermost (the reporting row's own) wins a name. A snapshot, because the enclosing rows go on matching.
     /// </summary>
-    private Dictionary<string, IReadOnlyList<TToken>> Scope() {
-        var merged = new Dictionary<string, IReadOnlyList<TToken>>(StringComparer.Ordinal);
+    private IReadOnlyDictionary<string, IReadOnlyList<TToken>> Scope() {
+        Dictionary<string, IReadOnlyList<TToken>>? merged = null;
         foreach (var scope in _scopes!) {
+            if (scope is null)
+                continue;
             foreach (var (name, tokens) in scope)
-                merged[name] = tokens;
+                (merged ??= new Dictionary<string, IReadOnlyList<TToken>>(StringComparer.Ordinal))[name] = tokens;
         }
-        return merged;
+        return merged ?? NoCaptures;
     }
 
     /// <summary>
@@ -519,24 +582,27 @@ public sealed class Matcher<TToken, TTokenKind>
     /// re-collected by matching it once more with a fresh accumulator (and, for an element that reaches other rules, a
     /// fresh memo, since a memo hit records nothing). A token element is just itself at <paramref name="pos"/>.
     /// </summary>
-    private Commit CommitAt(Frame frame, IPatternElement<TToken, TTokenKind> element, int pos, List<TToken> matched) {
+    private Commit CommitAt(Frame frame, IPatternElement<TToken, TTokenKind> element, int pos, IReadOnlyList<TToken> matched) {
         var outer = _tracker;
         var outerMemo = _memo;
+        var outerFrame = _frame;
         var local = new FailureTracker();
         _tracker = local;
         _frame = frame;
+        var captures = frame.Captures;
         if (element is Ref<TToken, TTokenKind> or Repeat<TToken, TTokenKind> or LeftAssoc<TToken, TTokenKind>)
-            _memo = new Dictionary<(string Rule, int Offset), MatchResult<TToken, TTokenKind>?>();
+            _memo = new Dictionary<(int RuleId, int Offset), MatchResult<TToken, TTokenKind>?>();
         try {
-            _ = TryMatchElement(element, pos, frame.Captures, matched, out _);
+            _ = TryMatchElement(element, pos, ref captures, matched, out _);
         }
         finally {
             _tracker = outer;
             _memo = outerMemo;
+            _frame = outerFrame;
         }
         return local.Far >= 0
             ? new Commit(frame.Pattern, local.Far, [.. local.Entries])
-            : new Commit(frame.Pattern, pos, [new Entry(frame.Rule, frame.Pattern, frame.Index, element, pos, null, frame.Captures)]);
+            : new Commit(frame.Pattern, pos, [new Entry(frame.Rule, frame.Pattern, frame.Index, element, pos, null, captures)]);
     }
 
     /// <summary>
@@ -547,7 +613,8 @@ public sealed class Matcher<TToken, TTokenKind>
     /// </summary>
     private MatchFailure<TToken, TTokenKind> Report(IReadOnlyList<Entry> entries, int far, bool committed) {
         var sorted = new List<Entry>(entries.Count);
-        foreach (var entry in entries) {
+        for (var entryIndex = 0; entryIndex < entries.Count; entryIndex++) {
+            var entry = entries[entryIndex];
             if (!sorted.Exists(e => ReferenceEquals(e.Pattern, entry.Pattern) && e.Index == entry.Index && ReferenceEquals(e.Element, entry.Element)))
                 sorted.Add(entry);
         }
@@ -555,13 +622,14 @@ public sealed class Matcher<TToken, TTokenKind>
         if (sorted.Count == 0) {
             var at = Math.Max(far, 0);
             return new MatchFailure<TToken, TTokenKind>(_reader.Peek(at), at, committed, refused: false, "", "", -1, [],
-                template: null, new Dictionary<string, IReadOnlyList<TToken>>(StringComparer.Ordinal));
+                template: null, NoCaptures);
         }
 
         var first = sorted[0];
         var expected = new List<Expectation<TTokenKind>>(sorted.Count);
         Entry? messenger = null;
-        foreach (var entry in sorted) {
+        for (var entryIndex = 0; entryIndex < sorted.Count; entryIndex++) {
+            var entry = sorted[entryIndex];
             if (messenger is null && (entry.Element is Refuse<TToken, TTokenKind> || entry.Element is IExpectedElement { ExpectTemplate: not null }))
                 messenger = entry;
             var label = LabelOf(entry.Element);
@@ -574,7 +642,7 @@ public sealed class Matcher<TToken, TTokenKind>
         return new MatchFailure<TToken, TTokenKind>(
             _reader.Peek(source.Offset), source.Offset, committed, refusal is not null,
             first.Rule, first.Pattern.Name, first.Index, expected, template,
-            source.Captures ?? new Dictionary<string, IReadOnlyList<TToken>>(StringComparer.Ordinal));
+            source.Captures ?? NoCaptures);
     }
 
     /// <summary>What a report calls an element: its Expect label, a Word's quoted text, a Run's name; else null (the host names it by kind).</summary>
@@ -594,7 +662,7 @@ public sealed class Matcher<TToken, TTokenKind>
         string Rule,
         Pattern<TToken, TTokenKind> Pattern,
         int Index,
-        Dictionary<string, IReadOnlyList<TToken>> Captures);
+        Dictionary<string, IReadOnlyList<TToken>>? Captures);
 
     /// <summary>One failing element: where it is in the table, the offset it failed at, the kind it expected (if one).</summary>
     private readonly record struct Entry(
@@ -658,18 +726,18 @@ public sealed class Matcher<TToken, TTokenKind>
     }
 
     private readonly struct Piece(
-        List<TToken> tokens,
-        List<MatchResult<TToken, TTokenKind>> children,
-        List<TToken> operators) {
-        public List<TToken> Tokens { get; } = tokens;
-        public List<MatchResult<TToken, TTokenKind>> Children { get; } = children;
-        public List<TToken> Operators { get; } = operators;
+        IReadOnlyList<TToken> tokens,
+        IReadOnlyList<MatchResult<TToken, TTokenKind>> children,
+        IReadOnlyList<TToken> operators) {
+        public IReadOnlyList<TToken> Tokens { get; } = tokens;
+        public IReadOnlyList<MatchResult<TToken, TTokenKind>> Children { get; } = children;
+        public IReadOnlyList<TToken> Operators { get; } = operators;
 
-        public static Piece Empty { get; } = new([], [], []);
+        public static Piece Empty { get; } = new(NoTokens, NoChildren, NoTokens);
 
-        public static Piece TokensOnly(List<TToken> tokens) => new(tokens, [], []);
+        public static Piece TokensOnly(IReadOnlyList<TToken> tokens) => new(tokens, NoChildren, NoTokens);
 
         public static Piece Child(MatchResult<TToken, TTokenKind> child) =>
-            new([.. child.Tokens], [child], []);
+            new([.. child.Tokens], [child], NoTokens);
     }
 }

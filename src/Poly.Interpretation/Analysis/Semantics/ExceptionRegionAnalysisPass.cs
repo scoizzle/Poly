@@ -159,7 +159,14 @@ internal sealed class ExceptionRegionAnalyzer : INodeAnalyzer {
                         catchTypeName = resolvedType.FullName;
                 }
 
-                var handlerNodeIds = CollectSubtreeIds(context, clause.Body);
+                var handlerNodeIds = new List<NodeId>();
+                if (clause.AlsoCatches is not null) {
+                    foreach (var also in clause.AlsoCatches)
+                        CollectNodeIds(context, also, handlerNodeIds);
+                }
+                if (clause.Filter is not null)
+                    CollectNodeIds(context, clause.Filter, handlerNodeIds);
+                CollectNodeIds(context, clause.Body, handlerNodeIds);
 
                 state.Regions.Add(new ExceptionRegionEntry(
                     ExceptionRegionKind.Catch,

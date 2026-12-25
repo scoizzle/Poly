@@ -1,3 +1,5 @@
+using System.Buffers;
+
 using Poly.Grammar;
 
 namespace Poly.Extensions.Dsl;
@@ -76,7 +78,7 @@ public sealed class DslOutline {
 
     private static OutlineResult BuildOutline(string text, List<DslToken> tokens) {
         _ = DropEndOfStream(tokens);
-        var builder = new Builder(text, tokens);
+        using var builder = new Builder(text, tokens);
         var roots = builder.BuildDocument();
         return new DslOutline(roots, builder.Declarations);
     }
@@ -125,9 +127,13 @@ public sealed class DslOutline {
         return DslTokenReader.TryReadAll(fragment) switch {
             TokenReadFailure failure =>
                 new SnippetShape(0, new SnippetFault(SnippetFaultKind.BadToken, 0, 0, failure.Error.Message)),
-            TokenList { Tokens: var tokens } =>
-                new Builder(fragment, DropEndOfStream(tokens)).InspectFragment(topLevel),
+            TokenList { Tokens: var tokens } => Inspect(fragment, DropEndOfStream(tokens), topLevel),
         };
+
+        static SnippetShape Inspect(string fragment, List<DslToken> tokens, bool topLevel) {
+            using var builder = new Builder(fragment, tokens);
+            return builder.InspectFragment(topLevel);
+        }
     }
 
     /// <summary>Every node, depth first.</summary>
@@ -188,9 +194,12 @@ public sealed class DslOutline {
         return near.Count == 0 ? "" : $" Did you mean: {string.Join(", ", near)}?";
     }
 
-    private sealed class Builder(string text, List<DslToken> tokens) {
+    private sealed class Builder(string text, List<DslToken> tokens) : IDisposable {
+        private static readonly HashSet<string> TopKinds = ["entity", "enum", "value", "contract", "bind"];
+
         private readonly int[] _match = MatchBraces(tokens);
-        private readonly HashSet<string> _topKinds = ["entity", "enum", "value", "contract", "bind"];
+
+        public void Dispose() => ArrayPool<int>.Shared.Return(_match);
 
         /// <summary>Top-level declarations outside the edit surface; <see cref="BuildDocument"/> records them here.</summary>
         public List<OutlineNode> Declarations { get; } = [];
@@ -414,7 +423,7 @@ public sealed class DslOutline {
 #pragma warning disable POLYTOK002 // reviewed unchecked-kind read (G-13c)
             var word = start + 2 < tokens.Count ? DslTokenText.Word(tokens[start + 2]) : "";
 #pragma warning restore POLYTOK002
-            var kind = _topKinds.Contains(word) ? word : "unknown";
+            var kind = TopKinds.Contains(word) ? word : "unknown";
             var end = start + 1;
             var open = -1;
             var close = -1;
@@ -618,6 +627,16 @@ public sealed class DslOutline {
             tokens[i].Kind == DslTokenKind.Identifier
             && i + 1 < tokens.Count && tokens[i + 1].Kind == DslTokenKind.Colon;
 
+        private static readonly string[] SpaceIndents = BuildIndents(' ');
+        private static readonly string[] TabIndents = BuildIndents('\t');
+
+        private static string[] BuildIndents(char ch) {
+            var indents = new string[17];
+            for (var i = 0; i < indents.Length; i++)
+                indents[i] = new string(ch, i);
+            return indents;
+        }
+
         private OutlineNode Make(
             string kind, string name, string path, int firstToken, int lastToken,
             bool addressable, int open, int close, IReadOnlyList<OutlineNode> children) {
@@ -631,47 +650,67 @@ public sealed class DslOutline {
             while (lineStart > 0 && text[lineStart - 1] is not ('\n' or '\r'))
                 lineStart--;
             var indentEnd = lineStart;
-            while (indentEnd < text.Length && text[indentEnd] is ' ' or '\t')
+            var allSpaces = true;
+            var allTabs = true;
+            while (indentEnd < text.Length && text[indentEnd] is ' ' or '\t') {
+                if (text[indentEnd] == ' ')
+                    allTabs = false;
+                else
+                    allSpaces = false;
                 indentEnd++;
+            }
+            var indentLength = indentEnd - lineStart;
+            var indent = indentLength < SpaceIndents.Length
+                ? allSpaces ? SpaceIndents[indentLength] : allTabs ? TabIndents[indentLength] : text[lineStart..indentEnd]
+                : text[lineStart..indentEnd];
             return new OutlineNode(
                 kind, name, path, first.Start, end, first.Line, lineEnd,
-                text[lineStart..indentEnd], addressable,
+                indent, addressable,
                 open >= 0 ? tokens[open].Start : -1,
                 close >= 0 ? tokens[close].Start : -1,
                 children);
         }
 
-        private static IReadOnlyList<OutlineNode> MarkLines(IReadOnlyList<OutlineNode> siblings) {
-            var result = new List<OutlineNode>(siblings.Count);
+        private static void MarkLines(List<OutlineNode> siblings) {
             for (var i = 0; i < siblings.Count; i++) {
                 var node = siblings[i];
+                if (node.Children is List<OutlineNode> children)
+                    MarkLines(children);
                 var shared = 0;
                 if (i > 0 && siblings[i - 1].EndLine == node.StartLine)
                     shared = node.StartLine;
                 else if (i + 1 < siblings.Count && siblings[i + 1].StartLine == node.EndLine)
                     shared = node.EndLine;
-                result.Add((node with { Children = MarkLines(node.Children) }) with { SharedLine = shared });
+                if (shared != 0)
+                    siblings[i] = node with { SharedLine = shared };
             }
-            return result;
         }
 
-        private void MarkSharedLines(List<OutlineNode> nodes) {
-            var marked = MarkLines(nodes);
-            nodes.Clear();
-            nodes.AddRange(marked);
-        }
+        private void MarkSharedLines(List<OutlineNode> nodes) => MarkLines(nodes);
 
         private static int[] MatchBraces(List<DslToken> tokens) {
-            var match = new int[tokens.Count];
-            Array.Fill(match, -1);
-            var stack = new Stack<int>();
+            var match = ArrayPool<int>.Shared.Rent(Math.Max(1, tokens.Count));
+            Array.Fill(match, -1, 0, tokens.Count);
+            // While scanning, an open brace's slot links to the open brace below it, so the
+            // brace stack needs no container of its own.
+            var top = -1;
             for (var i = 0; i < tokens.Count; i++) {
-                if (tokens[i].Kind == DslTokenKind.LBrace) stack.Push(i);
-                else if (tokens[i].Kind == DslTokenKind.RBrace && stack.Count > 0) {
-                    var open = stack.Pop();
+                if (tokens[i].Kind == DslTokenKind.LBrace) {
+                    match[i] = top;
+                    top = i;
+                }
+                else if (tokens[i].Kind == DslTokenKind.RBrace && top >= 0) {
+                    var open = top;
+                    top = match[open];
                     match[open] = i;
                     match[i] = open;
                 }
+            }
+            // Unclosed opens still hold their link; they match nothing.
+            for (var open = top; open >= 0;) {
+                var below = match[open];
+                match[open] = -1;
+                open = below;
             }
             return match;
         }

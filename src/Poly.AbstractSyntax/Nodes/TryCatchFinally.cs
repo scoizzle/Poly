@@ -29,12 +29,27 @@ public sealed record TryCatchFinally(Node TryBlock, IReadOnlyList<CatchClause>? 
 /// The optional variable name binds the caught exception for use within the body.
 /// </remarks>
 public sealed record CatchClause(Node? ExceptionType, string? VariableName, Node Body) {
-    public IEnumerable<Node> Children => ExceptionType is null ? [Body] : [ExceptionType, Body];
+    /// <summary>The optional <c>when</c> filter of a C# catch clause, or null when it has none.</summary>
+    public Node? Filter { get; init; }
+
+    /// <summary>The additional exception types a handler catches; each is caught by the same body after <see cref="ExceptionType"/>.</summary>
+    public IReadOnlyList<Node>? AlsoCatches { get; init; }
+
+    public IEnumerable<Node> Children =>
+        [.. ExceptionType is null ? [] : new[] { ExceptionType }, .. Filter is null ? [] : new[] { Filter }, .. (AlsoCatches ?? []), Body];
 
     /// <inheritdoc />
     public override string ToString() {
-        var exceptionPart = ExceptionType is not null ? ExceptionType.ToString() : "Exception";
+        var types = new List<string>();
+        if (ExceptionType is not null)
+            types.Add(ExceptionType.ToString()!);
+        if (AlsoCatches is not null)
+            types.AddRange(AlsoCatches.Select(static type => type.ToString()!));
+        var filterPart = Filter is not null ? $" when ({Filter})" : "";
+        if (types.Count == 0 && VariableName is null)
+            return $"catch{filterPart} {{ {Body} }}";
+        var exceptionPart = types.Count > 0 ? string.Join(" or ", types) : "Exception";
         var varPart = VariableName is not null ? $" {VariableName}" : "";
-        return $"catch ({exceptionPart}{varPart}) {{ {Body} }}";
+        return $"catch ({exceptionPart}{varPart}){filterPart} {{ {Body} }}";
     }
 }

@@ -53,6 +53,7 @@
 		<Compile Include="..\Poly.Tests\TestHelpers\MinimalApiGeneratorFixture.cs" Link="Shared\MinimalApiGeneratorFixture.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\StatementShapes.cs" Link="Shared\StatementShapes.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\TestTimingCounters.cs" Link="Shared\TestTimingCounters.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\CaseRunner.cs" Link="Shared\CaseRunner.cs" />
 		<Compile Include="..\Poly.Tests\Hosting\HostingTestSupport.cs" Link="Shared\HostingTestSupport.cs" />
 		<Compile Include="..\Poly.Tests\Integration\GoldenPackDomains.cs" Link="Shared\GoldenPackDomains.cs" />
 		<Compile Include="..\Poly.Tests\Integration\HttpSide.cs" Link="Shared\HttpSide.cs" />

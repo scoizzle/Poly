@@ -12,10 +12,9 @@ namespace Poly.Tests.Introspection;
 
 /// <summary>
 /// T-16: which overload wins and what a parameter accepts, as master binds them. Every expectation here
-/// was captured from origin/master before the rank table was replaced; none is generated from the code
-/// under test. Where C# 12.6.4 (better function member) would answer differently the test says so: the
-/// scorer is a tier sum that keeps the first of equal candidates, and that stays until a better-conversion
-/// row exists.
+/// was captured from origin/master before the rank table was replaced; rows the #847 alignment changed
+/// assert C# 12.6.4's better function member and better conversion target instead. An unresolved tie
+/// keeps every tied candidate and the resolution pass reports CS0121; declaration order never decides.
 /// </summary>
 public class OverloadScoringTests {
     public enum ColorEnum { Red }
@@ -68,7 +67,7 @@ public class OverloadScoringTests {
         public static string NUInt(nuint x) => "NUInt";
     }
 
-    /// <summary>Overload sets whose winner depends on the tier sum.</summary>
+    /// <summary>Overload sets whose winner depends on C# better conversion and better conversion target.</summary>
     public static class Overloads {
         public static string ObjectVsLong(object x) => "object";
         public static string ObjectVsLong(long x) => "long";
@@ -171,11 +170,11 @@ public class OverloadScoringTests {
     internal static string WinnerTable() {
         var text = new StringBuilder();
         void Add(Type type, string name, params Type[] arguments) => text.Append(Winners(type, name, arguments)).Append('\n');
-        // The three pins that differ from C# 12.6.4.
+        // #847: the rows whose answer changed to C# 12.6.4's better function member.
         Add(typeof(Math), "Round", typeof(long));
         Add(typeof(Math), "Max", typeof(long), typeof(ulong));
         Add(typeof(Overloads), "ObjectVsLong", typeof(int));
-        // Tier 1 (a declared operator) against tier 2 (a built-in conversion).
+        // Better conversion target: a declared operator against a built-in conversion.
         Add(typeof(Overloads), "LongVsDecimal", typeof(int));
         Add(typeof(Overloads), "LongVsDouble", typeof(int));
         Add(typeof(Overloads), "MetersVsDecimal", typeof(double));
@@ -269,18 +268,18 @@ public class OverloadScoringTests {
         NullableInt64 .A...A.
         NullableDecimal ..A...A
         """;
-    private const string MasterWinners = """
-        Math.Round(Int64) = Math.Round(Decimal)
-        Math.Max(Int64,UInt64) = Math.Max(Decimal,Decimal) | Math.Max(Int64,Int64) | Math.Max(UInt64,UInt64)
-        Overloads.ObjectVsLong(Int32) = Overloads.ObjectVsLong(Object)
-        Overloads.LongVsDecimal(Int32) = Overloads.LongVsDecimal(Decimal)
-        Overloads.LongVsDouble(Int32) = Overloads.LongVsDouble(Double) | Overloads.LongVsDouble(Int64)
+    private const string AlignedWinners = """
+        Math.Round(Int64) = Math.Round(Decimal) | Math.Round(Double)
+        Math.Max(Int64,UInt64) = Math.Max(Decimal,Decimal) | Math.Max(Single,Single)
+        Overloads.ObjectVsLong(Int32) = Overloads.ObjectVsLong(Int64)
+        Overloads.LongVsDecimal(Int32) = Overloads.LongVsDecimal(Int64)
+        Overloads.LongVsDouble(Int32) = Overloads.LongVsDouble(Int64)
         Overloads.MetersVsDecimal(Double) = Overloads.MetersVsDecimal(Meters)
         Overloads.MetersVsDecimal(Int64) = Overloads.MetersVsDecimal(Decimal)
         Math.Max(Int64,Decimal) = Math.Max(Decimal,Decimal)
-        Math.Max(Int32,Int64) = Math.Max(Decimal,Decimal) | Math.Max(Int64,Int64)
-        Math.Max(Char,Int32) = Math.Max(Decimal,Decimal) | Math.Max(Int32,Int32)
-        Math.Round(Int32) = Math.Round(Decimal)
+        Math.Max(Int32,Int64) = Math.Max(Int64,Int64)
+        Math.Max(Char,Int32) = Math.Max(Int32,Int32)
+        Math.Round(Int32) = Math.Round(Decimal) | Math.Round(Double)
         Math.Round(Double) = Math.Round(Double)
         Math.Truncate(Double) = Math.Truncate(Double)
         Math.Truncate(Decimal) = Math.Truncate(Decimal)
@@ -293,8 +292,8 @@ public class OverloadScoringTests {
         DateOnly.AddDays(Int32) = DateOnly.AddDays(Int32)
         DateOnly.AddDays(Int64) = none
         TimeOnly.AddHours(Int64) = TimeOnly.AddHours(Double)
-        TimeSpan.FromSeconds(Int64) = TimeSpan.FromSeconds(Int64) | TimeSpan.FromSeconds(Int64,Int64,Int64)
-        TimeSpan.FromSeconds(Int32) = TimeSpan.FromSeconds(Double) | TimeSpan.FromSeconds(Int64) | TimeSpan.FromSeconds(Int64,Int64,Int64)
+        TimeSpan.FromSeconds(Int64) = TimeSpan.FromSeconds(Int64)
+        TimeSpan.FromSeconds(Int32) = TimeSpan.FromSeconds(Int64)
         TimeSpan.FromDays(Int64) = TimeSpan.FromDays(Double)
         TimeSpan.FromMilliseconds(Int64) = TimeSpan.FromMilliseconds(Int64)
         String.Concat(String,String) = String.Concat(String,String)
@@ -483,10 +482,8 @@ public class OverloadScoringTests {
         await Assert.That(Trim(EnumMatrix())).IsEqualTo(AfterT16(MasterEnumMatrix));
 
     [Test]
-    public async Task Winners_AreAsMasterBinds_ExceptTheOneTier2TieThatLostACandidate() =>
-        await Assert.That(Trim(WinnerTable())).IsEqualTo(MasterWinners.Replace(
-            "Math.Max(Int64,UInt64) = Math.Max(Decimal,Decimal) | Math.Max(Int64,Int64) | Math.Max(UInt64,UInt64)",
-            "Math.Max(Int64,UInt64) = Math.Max(Decimal,Decimal)"));
+    public async Task Winners_AreTheCSharpAlignedTable() =>
+        await Assert.That(Trim(WinnerTable())).IsEqualTo(AlignedWinners);
 
     [Test]
     public async Task AnalyzerArgumentMatches_AgreesWithTheScorer_OnEveryPair() =>
@@ -514,46 +511,76 @@ public class OverloadScoringTests {
     }
 
     [Test]
-    public async Task AnalyzerArgumentMatches_StringIntoEnumParameter_StaysAccepted() {
+    public async Task AnalyzerArgumentMatches_StringIntoClrEnumParameter_IsRejected_WhileModeledEnumAccepts() {
         var enumParameter = Clr(typeof(Lone)).Methods.WithName("Color").Single().Parameters.Single();
         await Assert.That((bool)ArgumentMatchesMethod.Invoke(null,
-            [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), enumParameter, Clr(typeof(string)), Wrap("Red")])!).IsTrue();
+            [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), enumParameter, Clr(typeof(string)), Wrap("Red")])!).IsFalse()
+            .Because("C# rejects a string argument for a CLR enum parameter (CS1503)");
         await Assert.That(AnalyzerAccepts("Color", typeof(bool))).IsEqualTo(".");
+
+        var modeledEnum = new Poly.AbstractSyntax.Analysis.AstTypeDefinition(
+            new Poly.AbstractSyntax.Nodes.TypeDefinitionNode("Mood", Form: Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum),
+            new Poly.AbstractSyntax.Analysis.AstTypeRegistry(), CSharpTypeSystem.Shared);
+        var modeledParameter = new Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter("m", modeledEnum, isOut: false, position: 0);
+        await Assert.That((bool)ArgumentMatchesMethod.Invoke(null,
+            [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), modeledParameter, Clr(typeof(string)), Wrap("Red")])!).IsTrue()
+            .Because("a projected/modeled enum accepts its member-name string");
     }
 
-    // ---- the three winners that differ from C# 12.6.4 (better function member) ----
+    // ---- #847: better function member and better conversion target agree with C# 12.6.4 ----
 
     [Test]
-    public async Task Winner_MathRoundInt64_BindsDecimal_DiffersFromCSharp_DeliberateUntilABetterConversionRowExists() {
-        // C# 12.6.4 reports CS0121 (ambiguous: decimal and double have no better conversion between them).
-        // Poly: a declared operator (long -> decimal) is tier 1, the built-in long -> double is tier 2.
-        await Assert.That(Winners(typeof(Math), "Round", typeof(long))).IsEqualTo("Math.Round(Int64) = Math.Round(Decimal)");
+    public async Task Winner_MathRoundInt64_IsAmbiguousBetweenDecimalAndDouble_AsCSharp() {
+        // C# 12.6.4 reports CS0121 (decimal and double have no better conversion between them).
+        await Assert.That(CSharpCallOracle.Chosen([typeof(decimal), typeof(double)], typeof(long))).IsEqualTo("error");
+        await Assert.That(Winners(typeof(Math), "Round", typeof(long)))
+            .IsEqualTo("Math.Round(Int64) = Math.Round(Decimal) | Math.Round(Double)");
     }
 
     [Test]
-    public async Task Winner_MathMaxInt64UInt64_IsDecimal_DiffersFromCSharp_DeliberateUntilABetterConversionRowExists() {
-        // C# 12.6.4 reports CS0121 (decimal, double and float are all applicable and none is better). Poly keeps every
-        // candidate of the lowest score and the resolution pass takes the first. On master three candidates tied at 2
-        // because the rank table called long -> ulong and ulong -> long widening; the provider says neither converts, so
-        // decimal (two declared operators, 1 + 1) is the only candidate left at 2. API-only: the DSL has no such call.
+    public async Task Winner_MathMaxInt64UInt64_IsAmbiguousBetweenDecimalAndSingle_AsCSharp() {
+        // C# 12.6.4 reports CS0121: decimal and float are applicable and neither converts implicitly to the other;
+        // float's target converts to double, so double is worse and drops out.
         await Assert.That(Winners(typeof(Math), "Max", typeof(long), typeof(ulong)))
-            .IsEqualTo("Math.Max(Int64,UInt64) = Math.Max(Decimal,Decimal)");
+            .IsEqualTo("Math.Max(Int64,UInt64) = Math.Max(Decimal,Decimal) | Math.Max(Single,Single)");
     }
 
     [Test]
-    public async Task Winner_ObjectVersusLongWithInt32_BindsObject_DiffersFromCSharp_DeliberateUntilABetterConversionRowExists() {
-        // C# 12.6.4 picks long (the implicit numeric conversion is better than boxing). Poly: assignable to object is tier 1.
+    public async Task Winner_ObjectVersusLongWithInt32_BindsLong_AsCSharp() {
+        // C# 12.6.4 picks long: long converts implicitly to object and not back, so long is the better target.
+        await Assert.That(CSharpCallOracle.Chosen([typeof(object), typeof(long)], typeof(int))).IsEqualTo("long");
         await Assert.That(Winners(typeof(Overloads), "ObjectVsLong", typeof(int)))
-            .IsEqualTo("Overloads.ObjectVsLong(Int32) = Overloads.ObjectVsLong(Object)");
+            .IsEqualTo("Overloads.ObjectVsLong(Int32) = Overloads.ObjectVsLong(Int64)");
     }
 
-    // ---- the tier 1 / tier 2 boundary is "the conversion states a method" (amendment 8) ----
+    [Test]
+    public async Task Method_UnresolvedOverloadTie_ReportsCS0121AtTheCall() {
+        const string source = """
+            public class Tie {
+                public Tie() { }
+                public string M(decimal x) => "decimal";
+                public string M(double x) => "double";
+                public string Run() { long x = 7; return this.M(x); }
+            }
+            """;
+        var unit = CSharpScript.ReadUnit(source);
+        var errors = CSharpInterpreter.Analyze(unit).Diagnostics
+            .Where(static d => d.Severity == Poly.AbstractSyntax.Analysis.DiagnosticSeverity.Error).ToArray();
+        await Assert.That(errors.Length).IsEqualTo(1).Because(string.Join(" | ", errors.Select(static d => $"{d.Code}:{d.Message}")));
+
+        await Assert.That(errors[0].Code).IsEqualTo("CS0121");
+        await Assert.That(errors[0].Node).IsTypeOf<Poly.AbstractSyntax.Nodes.Invoke>();
+    }
+
+    // ---- #847: better conversion target, and a declared operator is one step only ----
 
     [Test]
-    public async Task TierBoundary_DeclaredOperatorBeatsABuiltInConversion_ForTheSameArgument() {
-        // decimal <- int goes through the declared op_Implicit (tier 1); long <- int is applied by the platform (tier 2).
+    public async Task BetterConversionTarget_BuiltInLongTargetBeatsDeclaredDecimal_AsCSharp() {
+        // C# 12.6.4 picks long: long converts implicitly to decimal (declared op_Implicit) and not back, so long is the
+        // better conversion target. The conversions themselves keep their provider classification.
+        await Assert.That(CSharpCallOracle.Chosen([typeof(long), typeof(decimal)], typeof(int))).IsEqualTo("long");
         await Assert.That(Winners(typeof(Overloads), "LongVsDecimal", typeof(int)))
-            .IsEqualTo("Overloads.LongVsDecimal(Int32) = Overloads.LongVsDecimal(Decimal)");
+            .IsEqualTo("Overloads.LongVsDecimal(Int32) = Overloads.LongVsDecimal(Int64)");
         var decimalFromInt = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(decimal)));
         var longFromInt = Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(Clr(typeof(int)), Clr(typeof(long)));
         await Assert.That(decimalFromInt!.Method).IsNotNull();
@@ -613,7 +640,7 @@ public class OverloadScoringTests {
         await Assert.That(Poly.Extensions.CSharp.CSharpTypeSystem.Shared.Conversion(modeled, objectType)).IsNull();
     }
 
-    // ---- a declared operator is tier 1, and one step only ----
+    // ---- a declared operator is one step only ----
 
     [Test]
     public async Task UserDefinedImplicit_IsAcceptedAsOneStep_AndNotChained() {
@@ -857,7 +884,7 @@ public class OverloadScoringTests {
         }
     }
 
-    // ---- an overload tie the lifted arm creates: C# picks the better conversion target, the scorer keeps both ----
+    // ---- #847: a lifted tie resolves to the better conversion target, as C# does ----
 
     public static class NullableOverloads {
         // decimal? first on purpose: a tie must not be won by declaration order unnoticed.
@@ -866,15 +893,14 @@ public class OverloadScoringTests {
     }
 
     [Test]
-    public async Task Winner_NullableLongVersusNullableDecimalWithInt32_ScorerReturnsBothCandidates_TieNotWinner_PinnedUntilRow847() {
+    public async Task Winner_NullableLongVersusNullableDecimalWithInt32_BindsLong_AsCSharp() {
         // C# 12.6.4: long? is the better conversion target (long? converts implicitly to decimal?, not back), so C# binds
-        // M(long?). Both candidates are tier 2 here (a built-in lifted conversion, no method), so the scorer keeps both and the
-        // resolution pass takes the first by declaration order. Overload tie-breaking is row #847 (owner ruling); the deviation is pinned.
-        // This proves the TIE (both returned); the bound overload is measured end to end in ValueRepresentationEmitTests.OverloadTie_*.
+        // M(long?). Both candidates are applicable through a built-in lifted conversion (no method); better conversion
+        // target selects long? instead of returning both.
         await Assert.That(CSharpCallOracle.Chosen([typeof(decimal?), typeof(long?)], typeof(int))).IsEqualTo("long?");
         var winners = Clr(typeof(NullableOverloads)).FindMatchingMethodOverloads("LongVsDecimal", [Clr(typeof(int))], Poly.Extensions.CSharp.CSharpTypeSystem.Shared)
             .Select(static method => method.Parameters.Single().ParameterTypeDefinition.GetRuntimeType()!).ToArray();
-        await Assert.That(winners).IsEquivalentTo(new[] { typeof(decimal?), typeof(long?) });
+        await Assert.That(winners).IsEquivalentTo(new[] { typeof(long?) });
     }
 }
 
@@ -930,5 +956,30 @@ internal static class CSharpCallOracle {
         var invocation = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Last();
         var method = (Microsoft.CodeAnalysis.IMethodSymbol)Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetSymbolInfo(compilation.GetSemanticModel(tree), invocation).Symbol!;
         return method.Parameters[0].Type.ToDisplayString();
+    }
+
+    /// <summary>The parameter type of the overload C# picks for <c>M(expression)</c>.</summary>
+    public static string ChosenExpression(Type[] parameters, string expression) {
+        var members = string.Concat(parameters.Select(static p => $"static void M({Spell(p)} p) {{}}\n")) + $"static void Call() => M({expression});";
+        var compilation = Compile(members);
+        if (HasErrors(compilation))
+            return "error";
+        var tree = compilation.SyntaxTrees.Single();
+        var invocation = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>().Last();
+        var method = (Microsoft.CodeAnalysis.IMethodSymbol)Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetSymbolInfo(compilation.GetSemanticModel(tree), invocation).Symbol!;
+        return method.Parameters[0].Type.ToDisplayString();
+    }
+
+    /// <summary>The parameter type of the constructor C# picks for <c>new target(argument)</c>.</summary>
+    public static string ChosenConstructor(Type target, Type argument) {
+        var members = $"static void Call({Spell(argument)} a) => new {Spell(target)}(a);";
+        var compilation = Compile(members);
+        if (HasErrors(compilation))
+            return "error";
+        var tree = compilation.SyntaxTrees.Single();
+        var creation = tree.GetRoot().DescendantNodes()
+            .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.ObjectCreationExpressionSyntax>().Last();
+        var constructor = (Microsoft.CodeAnalysis.IMethodSymbol)Microsoft.CodeAnalysis.CSharp.CSharpExtensions.GetSymbolInfo(compilation.GetSemanticModel(tree), creation).Symbol!;
+        return constructor.Parameters[0].Type.ToDisplayString();
     }
 }

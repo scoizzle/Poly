@@ -568,7 +568,10 @@ internal static class ContributedMethods {
             Coalesce e => Binary(e, e.LeftHandValue, e.RightHandValue, Map, (l, r) => new Coalesce(l, r)),
             TypeCast cast => RewriteCast(cast, Map),
             New n => RewriteNew(n, Map),
-            ThrowStatement ts => ReferenceEquals(Map(ts.Exception), ts.Exception) ? ts : new ThrowStatement(Map(ts.Exception)),
+            TargetTypedNew n => RewriteTargetTypedNew(n, Map),
+            CollectionExpression c => RewriteCollection(c, Map),
+            SwitchExpression s => RewriteSwitchExpression(s, Map),
+            ThrowStatement ts => MapThrow(ts, Map),
             ThrowExpression te => ReferenceEquals(Map(te.Value), te.Value) ? te : new ThrowExpression((Poly.AbstractSyntax.Nodes.Expression)Map(te.Value)),
             TryCatchFinally t => RewriteTry(t, Map),
             ForEachLoop loop => RewriteForEach(loop, Map),
@@ -684,6 +687,45 @@ internal static class ContributedMethods {
         return new TypeCast(operand, target, cast.IsChecked);
     }
 
+    private static TargetTypedNew RewriteTargetTypedNew(TargetTypedNew n, Func<Node, Node> map) {
+        var args = new Node[n.Arguments.Length];
+        var same = true;
+        for (var i = 0; i < n.Arguments.Length; i++) {
+            args[i] = map(n.Arguments[i]);
+            same &= ReferenceEquals(args[i], n.Arguments[i]);
+        }
+        return same ? n : new TargetTypedNew(args);
+    }
+
+    private static CollectionExpression RewriteCollection(CollectionExpression c, Func<Node, Node> map) {
+        var elements = new CollectionElement[c.Elements.Count];
+        var same = true;
+        for (var i = 0; i < elements.Length; i++) {
+            var value = map(c.Elements[i].Value);
+            same &= ReferenceEquals(value, c.Elements[i].Value);
+            elements[i] = same && ReferenceEquals(value, c.Elements[i].Value)
+                ? c.Elements[i] : c.Elements[i] with { Value = value };
+        }
+        return same ? c : new CollectionExpression(elements);
+    }
+
+    private static SwitchExpression RewriteSwitchExpression(SwitchExpression s, Func<Node, Node> map) {
+        var subject = map(s.Subject);
+        var same = ReferenceEquals(subject, s.Subject);
+        var arms = new SwitchExpressionArm[s.Arms.Count];
+        for (var i = 0; i < arms.Length; i++) {
+            var arm = s.Arms[i];
+            var pattern = (Pattern)map(arm.Pattern);
+            var guard = arm.Guard is null ? null : map(arm.Guard);
+            var armValue = map(arm.Value);
+            var armSame = ReferenceEquals(pattern, arm.Pattern) && ReferenceEquals(guard, arm.Guard)
+                && ReferenceEquals(armValue, arm.Value);
+            same &= armSame;
+            arms[i] = armSame ? arm : new SwitchExpressionArm(pattern, guard, armValue);
+        }
+        return same ? s : new SwitchExpression(subject, arms);
+    }
+
     private static New RewriteNew(New n, Func<Node, Node> map) {
         var type = map(n.Type);
         var args = new Node[n.Arguments.Length];
@@ -695,6 +737,13 @@ internal static class ContributedMethods {
         return same ? n : new New(type, args);
     }
 
+    private static ThrowStatement MapThrow(ThrowStatement statement, Func<Node, Node> map) {
+        var exception = map(statement.Exception);
+        return ReferenceEquals(exception, statement.Exception)
+            ? statement
+            : new ThrowStatement(exception) { IsRethrow = statement.IsRethrow };
+    }
+
     private static TryCatchFinally RewriteTry(TryCatchFinally statement, Func<Node, Node> map) {
         var tryBlock = map(statement.TryBlock);
         var final = statement.FinallyBlock is null ? null : map(statement.FinallyBlock);
@@ -704,12 +753,29 @@ internal static class ContributedMethods {
             for (var i = 0; i < statement.CatchClauses.Count; i++) {
                 var clause = statement.CatchClauses[i];
                 var type = clause.ExceptionType is null ? null : map(clause.ExceptionType);
+                var filter = clause.Filter is null ? null : map(clause.Filter);
                 var body = map(clause.Body);
-                if (ReferenceEquals(type, clause.ExceptionType) && ReferenceEquals(body, clause.Body))
+                var also = clause.AlsoCatches;
+                if (also is not null) {
+                    List<Node>? rewrittenAlso = null;
+                    for (var j = 0; j < also.Count; j++) {
+                        var mapped = map(also[j]);
+                        if (ReferenceEquals(mapped, also[j]))
+                            continue;
+                        rewrittenAlso ??= [.. also];
+                        rewrittenAlso[j] = mapped;
+                    }
+                    if (rewrittenAlso is not null)
+                        also = rewrittenAlso;
+                }
+                if (ReferenceEquals(type, clause.ExceptionType) && ReferenceEquals(filter, clause.Filter)
+                    && ReferenceEquals(body, clause.Body) && ReferenceEquals(also, clause.AlsoCatches))
                     continue;
                 rewritten ??= [.. statement.CatchClauses];
                 rewritten[i] = clause with {
                     ExceptionType = type,
+                    Filter = filter,
+                    AlsoCatches = also,
                     Body = body
                 };
             }

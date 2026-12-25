@@ -27,6 +27,19 @@ internal static class HostingTestSupport {
     public static string TempDir() {
         var path = Path.Combine(Path.GetTempPath(), "poly-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(path);
-        return path;
+        // Resolve symlinked ancestors (/var -> /private/var on macOS) so every surface reports one spelling.
+        return ResolveLinks(path);
+    }
+
+    private static string ResolveLinks(string path) {
+        var full = Path.GetFullPath(path);
+        var root = Path.GetPathRoot(full)!;
+        var current = root;
+        foreach (var segment in full[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries)) {
+            current = Path.Combine(current, segment);
+            if (new DirectoryInfo(current).LinkTarget is { } target)
+                current = Path.GetFullPath(Path.IsPathRooted(target) ? target : Path.Combine(Path.GetDirectoryName(current)!, target));
+        }
+        return current;
     }
 }

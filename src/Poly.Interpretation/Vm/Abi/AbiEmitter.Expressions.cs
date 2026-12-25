@@ -378,7 +378,10 @@ public static partial class AbiEmitter {
 
     /// <summary>Short-circuit AND: if left is false, skip right. Answers in the left
     /// operand's ring slot — an in-place shape, not a spill of a value form.</summary>
-    private static Expression EmitLogicalAnd(And and, Context ctx) {
+    private static Expression EmitLogicalAnd(And and, Context ctx) =>
+        WithPatternVariables(and, ctx, () => EmitLogicalAndCore(and, ctx));
+
+    private static Expression EmitLogicalAndCore(And and, Context ctx) {
         var ring = ctx.OpenRing();
         var left = ctx.RingVar(ring.AddValue(TruthWord(and.LeftHandValue, CompileNode(and.LeftHandValue, ctx), ctx)));
 
@@ -396,7 +399,10 @@ public static partial class AbiEmitter {
 
     /// <summary>Short-circuit OR: if left is true, skip right. Answers in the left
     /// operand's ring slot — an in-place shape, not a spill of a value form.</summary>
-    private static Expression EmitLogicalOr(Or or, Context ctx) {
+    private static Expression EmitLogicalOr(Or or, Context ctx) =>
+        WithPatternVariables(or, ctx, () => EmitLogicalOrCore(or, ctx));
+
+    private static Expression EmitLogicalOrCore(Or or, Context ctx) {
         var ring = ctx.OpenRing();
         var left = ctx.RingVar(ring.AddValue(TruthWord(or.LeftHandValue, CompileNode(or.LeftHandValue, ctx), ctx)));
 
@@ -525,7 +531,7 @@ public static partial class AbiEmitter {
 
     private static Expression EmitMember(Member m, Context ctx) {
         var ring = ctx.OpenRing();
-        var resolved = ctx.Analysis?.GetResolvedMember(m);
+        var resolved = ctx.ResolvedMember(m);
 
         // Type-name receiver (`DateTime.UtcNow`): the left side is a type, not a value.
         if (IsTypeNameReceiver(m.Value, ctx)) {
@@ -1039,8 +1045,14 @@ public static partial class AbiEmitter {
                         throw new VmCompileRejectedException(
                             $"cannot resolve the static type of '{t.Operand}' in '{t}'.");
                     }
-                    var answer = Poly.AbstractSyntax.Nodes.TypeIs.StaticTypeIsMatch(operandStatic, targetType) ? 1L : 0L;
-                    return ring.Then(Assign(resultSlot.Read, Constant(answer)));
+                    var matches = Poly.AbstractSyntax.Nodes.TypeIs.StaticTypeIsMatch(operandStatic, targetType);
+                    var scalarPattern = ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(t)?.Declaration;
+                    if (matches && scalarPattern is not null) {
+                        var subject = new PatternSubject(resultSlot.Read, operandStatic, ctx.Analysis?.GetResolvedType(t.Operand));
+                        var bind = ctx.VariableWrite(scalarPattern, BindingValue(subject, operandStatic, ctx));
+                        return ring.Then(Block(bind, Assign(resultSlot.Read, Constant(1L))));
+                    }
+                    return ring.Then(Assign(resultSlot.Read, Constant(matches ? 1L : 0L)));
                 }
             case ValueRepresentationKind.HeapRef: {
                     var heapObj = Call(ctx.HeapLocal,
@@ -1320,21 +1332,34 @@ public static partial class AbiEmitter {
             return source;
         if (Nullable.GetUnderlyingType(target) is { } targetUnderlying) {
             if (Nullable.GetUnderlyingType(source.Type) is not null)
-                return Convert(source, target);
-            var scalar = ConvertScalar(source, targetUnderlying);
+                return AsNullableOperand(node, source, target, ctx);
+            var scalar = ConvertScalar(source, targetUnderlying, node);
             return Convert(scalar, target);
         }
         if (Nullable.GetUnderlyingType(source.Type) is not null) {
             var inner = Property(source, "Value");
-            return ConvertScalar(inner, target);
+            return ConvertScalar(inner, target, node);
         }
-        return ConvertScalar(source, target);
+        return ConvertScalar(source, target, node);
     }
 
-    private static Expression ConvertScalar(Expression value, Type target) {
+    /// <summary>A scalar converted through its word type: a native integer has no expression-tree
+    /// coercion to or from another numeric type, so both sides meet at <see cref="LocalType.WordTypeOf"/>.
+    /// A pair with no coercion fails closed with the node position.</summary>
+    private static Expression ConvertScalar(Expression value, Type target, Node? at) {
         if (value.Type == target)
             return value;
-        return Convert(value, target);
+        try {
+            var sourceWord = LocalType.WordTypeOf(value.Type);
+            var targetWord = LocalType.WordTypeOf(target);
+            var from = value.Type == sourceWord ? value : LocalType.AsWordType(value);
+            Expression converted = from.Type == targetWord ? from : Convert(from, targetWord);
+            return targetWord == target ? converted : Convert(converted, target);
+        }
+        catch (InvalidOperationException exception) {
+            throw new VmCompileRejectedException(
+                $"cannot convert '{value.Type.Name}' to '{target.Name}'.", exception, at: at);
+        }
     }
 
     /// <summary>An integer width or an enum. The unchecked cast between two of
@@ -1351,13 +1376,13 @@ public static partial class AbiEmitter {
     /// <summary>Default of the resolved type (0 / false / ABI null / heap default struct).</summary>
     private static Expression EmitDefault(Default d, Context ctx) {
         var system = ctx.Analysis?.TypeSystem;
-        var ownerType = OwnerGenericParameterOf(d.TargetType, ctx.ClosedOwnerType, system);
+        var ownerType = OwnerGenericParameterOf(d.TargetType, ctx.ClosedOwnerType, system, ctx.ClosedMethodType);
         var target = ownerType.IsErased
             ? ownerType.ClosedClr
             : ResolveClrType(d.TargetType, d, ctx);
         if (target is null && ownerType.IsErased) {
             if (d.TargetType is OptionalTypeReference optional
-                && OwnerGenericParameterOf(optional.InnerType, ctx.ClosedOwnerType, system).ClosedClr is { } inner)
+                && OwnerGenericParameterOf(optional.InnerType, ctx.ClosedOwnerType, system, ctx.ClosedMethodType).ClosedClr is { } inner)
                 target = inner;
         }
         if (target is null)

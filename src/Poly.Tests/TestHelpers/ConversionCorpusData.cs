@@ -79,9 +79,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "const-long-coalesce-ulong",
-            Issue: 1291,
+            Issue: null,
             Roslyn: "value:Int64:5",
-            Vm: "error:VmCompileRejected",
+            Vm: "value:Int64:5",
             Types: """
                 public class ConstCoalesceHost { public ConstCoalesceHost() { } public ulong R(ulong? n) { const long k = 5; return n ?? k; } }
             """,
@@ -702,9 +702,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "write-compound-local-byte",
-            Issue: 1293,
+            Issue: null,
             Roslyn: "value:Int64:4",
-            Vm: "error:VmTypeCompatibility",
+            Vm: "value:Int64:4",
             Types: "",
             Body: """
                 byte b = 250; b += 10; return b;
@@ -738,27 +738,27 @@ internal static class ConversionCorpusData {
             """),
         new(
             "write-plain-local-byte-negative",
-            Issue: 1288,
+            Issue: null,
             Roslyn: "error:CS0031",
-            Vm: "value:Int64:255",
+            Vm: "error:VmTypeCompatibility",
             Types: "",
             Body: """
                 byte b = -1; return b;
             """),
         new(
             "write-plain-local-byte-overflow",
-            Issue: 1288,
+            Issue: null,
             Roslyn: "error:CS0031",
-            Vm: "value:Int64:0",
+            Vm: "error:VmTypeCompatibility",
             Types: "",
             Body: """
                 byte b = 256; return b;
             """),
         new(
             "write-plain-local-int-to-short-invalid",
-            Issue: 1288,
+            Issue: null,
             Roslyn: "error:CS0266",
-            Vm: "value:Int64:5",
+            Vm: "error:VmTypeCompatibility",
             Types: "",
             Body: """
                 int x = 5; short s = x; return s;
@@ -783,9 +783,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "write-plain-local-const-long-negative-ulong",
-            Issue: 1288,
+            Issue: null,
             Roslyn: "error:CS0031",
-            Vm: "value:Int64:-1",
+            Vm: "error:VmTypeCompatibility",
             Types: "",
             Body: """
                 const long k = -1; ulong u = k; return (long)u;
@@ -1087,9 +1087,9 @@ internal static class ConversionCorpusData {
             """),
         new(
             "arg-constructor-const-long-ulong",
-            Issue: 1290,
+            Issue: null,
             Roslyn: "value:Int64:5",
-            Vm: "error:VmTypeCompatibility",
+            Vm: "value:Int64:5",
             Types: """
                 public class CtorULongHost { public ulong V; public CtorULongHost(ulong u) { this.V = u; } }
             """,

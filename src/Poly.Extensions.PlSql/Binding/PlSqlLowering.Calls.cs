@@ -1,9 +1,11 @@
 using System.Collections.Immutable;
+using System.Text;
 
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql.Syntax;
+using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection;
 
 namespace Poly.Extensions.PlSql.Binding;
@@ -485,7 +487,48 @@ internal sealed partial class PlSqlLowering {
     }
 
     private PlSqlOperand LowerCall(Candidate call, PlSqlOperand[] values, PlSqlScope scope, TokenRange range) =>
-        LowerCall(call.Routine.Name, call.Routine.Formals, call.Arguments, values, ReturnTypeOf(call.Routine) ?? OracleDefinition.NoValue, scope, range);
+        LowerCall(call.Routine.Name, call.Routine.Formals, call.Arguments, values,
+            ReturnTypeOf(call.Routine) ?? OracleDefinition.NoValue, scope, range, CallableOf(call.Routine.Subprogram));
+
+    private FailureCallable? CallableOf(PlSqlSubprogram subprogram) {
+        if (_callableOfSubprogram.TryGetValue(subprogram, out var cached))
+            return cached;
+        var member = _set.Members.FirstOrDefault(candidate =>
+            ReferenceEquals(candidate.Specification?.Subprogram, subprogram)
+            || ReferenceEquals(candidate.Body?.Subprogram, subprogram));
+        FailureCallable? callable = null;
+        if (member is not null) {
+            var document = member.Specification?.Document ?? member.Body?.Document;
+            if (document is not null) {
+                var parameters = member.Header.Parameters
+                    .Select(parameter => ParameterSpelling(document, parameter.Type))
+                    .ToArray();
+                var qualified = member.Package is null ? member.Name : $"{member.Package}.{member.Name}";
+                callable = new FailureCallable("plsql", qualified, parameters);
+            }
+            _callableOfSubprogram[subprogram] = callable;
+            if (member.Specification is { } specification)
+                _callableOfSubprogram[specification.Subprogram] = callable;
+            if (member.Body is { } body)
+                _callableOfSubprogram[body.Subprogram] = callable;
+        }
+        _callableOfSubprogram[subprogram] = callable;
+        return callable;
+    }
+
+    private static string ParameterSpelling(PlSqlDocument document, PlSqlTypeReference type) {
+        var text = new StringBuilder();
+        for (var i = type.Range.Start; i < type.Range.End; i++) {
+            var token = document.Tokens[i];
+            if (text.Length > 0)
+                text.Append(' ');
+            if (token.IsName)
+                text.Append(token.Folded());
+            else
+                text.Append(token.Text.ToString().ToUpperInvariant());
+        }
+        return text.ToString();
+    }
 
     /// <param name="name">What is called: a routine, or a cursor that is opened.</param>
     /// <param name="formals">Its parameters.</param>
@@ -495,7 +538,8 @@ internal sealed partial class PlSqlLowering {
     /// <param name="scope">The scope of the call.</param>
     /// <param name="range">The call.</param>
     private PlSqlOperand LowerCall(
-        string name, IReadOnlyList<PlSqlFormal> formals, int[] filled, PlSqlOperand[] values, ITypeDefinition result, PlSqlScope scope, TokenRange range) {
+        string name, IReadOnlyList<PlSqlFormal> formals, int[] filled, PlSqlOperand[] values, ITypeDefinition result,
+        PlSqlScope scope, TokenRange range, FailureCallable? callable = null) {
         var arguments = new Node[filled.Length];
         var parameters = new OracleParameter[arguments.Length];
         for (var i = 0; i < arguments.Length; i++) {
@@ -521,7 +565,9 @@ internal sealed partial class PlSqlLowering {
                 _following.AddRange(Assign(actual, Add(new(ValueOf(type), type, scope, actual.Range) { IsExplainedElsewhere = type is PlSqlUnresolved }), PlSqlSites.OutArgument));
         }
         var node = new Invoke(new Variable(name), arguments);
-        _members.Add((node, new OracleRoutine(name, OracleDefinition.Source, parameters, result)));
+        _members.Add((node, new OracleRoutine(name, OracleDefinition.Source, parameters, result, callable)));
+        if (callable is not null)
+            _failureSites[node.Id] = new("call", scope.Document.SpanOf(range), scope.Member);
         return Add(new(node, result, scope, range) { IsExplainedElsewhere = result is PlSqlUnresolved, Depth = DepthOver(values) });
     }
 

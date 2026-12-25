@@ -12,7 +12,12 @@ namespace Poly.Extensions.CSharp;
 /// <see cref="CSharpLanguage"/> directly.
 ///
 /// The generated code uses modern C# features (nullable enable, switch
-/// expressions, pattern matching) and is formatted with standard indentation.</remarks>
+/// expressions, pattern matching) and is formatted with standard indentation.
+/// <para><b>Round-trip invariant:</b> the writer is the inverse of the reader for every
+/// node the language accepts; throwing away semantics on print or inventing a shape the
+/// reader cannot read is a language bug. The conversion-boundary suites compile the
+/// printed output with Roslyn and compare its values with the interpreter's on the same
+/// source.</para></remarks>
 public sealed class CSharpGenerator {
     private readonly CSharpWriter _writer;
 

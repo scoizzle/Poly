@@ -130,3 +130,45 @@ const Poly.Extensions.CSharp.CSharpConversionNames.Union = "csharp.union" -> str
 static Poly.Extensions.CSharp.CSharpConversionNames.Numeric(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? source, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? target, bool pairIsImplicit, bool appliedImplicitly) -> (string! Category, Poly.Interpretation.Analysis.Semantics.ConversionTraits Traits)
 static Poly.Extensions.CSharp.CSharpConversionNames.EnumTraits(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? source, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? target, bool appliedImplicitly) -> Poly.Interpretation.Analysis.Semantics.ConversionTraits
 static Poly.Extensions.CSharp.CSharpConversionNames.NumericTraits(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? source, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? target) -> Poly.Interpretation.Analysis.Semantics.ConversionTraits
+static Poly.Extensions.CSharp.CSharpTypeSystem.CompareIntegralTargets(Poly.Interpretation.Analysis.Semantics.PrimitiveShape? first, Poly.Interpretation.Analysis.Semantics.PrimitiveShape? second) -> int
+Poly.Extensions.CSharp.CSharpCompoundAssignmentRules
+Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.CSharpCompoundAssignmentRules() -> void
+static Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.Instance.get -> Poly.Extensions.CSharp.CSharpCompoundAssignmentRules!
+Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.IsCompoundAssignable(Poly.Introspection.OperatorKind kind) -> bool
+Poly.Extensions.CSharp.CSharpCompoundAssignmentRules.IsPredefinedOperator(Poly.Introspection.ITypeSystem! system, Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition! destinationType, Poly.Introspection.ITypeDefinition! rightType) -> bool
+Poly.Extensions.CSharp.CSharpTokenKind.DotDot = 117 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTypeSystem.DeclaredNullState(Poly.Introspection.ITypeDefinition! definition, bool annotated) -> Poly.Interpretation.Analysis.Nullability.NullState
+Poly.Extensions.CSharp.CSharpTypeSystem.IsReferenceType(Poly.Introspection.ITypeDefinition! definition) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.ClassifyCall(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallKind
+Poly.Extensions.CSharp.CSharpTypeSystem.ExceptionName(Poly.Introspection.ITypeDefinition? exceptionType) -> string?
+Poly.Extensions.CSharp.CSharpTypeSystem.HandlerSite(bool bodyEmpty, bool catchesAll, bool hasFilter) -> string!
+Poly.Extensions.CSharp.CSharpTypeSystem.IsCatchAll(Poly.Introspection.ITypeDefinition? exceptionType, bool hasFilter) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.IsDynamicDispatch(Poly.Introspection.ITypeMember? member) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.IsVoid(Poly.Introspection.ITypeDefinition! type) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.Language.get -> string!
+Poly.Extensions.CSharp.CSharpTypeSystem.Supports(Poly.Interpretation.Analysis.Semantics.FailurePathKind kind) -> bool
+Poly.Extensions.CSharp.CSharpTypeSystem.TaskLikeOf(Poly.Introspection.ITypeDefinition! type) -> Poly.Interpretation.Analysis.Semantics.FailureTaskKind
+Poly.Extensions.CSharp.CSharpTypeSystem.TransactionActionOf(Poly.Introspection.ITypeMember! member) -> Poly.Interpretation.Analysis.Semantics.FailureTransactionAction
+Poly.Extensions.CSharp.CSharpTypeSystem.CallableOf(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallable?
+Poly.Extensions.CSharp.CSharpTypeSystem.BoundarySinkKindOf(Poly.Introspection.ITypeMember? member, int? argumentIndex) -> Poly.Interpretation.Analysis.Semantics.BoundarySinkKind
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.<Clone>$() -> Poly.Extensions.CSharp.CSharpScript.EvaluationResult!
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Deconstruct(out bool Success, out System.Collections.Generic.IReadOnlyList<string!>! Diagnostics, out string? FoldedNode, out string? ResultType, out string? Value) -> void
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Diagnostics.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Diagnostics.init -> void
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Equals(Poly.Extensions.CSharp.CSharpScript.EvaluationResult? other) -> bool
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.EvaluationResult(bool Success, System.Collections.Generic.IReadOnlyList<string!>! Diagnostics, string? FoldedNode, string? ResultType, string? Value) -> void
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.FoldedNode.get -> string?
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.FoldedNode.init -> void
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.ResultType.get -> string?
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.ResultType.init -> void
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Success.get -> bool
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Success.init -> void
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Value.get -> string?
+Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Value.init -> void
+override Poly.Extensions.CSharp.CSharpScript.EvaluationResult.Equals(object? obj) -> bool
+override Poly.Extensions.CSharp.CSharpScript.EvaluationResult.GetHashCode() -> int
+override Poly.Extensions.CSharp.CSharpScript.EvaluationResult.ToString() -> string!
+static Poly.Extensions.CSharp.CSharpScript.Evaluate(string! snippet, long maxLoopIterations = 1000000) -> Poly.Extensions.CSharp.CSharpScript.EvaluationResult!
+static Poly.Extensions.CSharp.CSharpScript.EvaluationResult.operator !=(Poly.Extensions.CSharp.CSharpScript.EvaluationResult? left, Poly.Extensions.CSharp.CSharpScript.EvaluationResult? right) -> bool
+static Poly.Extensions.CSharp.CSharpScript.EvaluationResult.operator ==(Poly.Extensions.CSharp.CSharpScript.EvaluationResult? left, Poly.Extensions.CSharp.CSharpScript.EvaluationResult? right) -> bool

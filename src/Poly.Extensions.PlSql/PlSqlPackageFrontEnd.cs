@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
+using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.Extensions.Ingestion;
 using Poly.Interpretation.Analysis.Semantics;
@@ -48,7 +49,9 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             cancellationToken.ThrowIfCancellationRequested();
             byte[] bytes;
             try {
-                bytes = File.ReadAllBytes(Path.Combine(request.Root, path));
+                bytes = request.Contents.TryGetValue(path, out var content)
+                    ? Encoding.UTF8.GetBytes(content)
+                    : File.ReadAllBytes(Path.Combine(request.Root, path));
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException) {
                 ledger.Add(new(CoverageEntryKind.DocumentNotRead, "document",
@@ -78,7 +81,8 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
                     new PlSqlBinder(lowered.Types, lowered.Members),
                     new PlSqlConversionAnalyzer(lowered.Sites, lowered.Reported, lowered.Deferred, ledger),
                 ], lowered.Sites, package, Producer, ledger, coverage => CountMembers(set, coverage.Entries), includeExplicit,
-                includeConversion: static conversion => conversion.Kind is not (ConversionKind.Identity or ConversionKind.ReferenceOrBoxing));
+                includeConversion: static conversion => conversion.Kind is not (ConversionKind.Identity or ConversionKind.ReferenceOrBoxing),
+                failureSites: lowered.FailureSites);
         });
     }
 

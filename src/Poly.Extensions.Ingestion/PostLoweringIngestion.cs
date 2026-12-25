@@ -10,7 +10,7 @@ namespace Poly.Extensions.Ingestion;
 /// <param name="Span">Where the converted expression is.</param>
 /// <param name="Member">The enclosing member, qualified, when there is one.</param>
 public sealed class ConversionSite {
-    /// <summary>A site named <paramref name="name"/>, at <paramref name="span"/>, in <paramref name="member"/>.</summary>
+    /// <summary>A site named <paramref name="Name"/>, at <paramref name="Span"/>, in <paramref name="Member"/>.</summary>
     public ConversionSite(string Name, SourceSpan Span, string? Member = null) {
         this.Name = !string.IsNullOrWhiteSpace(Name)
             ? Name : throw new ArgumentException("A conversion site states a name.", nameof(Name));

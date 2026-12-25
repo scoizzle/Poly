@@ -17,6 +17,7 @@ namespace Poly.Extensions.PlSql.Binding;
 internal sealed class PlSqlConversionAnalyzer(
     IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite> sites,
     IReadOnlySet<(SourceSpan Span, string Code)> reported,
+    IReadOnlyList<PlSqlDeferredReport> deferred,
     List<CoverageLedgerEntry> ledger) : INodeAnalyzer {
     public const string Id = "PlSqlConversion";
     public string PassName => Id;
@@ -24,6 +25,16 @@ internal sealed class PlSqlConversionAnalyzer(
     public void Analyze(AnalysisContext context, Node node) {
         var seen = new HashSet<(SourceSpan Span, string Code)>(reported);
         Walk(context, node, returnTarget: null, seen);
+        // A lowering report that followed a conversion site on the value (an OUT argument that is not a variable) is
+        // added after the conversion check, so the same ordering as lowering reports it only when no conversion entry
+        // at that span already states the reason.
+        var covered = ledger.Where(static entry => entry.Span is not null)
+            .Select(static entry => (entry.Span!, entry.Code)).ToHashSet();
+        foreach (var pending in deferred) {
+            if (!covered.Add((pending.Span, pending.Reason.Code)))
+                continue;
+            ledger.Add(new(pending.Reason.Kind, pending.Reason.Construct, pending.Reason.Code, pending.Span.Document, pending.Span, pending.Member));
+        }
     }
 
     private void Walk(AnalysisContext context, Node node, ITypeDefinition? returnTarget, HashSet<(SourceSpan Span, string Code)> seen) {
@@ -122,10 +133,12 @@ internal sealed class PlSqlConversionAnalyzer(
             Check(context, arguments[i].Id, true, arguments[i], parameterList[i].ParameterTypeDefinition, seen);
     }
 
+    internal const string ConditionSite = "condition";
+
     private void CheckCondition(AnalysisContext context, Node node, HashSet<(SourceSpan Span, string Code)> seen) {
-        if (!sites.TryGetValue((node.Id, true), out var site) || site.Name != "condition")
+        if (!sites.TryGetValue((node.Id, true), out var site) || site.Name != ConditionSite)
             return;
-        if (OracleTypeSystem.Shared.Bind("BOOLEAN") is { } boolean)
+        if (context.TypeSystem.Bind("BOOLEAN") is { } boolean)
             CheckPair(context, node, boolean, site, seen);
     }
 

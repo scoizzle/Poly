@@ -371,7 +371,7 @@ internal sealed partial class PlSqlLowering {
         if (!operand.IsShared)
             Adapt(operand, Boolean);
         if (operand is { IsNull: false, Type: not null and not PlSqlUnresolved })
-            _sites[(operand.Node.Id, true)] = new("condition", operand.Scope.Document.SpanOf(operand.Range), operand.Scope.Member);
+            _sites[(operand.Node.Id, true)] = new(PlSqlConversionAnalyzer.ConditionSite, operand.Scope.Document.SpanOf(operand.Range), operand.Scope.Member);
     }
 
     /// <summary>A value becomes a value of <paramref name="target"/>. <paramref name="at"/> is the node the shared pass

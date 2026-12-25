@@ -513,7 +513,7 @@ internal sealed partial class PlSqlLowering {
             if (actual is null || mode is PlSqlParameterMode.In)
                 continue;
             if (!actual.IsTarget && !actual.IsUnresolved) {
-                Report(scope, actual.Range, PlSqlReason.NoConversion("OUT argument that is not a variable"));
+                Defer(scope, actual.Range, PlSqlReason.NoConversion("OUT argument that is not a variable"));
                 if (mode is PlSqlParameterMode.Out)
                     _following.Add(actual.Node);
             }

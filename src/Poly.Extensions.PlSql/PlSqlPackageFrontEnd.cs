@@ -76,7 +76,7 @@ public sealed class PlSqlPackageFrontEnd : ISourcePackageFrontEnd {
             var package = new SourcePackage(request.Id, Language, request.Root, request.Revision, documents);
             return PostLoweringIngestion.Ingest(lowered.Root, OracleTypeSystem.Shared, [
                     new PlSqlBinder(lowered.Types, lowered.Members),
-                    new PlSqlConversionAnalyzer(lowered.Sites, lowered.Reported, ledger),
+                    new PlSqlConversionAnalyzer(lowered.Sites, lowered.Reported, lowered.Deferred, ledger),
                 ], lowered.Sites, package, Producer, ledger, coverage => CountMembers(set, coverage.Entries), includeExplicit,
                 includeConversion: static conversion => conversion.Kind is not (ConversionKind.Identity or ConversionKind.ReferenceOrBoxing));
         });

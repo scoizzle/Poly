@@ -56,7 +56,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         Dictionary<string, string> props, Dictionary<string, string>? parameters) {
         if (expr is not RelationshipNavigation navigation)
             return type.Optional;
-        var target = NavigationRoot(context, navigation.RelationshipName, props, parameters);
+        var (target, _) = ResolveNavigationRoot(context, navigation, props, parameters);
         var hop = navigation.TargetProperty;
         while (EntityNamed(context, target) is { } current) {
             switch (hop) {
@@ -64,7 +64,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                     return current.Properties.FirstOrDefault(p => string.Equals(p.Name, leaf.Name, StringComparison.Ordinal))
                         is { } declared && !EntityStructureAnalyzer.IsRequired(declared);
                 case RelationshipNavigation next:
-                    target = ToOneTarget(current, next.RelationshipName);
+                    target = StampNavigationHop(context, current, next);
                     hop = next.TargetProperty;
                     continue;
                 default:

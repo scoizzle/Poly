@@ -71,6 +71,17 @@ internal sealed record MatchTargetMetadata(ExprType Target) : IAnalysisMetadata;
 /// </summary>
 internal sealed record DomainTypeModelMetadata(DomainTypeModel Model) : IAnalysisMetadata;
 
+/// <summary>
+/// How one <see cref="RelationshipNavigation"/> step resolves in the scope it was analyzed in, stamped by
+/// <see cref="ExpressionTypeAnalyzer"/> so reference validation and lowering read the resolved root instead of
+/// re-deciding name precedence. <see cref="ParameterName"/> is set when the step's name is an in-scope
+/// entity-typed parameter or binder (the subject is that parameter, and <see cref="TargetEntityName"/> is its
+/// entity type). Otherwise the step is a navigation whose reached entity is <see cref="TargetEntityName"/>.
+/// </summary>
+internal sealed record PathRootMetadata(
+    string? ParameterName,
+    string? TargetEntityName) : IAnalysisMetadata;
+
 public sealed record RelationshipLookupMetadata(
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, Relationship>> BySourceEntity
 ) : IAnalysisMetadata {

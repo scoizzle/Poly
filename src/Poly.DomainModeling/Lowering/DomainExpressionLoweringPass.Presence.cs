@@ -83,8 +83,7 @@ public sealed partial class DomainExpressionLoweringPass {
         RelationshipNavigation navigation, Node subject, Node? pending, string? entityName) {
         // A binder root is the parameter, not a dereference; a collection has no singular value; and a
         // navigation to a condition already answers false when its hop is unlinked.
-        if (_parameters.ContainsKey(navigation.RelationshipName)
-            || IsCollectionNav(navigation.RelationshipName)
+        if (IsCollectionNav(navigation.RelationshipName)
             || IsPathPrefixPredicate(navigation.TargetProperty))
             return ValuePresence.Present;
 
@@ -93,16 +92,22 @@ public sealed partial class DomainExpressionLoweringPass {
         var current = subject;
         var hop = (DomainExpression)navigation;
         while (hop is RelationshipNavigation next) {
-            if (_parameters.TryGetValue(next.RelationshipName, out var binder)) {
-                current = binder;
-                entityName = null;
+            var meta = PathMetadata(next);
+            var parameterName = meta?.ParameterName
+                ?? (meta is null && _parameters.ContainsKey(next.RelationshipName) ? next.RelationshipName : null);
+            if (parameterName is not null) {
+                current = ParameterSubject(parameterName);
+                entityName = meta?.TargetEntityName
+                    ?? (_context.ParameterEntityTypes is { } entityTypes
+                        && entityTypes.TryGetValue(parameterName, out var entityType) ? entityType : null);
             }
             else {
                 var member = new Member(current, ResolveNavName(next.RelationshipName));
                 guards.Add(new NotEqual(member, new Constant(null!)));
                 throughHop = true;
                 current = member;
-                entityName = EntityOf(entityName)?.Navigations
+                entityName = meta?.TargetEntityName
+                    ?? EntityOf(entityName)?.Navigations
                         .FirstOrDefault(n => string.Equals(n.Name, next.RelationshipName, StringComparison.Ordinal))?
                         .Target.TypeName
                     ?? ResolveRelationshipTarget(next.RelationshipName);

@@ -74,7 +74,7 @@ public sealed partial class DomainResolver {
             var requireToken = Current;
             Advance(); // consume 'require'
             bool negated = false;
-            if (Current.Kind == TokenKind.Not) {
+            if (Current.Kind == TokenKind.Not && IsNegatedPolicyRequireStart()) {
                 negated = true;
                 Advance();
             }
@@ -138,6 +138,15 @@ public sealed partial class DomainResolver {
     private bool IsPolicyRequireListStart() =>
         Current.Kind == TokenKind.Identifier
         && Peek(1).Kind is TokenKind.Comma or TokenKind.LBrace or TokenKind.Require or TokenKind.When or TokenKind.EndOfFile;
+
+    /// <summary>
+    /// True when <c>not</c> after <c>require</c> negates a named policy/guard (<c>require not P</c>) rather than
+    /// starting an inline guard expression (<c>require not A or B</c>, <c>require not A and B</c>). The lookahead
+    /// keeps the expression parser the one owner of operator precedence (#1526).
+    /// </summary>
+    private bool IsNegatedPolicyRequireStart() =>
+        Peek(1).Kind == TokenKind.Identifier
+        && Peek(2).Kind is TokenKind.Comma or TokenKind.LBrace or TokenKind.Require or TokenKind.When or TokenKind.EndOfFile;
 
     private void ParsePolicy(string name, List<DomainChange> changes) {
         Advance(); // consume 'policy'

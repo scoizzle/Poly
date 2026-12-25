@@ -78,7 +78,7 @@ public sealed class DslExprParityTests {
     [Arguments("a and b or c", true)]
     [Arguments("Age >= 18", true)]
     [Arguments("not x", true)]
-    [Arguments("not a > b", false)]
+    [Arguments("not a > b", true)]
     [Arguments("1 +", false)]
     [Arguments("(1 + 2)", true)]
     [Arguments("(Age + 1) >= 18", true)]
@@ -96,7 +96,6 @@ public sealed class DslExprParityTests {
         await AssertRejects("1 +");
         await AssertRejects("(1 + 2");
         await AssertRejects("1 + + 2");
-        await Assert.That(ProductAccepts("not a > b")).IsFalse();
         await Assert.That(ProductAccepts("a > b > c")).IsFalse();
     }
 }

@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
@@ -140,4 +141,8 @@ public sealed record LoweringContext(
     /// <summary>Enum-typed action parameter map (parameter name → enum type name). Kept separate from the
     /// entity's property map so a hop or quantifier body keeps the action's own enum parameters in scope.</summary>
     internal IReadOnlyDictionary<string, string>? ActionEnumParameterNames { get; init; }
+
+    /// <summary>Analysis path-root metadata inherited by synthesized lowering nodes (a path comparison's
+    /// normalized left path), keyed by the synthesized node. Shared across nested passes.</summary>
+    internal Dictionary<Node, PathRootMetadata>? PathMetadataOverrides { get; init; }
 }

@@ -300,9 +300,11 @@ public static class DataContractJoin {
                 continue;
             if (local.Fact.Span is not { } localSpan)
                 throw new InvalidOperationException("A C# property contract field requires a source span.");
-            if (!local.Fact.Supported) {
-                AddFieldCoverage(local, "contract-property", local.Fact.GapCode ?? "unsupported-type",
-                    localSpan, localField.Origin.Member ?? localField.Name);
+            if (local.Fact.Supported is false && local.Fact.GapCode is "generic-containing-type") {
+                // A generic containing type puts type arguments in the identity, which the map grammar cannot name;
+                // ledger that gap instead of blaming an omission as unmapped-property.
+                AddFieldCoverage(local, "contract-property", local.Fact.GapCode, localSpan,
+                    localField.Origin.Member ?? localField.Name);
                 continue;
             }
             AddCoverage("contract-property", "unmapped-property", localSpan,

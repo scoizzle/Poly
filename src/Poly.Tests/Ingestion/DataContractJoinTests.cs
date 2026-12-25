@@ -526,8 +526,8 @@ public class DataContractJoinTests {
         await Assert.That(joined.Coverage.Select(static entry => (
                 entry.Construct, entry.Code, entry.Span, entry.Member)).SequenceEqual([
             ("contract-property", "generic-containing-type", CSharpSpan(1), "Box<T>.Count"),
-            ("contract-property", "unsupported-csharp-type", CSharpSpan(3), "Ns.Type.Unsupported"),
-        ])).IsTrue().Because("unsupported properties keep their own gap code instead of unmapped-property");
+            ("contract-property", "unmapped-property", CSharpSpan(3), "Ns.Type.Unsupported"),
+        ])).IsTrue().Because("only the generic identity ledgers its gap; other unmapped properties stay unmapped-property");
         await Assert.That(joined.SearchedMembers.Select(static member => (member.Document, member.Member)).SequenceEqual([
             ("src/T.cs", "Box<T>.Count"),
             ("src/T.cs", "Ns.Type.Id"),

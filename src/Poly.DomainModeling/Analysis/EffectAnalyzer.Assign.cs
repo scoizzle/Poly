@@ -4,6 +4,7 @@ using Poly.DomainModeling.Ontology;
 using Action = Poly.DomainModeling.Ontology.Action;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.DomainModeling.Analysis;
@@ -62,6 +63,14 @@ internal sealed partial class EffectAnalyzer {
             context.ReportError(
                 ae,
                 $"Assign effect targets property '{propAccess.Name}' which does not exist on entity '{entity.Name}'.",
+                DomainModelDiagnosticCodes.EffectBinding);
+            return;
+        }
+
+        if (targetProp.Constraints.Any(static c => c is PrefixedConstraint)) {
+            context.ReportError(
+                ae,
+                $"Assign effect targets generated property '{targetProp.Name}': 'prefixed(...)' mints the value at create and it cannot be reassigned.",
                 DomainModelDiagnosticCodes.EffectBinding);
             return;
         }

@@ -1,6 +1,7 @@
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Evolution;
+using Poly.DomainModeling.Lowering;
 using Poly.Extensions.CSharp;
 using Poly.Extensions.Dsl;
 using Poly.Tests.TestHelpers;
@@ -71,6 +72,27 @@ public class PrefixedIdMintingParityTests {
             await Assert.That(new[] { first, second, firstChild, secondChild }.Distinct(StringComparer.Ordinal).Count())
                 .IsEqualTo(4);
         }
+    }
+
+    [Test]
+    public async Task Simulator_CreateSupplyingGeneratedProperty_RefusesAsTypedArgumentFailure() {
+        const string Dsl = """
+            domain Mint
+            uses persistence
+            Item: entity {
+              Id: Text prefixed("item_")
+              Label: Text
+            }
+            """;
+        var (_, _, exec) = EvolvedDomain.Executable(Dsl);
+
+        var outcome = exec.Create("Item", new Dictionary<string, object?> {
+            ["Id"] = "item_supplied",
+            ["Label"] = "a",
+        });
+
+        await Assert.That(outcome.Succeeded).IsFalse();
+        await Assert.That(outcome.Failure?.Kind).IsEqualTo(FailureKind.Argument);
     }
 
     [Test]

@@ -403,12 +403,13 @@ public entity Order {
 | Generated identity | `prefixed("prefix")` | `Id: Text unique prefixed("prop_")` |
 
 `prefixed("prefix")` declares a generated `Text` identity. The prefix must be non-empty; the
-property cannot also be `optional` or carry `default(...)`, and `create` / `create in` must not
-supply its value. At create both the simulator and printed C# mint
-`prefix + Guid.NewGuid().ToString("N")` into the property and surface it on the returned
-instance; the slot is excluded from `Create` parameters, create DTOs and required initializer
-coverage. A non-`Text` type is `DMSEM003`; a conflicting `default` or `optional` is `DMCS001`; an
-explicit initializer is `DMEFF001`.
+property cannot also be `optional`, carry `default(...)`, `pattern(...)` or `equals(...)`, be
+assigned by an action or initial-stage `entry`, or be supplied by `create` / `create in`. Its
+declared `length(...)` must admit `prefix` plus 32 hex characters. At create both the simulator
+and printed C# mint `prefix + Guid.NewGuid().ToString("N")` into the property and surface it on
+the returned instance; the slot is excluded from `Create` parameters, create DTOs and required
+initializer coverage. A non-`Text` type is `DMSEM003`; conflicting constraints or an entry assign
+are `DMCS001`; an explicit initializer or action assign is `DMEFF001`.
 
 `Number` is a 64-bit integer (`long`). A fractional value such as `0.25` is rejected and is not stored as `0`. `1` and an integral JSON number such as `1.0` are accepted. `Decimal` is `decimal` and accepts a fraction. A fractional literal or bound on `Number` is an error that names `Decimal`. A `Decimal` *expression* cannot be stored in `Number` either (`assign N to N + D`): the fraction would be rounded away, so analysis refuses it — see the expression section below.
 

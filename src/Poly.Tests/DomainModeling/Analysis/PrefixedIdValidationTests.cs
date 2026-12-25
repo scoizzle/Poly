@@ -26,6 +26,91 @@ public class PrefixedIdValidationTests {
     }
 
     [Test]
+    public async Task Prefixed_OnEnumProperty_ReportsTypeCompatibilityError() {
+        var codes = ErrorCodes("""
+            domain Ids
+            Color: enum { Red, Green }
+            Item: entity {
+              Id: Color prefixed("p_")
+            }
+            """);
+
+        await Assert.That(codes).Contains(DomainModelDiagnosticCodes.SemanticTypeCompatibility);
+    }
+
+    [Test]
+    public async Task Prefixed_WithLengthTheMintedValueCannotMeet_ReportsSatisfiabilityError() {
+        var codes = ErrorCodes("""
+            domain Ids
+            Item: entity {
+              Id: Text length(1, 10) prefixed("item_")
+            }
+            """);
+
+        await Assert.That(codes).Contains(DomainModelDiagnosticCodes.ConstraintSatisfiability);
+    }
+
+    [Test]
+    public async Task Prefixed_WithLengthThatAdmitsTheMintedValue_IsClean() {
+        const string Poly = """
+            domain Ids
+            Item: entity {
+              Id: Text length(1, 100) prefixed("item_")
+            }
+            """;
+        var changes = new PolyDslParser(Poly).Parse();
+        var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))
+            .ApplyAndAnalyze(changes);
+        var errorCodes = result.Analysis.Diagnostics
+            .Where(d => d.Severity == DiagnosticSeverity.Error)
+            .Select(d => d.Code ?? "")
+            .ToList();
+
+        await Assert.That(errorCodes).IsEmpty();
+    }
+
+    [Test]
+    public async Task Prefixed_WithPattern_ReportsConstraintSatisfiabilityError() {
+        var codes = ErrorCodes("""
+            domain Ids
+            Item: entity {
+              Id: Text prefixed("p_") pattern("^p_[0-9a-f]+$")
+            }
+            """);
+
+        await Assert.That(codes).Contains(DomainModelDiagnosticCodes.ConstraintSatisfiability);
+    }
+
+    [Test]
+    public async Task Prefixed_AssignedByInitialStageEntry_ReportsConstraintSatisfiabilityError() {
+        var codes = ErrorCodes("""
+            domain Ids
+            Item: entity {
+              Id: Text prefixed("p_")
+              Label: Text
+              Open: stage {
+                entry { assign Id to "fixed" }
+              }
+            }
+            """);
+
+        await Assert.That(codes).Contains(DomainModelDiagnosticCodes.ConstraintSatisfiability);
+    }
+
+    [Test]
+    public async Task Prefixed_AssignedByAction_ReportsEffectBindingError() {
+        var codes = ErrorCodes("""
+            domain Ids
+            Item: entity {
+              Id: Text prefixed("p_")
+              Rename: action (v: Text) { assign Id to v }
+            }
+            """);
+
+        await Assert.That(codes).Contains(DomainModelDiagnosticCodes.EffectBinding);
+    }
+
+    [Test]
     public async Task Prefixed_WithDefault_ReportsConstraintSatisfiabilityError() {
         var codes = ErrorCodes("""
             domain Ids

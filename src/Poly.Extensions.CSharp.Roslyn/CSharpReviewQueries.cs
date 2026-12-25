@@ -138,6 +138,7 @@ public static class CSharpReviewQueries {
             FailIfUnreadable(request, ledger);
             var target = ResolveSymbol(compilation, trees, symbol.Trim(), request, cancellationToken);
             var hits = new List<CSharpReferenceHit>();
+            var names = BindableNames(target, trees, cancellationToken);
             if (target.DeclaringSyntaxReferences.IsEmpty)
                 hits.Add(new(MetadataFileName(target, request), 0, 0, 0, 0, "declaration (metadata)", target.Name, null));
             foreach (var declaration in target.DeclaringSyntaxReferences) {
@@ -159,7 +160,7 @@ public static class CSharpReviewQueries {
                                 AddHit(hits, attribute.Name.GetLocation(), "call", attribute.Name.ToString(),
                                     EnclosingMember(compilation, attribute.Name.GetLocation()));
                             break;
-                        case SimpleNameSyntax name when name.Parent is not AttributeSyntax:
+                        case SimpleNameSyntax name when name.Parent is not AttributeSyntax && names.Contains(name.Identifier.ValueText):
                             var info = model.GetSymbolInfo(name, cancellationToken);
                             var found = info.Symbol;
                             if (found is null || !SameSymbol(found, target))
@@ -187,7 +188,7 @@ public static class CSharpReviewQueries {
                                 AddHit(hits, initializer.ThisOrBaseKeyword.GetLocation(), "call",
                                     initializer.ThisOrBaseKeyword.ValueText, EnclosingMember(compilation, initializer.ThisOrBaseKeyword.GetLocation()));
                             break;
-                        case ElementAccessExpressionSyntax element when target is IPropertySymbol:
+                        case ElementAccessExpressionSyntax element when target is IPropertySymbol { Parameters.IsEmpty: false }:
                             if (model.GetSymbolInfo(element, cancellationToken).Symbol is IPropertySymbol indexer
                                 && SameSymbol(indexer, target))
                                 AddHit(hits, element.ArgumentList.GetLocation(), "call", "[]",
@@ -234,6 +235,31 @@ public static class CSharpReviewQueries {
             foreach (var item in metadata)
                 item.Dispose();
         }
+    }
+
+    /// <summary>
+    /// The identifier texts a simple name bound to <paramref name="target"/> can carry, so only those names are bound
+    /// rather than every name in the package. A name binds to a symbol of its own spelling, with three exceptions kept
+    /// here: a constructor's type name, an alias (which binds to what it aliases), and the contextual keywords that bind
+    /// to a type (<c>var</c>, <c>dynamic</c>, <c>nint</c>, <c>nuint</c>).
+    /// </summary>
+    private static HashSet<string> BindableNames(ISymbol target, IReadOnlyList<SyntaxTree> trees, CancellationToken cancellationToken) {
+        var names = new HashSet<string>(StringComparer.Ordinal) { target.Name };
+        if (target is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { } owner })
+            names.Add(owner.Name);
+        if (target is ITypeSymbol)
+            names.UnionWith(["var", "dynamic", "nint", "nuint"]);
+        foreach (var tree in trees) {
+            cancellationToken.ThrowIfCancellationRequested();
+            var usings = tree.GetRoot(cancellationToken)
+                .DescendantNodes(static node => node is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+                .OfType<UsingDirectiveSyntax>();
+            foreach (var directive in usings) {
+                if (directive.Alias is { } alias)
+                    names.Add(alias.Name.Identifier.ValueText);
+            }
+        }
+        return names;
     }
 
     private static void FailIfUnreadable(SourcePackageRequest request, IReadOnlyList<CoverageLedgerEntry> ledger) {
@@ -368,6 +394,9 @@ public static class CSharpReviewQueries {
         foreach (var tree in trees) {
             var model = compilation.GetSemanticModel(tree);
             foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
+                // A local's declared symbol binds its whole method body: skip a declaration whose name cannot match.
+                if (DeclaredName(node) is { } declared && !MayMatchName(declared, query))
+                    continue;
                 var symbols = DeclaredSymbols(node, model, cancellationToken);
                 foreach (var symbol in symbols) {
                     if (symbol is not null && seen.Add(symbol))
@@ -375,7 +404,8 @@ public static class CSharpReviewQueries {
                 }
             }
         }
-        var matches = candidates.Where(symbol => Matches(symbol, query)).ToList();
+        // A parameter's minimally qualified form can end with its default value, so parameters are always compared in full.
+        var matches = candidates.Where(symbol => (symbol is IParameterSymbol || MayMatch(symbol, query)) && Matches(symbol, query)).ToList();
         List<ISymbol>? metadataCandidates = null;
         if (matches.Count == 0) {
             var metadataSeen = new HashSet<ISymbol>(SymbolEqualityComparer.Default);
@@ -385,9 +415,24 @@ public static class CSharpReviewQueries {
                 if (compilation.GetAssemblyOrModuleSymbol(reference) is IAssemblySymbol assembly)
                     CollectMetadataSymbols(assembly.GlobalNamespace, metadataSeen, metadataCandidates);
             }
-            matches = metadataCandidates.Where(symbol => Matches(symbol, query)).ToList();
+            matches = metadataCandidates.Where(symbol => MayMatch(symbol, query) && Matches(symbol, query)).ToList();
         }
         if (matches.Count == 0) {
+            if (query.Contains('.')) {
+                // The prefilters above skipped declarations that cannot match; unresolved qualified queries still
+                // score every declared symbol so near-match hints stay complete.
+                foreach (var tree in trees) {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var model = compilation.GetSemanticModel(tree);
+                    foreach (var node in tree.GetRoot(cancellationToken).DescendantNodes()) {
+                        var symbols = DeclaredSymbols(node, model, cancellationToken);
+                        foreach (var symbol in symbols) {
+                            if (symbol is not null && seen.Add(symbol))
+                                candidates.Add(symbol);
+                        }
+                    }
+                }
+            }
             IEnumerable<ISymbol> pool = metadataCandidates is null ? candidates : candidates.Concat(metadataCandidates);
             throw new SymbolNotFoundException(query, MissingSymbolCandidates(query, pool));
         }
@@ -540,6 +585,46 @@ public static class CSharpReviewQueries {
         }
         return previous[right.Length];
     }
+    /// <summary>
+    /// A cheap necessary condition for <see cref="Matches"/> on any symbol but a parameter, so the display strings are
+    /// built only for symbols that can match. Every form <see cref="Matches"/> compares for a namespace, type or member
+    /// ends with the symbol's name (a constructor's: its own or its type's) or with <c>)</c>, <c>]</c>, <c>&gt;</c> or
+    /// <c>?</c>, except a special type's, which is its keyword (<c>string</c>), so a special type is always compared.
+    /// </summary>
+    private static bool MayMatch(ISymbol symbol, string query) =>
+        symbol is ITypeSymbol { SpecialType: not SpecialType.None }
+        || MayMatchName(symbol.Name, query)
+        || symbol is IMethodSymbol { MethodKind: MethodKind.Constructor, ContainingType: { } owner } && MayMatchName(owner.Name, query);
+
+    /// <summary>
+    /// Whether a symbol named <paramref name="name"/>, whose every form ends with that name (after a dot, a space, an
+    /// <c>@</c> or nothing) or with <c>)</c>, <c>]</c>, <c>&gt;</c> or <c>?</c>, can match <paramref name="query"/>. A
+    /// query ending in one of those is always compared in full; otherwise the query is a form or a dot-separated suffix
+    /// of one, so it is the name, ends with the name after one of those separators, or the name ends with a dot and the
+    /// query.
+    /// </summary>
+    private static bool MayMatchName(string name, string query) {
+        if (name.Length == 0 || query is [.., ')' or ']' or '>' or '?'])
+            return true;
+        if (query.Length > name.Length)
+            return query.EndsWith(name, StringComparison.Ordinal) && query[^(name.Length + 1)] is '.' or ' ' or '@'
+                || name.EndsWith("." + query, StringComparison.Ordinal);
+        return string.Equals(query, name, StringComparison.Ordinal) || name.EndsWith("." + query, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// The name a field, local, local function or parameter declaration declares, when every form of its symbol ends with
+    /// that name or with <c>)</c>; null for any other node, and for a parameter with a default value or attributes, whose
+    /// minimally qualified form can end with the value (<c>int? t = null</c>).
+    /// </summary>
+    private static string? DeclaredName(SyntaxNode node) => node switch {
+        VariableDeclaratorSyntax variable => variable.Identifier.ValueText,
+        SingleVariableDesignationSyntax designation => designation.Identifier.ValueText,
+        ForEachStatementSyntax forEach => forEach.Identifier.ValueText,
+        LocalFunctionStatementSyntax local => local.Identifier.ValueText,
+        ParameterSyntax { Default: null, AttributeLists.Count: 0 } parameter => parameter.Identifier.ValueText,
+        _ => null,
+    };
 
     private static bool Matches(ISymbol symbol, string query) {
         var forms = new List<string> {

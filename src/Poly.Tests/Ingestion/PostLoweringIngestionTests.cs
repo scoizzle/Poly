@@ -21,15 +21,15 @@ public class PostLoweringIngestionTests {
         new("Demo", language, "/work", null, [new SourceDocument("pkg.pkb", new string('a', 64))]);
 
     private sealed class StampTypes(Dictionary<Node, ITypeDefinition> types, List<string>? passOrder = null,
-        List<CoverageLedgerEntry>? ledger = null, string? addedCode = null) : INodeAnalyzer {
-        public string PassName => "StampTypes";
+        IReadOnlyList<CoverageLedgerEntry>? published = null, string passName = "StampTypes") : INodeAnalyzer {
+        public string PassName => passName;
 
         public void Analyze(AnalysisContext context, Node node) {
             passOrder?.Add(PassName);
             foreach (var (typed, type) in types)
                 context.SetResolvedType(typed, type);
-            if (addedCode is not null)
-                ledger?.Add(new(CoverageEntryKind.ConstructNotWalked, "construct", addedCode, "pkg.pkb"));
+            if (published is not null)
+                CoverageLedgerMetadata.Append(context, published);
         }
     }
 
@@ -45,21 +45,75 @@ public class PostLoweringIngestionTests {
     public async Task Ingest_RunsContributedAnalyzers_RecordsFactsFromSites_AndCountsMembers() {
         var (root, assignment, value, target) = AssignmentTree(Number, Text);
         var passOrder = new List<string>();
-        var ledger = new List<CoverageLedgerEntry>();
+        var inputLedger = new List<CoverageLedgerEntry>();
+        var published = new[] {
+            new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "construct", "X1", "pkg.pkb",
+                new SourceSpan("pkg.pkb", 3, 1, 3, 2)),
+        };
         var sites = new Dictionary<(NodeId, bool), ConversionSite> {
             [(assignment.Id, true)] = new("assignment", new SourceSpan("pkg.pkb", 2, 1, 2, 5), "PKG.P"),
         };
         var result = PostLoweringIngestion.Ingest(
-            root, OracleTypeSystem.Shared, [new StampTypes(new() { [value] = Text, [target] = Number }, passOrder, ledger, "X1")],
-            sites, Package(), "demo@1", ledger, members: coverage => coverage.Entries.Count == 1 ? 3 : 0);
+            root, OracleTypeSystem.Shared, [new StampTypes(new() { [value] = Text, [target] = Number }, passOrder, published)],
+            sites, Package(), "demo@1", inputLedger, members: coverage => coverage.Entries.Count == 1 ? 3 : 0);
 
         var fact = result.Conversions.Single();
         await Assert.That((fact.Language, fact.SourceType, fact.TargetType, fact.Site, fact.Member))
             .IsEqualTo(("demo", "VARCHAR2(10)", "NUMBER", "assignment", "PKG.P"));
         await Assert.That((fact.Span.Line, fact.Span.Column, fact.Span.EndLine, fact.Span.EndColumn)).IsEqualTo((2, 1, 2, 5));
         await Assert.That(passOrder.SequenceEqual(["StampTypes"])).IsTrue();
+        await Assert.That(inputLedger).IsEmpty();
         await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code).SequenceEqual(["X1"])).IsTrue();
         await Assert.That((result.Totals.Members, result.Totals.MembersCovered)).IsEqualTo((3, 3));
+    }
+
+    [Test]
+    public async Task Ingest_PublishesAnalyzerLedgerMetadataOnceAndLeavesTheSeedLedgerUnchanged() {
+        var (root, assignment, _, _) = AssignmentTree(Number, Text);
+        var seed = new List<CoverageLedgerEntry> {
+            new(CoverageEntryKind.DocumentNotRead, "document", "seed", "other.pkb"),
+        };
+        var snapshot = seed.ToArray();
+        var published = new List<CoverageLedgerEntry> {
+            new(CoverageEntryKind.ConstructNotWalked, "construct", "X2", "pkg.pkb", new SourceSpan("pkg.pkb", 4, 1, 4, 2)),
+            new(CoverageEntryKind.ConstructNotWalked, "construct", "X1", "pkg.pkb", new SourceSpan("pkg.pkb", 3, 1, 3, 2)),
+        };
+        var sites = new Dictionary<(NodeId, bool), ConversionSite> {
+            [(assignment.Id, true)] = new("assignment", new SourceSpan("pkg.pkb", 2, 1, 2, 5)),
+        };
+        var stamp = () => new StampTypes(new() { [assignment.Value] = Text, [assignment.Destination] = Number },
+            passOrder: null, published: published);
+
+        var first = PostLoweringIngestion.Ingest(root, OracleTypeSystem.Shared, [stamp()], sites,
+            Package(), "demo@1", seed, members: _ => 0);
+        var second = PostLoweringIngestion.Ingest(root, OracleTypeSystem.Shared, [stamp()], sites,
+            Package(), "demo@1", seed, members: _ => 0);
+
+        await Assert.That(seed).IsEquivalentTo(snapshot);
+        await Assert.That(published.Count).IsEqualTo(2);
+        await Assert.That(first.Coverage.Entries.Select(static entry => entry.Code).SequenceEqual(["seed", "X1", "X2"])).IsTrue();
+        await Assert.That(first.Coverage.Entries).IsEquivalentTo(second.Coverage.Entries);
+    }
+
+    [Test]
+    public async Task Ingest_TwoAnalyzersPublishingCoverageLedgers_KeepsBothEntries() {
+        var (root, assignment, value, target) = AssignmentTree(Number, Text);
+        var first = new StampTypes(new() { [value] = Text, [target] = Number }, published: [
+            new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "construct", "A1", "pkg.pkb",
+                new SourceSpan("pkg.pkb", 3, 1, 3, 2)),
+        ]);
+        var second = new StampTypes(new(), passName: "PublishSecond", published: [
+            new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "construct", "B1", "pkg.pkb",
+                new SourceSpan("pkg.pkb", 4, 1, 4, 2)),
+        ]);
+        var sites = new Dictionary<(NodeId, bool), ConversionSite> {
+            [(assignment.Id, true)] = new("assignment", new SourceSpan("pkg.pkb", 2, 1, 2, 5)),
+        };
+
+        var result = PostLoweringIngestion.Ingest(root, OracleTypeSystem.Shared, [first, second], sites,
+            Package(), "demo@1", [], members: _ => 0);
+
+        await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code).SequenceEqual(["A1", "B1"])).IsTrue();
     }
 
     [Test]
@@ -248,6 +302,29 @@ public class PostLoweringIngestionTests {
         var members = new HashSet<string> { member };
         await Assert.That(failure.Ingest(unsoundMembers: members).Failures.Single().Traits.HasFlag(FailurePathTraits.UnsoundRegion)).IsTrue();
         await Assert.That(failure.IngestPackage(unsoundMembers: members).Result.Failures.Single().Traits.HasFlag(FailurePathTraits.UnsoundRegion)).IsTrue();
+    }
+
+    [Test]
+    public async Task IngestAndIngestPackage_BoundaryCandidateWithoutASite_IsOneTreeUnsitedEntryAndNoBoundaryFact() {
+        using var fixture = new RoslynFixture("""
+            namespace System.Data.Common { public class DbCommand { public string CommandText { get; set; } = ""; } }
+            namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "BEGIN PKG.PROC(); END;"; } } }
+            """);
+        var candidateNode = Descendants(fixture.Document.Root).OfType<Assignment>().Single();
+        var sites = new Dictionary<(NodeId Node, bool IsImplicit), ConversionSite>(fixture.Document.Sites);
+        await Assert.That(sites.Remove((candidateNode.Id, true))).IsTrue();
+        var single = fixture.Ingest(sites: sites);
+        var package = fixture.IngestPackage(sites: sites);
+
+        await Assert.That(single.BoundaryCandidates).IsEmpty();
+        await Assert.That(package.Result.BoundaryCandidates).IsEmpty();
+        var singleEntry = single.Coverage.Entries.Single(static entry => entry.Construct.StartsWith("boundary-node:", StringComparison.Ordinal));
+        var packageEntry = package.Result.Coverage.Entries.Single(static entry => entry.Construct.StartsWith("boundary-node:", StringComparison.Ordinal));
+        await Assert.That((singleEntry.Kind, singleEntry.Construct, singleEntry.Code, singleEntry.Document))
+            .IsEqualTo((CoverageEntryKind.ConstructNotWalked, "boundary-node:Assignment",
+                PostLoweringIngestion.TreeUnsitedCode, "A.cs"));
+        await Assert.That(packageEntry).IsEqualTo(singleEntry);
+        await Assert.That(single.Coverage.Entries.Count(static entry => entry.Construct == "boundary-node:Assignment")).IsEqualTo(1);
     }
 
     private static (Node Root, PlSqlContractFieldNode Node) ContractTree(SourceLocation? location, string? document = "pkg.pkb") {

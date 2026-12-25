@@ -3,8 +3,8 @@
   "mcp": {
     "poly-local": {
       "type": "local",
-      // Or ["bun", "x", "my-mcp-command"]
-      "command": ["dotnet", "run", "--project", "./src/Poly/Poly.csproj", "--", "mcp"],
+      // Builds only when sources changed, then runs the built host (no `dotnet run` check per launch).
+      "command": ["./scripts/poly-mcp.sh"],
       "enabled": true
     }
   }

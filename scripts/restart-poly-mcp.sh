@@ -11,13 +11,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 echo "== Building poly (the only MCP host: poly mcp) =="
+started=$(date +%s)
 dotnet build src/Poly/Poly.csproj -v q
+# scripts/poly-mcp.sh then starts this build without rebuilding (an edit made during it still counts).
+touch -d "@$started" src/Poly/bin/Debug/net11.0/.poly-mcp-built
 
 echo "== Killing running MCP host processes =="
-# The opencode launcher, `dotnet run --project ... src/Poly/Poly.csproj -- mcp`.
-# The literal `-- mcp` suffix keeps a `poly check` dev run out of the match.
+# The former opencode launcher, `dotnet run --project ... src/Poly/Poly.csproj -- mcp`, for
+# sessions started before scripts/poly-mcp.sh. The literal `-- mcp` suffix keeps a
+# `poly check` dev run out of the match.
 pkill -9 -f 'dotnet run --project [^ ]*src/Poly/Poly.csproj -- mcp' 2>/dev/null || true
-# The compiled host — a tight pattern so it also catches orphaned instances left
+# The compiled host (scripts/poly-mcp.sh runs `dotnet .../Poly/bin/.../Poly.dll mcp`) — a tight pattern so it also catches orphaned instances left
 # over from earlier sessions (PPID 1, spinning). The `Poly/bin` anchor plus the
 # `$` keeps an installed `poly mcp` tool from a different client out of it.
 # The compiled binary path is unchanged since slice 14, so a host started from

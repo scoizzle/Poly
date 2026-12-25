@@ -356,8 +356,9 @@ public sealed partial class DomainResolver {
     private void ParsePropertyTail(string propertyName, string typeName, List<DomainChange> changes) {
         var termKeywords = new HashSet<string>(StringComparer.Ordinal);
         while (IsConstraint(Current.Kind)
+               || IsPrefixedConstraint()
                || (Current.Kind == TokenKind.Identifier && PeekIs(TokenKind.LParen))) {
-            if (IsConstraint(Current.Kind)) {
+            if (IsConstraint(Current.Kind) || IsPrefixedConstraint()) {
                 var constraint = ParseConstraint(typeName);
                 if (constraint is not null) {
                     changes.Add(new AddConstraintToPropertyChange(

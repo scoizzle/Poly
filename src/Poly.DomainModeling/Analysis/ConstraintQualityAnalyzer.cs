@@ -42,9 +42,51 @@ internal sealed class ConstraintQualityAnalyzer : INodeAnalyzer {
         ValidatePatternSyntax(context, property, constraints);
         ValidateEqualitySatisfiability(context, property, constraints);
         ValidateJointConstraintSatisfiability(context, property, constraints);
+        ValidatePrefixedConstraint(context, property, constraints);
         ValidateConstraintTypeCompatibility(context, property, constraints);
         ValidateDefaultWithinConstraints(context, property, constraints);
         NoteUnprojectedStorageConstraints(context, property, constraints);
+    }
+
+    /// <summary>
+    /// <c>prefixed("…")</c> is a create-time minted Text identity: it requires a text type, a
+    /// non-empty prefix, and cannot be combined with a default or optional marker.
+    /// </summary>
+    private static void ValidatePrefixedConstraint(
+        AnalysisContext context, Property property, IReadOnlyList<Constraint> constraints) {
+        var prefixed = constraints.OfType<PrefixedConstraint>().ToList();
+        if (prefixed.Count == 0) return;
+
+        foreach (var p in prefixed) {
+            if (p.Prefix.Length == 0) {
+                context.ReportError(
+                    property,
+                    $"Property '{property.Name}' has a PrefixedConstraint with an empty prefix; prefixed(...) requires a non-empty prefix.",
+                    DomainModelDiagnosticCodes.ConstraintSatisfiability);
+            }
+        }
+
+        var resolved = context.GetMetadata<ResolvedTypeReferenceMetadata>(property.Type);
+        if (resolved?.Type is PrimitiveType { Semantics: var semantics } && semantics is not PrimitiveSemantics.Text) {
+            context.ReportError(
+                property,
+                $"Property '{property.Name}' has a PrefixedConstraint but its type '{property.Type.TypeName}' does not resolve to a text type.",
+                DomainModelDiagnosticCodes.SemanticTypeCompatibility);
+        }
+
+        if (constraints.Any(static c => c is DefaultValueConstraint)) {
+            context.ReportError(
+                property,
+                $"Property '{property.Name}' cannot combine 'prefixed(...)' with 'default(...)': the generated value is minted at create, not defaulted.",
+                DomainModelDiagnosticCodes.ConstraintSatisfiability);
+        }
+
+        if (constraints.Any(static c => c is OptionalConstraint)) {
+            context.ReportError(
+                property,
+                $"Property '{property.Name}' cannot combine 'prefixed(...)' with 'optional': a generated value is always minted at create.",
+                DomainModelDiagnosticCodes.ConstraintSatisfiability);
+        }
     }
 
     /// <summary>

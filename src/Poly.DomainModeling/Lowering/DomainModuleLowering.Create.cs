@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -8,6 +9,7 @@ using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Meaning;
+using Poly.Interpretation;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -77,6 +79,8 @@ public sealed partial class DomainModuleLowering {
         var filledName = CreateInWiring.FilledNavigationName(metadata, entity.Name, rel.Name);
 
         foreach (var slot in CreateSlotsOf(targetEntity, metadata)) {
+            if (slot.Kind == CreateSlotKind.Generated)
+                continue;
             if (slot is { IsSelfNavigation: true, Shape: not CreateSlotShape.Scalar }) {
                 // Self-rel slot. A self collection (including `rel` when it is a
                 // collection) starts empty; a singular self-nav wires `this` only as
@@ -261,6 +265,8 @@ public sealed partial class DomainModuleLowering {
         var slots = new List<CreateSlot>();
         var filledName = CreateInWiring.FilledNavigationName(analysis, source.Name, relationshipName);
         foreach (var slot in CreateSlotsOf(target, analysis)) {
+            if (slot.Kind == CreateSlotKind.Generated)
+                continue;
             if (slot is { IsSelfNavigation: true, Shape: not CreateSlotShape.Scalar })
                 continue;
             if (string.Equals(slot.Name, filledName, StringComparison.Ordinal))
@@ -431,6 +437,50 @@ public sealed partial class DomainModuleLowering {
     }
 
     /// <summary>
+    /// A generated identity slot: the factory mints <c>prefix + Guid.NewGuid().ToString("N")</c>
+    /// into the effective-value local before construction and checks the property's other
+    /// value constraints on it. The value is not a caller parameter.
+    /// </summary>
+    private static Node AppendGeneratedSlot(
+        Entity entity, Domain domain, INodeMetadataProvider analysis,
+        CreateSlot slot, List<Node> checks, List<Node> locals) {
+        var prop = entity.Properties.First(p =>
+            string.Equals(p.Name, slot.Name, StringComparison.Ordinal));
+        var prefix = prop.Constraints.OfType<PrefixedConstraint>().FirstOrDefault()?.Prefix
+            ?? throw new InvalidOperationException(
+                $"Generated create slot '{entity.Name}.{slot.Name}' has no PrefixedConstraint.");
+        var local = new Variable(EffectiveLocalName(slot.Name));
+        locals.Add(local);
+        checks.Add(new Assignment(local, MintPrefixedId(prefix)));
+
+        var resultType = new NamedTypeReference("DomainResult",
+            TypeArguments: [new NamedTypeReference(entity.Name)]);
+        Node Guard(ConstraintCheckWriter.Check check) =>
+            BuiltinConstraintCompiler.Claims(check.Kind)
+                ? BuiltinConstraintCompiler.CreateGuard(entity.Name, slot.Name, check)
+                : new IfStatement(
+                    check.GuardedCondition,
+                    new Block([FailureLowering.Return(
+                        resultType, ConstraintCheckWriter.FailureSpec(check, entity.Name, slot.Name))]));
+        foreach (var check in BuiltinConstraintCompiler.Checks(
+                     entity, prop, domain, analysis,
+                     ConstraintCheckWriter.ConstraintCheckStyle.Create,
+                     local, nullableValue: false, includeRequired: false))
+            checks.Add(Guard(check));
+        return local;
+    }
+
+    /// <summary>The create-time mint expression: <c>string.Concat(prefix, Guid.NewGuid().ToString("N"))</c>.</summary>
+    private static Node MintPrefixedId(string prefix) =>
+        new Invoke(
+            new Member(TypeReference.To<string>(), "Concat"),
+            new Constant(prefix),
+            new Invoke(
+                new Member(
+                    new Invoke(new Member(TypeReference.To<Guid>(), "NewGuid")), "ToString"),
+                new Constant("N")));
+
+    /// <summary>
     /// A <c>many</c> create argument's elements (#564): a null element is refused as <c>Required</c> on the collection, so a
     /// policy that counts the collection cannot be satisfied by a null and no null reaches the stored list, where the next
     /// read of an element would throw. It runs in the lowered <c>Create</c>, so the printed class and the interpreter refuse
@@ -522,6 +572,13 @@ public sealed partial class DomainModuleLowering {
         // can fail, so they run in the result-returning __EnterInitialStage, which Create calls (L-04a, #825).
         var bodyNodes = new List<Node>();
         foreach (var slot in esm.CreateSlots) {
+            if (slot.Kind == CreateSlotKind.Generated) {
+                var generatedParam = ConstructorParameter(slot, domain, metadata);
+                ctorParams.Add(generatedParam);
+                bodyNodes.Add(ConstructorAssignment(slot, generatedParam));
+                ctorArgs.Add(AppendGeneratedSlot(entity, domain, metadata, slot, constraintChecks, slotLocals));
+                continue;
+            }
             var parameter = CreateSlotParameter(slot, domain, metadata);
             createParams.Add(parameter);
             var ctorParam = ConstructorParameter(slot, domain, metadata);

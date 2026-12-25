@@ -22,6 +22,7 @@ internal sealed class CoreConstraintApplicability(ITypeSystem domain) : IConstra
     public bool Applies(Constraint constraint, ITypeDefinition propertyType) => constraint switch {
         RangeConstraint => domain.Spell(propertyType) is "Number" or "Int32" or "Float32" or "Float" or "Decimal",
         LengthConstraint or PatternConstraint => domain.Spell(propertyType) is "Text",
+        PrefixedConstraint => domain.Spell(propertyType) is "Text",
         _ => true
     };
 }

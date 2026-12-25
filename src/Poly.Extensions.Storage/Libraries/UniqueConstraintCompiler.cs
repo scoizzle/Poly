@@ -46,7 +46,10 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         // Defaulted property (its default applied), the parameter of an Optional one.
         var created = request.ParameterOn("Create");
         var parameter = created ?? new Parameter(parameterName, text);
-        var value = created is null ? parameter : DomainModuleLowering.CreateValueOf(request.Property, created);
+        // A generated slot has no caller parameter: its effective-value local is minted in Create.
+        var value = EntityStructureFacts.SlotKindFor(request.Property) is CreateSlotKind.Generated
+            ? DomainModuleLowering.CreateValueOf(request.Property, parameter)
+            : created is null ? parameter : DomainModuleLowering.CreateValueOf(request.Property, created);
         // The port value is the value itself for a Text and its string form otherwise. A slot's
         // parameter is `T?`; the presence guard below narrows it to `T`, so the argument is clean
         // and no nullable value is dereferenced (#634).

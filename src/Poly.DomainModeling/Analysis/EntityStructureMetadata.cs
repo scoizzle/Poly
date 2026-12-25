@@ -116,6 +116,9 @@ public enum CreateSlotKind {
 
     /// <summary>Null is stored as null.</summary>
     Optional,
+
+    /// <summary>Not a caller parameter: the factory mints a prefixed identity at create.</summary>
+    Generated,
 }
 
 /// <summary>The member a create slot stands for.</summary>

@@ -270,7 +270,7 @@ public class PolyConversionsToolTests {
                 }));
         });
 
-        var input = new PackageInput("App.csproj") { Within = codeRoot };
+        var input = new PackageInput("App.csproj") { Within = codeRoot, Framework = "net11.0" };
         var (language, request) = await input.ToRequestAsync(default);
         await Assert.That(language).IsEqualTo("csharp");
         await Assert.That(string.Join(' ', request.Documents)).IsEqualTo("src/a.cs");
@@ -280,10 +280,10 @@ public class PolyConversionsToolTests {
         await Assert.That(request.Options[RoslynCSharpFrontEnd.GlobalUsingsOption]).IsEqualTo("System.Collections.Generic");
         await Assert.That(request.Options[RoslynCSharpFrontEnd.OutputKindOption]).IsEqualTo("library");
 
-        var answer = await Answer(codeRoot, Request("App.csproj"));
+        var answer = await Answer(codeRoot, Request("App.csproj") with { Framework = "net11.0" });
 
         await Assert.That(calls.Count).IsEqualTo(2);
-        await Assert.That(calls.All(call => call.Project == Path.Combine(codeRoot.FullPath, "App.csproj") && call.Framework is null)).IsTrue();
+        await Assert.That(calls.All(call => call.Project == Path.Combine(codeRoot.FullPath, "App.csproj") && call.Framework == "net11.0")).IsTrue();
         await Assert.That((int)answer["coverage"]!["totals"]!["documents"]!).IsEqualTo(1);
         await Assert.That(answer["coverage"]!["entries"]!.AsArray().All(static entry =>
             (string?)entry!["code"] is not "CS0103" and not "CS0246" and not "CS8632")).IsTrue()
@@ -325,6 +325,58 @@ public class PolyConversionsToolTests {
     }
 
     [Test]
+    public async Task Project_WithOptIn_GeneratorAndAdditionalFiles_AreLimitedToTheRoot() {
+        var outer = Tree(("secret.txt", "secret"), ("gen/outside.dll", "x"), ("root/App.csproj", "<Project />"), ("root/a.cs", "class C { }"), ("root/notes.txt", "notes"), ("root/gen.dll", "x"));
+        var root = Path.Combine(outer, "root");
+        var separator = Path.PathSeparator;
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (_, _, _, _) =>
+            Task.FromResult(new ProjectEvaluation(["a.cs"], [], new Dictionary<string, string> {
+                [CompilationSettings.SourceGeneratorsOption] = string.Join(separator, Path.Combine(root, "gen.dll"), Path.Combine(outer, "gen", "outside.dll")),
+                [CompilationSettings.AdditionalFilesOption] = string.Join(separator, Path.Combine(root, "notes.txt"), Path.Combine(outer, "secret.txt")),
+            })));
+
+        var (_, request) = await new PackageInput("App.csproj") { Within = codeRoot }.ToRequestAsync(default);
+
+        await Assert.That(request.Options[CompilationSettings.SourceGeneratorsOption]).IsEqualTo(Path.Combine(root, "gen.dll"));
+        await Assert.That(request.Options[CompilationSettings.AdditionalFilesOption]).IsEqualTo(Path.Combine(root, "notes.txt"));
+        await Assert.That(request.Options["ExcludedInputs"]).IsEqualTo("source-generator;additional-file");
+    }
+
+    [Test]
+    public async Task Project_WithOptIn_OutsideGeneratorAndAdditionalFiles_AreSkippedAndLedgered() {
+        var outer = Tree(("secret.txt", "secret"), ("outside.dll", "x"), ("root/App.csproj", "<Project />"), ("root/a.cs", "class C { }"));
+        var root = Path.Combine(outer, "root");
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (_, _, _, _) =>
+            Task.FromResult(new ProjectEvaluation(["a.cs"], [], new Dictionary<string, string> {
+                [CompilationSettings.SourceGeneratorsOption] = Path.Combine(outer, "outside.dll"),
+                [CompilationSettings.AdditionalFilesOption] = Path.Combine(outer, "secret.txt"),
+            })));
+
+        var answer = await Answer(codeRoot, Request("App.csproj"));
+
+        var entries = answer["coverage"]!["entries"]!.AsArray();
+        await Assert.That(entries.Any(static entry =>
+            (string)entry!["construct"]! == "source-generator" && (string)entry["code"]! == "outside-root")).IsTrue().Because(answer.ToJsonString());
+        await Assert.That(entries.Any(static entry =>
+            (string)entry!["construct"]! == "additional-file" && (string)entry["code"]! == "outside-root")).IsTrue().Because(answer.ToJsonString());
+        await Assert.That(entries.Any(static entry => (string)entry!["code"]! == "load-failed")).IsFalse();
+    }
+
+    [Test]
+    public async Task Project_WithOptIn_SymlinkToProject_IsJudgedByItsTarget() {
+        if (OperatingSystem.IsWindows())
+            return; // creating a link there needs a privilege
+        var outer = Tree(("secret.cs", "class S { }"), ("root/App.csproj", "<Project />"), ("root/a.cs", "class C { }"));
+        var root = Path.Combine(outer, "root");
+        File.CreateSymbolicLink(Path.Combine(root, "b.cs"), "App.csproj");
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (project, _, _, _) =>
+            Task.FromResult(new ProjectEvaluation(["a.cs"], [], new())));
+
+        await Assert.That(await RefusalOf(new CodeRoot(root), Request("b.cs"))).IsEqualTo("PATH_REFUSED");
+        await Assert.That(await RefusalOf(codeRoot, Request("b.cs"))).IsNull();
+    }
+
+    [Test]
     public async Task Tool_PublishesItsContract() {
         var tool = ConversionsMcpTool.Create(static (_, _) => throw new InvalidOperationException());
 
@@ -333,8 +385,14 @@ public class PolyConversionsToolTests {
             .IsEqualTo(("poly_conversions", true, false, true));
         await Assert.That(string.Join(' ', ArgumentSpecCatalog.Map(published.Name, published.InputSchema)
             .Select(static argument => $"{argument.Name}{(argument.Required ? "!" : "")}:{string.Join('|', argument.JsonTypes.Order(StringComparer.Ordinal))}")))
-            .IsEqualTo("path!:string language:null|string schema:array|null lengthSemantics:null|string implicitOnly:boolean category:array|null trait:array|null site:array|null "
+            .IsEqualTo("path!:string language:null|string framework:null|string schema:array|null lengthSemantics:null|string implicitOnly:boolean category:array|null trait:array|null site:array|null "
                 + "from:null|string to:null|string limit:integer|null cursor:null|string");
         await Assert.That(PolySurfaceTools.McpTools().Select(static own => own.ProtocolTool.Name)).DoesNotContain(published.Name);
+
+        var evaluating = ConversionsMcpTool.Create(static (_, _) => throw new InvalidOperationException(), allowProjectEvaluation: true).ProtocolTool;
+        await Assert.That((evaluating.Annotations!.ReadOnlyHint, evaluating.Annotations.IdempotentHint, evaluating.Annotations.OpenWorldHint))
+            .IsEqualTo((false, false, true));
+        await Assert.That(evaluating.Description).Contains("build targets");
+        await Assert.That(evaluating.Description).Contains("outside the code root");
     }
 }

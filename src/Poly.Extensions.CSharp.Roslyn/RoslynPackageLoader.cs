@@ -33,6 +33,8 @@ internal static class RoslynPackageLoader {
         var trees = new List<SyntaxTree>();
         foreach (var unsupported in settings.UnsupportedDocuments)
             ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.DocumentNotRead, "razor", "unsupported", unsupported));
+        foreach (var excluded in settings.ExcludedInputs)
+            ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, excluded, "outside-root"));
         foreach (var path in request.Documents) {
             cancellationToken.ThrowIfCancellationRequested();
             byte[] bytes;

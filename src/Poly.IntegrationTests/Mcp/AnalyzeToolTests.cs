@@ -86,7 +86,11 @@ public class AnalyzeToolTests {
         }))["result"]!;
         await Assert.That((bool?)answer["isError"] ?? false).IsFalse().Because(answer.ToJsonString());
         var page = answer["structuredContent"]!;
-        await Assert.That((bool)page["coverage"]!["complete"]!).IsTrue().Because(page["coverage"]!.ToJsonString());
+        var entries = page["coverage"]!["entries"]!.AsArray();
+        await Assert.That(entries.Any(static entry =>
+            (string)entry!["construct"]! == "source-generator" && (string)entry["code"]! == "outside-root")).IsTrue().Because(page["coverage"]!.ToJsonString());
+        await Assert.That(entries.All(static entry =>
+            !((string)entry!["code"]!).StartsWith("CS", StringComparison.Ordinal))).IsTrue().Because(page["coverage"]!.ToJsonString());
         var finding = page["findings"]!.AsArray().Single()!;
         await Assert.That(((string)finding["source"]!, (string)finding["target"]!)).IsEqualTo(("long", "float"));
         await Assert.That((int)page["coverage"]!["totals"]!["documents"]!).IsEqualTo(1);
@@ -124,6 +128,7 @@ public class AnalyzeToolTests {
         foreach (var name in (string[])["poly_analyze", "poly_conversions"]) {
             var properties = tools.Single(tool => (string)tool["name"]! == name)["inputSchema"]!["properties"]!.AsObject();
             await Assert.That(properties.ContainsKey("language")).IsTrue().Because(name);
+            await Assert.That(properties.ContainsKey("framework")).IsTrue().Because(name);
         }
     }
 }

@@ -157,8 +157,10 @@ public class AnalyzeToolTests {
         var outer = Tree(("secret.cs", "class S { }"), ("root/App.csproj", "<Project />"), ("root/src/a.cs", source));
         var root = Path.Combine(outer, "root");
         var evaluated = 0;
-        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (project, _, _, _) => {
+        var frameworks = new List<string?>();
+        var codeRoot = new CodeRoot(root, allowProjectEvaluation: true, evaluateProject: (project, framework, _, _) => {
             evaluated++;
+            frameworks.Add(framework);
             IReadOnlyList<string> documents = project.EndsWith("Bad.csproj", StringComparison.Ordinal) ? ["../secret.cs"] : ["src/a.cs"];
             return Task.FromResult(new ProjectEvaluation(
                 documents, [typeof(object).Assembly.Location],
@@ -171,9 +173,10 @@ public class AnalyzeToolTests {
         });
         File.WriteAllText(Path.Combine(root, "Bad.csproj"), "<Project />");
 
-        var answer = await Answer(codeRoot, Request("App.csproj"));
+        var answer = await Answer(codeRoot, Request("App.csproj") with { Framework = "net11.0" });
 
         await Assert.That(evaluated).IsEqualTo(1);
+        await Assert.That(frameworks).IsEquivalentTo(new string?[] { "net11.0" });
         await Assert.That(answer["coverage"]!["entries"]!.AsArray().All(static entry =>
             (string?)entry!["code"] is not "CS0103" and not "CS0246" and not "CS8632")).IsTrue()
             .Because(answer["coverage"]!.ToJsonString());
@@ -191,10 +194,17 @@ public class AnalyzeToolTests {
             .IsEqualTo(("poly_analyze", true, false, true));
         await Assert.That(string.Join(' ', ArgumentSpecCatalog.Map(published.Name, published.InputSchema)
             .Select(static argument => $"{argument.Name}{(argument.Required ? "!" : "")}:{string.Join('|', argument.JsonTypes.Order(StringComparer.Ordinal))}")))
-            .IsEqualTo("path!:string language:null|string schema:array|null lengthSemantics:null|string kind:array|null site:array|null category:array|null trait:array|null "
+            .IsEqualTo("path!:string language:null|string framework:null|string schema:array|null lengthSemantics:null|string kind:array|null site:array|null category:array|null trait:array|null "
                 + "severity:array|null member:array|null fact:array|null implicitOnly:boolean lossy:boolean from:null|string to:null|string limit:integer|null cursor:null|string "
                 + "providerPaths:array|null boundary:null|string acrossBoundary:boolean consumer:array|null provider:array|null");
         await Assert.That(published.Description).Contains("untrusted");
+        await Assert.That(published.Description).Contains("nothing is written or run");
         await Assert.That(PolySurfaceTools.McpTools().Select(static own => own.ProtocolTool.Name)).DoesNotContain(published.Name);
+
+        var evaluating = AnalyzeMcpTool.Create(static (_, _) => throw new InvalidOperationException(), allowProjectEvaluation: true).ProtocolTool;
+        await Assert.That((evaluating.Annotations!.ReadOnlyHint, evaluating.Annotations.IdempotentHint, evaluating.Annotations.OpenWorldHint))
+            .IsEqualTo((false, false, true));
+        await Assert.That(evaluating.Description).Contains("build targets");
+        await Assert.That(evaluating.Description).Contains("outside the code root");
     }
 }

@@ -213,15 +213,20 @@ internal static class PolyCommand {
         });
         command.Options.Add(codeRoot);
         var allowProjectEval = new Option<bool>("--allow-project-eval") {
-            Description = "With --code-root, let poly_conversions and poly_analyze evaluate .csproj files inside the root with MSBuild, obtaining project references, ImplicitUsings, DefineConstants and Nullable. Off by default: a .csproj is then refused.",
+            Description = "With --code-root, let poly_conversions and poly_analyze evaluate .csproj files inside the root with MSBuild, which runs that project's build logic and imports above the root and resolves project references, framework, ImplicitUsings, DefineConstants and Nullable; analyzer and AdditionalFiles items leading outside the root are skipped and listed in coverage. Off by default: a .csproj is then refused.",
         };
         command.Options.Add(allowProjectEval);
         command.SetAction(async (parseResult, cancellationToken) => {
             Func<ConversionsRequest, CancellationToken, Task<ConversionsAnswer>>? conversions = null;
             Func<AnalyzeRequest, CancellationToken, Task<AnalyzeAnswer>>? analyze = null;
+            var allowProjectEvaluation = parseResult.GetValue(allowProjectEval);
+            if (allowProjectEvaluation && LastValue(parseResult, codeRoot) is null) {
+                parseResult.InvocationConfiguration.Error.WriteLine("poly: --allow-project-eval needs --code-root.");
+                return 1;
+            }
             if (LastValue(parseResult, codeRoot) is { } directory) {
                 try {
-                    var root = new CodeRoot(directory, allowProjectEvaluation: parseResult.GetValue(allowProjectEval));
+                    var root = new CodeRoot(directory, allowProjectEvaluation: allowProjectEvaluation);
                     conversions = new ConversionsTool(Conversions(), root).AnswerAsync;
                     analyze = new AnalyzeTool(Analyze(), root).AnswerAsync;
                 }
@@ -238,7 +243,8 @@ internal static class PolyCommand {
                 executionOverlayId: ProductCatalog.GenericStorageId,
                 gateCatalog: ProductCatalog.Catalog,
                 conversions: conversions,
-                analyze: analyze);
+                analyze: analyze,
+                allowProjectEvaluation: allowProjectEvaluation);
             return 0;
         });
         return command;

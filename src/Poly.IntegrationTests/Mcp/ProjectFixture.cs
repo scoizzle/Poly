@@ -27,8 +27,10 @@ internal static class ProjectFixture {
             <ImplicitUsings>enable</ImplicitUsings>
             <DefineConstants>POLY_PROJECT</DefineConstants>
             <Nullable>enable</Nullable>
+            <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
           </PropertyGroup>
           <ItemGroup>
+            <Compile Include="A.cs" />
             <Reference Include="Poly.Mcp"><HintPath>lib/Poly.Mcp.dll</HintPath></Reference>
           </ItemGroup>
         </Project>
@@ -49,17 +51,57 @@ internal static class ProjectFixture {
             </Project>
             """);
         File.WriteAllText(Path.Combine(root, "A.cs"), Source);
+        Directory.CreateDirectory(Path.Combine(root, "multi"));
+        File.WriteAllText(Path.Combine(root, "multi", "Multi.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFrameworks>net11.0;net10.0</TargetFrameworks>
+                <ImplicitUsings>enable</ImplicitUsings>
+                <Nullable>enable</Nullable>
+              </PropertyGroup>
+            </Project>
+            """);
+        File.WriteAllText(Path.Combine(root, "multi", "Multi.cs"), """
+            public class Multi {
+              public List<int> Items = new();
+              public object M(string? s) => s;
+              public float F(long x) => x;
+            }
+            """);
+        File.WriteAllText(Path.Combine(root, "OutsideInputs.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <TargetFramework>net11.0</TargetFramework>
+                <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+              </PropertyGroup>
+              <ItemGroup>
+                <Compile Include="A.cs" />
+                <Analyzer Include="../outside.dll" />
+                <AdditionalFiles Include="../secret.txt" />
+              </ItemGroup>
+            </Project>
+            """);
         File.WriteAllText(Path.Combine(outer, "secret.cs"), "public class Secret { }");
+        File.WriteAllText(Path.Combine(outer, "secret.txt"), "secret");
+        File.WriteAllText(Path.Combine(outer, "outside.dll"), "not an assembly");
         return root;
     }
 
     internal static async Task<string> RestoredAsync() {
         var root = Write();
-        foreach (var name in (string[])["App.csproj", "Escape.csproj"]) {
+        foreach (var name in (string[])["App.csproj", "Escape.csproj", "OutsideInputs.csproj"]) {
             var restore = await PolyProcess.RunAsync(new ChildSpec("restore", [Path.Combine(root, name), "-nodeReuse:false"]));
             if (restore.ExitCode != 0)
                 throw new InvalidOperationException($"restore {name} failed: {restore.Stdout}{restore.Stderr}");
         }
+        return root;
+    }
+
+    internal static async Task<string> RestoredMultiAsync() {
+        var root = Write();
+        var restore = await PolyProcess.RunAsync(new ChildSpec("restore", [Path.Combine(root, "multi", "Multi.csproj"), "-nodeReuse:false"]));
+        if (restore.ExitCode != 0)
+            throw new InvalidOperationException($"restore Multi.csproj failed: {restore.Stdout}{restore.Stderr}");
         return root;
     }
 }

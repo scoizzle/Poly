@@ -47,10 +47,14 @@ internal sealed class AnalyzeTool(AnalyzeQueries queries, CodeRoot root) {
                 throw new PackageInputException("a provider path is empty.");
             if (request.Boundary is not null && string.IsNullOrWhiteSpace(request.Boundary))
                 throw new PackageInputException("boundary is empty.");
-            var input = new PackageInput(request.Path) { Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root };
+            var input = new PackageInput(request.Path) {
+                Language = request.Language, Framework = request.Framework, Schemas = request.Schemas,
+                LengthSemantics = request.LengthSemantics, Within = root,
+            };
             var providerInputs = providerPaths
                 .Select(provider => new PackageInput(provider) {
-                    Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root,
+                    Language = request.Language, Framework = request.Framework, Schemas = request.Schemas,
+                    LengthSemantics = request.LengthSemantics, Within = root,
                 })
                 .ToList();
             var options = new AnalyzeOptions(providerInputs, request.Boundary, root);

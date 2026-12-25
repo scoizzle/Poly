@@ -356,6 +356,52 @@ public class BoundaryReachabilityTests {
     }
 
     [Test]
+    public async Task OverloadedProvider_FailureOfOtherOverload_IsLedgeredNotClaimed() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "BEGIN PKG.PROC(1); END;"; } } }
+            """));
+        // The one-argument overload the consumer calls is clean; only the two-argument overload commits in a handler.
+        var provider = Provider("""
+            CREATE OR REPLACE PACKAGE BODY PKG IS
+              PROCEDURE PROC(a NUMBER) IS
+              BEGIN
+                NULL;
+              END;
+              PROCEDURE PROC(a NUMBER, b NUMBER) IS
+              BEGIN
+                NULL;
+              EXCEPTION
+                WHEN OTHERS THEN COMMIT;
+              END;
+            END PKG;
+            /
+            """);
+        var joined = Join(package.Ingest(), provider);
+        await Assert.That(joined.Facts).IsEmpty();
+        await Assert.That(joined.Coverage.Any(static entry => entry.Code == "provider-overload-unattributed")).IsTrue();
+    }
+
+    [Test]
+    public async Task SameCallableInTwoProviders_IsLedgeredNotPickedByPackageOrder() {
+        using var package = new RoslynPackage(("A.cs", SinkTypes + """
+            namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "BEGIN PKG.PROC(); END;"; } } }
+            """));
+        var consumer = package.Ingest();
+        var clean = Provider("""
+            CREATE OR REPLACE PACKAGE BODY PKG IS
+              PROCEDURE PROC IS BEGIN NULL; END;
+            END PKG;
+            /
+            """);
+        var commits = CommitProvider();
+        foreach (var providers in new[] { new[] { clean, commits }, new[] { commits, clean } }) {
+            var joined = Join(consumer, providers);
+            await Assert.That(joined.Facts).IsEmpty();
+            await Assert.That(joined.Coverage.Any(static entry => entry.Code == "provider-duplicate")).IsTrue();
+        }
+    }
+
+    [Test]
     public async Task ProviderFindings_StayUnchanged_ConsumerDoesNotGainProviderFindings() {
         using var package = new RoslynPackage(("A.cs", SinkTypes + """
             namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "BEGIN PKG.PROC(); END;"; } } }

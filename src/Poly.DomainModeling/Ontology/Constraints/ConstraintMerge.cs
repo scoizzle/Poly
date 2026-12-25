@@ -81,6 +81,27 @@ public static class ConstraintMerge {
     }
 
     /// <summary>
+    /// A hash consistent with <see cref="Identical"/>: semantically identical constraints
+    /// (ignoring node identity and source position) have the same hash code.
+    /// </summary>
+    internal static int SemanticHashCode(Constraint constraint) {
+        ArgumentNullException.ThrowIfNull(constraint);
+        var hash = new HashCode();
+        hash.Add(constraint.GetType());
+        hash.Add(ConstraintKinds.Of(constraint).Hash(constraint));
+        return hash.ToHashCode();
+    }
+
+    /// <summary>A hash consistent with <see cref="BoundsEqual"/>: numeric bounds hash by
+    /// numeric value so a <c>long</c> and an equal <c>decimal</c> hash alike.</summary>
+    internal static int HashBound(object? bound) {
+        if (bound is null) return 0;
+        return IsNumeric(bound)
+            ? Convert.ToDouble(bound).GetHashCode()
+            : bound.GetHashCode();
+    }
+
+    /// <summary>
     /// The default expressions a <c>default(...)</c> may hold. Compared structurally, ignoring
     /// node identity and position, so a library-contributed clock (<c>Today</c>) or date
     /// arithmetic (<c>Today - 1 Days</c>) compares like any other expression.

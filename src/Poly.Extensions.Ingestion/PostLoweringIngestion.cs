@@ -39,7 +39,7 @@ public static partial class PostLoweringIngestion {
     /// <param name="sites">Where each recorded conversion happens, by the node and implicitness the metadata names.</param>
     /// <param name="package">The package that was read.</param>
     /// <param name="producer">The front end and its version.</param>
-    /// <param name="ledger">Everything not covered; enumerated after analysis, so a contributed analyzer may add entries.</param>
+    /// <param name="ledger">What the front end read outside analysis; copied before the analyzers run, never mutated.</param>
     /// <param name="members">How many members were searched, from the final ledger, or null when the front end does not count them.</param>
     /// <param name="includeExplicit">True to state the conversions the source writes too.</param>
     /// <param name="includeConversion">The front end's own rule for which recorded conversions become facts, when it has one.</param>

@@ -39,6 +39,28 @@ public sealed record CSharpReferenceAnswer(
     string SymbolKind,
     IReadOnlyList<CSharpReferenceHit> References);
 
+/// <summary>A reference query named no symbol in the package, with ranked display candidates when the query was qualified.</summary>
+public sealed class SymbolNotFoundException : KeyNotFoundException {
+    public SymbolNotFoundException(string query, IReadOnlyList<string> candidates)
+        : base(BuildMessage(query, candidates)) {
+        Query = query;
+        Candidates = candidates;
+    }
+
+    /// <summary>The symbol query that matched nothing.</summary>
+    public string Query { get; }
+
+    /// <summary>Ranked symbol displays near the query; empty for a bare unqualified name or no near match.</summary>
+    public IReadOnlyList<string> Candidates { get; }
+
+    private static string BuildMessage(string query, IReadOnlyList<string> candidates) {
+        const string message = "was not found in the package.";
+        return candidates.Count == 0
+            ? $"symbol '{query}' {message}"
+            : $"symbol '{query}' {message} Did you mean: {string.Join(", ", candidates)}?";
+    }
+}
+
 /// <summary>
 /// Read-only symbol outline and reference queries over a C# package. It reads the same
 /// <see cref="SourcePackageRequest"/> and compilation options as <see cref="RoslynCSharpFrontEnd"/>,
@@ -99,7 +121,7 @@ public static class CSharpReviewQueries {
 
     /// <summary>
     /// Finds every occurrence of <paramref name="symbol"/> (a name, qualified member or full display
-    /// string). A missing symbol throws <see cref="KeyNotFoundException"/>; an ambiguous one throws
+    /// string). A missing symbol throws <see cref="SymbolNotFoundException"/>; an ambiguous one throws
     /// <see cref="InvalidOperationException"/> naming its candidates.
     /// </summary>
     public static CSharpReferenceAnswer References(
@@ -367,7 +389,7 @@ public static class CSharpReviewQueries {
         }
         if (matches.Count == 0) {
             IEnumerable<ISymbol> pool = metadataCandidates is null ? candidates : candidates.Concat(metadataCandidates);
-            throw new KeyNotFoundException(MissingSymbolMessage(query, pool));
+            throw new SymbolNotFoundException(query, MissingSymbolCandidates(query, pool));
         }
         if (CollapseTypeWithItsConstructors(matches) is { } type)
             return type;
@@ -459,13 +481,12 @@ public static class CSharpReviewQueries {
         return symbol.Name;
     }
 
-    private static string MissingSymbolMessage(string query, IEnumerable<ISymbol> candidates) {
-        const string message = "was not found in the package.";
+    private static IReadOnlyList<string> MissingSymbolCandidates(string query, IEnumerable<ISymbol> candidates) {
         if (!query.Contains('.'))
-            return $"symbol '{query}' {message}";
+            return [];
         var segments = query.Split('.', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         if (segments.Length == 0)
-            return $"symbol '{query}' {message}";
+            return [];
         var lastName = segments[^1];
         var scored = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var symbol in candidates) {
@@ -493,14 +514,13 @@ public static class CSharpReviewQueries {
                 scored[display] = score;
         }
         if (scored.Count == 0)
-            return $"symbol '{query}' {message}";
-        var suggestions = scored
+            return [];
+        return scored
             .OrderByDescending(static pair => pair.Value)
             .ThenBy(static pair => pair.Key, StringComparer.Ordinal)
             .Take(5)
             .Select(static pair => pair.Key)
             .ToList();
-        return $"symbol '{query}' {message} Did you mean: {string.Join(", ", suggestions)}?";
     }
 
     private static int EditDistance(string left, string right) {

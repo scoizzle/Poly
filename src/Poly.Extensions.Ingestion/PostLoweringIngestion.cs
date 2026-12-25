@@ -28,7 +28,7 @@ public sealed class ConversionSite {
 /// contributes its node analyzers and conversion sites; this runs them with the shared conversion metadata pass and turns
 /// each recorded conversion into a <see cref="ConversionFact"/>.
 /// </summary>
-public static class PostLoweringIngestion {
+public static partial class PostLoweringIngestion {
     /// <param name="root">The lowered tree to analyze.</param>
     /// <param name="typeSystem">The language's type system, which spells the types and decides their conversions.</param>
     /// <param name="analyzers">The contributed passes, in the order they run, before the shared conversion metadata pass.</param>

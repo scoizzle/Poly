@@ -15,26 +15,17 @@ internal sealed record CSharpOmission(IReadOnlyList<string> Parts, IReadOnlyList
         + $" ({string.Join(", ", Files)}); format \"project\" writes them with a project that builds.";
 }
 
-/// <summary>The workspace's accepted document, compiled as <c>poly build</c> compiles it.</summary>
+/// <summary>What a C# export of the workspace leaves out of the project its accepted document builds.</summary>
 internal static class McpProjectExport {
     public const string HttpHost = "httpHost";
     public const string DbContext = "dbContext";
 
     /// <summary>
-    /// Compiles the applied document with the wired catalog. The workspace's own model, revision and instances
-    /// are not involved. Null when the host supplies no such catalog or no document was applied.
-    /// </summary>
-    public static CompileResult? Compile(ISessionStore store, McpSessionState state) =>
-        store.GateCatalog is { } catalog && state.SourceText is { } text
-            ? HostCompilation.CreateCompiler(catalog, store.ImplicitIds).Compile(text, "<workspace>")
-            : null;
-
-    /// <summary>
     /// The wired files that <paramref name="export"/>, a successful <c>csharp</c> export, does not carry. Null when
     /// it carries them all.
     /// </summary>
-    public static CSharpOmission? OmittedFrom(ISessionStore store, McpSessionState state, DomainToolResponse export) {
-        if (Compile(store, state) is not { Succeeded: true, Session: { } session } unit)
+    public static CSharpOmission? OmittedFrom(McpSessionState state, DomainToolResponse export) {
+        if (state.SourceBuild is not { Succeeded: true, Session: { } session } unit)
             return null;
         var exported = JsonSerializer.SerializeToNode(export.Data)!["files"]!.AsArray()
             .Select(file => file!.GetValue<string>()).ToHashSet(StringComparer.Ordinal);

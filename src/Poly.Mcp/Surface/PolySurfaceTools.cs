@@ -514,7 +514,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         }
 
         var bytes = Encoding.UTF8.GetByteCount(content);
-        var omission = normalized == "csharp" ? McpProjectExport.OmittedFrom(store, workspaceState, response) : null;
+        var omission = normalized == "csharp" ? McpProjectExport.OmittedFrom(workspaceState, response) : null;
         var data = new Dictionary<string, object?> { ["format"] = normalized, ["bytes"] = bytes };
         if (!inline && bytes > InlineLimit) {
             var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
@@ -556,7 +556,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             return ExportRefused(workspace, "INVALID_ARGUMENT", "Format \"project\" needs 'out', an absolute directory path. Nothing was written.");
         if (store.GateCatalog is null)
             return ExportRefused(workspace, "PROJECT_UNAVAILABLE", "This host supplies no product catalog, so it cannot write a project. Nothing was written.");
-        if (McpProjectExport.Compile(store, state) is not { } unit)
+        if (state.SourceBuild is not { } unit)
             return ExportRefused(workspace, "PROJECT_NO_DOCUMENT", "There is no applied document to build. Send one with poly_define first. Nothing was written.");
         if (!unit.Succeeded)
             return ExportRefused(workspace, "PROJECT_DOCUMENT_REFUSED",

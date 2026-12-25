@@ -77,9 +77,8 @@ internal sealed class OracleTool(ISessionStore store, ILogger<OracleTool> logger
             return ExportFailure(state, sessionId, ex.Message);
         }
         // The shared produce gate (the one poly build runs), on the compilation the executor
-        // runs. A refusal is a diagnostic, not an exception.
-        var produced = Poly.Compilation.PolyCompiler.Produce(
-            execution.Session, state.Domain, execution.Analysis, "<workspace>");
+        // runs, once per state. A refusal is a diagnostic, not an exception.
+        var produced = state.Produced;
         if (!produced.Succeeded) {
             var reasons = produced.Diagnostics.Where(d => d.IsError).Select(d => d.Message).ToList();
             return new DomainToolResponse(Success: false, Message: $"Domain-to-C# export failed: {(reasons.Count > 0 ? reasons[0] : "the domain was refused")}", SessionId: sessionId, Data: new { error = reasons.FirstOrDefault() }, Diagnostics: reasons.Take(3).ToList() is { Count: > 0 } top ? top : null, Affordances: []);

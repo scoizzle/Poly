@@ -200,6 +200,17 @@ public class ProjectExportTests {
     }
 
     [Test]
+    public async Task CSharp_AfterRedefine_NamesWhatTheNewDocumentLeavesOut() {
+        var (harness, workspace) = Applied(Shop);
+        await Assert.That(string.Join(',', Names(harness.Export(workspace, "csharp").Data!["omitted"]))).IsEqualTo("httpHost,dbContext");
+
+        await Assert.That(harness.Define(workspace, "domain Shop\nuses sqlite\n" + Entities).Success).IsTrue();
+        var csharp = harness.Export(workspace, "csharp");
+
+        await Assert.That(string.Join(',', Names(csharp.Data!["omitted"]))).IsEqualTo("dbContext");
+    }
+
+    [Test]
     public async Task Check_OfAnEmptyModel_IsUnknown() {
         var harness = PolySurfaceHarness.New();
         var workspace = harness.Open("Shop");

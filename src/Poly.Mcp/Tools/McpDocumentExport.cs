@@ -18,18 +18,17 @@ internal static class McpDocumentExport {
         ArgumentException.ThrowIfNullOrWhiteSpace(type);
         failure = null;
 
-        (DomainSession Session, Poly.AbstractSyntax.Analysis.AnalysisResult Analysis) execution;
         try {
             // BOUNDARY: the execution compilation runs the domain's own libraries, so a refusal
             // is reported to the caller with the execution analysis's diagnostics.
-            execution = state.Execution;
+            _ = state.Execution;
         }
         catch (Exception ex) {
             failure = ExportFailure(state, sessionId, ex.Message);
             return null;
         }
 
-        var produced = PolyCompiler.Produce(execution.Session, state.Domain, execution.Analysis, "<workspace>");
+        var produced = state.Produced;
         if (!produced.Succeeded) {
             var reasons = produced.Diagnostics.Where(d => d.IsError).Select(d => d.Message).ToList();
             failure = new DomainToolResponse(

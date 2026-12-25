@@ -26,13 +26,28 @@ internal sealed class PlSqlConversionAnalyzer(
     public void Analyze(AnalysisContext context, Node node) {
         var run = new Run(context, sites, reported, deferred);
         run.Walk(node);
-        var missing = sites.FirstOrDefault(key => run.Visited.Contains(key.Key.Node) && !run.Consumed.Contains(key.Key));
+        var reachable = Reachable(node);
+        var missing = sites.FirstOrDefault(key => reachable.Contains(key.Key.Node) && !run.Consumed.Contains(key.Key));
         if (missing.Key != default) {
             throw new InvalidOperationException(
                 $"The PL/SQL conversion site '{missing.Value.Name}' on node '{missing.Key.Node}' (implicit: {missing.Key.IsImplicit}) was not checked.");
         }
         run.PublishDeferred();
-        context.SetModuleMetadata(new CoverageLedgerMetadata(run.Entries));
+        CoverageLedgerMetadata.Append(context, run.Entries);
+    }
+
+    private static HashSet<NodeId> Reachable(Node root) {
+        var reachable = new HashSet<NodeId>();
+        Visit(root);
+        return reachable;
+
+        void Visit(Node node) {
+            ExecutionStack.Ensure();
+            if (!reachable.Add(node.Id))
+                return;
+            foreach (var child in node.Children)
+                Visit(child);
+        }
     }
 
     private sealed class Run(
@@ -44,7 +59,6 @@ internal sealed class PlSqlConversionAnalyzer(
         private readonly Dictionary<NodeId, List<ConversionMetadata>> _conversions = RecordedConversions(context);
 
         public List<CoverageLedgerEntry> Entries { get; } = [];
-        public HashSet<NodeId> Visited { get; } = [];
         public HashSet<(NodeId Node, bool IsImplicit)> Consumed { get; } = [];
 
         public void PublishDeferred() {
@@ -62,7 +76,6 @@ internal sealed class PlSqlConversionAnalyzer(
 
         private void Walk(Node node, ITypeDefinition? returnTarget) {
             ExecutionStack.Ensure();
-            Visited.Add(node.Id);
             CheckCondition(node);
             switch (node) {
                 case MethodDefinitionNode method:

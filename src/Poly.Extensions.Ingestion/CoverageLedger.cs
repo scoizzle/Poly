@@ -105,6 +105,17 @@ public sealed class CoverageLedger {
 public sealed record CoverageLedgerMetadata(IReadOnlyList<CoverageLedgerEntry> entries) : IAnalysisMetadata {
     public IReadOnlyList<CoverageLedgerEntry> Entries { get; } = Copy(entries);
 
+    /// <summary>Publishes <paramref name="entries"/> for the analyzed tree, keeping any entries earlier analyzers published.</summary>
+    public static void Append(AnalysisContext context, IReadOnlyList<CoverageLedgerEntry> entries) {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(entries);
+        var existing = context.GetModuleMetadata<CoverageLedgerMetadata>()?.Entries ?? [];
+        var combined = new List<CoverageLedgerEntry>(existing.Count + entries.Count);
+        combined.AddRange(existing);
+        combined.AddRange(entries);
+        context.SetModuleMetadata(new CoverageLedgerMetadata(combined));
+    }
+
     private static IReadOnlyList<CoverageLedgerEntry> Copy(IReadOnlyList<CoverageLedgerEntry> entries) {
         ArgumentNullException.ThrowIfNull(entries);
         var copy = new CoverageLedgerEntry[entries.Count];

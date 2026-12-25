@@ -21,15 +21,15 @@ public class PostLoweringIngestionTests {
         new("Demo", language, "/work", null, [new SourceDocument("pkg.pkb", new string('a', 64))]);
 
     private sealed class StampTypes(Dictionary<Node, ITypeDefinition> types, List<string>? passOrder = null,
-        IReadOnlyList<CoverageLedgerEntry>? published = null) : INodeAnalyzer {
-        public string PassName => "StampTypes";
+        IReadOnlyList<CoverageLedgerEntry>? published = null, string passName = "StampTypes") : INodeAnalyzer {
+        public string PassName => passName;
 
         public void Analyze(AnalysisContext context, Node node) {
             passOrder?.Add(PassName);
             foreach (var (typed, type) in types)
                 context.SetResolvedType(typed, type);
             if (published is not null)
-                context.SetModuleMetadata(new CoverageLedgerMetadata(published));
+                CoverageLedgerMetadata.Append(context, published);
         }
     }
 
@@ -93,6 +93,27 @@ public class PostLoweringIngestionTests {
         await Assert.That(published.Count).IsEqualTo(2);
         await Assert.That(first.Coverage.Entries.Select(static entry => entry.Code).SequenceEqual(["seed", "X1", "X2"])).IsTrue();
         await Assert.That(first.Coverage.Entries).IsEquivalentTo(second.Coverage.Entries);
+    }
+
+    [Test]
+    public async Task Ingest_TwoAnalyzersPublishingCoverageLedgers_KeepsBothEntries() {
+        var (root, assignment, value, target) = AssignmentTree(Number, Text);
+        var first = new StampTypes(new() { [value] = Text, [target] = Number }, published: [
+            new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "construct", "A1", "pkg.pkb",
+                new SourceSpan("pkg.pkb", 3, 1, 3, 2)),
+        ]);
+        var second = new StampTypes(new(), passName: "PublishSecond", published: [
+            new CoverageLedgerEntry(CoverageEntryKind.ConstructNotWalked, "construct", "B1", "pkg.pkb",
+                new SourceSpan("pkg.pkb", 4, 1, 4, 2)),
+        ]);
+        var sites = new Dictionary<(NodeId, bool), ConversionSite> {
+            [(assignment.Id, true)] = new("assignment", new SourceSpan("pkg.pkb", 2, 1, 2, 5)),
+        };
+
+        var result = PostLoweringIngestion.Ingest(root, OracleTypeSystem.Shared, [first, second], sites,
+            Package(), "demo@1", [], members: _ => 0);
+
+        await Assert.That(result.Coverage.Entries.Select(static entry => entry.Code).SequenceEqual(["A1", "B1"])).IsTrue();
     }
 
     [Test]

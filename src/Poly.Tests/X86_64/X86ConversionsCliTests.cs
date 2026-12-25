@@ -28,13 +28,14 @@ public class X86ConversionsCliTests {
         var json = JsonNode.Parse(output)!;
         await Assert.That((string)json["package"]!["language"]!).IsEqualTo("x86_64");
         await Assert.That((string)json["producer"]!).StartsWith("x86_64-poly@");
-        await Assert.That(json["conversions"]!.AsArray().Count).IsEqualTo(29);
+        await Assert.That(json["conversions"]!.AsArray().Count).IsEqualTo(34);
         var entry = json["coverage"]!["entries"]!.AsArray().Single(entry => (string)entry!["code"]! == "x86-unsupported-mnemonic")!;
         await Assert.That(((string)entry["code"]!, (string)entry["construct"]!, (string)entry["file"]!))
             .IsEqualTo(("x86-unsupported-mnemonic", "cpuid", "fixture.elf"));
         await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(entry => (string)entry!["code"]! == "x86-uncovered-bytes")).IsTrue();
         await Assert.That(((long)entry["offset"]!, (long)entry["length"]!)).IsEqualTo((4404L, 2L));
-        var first = json["conversions"]!.AsArray().Single(fact => (string)fact!["category"]! == "x86.partial-register-write" && (string)fact["member"]! == "x86_extra_ops")!;
+        var first = json["conversions"]!.AsArray().Single(fact => (string)fact!["category"]! == "x86.partial-register-write"
+            && (string)fact["member"]! == "x86_extra_ops" && (string)fact["source"]! == "r8")!;
         await Assert.That(((string)first["source"]!, (string)first["target"]!, (string)first["site"]!))
             .IsEqualTo(("r8", "r64", "x86.partial-register-write"));
         await Assert.That(((long)first["offset"]!, (long)first["length"]!)).IsEqualTo((4396L, 3L));

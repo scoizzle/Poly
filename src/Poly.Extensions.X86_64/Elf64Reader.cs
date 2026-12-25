@@ -145,8 +145,9 @@ internal static class Elf64Reader {
         }
 
         var unique = functions
-            .GroupBy(static function => (function.Offset, function.Length))
-            .Select(static group => group.OrderBy(static function => function.Name, StringComparer.Ordinal).First())
+            .GroupBy(static function => function.Offset)
+            .Select(static group => group.OrderByDescending(static function => function.Length)
+                .ThenBy(static function => function.Name, StringComparer.Ordinal).First())
             .OrderBy(static function => function.Offset).ThenBy(static function => function.Name, StringComparer.Ordinal)
             .ToList();
         var executableSections = sections.Where(static section => section.IsExecutable).ToList();

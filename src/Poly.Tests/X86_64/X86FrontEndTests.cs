@@ -37,7 +37,7 @@ public class X86FrontEndTests {
             });
         await Assert.That(result.Conversions.All(static fact => fact.Span is SourceRange && fact.Language == "x86_64")).IsTrue();
 
-        var partial = result.Conversions.Single(fact => fact.Category == "x86.partial-register-write" && fact.Member == "x86_extra_ops");
+        var partial = result.Conversions.Single(fact => fact.Category == "x86.partial-register-write" && fact.Member == "x86_extra_ops" && fact.SourceType == "r8");
         await Assert.That((partial.SourceType, partial.TargetType, partial.IsImplicit, partial.Site, partial.Member))
             .IsEqualTo(("r8", "r64", true, "x86.partial-register-write", "x86_extra_ops"));
         await Assert.That((partial.Kind, partial.Traits)).IsEqualTo((Poly.Interpretation.Analysis.Semantics.ConversionKind.Numeric,
@@ -238,6 +238,40 @@ public class X86FrontEndTests {
         var dynamicEntry = result.Coverage.Entries.Single(static entry => entry.Code == "x86-dynamic");
         await Assert.That((dynamicEntry.Construct, ((SourceRange)dynamicEntry.Span!).Length)).IsEqualTo(("dynamic linking", 16L));
         await Assert.That(result.Package.Documents.Count).IsEqualTo(2);
+    }
+
+
+    [Test]
+    public async Task AccumulatorSignExtensions_AlsoReportTheirRegisterWrites() {
+        // cbw (66 98); cwde (98); cwd (66 99); cdq (99); cdqe (48 98); cqo (48 99); ret (c3)
+        byte[] code = [0x66, 0x98, 0x98, 0x66, 0x99, 0x99, 0x48, 0x98, 0x48, 0x99, 0xc3];
+        var bytes = X86Fixtures.Elf(code, [new("f", 0, code.Length)]);
+
+        var facts = FrontEnd.Ingest(Request(("acc.elf", bytes))).Conversions;
+
+        await Assert.That(facts.Count(static fact => fact.Category == "x86.accumulator-widen")).IsEqualTo(6);
+        var zero = facts.Where(static fact => fact.Category == "x86.zero-extend")
+            .Select(static fact => (((SourceRange)fact.Span).Offset, fact.SourceType, fact.TargetType)).OrderBy(static item => item.Offset).ToArray();
+        await Assert.That(zero.SequenceEqual(new[] {
+            (0x102L, "r32", "r64"), (0x105L, "r32", "r64"),
+        })).IsTrue();
+        var partial = facts.Where(static fact => fact.Category == "x86.partial-register-write")
+            .Select(static fact => (((SourceRange)fact.Span).Offset, fact.SourceType, fact.TargetType)).OrderBy(static item => item.Offset).ToArray();
+        await Assert.That(partial.SequenceEqual(new[] {
+            (0x100L, "r16", "r64"), (0x103L, "r16", "r64"),
+        })).IsTrue();
+    }
+
+    [Test]
+    public async Task OverlappingSymbolAliases_DecodeBytesOnce() {
+        byte[] code = [0x89, 0xC8, 0x90, 0xC3];
+        var bytes = X86Fixtures.Elf(code, [new("f", 0, 4), new("alias", 0, 2), new("longer", 0, 3)]);
+
+        var result = FrontEnd.Ingest(Request(("overlap.elf", bytes)));
+
+        await Assert.That(result.Conversions.Count(static fact => fact.SourceType == "r32" && fact.TargetType == "r64"
+            && fact.IsImplicit)).IsEqualTo(1);
+        await Assert.That(result.Coverage.IsComplete).IsTrue();
     }
 
     [Test]

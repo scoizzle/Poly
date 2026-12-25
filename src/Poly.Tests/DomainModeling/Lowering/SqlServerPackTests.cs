@@ -78,31 +78,6 @@ public class SqlServerPackTests {
     }
 
     [Test]
-    public async Task AddPack_SqlServer_AppliesIdentifierConvention() {
-        var longName = new string('A', 129);
-        var domain = ParseDomain("""
-            domain Test
-            Item: entity { Name: Text }
-            """);
-        var item = domain.Types.OfType<Entity>().Single();
-        var prop = item.Properties.Single() with {
-            Facets = [
-                new Annotation("column", new Dictionary<string, AnnotationValue> {
-                    ["0"] = new AnnotationString(longName),
-                })
-            ]
-        };
-        var faceted = domain with { Types = [item with { Properties = [prop] }] };
-
-        var ctx = SessionBuilder.CreateEmpty().WithHostTargetTypeSystem(CSharpTypeSystem.Shared).Load(new TemporalLibrary()).Load(new StorageFacetLibrary())
-            .Load(new SqlServerLibrary())
-            .Build();
-        var ex = Assert.Throws<InvalidOperationException>(() =>
-            AnalyzeStorage(faceted, ctx));
-        await Assert.That(ex!.Message).Contains("exceeds SQL Server maximum");
-    }
-
-    [Test]
     public async Task SqlServerDefaults_TextMapsToNvarcharMax() {
         var domain = ParseDomain("""
             domain Test

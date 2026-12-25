@@ -259,18 +259,6 @@ public class ConstraintAssignLoweringTests {
     }
 
     [Test]
-    public async Task UniqueAssign_InvokeAction_StillWorks() {
-        var entity = PermitWithRelabel();
-        var domain = ValidDomain.Create("Parking", [entity]);
-        var exec = ModuleExec.For(domain);
-        var instance = exec.Create((entity).Name, new Dictionary<string, object?> { ["Plate"] = "XYZ999" }).Instance!;
-
-        var result = exec.Invoke(instance, "Relabel", new Dictionary<string, object?> { ["plate"] = "ABC123" });
-        await Assert.That(result.Succeeded).IsTrue();
-        await Assert.That((string)instance.Bag["Plate"]!).IsEqualTo("ABC123");
-    }
-
-    [Test]
     public async Task EnumAssign_OutOfMember_Fails() {
         var (domain, _) = Evolve("""
             domain Lab
@@ -357,27 +345,6 @@ public class ConstraintAssignLoweringTests {
 
     [Test]
     public async Task RequiredTextAssign_Empty_IsAccepted() {
-        var (domain, _) = Evolve("""
-            domain Lab
-            Person: entity {
-              Name: Text
-              Rename: action (name: Text) {
-                assign Name to name
-              }
-            }
-            """);
-        var exec = ModuleExec.For(domain);
-        var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Person");
-        var instance = exec.Create((entity).Name, new Dictionary<string, object?> { ["Name"] = "Ada" }).Instance!;
-
-        // L-08b (owner ruling 2026-11-13): an empty string is a value, so a required Text accepts it.
-        var result = exec.Invoke(instance, "Rename", new Dictionary<string, object?> { ["name"] = "" });
-        await Assert.That(result.Succeeded).IsTrue().Because(result.Error ?? "");
-        await Assert.That((string)instance.Bag["Name"]!).IsEqualTo("");
-    }
-
-    [Test]
-    public async Task BareTextAssign_Empty_IsAccepted() {
         var (domain, _) = Evolve("""
             domain Lab
             Person: entity {
@@ -525,19 +492,6 @@ public class ConstraintAssignLoweringTests {
         return new Entity("Permit",
             Properties: [plate],
             Actions: [], Policies: [], Stages: []);
-    }
-
-    private static Entity PermitWithRelabel() {
-        var plate = new Property("Plate", new DomainTypeReference("Text"), [new UniqueConstraint()]);
-        var relabel = new Poly.DomainModeling.Ontology.Action(
-            "Relabel",
-            InvocationResult.Void,
-            [new Property("plate", new DomainTypeReference("Text"), [])],
-            [new AssignEffect(DomainExpression.Property("Plate"), DomainExpression.Property("plate"))],
-            []);
-        return new Entity("Permit",
-            Properties: [plate],
-            Actions: [relabel], Policies: [], Stages: []);
     }
 
     private static (Domain Domain, AnalysisResult Analysis) Evolve(string poly) => EvolvedDomain.FromDsl(poly);

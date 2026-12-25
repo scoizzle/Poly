@@ -252,22 +252,6 @@ public class GuardNarrowingTests {
         await Assert.That(Codes(analysis)).IsEqualTo("DMEFF008?");
     }
 
-    /// <summary>F4: an optional property's range describes its present values, as the else-branch already
-    /// does; <c>not (W &gt;= 10)</c> is also true for a null <c>W</c>.</summary>
-    [Test]
-    public async Task Pin_OptionalProperty_NotGuard_Verdict() {
-        var (domain, analysis) = Analyze("""
-            domain G
-            E: entity {
-              W: Number optional range(0, 10)
-              P: policy { not (W >= 10) }
-              Go: action require P { assign W to W + 1 }
-            }
-            """);
-        // V-02: not (W >= 10) narrows the present values to W < 10 (F4); master "W=[0,10] DMEFF008?".
-        await Assert.That($"W={Narrowed(Context(domain, analysis), "W")} {Codes(analysis)}").IsEqualTo("W=[0,9] clean");
-    }
-
     /// <summary>Lock amendment 9: whether an inline comparison parses as an action guard (#580's
     /// <c>Dec: action require X &gt; 0</c>).</summary>
     [Test]

@@ -14,8 +14,8 @@ namespace Poly.Tests.DomainModeling.Analysis;
 /// cascade. That is a name match on the message, not proof of cause. A type-change
 /// message often names the types ('Text' and 'Number') instead of the property, so for
 /// that kind the cascade count is an upper bound.
-/// Nothing here fails on the counts.
-/// Run it with: dotnet run --project src/Poly.Tests/Poly.Tests.csproj -- --treenode-filter "/*/*/CascadingErrorReportTests/*" --output Detailed
+/// Nothing here fails on the counts, so the report is <c>[Explicit]</c> and stays out of the default run.
+/// Run it with: dotnet run --project src/Poly.Tests/Poly.Tests.csproj -- --treenode-filter "/*/*/CascadingErrorReportTests/ReportErrorsPerBreak" --output Detailed
 /// </summary>
 public sealed class CascadingErrorReportTests {
     private static readonly LibraryCatalog Catalog = TestCatalogs.Core
@@ -72,6 +72,7 @@ public sealed class CascadingErrorReportTests {
     }
 
     [Test]
+    [Explicit]
     public void ReportErrorsPerBreak() {
         var domains = SampleDomains().ToList();
         var results = domains.ToDictionary(

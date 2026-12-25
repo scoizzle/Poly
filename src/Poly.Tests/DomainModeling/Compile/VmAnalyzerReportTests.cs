@@ -3,7 +3,8 @@ namespace Poly.Tests.DomainModeling.Compile;
 /// <summary>
 /// Pins that every maintained non-invalid sample domain is VM-clean: VM analysis
 /// reports 0 Errors and 0 Warnings. The two invalid-by-design probes still fail
-/// domain analysis. Run with <c>--output Detailed</c> to see the table. The corpus is
+/// domain analysis. <see cref="ReportVmAnalysis"/> prints the table and asserts nothing, so it is
+/// <c>[Explicit]</c>: run it by name with <c>--output Detailed</c>. The corpus is
 /// walked once, in <see cref="MaintainedSamples"/>, with <see cref="SampleRoslynGateTests"/>.
 /// </summary>
 public sealed class VmAnalyzerReportTests {
@@ -39,6 +40,7 @@ public sealed class VmAnalyzerReportTests {
     }
 
     [Test]
+    [Explicit]
     public void ReportVmAnalysis() {
         var rows = MaintainedSamples.All;
 

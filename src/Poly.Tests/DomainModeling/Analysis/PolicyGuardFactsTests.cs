@@ -300,8 +300,8 @@ public class PolicyGuardFactsTests {
     [Arguments("create-require-not-11-100", "Qty=[11,100] errors=none clean")] // V-18 C+D: require not narrows and the create reads it; master "Qty=[0,100] errors=none DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(11, 100) on property 'Qty'."
     [Arguments("create-require-not-and", "A=[0,10] errors=none DMEFF008? Assigned expression value range [0, 10] can fall outside constraint range(0, 5) on property 'Qty'.")]
     [Arguments("stage-p-action-not-p", "Qty=[11,100] errors=none DMEFF008? Assigned expression value range [11, 100] can fall outside constraint range(0, 60) on property 'Seen'.")] // V-18 C: the stage gate the action negates is suppressed; master "Qty=[0,10] errors=none clean" was WRONG (Qty=70 passes both guards and fails the assign)
-    [Arguments("create-inside-loop", "Qty=[0,10] errors=none DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 10) on property 'Qty'.")]
-    [Arguments("create-after-loop", "Qty=[0,10] errors=none DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(5, 15) on property 'Qty'.")]
+    [Arguments("create-inside-loop", "Qty=[0,10] errors=none DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 10) on property 'Qty'. | DMEFF008? Assigned expression value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'.")] // #863: the loop fixpoint widens Qty to its declaration, so the body's Qty + 5 is also flagged.
+    [Arguments("create-after-loop", "Qty=[0,10] errors=none DMEFF008? Assigned expression value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'. | DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(5, 15) on property 'Qty'.")] // #863: the loop fixpoint widens Qty to its declaration before the post-loop create.
     [Arguments("create-after-transition", "Qty=[0,10] errors=none DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 10) on property 'Qty'.")]
     [Arguments("create-after-cross-invoke", "Qty=[0,10] errors=none DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 10) on property 'Qty'.")]
     [Arguments("create-after-create-in-subscription", "Qty=[0,10] errors=none DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 10) on property 'Qty'.")] // added after the characterisation commit; the same verdict on master 68816824, measured on master's tree
@@ -550,12 +550,14 @@ public class PolicyGuardFactsTests {
         await Assert.That(Outcome(d.Invoke(Make(d, "Order", ("Qty", 11L)), "Go"))).IsEqualTo("fail: 'Qty' must be >= 12.");
     }
 
-    /// <summary>The probe cells that are flagged on master and here alike: (b) and (d). (b2) is false clean, #863,
-    /// V-15, on master and here: its verdict is data in its summary, never asserted as passing.</summary>
+    /// <summary>The probe cells flagged on master and still flagged here: (b) and (d). With sound loop transfer
+    /// (#863) the body's <c>Qty + 5</c> is judged on the widened fixpoint, and the post-loop read sees the widened
+    /// <c>Qty</c> too, so the flagged range is wider rather than a false clean.</summary>
     [Test]
     public async Task Probe_FlaggedCells_KeepMastersVerdict() {
         await Assert.That(RangeFindings(Analyze(ProbeLoopUnderRequire).Analysis)).IsEqualTo(
-            "DMEFF008? Assigned expression value range [5, 15] can fall outside constraint range(0, 14) on property 'Seen'.");
+            "DMEFF008? Assigned expression value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'. | " +
+            "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 14) on property 'Seen'.");
         await Assert.That(RangeFindings(Analyze(ProbeLoopThenCreateUnderRequireNot).Analysis)).Contains(
             "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(12, 100) on property 'Qty'.");
     }
@@ -598,13 +600,14 @@ public class PolicyGuardFactsTests {
     /// </summary>
     [Test]
     [Arguments("a", "DMEFF008? Assigned expression value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'. | " +
-                    "DMEFF008? Assigned expression value range [5, 100] can fall outside constraint range(12, 100) on property 'Seen'.")]
+                    "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(12, 100) on property 'Seen'.")]
     [Arguments("c", "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(11, 100) on property 'Seen'.")]
-    [Arguments("e", "DMEFF008? Assigned expression value range [5, 15] can fall outside constraint range(12, 100) on property 'Seen'.")]
+    [Arguments("e", "DMEFF008? Assigned expression value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'. | " +
+                    "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(12, 100) on property 'Seen'.")]
     [Arguments("f", "DMEFF008? Assigned expression value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'. | " +
-                    "DMEFF008? Assigned expression value range [5, 100] can fall outside constraint range(12, 100) on property 'Seen'. | " +
+                    "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(12, 100) on property 'Seen'. | " +
                     "DMEFF008? Call-chain postcondition (Go → Keep): assigned value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'. | " +
-                    "DMEFF008? Call-chain postcondition (Go → Keep): assigned value range [5, 100] can fall outside constraint range(12, 100) on property 'Seen'.")]
+                    "DMEFF008? Call-chain postcondition (Go → Keep): assigned value range [0, 100] can fall outside constraint range(12, 100) on property 'Seen'.")]
     public async Task UntrustedWrite_UnderNewNarrowing_KeepsMastersVerdict(string cell, string master) {
         var dsl = cell switch {
             "a" => ProbeLoopUnderRequireNot,
@@ -1063,22 +1066,25 @@ public class PolicyGuardFactsTests {
         await Assert.That(Items(exec).Single().Bag["Qty"]).IsEqualTo(50L);
     }
 
-    /// <summary>Amendment 2: a create in a loop body keeps the declared-range path (the body is walked once on the
-    /// pre-loop environment); <c>FlaggedCreates_Simulator_FailWithGuardHeld</c> runs the second iteration.</summary>
+    /// <summary>Amendment 2: a create in a loop body keeps the declared-range path (the walk is untrusted there), while
+    /// the sound loop fixpoint (#863) also flags the body's <c>Qty + 5</c> against its declared range;
+    /// <c>FlaggedCreates_Simulator_FailWithGuardHeld</c> runs the second iteration.</summary>
     [Test]
     public async Task CreateInsideLoop_AssignedInBody_NotNarrowed() {
         var (domain, analysis) = Analyze(CreateInsideLoop);
         await Assert.That(InitializerOf(Context(domain, analysis, "Order", "Go"), "Qty")).IsEqualTo("absent");
-        await Assert.That(RangeFindings(analysis)).IsEqualTo(PossibleOutside0To10);
+        await Assert.That(RangeFindings(analysis)).IsEqualTo(
+            PossibleOutside0To10 + " | DMEFF008? Assigned expression value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'.");
     }
 
-    /// <summary>A create after a loop keeps the declared path: the loop's environment is its first iteration's
-    /// (#863), and with zero records the create reads the entry value 0.</summary>
+    /// <summary>A create after a loop keeps the declared path (untracked initializer, judged against declared ranges),
+    /// and the sound loop fixpoint (#863) widens <c>Qty</c> before the post-loop create, with zero records included.</summary>
     [Test]
     public async Task CreateAfterLoop_NotNarrowed() {
         var (domain, analysis) = Analyze(CreateAfterLoop);
         await Assert.That(InitializerOf(Context(domain, analysis, "Order", "Go"), "Qty")).IsEqualTo("absent");
         await Assert.That(RangeFindings(analysis)).IsEqualTo(
+            "DMEFF008? Assigned expression value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'. | " +
             "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(5, 15) on property 'Qty'.");
     }
 
@@ -1202,5 +1208,178 @@ public class PolicyGuardFactsTests {
             """);
         await Assert.That(Narrowed(Context(domain, analysis, "Order", "Peek"), "Qty")).IsEqualTo("[11,100]");
         await Assert.That(RangeFindings(analysis)).IsEqualTo("clean");
+    }
+
+    // ── E. Sound loop-carried and write-back range analysis (#863, V-15) ──
+
+    /// <summary>#863's exact repro: the second iteration writes 15 into <c>Y</c> (Max 10), so analysis must flag it
+    /// with DMEFF008 instead of accepting clean; the simulator fails on iteration 2 as the flagship witness.</summary>
+    private const string LoopCarriedWriteRepro863 = """
+        domain C
+        Line: entity { N: Number optional }
+        Order: entity {
+          Qty: Number range(0, 100)
+          Y: Number range(0, 10)
+          lines: many Line
+          Small: policy { Qty <= 10 }
+          Go: action require Small { for l in lines { assign Y to Qty  assign Qty to Qty + 5 } }
+        }
+        """;
+
+    [Test]
+    public async Task Repro863_LoopCarriedWrite_IsFlaggedAndFailsOnSecondIteration() {
+        var (_, analysis) = Analyze(LoopCarriedWriteRepro863);
+        await Assert.That(RangeFindings(analysis)).Contains(
+            "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 10) on property 'Y'.");
+
+        var exec = Simulator(LoopCarriedWriteRepro863, out _);
+        var order = Make(exec, "Order", ("Qty", 10L), ("Y", 0L));
+        foreach (var _ in Enumerable.Range(0, 3))
+            await Assert.That(exec.Link("lines", order, Make(exec, "Line")).Succeeded).IsTrue();
+        await Assert.That(Outcome(exec.Invoke(order, "Go"))).IsEqualTo("fail: 'Y' must be <= 10.");
+    }
+
+    /// <summary>The two-line loop-then-assign probe (#863 b2): both the body write and the post-loop read are
+    /// judged on the widened fixpoint, so it is no longer accepted clean; two lines fail on the simulator.</summary>
+    [Test]
+    public async Task LoopThenAssign_TwoLines_IsFlaggedNotClean() {
+        var (_, analysis) = Analyze(ProbeLoopUnderRequireTwoLines);
+        await Assert.That(RangeFindings(analysis)).IsEqualTo(
+            "DMEFF008? Assigned expression value range [5, 105] can fall outside constraint range(0, 100) on property 'Qty'. | " +
+            "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 15) on property 'Seen'.");
+
+        var exec = Simulator(ProbeLoopUnderRequireTwoLines, out _);
+        var order = Make(exec, "Order", ("Qty", 10L));
+        foreach (var _ in Enumerable.Range(0, 2))
+            await Assert.That(exec.Link("Lines", order, Make(exec, "Line")).Succeeded).IsTrue();
+        await Assert.That(Outcome(exec.Invoke(order, "Go"))).IsEqualTo("fail: 'Seen' must be <= 15.");
+    }
+
+    /// <summary>A loop whose write stays inside the declared range is accepted clean and runs clean on the simulator
+    /// (including the untrusted post-loop assign).</summary>
+    [Test]
+    public async Task AcceptedLoopThenAssign_RunsCleanOnSimulator() {
+        const string dsl = """
+            domain L
+            Line: entity { N: Number optional }
+            Order: entity {
+              Qty: Number range(0, 10)
+              Seen: Number range(0, 10) optional
+              lines: many Line
+              Go: action { for l in lines { assign Qty to 5 }  assign Seen to Qty }
+            }
+            """;
+        var (_, analysis) = Analyze(dsl);
+        await Assert.That(RangeFindings(analysis)).IsEqualTo("clean");
+
+        var exec = Simulator(dsl, out _);
+        var order = Make(exec, "Order", ("Qty", 10L));
+        foreach (var _ in Enumerable.Range(0, 2))
+            await Assert.That(exec.Link("lines", order, Make(exec, "Line")).Succeeded).IsTrue();
+        await Assert.That(Outcome(exec.Invoke(order, "Go"))).IsEqualTo("ok");
+        await Assert.That(order.Bag["Qty"]).IsEqualTo(5L);
+        await Assert.That(order.Bag["Seen"]).IsEqualTo(5L);
+    }
+
+    /// <summary>A stage transition runs the target stage's entry block, whose assign rewrites <c>Qty</c>; the later
+    /// assign reads the refreshed value 50, which is entirely outside <c>Seen</c>'s range, and the simulator fails.</summary>
+    private const string TransitionEntryAssign = """
+        domain T
+        Order: entity {
+          Qty: Number range(0, 100)
+          Seen: Number range(0, 10) optional
+          Small: policy { Qty <= 10 }
+          Open: stage {
+            Go: action require Small { transition to Busy  assign Seen to Qty }
+          }
+          Busy: stage { entry { assign Qty to 50 } }
+        }
+        """;
+
+    [Test]
+    public async Task StageTransitionEntryAssign_RefreshesEnv_AndSimulatorFails() {
+        var (_, analysis) = Analyze(TransitionEntryAssign);
+        await Assert.That(ErrorCodes(analysis)).IsEqualTo("DMEFF008");
+        await Assert.That(RangeFindings(analysis)).IsEqualTo(
+            "DMEFF008! Assigned expression value range [50, 50] is entirely outside constraint range(0, 10) on property 'Seen'.");
+
+        // The error document no longer lowers; the simulator twin writes 50 + Zero with Zero = 0 (opaque to
+        // analysis, same value at runtime), so the entry assign still puts 50 into Qty and the write fails.
+        var twin = TransitionEntryAssign
+            .Replace("Qty: Number range(0, 100)", "Qty: Number range(0, 100)\n  Zero: Number", StringComparison.Ordinal)
+            .Replace("assign Qty to 50", "assign Qty to 50 + Zero", StringComparison.Ordinal);
+        var exec = Simulator(twin, out _);
+        var outcome = exec.Invoke(Make(exec, "Order", ("Qty", 5L), ("Zero", 0L)), "Go");
+        await Assert.That(outcome.Succeeded).IsFalse();
+        await Assert.That(Outcome(outcome)).IsEqualTo("fail: 'Seen' must be <= 10.");
+    }
+
+    /// <summary>A cross-entity invoke can invoke back into the caller and rewrite <c>Qty</c>; the environment is
+    /// refreshed so the later assign is flagged instead of passing on the pre-invoke guard narrowing, and the
+    /// simulator fails.</summary>
+    private const string CrossEntityWriteBack = """
+        domain X
+        Order: entity {
+          Qty: Number range(0, 100)
+          Seen: Number range(0, 10) optional
+          line: one Line optional
+          Small: policy { Qty <= 10 }
+          Go: action require Small { invoke line.Poke  assign Seen to Qty }
+          Bump: action { assign Qty to 50 }
+        }
+        Line: entity {
+          order: one Order optional
+          Poke: action { invoke order.Bump }
+        }
+        """;
+
+    [Test]
+    public async Task CrossEntityInvokeWriteBack_RefreshesEnv_AndSimulatorFails() {
+        var (_, analysis) = Analyze(CrossEntityWriteBack);
+        await Assert.That(RangeFindings(analysis)).IsEqualTo(
+            "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 10) on property 'Seen'.");
+
+        var exec = Simulator(CrossEntityWriteBack, out _);
+        var caller = Make(exec, "Order", ("Qty", 5L));
+        var line = Make(exec, "Line");
+        await Assert.That(exec.Link("line", caller, line).Succeeded).IsTrue();
+        await Assert.That(exec.Link("order", line, caller).Succeeded).IsTrue();
+        var outcome = exec.Invoke(caller, "Go");
+        await Assert.That(outcome.Succeeded).IsFalse();
+        await Assert.That(Outcome(outcome)).IsEqualTo("fail: 'Seen' must be <= 10.");
+    }
+
+    /// <summary>A fan-out <c>for … invoke</c> can reach back into the caller; the caller's environment is refreshed
+    /// so the post-fan-out assign is flagged, and the simulator fails on the write-back.</summary>
+    private const string ForEachInvokeWriteBack = """
+        domain F
+        Order: entity {
+          Qty: Number range(0, 100)
+          Seen: Number range(0, 10) optional
+          lines: many Line
+          Small: policy { Qty <= 10 }
+          Go: action require Small { for lines as line invoke line.Poke  assign Seen to Qty }
+          Bump: action { assign Qty to 50 }
+        }
+        Line: entity {
+          order: one Order optional
+          Poke: action { invoke order.Bump }
+        }
+        """;
+
+    [Test]
+    public async Task ForEachInvokeWriteBack_RefreshesEnv_AndSimulatorFails() {
+        var (_, analysis) = Analyze(ForEachInvokeWriteBack);
+        await Assert.That(RangeFindings(analysis)).IsEqualTo(
+            "DMEFF008? Assigned expression value range [0, 100] can fall outside constraint range(0, 10) on property 'Seen'.");
+
+        var exec = Simulator(ForEachInvokeWriteBack, out _);
+        var caller = Make(exec, "Order", ("Qty", 5L));
+        var line = Make(exec, "Line");
+        await Assert.That(exec.Link("lines", caller, line).Succeeded).IsTrue();
+        await Assert.That(exec.Link("order", line, caller).Succeeded).IsTrue();
+        var outcome = exec.Invoke(caller, "Go");
+        await Assert.That(outcome.Succeeded).IsFalse();
+        await Assert.That(Outcome(outcome)).IsEqualTo("fail: 'Seen' must be <= 10.");
     }
 }

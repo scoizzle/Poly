@@ -1,11 +1,12 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
+using Poly.Introspection.CommonLanguageRuntime;
 
 using SN = Poly.AbstractSyntax.Nodes;
-using Poly.AbstractSyntax;
-using Poly.DomainModeling.Meaning;
-using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -56,39 +57,94 @@ public sealed partial class DomainExpressionLoweringPass {
         var presences = m.Arms.Select(a => PresenceOf(a.Value, _currentSubject))
             .Append(PresenceOf(m.Else, _currentSubject))
             .ToList();
-        if (slot is not null) {
-            var result = _names.Next("match");
-            // A nested match that can be absent fills its own local with statements of its own: they run inside the branch of the arm
-            // that holds it, so an inner arm is not evaluated when the outer arm is not taken (as the conditional chain did).
-            bool Lazy(DomainExpression arm) =>
-                arm is MatchExpr inner && _analysis.GetMetadata<MatchTypingMetadata>(inner) is { Unified.Optional: true };
-            LoweredExpression Hoisted(LoweredExpression lowered, DomainExpression arm) =>
-                Lazy(arm) ? lowered with { Statements = [] } : lowered;
-            Node Take(LoweredExpression lowered, DomainExpression arm, ValuePresence presence) {
-                if (Lazy(arm)) {
-                    // The inner chain runs inside this branch and fills its own local, so this arm's presence is that local's
-                    // own null test, read after the chain. The subject's presence, when there is one, guards the whole branch
-                    // because the arm values read the subject.
-                    Node taken = new Block([.. lowered.Statements, new Assignment(result, lowered.Value)]);
-                    return _subjectPresence is { } subjectGuard ? new IfStatement(subjectGuard, taken) : taken;
-                }
-                Node present = new Block([new Assignment(result, lowered.Value)]);
-                return presence.Guard is { } guard ? new IfStatement(guard, present) : present;
+        if (slot is not null)
+            return LowerOptionalMatch(m, arms, otherwise, presences, slot);
+        return LowerConditionalMatch(m, typing, arms, otherwise);
+    }
+
+    /// <summary>
+    /// An absent-able match fills a local of the optional type. Every arm's statements (quantifier loops,
+    /// #502 failure guards) run only inside the branch that selects that arm; the else arm's statements run
+    /// only in the innermost else. The result local starts absent.
+    /// </summary>
+    private LoweredExpression LowerOptionalMatch(
+        MatchExpr m,
+        IReadOnlyList<(LoweredExpression Condition, LoweredExpression Value)> arms,
+        LoweredExpression otherwise,
+        IReadOnlyList<ValuePresence> presences,
+        SN.OptionalTypeReference slot) {
+        var result = _names.Next("match");
+        bool Lazy(DomainExpression arm) =>
+            arm is MatchExpr inner && _analysis.GetMetadata<MatchTypingMetadata>(inner) is { Unified.Optional: true };
+        Node Take(LoweredExpression lowered, DomainExpression arm, ValuePresence presence) {
+            var bodyNodes = new List<Node>(lowered.Statements);
+            if (Lazy(arm)) {
+                bodyNodes.Add(new Assignment(result, lowered.Value));
             }
-            Node chain = Take(otherwise, m.Else, presences[^1]);
-            for (var i = arms.Count - 1; i >= 0; i--)
-                chain = new IfStatement(arms[i].Condition.Value, Take(arms[i].Value, m.Arms[i].Value, presences[i]), new Block([chain]));
-            var parts = LoweredExpression.Combine(
-                [.. arms.SelectMany((a, i) => new[] { a.Condition, Hoisted(a.Value, m.Arms[i].Value) }), Hoisted(otherwise, m.Else)], result);
-            _matchResults[m] = result;
-            return new LoweredExpression(
-                [.. parts.Statements, new Assignment(result, new SN.TypeCast(new Constant(null), slot)), chain], [.. parts.Variables, result], result);
+            else if (presence.Guard is { } guard) {
+                bodyNodes.Add(new IfStatement(guard, new Block([new Assignment(result, lowered.Value)])));
+            }
+            else {
+                bodyNodes.Add(new Assignment(result, lowered.Value));
+            }
+            Node body = new Block(bodyNodes, lowered.Variables);
+            return _subjectPresence is { } subjectGuard ? new IfStatement(subjectGuard, body) : body;
         }
-        var value = otherwise.Value;
-        for (var i = arms.Count - 1; i >= 0; i--)
-            value = new SN.Conditional(arms[i].Condition.Value, arms[i].Value.Value, value);
-        return LoweredExpression.Combine(
-            [.. arms.SelectMany(a => new[] { a.Condition, a.Value }), otherwise], value);
+        Node Build(int index) {
+            if (index >= arms.Count)
+                return Take(otherwise, m.Else, presences[^1]);
+            var arm = arms[index];
+            var taken = Take(arm.Value, m.Arms[index].Value, presences[index]);
+            var rest = Build(index + 1);
+            var ifStmt = new IfStatement(arm.Condition.Value, taken, new Block([rest]));
+            return new Block([.. arm.Condition.Statements, ifStmt], arm.Condition.Variables);
+        }
+        var chain = Build(0);
+        _matchResults[m] = result;
+        return new LoweredExpression(
+            [new Assignment(result, new SN.TypeCast(new Constant(null), slot)), chain], [result], result);
+    }
+
+    /// <summary>
+    /// A present-typed match with no arm statements keeps the flat right-nested conditional chain. When any
+    /// arm or condition has statements (a quantifier loop, a #502 failure guard), the chain fills a result
+    /// local and each arm's statements run only inside the branch that selects it, so an untaken arm never
+    /// runs a failure guard.
+    /// </summary>
+    private LoweredExpression LowerConditionalMatch(
+        MatchExpr m,
+        MatchTypingMetadata typing,
+        IReadOnlyList<(LoweredExpression Condition, LoweredExpression Value)> arms,
+        LoweredExpression otherwise) {
+        if (arms.All(a => a.Condition.Statements.Count == 0 && a.Value.Statements.Count == 0)
+            && otherwise.Statements.Count == 0) {
+            var value = otherwise.Value;
+            for (var i = arms.Count - 1; i >= 0; i--)
+                value = new SN.Conditional(arms[i].Condition.Value, arms[i].Value.Value, value);
+            return LoweredExpression.Combine([.. arms.SelectMany(a => new[] { a.Condition, a.Value }), otherwise], value);
+        }
+        var result = _names.Next("match");
+        if (DeclaredTypeOf(typing.Unified) is { } declared)
+            result = result with { DeclaredType = declared };
+        Node Build(int index) {
+            if (index >= arms.Count)
+                return new Block([.. otherwise.Statements, new Assignment(result, otherwise.Value)], otherwise.Variables);
+            var arm = arms[index];
+            var taken = new Block([.. arm.Value.Statements, new Assignment(result, arm.Value.Value)], arm.Value.Variables);
+            var rest = Build(index + 1);
+            var ifStmt = new IfStatement(arm.Condition.Value, taken, new Block([rest]));
+            return new Block([.. arm.Condition.Statements, ifStmt], arm.Condition.Variables);
+        }
+        var chain = Build(0);
+        return new LoweredExpression([chain], [result], result);
+    }
+
+    private Node? DeclaredTypeOf(ExprType type) {
+        if (type.Definition?.GetRuntimeType() is { } runtime)
+            return TypeReference.To(runtime);
+        return type.DomainName is { } name
+            ? DomainModuleLowering.MapDomainTypeRef(new DomainTypeReference(name), _domain, _analysis)
+            : null;
     }
 
     /// <summary>

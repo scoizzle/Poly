@@ -58,7 +58,13 @@ public class Customer : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'.", "Customer.Charge", "OwedInRange"));
         }
-        this.Owed = this.Owed + amount;
+        var __arithLeft0 = this.Owed;
+        var __arithRight1 = amount;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Customer.Charge"));
+        }
+        this.Owed = __arithLeft0 + __arithRight1;
         if (this.CurrentStage == CustomerStage.Active)
         {
             if (!this.OwedInRange())
@@ -102,7 +108,13 @@ public class Customer : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'.", "Customer.Refund", "OwedInRange"));
         }
-        this.Owed = this.Owed - amount;
+        var __arithLeft0 = this.Owed;
+        var __arithRight1 = amount;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in subtraction", "Customer.Refund"));
+        }
+        this.Owed = __arithLeft0 - __arithRight1;
         if (this.CurrentStage == CustomerStage.Active)
         {
             if (!this.OwedInRange())

@@ -33,7 +33,7 @@ internal static partial class ConversionReport {
 
     /// <param name="listed">The conversions to list; the counts are of every matched one.</param>
     /// <param name="note">What is said about the ones that are not listed.</param>
-    internal static string Text(ConversionAnswer answer, IReadOnlyList<ConversionFact> listed, string? note) {
+    internal static string Text(ConversionAnswer answer, IReadOnlyList<ConversionFact> listed, string? note, bool includeEntries = true) {
         var (result, matched) = answer;
         var text = new StringBuilder();
         foreach (var fact in listed) {
@@ -60,11 +60,10 @@ internal static partial class ConversionReport {
         else
             Line("  members: not counted");
         Counts("Not covered:", entries.Select(static entry => $"{entry.Kind} {entry.Code}"));
-        if (entries.Count > 0)
+        if (includeEntries && entries.Count > 0) {
             Line("Entries:");
-        foreach (var entry in entries) {
-            Line($"  {(entry.Span is { } span ? Position(span) : entry.Document ?? "-")}  {entry.Kind} {entry.Code}  {entry.Construct}"
-                + (entry.Member is null ? "" : $"  in {entry.Member}"));
+            foreach (var entry in entries)
+                Line(EntryLine(entry));
         }
         return text.ToString();
 
@@ -81,15 +80,23 @@ internal static partial class ConversionReport {
 
     internal static string Json(ConversionAnswer answer) => JsonSerializer.Serialize(Model(answer, answer.Matched), JsonOptions) + "\n";
 
-    /// <summary>The command's JSON with only <paramref name="listed"/> of the matched conversions, and where they are among them.</summary>
-    internal static JsonElement JsonPage(ConversionAnswer answer, IReadOnlyList<ConversionFact> listed, int offset, string? nextCursor) {
-        var json = JsonSerializer.SerializeToNode(Model(answer, listed), JsonOptions)!.AsObject();
-        json["page"] = JsonSerializer.SerializeToNode(new { offset, count = listed.Count, total = answer.Matched.Count, nextCursor });
+    /// <summary>The command's JSON with only <paramref name="listed"/> conversions and <paramref name="listedEntries"/> ledger entries, and where they are among them.</summary>
+    internal static JsonElement JsonPage(
+        ConversionAnswer answer, IReadOnlyList<ConversionFact> listed, IReadOnlyList<CoverageLedgerEntry> listedEntries,
+        bool summaryOnly, int offset, int entryOffset, string? nextCursor) {
+        var json = JsonSerializer.SerializeToNode(Model(answer, listed, summaryOnly, listedEntries, includeCoverageSummary: true), JsonOptions)!.AsObject();
+        json["page"] = JsonSerializer.SerializeToNode(new {
+            offset, count = listed.Count, total = answer.Matched.Count, nextCursor,
+            entriesOffset = entryOffset, entriesCount = listedEntries.Count, entriesTotal = answer.Result.Coverage.Entries.Count,
+        });
         return JsonSerializer.SerializeToElement(json);
     }
 
-    private static object Model(ConversionAnswer answer, IReadOnlyList<ConversionFact> listed) {
+    private static object Model(
+        ConversionAnswer answer, IReadOnlyList<ConversionFact> listed, bool summaryOnly = false,
+        IReadOnlyList<CoverageLedgerEntry>? listedEntries = null, bool includeCoverageSummary = false) {
         var (result, matched) = answer;
+        var entries = result.Coverage.Entries;
         return new {
             package = new { id = result.Package.Id, language = result.Package.Language, root = result.Package.Root, revision = result.Package.Revision },
             producer = result.Producer,
@@ -102,19 +109,38 @@ internal static partial class ConversionReport {
                 byCategory = Count(matched.Select(static fact => fact.Category ?? Uncategorized)),
                 byTrait = Count(matched.SelectMany(TraitsOf)),
             },
-            conversions = listed.Select(ConversionJson),
-            coverage = new {
-                complete = result.Coverage.IsComplete,
-                totals = new {
-                    documents = result.Totals.Documents,
-                    documentsRead = result.Totals.DocumentsRead,
-                    documentsWithErrors = result.Totals.DocumentsWithErrors,
-                    members = result.Totals.Members,
-                    membersCovered = result.Totals.MembersCovered,
-                },
-                entries = result.Coverage.Entries.Select(EntryJson),
+            conversions = summaryOnly ? Enumerable.Empty<object>() : listed.Select(ConversionJson),
+            coverage = CoverageJson(result, entries, listedEntries, summaryOnly, includeCoverageSummary),
+        };
+    }
+
+    private static Dictionary<string, object?> CoverageJson(
+        IngestResult result, IReadOnlyList<CoverageLedgerEntry> entries, IReadOnlyList<CoverageLedgerEntry>? listedEntries,
+        bool summaryOnly, bool includeSummary) {
+        Dictionary<string, object?> coverage = new() {
+            ["complete"] = result.Coverage.IsComplete,
+            ["totals"] = new {
+                documents = result.Totals.Documents,
+                documentsRead = result.Totals.DocumentsRead,
+                documentsWithErrors = result.Totals.DocumentsWithErrors,
+                members = result.Totals.Members,
+                membersCovered = result.Totals.MembersCovered,
             },
         };
+        if (includeSummary) {
+            coverage["summary"] = new {
+                entries = entries.Count,
+                byKind = entries.Select(static entry => entry.Kind.ToString()).CountBy(static kind => kind)
+                    .OrderByDescending(static pair => pair.Value).ThenBy(static pair => pair.Key, StringComparer.Ordinal)
+                    .ToDictionary(static pair => pair.Key, static pair => pair.Value, StringComparer.Ordinal),
+                topConstructs = Count(entries.Select(static entry => entry.Construct)).Take(5)
+                    .Select(static pair => new { construct = pair.Key, count = pair.Value }).ToList(),
+                topMembers = Count(entries.Where(static entry => entry.Member is not null).Select(static entry => entry.Member!)).Take(5)
+                    .Select(static pair => new { member = pair.Key, count = pair.Value }).ToList(),
+            };
+        }
+        coverage["entries"] = summaryOnly ? Enumerable.Empty<object>() : (listedEntries ?? entries).Select(EntryJson);
+        return coverage;
     }
 
     private static object ConversionJson(ConversionFact fact) => fact.Span is SourceRange range
@@ -157,27 +183,37 @@ internal static partial class ConversionReport {
             occurrence = fact.Occurrence,
         };
 
-    private static object EntryJson(CoverageLedgerEntry entry) => entry.Span is SourceRange range
-        ? new {
-            kind = entry.Kind.ToString(),
-            construct = entry.Construct,
-            code = entry.Code,
-            file = entry.Document,
-            offset = range.Offset,
-            length = range.Length,
-            member = entry.Member,
-        }
-        : new {
-            kind = entry.Kind.ToString(),
-            construct = entry.Construct,
-            code = entry.Code,
-            file = entry.Document,
-            line = entry.Span?.Line,
-            column = entry.Span?.Column,
-            endLine = entry.Span?.EndLine,
-            endColumn = entry.Span?.EndColumn,
-            member = entry.Member,
-        };
+    private static string EntryLine(CoverageLedgerEntry entry) =>
+        $"  {(entry.Span is { } span ? Position(span) : entry.Document ?? "-")}  {entry.Kind} {entry.Code}  {entry.Construct}"
+        + (entry.Member is null ? "" : $"  in {entry.Member}")
+        + (entry.Count is { } count ? $"  ({count} occurrences" + (entry.Example is null ? ")" : $", e.g. {entry.Example})") : "");
+
+    private static Dictionary<string, object?> EntryJson(CoverageLedgerEntry entry) {
+        Dictionary<string, object?> json = entry.Span is SourceRange range
+            ? new() {
+                ["kind"] = entry.Kind.ToString(),
+                ["construct"] = entry.Construct,
+                ["code"] = entry.Code,
+                ["file"] = entry.Document,
+                ["offset"] = range.Offset,
+                ["length"] = range.Length,
+                ["member"] = entry.Member,
+            }
+            : new() {
+                ["kind"] = entry.Kind.ToString(),
+                ["construct"] = entry.Construct,
+                ["code"] = entry.Code,
+                ["file"] = entry.Document,
+                ["line"] = entry.Span?.Line,
+                ["column"] = entry.Span?.Column,
+                ["endLine"] = entry.Span?.EndLine,
+                ["endColumn"] = entry.Span?.EndColumn,
+                ["member"] = entry.Member,
+            };
+        json["count"] = entry.Count;
+        json["example"] = entry.Example;
+        return json;
+    }
 
     /// <summary>Names come from the source: one that holds a line break or a terminal's control code must not write a line of its own.</summary>
     private static string Printable(string line) => line.Any(IsControl)

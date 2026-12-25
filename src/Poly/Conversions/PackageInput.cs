@@ -248,7 +248,7 @@ internal sealed record PackageInput(string Path) {
     }
 
     internal static List<string> DefaultAssemblies() =>
-        [.. Managed(System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!)];
+        [.. ManagedUnrestricted(System.IO.Path.GetDirectoryName(typeof(object).Assembly.Location)!)];
 
     private List<string> Assemblies() {
         var assemblies = DefaultAssemblies();
@@ -258,7 +258,7 @@ internal sealed record PackageInput(string Path) {
                 assemblies.AddRange(Managed(System.IO.Path.GetFullPath(reference)).Where(file => names.Add(SimpleName(file))));
             }
             else if (File.Exists(reference)) {
-                var file = System.IO.Path.GetFullPath(reference);
+                var file = Allowed(System.IO.Path.GetFullPath(reference));
                 names.Add(SimpleName(file));
                 assemblies.Add(file);
             }
@@ -271,7 +271,11 @@ internal sealed record PackageInput(string Path) {
         static string SimpleName(string file) => System.IO.Path.GetFileNameWithoutExtension(file);
     }
 
-    private static IEnumerable<string> Managed(string directory) =>
+    private IEnumerable<string> Managed(string directory) =>
+        Find(directory, recursive: false, static name => name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
+            .Select(Allowed).Where(IsManaged);
+
+    private static IEnumerable<string> ManagedUnrestricted(string directory) =>
         Find(directory, recursive: false, static name => name.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)).Where(IsManaged);
 
     private static bool IsManaged(string file) {

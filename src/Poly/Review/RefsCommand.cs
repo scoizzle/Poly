@@ -106,10 +106,15 @@ internal static class RefsCommand {
             text.Append("no references for ").Append(answer.Symbol).Append('\n');
             return text.ToString();
         }
-        foreach (var hit in hits)
+        foreach (var hit in hits) {
+            if (hit.Kind == "declaration (metadata)") {
+                text.Append($"declaration (metadata) {hit.File}\n");
+                continue;
+            }
             text.Append($"{hit.File}:{hit.Line}:{hit.Column}  {hit.Kind}  {answer.Symbol}")
                 .Append(hit.Member is null ? "" : $"  in {hit.Member}")
                 .Append('\n');
+        }
         return text.ToString();
     }
 }

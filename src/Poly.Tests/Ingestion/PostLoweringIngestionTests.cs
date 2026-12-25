@@ -1,9 +1,13 @@
+using Microsoft.CodeAnalysis;
+
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
+using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
 using Poly.Extensions.PlSql;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Interpretation.Contracts;
 using Poly.Introspection;
 
 namespace Poly.Tests.Ingestion;
@@ -111,4 +115,210 @@ public class PostLoweringIngestionTests {
     [Test]
     public async Task ConversionSite_NameMustNotBeEmpty() =>
         await Assert.That(() => new ConversionSite(" ", new SourceSpan("pkg.pkb", 1, 1, 1, 1))).Throws<ArgumentException>();
+
+    private sealed class RoslynFixture : IDisposable {
+        private readonly RoslynPackage _package;
+        private readonly RoslynPackageLoad _loaded;
+
+        public RoslynFixture(string source) {
+            _package = new RoslynPackage(("A.cs", source));
+            var request = new SourcePackageRequest("Demo", _package.Root, _package.Documents, references: RoslynPackage.Core);
+            _loaded = RoslynPackageLoader.Load(request, default);
+            var compilation = RoslynPackageLoader.Compile(request, _loaded.Trees, _loaded.References, default);
+            Types = new RoslynTypeSystem(compilation);
+            var tree = _loaded.Trees.Single();
+            var model = compilation.GetSemanticModel(tree);
+            Document = new RoslynLowering("A.cs", tree, model, compilation, Types, default).Lower();
+            Package = new SourcePackage("Demo", "csharp", _package.Root, null, _loaded.Documents);
+            Binder = new RoslynBinder(Document.Types, Document.Members, Document.Constants);
+        }
+
+        public RoslynLoweredDocument Document { get; }
+        public RoslynTypeSystem Types { get; }
+        public RoslynBinder Binder { get; }
+        public SourcePackage Package { get; }
+
+        public PostLoweringDocument AsDocument(
+            IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite>? sites = null,
+            IReadOnlyDictionary<NodeId, ConversionSite>? failureSites = null,
+            IReadOnlySet<string>? unsoundMembers = null) =>
+            new("A.cs", Document.Root, [Binder], sites ?? Document.Sites, failureSites, unsoundMembers);
+
+        public IngestResult Ingest(
+            SourcePackage? package = null,
+            IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite>? sites = null,
+            IReadOnlyDictionary<NodeId, ConversionSite>? failureSites = null,
+            IReadOnlySet<string>? unsoundMembers = null) =>
+            PostLoweringIngestion.Ingest(
+                Document.Root, Types, [Binder], sites ?? Document.Sites, package ?? Package, "demo@1", [],
+                members: _ => 100, failureSites: failureSites, unsoundMembers: unsoundMembers);
+
+        public PostLoweringPackageResult IngestPackage(
+            IReadOnlyDictionary<(NodeId Node, bool IsImplicit), ConversionSite>? sites = null,
+            IReadOnlyDictionary<NodeId, ConversionSite>? failureSites = null,
+            IReadOnlySet<string>? unsoundMembers = null) =>
+            PostLoweringIngestion.IngestPackage(
+                [AsDocument(sites, failureSites, unsoundMembers)], Types, Package, "demo@1", [],
+                members: _ => 100);
+
+        public void Dispose() {
+            foreach (var reference in _loaded.References)
+                reference.Dispose();
+            _package.Dispose();
+        }
+    }
+
+    private static IEnumerable<Node> Descendants(Node node) {
+        yield return node;
+        foreach (var child in node.Children)
+            foreach (var descendant in Descendants(child))
+                yield return descendant;
+    }
+
+    [Test]
+    public async Task IngestPackage_RecordedConversionWithoutASite_IsAnUnsitedLedgerEntry() {
+        var (root, _, value, target) = AssignmentTree(Number, Text);
+        var stamp = new StampTypes(new() { [value] = Text, [target] = Number });
+        var result = PostLoweringIngestion.IngestPackage(
+            [new PostLoweringDocument("pkg.pkb", root, [stamp], new Dictionary<(NodeId, bool), ConversionSite>())],
+            OracleTypeSystem.Shared, Package(), "demo@1", [], members: _ => 0);
+
+        var entry = result.Result.Coverage.Entries.Single();
+        await Assert.That(result.Result.Conversions).IsEmpty();
+        await Assert.That((entry.Kind, entry.Construct, entry.Code, entry.Document)).IsEqualTo((
+            CoverageEntryKind.ConstructNotWalked, "conversion-node:Assignment",
+            PostLoweringIngestion.TreeUnsitedCode, "pkg.pkb"));
+        await Assert.That(result.Documents.Single().Unsited.Single()).IsEqualTo(entry);
+    }
+
+    [Test]
+    public async Task IngestAndIngestPackage_FailureWithoutASite_RecordTheSameTreeUnsitedEntry() {
+        using var fixture = new RoslynFixture("class C { void M() { try { } catch (System.Exception) { } } }");
+        var noSites = new Dictionary<NodeId, ConversionSite>();
+        var single = fixture.Ingest(failureSites: noSites);
+        var package = fixture.IngestPackage(failureSites: noSites);
+
+        await Assert.That(single.Failures).IsEmpty();
+        await Assert.That(package.Result.Failures).IsEmpty();
+        var singleEntry = single.Coverage.Entries.Single();
+        var packageEntry = package.Result.Coverage.Entries.Single();
+        await Assert.That((singleEntry.Kind, singleEntry.Construct, singleEntry.Code, singleEntry.Document, singleEntry.Span))
+            .IsEqualTo((CoverageEntryKind.ConstructNotWalked, packageEntry.Construct,
+                PostLoweringIngestion.TreeUnsitedCode, "A.cs", packageEntry.Span));
+        await Assert.That(singleEntry).IsEqualTo(packageEntry);
+        await Assert.That(packageEntry.Construct).StartsWith("failure-node:");
+    }
+
+    [Test]
+    public async Task IngestAndIngestPackage_NullFailureSites_FallBackToTheImplicitConversionSites() {
+        using var fixture = new RoslynFixture("class C { void M() { try { } catch (System.Exception) { } } }");
+        var body = Descendants(fixture.Document.Root).OfType<TryCatchFinally>().Single().CatchClauses!.Single().Body;
+        var sites = new Dictionary<(NodeId Node, bool IsImplicit), ConversionSite>(fixture.Document.Sites) {
+            [(body.Id, true)] = new("handler", new SourceSpan("A.cs", 9, 7, 9, 8), "C.M"),
+        };
+
+        var single = fixture.Ingest(sites: sites, failureSites: null);
+        var package = fixture.IngestPackage(sites: sites, failureSites: null);
+
+        var singleFailure = single.Failures.Single();
+        var packageFailure = package.Result.Failures.Single();
+        await Assert.That((singleFailure.Site, singleFailure.Member, singleFailure.Span.Line, singleFailure.Span.Column))
+            .IsEqualTo(("csharp.catch.empty", "C.M", 9, 7));
+        await Assert.That(packageFailure).IsEqualTo(singleFailure);
+        await Assert.That(single.Coverage.Entries.Any(static entry => entry.Construct.StartsWith("failure-node:", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(package.Result.Coverage.Entries.Any(static entry => entry.Construct.StartsWith("failure-node:", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
+    public async Task Ingest_AndIngestPackage_PublishBoundaryCandidatesAndHonorUnsoundMembers() {
+        using var boundary = new RoslynFixture("""
+            namespace System.Data.Common { public class DbCommand { public string CommandText { get; set; } = ""; } }
+            namespace Consumer { public class C { public void M(System.Data.Common.DbCommand cmd) { cmd.CommandText = "BEGIN PKG.PROC(); END;"; } } }
+            """);
+        var single = boundary.Ingest();
+        var package = boundary.IngestPackage();
+        var singleCandidate = single.BoundaryCandidates.Single();
+        var packageCandidate = package.Result.BoundaryCandidates.Single();
+        await Assert.That(singleCandidate.CommandText).IsEqualTo("BEGIN PKG.PROC(); END;");
+        await Assert.That(singleCandidate.CommandText).IsEqualTo(packageCandidate.CommandText);
+        await Assert.That(singleCandidate.Site).IsEqualTo(packageCandidate.Site);
+
+        using var failure = new RoslynFixture("class C { void M() { try { } catch (System.Exception) { } } }");
+        var member = failure.Ingest().Failures.Single().Member!;
+        var members = new HashSet<string> { member };
+        await Assert.That(failure.Ingest(unsoundMembers: members).Failures.Single().Traits.HasFlag(FailurePathTraits.UnsoundRegion)).IsTrue();
+        await Assert.That(failure.IngestPackage(unsoundMembers: members).Result.Failures.Single().Traits.HasFlag(FailurePathTraits.UnsoundRegion)).IsTrue();
+    }
+
+    private static (Node Root, PlSqlContractFieldNode Node) ContractTree(SourceLocation? location, string? document = "pkg.pkb") {
+        var node = new PlSqlContractFieldNode(
+            document!, ContractFieldRole.Variable, "X", "P.X", null, "P.X", null, null, false) { Location = location };
+        return (new CompilationUnitNode([], null, [], [node]), node);
+    }
+
+    private static IngestResult IngestContract(
+        SourceLocation? location, string? document = "pkg.pkb",
+        string contractFieldUnsitedCode = PostLoweringIngestion.TreeUnsitedCode) {
+        var (root, _) = ContractTree(location, document);
+        return PostLoweringIngestion.Ingest(
+            root, OracleTypeSystem.Shared, [], new Dictionary<(NodeId, bool), ConversionSite>(),
+            Package(), "demo@1", [], members: _ => 100, contractFieldUnsitedCode: contractFieldUnsitedCode);
+    }
+
+    [Test]
+    public async Task ContractField_WithMissingOrMalformedLocation_IsUnsitedWithTheNamedCode() {
+        (SourceLocation? Location, string? Document)[] cases = [
+            (null, "pkg.pkb"),
+            (new SourceLocation(0, 1, 1, 1), "pkg.pkb"),
+            (new SourceLocation(1, 0, 1, 1), "pkg.pkb"),
+            (new SourceLocation(2, 1, 1, 1), "pkg.pkb"),
+            (new SourceLocation(2, 3, 2, 2), "pkg.pkb"),
+            (new SourceLocation(2, 1, 2, 4), null),
+        ];
+        foreach (var (location, document) in cases) {
+            var result = IngestContract(location, document);
+            var entry = result.Coverage.Entries.Single();
+            await Assert.That(result.ContractFields).IsEmpty();
+            await Assert.That((entry.Kind, entry.Construct, entry.Code, entry.Member)).IsEqualTo((
+                CoverageEntryKind.ConstructNotWalked, "contract-field",
+                PostLoweringIngestion.TreeUnsitedCode, "P.X"));
+            await Assert.That(entry.Document).IsEqualTo(document is null ? null : document);
+
+            var plsql = IngestContract(location, document, PlSqlPackageFrontEnd.ContractFieldUnsitedCode);
+            await Assert.That(plsql.Coverage.Entries.Single().Code).IsEqualTo(PlSqlPackageFrontEnd.ContractFieldUnsitedCode);
+        }
+        await Assert.That(PlSqlPackageFrontEnd.ContractFieldUnsitedCode).IsEqualTo("plsql-unsited");
+    }
+
+    [Test]
+    public async Task ContractField_WithUsableLocation_IsPublished_AndExtraFieldsAreSharedByBothEntryPoints() {
+        var valid = new SourceLocation(3, 4, 3, 9);
+        var single = IngestContract(valid);
+        var fact = single.ContractFields.Single();
+        await Assert.That((fact.Language, fact.Span!.Line, fact.Span.Column, fact.Span.EndLine, fact.Span.EndColumn))
+            .IsEqualTo(("demo", 3, 4, 3, 9));
+
+        var (root, _) = ContractTree(valid);
+        var package = PostLoweringIngestion.IngestPackage(
+            [new PostLoweringDocument("pkg.pkb", root, [], new Dictionary<(NodeId, bool), ConversionSite>())],
+            OracleTypeSystem.Shared, Package(), "demo@1", [], members: _ => 100);
+        var column = new ContractField(
+            "EXTRA", new ContractScalar("oracle", "NUMBER", ContractScalarFamily.Decimal), new ContractBounds(),
+            ContractNullability.Unknown,
+            new ContractFieldOrigin(ContractFieldRole.Column, "T.EXTRA", "T.EXTRA", "T.EXTRA",
+                new ContractColumnRef(null, "T", "EXTRA"), null, false));
+        var extra = new ContractFieldFact("demo", null, column);
+        var withExtra = PostLoweringIngestion.Ingest(
+            root, OracleTypeSystem.Shared, [], new Dictionary<(NodeId, bool), ConversionSite>(),
+            Package(), "demo@1", [], members: _ => 100, extraContractFields: [extra]);
+        var packagedWithExtra = PostLoweringIngestion.IngestPackage(
+            [new PostLoweringDocument("pkg.pkb", root, [], new Dictionary<(NodeId, bool), ConversionSite>())],
+            OracleTypeSystem.Shared, Package(), "demo@1", [], members: _ => 100, extraContractFields: [extra]);
+
+        await Assert.That(withExtra.ContractFields.Select(static item => item.Field.Origin.Identity).ToHashSet())
+            .IsEquivalentTo(["P.X", "T.EXTRA"]);
+        await Assert.That(packagedWithExtra.Result.ContractFields.Select(static item => item.Field.Origin.Identity).ToHashSet())
+            .IsEquivalentTo(["P.X", "T.EXTRA"]);
+        await Assert.That(package.Result.ContractFields.Single().Field.Origin.Identity).IsEqualTo("P.X");
+    }
 }

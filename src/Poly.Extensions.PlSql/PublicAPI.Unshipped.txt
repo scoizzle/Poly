@@ -220,6 +220,7 @@ Poly.Extensions.PlSql.PlSqlPackageFrontEnd
 Poly.Extensions.PlSql.PlSqlPackageFrontEnd.Ingest(Poly.Extensions.Ingestion.SourcePackageRequest! request, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> Poly.Extensions.Ingestion.IngestResult!
 Poly.Extensions.PlSql.PlSqlPackageFrontEnd.Language.get -> string!
 Poly.Extensions.PlSql.PlSqlPackageFrontEnd.PlSqlPackageFrontEnd() -> void
+const Poly.Extensions.PlSql.PlSqlPackageFrontEnd.ContractFieldUnsitedCode = "plsql-unsited" -> string!
 const Poly.Extensions.PlSql.PlSqlPackageFrontEnd.IncludeExplicitOption = "IncludeExplicit" -> string!
 const Poly.Extensions.PlSql.PlSqlPackageFrontEnd.LengthSemanticsOption = "NLS_LENGTH_SEMANTICS" -> string!
 Poly.Extensions.PlSql.OracleTypeSystem.ClassifyCall(Poly.Introspection.ITypeMember? member) -> Poly.Interpretation.Analysis.Semantics.FailureCallKind

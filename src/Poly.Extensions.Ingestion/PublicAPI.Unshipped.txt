@@ -632,6 +632,7 @@ static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator !=(Poly.Exte
 static Poly.Extensions.Ingestion.PostLoweringPackageResult.operator ==(Poly.Extensions.Ingestion.PostLoweringPackageResult? left, Poly.Extensions.Ingestion.PostLoweringPackageResult? right) -> bool
 Poly.Extensions.Ingestion.CoverageLedgerMetadata
 Poly.Extensions.Ingestion.CoverageLedgerMetadata.<Clone>$() -> Poly.Extensions.Ingestion.CoverageLedgerMetadata!
+static Poly.Extensions.Ingestion.CoverageLedgerMetadata.Append(Poly.AbstractSyntax.Analysis.AnalysisContext! context, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! entries) -> void
 Poly.Extensions.Ingestion.CoverageLedgerMetadata.CoverageLedgerMetadata(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! entries) -> void
 Poly.Extensions.Ingestion.CoverageLedgerMetadata.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! entries) -> void
 Poly.Extensions.Ingestion.CoverageLedgerMetadata.Entries.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!

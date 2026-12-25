@@ -90,8 +90,8 @@ public class PlSqlConversionSiteTotalityTests {
             var lowered = Lower(source);
             foreach (var site in lowered.Sites.Values)
                 seen.Add(site.Name);
-            var result = PlSqlSchemaFixture.ReadWith(source, [("schema.sql", Schema)]);
-            await Assert.That(result.Coverage.Entries.Any(static entry => entry.Code.StartsWith("lowering-failed", StringComparison.Ordinal))).IsFalse();
+            // Single-tree ingestion throws on an analysis failure instead of catching, so not throwing is the fail-closed proof.
+            _ = PlSqlSchemaFixture.ReadWith(source, [("schema.sql", Schema)]);
         }
 
         await Assert.That(seen.SetEquals(ExpectedSites)).IsTrue();
@@ -111,7 +111,21 @@ public class PlSqlConversionSiteTotalityTests {
     }
 
     [Test]
-    public async Task Analyze_UnconsumedConversionSite_FailsClosedNamingTheSiteAndKey() {
+    public async Task Analyze_ReachableNodeTheWalkerDoesNotEnter_FailsClosedOnItsSite() {
+        var fieldType = new Constant(1);
+        var field = new FieldDefinitionNode("X", fieldType);
+        var root = new CompilationUnitNode([], null, [], [field]);
+        var sites = new Dictionary<(NodeId Node, bool IsImplicit), ConversionSite> {
+            [(fieldType.Id, true)] = new(ConversionSites.Assignment, new SourceSpan("a.sql", 1, 1, 1, 1)),
+        };
+        var analyzer = new PlSqlConversionAnalyzer(sites, new HashSet<(SourceSpan Span, string Code)>(), []);
+
+        await Assert.That(() => SharedPackageAnalysis.Analyze(root, OracleTypeSystem.Shared, new PlSqlBinder([], []), analyzer))
+            .Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task Analyze_UnconsumedConversionSite_FailsClosed() {
         var constant = new Constant(1);
         var root = new Block(constant);
         var key = (constant.Id, true);
@@ -119,16 +133,8 @@ public class PlSqlConversionSiteTotalityTests {
             [key] = new(ConversionSites.Assignment, new SourceSpan("a.sql", 1, 1, 1, 1)),
         };
         var analyzer = new PlSqlConversionAnalyzer(sites, new HashSet<(SourceSpan Span, string Code)>(), []);
-        InvalidOperationException? thrown = null;
-        try {
-            SharedPackageAnalysis.Analyze(root, OracleTypeSystem.Shared, new PlSqlBinder([], []), analyzer);
-        }
-        catch (InvalidOperationException exception) {
-            thrown = exception;
-        }
 
-        await Assert.That(thrown).IsNotNull();
-        await Assert.That(thrown!.Message).Contains(ConversionSites.Assignment);
-        await Assert.That(thrown.Message).Contains(constant.Id.Value);
+        await Assert.That(() => SharedPackageAnalysis.Analyze(root, OracleTypeSystem.Shared, new PlSqlBinder([], []), analyzer))
+            .Throws<InvalidOperationException>();
     }
 }

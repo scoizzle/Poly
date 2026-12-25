@@ -100,7 +100,7 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
             }
             var nonzero = new HashSet<string>(StringComparer.Ordinal);
             foreach (var guard in PolicyGuardFacts.Guards(action, stage)) {
-                PolicyGuardFacts.Refine(env, guard, entity, args: null, instantiate: null, axes);
+                PolicyGuardFacts.Refine(env, guard, entity, args: null, instantiate: null, axes, domain: domain);
                 if (!guard.Negated)
                     ApplyFacts(nonzero, guard.Policy.Expression, true);
             }
@@ -133,14 +133,14 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
                         WalkExpression(cond.Condition, entity, action, env, paramEnv, nonzero); {
                             var thenEnv = CloneEnv(env);
                             var thenFacts = new HashSet<string>(nonzero, StringComparer.Ordinal);
-                            EffectInvariantAnalyzer.Refine(thenEnv, cond.Condition, AxesOf(entity));
+                            EffectInvariantAnalyzer.Refine(thenEnv, cond.Condition, AxesOf(entity), domain: domain);
                             ApplyFacts(thenFacts, cond.Condition, true);
                             WalkEffects(cond.ThenEffects, entity, action, thenEnv, paramEnv, thenFacts);
                         }
                         if (cond.ElseEffects is not null) {
                             var elseEnv = CloneEnv(env);
                             var elseFacts = new HashSet<string>(nonzero, StringComparer.Ordinal);
-                            EffectInvariantAnalyzer.RefineNegated(elseEnv, cond.Condition, AxesOf(entity));
+                            EffectInvariantAnalyzer.RefineNegated(elseEnv, cond.Condition, AxesOf(entity), domain: domain);
                             ApplyFacts(elseFacts, cond.Condition, false);
                             WalkEffects(cond.ElseEffects, entity, action, elseEnv, paramEnv, elseFacts);
                         }
@@ -169,7 +169,7 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
                             var bodyEnv = CloneEnv(env);
                             var bodyFacts = new HashSet<string>(nonzero, StringComparer.Ordinal);
                             if (loop.Where is not null) {
-                                EffectInvariantAnalyzer.Refine(bodyEnv, loop.Where, AxesOf(entity));
+                                EffectInvariantAnalyzer.Refine(bodyEnv, loop.Where, AxesOf(entity), domain: domain);
                                 ApplyFacts(bodyFacts, loop.Where, true);
                             }
                             WalkEffects(loop.Body, entity, action, bodyEnv, paramEnv, bodyFacts);
@@ -239,10 +239,10 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
                             WalkExpression(arm.Condition, entity, action, currentEnv, paramEnv, currentFacts);
                             var armEnv = CloneEnv(currentEnv);
                             var armFacts = new HashSet<string>(currentFacts, StringComparer.Ordinal);
-                            EffectInvariantAnalyzer.Refine(armEnv, arm.Condition, AxesOf(entity));
+                            EffectInvariantAnalyzer.Refine(armEnv, arm.Condition, AxesOf(entity), domain: domain);
                             ApplyFacts(armFacts, arm.Condition, true);
                             WalkExpression(arm.Value, entity, action, armEnv, paramEnv, armFacts);
-                            EffectInvariantAnalyzer.RefineNegated(currentEnv, arm.Condition, AxesOf(entity));
+                            EffectInvariantAnalyzer.RefineNegated(currentEnv, arm.Condition, AxesOf(entity), domain: domain);
                             ApplyFacts(currentFacts, arm.Condition, false);
                         }
                         WalkExpression(match.Else, entity, action, currentEnv, paramEnv, currentFacts);
@@ -252,7 +252,7 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
                         WalkExpression(conjunction.Left, entity, action, env, paramEnv, nonzero);
                         var rightEnv = CloneEnv(env);
                         var rightFacts = new HashSet<string>(nonzero, StringComparer.Ordinal);
-                        EffectInvariantAnalyzer.Refine(rightEnv, conjunction.Left, AxesOf(entity));
+                        EffectInvariantAnalyzer.Refine(rightEnv, conjunction.Left, AxesOf(entity), domain: domain);
                         ApplyFacts(rightFacts, conjunction.Left, true);
                         WalkExpression(conjunction.Right, entity, action, rightEnv, paramEnv, rightFacts);
                         return;
@@ -261,7 +261,7 @@ internal sealed class NumericDivisionAnalyzer : INodeAnalyzer {
                         WalkExpression(disjunction.Left, entity, action, env, paramEnv, nonzero);
                         var rightEnv = CloneEnv(env);
                         var rightFacts = new HashSet<string>(nonzero, StringComparer.Ordinal);
-                        EffectInvariantAnalyzer.RefineNegated(rightEnv, disjunction.Left, AxesOf(entity));
+                        EffectInvariantAnalyzer.RefineNegated(rightEnv, disjunction.Left, AxesOf(entity), domain: domain);
                         ApplyFacts(rightFacts, disjunction.Left, false);
                         WalkExpression(disjunction.Right, entity, action, rightEnv, paramEnv, rightFacts);
                         return;

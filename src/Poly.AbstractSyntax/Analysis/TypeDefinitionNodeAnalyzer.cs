@@ -261,6 +261,10 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
         }
     }
 
+    /// <summary>Closes the open declaration this view came from over <paramref name="arguments"/>.</summary>
+    internal AstTypeDefinition WithTypeArguments(IReadOnlyList<ITypeDefinition> arguments) =>
+        _openDefinition.Close(arguments);
+
     /// <summary>The argument this closed view substitutes for a bare generic-parameter name, or null.</summary>
     internal ITypeDefinition? TrySubstitute(string name) =>
         _substitutions is not null && _substitutions.TryGetValue(name, out var substituted)
@@ -286,10 +290,12 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
         }
     }
 
-    private static string ArgumentKey(ITypeDefinition argument) => argument switch {
+    internal static string ArgumentKey(ITypeDefinition argument) => argument switch {
         AstTypeDefinition ast => ast.InterningKey,
         AstCollectionTypeDefinition collection => $"collection:{collection.Kind}:{ArgumentKey(collection.ElementType)}",
-        AstGenericParameterTypeDefinition parameter => $"parameter:{parameter.Name}@{DeclaringKey(parameter.DeclaringType)}",
+        AstGenericParameterTypeDefinition parameter => parameter.OwnerKey is { } ownerKey
+            ? $"parameter:{parameter.Name}@{DeclaringKey(parameter.DeclaringType)}@{ownerKey}"
+            : $"parameter:{parameter.Name}@{DeclaringKey(parameter.DeclaringType)}",
         _ => $"clr:{argument.GetRuntimeTypeOrThrow()}"
     };
 
@@ -652,6 +658,12 @@ public sealed class AstTypeDefinition : ITypeDefinition, IClrTypeDefinition {
         return [.. constructors.Select(constructor => new AstConstructorDefinition(constructor, this))];
     }
 
+    /// <summary>The method view for a declared method node without composing inherited members (which would
+    /// resolve the base chain and can recurse through a cyclic base declaration).</summary>
+    public AstMethodDefinition? FindDeclaredMethod(MethodDefinitionNode node) =>
+        _declaredMethods.Value.OfType<AstMethodDefinition>()
+            .FirstOrDefault(method => ReferenceEquals(method.DefinitionNode, node));
+
     private List<ITypeMethod> BuildDeclaredMethods() {
         var methods = _node.Methods?
             .Select(m => (ITypeMethod)new AstMethodDefinition(m, this))
@@ -895,17 +907,47 @@ public sealed class AstPropertyDefinition : ITypeProperty {
 }
 
 /// <summary>
-/// ITypeMethod implementation backed by a MethodDefinitionNode AST.
+/// ITypeMethod implementation backed by a MethodDefinitionNode AST. A generic method declaration is open (its
+/// type parameters are <see cref="AstGenericParameterTypeDefinition"/> placeholders); <see cref="Close"/> returns an
+/// interned closed view whose parameter and return types substitute the supplied type arguments, the method analogue
+/// of <see cref="AstTypeDefinition.Close"/>.
 /// </summary>
 public sealed class AstMethodDefinition : ITypeMethod {
+    private static long _nextOpenId;
+
     private readonly MethodDefinitionNode _node;
     private readonly AstTypeDefinition _declaring;
+    private readonly IReadOnlyDictionary<string, ITypeDefinition>? _substitutions;
+    private readonly AstMethodDefinition _openDefinition;
+    private readonly string _ownerKey;
+    private readonly object _closureLock = new();
+    private readonly Dictionary<string, AstMethodDefinition> _closures = new(StringComparer.Ordinal);
     private readonly Lazy<ITypeDefinition> _returnType;
+    private readonly Lazy<IReadOnlyList<IParameter>> _parameters;
+    private readonly Lazy<IReadOnlyList<ITypeDefinition>> _genericParameterTypes;
 
-    internal AstMethodDefinition(MethodDefinitionNode node, AstTypeDefinition declaring) {
+    internal AstMethodDefinition(MethodDefinitionNode node, AstTypeDefinition declaring)
+        : this(node, declaring, substitutions: null,
+            ownerKey: $"method:{Interlocked.Increment(ref _nextOpenId)}@{declaring.TypeIdentity}",
+            openDefinition: null) {
+    }
+
+    private AstMethodDefinition(
+        MethodDefinitionNode node,
+        AstTypeDefinition declaring,
+        IReadOnlyDictionary<string, ITypeDefinition>? substitutions,
+        string ownerKey,
+        AstMethodDefinition? openDefinition) {
         _node = node;
         _declaring = declaring;
-        _returnType = new(() => declaring.ResolveType(node.ReturnType));
+        _substitutions = substitutions;
+        _ownerKey = ownerKey;
+        _openDefinition = openDefinition ?? this;
+        _returnType = new(() => ResolveType(_node.ReturnType));
+        _parameters = new(() => _node.Parameters is { } parameters
+            ? parameters.Select((parameter, index) => (IParameter)new AstMethodParameterDefinition(parameter, index, this)).ToArray()
+            : []);
+        _genericParameterTypes = new(() => ClosedTypeArguments ?? CreateGenericParameterTypes());
     }
 
     public MethodDefinitionNode DefinitionNode => _node;
@@ -913,12 +955,191 @@ public sealed class AstMethodDefinition : ITypeMethod {
     public ITypeDefinition MemberTypeDefinition => _returnType.Value;
     public ITypeDefinition DeclaringTypeDefinition => _declaring;
     public MemberKind Kind => MemberKind.Method;
-    public IEnumerable<IParameter> Parameters => _declaring.MapParameters(_node.Parameters);
+    public IEnumerable<IParameter> Parameters => _parameters.Value;
     public AccessModifier AccessModifier => _node.AccessModifier;
     public LifetimeModifier LifetimeModifier => _node.IsStatic ? LifetimeModifier.Static : LifetimeModifier.Instance;
     public bool IsStatic => _node.IsStatic;
-
     public Mutability Mutability => Mutability.Mutable;
+
+    /// <summary>The method's generic parameter declarations (empty for a non-generic method).</summary>
+    public IReadOnlyList<IParameter> GenericParameters => _node.GenericParameters is { } parameters
+        ? parameters.Select((parameter, index) => (IParameter)new AstMethodGenericParameterDefinition(parameter, index)).ToArray()
+        : [];
+
+    /// <summary>The generic parameter marker (or closed argument) for each method type parameter, in order.</summary>
+    public IReadOnlyList<ITypeDefinition> GenericParameterTypes => _genericParameterTypes.Value;
+
+    /// <summary>True when this is a closed view over concrete type arguments.</summary>
+    public bool IsClosedGeneric => _substitutions is not null;
+
+    /// <summary>The concrete type arguments of a closed generic method view, or null for an open declaration.</summary>
+    public IReadOnlyList<ITypeDefinition>? ClosedTypeArguments {
+        get {
+            if (_substitutions is null)
+                return null;
+            var parameters = _node.GenericParameters;
+            if (parameters is null)
+                return [];
+            var arguments = new ITypeDefinition[parameters.Count];
+            for (var i = 0; i < parameters.Count; i++) {
+                if (!_substitutions.TryGetValue(parameters[i].Name, out var argument))
+                    return null;
+                arguments[i] = argument;
+            }
+            return arguments;
+        }
+    }
+
+    /// <summary>Structural identity of this method view, including its closed type arguments.</summary>
+    public string TypeIdentity {
+        get {
+            if (_substitutions is null)
+                return $"ast-method:{_ownerKey}";
+            var arguments = ClosedTypeArguments;
+            return arguments is null
+                ? $"ast-method:{_ownerKey}<?>"
+                : $"ast-method:{_ownerKey}<{string.Join("|", arguments.Select(AstTypeDefinition.ArgumentKey))}>";
+        }
+    }
+
+    /// <summary>Closes this generic method declaration over <paramref name="arguments"/>, returning an interned view
+    /// whose signature substitutes the method's type parameters. A non-generic method closes to itself.</summary>
+    public AstMethodDefinition Close(IReadOnlyList<ITypeDefinition> arguments) {
+        ArgumentNullException.ThrowIfNull(arguments);
+        var parameters = _node.GenericParameters;
+        if (parameters is null || parameters.Count == 0)
+            return this;
+        if (arguments.Count != parameters.Count)
+            throw new ArgumentException(
+                $"Method '{_node.Name}' has {parameters.Count} type parameter(s), not {arguments.Count}.",
+                nameof(arguments));
+        if (_substitutions is not null)
+            throw new InvalidOperationException("A closed generic method view cannot be closed again.");
+        var key = string.Join("|", arguments.Select(AstTypeDefinition.ArgumentKey));
+        lock (_closureLock) {
+            if (_closures.TryGetValue(key, out var cached))
+                return cached;
+            var substitutions = new Dictionary<string, ITypeDefinition>(StringComparer.Ordinal);
+            for (var i = 0; i < parameters.Count; i++)
+                substitutions[parameters[i].Name] = arguments[i];
+            var closed = new AstMethodDefinition(_node, _declaring, substitutions, _ownerKey, _openDefinition);
+            _closures[key] = closed;
+            return closed;
+        }
+    }
+
+    /// <summary>Substitutes this closed method's type arguments through a resolved type definition (including a
+    /// <see cref="ClrGenericTypePattern"/> or synthetic collection built over its markers).</summary>
+    public ITypeDefinition CloseType(ITypeDefinition type) {
+        ArgumentNullException.ThrowIfNull(type);
+        if (_substitutions is null)
+            return type;
+        return SubstituteMethodType(type);
+    }
+
+    private ITypeDefinition SubstituteMethodType(ITypeDefinition type) {
+        switch (type) {
+            case AstGenericParameterTypeDefinition parameter:
+                return parameter.OwnerKey == _ownerKey
+                    && _substitutions!.TryGetValue(parameter.Name, out var mapped)
+                    ? mapped
+                    : type;
+            case AstCollectionTypeDefinition collection: {
+                    var element = SubstituteMethodType(collection.ElementType);
+                    return ReferenceEquals(element, collection.ElementType)
+                        ? collection
+                        : new AstCollectionTypeDefinition(element, collection.Kind);
+                }
+            case ClrGenericTypePattern pattern: {
+                    var arguments = new ITypeDefinition[pattern.TypeArguments.Count];
+                    var changed = false;
+                    for (var i = 0; i < arguments.Length; i++) {
+                        arguments[i] = SubstituteMethodType(pattern.TypeArguments[i]);
+                        changed |= !ReferenceEquals(arguments[i], pattern.TypeArguments[i]);
+                    }
+                    return changed
+                        ? AstTypeReferenceResolver.CloseGeneric(pattern.OpenDefinition, arguments)
+                        : pattern;
+                }
+            case AstTypeDefinition ast when ast.IsClosedGeneric
+                && ast.ClosedTypeArguments is { Count: > 0 } closedArguments: {
+                    var newArguments = new ITypeDefinition[closedArguments.Count];
+                    var changed = false;
+                    for (var i = 0; i < closedArguments.Count; i++) {
+                        newArguments[i] = SubstituteMethodType(closedArguments[i]);
+                        changed |= !ReferenceEquals(newArguments[i], closedArguments[i]);
+                    }
+                    return changed ? ast.WithTypeArguments(newArguments) : ast;
+                }
+            default:
+                return type;
+        }
+    }
+
+    /// <summary>Resolves a type reference in this method's signature or body against the method's generic scope.</summary>
+    public ITypeDefinition? TryResolveType(Node typeNode) =>
+        AstTypeReferenceResolver.TryResolveInMethod(typeNode, _declaring.ResolutionScope, _declaring.System, this);
+
+    internal ITypeDefinition ResolveType(Node typeNode) =>
+        AstTypeReferenceResolver.ResolveInMethod(typeNode, _declaring.ResolutionScope, _declaring.System, this);
+
+    internal ITypeDefinition? TryResolveGenericParameter(string name) {
+        if (_substitutions is not null && _substitutions.TryGetValue(name, out var substituted))
+            return substituted;
+        if (_node.GenericParameters is not { } parameters)
+            return null;
+        foreach (var parameter in parameters) {
+            if (string.Equals(parameter.Name, name, StringComparison.Ordinal))
+                return new AstGenericParameterTypeDefinition(parameter.Name, _declaring, _ownerKey);
+        }
+        return null;
+    }
+
+    private IReadOnlyList<ITypeDefinition> CreateGenericParameterTypes() {
+        if (_node.GenericParameters is not { Count: > 0 } parameters)
+            return [];
+        var types = new ITypeDefinition[parameters.Count];
+        for (var i = 0; i < parameters.Count; i++)
+            types[i] = new AstGenericParameterTypeDefinition(parameters[i].Name, _declaring, _ownerKey);
+        return types;
+    }
+}
+
+internal sealed class AstMethodParameterDefinition : IParameter {
+    private readonly Parameter _node;
+    private readonly AstMethodDefinition _declaring;
+    private readonly Lazy<ITypeDefinition> _parameterType;
+    private readonly Lazy<object?> _defaultValue;
+
+    public AstMethodParameterDefinition(Parameter node, int position, AstMethodDefinition declaring) {
+        _node = node;
+        _declaring = declaring;
+        Position = position;
+        _parameterType = new(() => _node.TypeReference is null
+            ? DeclaredTypeVocabulary.Object(declaring.DeclaringTypeDefinition.System, $"parameter '{_node.Name}' of '{declaring.Name}'")
+            : declaring.ResolveType(_node.TypeReference));
+        _defaultValue = new(() => _node.DefaultValue is Constant constant ? constant.Value : null);
+    }
+
+    public int Position { get; }
+    public string Name => _node.Name;
+    public ITypeDefinition ParameterTypeDefinition => _parameterType.Value;
+    public bool IsOptional => _node.DefaultValue is not null;
+    public object? DefaultValue => _defaultValue.Value;
+}
+
+internal sealed class AstMethodGenericParameterDefinition : IParameter {
+    public AstMethodGenericParameterDefinition(Parameter node, int position) {
+        Name = node.Name;
+        Position = position;
+    }
+
+    public int Position { get; }
+    public string Name { get; }
+    public ITypeDefinition ParameterTypeDefinition => throw new InvalidOperationException(
+        $"the generic parameter '{Name}' has no parameter type.");
+    public bool IsOptional => false;
+    public object? DefaultValue => null;
 }
 
 /// <summary>Which record member a synthesized <see cref="AstSynthesizedRecordMethod"/> stands for.</summary>
@@ -1310,24 +1531,51 @@ public static class AstTypeReferenceResolver {
                 $"Type with name '{TypeNameOf(typeNode)}' not found.");
     }
 
+    internal static ITypeDefinition ResolveInMethod(
+        Node typeNode,
+        ITypeNameLookup resolver,
+        ITypeSystem system,
+        AstMethodDefinition method) {
+        return TryResolveInMethod(typeNode, resolver, system, method)
+            ?? throw new InvalidOperationException(
+                $"Type with name '{TypeNameOf(typeNode)}' not found.");
+    }
+
     public static ITypeDefinition? TryResolve(
         Node typeNode,
         ITypeNameLookup resolver,
         ITypeSystem system,
-        ITypeDefinition? enclosing = null) {
+        ITypeDefinition? enclosing = null) =>
+        TryResolveCore(typeNode, resolver, system, enclosing, method: null);
+
+    internal static ITypeDefinition? TryResolveInMethod(
+        Node typeNode,
+        ITypeNameLookup resolver,
+        ITypeSystem system,
+        AstMethodDefinition method) =>
+        TryResolveCore(typeNode, resolver, system, method.DeclaringTypeDefinition, method);
+
+    private static ITypeDefinition? TryResolveCore(
+        Node typeNode,
+        ITypeNameLookup resolver,
+        ITypeSystem system,
+        ITypeDefinition? enclosing,
+        AstMethodDefinition? method) {
         if (typeNode is CollectionTypeReference collection)
-            return ResolveCollection(collection, resolver, system, enclosing);
+            return ResolveCollection(collection, resolver, system, enclosing, method);
         if (typeNode is MapTypeReference map)
-            return ResolveMap(map, resolver, system, enclosing);
+            return ResolveMap(map, resolver, system, enclosing, method);
         if (typeNode is UnionTypeReference union)
-            return ResolveUnion(union, resolver, system, enclosing);
+            return ResolveUnion(union, resolver, system, enclosing, method);
         if (typeNode is OptionalTypeReference optional)
-            return ResolveOptional(optional, resolver, system, enclosing);
+            return ResolveOptional(optional, resolver, system, enclosing, method);
         if (typeNode is NamedTypeReference named)
-            return ResolveNamed(named, resolver, system, enclosing);
+            return ResolveNamed(named, resolver, system, enclosing, method);
         if (typeNode is TypeDefinitionReference declared)
             return declared.TypeDefinition;
         if (typeNode is TypeReference reference) {
+            if (method is not null && method.TryResolveGenericParameter(reference.TypeName) is { } methodParameter)
+                return methodParameter;
             if (enclosing is AstTypeDefinition enclosingType) {
                 if (enclosingType.TrySubstitute(reference.TypeName) is { } substituted)
                     return substituted;
@@ -1351,12 +1599,13 @@ public static class AstTypeReferenceResolver {
         NamedTypeReference named,
         ITypeNameLookup resolver,
         ITypeSystem system,
-        ITypeDefinition? enclosing) {
+        ITypeDefinition? enclosing,
+        AstMethodDefinition? method) {
         if (named.TypeArguments is { Count: > 0 } args) {
             var resolvedArgs = new ITypeDefinition[args.Count];
             ITypeDefinition? open = null;
             for (var i = 0; i < args.Count; i++) {
-                var resolved = TryResolve(args[i], resolver, system, enclosing);
+                var resolved = TryResolveCore(args[i], resolver, system, enclosing, method);
                 if (resolved is null && !TryCollectionKind(named.TypeName, out _)) {
                     // DomainResult<T> inside the open definition: T is that definition's parameter,
                     // not a separate type. An unknown name still fails.
@@ -1374,7 +1623,7 @@ public static class AstTypeReferenceResolver {
             return CloseNamed(named, resolvedArgs, resolver, system, enclosing);
         }
 
-        return LookupNamed(named, resolver, system, enclosing, allowTypeParameter: true);
+        return LookupNamed(named, resolver, system, enclosing, allowTypeParameter: true, method);
     }
 
     private static ITypeDefinition? LookupNamed(
@@ -1382,10 +1631,15 @@ public static class AstTypeReferenceResolver {
         ITypeNameLookup resolver,
         ITypeSystem system,
         ITypeDefinition? enclosing,
-        bool allowTypeParameter) {
+        bool allowTypeParameter,
+        AstMethodDefinition? method = null) {
         if (named.Namespace is null
             && string.Equals(named.TypeName, "void", StringComparison.OrdinalIgnoreCase))
             return system.Resolve("System.Void");
+
+        if (allowTypeParameter && method is not null && named.Namespace is null
+            && method.TryResolveGenericParameter(named.TypeName) is { } methodParameter)
+            return methodParameter;
 
         if (allowTypeParameter && enclosing is not null && named.Namespace is null) {
             // A closed view's own argument overrides the open parameter scan:
@@ -1547,7 +1801,7 @@ public static class AstTypeReferenceResolver {
         return ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(collectionClrType);
     }
 
-    private static ITypeDefinition CloseGeneric(
+    internal static ITypeDefinition CloseGeneric(
         ITypeDefinition open,
         ITypeDefinition[] args) {
         // An AST generic closes through its own substitution map; the CLR branch below
@@ -1567,16 +1821,31 @@ public static class AstTypeReferenceResolver {
         var clrArgs = new Type[args.Length];
         for (var i = 0; i < args.Length; i++)
             clrArgs[i] = args[i].GetRuntimeType() ?? typeof(object);
-        return ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(definition.MakeGenericType(clrArgs));
+        var closed = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(definition.MakeGenericType(clrArgs));
+        return args.Any(ContainsOpenGenericParameter) && open is ITypeDefinition openDefinition
+            ? new ClrGenericTypePattern(openDefinition, args, closed)
+            : closed;
     }
+
+    internal static bool ContainsOpenGenericParameter(ITypeDefinition type) => type switch {
+        AstGenericParameterTypeDefinition => true,
+        AstCollectionTypeDefinition collection => ContainsOpenGenericParameter(collection.ElementType),
+        AstTypeDefinition ast => ast.IsClosedGeneric
+            && ast.ClosedTypeArguments?.Any(ContainsOpenGenericParameter) == true,
+        ClrGenericTypePattern pattern => pattern.TypeArguments.Any(ContainsOpenGenericParameter),
+        _ => false,
+    };
 
     private static ITypeDefinition ResolveOptional(
         OptionalTypeReference opt,
         ITypeNameLookup resolver,
         ITypeSystem system,
-        ITypeDefinition? enclosing) {
-        var innerType = Resolve(opt.InnerType, resolver, system, enclosing);
-        if (IsUnconstrainedGenericParameter(opt.InnerType, enclosing))
+        ITypeDefinition? enclosing,
+        AstMethodDefinition? method) {
+        var innerType = TryResolveCore(opt.InnerType, resolver, system, enclosing, method)
+            ?? throw new InvalidOperationException(
+                $"Type with name '{TypeNameOf(opt.InnerType)}' not found.");
+        if (IsUnconstrainedGenericParameter(opt.InnerType, enclosing, method))
             return innerType;
         var innerClrType = innerType.GetRuntimeTypeOrThrow();
 
@@ -1590,15 +1859,19 @@ public static class AstTypeReferenceResolver {
     /// <summary>An unconstrained generic parameter's <c>T?</c> is the annotated type T, never
     /// <c>Nullable&lt;T&gt;</c>; the reader records no constraints, so any owner parameter reference
     /// stays unconstrained.</summary>
-    private static bool IsUnconstrainedGenericParameter(Node typeNode, ITypeDefinition? enclosing) {
-        if (enclosing is not AstTypeDefinition owner)
-            return false;
+    private static bool IsUnconstrainedGenericParameter(
+        Node typeNode, ITypeDefinition? enclosing, AstMethodDefinition? method = null) {
         var name = typeNode switch {
             TypeReference reference => reference.TypeName,
             NamedTypeReference { Namespace: null, TypeArguments: null or { Count: 0 } } named => named.TypeName,
             _ => null,
         };
-        return name is not null
+        if (name is null)
+            return false;
+        if (method is not null
+            && method.DefinitionNode.GenericParameters?.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal)) == true)
+            return true;
+        return enclosing is AstTypeDefinition owner
             && owner.GenericParameters.Any(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal));
     }
 
@@ -1613,8 +1886,11 @@ public static class AstTypeReferenceResolver {
         CollectionTypeReference col,
         ITypeNameLookup resolver,
         ITypeSystem system,
-        ITypeDefinition? enclosing) {
-        var elementType = Resolve(col.ElementType, resolver, system, enclosing);
+        ITypeDefinition? enclosing,
+        AstMethodDefinition? method) {
+        var elementType = TryResolveCore(col.ElementType, resolver, system, enclosing, method)
+            ?? throw new InvalidOperationException(
+                $"Type with name '{TypeNameOf(col.ElementType)}' not found.");
         return CloseCollection(elementType, col.Kind);
     }
 
@@ -1622,9 +1898,14 @@ public static class AstTypeReferenceResolver {
         MapTypeReference map,
         ITypeNameLookup resolver,
         ITypeSystem system,
-        ITypeDefinition? enclosing) {
-        var keyType = Resolve(map.KeyType, resolver, system, enclosing);
-        var valueType = Resolve(map.ValueType, resolver, system, enclosing);
+        ITypeDefinition? enclosing,
+        AstMethodDefinition? method) {
+        var keyType = TryResolveCore(map.KeyType, resolver, system, enclosing, method)
+            ?? throw new InvalidOperationException(
+                $"Type with name '{TypeNameOf(map.KeyType)}' not found.");
+        var valueType = TryResolveCore(map.ValueType, resolver, system, enclosing, method)
+            ?? throw new InvalidOperationException(
+                $"Type with name '{TypeNameOf(map.ValueType)}' not found.");
 
         var dictType = typeof(Dictionary<,>).MakeGenericType(
             keyType.GetRuntimeTypeOrThrow(),
@@ -1637,12 +1918,16 @@ public static class AstTypeReferenceResolver {
         UnionTypeReference union,
         ITypeNameLookup resolver,
         ITypeSystem system,
-        ITypeDefinition? enclosing) {
+        ITypeDefinition? enclosing,
+        AstMethodDefinition? method) {
         if (union.Options.Count == 0) {
             return DeclaredTypeVocabulary.Object(system, "a union type with no options");
         }
 
-        var optionTypes = union.Options.Select(option => Resolve(option, resolver, system, enclosing)).ToArray();
+        var optionTypes = union.Options.Select(option =>
+            TryResolveCore(option, resolver, system, enclosing, method)
+                ?? throw new InvalidOperationException(
+                    $"Type with name '{TypeNameOf(option)}' not found.")).ToArray();
         var firstRuntimeType = optionTypes[0].GetRuntimeTypeOrThrow();
 
         // Preserve precision only when all options collapse to the same CLR runtime type.
@@ -1854,13 +2139,22 @@ internal sealed class AstCollectionElementParameter(ITypeDefinition element) : I
 }
 
 internal sealed class AstGenericParameterTypeDefinition : ITypeDefinition, IClrTypeDefinition {
-    public AstGenericParameterTypeDefinition(IParameter parameter, ITypeDefinition declaringType) {
-        Name = parameter.Name;
+    public AstGenericParameterTypeDefinition(IParameter parameter, ITypeDefinition declaringType, string? ownerKey = null)
+        : this(parameter.Name, declaringType, ownerKey) {
+    }
+
+    public AstGenericParameterTypeDefinition(string name, ITypeDefinition declaringType, string? ownerKey = null) {
+        Name = name;
         DeclaringType = declaringType;
+        OwnerKey = ownerKey;
     }
 
     public string Name { get; }
     public ITypeDefinition DeclaringType { get; }
+
+    /// <summary>Distinguishes a method-level type parameter from a type-level one of the same name; null for a
+    /// type-level parameter (and for a definition built without a declaring member).</summary>
+    public string? OwnerKey { get; }
     public string? Namespace => null;
     public AccessModifier AccessModifier => AccessModifier.Public;
     public ITypeDefinition? BaseType => null;

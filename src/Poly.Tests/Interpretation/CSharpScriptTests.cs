@@ -166,9 +166,11 @@ public class CSharpScriptTests {
         var block = (Block)CSharpScript.ReadProgram("const int k = 3;\nk + 1");
         var assignment = (Assignment)block.Nodes[0];
         await Assert.That(assignment.Destination).IsTypeOf<Variable>();
-        await Assert.That(((Variable)assignment.Destination).Name).IsEqualTo("k");
-        await Assert.That(((Variable)assignment.Destination).IsConst).IsTrue();
-        await Assert.That(assignment.Value).IsTypeOf<TypeCast>();
+        var variable = (Variable)assignment.Destination;
+        await Assert.That(variable.Name).IsEqualTo("k");
+        await Assert.That(variable.IsConst).IsTrue();
+        await Assert.That(variable.DeclaredType).IsNotNull();
+        await Assert.That(assignment.Value).IsTypeOf<Constant>();
         await Assert.That(block.Variables).Count().IsEqualTo(1);
     }
 
@@ -1190,10 +1192,10 @@ public class CSharpScriptTests {
     }
 
     [Test]
-    public async Task Read_BareDeclaration_RoundTripsAsDefaultInitializedVar() {
+    public async Task Read_BareDeclaration_RoundTripsAsDefaultInitializedDeclaration() {
         const string text = "class C { void M() { int x; x = 1; } }";
         var written = CSharpLanguage.Write(CSharpLanguage.Read(text));
-        await Assert.That(written).Contains("var x = default(int);");
+        await Assert.That(written).Contains("int x = default(int);");
         var second = CSharpLanguage.Write(CSharpLanguage.Read(written));
         await Assert.That(second).IsEqualTo(written);
     }
@@ -1262,10 +1264,10 @@ public class CSharpScriptTests {
     }
 
     [Test]
-    public async Task Write_ForInitTypedDeclaration_RoundTripsAsVarDeclaration() {
+    public async Task Write_ForInitTypedDeclaration_RoundTripsAsTypedDeclaration() {
         const string text = "class C { void M() { for (int i = 0; i < 3; i = i + 1) { } } }";
         var written = CSharpLanguage.Write(CSharpLanguage.Read(text));
-        await Assert.That(written).Contains("for (var i = (int)0;");
+        await Assert.That(written).Contains("for (int i = 0;");
         var second = CSharpLanguage.Write(CSharpLanguage.Read(written));
         await Assert.That(second).IsEqualTo(written);
     }
@@ -1407,5 +1409,22 @@ public class CSharpScriptTests {
             "class C { C() { } long M() { try { return 7; } finally { } } } new C().M();");
         await Assert.That(result.Success).IsTrue();
         await Assert.That(result.Value).IsEqualTo("7");
+    }
+    [Test]
+    [Arguments("byte b = -1;\nb")]
+    [Arguments("byte b = 256;\nb")]
+    [Arguments("int x = 5;\nshort s = x;\ns")]
+    [Arguments("const long k = -1;\nulong u = k;\n(long)u")]
+    public async Task Run_TypedDeclaration_InvalidImplicitConversion_FailsClosed(string snippet) {
+        var result = CSharpScript.Run(snippet);
+        await Assert.That(result.Success).IsFalse();
+        await Assert.That(result.Diagnostics.Any(d => d.Contains("VmTypeCompatibility"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Run_TypedDeclaration_ValidImplicitConversion_Runs() {
+        await AssertValue("int x = 5;\nlong y = x;\ny", "5");
+        await AssertValue("const int c = 5;\nshort s = c;\ns", "5");
+        await AssertValue("double d = 5;\n(int)d", "5");
     }
 }

@@ -23,6 +23,7 @@ public static class AstTypeIdentity {
                       && string.Equals(left.ElementType.Namespace, right.ElementType.Namespace, StringComparison.Ordinal),
             (AstGenericParameterTypeDefinition left, AstGenericParameterTypeDefinition right) =>
                 string.Equals(left.Name, right.Name, StringComparison.Ordinal)
+                && string.Equals(left.OwnerKey, right.OwnerKey, StringComparison.Ordinal)
                 && TypeDefinitionExtensions.IsSameType(left.DeclaringType, right.DeclaringType),
             _ => false,
         };

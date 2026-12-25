@@ -80,6 +80,9 @@ GET http://localhost:5201/api/patrons/user@test.com/loans/1
 ### Action: Renew
 POST http://localhost:5201/api/patrons/user@test.com/loans/1/renew
 
+### Action: MarkOverdue
+POST http://localhost:5201/api/patrons/user@test.com/loans/1/markoverdue
+
 ### Action: Return
 POST http://localhost:5201/api/patrons/user@test.com/loans/1/return
 

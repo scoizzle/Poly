@@ -52,6 +52,8 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
 
         var ch = PeekChar();
 
+        if (ch == '.' && PeekChar(1) == '.') return Two(CSharpTokenKind.DotDot);
+
         if (ch is '{' or '}' or '(' or ')' or '[' or ']' or ';' or ',' or '.' or ':') {
             var (line, col) = (_line, _col);
             AdvanceChar();

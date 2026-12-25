@@ -14,7 +14,8 @@ namespace Poly.DomainModeling.Meaning;
 /// How the target spells the definition is the target's answer (<see cref="ITypeSystem.Spell"/>).
 /// </summary>
 internal sealed class DomainTypeSystem(DomainTypeMap typeMaps, ITypeSystem target)
-    : ITypeSystem, Poly.Interpretation.Analysis.Semantics.IImplicitUsings {
+    : ITypeSystem, Poly.Interpretation.Analysis.Semantics.IImplicitUsings,
+      Poly.Interpretation.Analysis.Semantics.INullLiteralConversionRules {
     /// <summary>The domain language imports no host namespace (#998 S2b): it answers the question itself, so C#'s
     /// implicit usings never reach a domain analysis and a bare host name (<c>File</c>) stays unbound.</summary>
     public IReadOnlyList<string> Namespaces => [];
@@ -100,7 +101,16 @@ internal sealed class DomainTypeSystem(DomainTypeMap typeMaps, ITypeSystem targe
     public bool IsAssignableWithoutConversion(ITypeDefinition destination, ITypeDefinition source) =>
         target.IsAssignableWithoutConversion(destination, source);
     public ITypeConversion? Conversion(ITypeDefinition source, ITypeDefinition destination) => target.Conversion(source, destination);
+    public int CompareConversionTargets(ITypeDefinition first, ITypeDefinition second) =>
+        target.CompareConversionTargets(first, second);
     public ITypeOperator? Operator(OperatorKind kind, ITypeDefinition left, ITypeDefinition? right) => target.Operator(kind, left, right);
+
+    /// <summary>The domain language has no null literal, so it states no null-literal conversion instead of borrowing
+    /// the target's rule.</summary>
+    public Poly.Interpretation.Analysis.Semantics.ConversionKind? NullLiteralConversion(ITypeDefinition target) => null;
+
+    /// <summary>The domain language has no null literal form.</summary>
+    public bool IsNullLiteral(ITypeDefinition definition) => false;
 
     public TRule? Rule<TRule>() where TRule : class, ITypeSystemRule =>
         Rules.Find<TRule>() ?? this as TRule ?? target.Rule<TRule>();

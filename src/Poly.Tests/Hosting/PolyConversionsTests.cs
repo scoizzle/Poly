@@ -71,12 +71,13 @@ public class PolyConversionsTests {
 
     [Test]
     public async Task Directory_Recursive_SkipsBuildOutputAndSortsOrdinally() {
-        var directory = Package(("b.cs", ""), ("a/z.cs", ""), ("B.cs", ""), ("bin/x.cs", ""), ("a/obj/x.cs", ""),
+        // Z.cs sorts before a/z.cs under ordinal comparison without colliding with b.cs on a case-insensitive file system.
+        var directory = Package(("b.cs", ""), ("a/z.cs", ""), ("Z.cs", ""), ("bin/x.cs", ""), ("a/obj/x.cs", ""),
             ("node_modules/x.cs", ""), (".git/x.cs", ""), ("notes.txt", ""));
 
         var request = RequestOf(directory);
 
-        await Assert.That(string.Join(' ', request.Documents)).IsEqualTo("B.cs a/z.cs b.cs");
+        await Assert.That(string.Join(' ', request.Documents)).IsEqualTo("Z.cs a/z.cs b.cs");
         await Assert.That(request.Root).IsEqualTo(directory);
         await Assert.That(request.Id).IsEqualTo(Path.GetFileName(directory));
         await Assert.That(request.Revision).IsNull();

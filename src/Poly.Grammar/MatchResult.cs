@@ -60,4 +60,21 @@ public sealed class MatchResult<TToken, TTokenKind>
         Children = children ?? [];
         Operators = operators ?? [];
     }
+
+    /// <summary>The matcher's result path: every collection is non-null and already owned (possibly a shared read-only empty).</summary>
+    internal MatchResult(
+        Pattern<TToken, TTokenKind> pattern,
+        IReadOnlyList<TToken> tokens,
+        IReadOnlyDictionary<string, IReadOnlyList<TToken>> captures,
+        string ruleName,
+        IReadOnlyList<MatchResult<TToken, TTokenKind>> children,
+        IReadOnlyList<TToken> operators) {
+        Pattern = pattern;
+        PatternName = pattern.Name;
+        Tokens = tokens;
+        Captures = captures;
+        RuleName = ruleName;
+        Children = children;
+        Operators = operators;
+    }
 }

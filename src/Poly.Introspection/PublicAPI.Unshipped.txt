@@ -173,6 +173,7 @@ Poly.Introspection.IQualifiedNameSource.ByQualifiedName(string! name) -> Poly.In
 Poly.Introspection.ITypeDefinition.Conversions.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeConversion!>!
 Poly.Introspection.ITypeNameLookup
 Poly.Introspection.ITypeNameLookup.Lookup(string! name) -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.ITypeSystem.CompareConversionTargets(Poly.Introspection.ITypeDefinition! first, Poly.Introspection.ITypeDefinition! second) -> int
 Poly.Introspection.OperatorShape
 Poly.Introspection.TypeDefinitionOperatorExtensions
 Poly.Introspection.TypeDefinitionOperatorExtensions.extension(Poly.Introspection.ITypeDefinition!)
@@ -225,3 +226,25 @@ static Poly.Introspection.TypeDefinitionOperatorExtensions.GetCommonType(this Sy
 static Poly.Introspection.TypeDefinitionOperatorExtensions.GetOperator(this Poly.Introspection.ITypeDefinition! left, Poly.Introspection.OperatorKind kind, Poly.Introspection.ITypeDefinition? right, Poly.Introspection.ITypeSystem! system) -> Poly.Introspection.ITypeOperator?
 virtual Poly.Introspection.CommonLanguageRuntime.ClrTypeMember.CanRead.get -> bool
 virtual Poly.Introspection.CommonLanguageRuntime.ClrTypeMember.Mutability.get -> Poly.Introspection.Mutability
+Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition.GetMethod(System.Reflection.MethodInfo! methodInfo) -> Poly.Introspection.CommonLanguageRuntime.ClrMethod?
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.ClrGenericTypePattern(Poly.Introspection.ITypeDefinition! openDefinition, System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>! typeArguments, Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition! erased) -> void
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.OpenDefinition.get -> Poly.Introspection.ITypeDefinition!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.TypeArguments.get -> System.Collections.Generic.IReadOnlyList<Poly.Introspection.ITypeDefinition!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Erased.get -> Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinition!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.AccessModifier.get -> Poly.Introspection.AccessModifier
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.BaseType.get -> Poly.Introspection.ITypeDefinition?
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Constructors.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeConstructor!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Conversions.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeConversion!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Fields.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeField!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.FullName.get -> string!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.GenericParameters.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.IParameter!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Interfaces.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeDefinition!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Members.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeMember!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Methods.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeMethod!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Name.get -> string!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Namespace.get -> string?
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Operators.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeOperator!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.Properties.get -> System.Collections.Generic.IEnumerable<Poly.Introspection.ITypeProperty!>!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.RuntimeType.get -> System.Type!
+Poly.Introspection.CommonLanguageRuntime.ClrGenericTypePattern.System.get -> Poly.Introspection.ITypeSystem!

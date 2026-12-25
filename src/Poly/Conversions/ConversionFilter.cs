@@ -35,7 +35,7 @@ internal sealed partial record ConversionFilter {
         && (From is null || IsType(fact.Language, fact.SourceType, From))
         && (To is null || IsType(fact.Language, fact.TargetType, To));
 
-    private static bool IsType(string language, string spelling, string asked) {
+    internal static bool IsType(string language, string spelling, string asked) {
         // PL/SQL's type names have no case.
         var comparison = language == PackageInput.PlSql ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
         return spelling.Equals(asked, comparison) || FamilyOf(language, spelling).Equals(asked, comparison);

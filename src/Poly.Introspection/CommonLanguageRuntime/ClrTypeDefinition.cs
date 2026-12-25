@@ -165,18 +165,20 @@ public sealed class ClrTypeDefinition : IClrTypeDefinition {
     /// <summary>
     /// The CLR's own assignability: <see cref="Type.IsAssignableFrom"/> between two CLR definitions (inheritance,
     /// interfaces, variance, array covariance), the lift from <c>T</c> to <c>T?</c> that C# applies and the CLR does
-    /// not, and <c>object</c> accepting every definition, modeled ones included: the VM boxes a module entity as
-    /// <c>object</c> (<c>DomainResult.Success</c>). That last rule is also stated by <see cref="ClrBuiltInRules"/> as
-    /// the implicit conversion into <c>object</c>, but only between two CLR definitions. It stays here as well because
-    /// it is what makes <c>object</c> a tier 1 parameter, and moving it to the conversion answer alone would score
-    /// <c>F(object)</c> against <c>F(long)</c> differently and change which overload wins; the two statements agree on
-    /// every CLR definition (<c>ObjectAcceptsEveryClrDefinition_IsAssignableFromAndResolveConversionFromAgree</c>).
+    /// not, and <c>object</c> accepting every definition except a pointer or by-ref CLR type, modeled
+    /// definitions included: the VM boxes a module entity as <c>object</c> (<c>DomainResult.Success</c>). That last
+    /// rule is also stated by <see cref="ClrBuiltInRules"/> as the implicit conversion into <c>object</c>, but only
+    /// between two CLR definitions. It stays here as well because it is what makes <c>object</c> a tier 1 parameter,
+    /// and moving it to the conversion answer alone would score <c>F(object)</c> against <c>F(long)</c> differently
+    /// and change which overload wins; the two statements agree on every CLR definition
+    /// (<c>ObjectAcceptsEveryClrDefinition_IsAssignableFromAndResolveConversionFromAgree</c>).
     /// </summary>
     /// <remarks>The CLR host's own assignability body; C#'s system asks it (#998 T9).</remarks>
     public bool AssignsWithoutConversion(ITypeDefinition source) {
         ArgumentNullException.ThrowIfNull(source);
         if (RuntimeType == typeof(object))
-            return true;
+            return source is not ClrTypeDefinition { RuntimeType: { } sourceType }
+                || (!sourceType.IsPointer && !sourceType.IsByRef);
         if (source is ClrTypeDefinition clrSource
             && (RuntimeType.IsAssignableFrom(clrSource.RuntimeType)
                 || Nullable.GetUnderlyingType(RuntimeType) == clrSource.RuntimeType))
@@ -210,6 +212,15 @@ public sealed class ClrTypeDefinition : IClrTypeDefinition {
             stated.Add(ClrTypeConversion.Declared(kind, CreateMethod(method)));
         }
         return stated;
+    }
+
+    /// <summary>A method view for <paramref name="methodInfo"/>, including a closed generic method constructed from this
+    /// type's open method definition; null when the method is not declared on this definition's runtime type.</summary>
+    public ClrMethod? GetMethod(MethodInfo methodInfo) {
+        ArgumentNullException.ThrowIfNull(methodInfo);
+        return methodInfo.DeclaringType is { } declaring && declaring == RuntimeType
+            ? CreateMethod(methodInfo)
+            : null;
     }
 
     private ClrMethod CreateMethod(MethodInfo methodInfo) {

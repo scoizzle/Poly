@@ -19,9 +19,8 @@ public class PolySurfaceV2Tests {
         }
         """;
 
-    [Test]
-    public async Task StdioSurface_TextCarriesEssentialsAndStructuredKeepsDetail() {
-        await WithStdioServerAsync(async call => {
+    private static async Task TextCarriesEssentialsAndStructuredKeepsDetailAsync(
+        Func<string, Dictionary<string, object?>, Task<JsonNode>> call) {
             var guide = await call("poly_guide", new Dictionary<string, object?>());
             var guideText = TextOf(guide);
             await Assert.That(guideText).Contains(guide["result"]!["structuredContent"]!["data"]!["guide"]!.GetValue<string>());
@@ -52,12 +51,10 @@ public class PolySurfaceV2Tests {
                     """,
             });
             await Assert.That(TextOf(simulated)).Contains("Active");
-        });
     }
 
-    [Test]
-    public async Task StdioSurface_ExportTextCarriesBodyInlineAndPathWhenLarge() {
-        await WithStdioServerAsync(async call => {
+    private static async Task ExportTextCarriesBodyInlineAndPathWhenLargeAsync(
+        Func<string, Dictionary<string, object?>, Task<JsonNode>> call) {
             var created = await call("poly_workspace", new Dictionary<string, object?> { ["name"] = "Big" });
             var handle = created["result"]!["structuredContent"]!["state"]!["workspace"]!.GetValue<string>();
             var big = "domain Big\n" + string.Concat(Enumerable.Range(0, 60).Select(i =>
@@ -79,16 +76,14 @@ public class PolySurfaceV2Tests {
             await Assert.That(TextOf(file)).Contains(
                 $"artifact dsl {data["path"]!.GetValue<string>()} {data["bytes"]!.GetValue<int>()}B sha256={data["sha256"]!.GetValue<string>()}");
             await Assert.That(TextOf(file)).DoesNotContain(content);
-        });
     }
 
     /// <summary>
     /// #1235: the host constructs a fresh tool instance per call, so exported files are tracked by
     /// the session store; closing the workspace over the real stdio host deletes them.
     /// </summary>
-    [Test]
-    public async Task StdioSurface_ClosingWorkspaceDeletesExportedTempFiles() {
-        await WithStdioServerAsync(async call => {
+    private static async Task ClosingWorkspaceDeletesExportedTempFilesAsync(
+        Func<string, Dictionary<string, object?>, Task<JsonNode>> call) {
             var created = await call("poly_workspace", new Dictionary<string, object?> { ["name"] = "Leak" });
             var handle = created["result"]!["structuredContent"]!["state"]!["workspace"]!.GetValue<string>();
             var big = "domain Leak\n" + string.Concat(Enumerable.Range(0, 60).Select(i =>
@@ -115,20 +110,37 @@ public class PolySurfaceV2Tests {
             finally {
                 File.Delete(path);
             }
-        });
+    }
+
+    [Test]
+    public async Task StdioSurface_Cases() {
+        using var host = new SharedStdioHost();
+        var cases = new List<TestCase> {
+            new("stdio/text-carries-essentials-and-structured-keeps-detail",
+                "poly_guide, poly_workspace, poly_define, poly_inspect, poly_simulate",
+                "text carries the essentials while structured content keeps detail",
+                async _ => {
+                    await host.RunAsync(TextCarriesEssentialsAndStructuredKeepsDetailAsync);
+                    return CaseObservation.Pass("ok");
+                }),
+            new("stdio/export-text-carries-body-inline-and-path-when-large",
+                "poly_export dsl inline and file",
+                "inline text carries the body; file export carries path/size/hash only",
+                async _ => {
+                    await host.RunAsync(ExportTextCarriesBodyInlineAndPathWhenLargeAsync);
+                    return CaseObservation.Pass("ok");
+                }),
+            new("stdio/closing-workspace-deletes-exported-temp-files",
+                "poly_export csharp inline:false then poly_workspace close",
+                "closing the workspace deletes exported temp files",
+                async _ => {
+                    await host.RunAsync(ClosingWorkspaceDeletesExportedTempFilesAsync);
+                    return CaseObservation.Pass("ok");
+                }),
+        };
+        await CaseRunner.RunAsync("integration/stdio-surface", cases, expectedCount: 3);
     }
 
     private static string TextOf(JsonNode response) =>
         response["result"]!["content"]![0]!["text"]!.GetValue<string>();
-
-    /// <summary>Boots the built server over stdio and hands the script a tools/call function. Through the one
-    /// runner: the child holds a gate slot, and its lifetime is bounded by the client's absolute limit.</summary>
-    private static async Task WithStdioServerAsync(Func<Func<string, Dictionary<string, object?>, Task<JsonNode>>, Task> script) {
-        using var mcp = await PolyProcess.McpAsync(TimeSpan.FromSeconds(30));
-        await mcp.InitializeAsync("2024-11-05");
-        await script(async (name, arguments) => await mcp.CallAsync("tools/call", new JsonObject {
-            ["name"] = name,
-            ["arguments"] = JsonSerializer.SerializeToNode(arguments),
-        }));
-    }
 }

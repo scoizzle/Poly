@@ -148,4 +148,7 @@ public enum CSharpTokenKind {
     KwSealed,
     KwOut,
     KwStruct,
+
+    // Collection expression spread `..`.
+    DotDot,
 }

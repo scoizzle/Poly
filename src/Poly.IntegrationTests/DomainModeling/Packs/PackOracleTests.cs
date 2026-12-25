@@ -26,9 +26,7 @@ public class PackOracleTests {
     }
 
 
-    [Test]
-    [Category("OracleFull")]
-    public async Task PublicEntityWithInternalManyNav_BootsAndPersistsLines() {
+    private async Task PublicEntityWithInternalManyNav_BootsAndPersistsLines() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.PublicOrderInternalLine604);
 
         using var created = await oracle.Client.PostAsync(
@@ -53,9 +51,7 @@ public class PackOracleTests {
         await Assert.That(orderJson.RootElement.TryGetProperty("lines", out _)).IsFalse();
     }
 
-    [Test]
-    [Category("OracleFull")]
-    public async Task PublicEntityWithInternalOwnedManyNav_ReadsLinesBackThroughNestedRoute() {
+    private async Task PublicEntityWithInternalOwnedManyNav_ReadsLinesBackThroughNestedRoute() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.PublicOrderOwnedInternalLine604);
 
         using var created = await oracle.Client.PostAsync(
@@ -73,9 +69,7 @@ public class PackOracleTests {
         await Assert.That(linesJson.RootElement[0].GetProperty("qty").GetInt32()).IsEqualTo(5);
     }
 
-    [Test]
-    [Category("OracleFull")]
-    public async Task PublicEntityWithInternalUnidirectionalToOneNav_PersistsTheReceipt_DatabaseDoesNotEnforceOneToOne() {
+    private async Task PublicEntityWithInternalUnidirectionalToOneNav_PersistsTheReceipt_DatabaseDoesNotEnforceOneToOne() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.PublicOrderInternalReceipt604);
 
         using var created = await oracle.Client.PostAsync(
@@ -97,9 +91,7 @@ public class PackOracleTests {
         await Assert.That(orderJson.RootElement.TryGetProperty("receipt", out _)).IsFalse();
     }
 
-    [Test]
-    [Category("OracleFull")]
-    public async Task PublicChildWithInternalParentNav_BootsAndReadsLinesThroughNestedRoute() {
+    private async Task PublicChildWithInternalParentNav_BootsAndReadsLinesThroughNestedRoute() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.PublicLineInternalOrder604);
 
         using var created = await oracle.Client.PostAsync(
@@ -122,9 +114,7 @@ public class PackOracleTests {
     // F3: two orders keep their own lines apart after reload (a fresh request per read). The no-inverse one-to-many and the
     // unidirectional to-one have no route that loads the navigation (a root target has no nested route), so this pin runs
     // on the aggregate-child shape, where the nested route observes Lines through the generated Collection(...).LoadAsync().
-    [Test]
-    [Category("OracleFull")]
-    public async Task PublicEntityWithInternalOwnedManyNav_KeepsTwoOrdersLinesSeparate() {
+    private async Task PublicEntityWithInternalOwnedManyNav_KeepsTwoOrdersLinesSeparate() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.PublicOrderOwnedInternalLine604);
 
         foreach (var code in new[] { "ORD1", "ORD2" }) {
@@ -150,9 +140,7 @@ public class PackOracleTests {
 
     /// <summary>#791: EF could not determine the dependent side of a one-to-one pair and the host exited at boot. L-15b declares
     /// it (the required side, else the part of an owned pair, else the first declared), so the pair boots.</summary>
-    [Test]
-    [Category("OracleFull")]
-    public async Task PublicEntityWithBidirectionalInternalOneToOne_Boots_Issue791() {
+    private async Task PublicEntityWithBidirectionalInternalOneToOne_Boots_Issue791() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.PublicOrderInternalReceiptBidirectional604);
 
         using var list = await oracle.Client.GetAsync("/api/orders");
@@ -161,9 +149,7 @@ public class PackOracleTests {
 
     /// <summary>L-15b: the one-to-one write path through the host. <c>Issue</c> creates the owned part with its owner as the
     /// back-reference, so the part's NOT NULL unique key is set; the row is read back from the database by value.</summary>
-    [Test]
-    [Category("OracleFull")]
-    public async Task PublicEntityWithBidirectionalInternalOneToOne_IssueWritesThePart_ReadBackByValue() {
+    private async Task PublicEntityWithBidirectionalInternalOneToOne_IssueWritesThePart_ReadBackByValue() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.PublicOrderInternalReceiptBidirectional604);
 
         using var created = await oracle.Client.PostAsync(
@@ -188,9 +174,7 @@ public class PackOracleTests {
     /// <summary>#905: a <c>Binary</c> member is <c>byte[]</c> on the generated host (the property carries its
     /// materialization initializer, the seed passes a <c>byte[]</c>) and base64 over JSON, System.Text.Json's own
     /// encoding: a POST of <c>"AAE="</c> creates the row and a GET returns the same <c>"data":"AAE="</c>.</summary>
-    [Test]
-    [Category("OracleFull")]
-    public async Task BinaryProperty_CreatesAndReadsBackAsBase64() {
+    private async Task BinaryProperty_CreatesAndReadsBackAsBase64() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Binary905);
 
         // An absent required Binary member is the module's Required failure (400), not a null stored in the column.
@@ -211,9 +195,7 @@ public class PackOracleTests {
     /// <summary>#563: the generated schema mirrors the length and default constraints <c>Create</c> enforces, so a
     /// row written outside the domain is held to the same rule: a too-short value is refused by the length CHECK,
     /// and a column left out takes the declared default.</summary>
-    [Test]
-    [Category("OracleFull")]
-    public async Task GeneratedSchema_RefusesTooShortText_AndAppliesTheDeclaredDefault_Issue563() {
+    private async Task GeneratedSchema_RefusesTooShortText_AndAppliesTheDeclaredDefault_Issue563() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Constraints563);
         var databasePath = oracle.DatabasePath
             ?? throw new InvalidOperationException("the host created no database file");
@@ -239,9 +221,7 @@ public class PackOracleTests {
             System.Globalization.CultureInfo.InvariantCulture)).IsEqualTo(1L);
     }
 
-    [Test]
-    [Category("OracleFull")]
-    public async Task PublicEntityWithTwoWayNonOwnedInternalOneToOne_Boots_Issue791() {
+    private async Task PublicEntityWithTwoWayNonOwnedInternalOneToOne_Boots_Issue791() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.PublicOrderInternalReceiptTwoWay604);
 
         using var list = await oracle.Client.GetAsync("/api/orders");
@@ -253,10 +233,7 @@ public class PackOracleTests {
     /// file) must restore the parent's subscription registry, so clearing a stored hold runs the parent's <c>when</c>
     /// handler. Before the fix the registry was populated only by <c>Create</c>, so the handler never ran.
     /// </summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task StoredSubscription_IsRestoredAfterReload_SoTheParentHandlerRuns_Issue560(CancellationToken cancellationToken) {
+    private async Task StoredSubscription_IsRestoredAfterReload_SoTheParentHandlerRuns_Issue560(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await WithRunDirectory(async directory => {
             var options = new PackOracleBootOptions { RunDirectory = directory };
@@ -298,9 +275,7 @@ public class PackOracleTests {
     /// simulator's <c>get</c> shows them. A child reached through its parent's action is in the parent's JSON on the
     /// detail route, on the list route and on the nested collection route; the child's link back to its owner is the
     /// cycle the host's <c>ReferenceHandler.IgnoreCycles</c> breaks, so it reads back null instead of looping.</summary>
-    [Test]
-    [Category("OracleFull")]
-    public async Task GeneratedHost_GetLoadsNavigations_Issue594() {
+    private async Task GeneratedHost_GetLoadsNavigations_Issue594() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Navigations594);
 
         using var created = await oracle.Client.PostAsync(
@@ -348,8 +323,7 @@ public class PackOracleTests {
         await Assert.That(ownerLines[0].ValueKind).IsEqualTo(JsonValueKind.Null);
     }
 
-    [Test]
-    public async Task GeneratedPublicEntityWithPublicNav_BootsAndServesOrderList() {
+    private async Task GeneratedPublicEntityWithPublicNav_BootsAndServesOrderList() {
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.PublicOrderPublicLine604);
 
         using var list = await oracle.Client.GetAsync("/api/orders");
@@ -360,8 +334,7 @@ public class PackOracleTests {
 
     /// <summary>#595: the seed is opt-in. A default boot writes nothing, so a generated host cannot pollute the
     /// database it points at or reserve unique values; <c>--SeedDemoData true</c> still writes one row per entity.</summary>
-    [Test]
-    public async Task GeneratedInventoryApp_Seed_IsOptIn_Issue595() {
+    private async Task GeneratedInventoryApp_Seed_IsOptIn_Issue595() {
         await using (var plain = await PackOracle.BootAsync(PackOracleDomains.Inventory588)) {
             using var list = await plain.Client.GetAsync("/api/orders");
             using var json = JsonDocument.Parse(await list.Content.ReadAsStringAsync());
@@ -378,9 +351,7 @@ public class PackOracleTests {
     /// <summary>#589: an entity without a natural key has a shadow <c>Id</c> no JSON body carries. Its create
     /// answers 201 with a <c>Location</c> naming the row EF just inserted, so the per-id routes the same host
     /// maps are reachable from the response a client already holds.</summary>
-    [Test]
-    [Timeout(300_000)]
-    public async Task Create_ShadowKeyEntity_AnswersCreatedWithAGettableLocation_Issue589(CancellationToken cancellationToken) {
+    private async Task Create_ShadowKeyEntity_AnswersCreatedWithAGettableLocation_Issue589(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var boot = await TestBootAsync(PackOracleDomains.Inventory588, share: true);
         var oracle = boot.Oracle;
@@ -454,10 +425,7 @@ public class PackOracleTests {
 
     /// <summary>S-decl: a database made by a different schema fails at startup, not on the first request.
     /// Each change here makes the old file unusable (a column, a rename, a table).</summary>
-    [Test]
-    [Timeout(300_000)]
-    [Arguments("required property added", "Tally: entity {\n  Name: Text unique length(1, 20)\n  N: Number default(0) range(0, 1000000)\n  Label: Text length(1, 10)\n  Bump: action { assign N to N + 1 }\n}")]
-    public async Task Boot_OldSchemaDatabase_ExitsWithClearMessage(string change, string changedBody, CancellationToken cancellationToken) {
+    private async Task Boot_OldSchemaDatabase_ExitsWithClearMessage(string change, string changedBody, CancellationToken cancellationToken) {
         _ = cancellationToken;
         await WithRunDirectory(async directory => {
             await using (var first = await PackOracle.BootAsync(
@@ -478,9 +446,7 @@ public class PackOracleTests {
     }
 
 
-    [Test]
-    [Timeout(300_000)]
-    public async Task Boot_SameSchema_Twice_Serves(CancellationToken cancellationToken) {
+    private async Task Boot_SameSchema_Twice_Serves(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await WithRunDirectory(async directory => {
             var options = new PackOracleBootOptions { RunDirectory = directory };
@@ -497,9 +463,7 @@ public class PackOracleTests {
 
     /// <summary>A file with tables and <c>user_version = 0</c> (made before this slice, or by another tool) cannot be
     /// vouched for, so it is a different schema: fail closed.</summary>
-    [Test]
-    [Timeout(300_000)]
-    public async Task Boot_DatabaseWithTablesAndNoSchemaId_IsRefused(CancellationToken cancellationToken) {
+    private async Task Boot_DatabaseWithTablesAndNoSchemaId_IsRefused(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await WithRunDirectory(async directory => {
             var database = Path.Combine(directory, "counter.db");
@@ -519,10 +483,7 @@ public class PackOracleTests {
             .Select(e => e.TryGetProperty("name", out var n) ? n.GetString() ?? "" : "")
             .ToList();
 
-    [Test]
-    [Category("OracleSubset")]
-    [MethodDataSource(nameof(SubsetFixtures))]
-    public async Task Boot_SubsetDomain_ServesJsonList(PackOracleDomain fixture) {
+    private async Task Boot_SubsetDomain_ServesJsonList(PackOracleDomain fixture) {
         await AssertServesJsonList(fixture);
     }
 
@@ -553,10 +514,7 @@ public class PackOracleTests {
 
     /// <summary>P-14a: a failure's status comes from its typed kind and every failure body is ProblemDetails.
     /// Every case parses the body and checks status, title (the kind), detail, and the path and guard the kind carries.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Failure_KindDrivesStatus_AndBodyIsProblemDetails(CancellationToken cancellationToken) {
+    private async Task Failure_KindDrivesStatus_AndBodyIsProblemDetails(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(
             PackOracleDomains.Failures687, options: new PackOracleBootOptions { SeedDemoData = true });
@@ -621,10 +579,7 @@ public class PackOracleTests {
     /// ProblemDetails the pre-check gives, never a 500, and one row must exist. Twelve requests are fired
     /// together because the pre-check window is one round trip wide.
     /// </summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Create_ConcurrentSameUniqueKey_OneCreatedRestUniqueConflict_Issue562(CancellationToken cancellationToken) {
+    private async Task Create_ConcurrentSameUniqueKey_OneCreatedRestUniqueConflict_Issue562(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Failures687);
 
@@ -665,10 +620,7 @@ public class PackOracleTests {
     /// <summary>P-13a (#912): the host hands the module the stored link. The first create into an empty <c>next</c>
     /// lands; every later one is the module's own 409 Link and creates no second row. <c>/api/nodes/1</c> is the
     /// opt-in seed row (#595, #589), so the count is measured against the count before the first call.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_CreateIntoOccupiedToOne_IsLinkConflict_AndCreatesNoSecondRow_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_CreateIntoOccupiedToOne_IsLinkConflict_AndCreatesNoSecondRow_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(
             PackOracleDomains.NodeLink912, options: new PackOracleBootOptions { SeedDemoData = true });
@@ -699,10 +651,7 @@ public class PackOracleTests {
 
     /// <summary>P-13a (#658, action half): <c>Triage</c> requires <c>Assigned</c> (<c>assignee exists</c>). The task is
     /// filed in one request and triaged in the next, so the assignee is only known from the stored link.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_GuardOverStoredToOne_SeesTheAssignee_Issue658(CancellationToken cancellationToken) {
+    private async Task Action_GuardOverStoredToOne_SeesTheAssignee_Issue658(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Desk658);
 
@@ -728,10 +677,7 @@ public class PackOracleTests {
     /// reads <c>account</c>, which is not the route parent) answers as the simulator does for the same document
     /// and steps: the status says what the simulator's <c>Invoke</c> outcome says, and a refusal names the same
     /// guard as <c>PolySurfaceHarness.Invoke(...).Result.FailedGuards</c>.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_GuardThroughToOneOfRoot_AnswersAsTheSimulatorDoes_Issue658(CancellationToken cancellationToken) {
+    private async Task Action_GuardThroughToOneOfRoot_AnswersAsTheSimulatorDoes_Issue658(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var fixture = PackOracleDomains.LeadConvert658;
 
@@ -764,10 +710,7 @@ public class PackOracleTests {
     /// <summary>#658, the refusal half of the issue's own child route: a task filed with no assignee. The guard reads a
     /// to-one that is genuinely absent, so the policy is false in both hosts; HTTP answers the simulator's own guard
     /// name with the policy status, and the stage does not move.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_GuardOverAbsentToOne_RefusesAsTheSimulatorDoes_Issue658(CancellationToken cancellationToken) {
+    private async Task Action_GuardOverAbsentToOne_RefusesAsTheSimulatorDoes_Issue658(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var fixture = PackOracleDomains.DeskUnassigned658;
 
@@ -812,10 +755,7 @@ public class PackOracleTests {
     /// text refuses valid values (<c>"9" &gt; "1000000"</c>) and the create answers 500. Every value inside the
     /// declared range must save and read back exactly; an out-of-range value is refused by <c>Create</c> as
     /// <c>400 Range</c>, not by the database.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task DecimalRange_EveryValidValueSaves_AndOutOfRangeIsCreateRange_Issue559(CancellationToken cancellationToken) {
+    private async Task DecimalRange_EveryValidValueSaves_AndOutOfRangeIsCreateRange_Issue559(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Shipment559);
         static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
@@ -870,10 +810,7 @@ public class PackOracleTests {
     /// The rejected request has already bumped Capacity in memory; a save on the failure branch commits it.
     /// The second call is A3's pin on D2: a failed request must leave no pending change for the next
     /// request's save to flush, so the successful call must see the capacity the failure never saved.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task ActionFailure_DoesNotPersistPartialWrites(CancellationToken cancellationToken) {
+    private async Task ActionFailure_DoesNotPersistPartialWrites(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Warehouse620);
 
@@ -904,10 +841,7 @@ public class PackOracleTests {
 
     /// <summary>L-24b: a value type's properties are init-only; an action's value-typed parameter still binds from the
     /// JSON body over HTTP (System.Text.Json writes an init accessor), so the action sees a non-null value.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task ValueTypePayload_BindsOverHttp_WithInitOnlyProperties(CancellationToken cancellationToken) {
+    private async Task ValueTypePayload_BindsOverHttp_WithInitOnlyProperties(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var fixture = new PackOracleDomain(
             "ValueBinding24b",
@@ -947,10 +881,7 @@ public class PackOracleTests {
     /// <summary>#653 (slice P-03) success-path pin: the save must still run when the action succeeds.
     /// Green on master by construction — it fails only under the over-correction (a handler that never
     /// saves), which the row's red test cannot catch.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task ActionSuccess_PersistsEffects(CancellationToken cancellationToken) {
+    private async Task ActionSuccess_PersistsEffects(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Tally653);
 
@@ -973,10 +904,7 @@ public class PackOracleTests {
     /// every other request is a 409 — the host's <c>Conflict</c>, or the module's <c>Stage</c> once the winner's row is
     /// what the loser read — never a second transition and never a 500. The seeded order is row 1 (#595); the entity
     /// has no natural key, so the route key is the shadow id.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Ship_ConcurrentStageGuardedAction_OneTransitionRestConflict_Issue626(CancellationToken cancellationToken) {
+    private async Task Ship_ConcurrentStageGuardedAction_OneTransitionRestConflict_Issue626(CancellationToken cancellationToken) {
         _ = cancellationToken;
         // The order under race is the host's seeded row 1, and seeding is opt-in (#595).
         await using var oracle = await PackOracle.BootAsync(
@@ -1018,10 +946,7 @@ public class PackOracleTests {
     /// <summary>#653: 30 concurrent <c>assign N to N + 1</c> calls are 30 read-modify-writes of one row, so the
     /// host's save is the arbiter. Every success applied exactly one increment to the value it read, so the number
     /// of 200s equals the stored <c>N</c>; every other request is the 409 Conflict, and none is a 500.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Bump_ConcurrentIncrements_SuccessesEqualFinalValue_Issue653(CancellationToken cancellationToken) {
+    private async Task Bump_ConcurrentIncrements_SuccessesEqualFinalValue_Issue653(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Tally653);
 
@@ -1061,10 +986,7 @@ public class PackOracleTests {
     /// create leg. <c>Draft</c> is declared first, so a row in <c>Draft</c> is the old implicit rule. The
     /// unique <c>Code</c> gives the POST a Location and the created row its own route, so #589's missing
     /// synthetic id and the #595 seed row cannot be mistaken for the row this test made.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Create_DesignatedInitialStage_HonouredOverHttp(CancellationToken cancellationToken) {
+    private async Task Create_DesignatedInitialStage_HonouredOverHttp(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Fulfillment675);
 
@@ -1081,10 +1003,7 @@ public class PackOracleTests {
 
     /// <summary>L-08b half 2 (#683 row L-08): an omitted required value over HTTP is the module's own 400 Required, not
     /// an invented zero. The row's own name: Product.Price is a required Number.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task PostProduct_OmittedRequiredPrice_Returns400Required(CancellationToken cancellationToken) {
+    private async Task PostProduct_OmittedRequiredPrice_Returns400Required(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var boot = await TestBootAsync(PackOracleDomains.Inventory588, share: true);
         var oracle = boot.Oracle;
@@ -1112,10 +1031,7 @@ public class PackOracleTests {
     /// <summary>P-11b (#687; owner ruling 2026-11-14, "the create request carries the link"): a section created over HTTP
     /// carries its course as the course's key. The university flow (course, section, student, enroll, close) answers what
     /// the simulator answers, step by step and by value, and the policy that reads through the link agrees on both sides.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task PostSection_CarryingItsCourseKey_RunsTheUniversityFlowLikeTheSimulator(CancellationToken cancellationToken) {
+    private async Task PostSection_CarryingItsCourseKey_RunsTheUniversityFlowLikeTheSimulator(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.CreateLink11b, [
             Row("Course", "CS101", "/api/courses", """{"Code":"CS101","Credits":4}"""),
@@ -1134,10 +1050,7 @@ public class PackOracleTests {
 
     /// <summary>P-11b: two required links to targets of one type are two DTO members and two locals. A swapped pair would
     /// be a different answer to a policy that reads through each link, on the simulator and over HTTP alike.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task PostRoute_TwoLinksToOneEntityType_AreNotSwapped(CancellationToken cancellationToken) {
+    private async Task PostRoute_TwoLinksToOneEntityType_AreNotSwapped(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.TwoLinks11b, [
             Row("Airport", "SFO", "/api/airports", """{"Code":"SFO","Capacity":200}"""),
@@ -1157,10 +1070,7 @@ public class PackOracleTests {
     /// <summary>P-11b: the create route loads what the lowered create reads through the link (the section's initial entry reads
     /// <c>course region Name</c>), from the same read tree an action route loads: the label is the region's name, the same
     /// on the simulator and over HTTP, and persisted. A course with no region leaves it unset on both.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task PostSection_WhoseEntryReadsThroughTheCourse_LoadsTheRegionFirst(CancellationToken cancellationToken) {
+    private async Task PostSection_WhoseEntryReadsThroughTheCourse_LoadsTheRegionFirst(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.CreateLinkReads11b, [
             Row("Course", "C1", "/api/courses", """{"Code":"C1"}"""),
@@ -1173,10 +1083,7 @@ public class PackOracleTests {
 
     /// <summary>P-11b: a key that names no course is the same 404 an action's entity argument gets, naming the course, and
     /// creates nothing; the same body with the course made is a 201 with the section's own <c>Location</c>.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task PostSection_UnknownCourseKey_Returns404NamingTheCourse(CancellationToken cancellationToken) {
+    private async Task PostSection_UnknownCourseKey_Returns404NamingTheCourse(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var boot = await TestBootAsync(PackOracleDomains.CreateLink11b, share: true);
         var oracle = boot.Oracle;
@@ -1205,10 +1112,7 @@ public class PackOracleTests {
     /// <summary>P-11b: a link left out of the body, or sent as JSON <c>null</c>, reaches the module as a null link and
     /// answers what the simulator answers for the same create: Required at <c>Section.course</c>, the same message. The host
     /// adds no check of its own.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task PostSection_OmittedOrNullCourse_AnswersWhatTheSimulatorAnswers(CancellationToken cancellationToken) {
+    private async Task PostSection_OmittedOrNullCourse_AnswersWhatTheSimulatorAnswers(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var harness = PolySurfaceHarness.New();
         var workspace = harness.Open();
@@ -1242,10 +1146,7 @@ public class PackOracleTests {
     /// <summary>L-15a (#683), P-11b: a root whose required link has a target with no natural key has no POST route (the path
     /// answers 405, as for any method the route does not map), not a route whose every request answers 400 Required: there is
     /// no value a body could carry for the link.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task PostOrder_RootWithARequiredLink_HasNoPostRoute(CancellationToken cancellationToken) {
+    private async Task PostOrder_RootWithARequiredLink_HasNoPostRoute(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.RequiredLink683);
 
@@ -1262,10 +1163,7 @@ public class PackOracleTests {
 
     /// <summary>E-10a (#923): the generated <c>.http</c> sample for an entity with a required DateTime, Time and Duration
     /// is a body the host binds: sent as it stands, it creates the row.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task PostThing_TemporalHttpSampleBody_Returns201(CancellationToken cancellationToken) {
+    private async Task PostThing_TemporalHttpSampleBody_Returns201(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var compiled = new Poly.Compilation.PolyCompiler(
                 global::Poly.Extensions.Product.ProductCatalog.Catalog,
@@ -1286,10 +1184,7 @@ public class PackOracleTests {
 
     /// <summary>#937: a DateTime stored with its UTC marker reads back with it. The POST echo and a later GET of the
     /// same row carry the same instant in the same text, for the required and the optional column.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task StoredDateTime_GetCarriesTheUtcMarkerThePostEchoed(CancellationToken cancellationToken) {
+    private async Task StoredDateTime_GetCarriesTheUtcMarkerThePostEchoed(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var boot = await TestBootAsync(PackOracleDomains.UtcRoundtrip937, share: true);
         var oracle = boot.Oracle;
@@ -1331,10 +1226,7 @@ public class PackOracleTests {
 
     /// <summary>#937: a client may send an offset. What is stored is the instant, so the GET answers that instant in
     /// UTC with its marker — the same moment, in the one clock the DSL's <c>Now</c> names.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task StoredDateTime_WithAnOffset_ReadsBackAsTheSameInstantInUtc(CancellationToken cancellationToken) {
+    private async Task StoredDateTime_WithAnOffset_ReadsBackAsTheSameInstantInUtc(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var boot = await TestBootAsync(PackOracleDomains.UtcRoundtrip937, share: true);
         var oracle = boot.Oracle;
@@ -1353,10 +1245,7 @@ public class PackOracleTests {
 
     /// <summary>#654: a DateTime plus a Duration value in an action body compiles on the generated HTTP host and the
     /// stored end time is the sum (the duration library's <c>DateTime.Add(TimeSpan)</c>, not <c>AddDays</c>).</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task DateTimePlusDurationValue_ActionRunsOnTheHttpHost(CancellationToken cancellationToken) {
+    private async Task DateTimePlusDurationValue_ActionRunsOnTheHttpHost(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.Slots654);
 
@@ -1382,10 +1271,7 @@ public class PackOracleTests {
     /// <summary>#940: an action's entity argument is the target's route-key CLR type, so a Number (<c>long</c>) key is a
     /// JSON number the lookup compares with the column. The action resolves the row it names — the assign reads the
     /// target through the argument — and an unknown, absent or null key is the host's 404, never a 500.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task ActionEntityArgument_WithANumericNaturalKey_ResolvesTheTargetItNames(CancellationToken cancellationToken) {
+    private async Task ActionEntityArgument_WithANumericNaturalKey_ResolvesTheTargetItNames(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.ActionKeyArgument940);
 
@@ -1437,10 +1323,7 @@ public class PackOracleTests {
     /// <summary>#940: an entity argument whose target has a shadow (int) key used to reach <c>FindAsync</c> with a string
     /// and answer 500 for every id. The member is now the key's <c>int?</c>, so an unknown, absent or null key is the
     /// action's 404. The 200 is not reachable over HTTP: no client can learn a shadow id (P-12, #589).</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task ActionEntityArgument_WithAShadowKey_Answers404NotA500(CancellationToken cancellationToken) {
+    private async Task ActionEntityArgument_WithAShadowKey_Answers404NotA500(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.ActionShadowKeyArgument940);
 
@@ -1466,10 +1349,7 @@ public class PackOracleTests {
     }
 
     /// <summary>E-10a (#924): an enum and an entity named like C# keywords boot, answer a POST with 201 and list the row.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task KeywordNamedEntityAndEnum_PostCreatesAndGetReturnsTheRow(CancellationToken cancellationToken) {
+    private async Task KeywordNamedEntityAndEnum_PostCreatesAndGetReturnsTheRow(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.KeywordNames924);
 
@@ -1489,10 +1369,7 @@ public class PackOracleTests {
     /// <summary>L-08b half 2: for a required Number, Text, Boolean, Date, DateTime, Time, Duration and enum, an absent member and a JSON
     /// <c>null</c> answer exactly what the simulator answers for the same create (Required, the same path and
     /// message); an empty string for the Text is a value on both.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task PostGizmo_OmittedOrNullRequiredValue_AnswersWhatTheSimulatorAnswers(CancellationToken cancellationToken) {
+    private async Task PostGizmo_OmittedOrNullRequiredValue_AnswersWhatTheSimulatorAnswers(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.RequiredOmitted683);
         var scenario = ParityScenario.FromDsl(PackOracleDomains.RequiredOmittedSimulatorDsl, "PostGizmoSimulatorSide");
@@ -1654,20 +1531,14 @@ public class PackOracleTests {
 
     private static IEnumerable<DepthStep> Then(DepthStep[] setup, params DepthStep[] steps) => setup.Concat(steps);
 
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_GuardAndReadThroughTwoLinks_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_GuardAndReadThroughTwoLinks_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ReadDepth912,
             [.. Then(DepthSetup, Act("Order", "o1", "TwoHop", "/api/orders/o1/twohop"))],
             [new DepthRead("Order", "o1", "/api/orders/o1", "Note", "n0")]);
     }
 
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_ReadThroughThreeLinks_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_ReadThroughThreeLinks_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ReadDepth912,
             [.. Then(DepthSetupWithZone, Act("Order", "o1", "ThreeHop", "/api/orders/o1/threehop"))],
@@ -1676,10 +1547,7 @@ public class PackOracleTests {
 
     /// <summary>The region is linked and its zone is not: an unlinked link in the middle of a three-link path. Whatever the simulator
     /// answers (success or a failed guard), and whatever it leaves in <c>Note</c>, the host answers by value; no exception escapes.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_ReadThroughAnUnlinkedLinkMidPath_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_ReadThroughAnUnlinkedLinkMidPath_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ReadDepth912,
             [.. Then(DepthSetup, Act("Order", "o1", "ThreeHop", "/api/orders/o1/threehop"))],
@@ -1688,10 +1556,7 @@ public class PackOracleTests {
 
     /// <summary>L-15a (#683): the customer is linked and its OPTIONAL region is not, so the three-link read stops at a non-leaf link
     /// two hops before the leaf. The host answers by value as the simulator does; no exception escapes.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_ReadThroughAnUnlinkedOptionalNonLeafLink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_ReadThroughAnUnlinkedOptionalNonLeafLink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ReadDepth912,
             [Make("Order", "o1", "/api/orders"),
@@ -1709,10 +1574,7 @@ public class PackOracleTests {
 
     /// <summary>Two items, the matching product on the SECOND: a loader that loads only the first item's link answers wrong (or 500).
     /// <c>all</c> is the negative direction: the first item does not match, so it is false.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_QuantifierBodyReadingEachItemsLink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_QuantifierBodyReadingEachItemsLink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ReadDepth912,
             [Make("Order", "o1", "/api/orders"), Product("p1", "pn"), Product("p2", "pm"),
@@ -1724,10 +1586,7 @@ public class PackOracleTests {
     }
 
     /// <summary>Two items, each linked to its own product: each item's own value, not the first item's.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_FanOutIntoItemsThatReadTheirOwnLink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_FanOutIntoItemsThatReadTheirOwnLink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ReadDepth912,
             [Make("Order", "o1", "/api/orders"), Product("p1", "pn"), Product("p2", "pm"),
@@ -1739,10 +1598,7 @@ public class PackOracleTests {
 
     /// <summary>A nested route (<c>/orders/{code}/lines/{lineCode}/showcustomer</c>) whose body reads through the PARENT:
     /// <c>order customer region Name</c>. The subtree below the parent's own link loads on the route parent.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_NestedRouteReadingThroughItsParentsLink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_NestedRouteReadingThroughItsParentsLink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ReadDepth912,
             [Make("Order", "o1", "/api/orders"), Product("p1", "pn"),
@@ -1754,10 +1610,7 @@ public class PackOracleTests {
     }
 
     /// <summary>A collection UNDER a to-one (<c>invoke customer.NoteNamed</c>, which iterates the customer's notes), the matching product on the second note.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_CollectionUnderAToOne_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_CollectionUnderAToOne_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ReadDepth912,
             [Make("Order", "o1", "/api/orders"), Product("p1", "pn"), Product("p2", "pm"),
@@ -1772,10 +1625,7 @@ public class PackOracleTests {
 
     /// <summary>Two different navigation paths whose concatenated local names are equal (<c>Customer</c> + <c>Region</c> and
     /// <c>CustomerRegion</c>): the generated host must compile, and the action answers as the simulator does.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_NavigationPathsWhoseLocalNamesCollide_CompileAndAnswerAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_NavigationPathsWhoseLocalNamesCollide_CompileAndAnswerAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.Names912,
             [Make("Order", "o1", "/api/orders"),
@@ -1794,10 +1644,7 @@ public class PackOracleTests {
             http: $$"""{"C":"{{tag}}","PId":"@Product:{{product}}"}""", sim: $$"""{"c":"{{tag}}","p":"@Product:{{product}}"}""");
 
     /// <summary>A collection IN a collection: two lines, two tags each. Line 1 has a matching tag only second, line 2 has none.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_CollectionInACollection_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_CollectionInACollection_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ReadDepth912,
             [Make("Order", "o1", "/api/orders"), Product("p1", "pn"), Product("p2", "pm"),
@@ -1809,10 +1656,7 @@ public class PackOracleTests {
     }
 
     /// <summary>The handler of a subscriber registered in the same request reads through a link: the add answered 500.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_WhenHandlerRegisteredInTheSameRequest_ReadsThroughALink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_WhenHandlerRegisteredInTheSameRequest_ReadsThroughALink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.Watch912,
             [Make("Watcher", "w1", "/api/watchers"),
@@ -1824,10 +1668,7 @@ public class PackOracleTests {
 
     /// <summary>Fix round 2's case: the client passes the order's own product as <c>p</c>, so the line's handler (registered on
     /// <c>p</c>, fired through <c>this.Product</c>) reads one row through two paths.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_ParameterThatIsTheSameRowAsALink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_ParameterThatIsTheSameRowAsALink_AnswersAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.SameRow912,
             [Make("Order", "o1", "/api/orders"),
@@ -1838,10 +1679,7 @@ public class PackOracleTests {
     }
 
     /// <summary>Two parameters of one entity type: each is looked up and loaded under its own name.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task Action_TwoParametersOfOneEntityType_AnswerAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
+    private async Task Action_TwoParametersOfOneEntityType_AnswerAsTheSimulatorDoes_Issue912(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.TwoParams912,
             [Make("Order", "o1", "/api/orders"),
@@ -1888,10 +1726,7 @@ public class PackOracleTests {
     ];
 
     /// <summary>The issue's own shape: <c>POST /api/customsholds/{id}/clear</c>, where nothing on the hold names its shipment. The shipment next to it stays untouched.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task When_WatchedChildIsARootWithoutABackNavigation_FiresAsTheSimulatorDoes_Issue560(CancellationToken cancellationToken) {
+    private async Task When_WatchedChildIsARootWithoutABackNavigation_FiresAsTheSimulatorDoes_Issue560(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.RootChild560,
             [Make("Shipment", "s1", "/api/shipments"), Make("Shipment", "s2", "/api/shipments"),
@@ -1903,10 +1738,7 @@ public class PackOracleTests {
     }
 
     /// <summary>The nested route already registered its parent: loading watchers must not make the handler run twice.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task When_WatchedChildIsOwnedAndNested_FiresExactlyOnce_Issue560(CancellationToken cancellationToken) {
+    private async Task When_WatchedChildIsOwnedAndNested_FiresExactlyOnce_Issue560(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.OwnedChild560,
             [Make("Owner", "o1", "/api/owners"),
@@ -1917,10 +1749,7 @@ public class PackOracleTests {
     }
 
     /// <summary>A top-level child route with a back-navigation: the handler counts and sums every stored hold and reads its carrier. Two audits watch the same hold through a to-one; the third has left the stage its <c>when</c> is scoped to, and the fourth watches another hold.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task When_WatchedChildHasANonOwnedBackNavigation_HandlerReadsItsWholeStoredState_Issue560(CancellationToken cancellationToken) {
+    private async Task When_WatchedChildHasANonOwnedBackNavigation_HandlerReadsItsWholeStoredState_Issue560(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.Fleet560,
             [.. FleetSetup, Clear560("h1")],
@@ -1937,10 +1766,7 @@ public class PackOracleTests {
     }
 
     /// <summary>Clearing the last hold moves the shipment, the shipment moves the fleet, and the company watches the fleet: each is loaded from the watcher before it. The second shipment then finds the fleet in its other stage.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task When_AHandlerTransitionsAWatchedEntity_TheNextWatchersFire_Issue560(CancellationToken cancellationToken) {
+    private async Task When_AHandlerTransitionsAWatchedEntity_TheNextWatchersFire_Issue560(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.Fleet560,
             [.. FleetSetup, Clear560("h1"), Clear560("h2"), Clear560("h3")],
@@ -1952,10 +1778,7 @@ public class PackOracleTests {
     }
 
     /// <summary>The route entity is neither publisher nor watcher: a to-one invoke (<c>Audit.Force</c>) and a fan-out into a fan-out (<c>Fleet.ClearAll</c>).</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task When_AnActionTransitionsOtherEntitiesThroughItsNavigations_TheirWatchersFire_Issue560(CancellationToken cancellationToken) {
+    private async Task When_AnActionTransitionsOtherEntitiesThroughItsNavigations_TheirWatchersFire_Issue560(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.Fleet560,
             [.. FleetSetup, Act("Audit", "a4", "Force", "/api/audits/a4/force"), Act("Fleet", "f1", "ClearAll", "/api/fleets/f1/clearall")],
@@ -1971,10 +1794,7 @@ public class PackOracleTests {
     }
 
     /// <summary>The root <c>POST</c> of a section and a <c>create in</c> on a planner both fill a stored course from the new row's entry; the department watches the course.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task When_ACreateTransitionsAStoredEntity_ItsWatchersFire_Issue560(CancellationToken cancellationToken) {
+    private async Task When_ACreateTransitionsAStoredEntity_ItsWatchersFire_Issue560(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.CreateWatch560,
             [Make("Dept", "d1", "/api/depts"),
@@ -1994,10 +1814,7 @@ public class PackOracleTests {
 
     /// <summary>A leaf's parent, grandparent and great-grandparent are each found only from the one below, and each keeps the row its
     /// handler created. The root also waits for a branch that is still open.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task When_AnEntityWatchesItsOwnKind_TheCascadeClimbsUntilItStops_Issue560(CancellationToken cancellationToken) {
+    private async Task When_AnEntityWatchesItsOwnKind_TheCascadeClimbsUntilItStops_Issue560(CancellationToken cancellationToken) {
         _ = cancellationToken;
         DepthStep Add(string parent, string child) =>
             Coded("Job", parent, "AddJob", $"/api/jobs/{parent}/addjob", $"Job:{child}");
@@ -2014,10 +1831,7 @@ public class PackOracleTests {
     }
 
     /// <summary>The watcher is reached through a join table, and counts its own students; the other course does not fire.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task When_TheWatchedNavigationIsManyToMany_FiresAsTheSimulatorDoes_Issue560(CancellationToken cancellationToken) {
+    private async Task When_TheWatchedNavigationIsManyToMany_FiresAsTheSimulatorDoes_Issue560(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await RunDepthRowAsync(PackOracleDomains.ManyWatch560,
             [Make("Course", "c1", "/api/courses"), Make("Course", "c2", "/api/courses"),
@@ -2039,10 +1853,7 @@ public class PackOracleTests {
     /// segment, so a key with a space, a non-ASCII letter, <c>?</c>, <c>#</c>, <c>%</c> or a newline answers 201 and its
     /// Location reads the same row back. A key containing <c>/</c> is refused at create instead (#592): ASP.NET does
     /// not turn <c>%2F</c> back into <c>/</c> in a route value, so no escaped Location could read it back.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task NaturalKey_NeedingEscape_LocationIsEscapedAndRoundTrips(CancellationToken cancellationToken) {
+    private async Task NaturalKey_NeedingEscape_LocationIsEscapedAndRoundTrips(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var boot = await TestBootAsync(PackOracleDomains.RouteKeys687, share: true);
         var oracle = boot.Oracle;
@@ -2062,10 +1873,7 @@ public class PackOracleTests {
     /// <summary>#592: a natural key containing <c>/</c> cannot be one route segment (ASP.NET leaves <c>%2F</c> encoded in
     /// the route value), so the create answers 400 with a message BEFORE the row is saved, never a 201 whose Location
     /// reaches nothing. Every other key still gets its escaped Location and reads back.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task NaturalKeyContainingSlash_Is400BeforeTheRowIsSaved(CancellationToken cancellationToken) {
+    private async Task NaturalKeyContainingSlash_Is400BeforeTheRowIsSaved(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var boot = await TestBootAsync(PackOracleDomains.RouteKeys687, share: true);
         var oracle = boot.Oracle;
@@ -2090,10 +1898,7 @@ public class PackOracleTests {
     /// <summary>P-12a regression guard: a key that needs no escaping gets the same <c>Location</c> as before, a Number
     /// key included. A shadow-key entity's POST used to answer 200 with no <c>Location</c>, which left its per-id routes
     /// unreachable (#589); it is now a 201 whose <c>Location</c> is the shadow id's route, and that route reads back.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task NaturalKey_NeedingNoEscape_LocationIsUnchanged(CancellationToken cancellationToken) {
+    private async Task NaturalKey_NeedingNoEscape_LocationIsUnchanged(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var boot = await TestBootAsync(PackOracleDomains.RouteKeys687, share: true);
         var oracle = boot.Oracle;
@@ -2117,10 +1922,7 @@ public class PackOracleTests {
 
     /// <summary>P-12a: a Date key's Location is culture-invariant ISO text that the route binds back. Before, it was the
     /// host's culture short date (<c>1/5/2026</c>), whose slashes made it a different route.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task DateKey_LocationIsInvariantAndRoundTrips(CancellationToken cancellationToken) {
+    private async Task DateKey_LocationIsInvariantAndRoundTrips(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var boot = await TestBootAsync(PackOracleDomains.RouteKeys687, share: true);
         var oracle = boot.Oracle;
@@ -2137,10 +1939,7 @@ public class PackOracleTests {
     /// <summary>P-12a fix round: an optional unique Date key is a <c>DateOnly?</c>, and the generated host compiles with it
     /// (it did not, CS1501, with the unguarded ISO format) and serves. #611/#634: an absent optional unique value is not a
     /// key, so a create that omits it succeeds; before the fix every such create answered 409 Unique.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task OptionalUniqueDateKey_HostCompilesAndServes(CancellationToken cancellationToken) {
+    private async Task OptionalUniqueDateKey_HostCompilesAndServes(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.OptionalKeys687);
 
@@ -2159,10 +1958,7 @@ public class PackOracleTests {
     /// <see cref="JsonNamingPolicy.CamelCase"/>, not from the generator. A subset-and-required check, deliberately not a
     /// single golden body: it does not say whether <c>id</c> or a navigation is present (the missing <c>id</c> is
     /// P-12's, navigations are unstable), so it pins neither.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task GetBody_MembersFollowTheDeclaredContract(CancellationToken cancellationToken) {
+    private async Task GetBody_MembersFollowTheDeclaredContract(CancellationToken cancellationToken) {
         _ = cancellationToken;
         // The same entities without the host libraries (persistence stands in for sqlite), so the plain parser reads them.
         var declaration = PackOracleDomains.RouteKeys687.Poly.Replace("uses http\n", "").Replace("uses sqlite", "uses persistence");
@@ -2218,9 +2014,7 @@ public class PackOracleTests {
     /// app is booted, the file it created is read back (EF's own output, not a second reading of the model), and each
     /// table, column and key is looked up in the hashed input. A stage column (EF maps it by convention) or a foreign key
     /// (derived from a navigation) that no line of the input names fails here.</summary>
-    [Test]
-    [Timeout(300_000)]
-    public async Task SchemaId_Input_AccountsForEveryColumnForeignKeyAndIndexOfTheCreatedDatabase(CancellationToken cancellationToken) {
+    private async Task SchemaId_Input_AccountsForEveryColumnForeignKeyAndIndexOfTheCreatedDatabase(CancellationToken cancellationToken) {
         _ = cancellationToken;
         const string body = """
             Level: enum { Low, High }
@@ -2356,10 +2150,7 @@ public class PackOracleTests {
 
     /// <summary>#1337: a unique collision on a non-Text key is the same 409 ProblemDetails whether the
     /// row is found by the pre-check or the database index, for every canonical key type.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task NonTextUniqueCollision_Returns409Not500_Issue1337(CancellationToken cancellationToken) {
+    private async Task NonTextUniqueCollision_Returns409Not500_Issue1337(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.NonTextUnique1337);
         static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
@@ -2394,10 +2185,7 @@ public class PackOracleTests {
 
     /// <summary>#1335: the database holds the VM's edge values losslessly — maximum decimal scale and a
     /// Duration beyond 24 hours (negative and positive) round-trip unchanged.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task DecimalMaxScaleAndLongNegativeDuration_RoundTrip_Issue1335(CancellationToken cancellationToken) {
+    private async Task DecimalMaxScaleAndLongNegativeDuration_RoundTrip_Issue1335(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.EdgeValues1335);
         static StringContent Json(string body) => new(body, Encoding.UTF8, "application/json");
@@ -2423,10 +2211,7 @@ public class PackOracleTests {
 
     /// <summary>#1330: a keyword-named length column emits quoted SQLite CHECK SQL, so the host boots
     /// and the create succeeds instead of crashing EnsureCreated with a syntax error.</summary>
-    [Test]
-    [Category("OracleFull")]
-    [Timeout(300_000)]
-    public async Task KeywordNamedLengthCheck_BootsAndCreates_Issue1330(CancellationToken cancellationToken) {
+    private async Task KeywordNamedLengthCheck_BootsAndCreates_Issue1330(CancellationToken cancellationToken) {
         _ = cancellationToken;
         await using var oracle = await PackOracle.BootAsync(PackOracleDomains.KeywordChecks1330);
         using var created = await oracle.Client.PostAsync("/api/items",
@@ -2437,4 +2222,653 @@ public class PackOracleTests {
             item.GetProperty("group").GetString() == "abc" && item.GetProperty("order").GetInt32() == 5)).IsTrue();
     }
 
+
+    // Regrouped by fixture ActionKeyArgument940: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_ActionKeyArgument940_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/ActionEntityArgument_WithANumericNaturalKey_ResolvesTheTargetItNames", "fixture=ActionKeyArgument940", "existing assertions pass", async ct => { await ActionEntityArgument_WithANumericNaturalKey_ResolvesTheTargetItNames(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/ActionKeyArgument940", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture ActionShadowKeyArgument940: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_ActionShadowKeyArgument940_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/ActionEntityArgument_WithAShadowKey_Answers404NotA500", "fixture=ActionShadowKeyArgument940", "existing assertions pass", async ct => { await ActionEntityArgument_WithAShadowKey_Answers404NotA500(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/ActionShadowKeyArgument940", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Binary905: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Binary905_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/BinaryProperty_CreatesAndReadsBackAsBase64", "fixture=Binary905", "existing assertions pass", async _ => { await BinaryProperty_CreatesAndReadsBackAsBase64(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Binary905", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Constraints563: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Constraints563_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/GeneratedSchema_RefusesTooShortText_AndAppliesTheDeclaredDefault_Issue563", "fixture=Constraints563", "existing assertions pass", async _ => { await GeneratedSchema_RefusesTooShortText_AndAppliesTheDeclaredDefault_Issue563(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Constraints563", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture CreateLink11b: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_CreateLink11b_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PostSection_CarryingItsCourseKey_RunsTheUniversityFlowLikeTheSimulator", "fixture=CreateLink11b", "existing assertions pass", async ct => { await PostSection_CarryingItsCourseKey_RunsTheUniversityFlowLikeTheSimulator(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/PostSection_UnknownCourseKey_Returns404NamingTheCourse", "fixture=CreateLink11b", "existing assertions pass", async ct => { await PostSection_UnknownCourseKey_Returns404NamingTheCourse(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/PostSection_OmittedOrNullCourse_AnswersWhatTheSimulatorAnswers", "fixture=CreateLink11b", "existing assertions pass", async ct => { await PostSection_OmittedOrNullCourse_AnswersWhatTheSimulatorAnswers(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/CreateLink11b", cases, expectedCount: 3);
+    }
+
+    // Regrouped by fixture CreateLinkReads11b: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_CreateLinkReads11b_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PostSection_WhoseEntryReadsThroughTheCourse_LoadsTheRegionFirst", "fixture=CreateLinkReads11b", "existing assertions pass", async ct => { await PostSection_WhoseEntryReadsThroughTheCourse_LoadsTheRegionFirst(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/CreateLinkReads11b", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture CreateWatch560: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_CreateWatch560_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/When_ACreateTransitionsAStoredEntity_ItsWatchersFire_Issue560", "fixture=CreateWatch560", "existing assertions pass", async ct => { await When_ACreateTransitionsAStoredEntity_ItsWatchersFire_Issue560(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/CreateWatch560", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Desk658: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Desk658_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Action_GuardOverStoredToOne_SeesTheAssignee_Issue658", "fixture=Desk658", "existing assertions pass", async ct => { await Action_GuardOverStoredToOne_SeesTheAssignee_Issue658(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Desk658", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture DeskUnassigned658: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_DeskUnassigned658_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Action_GuardOverAbsentToOne_RefusesAsTheSimulatorDoes_Issue658", "fixture=DeskUnassigned658", "existing assertions pass", async ct => { await Action_GuardOverAbsentToOne_RefusesAsTheSimulatorDoes_Issue658(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/DeskUnassigned658", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture EdgeValues1335: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_EdgeValues1335_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/DecimalMaxScaleAndLongNegativeDuration_RoundTrip_Issue1335", "fixture=EdgeValues1335", "existing assertions pass", async ct => { await DecimalMaxScaleAndLongNegativeDuration_RoundTrip_Issue1335(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/EdgeValues1335", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Failures687: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Failures687_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Failure_KindDrivesStatus_AndBodyIsProblemDetails", "fixture=Failures687", "existing assertions pass", async ct => { await Failure_KindDrivesStatus_AndBodyIsProblemDetails(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Create_ConcurrentSameUniqueKey_OneCreatedRestUniqueConflict_Issue562", "fixture=Failures687", "existing assertions pass", async ct => { await Create_ConcurrentSameUniqueKey_OneCreatedRestUniqueConflict_Issue562(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Failures687", cases, expectedCount: 2);
+    }
+
+    // Regrouped by fixture Fleet560: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Fleet560_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/When_WatchedChildHasANonOwnedBackNavigation_HandlerReadsItsWholeStoredState_Issue560", "fixture=Fleet560", "existing assertions pass", async ct => { await When_WatchedChildHasANonOwnedBackNavigation_HandlerReadsItsWholeStoredState_Issue560(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/When_AHandlerTransitionsAWatchedEntity_TheNextWatchersFire_Issue560", "fixture=Fleet560", "existing assertions pass", async ct => { await When_AHandlerTransitionsAWatchedEntity_TheNextWatchersFire_Issue560(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/When_AnActionTransitionsOtherEntitiesThroughItsNavigations_TheirWatchersFire_Issue560", "fixture=Fleet560", "existing assertions pass", async ct => { await When_AnActionTransitionsOtherEntitiesThroughItsNavigations_TheirWatchersFire_Issue560(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Fleet560", cases, expectedCount: 3);
+    }
+
+    // Regrouped by fixture Fulfillment675: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Fulfillment675_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Create_DesignatedInitialStage_HonouredOverHttp", "fixture=Fulfillment675", "existing assertions pass", async ct => { await Create_DesignatedInitialStage_HonouredOverHttp(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Fulfillment675", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Inventory588: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Inventory588_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/GeneratedInventoryApp_Seed_IsOptIn_Issue595", "fixture=Inventory588", "existing assertions pass", async _ => { await GeneratedInventoryApp_Seed_IsOptIn_Issue595(); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Create_ShadowKeyEntity_AnswersCreatedWithAGettableLocation_Issue589", "fixture=Inventory588", "existing assertions pass", async ct => { await Create_ShadowKeyEntity_AnswersCreatedWithAGettableLocation_Issue589(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/PostProduct_OmittedRequiredPrice_Returns400Required", "fixture=Inventory588", "existing assertions pass", async ct => { await PostProduct_OmittedRequiredPrice_Returns400Required(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Inventory588", cases, expectedCount: 3);
+    }
+
+    // Regrouped by fixture Inventory626: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Inventory626_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Ship_ConcurrentStageGuardedAction_OneTransitionRestConflict_Issue626", "fixture=Inventory626", "existing assertions pass", async ct => { await Ship_ConcurrentStageGuardedAction_OneTransitionRestConflict_Issue626(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Inventory626", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture KeywordChecks1330: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_KeywordChecks1330_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/KeywordNamedLengthCheck_BootsAndCreates_Issue1330", "fixture=KeywordChecks1330", "existing assertions pass", async ct => { await KeywordNamedLengthCheck_BootsAndCreates_Issue1330(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/KeywordChecks1330", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture KeywordNames924: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_KeywordNames924_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/KeywordNamedEntityAndEnum_PostCreatesAndGetReturnsTheRow", "fixture=KeywordNames924", "existing assertions pass", async ct => { await KeywordNamedEntityAndEnum_PostCreatesAndGetReturnsTheRow(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/KeywordNames924", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture LeadConvert658: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_LeadConvert658_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Action_GuardThroughToOneOfRoot_AnswersAsTheSimulatorDoes_Issue658", "fixture=LeadConvert658", "existing assertions pass", async ct => { await Action_GuardThroughToOneOfRoot_AnswersAsTheSimulatorDoes_Issue658(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/LeadConvert658", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture ManyWatch560: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_ManyWatch560_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/When_TheWatchedNavigationIsManyToMany_FiresAsTheSimulatorDoes_Issue560", "fixture=ManyWatch560", "existing assertions pass", async ct => { await When_TheWatchedNavigationIsManyToMany_FiresAsTheSimulatorDoes_Issue560(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/ManyWatch560", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Names912: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Names912_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Action_NavigationPathsWhoseLocalNamesCollide_CompileAndAnswerAsTheSimulatorDoes_Issue912", "fixture=Names912", "existing assertions pass", async ct => { await Action_NavigationPathsWhoseLocalNamesCollide_CompileAndAnswerAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Names912", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Navigations594: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Navigations594_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/GeneratedHost_GetLoadsNavigations_Issue594", "fixture=Navigations594", "existing assertions pass", async _ => { await GeneratedHost_GetLoadsNavigations_Issue594(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Navigations594", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture NodeLink912: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_NodeLink912_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Action_CreateIntoOccupiedToOne_IsLinkConflict_AndCreatesNoSecondRow_Issue912", "fixture=NodeLink912", "existing assertions pass", async ct => { await Action_CreateIntoOccupiedToOne_IsLinkConflict_AndCreatesNoSecondRow_Issue912(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/NodeLink912", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture NonTextUnique1337: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_NonTextUnique1337_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/NonTextUniqueCollision_Returns409Not500_Issue1337", "fixture=NonTextUnique1337", "existing assertions pass", async ct => { await NonTextUniqueCollision_Returns409Not500_Issue1337(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/NonTextUnique1337", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture OptionalKeys687: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_OptionalKeys687_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/OptionalUniqueDateKey_HostCompilesAndServes", "fixture=OptionalKeys687", "existing assertions pass", async ct => { await OptionalUniqueDateKey_HostCompilesAndServes(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/OptionalKeys687", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture OwnedChild560: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_OwnedChild560_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/When_WatchedChildIsOwnedAndNested_FiresExactlyOnce_Issue560", "fixture=OwnedChild560", "existing assertions pass", async ct => { await When_WatchedChildIsOwnedAndNested_FiresExactlyOnce_Issue560(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/OwnedChild560", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture PublicLineInternalOrder604: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_PublicLineInternalOrder604_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PublicChildWithInternalParentNav_BootsAndReadsLinesThroughNestedRoute", "fixture=PublicLineInternalOrder604", "existing assertions pass", async _ => { await PublicChildWithInternalParentNav_BootsAndReadsLinesThroughNestedRoute(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/PublicLineInternalOrder604", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture PublicOrderInternalLine604: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_PublicOrderInternalLine604_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PublicEntityWithInternalManyNav_BootsAndPersistsLines", "fixture=PublicOrderInternalLine604", "existing assertions pass", async _ => { await PublicEntityWithInternalManyNav_BootsAndPersistsLines(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/PublicOrderInternalLine604", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture PublicOrderInternalReceipt604: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_PublicOrderInternalReceipt604_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PublicEntityWithInternalUnidirectionalToOneNav_PersistsTheReceipt_DatabaseDoesNotEnforceOneToOne", "fixture=PublicOrderInternalReceipt604", "existing assertions pass", async _ => { await PublicEntityWithInternalUnidirectionalToOneNav_PersistsTheReceipt_DatabaseDoesNotEnforceOneToOne(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/PublicOrderInternalReceipt604", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture PublicOrderInternalReceiptBidirectional604: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_PublicOrderInternalReceiptBidirectional604_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PublicEntityWithBidirectionalInternalOneToOne_Boots_Issue791", "fixture=PublicOrderInternalReceiptBidirectional604", "existing assertions pass", async _ => { await PublicEntityWithBidirectionalInternalOneToOne_Boots_Issue791(); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/PublicEntityWithBidirectionalInternalOneToOne_IssueWritesThePart_ReadBackByValue", "fixture=PublicOrderInternalReceiptBidirectional604", "existing assertions pass", async _ => { await PublicEntityWithBidirectionalInternalOneToOne_IssueWritesThePart_ReadBackByValue(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/PublicOrderInternalReceiptBidirectional604", cases, expectedCount: 2);
+    }
+
+    // Regrouped by fixture PublicOrderInternalReceiptTwoWay604: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_PublicOrderInternalReceiptTwoWay604_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PublicEntityWithTwoWayNonOwnedInternalOneToOne_Boots_Issue791", "fixture=PublicOrderInternalReceiptTwoWay604", "existing assertions pass", async _ => { await PublicEntityWithTwoWayNonOwnedInternalOneToOne_Boots_Issue791(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/PublicOrderInternalReceiptTwoWay604", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture PublicOrderOwnedInternalLine604: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_PublicOrderOwnedInternalLine604_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PublicEntityWithInternalOwnedManyNav_ReadsLinesBackThroughNestedRoute", "fixture=PublicOrderOwnedInternalLine604", "existing assertions pass", async _ => { await PublicEntityWithInternalOwnedManyNav_ReadsLinesBackThroughNestedRoute(); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/PublicEntityWithInternalOwnedManyNav_KeepsTwoOrdersLinesSeparate", "fixture=PublicOrderOwnedInternalLine604", "existing assertions pass", async _ => { await PublicEntityWithInternalOwnedManyNav_KeepsTwoOrdersLinesSeparate(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/PublicOrderOwnedInternalLine604", cases, expectedCount: 2);
+    }
+
+    // Regrouped by fixture PublicOrderPublicLine604: the original test methods are the cases of this combined suite.
+    [Test]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_PublicOrderPublicLine604_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/GeneratedPublicEntityWithPublicNav_BootsAndServesOrderList", "fixture=PublicOrderPublicLine604", "existing assertions pass", async _ => { await GeneratedPublicEntityWithPublicNav_BootsAndServesOrderList(); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/PublicOrderPublicLine604", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture ReadDepth912: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_ReadDepth912_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Action_GuardAndReadThroughTwoLinks_AnswersAsTheSimulatorDoes_Issue912", "fixture=ReadDepth912", "existing assertions pass", async ct => { await Action_GuardAndReadThroughTwoLinks_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Action_ReadThroughThreeLinks_AnswersAsTheSimulatorDoes_Issue912", "fixture=ReadDepth912", "existing assertions pass", async ct => { await Action_ReadThroughThreeLinks_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Action_ReadThroughAnUnlinkedLinkMidPath_AnswersAsTheSimulatorDoes_Issue912", "fixture=ReadDepth912", "existing assertions pass", async ct => { await Action_ReadThroughAnUnlinkedLinkMidPath_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Action_ReadThroughAnUnlinkedOptionalNonLeafLink_AnswersAsTheSimulatorDoes_Issue912", "fixture=ReadDepth912", "existing assertions pass", async ct => { await Action_ReadThroughAnUnlinkedOptionalNonLeafLink_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Action_QuantifierBodyReadingEachItemsLink_AnswersAsTheSimulatorDoes_Issue912", "fixture=ReadDepth912", "existing assertions pass", async ct => { await Action_QuantifierBodyReadingEachItemsLink_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Action_FanOutIntoItemsThatReadTheirOwnLink_AnswersAsTheSimulatorDoes_Issue912", "fixture=ReadDepth912", "existing assertions pass", async ct => { await Action_FanOutIntoItemsThatReadTheirOwnLink_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Action_NestedRouteReadingThroughItsParentsLink_AnswersAsTheSimulatorDoes_Issue912", "fixture=ReadDepth912", "existing assertions pass", async ct => { await Action_NestedRouteReadingThroughItsParentsLink_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Action_CollectionUnderAToOne_AnswersAsTheSimulatorDoes_Issue912", "fixture=ReadDepth912", "existing assertions pass", async ct => { await Action_CollectionUnderAToOne_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Action_CollectionInACollection_AnswersAsTheSimulatorDoes_Issue912", "fixture=ReadDepth912", "existing assertions pass", async ct => { await Action_CollectionInACollection_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/ReadDepth912", cases, expectedCount: 9);
+    }
+
+    // Regrouped by fixture RequiredLink683: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_RequiredLink683_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PostOrder_RootWithARequiredLink_HasNoPostRoute", "fixture=RequiredLink683", "existing assertions pass", async ct => { await PostOrder_RootWithARequiredLink_HasNoPostRoute(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/RequiredLink683", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture RequiredOmitted683: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_RequiredOmitted683_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PostGizmo_OmittedOrNullRequiredValue_AnswersWhatTheSimulatorAnswers", "fixture=RequiredOmitted683", "existing assertions pass", async ct => { await PostGizmo_OmittedOrNullRequiredValue_AnswersWhatTheSimulatorAnswers(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/RequiredOmitted683", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture RootChild560: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_RootChild560_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/When_WatchedChildIsARootWithoutABackNavigation_FiresAsTheSimulatorDoes_Issue560", "fixture=RootChild560", "existing assertions pass", async ct => { await When_WatchedChildIsARootWithoutABackNavigation_FiresAsTheSimulatorDoes_Issue560(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/RootChild560", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture RouteKeys687: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_RouteKeys687_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/NaturalKey_NeedingEscape_LocationIsEscapedAndRoundTrips", "fixture=RouteKeys687", "existing assertions pass", async ct => { await NaturalKey_NeedingEscape_LocationIsEscapedAndRoundTrips(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/NaturalKeyContainingSlash_Is400BeforeTheRowIsSaved", "fixture=RouteKeys687", "existing assertions pass", async ct => { await NaturalKeyContainingSlash_Is400BeforeTheRowIsSaved(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/NaturalKey_NeedingNoEscape_LocationIsUnchanged", "fixture=RouteKeys687", "existing assertions pass", async ct => { await NaturalKey_NeedingNoEscape_LocationIsUnchanged(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/DateKey_LocationIsInvariantAndRoundTrips", "fixture=RouteKeys687", "existing assertions pass", async ct => { await DateKey_LocationIsInvariantAndRoundTrips(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/GetBody_MembersFollowTheDeclaredContract", "fixture=RouteKeys687", "existing assertions pass", async ct => { await GetBody_MembersFollowTheDeclaredContract(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/RouteKeys687", cases, expectedCount: 5);
+    }
+
+    // Regrouped by fixture SameRow912: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_SameRow912_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Action_ParameterThatIsTheSameRowAsALink_AnswersAsTheSimulatorDoes_Issue912", "fixture=SameRow912", "existing assertions pass", async ct => { await Action_ParameterThatIsTheSameRowAsALink_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/SameRow912", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Shipment559: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Shipment559_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/DecimalRange_EveryValidValueSaves_AndOutOfRangeIsCreateRange_Issue559", "fixture=Shipment559", "existing assertions pass", async ct => { await DecimalRange_EveryValidValueSaves_AndOutOfRangeIsCreateRange_Issue559(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Shipment559", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Shipment560: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Shipment560_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/StoredSubscription_IsRestoredAfterReload_SoTheParentHandlerRuns_Issue560", "fixture=Shipment560", "existing assertions pass", async ct => { await StoredSubscription_IsRestoredAfterReload_SoTheParentHandlerRuns_Issue560(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Shipment560", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Slots654: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Slots654_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/DateTimePlusDurationValue_ActionRunsOnTheHttpHost", "fixture=Slots654", "existing assertions pass", async ct => { await DateTimePlusDurationValue_ActionRunsOnTheHttpHost(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Slots654", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Tally653: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Tally653_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/ActionSuccess_PersistsEffects", "fixture=Tally653", "existing assertions pass", async ct => { await ActionSuccess_PersistsEffects(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Bump_ConcurrentIncrements_SuccessesEqualFinalValue_Issue653", "fixture=Tally653", "existing assertions pass", async ct => { await Bump_ConcurrentIncrements_SuccessesEqualFinalValue_Issue653(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Tally653", cases, expectedCount: 2);
+    }
+
+    // Regrouped by fixture Temporal923: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Temporal923_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PostThing_TemporalHttpSampleBody_Returns201", "fixture=Temporal923", "existing assertions pass", async ct => { await PostThing_TemporalHttpSampleBody_Returns201(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Temporal923", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Tree560: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Tree560_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/When_AnEntityWatchesItsOwnKind_TheCascadeClimbsUntilItStops_Issue560", "fixture=Tree560", "existing assertions pass", async ct => { await When_AnEntityWatchesItsOwnKind_TheCascadeClimbsUntilItStops_Issue560(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Tree560", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture TwoLinks11b: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_TwoLinks11b_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/PostRoute_TwoLinksToOneEntityType_AreNotSwapped", "fixture=TwoLinks11b", "existing assertions pass", async ct => { await PostRoute_TwoLinksToOneEntityType_AreNotSwapped(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/TwoLinks11b", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture TwoParams912: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_TwoParams912_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Action_TwoParametersOfOneEntityType_AnswerAsTheSimulatorDoes_Issue912", "fixture=TwoParams912", "existing assertions pass", async ct => { await Action_TwoParametersOfOneEntityType_AnswerAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/TwoParams912", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture UtcRoundtrip937: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_UtcRoundtrip937_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/StoredDateTime_GetCarriesTheUtcMarkerThePostEchoed", "fixture=UtcRoundtrip937", "existing assertions pass", async ct => { await StoredDateTime_GetCarriesTheUtcMarkerThePostEchoed(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/StoredDateTime_WithAnOffset_ReadsBackAsTheSameInstantInUtc", "fixture=UtcRoundtrip937", "existing assertions pass", async ct => { await StoredDateTime_WithAnOffset_ReadsBackAsTheSameInstantInUtc(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/UtcRoundtrip937", cases, expectedCount: 2);
+    }
+
+    // Regrouped by fixture ValueBinding24b: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_ValueBinding24b_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/ValueTypePayload_BindsOverHttp_WithInitOnlyProperties", "fixture=ValueBinding24b", "existing assertions pass", async ct => { await ValueTypePayload_BindsOverHttp_WithInitOnlyProperties(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/ValueBinding24b", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Warehouse620: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Warehouse620_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/ActionFailure_DoesNotPersistPartialWrites", "fixture=Warehouse620", "existing assertions pass", async ct => { await ActionFailure_DoesNotPersistPartialWrites(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Warehouse620", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture Watch912: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleFull")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_Watch912_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Action_WhenHandlerRegisteredInTheSameRequest_ReadsThroughALink_AnswersAsTheSimulatorDoes_Issue912", "fixture=Watch912", "existing assertions pass", async ct => { await Action_WhenHandlerRegisteredInTheSameRequest_ReadsThroughALink_AnswersAsTheSimulatorDoes_Issue912(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/Watch912", cases, expectedCount: 1);
+    }
+
+    // Regrouped by fixture schema: the original test methods are the cases of this combined suite.
+    [Test]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_schema_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+            new("PackOracleTests/Boot_OldSchemaDatabase_ExitsWithClearMessage", "fixture=schema", "existing assertions pass", async ct => { await Boot_OldSchemaDatabase_ExitsWithClearMessage("required property added", "Tally: entity {\n  Name: Text unique length(1, 20)\n  N: Number default(0) range(0, 1000000)\n  Label: Text length(1, 10)\n  Bump: action { assign N to N + 1 }\n}", ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Boot_SameSchema_Twice_Serves", "fixture=schema", "existing assertions pass", async ct => { await Boot_SameSchema_Twice_Serves(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/Boot_DatabaseWithTablesAndNoSchemaId_IsRefused", "fixture=schema", "existing assertions pass", async ct => { await Boot_DatabaseWithTablesAndNoSchemaId_IsRefused(ct); return CaseObservation.Pass("passed"); }),
+            new("PackOracleTests/SchemaId_Input_AccountsForEveryColumnForeignKeyAndIndexOfTheCreatedDatabase", "fixture=schema", "existing assertions pass", async ct => { await SchemaId_Input_AccountsForEveryColumnForeignKeyAndIndexOfTheCreatedDatabase(ct); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("PackOracleTests/schema", cases, expectedCount: 4);
+    }
+
+    // Regrouped by fixture subset: the original test methods are the cases of this combined suite.
+    [Test]
+    [Category("OracleSubset")]
+    [Timeout(300_000)]
+    public async Task PackOracleTests_subset_Cases(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var cases = new List<TestCase> {
+        };
+        foreach (var fixture in PackOracleDomains.Subset)
+            cases.Add(new($"PackOracleTests/Boot_SubsetDomain_ServesJsonList/{fixture.Name}", $"fixture={fixture.Name}", "existing assertions pass", async _ => { await Boot_SubsetDomain_ServesJsonList(fixture); return CaseObservation.Pass("passed"); }));
+        await CaseRunner.RunAsync("PackOracleTests/subset", cases, expectedCount: cases.Count);
+    }
 }

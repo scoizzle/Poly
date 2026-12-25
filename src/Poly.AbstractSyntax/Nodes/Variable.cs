@@ -21,7 +21,11 @@ public sealed record Variable(string Name) : Expression {
     /// <summary>The explicit type of an <c>out T x</c> declaration, or null.</summary>
     public Node? OutType { get; init; }
 
-    public override IEnumerable<Node> Children => Present(OutType);
+    /// <summary>The declared type of a typed local declaration (<c>T x = e;</c>, <c>T x;</c> or
+    /// <c>const T x = e;</c>), or null for <c>var</c> and out declarations.</summary>
+    public Node? DeclaredType { get; init; }
+
+    public override IEnumerable<Node> Children => Present(OutType, DeclaredType);
 
     /// <inheritdoc />
     public override string ToString() => Name;

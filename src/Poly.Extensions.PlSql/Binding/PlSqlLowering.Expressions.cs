@@ -387,7 +387,7 @@ internal sealed partial class PlSqlLowering {
     /// An expression that is never NULL says so where the target refuses NULL.
     /// </summary>
     private void Adapt(PlSqlOperand operand, ITypeDefinition target) {
-        // Remaining conformance gap: literal and NOT NULL typing still asks Oracle's conversion rules here, because the
+        // Conformance gap (#1451): literal and NOT NULL typing still asks Oracle's conversion rules here, because the
         // type it settles decides the node type the shared pass reads; moving it after lowering would change facts.
         if (operand.IsNull || target is not OracleType to)
             return;

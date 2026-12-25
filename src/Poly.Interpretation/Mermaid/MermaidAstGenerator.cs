@@ -246,7 +246,7 @@ public sealed class MermaidAstGenerator {
             Constant or Parameter or Variable or ThisReference => NodeShape.RoundedRectangle,
 
             // Conditionals - rhombus
-            Conditional or IfStatement or SwitchStatement => NodeShape.Rhombus,
+            Conditional or IfStatement or SwitchExpression or SwitchStatement => NodeShape.Rhombus,
 
             // Loops - hexagon
             WhileLoop or DoWhileLoop or ForLoop => NodeShape.Hexagon,
@@ -326,6 +326,13 @@ public sealed class MermaidAstGenerator {
             // Constructor invocation
             New @new => new[] { (@new.Type, "type") }
                 .Concat(@new.Arguments.Select((arg, i) => ((Node)arg, $"arg{i}"))),
+            TargetTypedNew targetNew => targetNew.Arguments.Select((arg, i) => ((Node)arg, $"arg{i}")),
+            CollectionExpression collection => collection.Elements.Select((element, i) => (element.Value, element.IsSpread ? $"spread{i}" : $"element{i}")),
+            SwitchExpression switchExpression => new[] { (switchExpression.Subject, "subject") }
+                .Concat(switchExpression.Arms.SelectMany((arm, i) =>
+                    new[] { ((Node)arm.Pattern, $"arm{i}_pattern") }
+                    .Concat(arm.Guard is null ? [] : new[] { (arm.Guard, $"arm{i}_guard") })
+                    .Concat(new[] { (arm.Value, $"arm{i}_value") }))),
 
             PropertyGetterDefinitionNode getter when getter.Body != null => [(getter.Body, "body")],
             PropertySetterDefinitionNode setter => new[] { ((Node)setter.ValueParameter!, "value") }

@@ -706,10 +706,10 @@ public class ValueRepresentationEmitTests {
         await Assert.That(longSeen!.GetType()).IsEqualTo(typeof(long));
     }
 
-    /// <summary>The overload tie measured end to end: both candidates tie, and a <c>decimal?</c>-first declaration binds
-    /// <c>decimal?</c> by order. C# binds <c>long?</c>. Row #847 (overload tie-breaking) removes the deviation.</summary>
+    /// <summary>The overload tie measured end to end: <c>long?</c> is the better conversion target because it converts
+    /// implicitly to <c>decimal?</c> and not back, so a <c>decimal?</c>-first declaration still binds <c>long?</c>.</summary>
     [Test]
-    public async Task OverloadTie_NullableDecimalDeclaredFirst_BindsByOrder_WhereCSharpBindsLong() {
+    public async Task OverloadTie_NullableDecimalDeclaredFirst_BindsLong_AsCSharp() {
         var asObject = TypeReference.To(typeof(object));
         var v = new Parameter("v", TypeReference.To(typeof(int)));
         Node Take(Type parameter, string name) => new MethodDefinitionNode("Take", asObject,
@@ -727,7 +727,7 @@ public class ValueRepresentationEmitTests {
         var root = new Invoke(new Member(new New(new TypeReference("TieBox")), "Run"), new Parameter("v", TypeReference.To(typeof(int))));
         using var exec = CSharpInterpreter.Execute(CSharpInterpreter.Compile(root, context.Declarations()), s => s.SetArgs(new object?[] { 7 }));
         await Assert.That(CSharpCallOracle.Chosen([typeof(decimal?), typeof(long?)], typeof(int))).IsEqualTo("long?");
-        await Assert.That(exec.Result.Value).IsEqualTo("decimal?");
+        await Assert.That(exec.Result.Value).IsEqualTo("long?");
     }
 
     /// <summary>The pairs C# refuses stay analysis errors: no member binds, so the call does not compile.</summary>

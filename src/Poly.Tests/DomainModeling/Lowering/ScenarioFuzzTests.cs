@@ -124,48 +124,97 @@ public class ScenarioFuzzTests {
     }
 
     /// <summary>
-    /// The whole fuzz grid in one test: the default script set runs through the clean, guard-dropped and
-    /// transition-dropped scenarios, so the shared <see cref="CleanRuns"/> is built once here and no sibling waits on it.
+    /// The whole fuzz grid as one combined test: every default script runs clean (plain and traced),
+    /// no-guard and no-transition rows are cases, and the summary case checks the generator's coverage.
     /// </summary>
     [Test]
     public async Task DefaultSeed_InterpreterAndPrintedCSharp_Agree() {
-        using (Assert.Multiple()) {
-            var failures = CleanRuns.Value
-                .Select(r => (r.Script, diffs: ParityScenario.Differences(r.Simulate, r.Printed)))
-                .Where(r => r.diffs.Count > 0)
-                .Select(r => $"{r.Script.Text}\n  " + string.Join("\n  ", r.diffs))
-                .ToList();
+        var cleanRuns = CleanRuns.Value;
+        var cleanOutcomes = new List<ParityOutcome>();
+        var guardDiverged = 0;
+        var transitionDiverged = 0;
+        var transitionSawStage = false;
+        var cases = new List<TestCase>(cleanRuns.Count * 4 + 1);
 
-            await Assert.That(failures).IsEmpty().Because(string.Join("\n", failures.Take(3)));
+        foreach (var run in cleanRuns) {
+            var script = run.Script;
+            cases.Add(new TestCase(
+                $"fuzz/{StableId(script.Text)}/clean-plain",
+                script.Text,
+                "simulate and printed agree on every step",
+                () => {
+                    var diffs = ParityScenario.Differences(run.Simulate, run.Printed);
+                    cleanOutcomes.AddRange(run.Simulate);
+                    return diffs.Count == 0
+                        ? CaseObservation.Pass("agreed")
+                        : CaseObservation.Fail(string.Join("; ", diffs), diffs);
+                }));
 
-            var outcomes = CleanRuns.Value.SelectMany(r => r.Simulate).ToList();
+            cases.Add(new TestCase(
+                $"fuzz/{StableId(script.Text)}/clean-traced",
+                script.Text,
+                "simulate and printed agree under VM trace capture",
+                () => {
+                    var (simulate, printed) = Clean.Value.RunTraced(side => ScenarioGenerator.Apply(side, script));
+                    var diffs = ParityScenario.Differences(simulate, printed);
+                    return diffs.Count == 0
+                        ? CaseObservation.Pass("agreed")
+                        : CaseObservation.Fail(string.Join("; ", diffs), diffs);
+                }));
 
-            var succeeded = outcomes.Count(o => o.Success);
-            var failed = outcomes.Count(o => !o.Success);
-            var stages = outcomes.Select(o => o.State.TryGetValue("Stage", out var s) ? s : null).Where(s => s is not null).Distinct().ToList();
+            cases.Add(new TestCase(
+                $"fuzz/{StableId(script.Text)}/no-guard",
+                script.Text,
+                "a module without the CanClose guard diverges on Close",
+                () => {
+                    var diffs = Differences(NoGuard.Value, script);
+                    if (diffs.Count == 0)
+                        return CaseObservation.Pass("no divergence");
+                    guardDiverged++;
+                    return diffs.Any(d => d.StartsWith("invoke Close:", StringComparison.Ordinal))
+                        ? CaseObservation.Pass("diverged on invoke Close")
+                        : CaseObservation.Fail(string.Join("; ", diffs), diffs);
+                }));
 
-            // Both legal and illegal steps happen, and the stage graph is actually traversed.
-            await Assert.That(succeeded).IsGreaterThan(30).Because($"{succeeded} steps succeeded");
-            await Assert.That(failed).IsGreaterThan(10).Because($"{failed} steps failed");
-            await Assert.That(stages.Count).IsGreaterThanOrEqualTo(2).Because($"stages seen: {string.Join(",", stages)}");
-
-            var guardCaught = DefaultSet()
-                .Select(script => (script, diffs: Differences(NoGuard.Value, script)))
-                .Where(r => r.diffs.Count > 0)
-                .ToList();
-
-            await Assert.That(guardCaught).IsNotEmpty().Because("a lowered module without the CanClose guard must diverge");
-            // The differing step is named, and it is a Close invocation.
-            await Assert.That(guardCaught.All(r => r.diffs.Any(d => d.StartsWith("invoke Close:", StringComparison.Ordinal)))).IsTrue()
-                .Because(string.Join("\n", guardCaught.Take(2).Select(r => r.script.Text + "\n  " + string.Join("\n  ", r.diffs))));
-
-            var transitionCaught = DefaultSet()
-                .Select(script => (script, diffs: Differences(NoTransition.Value, script)))
-                .Where(r => r.diffs.Count > 0)
-                .ToList();
-
-            await Assert.That(transitionCaught).IsNotEmpty().Because("a lowered module without the Close transition must diverge");
-            await Assert.That(transitionCaught.Any(r => r.diffs.Any(d => d.Contains("'Stage' differs", StringComparison.Ordinal)))).IsTrue();
+            cases.Add(new TestCase(
+                $"fuzz/{StableId(script.Text)}/no-transition",
+                script.Text,
+                "a module without the Close transition diverges, and the summary sees a Stage difference",
+                () => {
+                    var diffs = Differences(NoTransition.Value, script);
+                    if (diffs.Count == 0)
+                        return CaseObservation.Pass("no divergence");
+                    transitionDiverged++;
+                    if (diffs.Any(d => d.Contains("'Stage' differs", StringComparison.Ordinal)))
+                        transitionSawStage = true;
+                    return CaseObservation.Pass($"diverged: {string.Join("; ", diffs)}");
+                }));
         }
+
+        cases.Add(new TestCase(
+            "fuzz/coverage-summary",
+            "default script set",
+            "clean outcomes cover successes and failures and at least two stages; mutation controls diverge",
+            () => {
+                var succeeded = cleanOutcomes.Count(o => o.Success);
+                var failed = cleanOutcomes.Count(o => !o.Success);
+                var stages = cleanOutcomes.Select(o => o.State.TryGetValue("Stage", out var s) ? s : null)
+                    .Where(s => s is not null).Distinct().Count();
+                var problems = new List<string>();
+                if (succeeded <= 30) problems.Add($"clean succeeded={succeeded} (need >30)");
+                if (failed <= 10) problems.Add($"clean failed={failed} (need >10)");
+                if (stages < 2) problems.Add($"stages={stages} (need >=2)");
+                if (guardDiverged == 0) problems.Add("no-guard mutation never diverged");
+                if (transitionDiverged == 0 || !transitionSawStage)
+                    problems.Add($"no-transition mutation diverged={transitionDiverged}, saw Stage={transitionSawStage}");
+                return problems.Count == 0
+                    ? CaseObservation.Pass($"succeeded={succeeded} failed={failed} stages={stages}")
+                    : CaseObservation.Fail(string.Join("; ", problems), problems);
+            }));
+
+        await CaseRunner.RunAsync("scenario-fuzz", cases, expectedCount: cleanRuns.Count * 4 + 1);
     }
+
+    static string StableId(string text) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)))[..12];
 }

@@ -436,6 +436,9 @@ internal static class ContractBoundaryCheck {
             case New created:
                 return created.Arguments.Any(argument => ContainsBarePayload(argument, payload))
                        || created.Arguments.Any(argument => MayMutatePayload(argument, payload));
+            case TargetTypedNew targetNew:
+                return targetNew.Arguments.Any(argument => ContainsBarePayload(argument, payload))
+                       || targetNew.Arguments.Any(argument => MayMutatePayload(argument, payload));
             default:
                 return node.Children.Any(child => MayMutatePayload(child, payload));
         }

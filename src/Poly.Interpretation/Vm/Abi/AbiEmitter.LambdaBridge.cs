@@ -112,6 +112,7 @@ public static partial class AbiEmitter {
     /// delegate's Invoke signature.</summary>
     private static void CheckDelegateShape(
         Lambda lambda, Type delegateType, MethodInfo invokeMethod, Context ctx) {
+        RejectAsyncLambda(lambda);
         var delegateParameters = invokeMethod.GetParameters();
         if (lambda.Parameters.Count != delegateParameters.Length)
             throw ShapeRefusal($"it has {lambda.Parameters.Count} parameter(s) but delegate '{delegateType.Name}' expects {delegateParameters.Length}.");
@@ -320,6 +321,7 @@ public static partial class AbiEmitter {
         Context ctx,
         out Expression prelude,
         out Expression callArgument) {
+        RejectAsyncLambda(lambda);
         var pure = new PureLambdaContext(lambda, delegateType, invokeMethod, ctx);
         var spills = new List<Expression>();
         foreach (var capture in FindBodyCaptures(lambda, ctx.Analysis)) {

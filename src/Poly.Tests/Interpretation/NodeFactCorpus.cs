@@ -174,7 +174,7 @@ internal static class NodeFactCorpus {
 
     private static IEnumerable<(string Source, string Text)> Texts() {
         var root = GoldenDomains.RepoRoot;
-        foreach (var (kind, text) in AddedTexts)
+        foreach (var (kind, text) in AddedTexts.Concat(Wave3CorpusTexts.AddedTexts))
             yield return ($"added corpus case for {kind}: {text}", text);
         foreach (var (kind, text) in ExtraTexts())
             yield return ($"added corpus case for {kind}: {text}", text);

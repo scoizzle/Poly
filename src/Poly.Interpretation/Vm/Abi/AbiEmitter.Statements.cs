@@ -15,11 +15,14 @@ namespace Poly.Interpretation.Vm.Abi;
 public static partial class AbiEmitter {
 
     private static Expression EmitAssignment(Assignment a, Context ctx) {
+        var compoundKind = a.IsCompound && ctx.Analysis is { } analysis
+            ? CompoundAssignmentConversion.Classify(a, analysis, analysis.TypeSystem)
+            : CompoundConversionKind.None;
         if (a.Destination is IndexAccess indexAccess)
-            return EmitIndexAssignment(a, indexAccess, ctx);
+            return EmitIndexAssignment(a, indexAccess, compoundKind, ctx);
 
         if (a.Destination is Member member) {
-            var resolved = ctx.Analysis?.GetResolvedMember(member);
+            var resolved = ctx.ResolvedMember(member);
             if (resolved is null)
                 throw new NotSupportedException(
                     $"Assignment to unresolved member '{member.MemberName}'");
@@ -59,8 +62,7 @@ public static partial class AbiEmitter {
 
             var memberTypeDef = resolved.MemberTypeDefinition;
             var clrMemberType = memberTypeDef.GetRuntimeType();
-            var compoundExplicit = ctx.Analysis is { } analysis
-                && CompoundAssignmentConversion.Classify(a, analysis, analysis.TypeSystem) is CompoundConversionKind.Explicit;
+            var compoundExplicit = compoundKind is CompoundConversionKind.Explicit;
             var writeValue = clrMemberType is not null
                 && Nullable.GetUnderlyingType(clrMemberType) is { } memberUnderlying
                 ? NullableMemberWrite(a.Value, valueSlot.RingSlot, clrMemberType, memberUnderlying, compoundExplicit, ctx)
@@ -84,7 +86,7 @@ public static partial class AbiEmitter {
             int parameterValueIndex = ctx.RingDepth - 1;
             parameterValue.Add(compiledParameterValue);
             var written = parameterStorage.Write(
-                ctx, AssignedValue(ctx, destParameter, a.Value, parameterValueIndex, compiledParameterValue));
+                ctx, AssignedValue(ctx, destParameter, a.Value, parameterValueIndex, compiledParameterValue, compoundKind));
             return parameterValue.Then(written);
         }
 
@@ -100,7 +102,7 @@ public static partial class AbiEmitter {
         var compiled = CacheDefinition(a, destVar, ctx) ?? CompileNode(a.Value, ctx);
         int valueIndex = ctx.RingDepth - 1;
         value.Add(compiled);
-        var result = destination.Write(ctx, AssignedValue(ctx, destVar, a.Value, valueIndex, compiled));
+        var result = destination.Write(ctx, AssignedValue(ctx, destVar, a.Value, valueIndex, compiled, compoundKind));
         return value.Then(result);
     }
 
@@ -111,7 +113,7 @@ public static partial class AbiEmitter {
             ? (ctx.BoundDeclaredParameter(parameter) ?? parameter).TypeReference
             : null,
         Parameter parameter => (ctx.BoundDeclaredParameter(parameter) ?? parameter).TypeReference,
-        Member member => ctx.Analysis?.GetResolvedMember(member) switch {
+        Member member => ctx.ResolvedMember(member) switch {
             AstFieldDefinition field => field.Definition.FieldType,
             AstPropertyDefinition property => property.Definition.MemberType,
             _ => null,
@@ -124,7 +126,7 @@ public static partial class AbiEmitter {
     private static Type? SourceClrTypeOrErased(Node value, Context ctx) =>
         ctx.StaticClrTypeOf(value)
         ?? (DeclaredTypeReference(value, ctx) is { } typeReference
-            && OwnerGenericParameterOf(typeReference, ctx.ClosedOwnerType).IsErased
+            && OwnerGenericParameterOf(typeReference, ctx.ClosedOwnerType, null, ctx.ClosedMethodType).IsErased
                 ? typeof(object)
                 : null);
 
@@ -154,7 +156,8 @@ public static partial class AbiEmitter {
     }
 
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-    private static Expression EmitIndexAssignment(Assignment a, IndexAccess indexAccess, Context ctx) {
+    private static Expression EmitIndexAssignment(
+        Assignment a, IndexAccess indexAccess, CompoundConversionKind compoundKind, Context ctx) {
         var ring = ctx.OpenRing();
         // A promoted array's element store is the CLR local indexed, mirroring the read.
         ParameterExpression? cachedArray = null;
@@ -164,12 +167,25 @@ public static partial class AbiEmitter {
         var idxSlot = ring.AddValue(CompileNode(
             indexAccess.Arguments.Length > 0 ? indexAccess.Arguments[0] : new Constant(0), ctx));
         var valSlot = ring.AddValue(CompileNode(a.Value, ctx));
+        var sourceClr = a.Value is Constant { Value: null } ? null : ctx.ClrTypeOf(a.Value);
+        bool compoundConversion = compoundKind is CompoundConversionKind.Implicit or CompoundConversionKind.Explicit;
 
         if (IsListStorageType(ctx.Analysis?.GetResolvedType(indexAccess.Value))
             && indexAccess.Arguments.Length == 1 && arrSlot is not null
             && ctx.Analysis?.GetResolvedType(indexAccess) is { } listElement) {
             var listObj = Call(ctx.HeapLocal, HeapUnsafeGet, Convert(arrSlot.Value.Read, typeof(int)));
-            var elementObj = CollectionElementObject(a.Value, valSlot.Read, listElement, ctx);
+            var listElementClr = listElement.GetRuntimeType();
+            Type? elementSourceClr = null;
+            if (compoundConversion && sourceClr is not null && listElementClr is not null
+                && NeedsCompoundConversion(sourceClr, listElementClr, compoundKind)) {
+                var convertedWord = ConvertRingWord(
+                    valSlot.Read, sourceClr, listElementClr, a.Value, ctx,
+                    explicitAllowed: compoundKind is CompoundConversionKind.Explicit, frameWord: true);
+                ring.AddUncounted(Assign(valSlot.Read, convertedWord));
+                elementSourceClr = listElementClr;
+            }
+            var elementObj = CollectionElementObject(
+                a.Value, valSlot.Read, listElement, ctx, elementSourceClr);
             var write = Call(CollectionItemWriteInfo, listObj, Convert(idxSlot.Read, typeof(int)), elementObj);
             var listStoreSlot = arrSlot.Value;
             ctx.RingDepth = listStoreSlot.RingSlot + 1;
@@ -181,7 +197,16 @@ public static partial class AbiEmitter {
             : null;
         bool valueIsIeee = RingCodec.IsIeee(a.Value, ctx.Analysis);
         // A null literal has no type of its own: it is the element type's null.
-        var valueClr = a.Value is Constant { Value: null } ? elemType ?? typeof(object) : ctx.ClrTypeOf(a.Value);
+        var valueClr = a.Value is Constant { Value: null } ? elemType ?? typeof(object) : sourceClr;
+        if (compoundConversion && sourceClr is not null && elemType is not null
+            && NeedsCompoundConversion(sourceClr, elemType, compoundKind)) {
+            var convertedWord = ConvertRingWord(
+                valSlot.Read, sourceClr, elemType, a.Value, ctx,
+                explicitAllowed: compoundKind is CompoundConversionKind.Explicit, frameWord: true);
+            ring.AddUncounted(Assign(valSlot.Read, convertedWord));
+            valueClr = elemType;
+            valueIsIeee = RingCodec.IsIeee(elemType);
+        }
         Expression store;
         if (cachedStore)
             store = RingCodec.CachedElementWrite(
@@ -213,6 +238,14 @@ public static partial class AbiEmitter {
     private static bool IsReplaced(Node node, Context ctx) =>
         ctx.Analysis?.GetNodeReplacement(node) is { } replacement && replacement != node;
 
+    /// <summary>Whether a valid compound assignment's result needs an explicit conversion step
+    /// before it is stored: the explicit §12.21.4 branch always does, and an implicit branch does
+    /// when a value-type representation changes (reference handles already share one word).</summary>
+    private static bool NeedsCompoundConversion(
+        Type source, Type target, CompoundConversionKind kind) =>
+        source != target
+        && (kind is CompoundConversionKind.Explicit || source.IsValueType || target.IsValueType);
+
     /// <summary>
     /// The compiled value at the variable's own representation. The emitter's own type
     /// says how the value was <em>encoded</em> (<c>double</c>, <c>float</c>, or the word),
@@ -224,13 +257,40 @@ public static partial class AbiEmitter {
     /// cell-backed local, whose register holds the cell handle).
     /// </summary>
     private static Expression AssignedValue(
-        Context ctx, Node destination, Node value, int valueIndex, Expression compiled) {
+        Context ctx, Node destination, Node value, int valueIndex, Expression compiled,
+        CompoundConversionKind compoundKind = CompoundConversionKind.None) {
         var emitted = ctx.RingVar(valueIndex, RingCodec.SlotTypeOf(compiled.Type));
+        if (compoundKind is CompoundConversionKind.Implicit or CompoundConversionKind.Explicit
+            && ctx.Analysis is not null) {
+            var sourceClr = ctx.StaticClrTypeOf(value)
+                ?? throw new VmCompileRejectedException(
+                    $"cannot resolve the type of the assigned value '{value}'.", at: value);
+            var destinationClr = ctx.StaticClrTypeOf(destination)
+                ?? throw new VmCompileRejectedException(
+                    $"cannot resolve the type of assignment destination '{destination}'.", at: destination);
+            if (NeedsCompoundConversion(sourceClr, destinationClr, compoundKind)) {
+                var place = new SlotLocation.Ring(valueIndex, RingCodec.SlotTypeOf(compiled.Type));
+                var source = Value.WithForm(LocalType.Of(sourceClr), Expression.Empty(), emitted, place);
+                return ConvertBoundary(source, sourceClr, destinationClr, value, ctx,
+                    explicitAllowed: compoundKind is CompoundConversionKind.Explicit, frameWord: false);
+            }
+        }
         var destType = ctx.SlotTypeOf(destination);
         // A bool? local cannot be assigned the 0/1 long a comparison leaves.
         // Convert(long, bool) does not exist; the nullable operand does the 0/1 test.
         if (Nullable.GetUnderlyingType(destType) is not null)
             return AsNullableOperand(value, emitted, destType, ctx);
+        var valueClr = ctx.StaticClrTypeOf(value);
+        var boxingTarget = ctx.ClrTypeOf(destination);
+        if (valueClr is not null && boxingTarget is not null
+            && valueClr != boxingTarget && valueClr.IsValueType && !boxingTarget.IsValueType) {
+            var source = Value.WithForm(
+                LocalType.Of(valueClr),
+                Expression.Empty(),
+                emitted,
+                new SlotLocation.Ring(valueIndex, RingCodec.SlotTypeOf(compiled.Type)));
+            return ConvertBoundary(source, valueClr, boxingTarget, value, ctx);
+        }
         var valueType = ctx.SlotTypeOf(value);
         var decoded = valueType == emitted.Type ? emitted : RingCodec.FromWord(emitted, valueType);
         return RingCodec.NumericTo(decoded, destType);
@@ -492,16 +552,13 @@ public static partial class AbiEmitter {
             || string.Equals(use.Name, variable.Name, StringComparison.Ordinal));
 
     private static Expression EmitIfStatement(IfStatement ifStmt, Context ctx) {
-        // A declaration pattern's synthetic variable lives only across the then-branch.
-        Variable? pattern = ifStmt.Condition is TypeIs typeIs
-            ? ctx.Analysis?.GetMetadata<TypeIsPatternMetadata>(typeIs)?.Declaration
-            : null;
-        Expression? patternCellInit = null;
-        if (pattern is not null) {
+        // Pattern declaration variables live across the condition's true region and the then-branch.
+        var declarations = PatternVariablesIn(ifStmt.Condition, ctx);
+        var pushed = declarations.Count > 0;
+        List<Expression> patternCellInit = [];
+        if (pushed) {
             ctx.PushScope();
-            ctx.DeclareVariable(pattern);
-            if (ctx.NeedsCell(pattern))
-                patternCellInit = EmitUpvalueCellInit(pattern, ctx);
+            patternCellInit = DeclarePatternVariables(declarations, ctx);
         }
         try {
             // Every arm starts from the same depth and its slots are dead afterwards, so
@@ -521,16 +578,29 @@ public static partial class AbiEmitter {
                 }
             }
             var ifThen = IfThenElse(test, thenBody, elseBody);
-            return patternCellInit is null ? ifThen : Block(patternCellInit, ifThen);
+            return patternCellInit.Count == 0 ? ifThen : Block([.. patternCellInit, ifThen]);
         }
         finally {
-            if (pattern is not null)
+            if (pushed)
                 ctx.PopScope();
         }
     }
 
-    private static Expression EmitConditional(Conditional c, Context ctx) =>
-        SpillToRing(EmitConditionalValue(c, ctx), ctx);
+    private static Expression EmitConditional(Conditional c, Context ctx) {
+        var declarations = PatternVariablesIn(c.Condition, ctx);
+        var pushed = declarations.Any(declaration => !ctx.IsDeclared(declaration));
+        if (pushed) {
+            ctx.PushScope();
+            DeclarePatternVariables(declarations, ctx);
+        }
+        try {
+            return SpillToRing(EmitConditionalValue(c, ctx), ctx);
+        }
+        finally {
+            if (pushed)
+                ctx.PopScope();
+        }
+    }
 
     private static Expression EmitCoalesce(Coalesce n, Context ctx) =>
         SpillToRing(EmitCoalesceValue(n, ctx), ctx);
@@ -539,11 +609,17 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         var val = ring.AddValue(CompileNode(sw.Value, ctx));
         int savedDepth = val.RingSlot + 1;
+        var subjectWord = val.Read;
+        var subjectClr = StaticPatternClr(sw.Value, ctx)
+            ?? throw new VmCompileRejectedException(
+                $"cannot resolve the switch subject's type in '{sw}'.");
+        var subjectDef = ctx.Analysis?.GetResolvedType(sw.Value);
 
         var outValue = ctx.Reserve();
-        // Every arm is compiled from the slot after the value, and a scope restores to
-        // it, so one write bases the whole switch on the same region.
-        ctx.RingDepth = savedDepth;
+        // Every arm compiles above the value and the result slot; the slot after those is
+        // the base for pattern bindings and arm temporaries, so they cannot clobber either.
+        var armDepth = outValue.RingSlot + 1;
+        ctx.RingDepth = armDepth;
 
         Expression rest;
         if (sw.DefaultCase != null) {
@@ -561,25 +637,40 @@ public static partial class AbiEmitter {
 
         for (int i = sw.Cases.Count - 1; i >= 0; i--) {
             var c = sw.Cases[i];
-            // The arm's value is a named location, so the cursor never has to be
-            // read back as "the slot the last compile left".
-            CompiledNode pattern;
-            using (ctx.OpenRingScope()) {
-                pattern = Compile(c.Pattern, ctx);
-            }
-            CompiledNode body;
-            using (ctx.OpenRingScope()) {
-                body = Compile(c.Body, ctx);
-            }
-            rest = Block(
-                pattern.Code,
-                IfThenElse(
-                    Equal(val.Read,
-                        RingCodec.ToWord(pattern.RequireResult(c.Pattern).Read(ctx))),
+            var declarations = PatternVariablesIn(c.Pattern, ctx);
+            ctx.PushScope();
+            try {
+                ctx.RingDepth = armDepth;
+                var cellInits = DeclarePatternVariables(declarations, ctx);
+                var testDepth = ctx.RingDepth;
+                Expression patternTest;
+                using (ctx.OpenRingScope()) {
+                    var subject = new PatternSubject(subjectWord, subjectClr, subjectDef);
+                    patternTest = c.Pattern is Pattern typedPattern
+                        ? EmitPatternMatch(typedPattern, subject, ctx)
+                        : EmitExpressionPattern(c.Pattern, subject, ctx);
+                    if (c.Guard is { } guard)
+                        patternTest = AndAlso(patternTest, CompileConditionAsBool(guard, ctx));
+                }
+                ctx.RingDepth = testDepth;
+                CompiledNode body;
+                using (ctx.OpenRingScope()) {
+                    body = Compile(c.Body, ctx);
+                }
+                var armSteps = new List<Expression>(cellInits.Count + 1);
+                armSteps.AddRange(cellInits);
+                armSteps.Add(IfThenElse(
+                    patternTest,
                     Block(body.Code,
                         Assign(outValue.Read,
                             RingCodec.ToWord(body.RequireResult(c.Body).Read(ctx)))),
                     rest));
+                ctx.RingDepth = armDepth;
+                rest = Block(armSteps);
+            }
+            finally {
+                ctx.PopScope();
+            }
         }
 
         ctx.RingDepth = outValue.RingSlot + 1;
@@ -707,6 +798,12 @@ public static partial class AbiEmitter {
             ctx);
 
     private static Expression EmitThrow(ThrowStatement ts, Context ctx) {
+        if (ts.IsRethrow) {
+            if (ctx.CatchDepth <= 0)
+                throw new VmCompileRejectedException(
+                    "a bare throw (rethrow) is only valid inside a catch clause.", at: ts);
+            return Rethrow();
+        }
         // Preserve the operand instance (Constant / Variable / New / ThrowExpression value).
         // Match LINQ: Expression.Throw(CompileNode(exception)).
         var compiled = CompileNode(ts.Exception, ctx);
@@ -725,14 +822,38 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo ValueStackSetStackPointer =
         typeof(VmValueStack).GetMethod(nameof(VmValueStack.SetStackPointer), [typeof(int)])!;
 
+    /// <summary>Compiles with no catch clause around the code: a bare rethrow is only valid directly in a catch body.</summary>
+    private static T WithoutCatch<T>(Context ctx, Func<T> compile) {
+        var saved = ctx.CatchDepth;
+        ctx.CatchDepth = 0;
+        try {
+            return compile();
+        }
+        finally {
+            ctx.CatchDepth = saved;
+        }
+    }
+
+    private static bool ReferencesCatchVariable(Node node, Variable declaration, string name, Context ctx) {
+        if (node is Variable variable
+            && (ReferenceEquals(variable, declaration)
+                || ReferenceEquals(ctx.DeclaredVariable(variable), declaration)
+                || (ctx.DeclaredVariable(variable) is null && string.Equals(variable.Name, name, StringComparison.Ordinal))))
+            return true;
+        foreach (var child in node.Children)
+            if (ReferencesCatchVariable(child, declaration, name, ctx))
+                return true;
+        return false;
+    }
+
     private static Expression EmitTryCatchFinally(TryCatchFinally tcf, Context ctx) {
         // A try/finally whose try block yields cannot be a CLR try: the CLR will not jump into one
         // to resume. It is lowered to a frame flag and an explicit cleanup (see EmitLoweredFinally).
         if (ctx.IsIteratorBody && tcf.FinallyBlock is { } finallyBlock
             && tcf.CatchClauses is null or { Count: 0 } && ContainsYield(tcf.TryBlock))
             return EmitLoweredFinally(ctx, Empty(),
-                () => CompileNode(tcf.TryBlock, ctx).Code,
-                () => CompileNode(finallyBlock, ctx).Code);
+                () => WithoutCatch(ctx, () => CompileNode(tcf.TryBlock, ctx).Code),
+                () => WithoutCatch(ctx, () => CompileNode(finallyBlock, ctx).Code));
         ctx.EnterUnresumable();
         try {
             // A callee entered through VmCall.Invoke leaves its frame state behind when it
@@ -763,7 +884,7 @@ public static partial class AbiEmitter {
                 Empty());
             var tryBody = Block(saveFrame, CompileNode(tcf.TryBlock, ctx).Code);
             var finallyBody = tcf.FinallyBlock != null
-                ? CompileNode(tcf.FinallyBlock, ctx).Code
+                ? WithoutCatch(ctx, () => CompileNode(tcf.FinallyBlock, ctx).Code)
                 : null;
             if (tcf.CatchClauses == null || tcf.CatchClauses.Count == 0) {
                 return finallyBody != null
@@ -776,42 +897,77 @@ public static partial class AbiEmitter {
                 tryBody = Block(tryBody, Empty());
             var catchBlocks = new List<CatchBlock>();
             foreach (var clause in tcf.CatchClauses) {
-                var exType = ResolveCatchClrType(clause.ExceptionType, ctx);
-                var exParam = Parameter(exType, clause.VariableName ?? "ex");
-                ctx.PushScope();
-                Variable? synthetic = null;
-                Expression? syntheticCellInit = null;
-                if (!string.IsNullOrEmpty(clause.VariableName)) {
-                    // The bind pass already built the declaration the body uses point at.
-                    // A second Variable of the same name would not be that binding.
-                    synthetic = ctx.Analysis?.GetMetadata<CatchBindingMetadata>(clause.Body)?.Declaration
-                        ?? new Variable(clause.VariableName);
-                    ctx.DeclareVariable(synthetic);
-                    if (ctx.NeedsCell(synthetic))
-                        syntheticCellInit = EmitUpvalueCellInit(synthetic, ctx);
+                var exceptionTypes = new List<Node?>();
+                if (clause.AlsoCatches is { Count: > 0 } also) {
+                    if (clause.ExceptionType is null)
+                        throw new VmCompileRejectedException(
+                            "a catch clause with additional exception types needs a primary exception type.", at: clause.Body);
+                    exceptionTypes.Add(clause.ExceptionType);
+                    exceptionTypes.AddRange(also);
                 }
-                var bodyExpr = CompileNode(clause.Body, ctx);
-                var allocate = Call(ctx.HeapLocal, HeapAllocate, Convert(exParam, typeof(object)));
-                var handle = Convert(allocate, typeof(long));
-                Expression catchBodyExpr = bodyExpr;
-                if (synthetic != null) {
-                    catchBodyExpr = Block(
-                        ctx.VariableWrite(synthetic, handle),
-                        bodyExpr
-                    );
+                else {
+                    exceptionTypes.Add(clause.ExceptionType);
                 }
-                if (syntheticCellInit is not null)
-                    catchBodyExpr = Block(syntheticCellInit, catchBodyExpr);
-                catchBodyExpr = Block(restoreFrame, catchBodyExpr);
-                var catchStores = ctx.EmitScopeStores();
-                var catchObservation = WhenDebugHookAttached(ctx, catchStores);
-                if (catchObservation is not null)
-                    catchBodyExpr = Block(catchBodyExpr, catchObservation);
-                ctx.PopScope();
-                catchBlocks.Add(Catch(exParam,
-                    catchBodyExpr.Type == typeof(void)
+                // The bind pass already built the declaration the filter and body uses point at.
+                // A second Variable of the same name would not be that binding.
+                var synthetic = !string.IsNullOrEmpty(clause.VariableName)
+                    ? ctx.Analysis?.GetMetadata<CatchBindingMetadata>(clause.Body)?.Declaration
+                        ?? new Variable(clause.VariableName)
+                    : null;
+                if (clause.Filter is not null && synthetic is not null
+                    && ReferencesCatchVariable(clause.Filter, synthetic, clause.VariableName!, ctx))
+                    throw new VmCompileRejectedException(
+                        "a catch filter that references the catch clause's variable is not executable by the VM.",
+                        at: clause.Filter);
+                foreach (var exceptionType in exceptionTypes) {
+                    Expression? filterExpr = null;
+                    if (clause.Filter is not null) {
+                        filterExpr = WithoutCatch(ctx, () => {
+                            var compiled = CompileConditionAsBool(clause.Filter, ctx);
+                            return compiled.Type != typeof(bool) ? IsNonZero(compiled) : compiled;
+                        });
+                    }
+                    ctx.PushScope();
+                    Expression? syntheticCellInit = null;
+                    if (synthetic is not null) {
+                        ctx.DeclareVariable(synthetic);
+                        if (ctx.NeedsCell(synthetic))
+                            syntheticCellInit = EmitUpvalueCellInit(synthetic, ctx);
+                    }
+                    ctx.CatchDepth++;
+                    Expression bodyExpr;
+                    try {
+                        bodyExpr = CompileNode(clause.Body, ctx);
+                    }
+                    finally {
+                        ctx.CatchDepth--;
+                    }
+                    var catchStores = ctx.EmitScopeStores();
+                    var catchObservation = WhenDebugHookAttached(ctx, catchStores);
+                    var exType = ResolveCatchClrType(exceptionType, ctx);
+                    var exParam = Parameter(exType, clause.VariableName ?? "ex");
+                    var allocate = Call(ctx.HeapLocal, HeapAllocate, Convert(exParam, typeof(object)));
+                    var handle = Convert(allocate, typeof(long));
+                    Expression catchBodyExpr = bodyExpr;
+                    if (synthetic != null) {
+                        catchBodyExpr = Block(
+                            ctx.VariableWrite(synthetic, handle),
+                            bodyExpr
+                        );
+                    }
+                    if (syntheticCellInit is not null)
+                        catchBodyExpr = Block(syntheticCellInit, catchBodyExpr);
+                    catchBodyExpr = Block(restoreFrame, catchBodyExpr);
+                    if (catchObservation is not null)
+                        catchBodyExpr = Block(catchBodyExpr, catchObservation);
+                    var catchBody = catchBodyExpr.Type == typeof(void)
                         ? catchBodyExpr
-                        : Block(catchBodyExpr, Empty())));
+                        : Block(catchBodyExpr, Empty());
+                    catchBlocks.Add(filterExpr is null
+                        ? Catch(exParam, catchBody)
+                        : Catch(exParam, catchBody, filterExpr));
+                    ctx.PopScope();
+                }
             }
             if (finallyBody != null) {
                 return TryFinally(TryFault(TryCatch(tryBody, catchBlocks.ToArray()), restoreFrame),
@@ -985,7 +1141,14 @@ public static partial class AbiEmitter {
         return Block([cellVar], parts);
     }
 
+    private static void RejectAsyncLambda(Lambda lambda) {
+        if (lambda.IsAsync)
+            throw new VmCompileRejectedException(
+                "an async lambda is not executable by the VM.", at: lambda);
+    }
+
     private static Expression EmitLambda(Lambda lambda, Context ctx) {
+        RejectAsyncLambda(lambda);
         if (!ctx.LambdaIndexMap.TryGetValue(lambda, out int lambdaIndex))
             throw new InvalidOperationException("Lambda index not set during lambda collection");
         if (ctx.QuoteOnlyLambdas.Contains(lambda))
@@ -1425,7 +1588,22 @@ public static partial class AbiEmitter {
         var ring = ctx.OpenRing();
         var result = ring.AddValue(CompileNode(ret.Value, ctx));
         Expression value = result.Read;
-        if (ctx.DeclaredReturnType is { } declaredReturn) {
+        if (ctx.DeclaredReturnType is null
+            && ctx.DeclaredReturnSyntax is { } erasedReturnSyntax
+            && OwnerGenericParameterOf(erasedReturnSyntax, ctx.ClosedOwnerType, null, ctx.ClosedMethodType)
+                is { IsErased: true, ClosedClr: { IsValueType: true } erasedReturnClr }
+            && Nullable.GetUnderlyingType(erasedReturnClr) is null
+            && ctx.ClosedClrTypeOf(ret.Value) is { IsValueType: true } erasedSourceClr
+            && Nullable.GetUnderlyingType(erasedSourceClr) is null
+            && !ctx.IsErasedGenericStorage(ret.Value)) {
+            // A closed generic method's value-type type parameter returns in the erased handle shape: box the scalar.
+            var rawWord = result.Read.Type == typeof(long) ? result.Read : Convert(result.Read, typeof(long));
+            var scalar = LocalType.Of(erasedSourceClr).FromWord(rawWord, erasedSourceClr, ctx.HeapLocal);
+            value = Convert(
+                Call(ctx.HeapLocal, HeapAllocate, Convert(scalar, typeof(object))),
+                typeof(long));
+        }
+        else if (ctx.DeclaredReturnType is { } declaredReturn) {
             if (ret.Value is Constant { Value: null }) {
                 value = Nullable.GetUnderlyingType(declaredReturn) is not null
                     ? LocalType.Encode(Default(declaredReturn), declaredReturn, ctx.HeapLocal)
@@ -1434,14 +1612,14 @@ public static partial class AbiEmitter {
             else {
                 var sourceClr = SourceClrTypeOrErased(ret.Value, ctx);
                 if (sourceClr is null && ret.Value is Invoke { Delegate: Member member })
-                    sourceClr = ctx.Analysis?.GetResolvedMember(member)?.MemberTypeDefinition.GetRuntimeType();
+                    sourceClr = ctx.ResolvedMember(member)?.MemberTypeDefinition.GetRuntimeType();
                 if (sourceClr is null)
                     throw new VmCompileRejectedException(
                         $"cannot resolve the type of the returned value '{ret.Value}'.", at: ret.Value);
                 var explicitAllowed = sourceClr == typeof(object)
                     && declaredReturn != typeof(object)
                     && ctx.DeclaredReturnSyntax is { } returnSyntax
-                    && OwnerGenericParameterOf(returnSyntax, ctx.ClosedOwnerType).IsErased;
+                    && OwnerGenericParameterOf(returnSyntax, ctx.ClosedOwnerType, null, ctx.ClosedMethodType).IsErased;
                 value = sourceClr == declaredReturn
                     ? result.Read
                     : ConvertCompiledWord(result, sourceClr, declaredReturn, ret.Value, ctx, explicitAllowed);

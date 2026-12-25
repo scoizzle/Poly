@@ -94,6 +94,25 @@ public class NumericBuiltinParityTests {
         await Assert.That(outcomes[1].State[target]).IsEqualTo(expected);
     }
 
+    [Test]
+    public async Task Invoke_WhenLengthOfText_BothSidesAgreeOnTheValue() {
+        const string dsl = """
+            domain TextLength
+            Note: entity {
+              Label: Text optional
+              Count: Number range(0, 100)
+              Measure: action { assign Count to Length(Label) }
+            }
+            """;
+        var outcomes = await ParityScenario.FromDsl(dsl, "ParityTextBuiltinLength").AssertAgree(side => {
+            side.Create("Note", ("Label", "abcd"), ("Count", 0L));
+            side.Invoke("Measure");
+        });
+        await Assert.That(outcomes[0].Success).IsTrue();
+        await Assert.That(outcomes[1].Success).IsTrue();
+        await Assert.That(outcomes[1].State["Count"]).IsEqualTo("4");
+    }
+
     /// <summary>The printed C# names the Math call the interpreter also runs, so both sides execute one meaning.</summary>
     [Test]
     public async Task PrintedCsharp_WhenRoundToCents_CallsMathRoundAwayFromZero() {

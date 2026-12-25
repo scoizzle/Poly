@@ -1,0 +1,70 @@
+using System.Text;
+using System.Text.Json;
+
+using Poly.Extensions.CSharp.Roslyn;
+using Poly.Extensions.Ingestion;
+using Poly.Hosting.Conversions;
+
+namespace Poly.Hosting.Review;
+
+internal sealed record ReviewOutlineItem(
+    string File,
+    int? Line,
+    int? Column,
+    int? EndLine,
+    int? EndColumn,
+    string Kind,
+    string Name,
+    string Signature,
+    string? Container);
+
+internal static class ReviewCommandSupport {
+    internal const string TextFormat = "text";
+    internal const string JsonFormat = "json";
+
+    internal static string Format(System.CommandLine.ParseResult parseResult, System.CommandLine.Option<string[]> option) =>
+        PolyCommand.LastValue(parseResult, option) ?? TextFormat;
+
+    internal static int UsageError(TextWriter stderr, string message) {
+        stderr.WriteLine($"poly: {message}");
+        return 1;
+    }
+
+    internal static async Task<SourcePackageRequest> CSharpRequestAsync(PackageInput input, CancellationToken cancellationToken) {
+        var (language, request) = await input.ToRequestAsync(cancellationToken);
+        if (language != PackageInput.CSharp)
+            throw new PackageInputException($"{input.Path}: this command reads C# source packages, not {language}.");
+        return request;
+    }
+
+    internal static string OutlineJson(IReadOnlyList<ReviewOutlineItem> items) {
+        var json = items.Select(static item => new {
+            file = item.File,
+            line = item.Line,
+            column = item.Column,
+            endLine = item.EndLine,
+            endColumn = item.EndColumn,
+            kind = item.Kind,
+            name = item.Name,
+            signature = item.Signature,
+            container = item.Container,
+        });
+        return JsonSerializer.Serialize(json, Poly.Hosting.Analyze.AnalyzeReport.JsonOptions) + "\n";
+    }
+
+    internal static string OutlineText(IReadOnlyList<ReviewOutlineItem> items) {
+        var text = new StringBuilder();
+        foreach (var item in items) {
+            var position = item.Line is { } line
+                ? $"{item.File}:{line}:{item.Column ?? 1}"
+                : item.File;
+            text.Append(position).Append("  ").Append(item.Kind).Append("  ").Append(item.Signature).Append('\n');
+        }
+        return text.ToString();
+    }
+
+    internal static ReviewOutlineItem ToReviewItem(CSharpOutlineItem item) =>
+        new(item.File, item.Line, item.Column, item.EndLine, item.EndColumn, item.Kind, item.Name, item.Signature, item.Container);
+
+    internal static string PolyFileLabel(string file) => file;
+}

@@ -112,13 +112,19 @@ internal sealed class SideEffectAnalyzer : INodeAnalyzer {
 
         if (node is TryCatchFinally tryCatch) {
             var tryEffects = EffectsOf(context, tryCatch.TryBlock);
-            if (tryCatch.CatchClauses?.Any(clause => clause.ExceptionType is null) == true)
+            // A filtered catch-all can decline the exception, so it never absorbs the try's throw.
+            if (tryCatch.CatchClauses?.Any(clause => clause.ExceptionType is null && clause.Filter is null) == true)
                 tryEffects &= ~NodeEffect.Throws;
             effects |= tryEffects;
 
             if (tryCatch.CatchClauses is not null) {
                 foreach (var clause in tryCatch.CatchClauses) {
                     effects |= EffectsOf(context, clause.ExceptionType);
+                    if (clause.AlsoCatches is not null) {
+                        foreach (var also in clause.AlsoCatches)
+                            effects |= EffectsOf(context, also);
+                    }
+                    effects |= EffectsOf(context, clause.Filter);
                     effects |= EffectsOf(context, clause.Body);
                 }
             }

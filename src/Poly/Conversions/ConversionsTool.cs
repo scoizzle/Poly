@@ -34,7 +34,10 @@ internal sealed class ConversionsTool(ConversionQueries queries, CodeRoot root) 
                 From = request.From,
                 To = request.To,
             };
-            var input = new PackageInput(request.Path) { Language = request.Language, Schemas = request.Schemas, LengthSemantics = request.LengthSemantics, Within = root };
+            var input = new PackageInput(request.Path) {
+                Language = request.Language, Framework = request.Framework, Schemas = request.Schemas,
+                LengthSemantics = request.LengthSemantics, Within = root,
+            };
             var answer = await queries.RunAsync(input, filter, cancellationToken);
 
             var (total, state) = (answer.Matched.Count, StateOf(answer));

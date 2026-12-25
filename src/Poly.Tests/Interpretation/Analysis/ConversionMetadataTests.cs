@@ -3,6 +3,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 using Poly.Interpretation;
 using Poly.Interpretation.Analysis.Semantics;
+using Poly.Introspection.CommonLanguageRuntime;
 
 namespace Poly.Tests.Interpretation.Analysis;
 
@@ -78,7 +79,7 @@ public class ConversionMetadataTests {
 
         var takeDeclaration = body.Nodes.OfType<Assignment>()
             .Single(a => a.Destination is Variable v && v.Name == "r");
-        var takeInvoke = (Invoke)((TypeCast)takeDeclaration.Value).Operand;
+        var takeInvoke = (Invoke)takeDeclaration.Value;
         var argumentMeta = analysis.GetConversionMetadata(takeInvoke.Arguments[0]);
         await Assert.That(argumentMeta).IsNotNull();
         await Assert.That(argumentMeta!.IsImplicit).IsTrue();
@@ -188,7 +189,7 @@ public class ConversionMetadataTests {
     }
 
     [Test]
-    public async Task TypedDeclaration_SyntheticReaderCast_RecordsExplicit() {
+    public async Task TypedDeclaration_UserExplicitCast_RecordsTheExplicitCast() {
         const string source = """
             public class P {
                 public P() { }
@@ -199,19 +200,74 @@ public class ConversionMetadataTests {
         var method = unit.Types.Single(t => t.Name == "P").Methods!.Single(m => m.Name == "M");
         var body = (Block)method.Body!;
         var declaration = body.Nodes.OfType<Assignment>().First();
-        // Until #1288's reader change stops emitting a synthetic typed-declaration cast,
-        // it is an AST TypeCast and records as explicit identity.
-        var outer = (TypeCast)declaration.Value;
-        var outerMeta = analysis.GetConversionMetadata(outer);
-        await Assert.That(outerMeta).IsNotNull();
-        await Assert.That(outerMeta!.IsExplicit).IsTrue();
-        await Assert.That(outerMeta.Kind).IsEqualTo(ConversionKind.Identity);
-        var inner = (TypeCast)outer.Operand;
-        var meta = analysis.GetConversionMetadata(inner);
+        await Assert.That(((Variable)declaration.Destination).DeclaredType).IsNotNull();
+        var cast = (TypeCast)declaration.Value;
+        var meta = analysis.GetConversionMetadata(cast);
         await Assert.That(meta).IsNotNull();
         await Assert.That(meta!.IsExplicit).IsTrue();
         await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int64");
         await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int32");
+    }
+
+    [Test]
+    public async Task TypedDeclaration_Initializer_RecordsImplicit() {
+        const string source = """
+            public class P {
+                public P() { }
+                public double M(long l) { double d = l; return d; }
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        var method = unit.Types.Single(t => t.Name == "P").Methods!.Single(m => m.Name == "M");
+        var body = (Block)method.Body!;
+        var declaration = body.Nodes.OfType<Assignment>().First();
+        await Assert.That(((Variable)declaration.Destination).DeclaredType).IsNotNull();
+        await Assert.That(declaration.Value).IsTypeOf<Variable>();
+        var meta = analysis.GetConversionMetadata(declaration);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.IsImplicit).IsTrue();
+        await Assert.That(meta.Kind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int64");
+        await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Double");
+        await Assert.That(meta.Span).IsNotNull();
+    }
+
+    [Test]
+    public async Task TypedDeclaration_WrittenAndReread_StaysImplicit() {
+        const string source = """
+            public class P {
+                public P() { }
+                public long M(int x) { long y = x; return y; }
+            }
+            """;
+        var written = CSharpLanguage.Write(CSharpScript.ReadUnit(source));
+        await Assert.That(written).Contains("long y = x;");
+        var reread = CSharpScript.ReadUnit(written);
+        var analysis = CSharpInterpreter.Analyze(reread);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var body = (Block)reread.Types.Single(t => t.Name == "P").Methods!.Single(m => m.Name == "M").Body!;
+        var declaration = body.Nodes.OfType<Assignment>().First();
+        await Assert.That(((Variable)declaration.Destination).DeclaredType).IsNotNull();
+        await Assert.That(declaration.Value).IsTypeOf<Variable>();
+        var meta = analysis.GetConversionMetadata(declaration);
+        await Assert.That(meta).IsNotNull();
+        await Assert.That(meta!.IsImplicit).IsTrue();
+        await Assert.That(meta.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(meta.TargetType.FullName).IsEqualTo("System.Int64");
+    }
+
+    [Test]
+    public async Task TypedDeclaration_InvalidConversion_WrittenAndReread_StaysRefused() {
+        const string source = """
+            public class P {
+                public P() { }
+                public void M() { int x = 5; short s = x; }
+            }
+            """;
+        var written = CSharpLanguage.Write(CSharpScript.ReadUnit(source));
+        await Assert.That(written).Contains("short s = x;");
+        var analysis = CSharpInterpreter.Analyze(CSharpScript.ReadUnit(written));
+        await Assert.That(analysis.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error)).IsTrue();
     }
 
     [Test]
@@ -374,6 +430,190 @@ public class ConversionMetadataTests {
         await Assert.That(declared).HasSingleItem();
         await Assert.That(declared[0].IsImplicit).IsEqualTo(isImplicit);
         await Assert.That(declared[0].Method!.Name).IsEqualTo(method);
+    }
+
+    [Test]
+    public async Task NullLiteral_ToReferenceType_RecordsImplicitConversion() {
+        const string source = """
+            public class P {
+                public P() { }
+                public string? Field = null;
+                public string? Prop { get; set; }
+                public void Take(object? s) { }
+                public string? Return() => null;
+                public void Run() { this.Prop = null; this.Take(null); }
+            }
+            """;
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var conversions = analysis.GetConversions()
+            .Where(static c => c.SourceType.FullName == "null")
+            .ToArray();
+        await Assert.That(conversions.Length).IsEqualTo(4);
+        await Assert.That(conversions.Count(static c => c.TargetType.FullName == "System.String")).IsEqualTo(3);
+        await Assert.That(conversions.Count(static c => c.TargetType.FullName == "System.Object")).IsEqualTo(1);
+        await Assert.That(conversions.All(static c => c.IsImplicit
+            && c.Kind is ConversionKind.ReferenceOrBoxing
+            && c.Category == "csharp.null"
+            && c.Traits is ConversionTraits.None)).IsTrue();
+    }
+
+    [Test]
+    public async Task NullLiteral_ToValueTypeTarget_RecordsNoConversion() {
+        const string source = """
+            public class P {
+                public P() { }
+                public int M() { int x = null; return x; }
+            }
+            """;
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.GetConversions().Where(static c => c.SourceType.FullName == "null").ToArray()).IsEmpty();
+        var rule = CSharpTypeSystem.Shared.Rule<INullLiteralConversionRules>();
+        await Assert.That(rule).IsNotNull();
+        var stringType = CSharpTypeSystem.Shared.Resolve("System.String")!;
+        var intType = CSharpTypeSystem.Shared.Resolve("System.Int32")!;
+        await Assert.That(rule!.NullLiteralConversion(stringType)).IsEqualTo(ConversionKind.ReferenceOrBoxing);
+        var nullableInt = ClrTypeDefinitionRegistry.Shared.GetTypeDefinition(typeof(int?));
+        await Assert.That(rule.NullLiteralConversion(nullableInt)).IsEqualTo(ConversionKind.BuiltIn);
+        await Assert.That(rule.NullLiteralConversion(intType)).IsNull();
+    }
+
+    [Test]
+    public async Task NullLiteral_ToNullableTarget_RecordsImplicitConversion() {
+        const string source = """
+            public class P {
+                public P() { }
+                public int? Field = null;
+                public int? Return() => null;
+            }
+            """;
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var conversions = analysis.GetConversions()
+            .Where(static c => c.SourceType.FullName == "null")
+            .ToArray();
+        await Assert.That(conversions.Length).IsEqualTo(2);
+        await Assert.That(conversions.All(static c => c.IsImplicit
+            && c.Kind is ConversionKind.BuiltIn
+            && c.TargetType.FullName.Contains("Nullable")
+            && c.Category == "csharp.null"
+            && c.Traits is ConversionTraits.None)).IsTrue();
+    }
+
+    [Test]
+    public async Task ConstantNonNegativeInt_ToUIntPtrAndNullable_RecordsNumericConstantConversions() {
+        const string source = """
+            public class P {
+                public P() { }
+                public System.UIntPtr Direct() => 5;
+                public System.UIntPtr? Nullable() => 5;
+            }
+            """;
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+        var conversions = analysis.GetConversions()
+            .Where(static c => c.SourceType.FullName == "System.Int32" && c.TargetType.FullName.Contains("UIntPtr"))
+            .ToArray();
+        await Assert.That(conversions.Length).IsEqualTo(2);
+
+        var direct = conversions.Single(static c => c.TargetType.FullName == "System.UIntPtr");
+        await Assert.That(direct.IsImplicit).IsTrue();
+        await Assert.That(direct.Kind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(direct.InnerKind).IsEqualTo(ConversionKind.None);
+        await Assert.That(direct.Method).IsNull();
+        await Assert.That(direct.Category).IsEqualTo("csharp.numeric.constant");
+        await Assert.That(direct.Traits).IsEqualTo(ConversionTraits.None);
+
+        var nullable = conversions.Single(static c => c.TargetType.FullName.Contains("Nullable"));
+        await Assert.That(nullable.IsImplicit).IsTrue();
+        await Assert.That(nullable.Kind).IsEqualTo(ConversionKind.NullableLifted);
+        await Assert.That(nullable.InnerKind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(nullable.Method).IsNull();
+        await Assert.That(nullable.Category).IsEqualTo("csharp.nullable.lifted");
+        await Assert.That(nullable.Traits).IsEqualTo(ConversionTraits.None);
+    }
+
+    [Test]
+    [Arguments("public class P { public P() { } public System.UIntPtr M() { System.UIntPtr n = -1; return n; } }")]
+    [Arguments("public class P { public P() { } public System.UIntPtr? M() { System.UIntPtr? n = -1; return n; } }")]
+    public async Task ConstantNegativeInt_ToUIntPtrAndNullable_IsRejected(string source) {
+        var (_, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Any(static d => d.Severity == DiagnosticSeverity.Error)).IsTrue();
+    }
+
+    [Test]
+    public async Task ConstantCastToNullable_RecordsInnerAndLift_WhileImplicitStaysOneFact() {
+        const string source = """
+            public class P {
+                public P() { }
+                public byte? Cast() => (byte?)5;
+                public byte? Implicit() => 5;
+                public byte? Variable(int x) => (byte?)x;
+                public int? Identity() => (int?)5;
+            }
+            """;
+        var (unit, analysis) = Analyze(source);
+        await Assert.That(analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToArray()).IsEmpty();
+
+        var cast = Walk(Method(unit, "Cast")).OfType<TypeCast>().Single();
+        var castFacts = analysis.GetConversions().Where(c => ReferenceEquals(c.Node, cast)).ToArray();
+        await Assert.That(castFacts.Length).IsEqualTo(2);
+        var inner = castFacts.Single(static c => c.SourceType.FullName == "System.Int32");
+        await Assert.That(inner.TargetType.FullName).IsEqualTo("System.Byte");
+        await Assert.That(inner.IsImplicit).IsTrue();
+        await Assert.That(inner.Kind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(inner.InnerKind).IsEqualTo(ConversionKind.None);
+        await Assert.That(inner.Method).IsNull();
+        await Assert.That(inner.Constant).IsEqualTo(5);
+        await Assert.That(inner.Category).IsEqualTo("csharp.numeric.constant");
+        await Assert.That(inner.Traits).IsEqualTo(ConversionTraits.None);
+        await Assert.That(inner.Span).IsEqualTo(cast.Location);
+
+        var outer = castFacts.Single(static c => c.TargetType.FullName.Contains("Nullable"));
+        await Assert.That(outer.SourceType.FullName).IsEqualTo("System.Byte");
+        await Assert.That(outer.IsImplicit).IsFalse();
+        await Assert.That(outer.Kind).IsEqualTo(ConversionKind.NullableLift);
+        await Assert.That(outer.InnerKind).IsEqualTo(ConversionKind.None);
+        await Assert.That(outer.Method).IsNull();
+        await Assert.That(outer.Constant).IsNull();
+        await Assert.That(outer.Category).IsEqualTo("csharp.nullable.lift");
+        await Assert.That(outer.Traits).IsEqualTo(ConversionTraits.None);
+        await Assert.That(outer.Span).IsEqualTo(cast.Location);
+
+        var implicitMethodNodes = Walk(Method(unit, "Implicit")).ToHashSet(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        var implicitReturn = analysis.GetConversions().Single(c => implicitMethodNodes.Contains(c.Node));
+        await Assert.That(implicitReturn.SourceType.FullName).IsEqualTo("System.Int32");
+        await Assert.That(implicitReturn.TargetType.FullName).Contains("Nullable");
+        await Assert.That(implicitReturn.IsImplicit).IsTrue();
+        await Assert.That(implicitReturn.Kind).IsEqualTo(ConversionKind.NullableLifted);
+        await Assert.That(implicitReturn.InnerKind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(implicitReturn.Category).IsEqualTo("csharp.nullable.lifted");
+        await Assert.That(implicitReturn.Traits).IsEqualTo(ConversionTraits.None);
+
+        var variable = Walk(Method(unit, "Variable")).OfType<TypeCast>().Single();
+        var variableFacts = analysis.GetConversions().Where(c => ReferenceEquals(c.Node, variable)).ToArray();
+        await Assert.That(variableFacts.Length).IsEqualTo(1);
+        await Assert.That(variableFacts[0].Kind).IsEqualTo(ConversionKind.NullableLifted);
+        await Assert.That(variableFacts[0].InnerKind).IsEqualTo(ConversionKind.Numeric);
+        await Assert.That(variableFacts[0].IsImplicit).IsFalse();
+
+        var identity = Walk(Method(unit, "Identity")).OfType<TypeCast>().Single();
+        var identityFacts = analysis.GetConversions().Where(c => ReferenceEquals(c.Node, identity)).ToArray();
+        await Assert.That(identityFacts.Length).IsEqualTo(1);
+        await Assert.That(identityFacts[0].Kind).IsEqualTo(ConversionKind.NullableLift);
+        await Assert.That(identityFacts[0].IsImplicit).IsFalse();
+    }
+
+    [Test]
+    [Arguments("System.UIntPtr?", "(-1)")]
+    [Arguments("System.IntPtr?", "3000000000")]
+    public async Task ConstantCastToNullable_OutOfRange_RecordsOnlyTheNullableCast(string target, string constant) {
+        var source = $"public class P {{ public P() {{ }} public {target} M() => ({target}){constant}; }}";
+        var analysis = CSharpInterpreter.Analyze(CSharpScript.ReadUnit(source));
+        var facts = analysis.GetConversions().Where(static conversion => conversion.Kind is not ConversionKind.Identity).ToArray();
+        await Assert.That(facts.Length).IsEqualTo(1);
+        await Assert.That(facts[0].IsExplicit).IsTrue();
+        await Assert.That(facts[0].Kind).IsEqualTo(ConversionKind.NullableLifted);
     }
 
 }

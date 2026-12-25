@@ -31,6 +31,27 @@ public class AnalysisGateParityTests {
         SimStep.Evaluate("Cust", "Exact", "c"),
     ];
 
+    private sealed record GateCase(
+        string Id, string Input, string Expected, Func<Task<CaseObservation>> Run);
+
+    private static async Task RunGateCases(string suite, params GateCase[] cases) {
+        var tests = cases.Select(c => new TestCase(c.Id, c.Input, c.Expected, async _ => await c.Run())).ToList();
+        await CaseRunner.RunAsync(suite, tests, expectedCount: cases.Length);
+    }
+
+    private static CaseObservation GateVerdict(GateParityResult result, string expected) {
+        var problems = new List<string>();
+        if (result.Analysis != expected.StartsWith("accepted", StringComparison.Ordinal))
+            problems.Add($"analysis={result.Analysis}");
+        if (expected.StartsWith("accepted", StringComparison.Ordinal) && !result.Holds)
+            problems.Add($"doors disagree: {result}");
+        if (expected.StartsWith("refused", StringComparison.Ordinal) && result.AnalysisSummary.Length == 0)
+            problems.Add("refusal has no summary");
+        return problems.Count == 0
+            ? CaseObservation.Pass(result.ToString())
+            : CaseObservation.Fail($"{result}; {string.Join("; ", problems)}", [result.ToString(), .. problems]);
+    }
+
     private static string Bank(string balanceType, string exact) => $$"""
         domain T
         Cust: entity {
@@ -99,28 +120,7 @@ public class AnalysisGateParityTests {
     /// CS0019: the generated value type compares with <c>null</c>). A value type cannot be a stored property
     /// (DMSTR006), so the reachable shapes are an action parameter and a function parameter.
     /// </summary>
-    [Test]
-    [Arguments("action parameter", """
-        domain T
-        Money: value {
-          Amount: Number
-        }
-        Acct: entity {
-          N: Number
-          Set: action (m: Money) { if (m == null) { assign N to 1 } }
-        }
-        """, true)]
-    [Arguments("function parameter", """
-        domain T
-        Money: value {
-          Amount: Number
-        }
-        Acct: entity {
-          N: Number
-        }
-        function IsNone(m: Money): Boolean = m == null
-        """, false)]
-    public async Task ValueTypeComparedToNull_N1_IsAcceptedByEveryDoor_UntilT06(string shape, string dsl, bool invoke) {
+    private async Task ValueTypeComparedToNull_N1_IsAcceptedByEveryDoor_UntilT06(string shape, string dsl, bool invoke) {
         SimStep[] steps = invoke
             ? [SimStep.Create("Acct", """{"N":0}""", "a"), SimStep.Invoke("a", "Set", """{"m":{"Amount":2}}""")]
             : [SimStep.Create("Acct", """{"N":0}""", "a")];
@@ -170,17 +170,25 @@ public class AnalysisGateParityTests {
     /// DMSEM003, where it used to pass analysis and fail the generated C# (CS0019).
     /// </summary>
     [Test]
-    [Arguments("Text", "P: policy { S < U }", "Text")]
-    [Arguments("Boolean", "P: policy { F >= G }", "Boolean")]
-    [Arguments("Binary", "Blob: Binary\n  Blob2: Binary\n  P: policy { Blob > Blob2 }", "Binary")]
-    [Arguments("enum", "P: policy { L > M }", "enum Level")]
-    [Arguments("entity", "P: policy { peer <= peer }", "entity Other")]
-    [Arguments("value type", "Cmp: action (a: Money, b: Money) { if (a < b) { assign A to 1 } }", "value Money")]
-    public async Task Ordering_OfAFamilyWithNoOrdering_IsDmsem003(string shape, string members, string described) {
-        var result = GateParity.Check(OrderingDomain.Replace("MEMBERS", members, StringComparison.Ordinal));
+    public async Task Ordering_OfAFamilyWithNoOrdering_IsDmsem003() =>
+        await RunGateCases("analysis-gate/ordering-refused",
+            new("Text", "P: policy { S < U }", "refused for Text", () => Run("Text", "P: policy { S < U }", "Text")),
+            new("Boolean", "P: policy { F >= G }", "refused for Boolean", () => Run("Boolean", "P: policy { F >= G }", "Boolean")),
+            new("Binary", "Blob: Binary\n  Blob2: Binary\n  P: policy { Blob > Blob2 }", "refused for Binary",
+                () => Run("Binary", "Blob: Binary\n  Blob2: Binary\n  P: policy { Blob > Blob2 }", "Binary")),
+            new("enum", "P: policy { L > M }", "refused for enum Level", () => Run("enum", "P: policy { L > M }", "enum Level")),
+            new("entity", "P: policy { peer <= peer }", "refused for entity Other", () => Run("entity", "P: policy { peer <= peer }", "entity Other")),
+            new("value type", "Cmp: action (a: Money, b: Money) { if (a < b) { assign A to 1 } }", "refused for value Money",
+                () => Run("value type", "Cmp: action (a: Money, b: Money) { if (a < b) { assign A to 1 } }", "value Money")));
 
-        await Assert.That(result.Analysis).IsFalse().Because($"{shape}: {result}");
-        await Assert.That(result.AnalysisSummary).Contains($"ordering is not defined for '{described}'").Because($"{shape}: {result}");
+    static Task<CaseObservation> Run(string shape, string members, string described) {
+        var result = GateParity.Check(OrderingDomain.Replace("MEMBERS", members, StringComparison.Ordinal));
+        if (result.Analysis)
+            return Task.FromResult(CaseObservation.Fail(result.ToString(), [$"analysis accepted; expected refusal for '{described}'"]));
+        var ok = result.AnalysisSummary.Contains($"ordering is not defined for '{described}'", StringComparison.Ordinal);
+        return Task.FromResult(ok
+            ? CaseObservation.Pass(result.ToString())
+            : CaseObservation.Fail(result.ToString(), [$"{shape}: summary did not name '{described}': {result.AnalysisSummary}"]));
     }
 
     /// <summary>
@@ -189,22 +197,28 @@ public class AnalysisGateParityTests {
     /// values). Every row is accepted and runs on every door.
     /// </summary>
     [Test]
-    [Arguments("Number", "P: policy { A < B and A >= B }", true)]
-    [Arguments("Decimal against Number", "P: policy { Dc > A }", true)]
-    [Arguments("Date", "P: policy { Due > Due }", true)]
-    [Arguments("Date against Today", "P: policy { Due < Today }", true)]
-    [Arguments("Time", "P: policy { Tm <= Tm }", true)]
-    [Arguments("DateTime against Now", "P: policy { Stamp < Now }", true)]
-    [Arguments("Duration", "P: policy { Gap <= Gap }", true)]
-    [Arguments("Uuid", "P: policy { U1 < U2 }", true)]
-    [Arguments("optional operand", "P: policy { Opt > A }", true)]
-    [Arguments("match result", "P: policy { (match { A > 1 -> 1, else -> 2 }) > B }", true)]
-    public async Task Ordering_WhatTheProviderOrders_StaysAcceptedByEveryDoor(string shape, string members, bool accepted) {
+    public async Task Ordering_WhatTheProviderOrders_StaysAcceptedByEveryDoor() =>
+        await RunGateCases("analysis-gate/ordering-accepted",
+            new("Number", "P: policy { A < B and A >= B }", "accepted by analysis and agrees on every door", () => RunAccepted("Number", "P: policy { A < B and A >= B }")),
+            new("Decimal against Number", "P: policy { Dc > A }", "accepted by analysis and agrees on every door", () => RunAccepted("Decimal against Number", "P: policy { Dc > A }")),
+            new("Date", "P: policy { Due > Due }", "accepted by analysis and agrees on every door", () => RunAccepted("Date", "P: policy { Due > Due }")),
+            new("Date against Today", "P: policy { Due < Today }", "accepted by analysis and agrees on every door", () => RunAccepted("Date against Today", "P: policy { Due < Today }")),
+            new("Time", "P: policy { Tm <= Tm }", "accepted by analysis and agrees on every door", () => RunAccepted("Time", "P: policy { Tm <= Tm }")),
+            new("DateTime against Now", "P: policy { Stamp < Now }", "accepted by analysis and agrees on every door", () => RunAccepted("DateTime against Now", "P: policy { Stamp < Now }")),
+            new("Duration", "P: policy { Gap <= Gap }", "accepted by analysis and agrees on every door", () => RunAccepted("Duration", "P: policy { Gap <= Gap }")),
+            new("Uuid", "P: policy { U1 < U2 }", "accepted by analysis and agrees on every door", () => RunAccepted("Uuid", "P: policy { U1 < U2 }")),
+            new("optional operand", "P: policy { Opt > A }", "accepted by analysis and agrees on every door", () => RunAccepted("optional operand", "P: policy { Opt > A }")),
+            new("match result", "P: policy { (match { A > 1 -> 1, else -> 2 }) > B }", "accepted by analysis and agrees on every door", () => RunAccepted("match result", "P: policy { (match { A > 1 -> 1, else -> 2 }) > B }")));
+
+    static Task<CaseObservation> RunAccepted(string shape, string members) {
         var result = GateParity.Check(OrderingDomain.Replace("MEMBERS", members, StringComparison.Ordinal),
             SimStep.Create("Item", """{"A":1,"B":2,"S":"a","U":"b","F":true,"G":false,"L":"Low","M":"High","Due":"2026-01-01","Dc":1.5,"Tm":"10:00:00","Stamp":"2026-01-01T00:00:00Z","U1":"00000000-0000-0000-0000-000000000001","U2":"00000000-0000-0000-0000-000000000002"}""", "i"));
-
-        await Assert.That(result.Analysis).IsEqualTo(accepted).Because($"{shape}: {result}");
-        await Assert.That(result.Holds).IsTrue().Because($"{shape}: {result}");
+        var problems = new List<string>();
+        if (!result.Analysis) problems.Add("analysis rejected");
+        if (!result.Holds) problems.Add("doors disagree");
+        return Task.FromResult(problems.Count == 0
+            ? CaseObservation.Pass(result.ToString())
+            : CaseObservation.Fail(result.ToString(), [result.ToString(), .. problems]));
     }
 
     /// <summary>
@@ -212,10 +226,13 @@ public class AnalysisGateParityTests {
     /// absent and the ordering's answer when it is present, on the simulator and on the generated C#.
     /// </summary>
     [Test]
-    [Arguments(null, "False")]
-    [Arguments(5L, "True")]
-    [Arguments(0L, "False")]
-    public async Task Ordering_OfAnOptionalOperand_IsFalseWhenAbsent_OnBothHosts(long? opt, string answer) {
+    public async Task Ordering_OfAnOptionalOperand_IsFalseWhenAbsent_OnBothHosts() =>
+        await RunGateCases("analysis-gate/optional-ordering",
+            new("absent", "Opt absent", "P=False", () => RunOptionalOrdering(null, "False")),
+            new("present 5", "Opt=5", "P=True", () => RunOptionalOrdering(5L, "True")),
+            new("present 0", "Opt=0", "P=False", () => RunOptionalOrdering(0L, "False")));
+
+    static async Task<CaseObservation> RunOptionalOrdering(long? opt, string answer) {
         var outcomes = await ParityScenario.FromDsl("""
             domain T
             OptOrderItem: entity {
@@ -230,7 +247,10 @@ public class AnalysisGateParityTests {
                 side.Create("OptOrderItem", ("A", 1L));
             side.EvaluatePolicy("P");
         });
-        await Assert.That(outcomes[^1].State["P"]).IsEqualTo(answer);
+        var actual = outcomes[^1].State["P"];
+        return actual == answer
+            ? CaseObservation.Pass($"P={actual}")
+            : CaseObservation.Fail($"P={actual}", [$"expected P={answer}, got P={actual}"]);
     }
 
     private const string ValueEqualityDomain = """
@@ -282,14 +302,23 @@ public class AnalysisGateParityTests {
     /// <c>poly_simulate</c> door) and on the generated C# (a record).
     /// </summary>
     [Test]
-    [Arguments("EqM", 2L, 2L, true)]
-    [Arguments("EqM", 2L, 3L, false)]
-    [Arguments("NeM", 2L, 2L, false)]
-    [Arguments("NeM", 2L, 3L, true)]
-    public async Task ValueType_Equality_TakesTheBranchByValueOnEveryDoor(string action, long left, long right, bool taken) {
-        await Assert.That(GateParity.Check(ValueEqualityDomain).Holds).IsTrue();
-        await Assert.That(SimulatedHit(action, "{\"a\":{\"Amount\":" + left + "},\"b\":{\"Amount\":" + right + "}}")).IsEqualTo(taken);
-        await Assert.That(PrintedN(action, Amount(left), Amount(right))).IsEqualTo(taken ? "1" : "0");
+    public async Task ValueType_Equality_TakesTheBranchByValueOnEveryDoor() =>
+        await RunGateCases("analysis-gate/value-equality",
+            new("EqM 2 2", "EqM 2 == 2", "taken=True", () => RunValueEquality("EqM", 2L, 2L, true)),
+            new("EqM 2 3", "EqM 2 == 3", "taken=False", () => RunValueEquality("EqM", 2L, 3L, false)),
+            new("NeM 2 2", "NeM 2 != 2", "taken=False", () => RunValueEquality("NeM", 2L, 2L, false)),
+            new("NeM 2 3", "NeM 2 != 3", "taken=True", () => RunValueEquality("NeM", 2L, 3L, true)));
+
+    static Task<CaseObservation> RunValueEquality(string action, long left, long right, bool taken) {
+        var problems = new List<string>();
+        if (!GateParity.Check(ValueEqualityDomain).Holds) problems.Add("GateParity doors disagree");
+        var simulated = SimulatedHit(action, "{\"a\":{\"Amount\":" + left + "},\"b\":{\"Amount\":" + right + "}}");
+        if (simulated != taken) problems.Add($"simulated={simulated}");
+        var printed = PrintedN(action, Amount(left), Amount(right));
+        if (printed != (taken ? "1" : "0")) problems.Add($"printed={printed}");
+        return Task.FromResult(problems.Count == 0
+            ? CaseObservation.Pass($"simulated={simulated} printed={printed}")
+            : CaseObservation.Fail(string.Join("; ", problems), problems));
     }
 
     /// <summary>
@@ -301,10 +330,7 @@ public class AnalysisGateParityTests {
     /// A .NET caller that passes equal values as dictionaries to <c>ModuleInstanceExecutor.Invoke</c> gets them unequal on
     /// the simulator too.
     /// </summary>
-    [Test]
-    [Arguments("EqP", """{"a":{"X":1,"Y":2},"b":{"X":1,"Y":2}}""", """{"a":{"X":1,"Y":2},"b":{"Y":2,"X":1}}""")]
-    [Arguments("EqD", """{"a":{"D":2},"b":{"D":2}}""", """{"a":{"D":2},"b":{"D":2.0}}""")]
-    public async Task ValueType_EqualityOfEqualValuesWrittenDifferently_DiffersOnTheSimulator_UntilX06(string action, string sameText, string differentText) {
+    private async Task ValueType_EqualityOfEqualValuesWrittenDifferently_DiffersOnTheSimulator_UntilX06(string action, string sameText, string differentText) {
         await Assert.That(SimulatedHit(action, sameText)).IsTrue();
         await Assert.That(SimulatedHit(action, differentText)).IsFalse();
         static Dictionary<string, object?> Fields(params (string Name, object Value)[] fields) => fields.ToDictionary(f => f.Name, f => (object?)f.Value);
@@ -341,12 +367,7 @@ public class AnalysisGateParityTests {
     /// So analysis rejects them, and the two-property DateTime control passes every door. T-10b owns deciding a date
     /// difference on types, in analysis and lowering together (removing row of the two-property shape rule).
     /// </summary>
-    [Test]
-    [Arguments("the review's repro", "Ok: policy { (part Due - Due) == (Due - Due) }", false)]
-    [Arguments("a path-prefixed operand", "Close: action { assign Gap to part Stamp - Stamp }", false)]
-    [Arguments("a parenthesised operand", "Close: action { assign Gap to (Stamp + A) - Stamp }", false)]
-    [Arguments("control: two DateTime properties", "Close: action { assign Gap to Stamp - Stamp }", true)]
-    public async Task DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b(string row, string members, bool accepted) {
+    private async Task DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b(string row, string members, bool accepted) {
         var result = GateParity.Check(DateDocument(members),
             SimStep.Create("Item", """{"A":1,"Due":"2026-01-01","Stamp":"2026-01-01T00:00:00Z"}""", "i"));
 
@@ -415,91 +436,8 @@ public class AnalysisGateParityTests {
     /// the base, <c>origin/stream/types</c> @ 0235f244: the refused rows failed on at least one door or the doors
     /// disagreed (the C# did not compile where the simulator ran).
     /// </summary>
-    [Test]
     // runs on every door today
-    [Arguments("Date + literal", "Go: action { assign OutD to Due + 3 Days }", null, "")]
-    [Arguments("Date - literal", "Go: action { assign OutD to Due - 3 Days }", null, "")]
-    [Arguments("DateTime + literal", "Go: action { assign OutT to Stamp + 3 Hours }", null, "")]
-    [Arguments("Today + literal", "Go: action { assign OutD to Today + 3 Days }", null, "")]
-    [Arguments("Now + literal", "Go: action { assign OutT to Now + 3 Hours }", null, "")]
-    [Arguments("Date + Number", "Go: action { assign OutD to Due + A }", null, "")]
-    [Arguments("Date - Number", "Go: action { assign OutD to Due - A }", null, "")]
-    [Arguments("DateTime + Number", "Go: action { assign OutT to Stamp + A }", null, "")]
-    [Arguments("DateTime - Number", "Go: action { assign OutT to Stamp - A }", null, "")]
-    [Arguments("Date + integer literal", "Go: action { assign OutD to Due + 1 }", null, "")]
-    [Arguments("Date + optional Number", "Go: action { assign OutD to Due + OptA }", null, "")]
-    [Arguments("Date parameter + Number", "Go: action (s: Date, n: Number) { assign OutD to s + n }", """{"s":"2026-01-01","n":2}""", "")]
-    [Arguments("Date parameter + literal", "Go: action (s: Date) { assign OutD to s + 3 Days }", """{"s":"2026-01-01"}""", "")]
-    [Arguments("Duration assign (R1)", "Go: action { assign Len to 30 Minutes }", null, "")]
-    [Arguments("optional Duration assign (R1)", "Go: action { assign Gap to 2 Hours }", null, "")]
-    [Arguments("Duration compared (R1)", "Go: policy { Len > 1 Hours }", null, "")]
-    [Arguments("the duration on the left (R1)", "Go: policy { 1 Hours < Len }", null, "")]
-    [Arguments("Duration equality (R1)", "Go: policy { Len == 60 Minutes }", null, "")]
-    [Arguments("DateTime difference compared with a duration", "Go: policy { (Stamp2 - Stamp) > 1 Hours }", null, "")]
-    [Arguments("two duration literals compared", "Go: policy { 1 Hours < 2 Hours }", null, "")]
-    [Arguments("Date + a calendar literal (unchanged)", "Go: action { assign OutD to Due + 2 Months }", null, "")]
-    [Arguments("Time + a literal (unchanged)", "Go: action { assign OutM to Opens + 2 Hours }", null, "")]
-    [Arguments("Time - a literal (unchanged)", "Go: action { assign OutM to Opens - 30 Minutes }", null, "")]
-    // #501 moved the refusal from the parser to the analysis: unary minus parses, and a duration operand is refused.
-    [Arguments("a negated duration literal is refused", "Go: action { assign Len to -5 Minutes }", null, "unary '-' requires a Number or Decimal operand")]
-    [Arguments("DateTime - DateTime", "Go: action { assign Gap to Stamp - Stamp2 }", null, "")]
-    [Arguments("Date - Date (R6)", "Go: action { assign Gap to Due2 - Due }", null, "")]
-    [Arguments("Date - Date in a policy (R6)", "Go: policy { (Due - Due2) == (Due - Due2) }", null, "")]
-    [Arguments("Date parameters - Date parameters (R6)", "Go: action (s: Date, t: Date) { assign Gap to s - t }", """{"s":"2026-01-05","t":"2026-01-01"}""", "")]
-    [Arguments("Date difference compared with a duration (R1, R6)", "Go: policy { (Due2 - Due) > 1 Days }", null, "")]
-    // R3 (#648): an optional date has nothing to offset when it is unset
-    [Arguments("optional Date + literal", "Go: action { assign OutD to OptDue + 3 Days }", null, "optional")]
-    [Arguments("optional DateTime + literal", "Go: action { assign OutT to OptStamp + 3 Hours }", null, "optional")]
-    [Arguments("optional Date + Number", "Go: action { assign OutD to OptDue + A }", null, "optional")]
-    [Arguments("optional DateTime + Number", "Go: action { assign OutT to OptStamp + A }", null, "optional")]
-    [Arguments("optional Date - Date", "Go: action { assign Gap to OptDue - Due }", null, "optional")]
-    [Arguments("optional DateTime - DateTime", "Go: action { assign Gap to OptStamp - Stamp }", null, "optional")]
-    [Arguments("DateTime - optional DateTime", "Go: action { assign Gap to Stamp - OptStamp }", null, "optional")]
-    [Arguments("optional Date + literal in a policy", "Go: policy { OptDue + 1 Days > Today }", null, "optional")]
-    // R5 (OQ-7): a Duration value runs on a DateTime left (#654: the Duration is a TimeSpan on the C# surface);
-    // a Date left has no TimeSpan addition, so it still fails closed naming the operand.
-    [Arguments("DateTime + Duration value", "Go: action { assign OutT to Stamp + Len }", null, "")]
-    [Arguments("DateTime - Duration value", "Go: action { assign OutT to Stamp - Len }", null, "")]
-    [Arguments("Date + Duration value", "Go: action { assign OutD to Due + Len }", null, "a Date plus or minus a Duration")]
-    [Arguments("Date - Duration value", "Go: action { assign OutD to Due - Len }", null, "a Date plus or minus a Duration")]
-    [Arguments("DateTime + a difference", "Go: action { assign OutT to Stamp + (Stamp2 - Stamp) }", null, "")]
-    [Arguments("DateTime parameter + Duration parameter", "Go: action (s: DateTime, l: Duration) { assign OutT to s + l }", """{"s":"2026-01-01T00:00:00Z","l":"01:00:00"}""", "")]
-    [Arguments("Now + Duration value", "Go: action { assign OutT to Now + Len }", null, "")]
-    [Arguments("Today + Duration value", "Go: action { assign OutD to Today + Len }", null, "a Date plus or minus a Duration")]
-    [Arguments("optional DateTime + Duration value", "Go: action { assign OutT to OptStamp + Len }", null, "optional")]
-    [Arguments("optional DateTime - Duration value", "Go: action { assign OutT to OptStamp - Len }", null, "optional")]
-    [Arguments("a Duration value read through a link", "Go: action { assign OutT to Stamp + part Len }", null, "Duration offset operand must be")]
-    // R4 (owner ruling 2026-11-13): every Decimal day count is refused. Date + Decimal ran and silently dropped the
-    // fraction; DateTime + Decimal and the non-property lefts failed on a host.
-    [Arguments("Date + Decimal property", "Go: action { assign OutD to Due + D }", null, "Decimal day count")]
-    [Arguments("Date - Decimal property", "Go: action { assign OutD to Due - D }", null, "Decimal day count")]
-    [Arguments("Date + Decimal literal", "Go: action { assign OutD to Due + 1.5 }", null, "Decimal day count")]
-    [Arguments("Date - Decimal literal", "Go: action { assign OutD to Due - 1.5 }", null, "Decimal day count")]
-    [Arguments("Date parameter + Decimal parameter", "Go: action (s: Date, n: Decimal) { assign OutD to s + n }", """{"s":"2026-01-01","n":2.5}""", "Decimal day count")]
-    [Arguments("Date parameter - Decimal property", "Go: action (s: Date) { assign OutD to s - D }", """{"s":"2026-01-01"}""", "Decimal day count")]
-    [Arguments("Date + optional Decimal", "Go: action { assign OutD to Due + OptD }", null, "Decimal day count")]
-    [Arguments("DateTime + Decimal property", "Go: action { assign OutT to Stamp + D }", null, "Decimal day count")]
-    [Arguments("DateTime - Decimal property", "Go: action { assign OutT to Stamp - D }", null, "Decimal day count")]
-    [Arguments("DateTime + Decimal literal", "Go: action { assign OutT to Stamp + 1.5 }", null, "Decimal day count")]
-    [Arguments("DateTime parameter + Decimal parameter", "Go: action (s: DateTime, n: Decimal) { assign OutT to s + n }", """{"s":"2026-01-01T00:00:00Z","n":2.5}""", "Decimal day count")]
-    [Arguments("Now + Decimal", "Go: action { assign OutT to Now + D }", null, "Decimal day count")]
-    [Arguments("Now - Decimal", "Go: action { assign OutT to Now - D }", null, "Decimal day count")]
-    [Arguments("Today + Decimal", "Go: action { assign OutD to Today + D }", null, "Decimal day count")]
-    [Arguments("Today - Decimal", "Go: action { assign OutD to Today - D }", null, "Decimal day count")]
-    [Arguments("a date expression + Decimal", "Go: action { assign OutD to (Due + 1) + D }", null, "Decimal day count")]
-    [Arguments("a path-prefixed Date + Decimal", "Go: action { assign OutD to part Due + D }", null, "Decimal day count")]
-    // a count offset with a left that is not a property or parameter read: the simulator ran it, the C# did not compile
-    [Arguments("Now + Number", "Go: action { assign OutT to Now + A }", null, "date property or parameter")]
-    [Arguments("Now - Number", "Go: action { assign OutT to Now - A }", null, "date property or parameter")]
-    [Arguments("Today + Number", "Go: action { assign OutD to Today + A }", null, "date property or parameter")]
-    [Arguments("Today - Number", "Go: action { assign OutD to Today - A }", null, "date property or parameter")]
-    [Arguments("Today + integer literal", "Go: action { assign OutD to Today + 1 }", null, "date property or parameter")]
-    [Arguments("a date expression + Number", "Go: action { assign OutD to (Due + 1) + A }", null, "date property or parameter")]
-    [Arguments("a chained integer offset", "Go: action { assign OutD to Due + 1 + 1 }", null, "date property or parameter")]
-    [Arguments("a literal offset + Number", "Go: action { assign OutD to (Due + 3 Days) + A }", null, "date property or parameter")]
-    [Arguments("a path-prefixed Date + Number", "Go: action { assign OutD to part Due + A }", null, "date property or parameter")]
-    [Arguments("a path-prefixed DateTime + Number", "Go: action { assign OutT to part Stamp + A }", null, "date property or parameter")]
-    public async Task TemporalOffset_EveryDoorAgreesOrAnalysisRefuses(string row, string members, string? args, string refusal) {
+    private async Task TemporalOffset_EveryDoorAgreesOrAnalysisRefuses(string row, string members, string? args, string refusal) {
         var result = refusal.Length == 0 && !HasParameters(members) && AcceptedOffsets.Value.Holds
             ? AcceptedOffsets.Value
             : GateParity.Check(OffsetDocument(members), OffsetSteps(members, "Go", args));
@@ -530,9 +468,7 @@ public class AnalysisGateParityTests {
     /// document instead, so a failure names its row.
     /// </summary>
     private static readonly Lazy<GateParityResult> AcceptedOffsets = new(() => {
-        var rows = typeof(AnalysisGateParityTests).GetMethod(nameof(TemporalOffset_EveryDoorAgreesOrAnalysisRefuses))!
-            .GetCustomAttributes<ArgumentsAttribute>()
-            .Select(a => (Members: (string)a.Values[1]!, Args: (string?)a.Values[2], Refusal: (string)a.Values[3]!))
+        var rows = TemporalOffsetRows!
             .Where(r => r.Refusal.Length == 0 && !HasParameters(r.Members))
             .ToArray();
         var members = rows.Select((r, i) => $"R{i}:" + r.Members["Go:".Length..]);
@@ -568,12 +504,7 @@ public class AnalysisGateParityTests {
     /// (<c>advisor Gap</c> is 2 hours here: both orders are true), and a required member runs as before. An offset read
     /// through a link is still refused (the left of an offset must be a property).
     /// </summary>
-    [Test]
-    [Arguments("a required Duration through a to-one link", "Go: policy { advisor Len > 1 Hours }", "", false)]
-    [Arguments("an optional Duration through a to-one link", "Go: policy { advisor Gap > 1 Hours }", "", true)]
-    [Arguments("the duration on the left", "Go: policy { 1 Hours < advisor Gap }", "", true)]
-    [Arguments("a Date offset read through a link", "Go: action { assign OutD to advisor Due + 3 Days }", "a date offset by a Duration value is supported only on a date property", false)]
-    public async Task OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused(string row, string members, string refusal, bool expected) {
+    private async Task OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused(string row, string members, string refusal, bool expected) {
         var dsl = $$"""
             domain T
             uses temporal
@@ -618,19 +549,7 @@ public class AnalysisGateParityTests {
     /// with the optional present and absent; the simulator and the printed C# must agree (<c>AssertAgree</c>) AND equal the
     /// answer C#'s own lambdas give (<c>Cmp</c>), and <c>poly check</c> accepts the document.
     /// </summary>
-    [Test]
-    [Arguments("Date", "OptDue", "Due")]
-    [Arguments("Date", "OptDue", "Today")]
-    [Arguments("Date", "OptDue", "(Due + 3 Days)")]
-    [Arguments("DateTime", "OptStamp", "Stamp")]
-    [Arguments("DateTime", "OptStamp", "Now")]
-    [Arguments("DateTime", "OptStamp", "(Stamp + 3 Hours)")]
-    [Arguments("Time", "OptOpens", "Opens")]
-    [Arguments("Time", "OptOpens", "(Opens + 2 Hours)")]
-    [Arguments("Duration", "OptLen", "Len")]
-    [Arguments("Duration", "OptLen", "1 Hours")]
-    [Arguments("Duration", "OptLen", "(Stamp2 - Stamp)")]
-    public async Task OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison(string family, string optional, string required) {
+    private async Task OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison(string family, string optional, string required) {
         string[] ops = ["<", "<=", ">", ">=", "==", "!="];
         var policies = ops.SelectMany((op, i) => new[] { $"P{i * 2}: policy {{ {optional} {op} {required} }}", $"P{i * 2 + 1}: policy {{ {required} {op} {optional} }}" });
         var dsl = $$"""
@@ -872,12 +791,7 @@ public class AnalysisGateParityTests {
     }
 
     /// <summary>The guarded forms agree with C#: the guard changes nothing (an absent optional is false).</summary>
-    [Test]
-    [Arguments("OptDue is not null and OptDue > Due", true, true)]
-    [Arguments("OptDue is not null and OptDue > Due", false, false)]
-    [Arguments("OptDue != null and OptDue < Today", true, true)]
-    [Arguments("OptDue != null and OptDue < Today", false, false)]
-    public async Task OptionalDate_GuardedComparison_BothHostsAgree(string condition, bool present, bool expected) {
+    private async Task OptionalDate_GuardedComparison_BothHostsAgree(string condition, bool present, bool expected) {
         var dsl = $$"""
             domain T
             uses temporal
@@ -922,14 +836,7 @@ public class AnalysisGateParityTests {
     /// The lowering of a bare duration runs on the VM and in the printed C# for every unit with a fixed length: the same
     /// <c>TimeSpan</c>, computed here from the platform.
     /// </summary>
-    [Test]
-    [Arguments("Milliseconds", 1500L)]
-    [Arguments("Seconds", 90L)]
-    [Arguments("Minutes", 30L)]
-    [Arguments("Hours", 5L)]
-    [Arguments("Days", 3L)]
-    [Arguments("Weeks", 2L)]
-    public async Task BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan(string unit, long amount) {
+    private async Task BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan(string unit, long amount) {
         var dsl = $$"""
             domain Sla
             uses temporal
@@ -1013,12 +920,7 @@ public class AnalysisGateParityTests {
     /// did not compile (CS1737, a default the printed factory cannot carry). No default lowering exists for a date
     /// operation, so analysis refuses it; <c>default(Now)</c> and <c>default(Today)</c> keep working.
     /// </summary>
-    [Test]
-    [Arguments("Stamp3: DateTime default(Now + 7 Days)", "no default lowering")]
-    [Arguments("Stamp3: Date default(Today + 7 Days)", "no default lowering")]
-    [Arguments("Stamp3: DateTime optional default(Now + 7 Days)", "no default lowering")]
-    [Arguments("Stamp3: DateTime default(Now)", "")]
-    public async Task DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay(string members, string refusal) {
+    private async Task DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay(string members, string refusal) {
         var result = GateParity.Check(OffsetDocument(members), SimStep.Create("Item", OffsetItem, "i"));
 
         if (refusal.Length == 0) {
@@ -1131,4 +1033,231 @@ public class AnalysisGateParityTests {
         await Assert.That(typed.Analysis).IsTrue().Because(typed.ToString());
         await Assert.That(typed.Holds).IsTrue().Because(typed.ToString());
     }
+
+    // ValueType_EqualityOfEqualValuesWrittenDifferently_DiffersOnTheSimulator_UntilX06: every Arguments row is a case of this combined suite.
+    [Test]
+    public async Task ValueType_EqualityOfEqualValuesWrittenDifferently_DiffersOnTheSimulator_UntilX06_Cases() {
+        var cases = new List<TestCase> {
+            new("AnalysisGateParityTests/ValueType_EqualityOfEqualValuesWrittenDifferently_DiffersOnTheSimulator_UntilX06/0", "\"EqP\", \"\"\"{\"a\":{\"X\":1,\"Y\":2},\"b\":{\"X\":1,\"Y\":2}}\"\"\", \"\"\"{\"a\":{\"X\":1,\"Y\":2},\"b\":{\"Y\":2,\"X\":1}}\"\"\"", "existing assertions pass", async _ => { await ValueType_EqualityOfEqualValuesWrittenDifferently_DiffersOnTheSimulator_UntilX06("EqP", """{"a":{"X":1,"Y":2},"b":{"X":1,"Y":2}}""", """{"a":{"X":1,"Y":2},"b":{"Y":2,"X":1}}"""); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/ValueType_EqualityOfEqualValuesWrittenDifferently_DiffersOnTheSimulator_UntilX06/1", "\"EqD\", \"\"\"{\"a\":{\"D\":2},\"b\":{\"D\":2}}\"\"\", \"\"\"{\"a\":{\"D\":2},\"b\":{\"D\":2.0}}\"\"\"", "existing assertions pass", async _ => { await ValueType_EqualityOfEqualValuesWrittenDifferently_DiffersOnTheSimulator_UntilX06("EqD", """{"a":{"D":2},"b":{"D":2}}""", """{"a":{"D":2},"b":{"D":2.0}}"""); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("analysis-gate/ValueType_EqualityOfEqualValuesWrittenDifferently_DiffersOnTheSimulator_UntilX06", cases, expectedCount: 2);
+    }
+
+    // DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b: every Arguments row is a case of this combined suite.
+    [Test]
+    public async Task DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b_Cases() {
+        var cases = new List<TestCase> {
+            new("AnalysisGateParityTests/DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b/0", "\"the review's repro\", \"Ok: policy { (part Due - Due) == (Due - Due) }\", false", "existing assertions pass", async _ => { await DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b("the review's repro", "Ok: policy { (part Due - Due) == (Due - Due) }", false); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b/1", "\"a path-prefixed operand\", \"Close: action { assign Gap to part Stamp - Stamp }\", false", "existing assertions pass", async _ => { await DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b("a path-prefixed operand", "Close: action { assign Gap to part Stamp - Stamp }", false); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b/2", "\"a parenthesised operand\", \"Close: action { assign Gap to (Stamp + A) - Stamp }\", false", "existing assertions pass", async _ => { await DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b("a parenthesised operand", "Close: action { assign Gap to (Stamp + A) - Stamp }", false); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b/3", "\"control: two DateTime properties\", \"Close: action { assign Gap to Stamp - Stamp }\", true", "existing assertions pass", async _ => { await DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b("control: two DateTime properties", "Close: action { assign Gap to Stamp - Stamp }", true); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("analysis-gate/DateDifference_AnalysisAcceptsOnlyTheShapeLoweringLowers_UntilT10b", cases, expectedCount: 4);
+    }
+
+    // OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused: every Arguments row is a case of this combined suite.
+    [Test]
+    public async Task OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused_Cases() {
+        var cases = new List<TestCase> {
+            new("AnalysisGateParityTests/OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused/0", "\"a required Duration through a to-one link\", \"Go: policy { advisor Len > 1 Hours }\", \"\", false", "existing assertions pass", async _ => { await OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused("a required Duration through a to-one link", "Go: policy { advisor Len > 1 Hours }", "", false); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused/1", "\"an optional Duration through a to-one link\", \"Go: policy { advisor Gap > 1 Hours }\", \"\", true", "existing assertions pass", async _ => { await OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused("an optional Duration through a to-one link", "Go: policy { advisor Gap > 1 Hours }", "", true); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused/2", "\"the duration on the left\", \"Go: policy { 1 Hours < advisor Gap }\", \"\", true", "existing assertions pass", async _ => { await OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused("the duration on the left", "Go: policy { 1 Hours < advisor Gap }", "", true); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused/3", "\"a Date offset read through a link\", \"Go: action { assign OutD to advisor Due + 3 Days }\", \"a date offset by a Duration value is supported only on a date property\", false", "existing assertions pass", async _ => { await OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused("a Date offset read through a link", "Go: action { assign OutD to advisor Due + 3 Days }", "a date offset by a Duration value is supported only on a date property", false); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("analysis-gate/OptionalDurationThroughALink_RunsLifted_OffsetStaysRefused", cases, expectedCount: 4);
+    }
+
+    // OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison: every Arguments row is a case of this combined suite.
+    [Test]
+    public async Task OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison_Cases() {
+        var cases = new List<TestCase> {
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/0", "\"Date\", \"OptDue\", \"Due\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("Date", "OptDue", "Due"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/1", "\"Date\", \"OptDue\", \"Today\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("Date", "OptDue", "Today"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/2", "\"Date\", \"OptDue\", \"(Due + 3 Days)\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("Date", "OptDue", "(Due + 3 Days)"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/3", "\"DateTime\", \"OptStamp\", \"Stamp\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("DateTime", "OptStamp", "Stamp"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/4", "\"DateTime\", \"OptStamp\", \"Now\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("DateTime", "OptStamp", "Now"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/5", "\"DateTime\", \"OptStamp\", \"(Stamp + 3 Hours)\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("DateTime", "OptStamp", "(Stamp + 3 Hours)"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/6", "\"Time\", \"OptOpens\", \"Opens\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("Time", "OptOpens", "Opens"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/7", "\"Time\", \"OptOpens\", \"(Opens + 2 Hours)\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("Time", "OptOpens", "(Opens + 2 Hours)"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/8", "\"Duration\", \"OptLen\", \"Len\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("Duration", "OptLen", "Len"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/9", "\"Duration\", \"OptLen\", \"1 Hours\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("Duration", "OptLen", "1 Hours"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison/10", "\"Duration\", \"OptLen\", \"(Stamp2 - Stamp)\"", "existing assertions pass", async _ => { await OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison("Duration", "OptLen", "(Stamp2 - Stamp)"); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("analysis-gate/OptionalTemporal_AgainstARequiredValue_BothHostsAnswerCSharpsLiftedComparison", cases, expectedCount: 11);
+    }
+
+    // OptionalDate_GuardedComparison_BothHostsAgree: every Arguments row is a case of this combined suite.
+    [Test]
+    public async Task OptionalDate_GuardedComparison_BothHostsAgree_Cases() {
+        var cases = new List<TestCase> {
+            new("AnalysisGateParityTests/OptionalDate_GuardedComparison_BothHostsAgree/0", "\"OptDue is not null and OptDue > Due\", true, true", "existing assertions pass", async _ => { await OptionalDate_GuardedComparison_BothHostsAgree("OptDue is not null and OptDue > Due", true, true); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalDate_GuardedComparison_BothHostsAgree/1", "\"OptDue is not null and OptDue > Due\", false, false", "existing assertions pass", async _ => { await OptionalDate_GuardedComparison_BothHostsAgree("OptDue is not null and OptDue > Due", false, false); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalDate_GuardedComparison_BothHostsAgree/2", "\"OptDue != null and OptDue < Today\", true, true", "existing assertions pass", async _ => { await OptionalDate_GuardedComparison_BothHostsAgree("OptDue != null and OptDue < Today", true, true); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/OptionalDate_GuardedComparison_BothHostsAgree/3", "\"OptDue != null and OptDue < Today\", false, false", "existing assertions pass", async _ => { await OptionalDate_GuardedComparison_BothHostsAgree("OptDue != null and OptDue < Today", false, false); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("analysis-gate/OptionalDate_GuardedComparison_BothHostsAgree", cases, expectedCount: 4);
+    }
+
+    // BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan: every Arguments row is a case of this combined suite.
+    [Test]
+    public async Task BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan_Cases() {
+        var cases = new List<TestCase> {
+            new("AnalysisGateParityTests/BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan/0", "\"Milliseconds\", 1500L", "existing assertions pass", async _ => { await BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan("Milliseconds", 1500L); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan/1", "\"Seconds\", 90L", "existing assertions pass", async _ => { await BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan("Seconds", 90L); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan/2", "\"Minutes\", 30L", "existing assertions pass", async _ => { await BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan("Minutes", 30L); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan/3", "\"Hours\", 5L", "existing assertions pass", async _ => { await BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan("Hours", 5L); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan/4", "\"Days\", 3L", "existing assertions pass", async _ => { await BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan("Days", 3L); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan/5", "\"Weeks\", 2L", "existing assertions pass", async _ => { await BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan("Weeks", 2L); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("analysis-gate/BareDuration_EveryFixedUnit_BothHostsAssignTheSameTimeSpan", cases, expectedCount: 6);
+    }
+
+    // DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay: every Arguments row is a case of this combined suite.
+    [Test]
+    public async Task DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay_Cases() {
+        var cases = new List<TestCase> {
+            new("AnalysisGateParityTests/DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay/0", "\"Stamp3: DateTime default(Now + 7 Days)\", \"no default lowering\"", "existing assertions pass", async _ => { await DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay("Stamp3: DateTime default(Now + 7 Days)", "no default lowering"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay/1", "\"Stamp3: Date default(Today + 7 Days)\", \"no default lowering\"", "existing assertions pass", async _ => { await DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay("Stamp3: Date default(Today + 7 Days)", "no default lowering"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay/2", "\"Stamp3: DateTime optional default(Now + 7 Days)\", \"no default lowering\"", "existing assertions pass", async _ => { await DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay("Stamp3: DateTime optional default(Now + 7 Days)", "no default lowering"); return CaseObservation.Pass("passed"); }),
+            new("AnalysisGateParityTests/DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay/3", "\"Stamp3: DateTime default(Now)\", \"\"", "existing assertions pass", async _ => { await DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay("Stamp3: DateTime default(Now)", ""); return CaseObservation.Pass("passed"); }),
+        };
+        await CaseRunner.RunAsync("analysis-gate/DefaultOfADateOperation_IsRefusedAtAnalysis_ClockDefaultsStay", cases, expectedCount: 4);
+    }
+
+    // ValueTypeComparedToNull_N1_IsAcceptedByEveryDoor_UntilT06: every row is a case of this combined suite.
+    [Test]
+    public async Task ValueTypeComparedToNull_N1_IsAcceptedByEveryDoor_UntilT06_Cases() {
+        var cases = ValueTypeComparedRows.Select((row, index) => new TestCase(
+            $"AnalysisGateParityTests/ValueTypeComparedToNull_N1_IsAcceptedByEveryDoor_UntilT06/{index:000}",
+            row.Shape + ": " + row.Dsl,
+            "existing assertions pass",
+            async _ => {
+                await ValueTypeComparedToNull_N1_IsAcceptedByEveryDoor_UntilT06(row.Shape, row.Dsl, row.Invoke);
+                return CaseObservation.Pass("passed");
+            })).ToList();
+        await CaseRunner.RunAsync("analysis-gate/ValueTypeComparedToNull_N1_IsAcceptedByEveryDoor_UntilT06", cases, expectedCount: ValueTypeComparedRows.Length);
+    }
+
+    // TemporalOffset_EveryDoorAgreesOrAnalysisRefuses: every row is a case of this combined suite.
+    [Test]
+    public async Task TemporalOffset_EveryDoorAgreesOrAnalysisRefuses_Cases() {
+        var cases = TemporalOffsetRows.Select((row, index) => new TestCase(
+            $"AnalysisGateParityTests/TemporalOffset_EveryDoorAgreesOrAnalysisRefuses/{index:000}",
+            row.Row + ": " + row.Members,
+            "existing assertions pass",
+            async _ => {
+                await TemporalOffset_EveryDoorAgreesOrAnalysisRefuses(row.Row, row.Members, row.Args, row.Refusal);
+                return CaseObservation.Pass("passed");
+            })).ToList();
+        await CaseRunner.RunAsync("analysis-gate/TemporalOffset_EveryDoorAgreesOrAnalysisRefuses", cases, expectedCount: TemporalOffsetRows.Length);
+    }
+
+    private static readonly (string Shape, string Dsl, bool Invoke)[] ValueTypeComparedRows = [
+    ("action parameter", """
+        domain T
+        Money: value {
+          Amount: Number
+        }
+        Acct: entity {
+          N: Number
+          Set: action (m: Money) { if (m == null) { assign N to 1 } }
+        }
+        """, true),
+    ("function parameter", """
+        domain T
+        Money: value {
+          Amount: Number
+        }
+        Acct: entity {
+          N: Number
+        }
+        function IsNone(m: Money): Boolean = m == null
+        """, false),
+    ];
+
+    private static readonly (string Row, string Members, string? Args, string Refusal)[] TemporalOffsetRows = [
+        ("Date + literal", "Go: action { assign OutD to Due + 3 Days }", null, ""),
+        ("Date - literal", "Go: action { assign OutD to Due - 3 Days }", null, ""),
+        ("DateTime + literal", "Go: action { assign OutT to Stamp + 3 Hours }", null, ""),
+        ("Today + literal", "Go: action { assign OutD to Today + 3 Days }", null, ""),
+        ("Now + literal", "Go: action { assign OutT to Now + 3 Hours }", null, ""),
+        ("Date + Number", "Go: action { assign OutD to Due + A }", null, ""),
+        ("Date - Number", "Go: action { assign OutD to Due - A }", null, ""),
+        ("DateTime + Number", "Go: action { assign OutT to Stamp + A }", null, ""),
+        ("DateTime - Number", "Go: action { assign OutT to Stamp - A }", null, ""),
+        ("Date + integer literal", "Go: action { assign OutD to Due + 1 }", null, ""),
+        ("Date + optional Number", "Go: action { assign OutD to Due + OptA }", null, ""),
+        ("Date parameter + Number", "Go: action (s: Date, n: Number) { assign OutD to s + n }", """{"s":"2026-01-01","n":2}""", ""),
+        ("Date parameter + literal", "Go: action (s: Date) { assign OutD to s + 3 Days }", """{"s":"2026-01-01"}""", ""),
+        ("Duration assign (R1)", "Go: action { assign Len to 30 Minutes }", null, ""),
+        ("optional Duration assign (R1)", "Go: action { assign Gap to 2 Hours }", null, ""),
+        ("Duration compared (R1)", "Go: policy { Len > 1 Hours }", null, ""),
+        ("the duration on the left (R1)", "Go: policy { 1 Hours < Len }", null, ""),
+        ("Duration equality (R1)", "Go: policy { Len == 60 Minutes }", null, ""),
+        ("DateTime difference compared with a duration", "Go: policy { (Stamp2 - Stamp) > 1 Hours }", null, ""),
+        ("two duration literals compared", "Go: policy { 1 Hours < 2 Hours }", null, ""),
+        ("Date + a calendar literal (unchanged)", "Go: action { assign OutD to Due + 2 Months }", null, ""),
+        ("Time + a literal (unchanged)", "Go: action { assign OutM to Opens + 2 Hours }", null, ""),
+        ("Time - a literal (unchanged)", "Go: action { assign OutM to Opens - 30 Minutes }", null, ""),
+    // #501 moved the refusal from the parser to the analysis: unary minus parses, and a duration operand is refused.
+        ("a negated duration literal is refused", "Go: action { assign Len to -5 Minutes }", null, "unary '-' requires a Number or Decimal operand"),
+        ("DateTime - DateTime", "Go: action { assign Gap to Stamp - Stamp2 }", null, ""),
+        ("Date - Date (R6)", "Go: action { assign Gap to Due2 - Due }", null, ""),
+        ("Date - Date in a policy (R6)", "Go: policy { (Due - Due2) == (Due - Due2) }", null, ""),
+        ("Date parameters - Date parameters (R6)", "Go: action (s: Date, t: Date) { assign Gap to s - t }", """{"s":"2026-01-05","t":"2026-01-01"}""", ""),
+        ("Date difference compared with a duration (R1, R6)", "Go: policy { (Due2 - Due) > 1 Days }", null, ""),
+    // R3 (#648): an optional date has nothing to offset when it is unset
+        ("optional Date + literal", "Go: action { assign OutD to OptDue + 3 Days }", null, "optional"),
+        ("optional DateTime + literal", "Go: action { assign OutT to OptStamp + 3 Hours }", null, "optional"),
+        ("optional Date + Number", "Go: action { assign OutD to OptDue + A }", null, "optional"),
+        ("optional DateTime + Number", "Go: action { assign OutT to OptStamp + A }", null, "optional"),
+        ("optional Date - Date", "Go: action { assign Gap to OptDue - Due }", null, "optional"),
+        ("optional DateTime - DateTime", "Go: action { assign Gap to OptStamp - Stamp }", null, "optional"),
+        ("DateTime - optional DateTime", "Go: action { assign Gap to Stamp - OptStamp }", null, "optional"),
+        ("optional Date + literal in a policy", "Go: policy { OptDue + 1 Days > Today }", null, "optional"),
+    // R5 (OQ-7): a Duration value runs on a DateTime left (#654: the Duration is a TimeSpan on the C# surface);
+    // a Date left has no TimeSpan addition, so it still fails closed naming the operand.
+        ("DateTime + Duration value", "Go: action { assign OutT to Stamp + Len }", null, ""),
+        ("DateTime - Duration value", "Go: action { assign OutT to Stamp - Len }", null, ""),
+        ("Date + Duration value", "Go: action { assign OutD to Due + Len }", null, "a Date plus or minus a Duration"),
+        ("Date - Duration value", "Go: action { assign OutD to Due - Len }", null, "a Date plus or minus a Duration"),
+        ("DateTime + a difference", "Go: action { assign OutT to Stamp + (Stamp2 - Stamp) }", null, ""),
+        ("DateTime parameter + Duration parameter", "Go: action (s: DateTime, l: Duration) { assign OutT to s + l }", """{"s":"2026-01-01T00:00:00Z","l":"01:00:00"}""", ""),
+        ("Now + Duration value", "Go: action { assign OutT to Now + Len }", null, ""),
+        ("Today + Duration value", "Go: action { assign OutD to Today + Len }", null, "a Date plus or minus a Duration"),
+        ("optional DateTime + Duration value", "Go: action { assign OutT to OptStamp + Len }", null, "optional"),
+        ("optional DateTime - Duration value", "Go: action { assign OutT to OptStamp - Len }", null, "optional"),
+        ("a Duration value read through a link", "Go: action { assign OutT to Stamp + part Len }", null, "Duration offset operand must be"),
+    // R4 (owner ruling 2026-11-13): every Decimal day count is refused. Date + Decimal ran and silently dropped the
+    // fraction; DateTime + Decimal and the non-property lefts failed on a host.
+        ("Date + Decimal property", "Go: action { assign OutD to Due + D }", null, "Decimal day count"),
+        ("Date - Decimal property", "Go: action { assign OutD to Due - D }", null, "Decimal day count"),
+        ("Date + Decimal literal", "Go: action { assign OutD to Due + 1.5 }", null, "Decimal day count"),
+        ("Date - Decimal literal", "Go: action { assign OutD to Due - 1.5 }", null, "Decimal day count"),
+        ("Date parameter + Decimal parameter", "Go: action (s: Date, n: Decimal) { assign OutD to s + n }", """{"s":"2026-01-01","n":2.5}""", "Decimal day count"),
+        ("Date parameter - Decimal property", "Go: action (s: Date) { assign OutD to s - D }", """{"s":"2026-01-01"}""", "Decimal day count"),
+        ("Date + optional Decimal", "Go: action { assign OutD to Due + OptD }", null, "Decimal day count"),
+        ("DateTime + Decimal property", "Go: action { assign OutT to Stamp + D }", null, "Decimal day count"),
+        ("DateTime - Decimal property", "Go: action { assign OutT to Stamp - D }", null, "Decimal day count"),
+        ("DateTime + Decimal literal", "Go: action { assign OutT to Stamp + 1.5 }", null, "Decimal day count"),
+        ("DateTime parameter + Decimal parameter", "Go: action (s: DateTime, n: Decimal) { assign OutT to s + n }", """{"s":"2026-01-01T00:00:00Z","n":2.5}""", "Decimal day count"),
+        ("Now + Decimal", "Go: action { assign OutT to Now + D }", null, "Decimal day count"),
+        ("Now - Decimal", "Go: action { assign OutT to Now - D }", null, "Decimal day count"),
+        ("Today + Decimal", "Go: action { assign OutD to Today + D }", null, "Decimal day count"),
+        ("Today - Decimal", "Go: action { assign OutD to Today - D }", null, "Decimal day count"),
+        ("a date expression + Decimal", "Go: action { assign OutD to (Due + 1) + D }", null, "Decimal day count"),
+        ("a path-prefixed Date + Decimal", "Go: action { assign OutD to part Due + D }", null, "Decimal day count"),
+    // a count offset with a left that is not a property or parameter read: the simulator ran it, the C# did not compile
+        ("Now + Number", "Go: action { assign OutT to Now + A }", null, "date property or parameter"),
+        ("Now - Number", "Go: action { assign OutT to Now - A }", null, "date property or parameter"),
+        ("Today + Number", "Go: action { assign OutD to Today + A }", null, "date property or parameter"),
+        ("Today - Number", "Go: action { assign OutD to Today - A }", null, "date property or parameter"),
+        ("Today + integer literal", "Go: action { assign OutD to Today + 1 }", null, "date property or parameter"),
+        ("a date expression + Number", "Go: action { assign OutD to (Due + 1) + A }", null, "date property or parameter"),
+        ("a chained integer offset", "Go: action { assign OutD to Due + 1 + 1 }", null, "date property or parameter"),
+        ("a literal offset + Number", "Go: action { assign OutD to (Due + 3 Days) + A }", null, "date property or parameter"),
+        ("a path-prefixed Date + Number", "Go: action { assign OutD to part Due + A }", null, "date property or parameter"),
+        ("a path-prefixed DateTime + Number", "Go: action { assign OutT to part Stamp + A }", null, "date property or parameter"),
+    ];
 }

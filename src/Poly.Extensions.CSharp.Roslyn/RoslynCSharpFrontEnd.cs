@@ -140,9 +140,10 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                     foreach (var member in affected.Where(searched.Contains).Order(StringComparer.Ordinal)) {
                         var pooled = ledger.Where(entry => IsUnresolvedReferenceNoise(entry, unresolvedMembersByDocument)
                             && entry.Document == tree.FilePath && entry.Member == member).ToList();
+                        var span = pooled.FirstOrDefault()?.Span;
                         filteredLedger.Add(new CoverageLedgerEntry(CoverageEntryKind.UnresolvedReferences,
-                            "unresolved-references", codes, tree.FilePath, pooled.FirstOrDefault()?.Span, member,
-                            Count: Math.Max(1, pooled.Count), Example: example));
+                            "unresolved-references", codes, span is null ? null : tree.FilePath, span, member,
+                            Count: pooled.Count > 0 ? pooled.Count : null, Example: example));
                     }
                 }
             }
@@ -255,14 +256,17 @@ public sealed class RoslynCSharpFrontEnd : ISourcePackageFrontEnd {
                 unresolvedNames.Add(name);
                 unresolvedExamples.TryAdd(tree, name);
             }
-            MarkMember(tree, root, model, span, unresolved ? unresolvedMembers[tree] : null);
+            MarkMember(tree, root, model, span, unresolved ? unresolvedMembers[tree] : null, markPrevious: !unresolved);
         }
         return new ErrorCoverage(members, unresolvedMembers, unresolvedNames, unresolvedCodes, unresolvedExamples);
 
-        void MarkMember(SyntaxTree tree, SyntaxNode root, SemanticModel model, TextSpan span, HashSet<string>? unresolved = null) {
+        void MarkMember(
+            SyntaxTree tree, SyntaxNode root, SemanticModel model, TextSpan span,
+            HashSet<string>? unresolved = null, bool markPrevious = true) {
             Mark(root.FindNode(span));
             // A missing token is reported where the next one starts, which can be past the member that lacks it.
-            if (span.Start > 0)
+            // An unresolved namespace/type names its own token, so the previous token would blame another member.
+            if (markPrevious && span.Start > 0)
                 Mark(root.FindToken(span.Start - 1).Parent);
 
             void Mark(SyntaxNode? node) {

@@ -765,12 +765,12 @@ public static partial class AbiEmitter {
 
     /// <summary>The one runtime helper for plain Syntax class string conversion: reads the bag's
     /// runtime tag, lazily compiles and caches that type's user ToString override, or returns
-    /// Roslyn's type name. A non-compilable override falls back to master's bag text.</summary>
+    /// Roslyn's type name. A non-compilable override refuses at its type's position.</summary>
     private sealed class SyntaxToStringDispatcher {
         private readonly StaticState _state;
         private readonly AnalysisResult _analysis;
         private readonly CompilationMode _mode;
-        private readonly Dictionary<AstTypeDefinition, Action<VmState>[]?> _compiled = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<AstTypeDefinition, Action<VmState>[]> _compiled = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<(AstTypeDefinition RuntimeType, string? DisplayName), RecordFormatterEntry> _recordFormatters = new();
         private readonly object _gate = new();
 
@@ -855,47 +855,45 @@ public static partial class AbiEmitter {
                 var key = (runtimeType, displayName);
                 if (_recordFormatters.TryGetValue(key, out var cached))
                     return cached;
-                RecordFormatterEntry entry;
+                var user = displayName is null ? FindUserToString(runtimeType) : null;
+                if (user is not null) {
+                    // A refused user ToString is never cached and never falls back to record text.
+                    var table = GetToStringTable(runtimeType, user);
+                    var entry = new RecordFormatterEntry((state, value) => {
+                        var handle = (long)state.Heap.Allocate(value);
+                        var word = VmCall.Invoke(state, table[0], handle);
+                        return state.Heap.UnsafeGet((int)word) as string ?? "";
+                    }, null);
+                    _recordFormatters[key] = entry;
+                    return entry;
+                }
+                RecordFormatterEntry synthesized;
                 try {
-                    var user = displayName is null ? FindUserToString(runtimeType) : null;
-                    if (user is not null) {
-                        var table = GetToStringTable(runtimeType, user);
-                        if (table is null)
-                            entry = new RecordFormatterEntry(null, null);
-                        else
-                            entry = new RecordFormatterEntry((state, value) => {
-                                var handle = (long)state.Heap.Allocate(value);
-                                var word = VmCall.Invoke(state, table[0], handle);
-                                return state.Heap.UnsafeGet((int)word) as string ?? "";
-                            }, null);
-                    }
-                    else {
-                        var compileCtx = new Context {
-                            Mode = _mode,
-                            Analysis = _analysis,
-                            StaticState = _state,
-                            ClosedOwnerType = runtimeType,
-                        };
-                        var receiverObj = Parameter(typeof(object), "_recordObj");
-                        var receiverWord = Parameter(typeof(long), "_recordWord");
-                        var body = EmitRecordToString(runtimeType, receiverObj, receiverWord, compileCtx, [], displayName);
-                        var heap = compileCtx.HeapLocal;
-                        var bound = Block([heap],
-                            Assign(heap, Property(compileCtx.State, nameof(VmState.Heap))),
-                            body);
-                        var compiled = Lambda<Func<VmState, object?, long, string>>(
-                            bound, compileCtx.State, receiverObj, receiverWord).Compile();
-                        entry = new RecordFormatterEntry((state, value) => {
-                            var handle = (long)state.Heap.Allocate(value);
-                            return compiled(state, value, handle);
-                        }, null);
-                    }
+                    var compileCtx = new Context {
+                        Mode = _mode,
+                        Analysis = _analysis,
+                        StaticState = _state,
+                        ClosedOwnerType = runtimeType,
+                    };
+                    var receiverObj = Parameter(typeof(object), "_recordObj");
+                    var receiverWord = Parameter(typeof(long), "_recordWord");
+                    var body = EmitRecordToString(runtimeType, receiverObj, receiverWord, compileCtx, [], displayName);
+                    var heap = compileCtx.HeapLocal;
+                    var bound = Block([heap],
+                        Assign(heap, Property(compileCtx.State, nameof(VmState.Heap))),
+                        body);
+                    var compiled = Lambda<Func<VmState, object?, long, string>>(
+                        bound, compileCtx.State, receiverObj, receiverWord).Compile();
+                    synthesized = new RecordFormatterEntry((state, value) => {
+                        var handle = (long)state.Heap.Allocate(value);
+                        return compiled(state, value, handle);
+                    }, null);
                 }
                 catch (Exception ex) {
-                    entry = new RecordFormatterEntry(null, ex);
+                    synthesized = new RecordFormatterEntry(null, ex);
                 }
-                _recordFormatters[key] = entry;
-                return entry;
+                _recordFormatters[key] = synthesized;
+                return synthesized;
             }
         }
 
@@ -906,21 +904,16 @@ public static partial class AbiEmitter {
                 return text is not null;
             }
             var table = GetToStringTable(type, method);
-            if (table is null) {
-                text = null;
-                return false;
-            }
             var handle = state.Heap.Allocate(value);
             var word = VmCall.Invoke(state, table[0], (long)handle);
             text = state.Heap.UnsafeGet((int)word) as string ?? "";
             return true;
         }
 
-        private Action<VmState>[]? GetToStringTable(AstTypeDefinition runtimeType, AstMethodDefinition method) {
+        private Action<VmState>[] GetToStringTable(AstTypeDefinition runtimeType, AstMethodDefinition method) {
             lock (_gate) {
                 if (_compiled.TryGetValue(runtimeType, out var cached))
                     return cached;
-                Action<VmState>[]? table = null;
                 try {
                     var caller = new Context {
                         Mode = _mode,
@@ -928,20 +921,38 @@ public static partial class AbiEmitter {
                         StaticState = _state,
                         ClosedOwnerType = runtimeType,
                     };
-                    table = TryCompileAstCallable(
+                    var table = TryCompileAstCallable(
                         method.DefinitionNode,
                         method.DefinitionNode.Body!,
                         method.DefinitionNode.Parameters ?? [],
                         caller,
                         instanceSlot: true,
-                        rejection: out _,
+                        rejection: out var rejection,
                         closedOwner: ClosedMemberOwner(runtimeType, method.DeclaringTypeDefinition as AstTypeDefinition));
+                    if (table is null) {
+                        throw rejection switch {
+                            VmCompileRejectedException rejected => rejected,
+                            null => new VmCompileRejectedException(
+                                $"user ToString on '{runtimeType.Name}' could not be compiled."),
+                            _ => new VmCompileRejectedException(
+                                $"user ToString on '{runtimeType.Name}' could not be compiled. "
+                                + VmCompileRejectedException.ReasonOf(rejection),
+                                rejection),
+                        };
+                    }
+                    _compiled[runtimeType] = table;
+                    return table;
                 }
-                catch (Exception) {
-                    table = null;
+                catch (VmCompileRejectedException rejected) {
+                    throw PositionedRecordError(rejected, runtimeType);
                 }
-                _compiled[runtimeType] = table;
-                return table;
+                catch (Exception ex) {
+                    throw new VmCompileRejectedException(
+                        $"user ToString on '{runtimeType.Name}' could not be compiled. "
+                        + VmCompileRejectedException.ReasonOf(ex),
+                        ex,
+                        runtimeType.Syntax);
+                }
             }
         }
 

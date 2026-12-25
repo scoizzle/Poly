@@ -7,7 +7,7 @@ using Poly.Interpretation.Vm;
 namespace Poly.Tests.Interpretation;
 
 /// <summary>Round-12 review repros for slice 16b2, held to the coordinator's round-11 rulings (one lazy helper, ONE
-/// uniform bag-text fallback that never refuses, record base.ToString non-virtual, own-open forwarding prints Roslyn's
+/// uniform refusal instead of bag-text fallback, record base.ToString non-virtual, own-open forwarding prints Roslyn's
 /// value or refuses, + chains follow C# concatenation) and the standing rule that a program that runs on master is
 /// never newly refused.</summary>
 public class RecordReviewRound12ReproTests {
@@ -72,11 +72,11 @@ public class RecordReviewRound12ReproTests {
     // Master printed the bag text here, so this is also a newly refused program.
 
     [Test]
-    public async Task ClassDirectToString_UncompilableOverride_UsesUniformFallback() =>
+    public async Task ClassDirectToString_UncompilableOverride_RefusesPositioned() =>
         await Assert.That(Outcome(Program(
                 "public class Z { public Z() { } public override string ToString() { var f = (long x) => x + 1; return \"n\" + f(1); } }",
                 "public string M() { Z z = new Z(); return z.ToString(); }")))
-            .IsEqualTo(MasterBagText);
+            .IsEqualTo(Refused);
 
     // Blocker 3 (ruling 4): base.ToString() in a derived record whose base record declares its own ToString resolves to
     // that AstMethodDefinition, which TryEmitRecordVirtualInvoke sends to the virtual helper

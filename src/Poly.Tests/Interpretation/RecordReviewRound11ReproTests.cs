@@ -55,9 +55,9 @@ public class RecordReviewRound11ReproTests {
 
     // Master runs this and prints "a" + bag text.
     [Test]
-    public async Task RecordTypedConversion_UncompilableOverride_FallsBackForThatValue() =>
+    public async Task RecordTypedConversion_UncompilableOverride_RefusesPositioned() =>
         await Assert.That(Outcome(Program(UncompilableRecordOverride, "public string M() { var z = new Z(1); return \"a\" + z; }")))
-            .IsEqualTo("an2").Or.IsEqualTo("a" + MasterBagText);
+            .IsEqualTo(Refused);
 
     // Master and Roslyn both print "ok".
     [Test]

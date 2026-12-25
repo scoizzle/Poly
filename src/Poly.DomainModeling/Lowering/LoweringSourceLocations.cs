@@ -49,6 +49,38 @@ internal static class LoweringSourceLocations {
     /// <summary>The policy's anchor location: its first located expression node.</summary>
     public static SourceLocation? ForPolicy(Policy policy) => First(policy.Expression);
 
-    /// <summary>The domain element path of <paramref name="node"/>.</summary>
-    public static string Path(Domain domain, Node node) => DomainElementPath.Resolve(domain, node);
+    /// <summary>The domain element path of <paramref name="node"/>: from the path index of the domain this thread is
+    /// lowering when <paramref name="domain"/> is that domain, else by walking <paramref name="domain"/>.</summary>
+    public static string Path(Domain domain, Node node) =>
+        t_lowering is { } scope && ReferenceEquals(scope.Domain, domain)
+            ? scope.Paths.Resolve(node)
+            : DomainElementPath.Resolve(domain, node);
+
+    /// <summary>
+    /// Indexes <paramref name="domain"/>'s element paths for the lowering pass the returned scope spans, on this thread.
+    /// Lowering asks a path for every type, method and anchored subtree it emits, so one walk of the domain replaces a
+    /// walk per question. Lowering does not change the domain it reads, so the index answers exactly as a walk would.
+    /// </summary>
+    public static PathScope IndexPaths(Domain domain) {
+        ArgumentNullException.ThrowIfNull(domain);
+        var outer = t_lowering;
+        if (outer is { } current && ReferenceEquals(current.Domain, domain))
+            return new PathScope(outer);
+        t_lowering = new LoweringPaths(domain, DomainElementPath.Index(domain));
+        return new PathScope(outer);
+    }
+
+    /// <summary>Restores the path index that was in force before <see cref="IndexPaths"/>.</summary>
+    public readonly struct PathScope : IDisposable {
+        private readonly LoweringPaths? _outer;
+
+        internal PathScope(LoweringPaths? outer) => _outer = outer;
+
+        public void Dispose() => t_lowering = _outer;
+    }
+
+    internal sealed record LoweringPaths(Domain Domain, DomainElementPath.Paths Paths);
+
+    [ThreadStatic]
+    private static LoweringPaths? t_lowering;
 }

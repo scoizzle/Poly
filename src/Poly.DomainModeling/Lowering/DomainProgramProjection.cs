@@ -49,6 +49,7 @@ public static class DomainProgramProjection {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(metadata);
         ContractToleranceGate.ThrowIfAny(domain, metadata);
+        using var paths = LoweringSourceLocations.IndexPaths(domain);
         var domainRelationships = metadata.GetAllRelationships(domain);
         var entities = domain.Types.OfType<Entity>().ToList();
         var entityLookup = entities.ToDictionary(e => e.Name, StringComparer.Ordinal);

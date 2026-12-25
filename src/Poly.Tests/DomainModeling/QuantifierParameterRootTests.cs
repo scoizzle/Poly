@@ -186,43 +186,57 @@ public sealed class QuantifierParameterRootTests {
           Go(callerDoc: Caller): action {
             if (any refs where callerDoc Flag) { assign N to 1 }
           }
+          Guard(callerDoc: Caller): action require none refs where callerDoc Flag { assign N to 2 }
         }
         """;
 
     [Test]
-    public async Task ActionBodyParameterRoot_ShadowsSameNamedRelatedNavigation_OnBothHosts() {
-        var scenario = ParityScenario.FromDsl(ShadowDsl, "QuantifierParamShadowsNav");
+    public async Task PathRootCollision_RelatedNavigationWinsOverParameter_OnBothHosts() {
+        var scenario = ParityScenario.FromDsl(ShadowDsl, "QuantifierParamNavWins");
         var outcomes = await scenario.AssertAgree(side => {
             var target = side.Create("Caller", ("Flag", true));
             var parameter = side.Create("Caller", ("Flag", false));
             var reference = side.Create("Ref", ("callerDoc", target));
             side.Create("Ledger", ("refs", new[] { reference! }));
             side.Invoke("Go", ("callerDoc", parameter));
+            side.Invoke("Guard", ("callerDoc", parameter));
         });
 
-        // The action parameter wins in an action-body condition (as the guide states for a target
-        // property), so the false parameter Flag leaves N at 0 rather than reading the true nav.
-        await Assert.That(outcomes[^1].State["N"]).IsEqualTo("0");
+        // The related entity's own navigation wins the name collision (the pre-#1527 lowering too):
+        // the target nav Flag is true, so Go assigns N=1 and the none-guard refuses.
+        await Assert.That(outcomes[^2].State["N"]).IsEqualTo("1");
+        await Assert.That(outcomes[^1].Success).IsFalse();
+        await Assert.That(outcomes[^1].FailureKind).IsEqualTo("Policy");
     }
 
     [Test]
-    public async Task InlineGuardParameterRootCollidingWithRelatedMember_IsDmsem007() {
-        var errors = EvolvedDomain.ErrorsOf("""
-            domain QuantifierParamAmbiguous
-            Caller: entity {
-              Id: Text default("")
+    public async Task NonEntityParameterNamedLikeNavigation_KeepsTheNavigationRead() {
+        var dsl = """
+            domain QuantifierParamNonEntity
+            Tag: entity { Label: Text default("") }
+            Doc: entity {
+              status: Tag optional
+              N: Number default(0)
+              Go(status: Text): action
+                require status Label == "x"
+              { assign N to 1 }
             }
-            Ref: entity {
-              callerDoc: Caller
-            }
-            Ledger: entity {
-              refs: many Ref
-              Go(callerDoc: Caller): action
-                require none refs where callerDoc Id == callerDoc Id
-              { }
-            }
-            """);
-        await Assert.That(errors.Any(d => d.Code == DomainModelDiagnosticCodes.AmbiguousGuardName)).IsTrue();
+            """;
+        var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
+        await Assert.That(analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
+
+        var scenario = ParityScenario.FromDsl(dsl, "QuantifierParamNonEntityParity");
+        var outcomes = await scenario.AssertAgree(side => {
+            var tag = side.Create("Tag", ("Label", "y"));
+            side.Create("Doc", ("status", tag));
+            side.Invoke("Go", ("status", "ignored"));
+            var tagX = side.Create("Tag", ("Label", "x"));
+            side.Create("Doc", ("status", tagX));
+            side.Invoke("Go", ("status", "ignored"));
+        });
+        await Assert.That(outcomes[2].Success).IsFalse();
+        await Assert.That(outcomes[5].Success).IsTrue();
+        await Assert.That(outcomes[5].State["N"]).IsEqualTo("1");
     }
 
     [Test]

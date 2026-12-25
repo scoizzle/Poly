@@ -337,24 +337,14 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
 
         var domain = lookup.Domain;
 
-        // An action parameter is a path-prefix root when its type is an entity: `callerDoc Id` reads
+        // An entity-typed action parameter is a path-prefix root when the shared resolution metadata
+        // stamped it (a related entity's own navigation wins a name collision): `callerDoc Id` reads
         // the parameter's entity, not a relationship of the entity in the current scope (#1527).
-        // In an inline guard a name shared by the parameter and a member of this entity is ambiguous,
-        // matching the bare-name rule (#1496).
-        if (allowParameterRoot && parameterMap?.TryGetValue(rn.RelationshipName, out _) == true) {
-            if (inlineGuard && HasEntityMember(entity, rn.RelationshipName)) {
-                context.ReportError(
-                    rn,
-                    $"Guard references '{rn.RelationshipName}', which is both an action parameter and a member of " +
-                    $"entity '{entity.Name}'. Rename the parameter or the entity member.",
-                    DomainModelDiagnosticCodes.AmbiguousGuardName);
-                return;
-            }
-            if (TryResolveParameterPathRoot(context, lookup, rn, parameterMap, out var parameterTarget)) {
-                if (parameterTarget is not null)
-                    ValidatePathBody(context, lookup, rn, parameterTarget, outerScope, parameterMap, inlineGuard);
-                return;
-            }
+        if (allowParameterRoot && parameterMap?.ContainsKey(rn.RelationshipName) == true
+            && TryResolveParameterPathRoot(context, lookup, rn, parameterMap, out var parameterTarget)) {
+            if (parameterTarget is not null)
+                ValidatePathBody(context, lookup, rn, parameterTarget, outerScope, parameterMap, inlineGuard);
+            return;
         }
 
         // amu-w1-2: catalog/RLM name resolve (no domain.Relationships scans).
@@ -414,10 +404,6 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         // Q1'''''.4 + P2: Validate body against target; recurse nested path-prefix hops.
         ValidateRelatedBodyProperties(context, lookup, rn, relationship, outerScope, parameterMap, inlineGuard);
     }
-
-    private static bool HasEntityMember(Entity entity, string name) =>
-        entity.Properties.Any(p => string.Equals(p.Name, name, StringComparison.Ordinal))
-        || entity.Navigations.Any(n => string.Equals(n.Name, name, StringComparison.Ordinal));
 
     /// <summary>
     /// Resolves a path-prefix root named by an in-scope action parameter. The shared analysis metadata

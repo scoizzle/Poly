@@ -451,20 +451,18 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         var name = navigation.RelationshipName;
         string? entityName = null;
         string? parameterName = null;
-        string? sourceEntityName = null;
         if (props is EntityScope scope) {
-            sourceEntityName = scope.EntityName;
             if (scope.Binders.TryGetValue(name, out var bound)) {
                 entityName = bound;
                 parameterName = name;
+            }
+            else if (EntityNamed(context, scope.EntityName) is { } entity && ToOneTarget(entity, name) is { } toOne) {
+                entityName = toOne;
             }
             else if (parameters?.TryGetValue(name, out var parameterType) == true
                      && EntityNamed(context, parameterType) is { } parameterEntity) {
                 entityName = parameterEntity.Name;
                 parameterName = name;
-            }
-            else if (EntityNamed(context, scope.EntityName) is { } entity && ToOneTarget(entity, name) is { } toOne) {
-                entityName = toOne;
             }
         }
         else if (parameters?.TryGetValue(name, out var parameterType) == true
@@ -472,17 +470,14 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             entityName = parameterEntity.Name;
             parameterName = name;
         }
-        context.SetMetadata(navigation, new PathRootMetadata(
-            parameterName,
-            parameterName is null ? sourceEntityName : null,
-            entityName));
+        context.SetMetadata(navigation, new PathRootMetadata(parameterName, entityName));
         return (entityName, parameterName);
     }
 
     /// <summary>Resolves and stamps one nested path hop on <paramref name="current"/>'s to-one navigation.</summary>
     private static string? StampNavigationHop(AnalysisContext context, Entity current, RelationshipNavigation next) {
         var target = ToOneTarget(current, next.RelationshipName);
-        context.SetMetadata(next, new PathRootMetadata(null, current.Name, target));
+        context.SetMetadata(next, new PathRootMetadata(null, target));
         return target;
     }
 

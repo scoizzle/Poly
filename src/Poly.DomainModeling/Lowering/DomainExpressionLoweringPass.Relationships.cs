@@ -21,11 +21,9 @@ public sealed partial class DomainExpressionLoweringPass {
         // analyzer stamped (one analysis model; lowering does not re-decide name precedence). The
         // subject is the bound parameter node, and the target path lowers in the parameter entity's
         // scope so multi-hop paths and policy leaves work inside quantifiers and guards (#1527).
-        var rootMeta = _analysis.GetMetadata<PathRootMetadata>(rn);
+        var rootMeta = PathMetadata(rn);
         if (rootMeta?.ParameterName is { } parameterName) {
-            var parameterSubject = _parameters.TryGetValue(parameterName, out var bound)
-                ? bound
-                : new Parameter(parameterName);
+            var parameterSubject = ParameterSubject(parameterName);
             return IsPathPrefixPredicate(rn.TargetProperty)
                 ? LowerAgainstEntity(rootMeta.TargetEntityName, rn.TargetProperty, parameterSubject, condition: true)
                 : LowerAgainstEntity(rootMeta.TargetEntityName, rn.TargetProperty, parameterSubject);
@@ -138,11 +136,11 @@ public sealed partial class DomainExpressionLoweringPass {
         var throughHop = false;
         DomainExpression hop = path;
         while (hop is RelationshipNavigation navigation) {
-            var meta = _analysis.GetMetadata<PathRootMetadata>(navigation);
+            var meta = PathMetadata(navigation);
             var parameterName = meta?.ParameterName
                 ?? (meta is null && _parameters.ContainsKey(navigation.RelationshipName) ? navigation.RelationshipName : null);
             if (parameterName is not null) {
-                current = _parameters.TryGetValue(parameterName, out var binder) ? binder : new Parameter(parameterName);
+                current = ParameterSubject(parameterName);
                 entityName = meta?.TargetEntityName
                     ?? (_context.ParameterEntityTypes is { } entityTypes
                         && entityTypes.TryGetValue(parameterName, out var entityType) ? entityType : null);
@@ -165,21 +163,29 @@ public sealed partial class DomainExpressionLoweringPass {
             : new ValuePresence(guards.Count == 1 ? guards[0] : Conjoin(guards), throughHop);
     }
 
-    private static bool TryPathComparison(
+    private bool TryPathComparison(
         RelationshipNavigation rn, out Comparison comparison, out RelationshipNavigation leftPath) {
         if (rn.TargetProperty is Comparison cmp && cmp.Left is PropertyAccess leaf) {
             comparison = cmp;
             leftPath = new RelationshipNavigation(rn.RelationshipName, leaf) { Location = rn.Location };
+            InheritPathMetadata(leftPath, rn);
             return true;
         }
         if (rn.TargetProperty is RelationshipNavigation nested
             && TryPathComparison(nested, out comparison, out var nestedPath)) {
             leftPath = new RelationshipNavigation(rn.RelationshipName, nestedPath) { Location = rn.Location };
+            InheritPathMetadata(leftPath, rn);
             return true;
         }
         comparison = null!;
         leftPath = null!;
         return false;
+    }
+
+    /// <summary>Carries the shared analysis path-root stamp onto a synthesized comparison-path node.</summary>
+    private void InheritPathMetadata(DomainExpression synthesized, DomainExpression original) {
+        if (PathMetadata(original) is { } metadata)
+            _pathMetadataOverrides[synthesized] = metadata;
     }
 
     private static bool ContainsRelationshipNavigation(DomainExpression expr) =>

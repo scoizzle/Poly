@@ -76,12 +76,10 @@ internal sealed record DomainTypeModelMetadata(DomainTypeModel Model) : IAnalysi
 /// <see cref="ExpressionTypeAnalyzer"/> so reference validation and lowering read the resolved root instead of
 /// re-deciding name precedence. <see cref="ParameterName"/> is set when the step's name is an in-scope
 /// entity-typed parameter or binder (the subject is that parameter, and <see cref="TargetEntityName"/> is its
-/// entity type). Otherwise the step is a navigation from <see cref="SourceEntityName"/> to
-/// <see cref="TargetEntityName"/>; a nested hop carries its containing entity as the source.
+/// entity type). Otherwise the step is a navigation whose reached entity is <see cref="TargetEntityName"/>.
 /// </summary>
 internal sealed record PathRootMetadata(
     string? ParameterName,
-    string? SourceEntityName,
     string? TargetEntityName) : IAnalysisMetadata;
 
 public sealed record RelationshipLookupMetadata(

@@ -34,6 +34,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     private readonly ExpressionFormRegistry? _forms;
     private Node _currentSubject = null!;
     private readonly LocalNames _names;
+    private readonly Dictionary<Node, PathRootMetadata> _pathMetadataOverrides;
     private IReadOnlyList<string> _activeCalls = [];
 
     /// <summary>
@@ -55,7 +56,8 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(context.Analysis);
         ArgumentNullException.ThrowIfNull(context.Domain);
-        _context = context.Names is null ? context with { Names = new LocalNames() } : context;
+        _pathMetadataOverrides = context.PathMetadataOverrides ?? new Dictionary<Node, PathRootMetadata>();
+        _context = context with { Names = context.Names ?? new LocalNames(), PathMetadataOverrides = _pathMetadataOverrides };
         _names = _context.Names!;
         _parameters = context.Parameters ?? new Dictionary<string, Node>();
         _actionParameterNames = context.ActionParameterNames;
@@ -78,6 +80,20 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
 
     private ExpressionFormRegistry EffectiveForms =>
         _forms ?? RuntimeAnalysisCache.FormsFor(_domain);
+
+    /// <summary>The shared analysis path-root metadata for a node, including a synthesized path node.</summary>
+    private PathRootMetadata? PathMetadata(DomainExpression node) =>
+        _pathMetadataOverrides.TryGetValue(node, out var inherited)
+            ? inherited
+            : _analysis.GetMetadata<PathRootMetadata>(node);
+
+    /// <summary>The bound parameter node a stamped path root names; fail closed when no binding exists.</summary>
+    private Node ParameterSubject(string name) {
+        if (_parameters.TryGetValue(name, out var bound)) return bound;
+        if (_actionParameterNames?.Contains(name) == true) return new Parameter(name);
+        throw new InvalidOperationException(
+            $"Path-prefix root '{name}' names a parameter that is not bound in this lowering context.");
+    }
 
     /// <summary>
     /// Lowers <paramref name="expression"/> to statements plus a value, using
@@ -150,7 +166,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     };
 
     private bool NavigationReadMayBeAbsent(RelationshipNavigation navigation, Func<string, string?>? binderEntity) {
-        var meta = _analysis.GetMetadata<PathRootMetadata>(navigation);
+        var meta = PathMetadata(navigation);
         var entityName = meta is not null
             ? meta.TargetEntityName
             : _parameters.ContainsKey(navigation.RelationshipName)
@@ -161,7 +177,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
                 : ResolveRelationshipTarget(navigation.RelationshipName);
         var hop = navigation.TargetProperty;
         while (hop is RelationshipNavigation next) {
-            var nextMeta = _analysis.GetMetadata<PathRootMetadata>(next);
+            var nextMeta = PathMetadata(next);
             entityName = nextMeta is not null
                 ? nextMeta.TargetEntityName
                 : EntityOf(entityName)?.Navigations.FirstOrDefault(n =>
@@ -239,13 +255,11 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         targetSubject = _currentSubject;
         DomainExpression hop = leftPath;
         while (hop is RelationshipNavigation navigation) {
-            var meta = _analysis.GetMetadata<PathRootMetadata>(navigation);
+            var meta = PathMetadata(navigation);
             var parameterName = meta?.ParameterName
                 ?? (meta is null && _parameters.ContainsKey(navigation.RelationshipName) ? navigation.RelationshipName : null);
             if (parameterName is not null) {
-                targetSubject = _parameters.TryGetValue(parameterName, out var parameter)
-                    ? parameter
-                    : new Parameter(parameterName);
+                targetSubject = ParameterSubject(parameterName);
                 targetEntity = EntityOf(meta?.TargetEntityName
                     ?? (_context.ParameterEntityTypes is { } types
                         && types.TryGetValue(parameterName, out var typeName) ? typeName : null));
@@ -272,7 +286,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
                     && _actionParameterNames?.Contains(pa.Name) != true
                     && targetEntity.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal));
             case RelationshipNavigation rn:
-                var rootMeta = _analysis.GetMetadata<PathRootMetadata>(rn);
+                var rootMeta = PathMetadata(rn);
                 if (rootMeta is not null)
                     return rootMeta.ParameterName is null
                         && targetEntity.Navigations.Any(n =>
@@ -390,7 +404,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
             return false;
         DomainExpression hop = navigation;
         while (hop is RelationshipNavigation nav) {
-            var meta = _analysis.GetMetadata<PathRootMetadata>(nav);
+            var meta = PathMetadata(nav);
             if (meta is not null) {
                 entity = EntityOf(meta.TargetEntityName);
             }

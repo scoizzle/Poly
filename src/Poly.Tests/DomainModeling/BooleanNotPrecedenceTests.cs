@@ -185,6 +185,15 @@ public sealed class BooleanNotPrecedenceTests {
         var (domain, analysis) = EvolvedDomain.FromDsl(Dsl);
         await Assert.That(analysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();
 
+        var item = domain.Types.OfType<Entity>().Single(e => e.Name == "Item");
+        var runOr = item.Actions.Single(a => a.Name == "RunOr").Policies.Single(p => p.IsInlineGuard);
+        await Assert.That(runOr.Expression).IsTypeOf<Poly.DomainModeling.Ontology.Or>();
+        await Assert.That(((Poly.DomainModeling.Ontology.Or)runOr.Expression).Left).IsTypeOf<Poly.DomainModeling.Ontology.Not>();
+        var runNotPolicy = item.Actions.Single(a => a.Name == "RunNotPolicy").Policies.Single();
+        await Assert.That(runNotPolicy.IsInlineGuard).IsFalse();
+        await Assert.That(runNotPolicy.Name).IsEqualTo("not_POr");
+        await Assert.That(runNotPolicy.Expression).IsTypeOf<Poly.DomainModeling.Ontology.Not>();
+
         var printed = new DomainDslPrinter().Print(domain);
         var (reparsed, reparsedAnalysis) = EvolvedDomain.FromDsl(printed);
         await Assert.That(reparsedAnalysis.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)).IsEmpty();

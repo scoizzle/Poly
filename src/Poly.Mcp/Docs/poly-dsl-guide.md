@@ -1435,8 +1435,8 @@ The DSL accepts boolean and scalar expressions through the following precedence 
 
 Unary `not` binds tighter than `and` and `or`, while comparisons bind tighter than `not`:
 `not A or B` is `(not A) or B`, `not A and B` is `(not A) and B`, `not a == b` is `not (a == b)`, and
-`not (A or B)` is the grouped form. `not Rel exists`, `not x in …`, `not <policy>`, and `not <path-prefix>`
-keep their negated operand. In an action `require`, `require not PolicyName` negates a named policy, while
+`not (A or B)` is the grouped form. `not Rel exists`, `not <policy>`, and `not <path-prefix>`
+keep their negated operand (as does any registered operator inside the operand). In an action `require`, `require not PolicyName` negates a named policy, while
 `require not A or B` and `require not A and B` are inline guard expressions parsed with this precedence.
 
 `%` is the remainder operator, with C#'s rule: the result takes the sign of the dividend, so a dividend of
@@ -1547,14 +1547,14 @@ Quantifiers lower to a foreach over the collection navigation in both simulate a
 standalone C# export (the host supplies the collection; there is no store-aware runtime
 eval and no throwing export stub). These require a **OneToMany** relationship from the
 source entity. The body is an `and`-chain (use parentheses for `or` inside the body).
-Inside a quantifier body used from an action, a name that is both an action parameter
-and a property or navigation of the related entity binds to the **parameter** in an action body condition.
-An in-scope entity-typed action parameter is also a path-prefix root inside the body: `none refs where
+Inside a quantifier body used from an action, a bare name that is both an action parameter
+and a property of the related entity binds to the **parameter** in an action body condition. For a
+path-prefix root, the related entity's own navigation wins a name collision; when the entity declares no
+navigation of that name, an in-scope entity-typed action parameter roots the path: `none refs where
 caller Id == callerDoc Id`, a multi-hop path (`callerDoc org Label == caller org Label`), a named-policy
 leaf (`callerDoc Open`), and either side of a comparison all read the parameter's entity. Optional hops
-after the parameter root keep the absent rule. In an inline `require` guard, a name shared by an action
-parameter and a property or navigation of the quantifier target is refused as ambiguous (`DMSEM007`);
-rename one.
+after the parameter root keep the absent rule. As elsewhere in an inline `require` guard, a bare name
+shared by an action parameter and an entity member is ambiguous (`DMSEM007`).
 
 | Form | Meaning | Example |
 |------|---------|---------|

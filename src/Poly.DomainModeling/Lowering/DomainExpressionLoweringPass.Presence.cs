@@ -92,11 +92,11 @@ public sealed partial class DomainExpressionLoweringPass {
         var current = subject;
         var hop = (DomainExpression)navigation;
         while (hop is RelationshipNavigation next) {
-            var meta = _analysis.GetMetadata<PathRootMetadata>(next);
+            var meta = PathMetadata(next);
             var parameterName = meta?.ParameterName
                 ?? (meta is null && _parameters.ContainsKey(next.RelationshipName) ? next.RelationshipName : null);
             if (parameterName is not null) {
-                current = _parameters.TryGetValue(parameterName, out var binder) ? binder : new Parameter(parameterName);
+                current = ParameterSubject(parameterName);
                 entityName = meta?.TargetEntityName
                     ?? (_context.ParameterEntityTypes is { } entityTypes
                         && entityTypes.TryGetValue(parameterName, out var entityType) ? entityType : null);

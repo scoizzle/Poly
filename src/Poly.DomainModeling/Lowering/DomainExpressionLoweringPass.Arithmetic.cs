@@ -18,35 +18,45 @@ namespace Poly.DomainModeling.Lowering;
 // Arithmetic expressions: Add, Subtract, Multiply, Divide, Modulo, Negate. Library handlers get first refusal.
 
 public sealed partial class DomainExpressionLoweringPass {
+    /// <summary>
+    /// True while lowering an arithmetic operand of an expression that reads through a to-one hop: the
+    /// hoisted locals sit inside the guarded branch, so they carry an explicit declared type.
+    /// </summary>
+    private bool _typeArithmeticLocals;
+
     protected override LoweredExpression Add(Add a) {
         if (TryLowerLibrary(a, out var lowered))
             return lowered;
-        var left = Route(a.Left);
-        var right = Route(a.Right);
-        return LowerCheckedArithmetic(a, left, right, CheckedArithmetic.Add, "AddOverflows");
+        return LowerWithArithmeticOperands(a, () => {
+            var left = Route(a.Left);
+            var right = Route(a.Right);
+            return LowerCheckedArithmetic(a, left, right, CheckedArithmetic.Add, "AddOverflows");
+        });
     }
 
     protected override LoweredExpression Subtract(Subtract s) {
         if (TryLowerLibrary(s, out var lowered))
             return lowered;
-        var left = Route(s.Left);
-        var right = Route(s.Right);
-        return LowerCheckedArithmetic(s, left, right, CheckedArithmetic.Subtract, "SubtractOverflows");
+        return LowerWithArithmeticOperands(s, () => {
+            var left = Route(s.Left);
+            var right = Route(s.Right);
+            return LowerCheckedArithmetic(s, left, right, CheckedArithmetic.Subtract, "SubtractOverflows");
+        });
     }
 
-    protected override LoweredExpression Multiply(Multiply m) {
+    protected override LoweredExpression Multiply(Multiply m) => LowerWithArithmeticOperands(m, () => {
         var left = Route(m.Left);
         var right = Route(m.Right);
         return LowerCheckedArithmetic(m, left, right, CheckedArithmetic.Multiply, "MultiplyOverflows");
-    }
+    });
 
-    protected override LoweredExpression Divide(Divide d) {
+    protected override LoweredExpression Divide(Divide d) => LowerWithArithmeticOperands(d, () => {
         var left = Route(d.Left);
         var right = Route(d.Right);
         return LowerGuardedArithmetic(d, left, right, isModulo: false);
-    }
+    });
 
-    protected override LoweredExpression Negate(Negate n) {
+    protected override LoweredExpression Negate(Negate n) => LowerWithArithmeticOperands(n, () => {
         var operand = Route(n.Operand);
         var kind = ArithmeticKindOf(n);
         if (kind is not NumericKind.Integer64 || NegateCannotOverflow(operand.Value))
@@ -54,14 +64,35 @@ public sealed partial class DomainExpressionLoweringPass {
 
         var statements = new List<Node>([.. operand.Statements]);
         var variables = new List<Variable>([.. operand.Variables]);
-        var operandLocal = _names.Next("arithOperand");
+        var operandLocal = ArithmeticLocal("arithOperand", kind.Value);
         variables.Add(operandLocal);
         statements.Add(new Assignment(operandLocal, operand.Value));
         statements.Add(new IfStatement(
             GuardCall("NegateOverflows", operandLocal),
             new Block([Failure("integer overflow in negation", nameof(OverflowException))])));
-        return new LoweredExpression(statements, variables, new SN.UnaryMinus(operandLocal));
+        return GuardArithmeticByPresence(n, statements, variables, new SN.UnaryMinus(operandLocal));
+    });
+
+    /// <summary>
+    /// Lowers an arithmetic expression with its operands typed for the guarded local scope when the
+    /// expression's value sits behind a to-one hop guard (#936).
+    /// </summary>
+    private LoweredExpression LowerWithArithmeticOperands(
+        DomainExpression node, Func<LoweredExpression> lower) {
+        var presence = PresenceOf(node, _currentSubject);
+        var typed = presence.ThroughHop && presence.Guard is not null;
+        var saved = _typeArithmeticLocals;
+        _typeArithmeticLocals = typed;
+        try { return lower(); }
+        finally { _typeArithmeticLocals = saved; }
     }
+
+    private Variable ArithmeticLocal(string prefix, NumericKind kind) =>
+        _typeArithmeticLocals
+            ? _names.Next(prefix) with {
+                DeclaredType = TypeReference.To(kind is NumericKind.Decimal ? typeof(decimal) : typeof(long)),
+            }
+            : _names.Next(prefix);
 
     private enum CheckedArithmetic {
         Add,
@@ -91,19 +122,35 @@ public sealed partial class DomainExpressionLoweringPass {
         var variables = new List<Variable>();
         statements.AddRange(left.Statements);
         variables.AddRange(left.Variables);
-        var leftLocal = _names.Next("arithLeft");
+        var leftLocal = ArithmeticLocal("arithLeft", kind.Value);
         variables.Add(leftLocal);
         statements.Add(new Assignment(leftLocal, left.Value));
         statements.AddRange(right.Statements);
         variables.AddRange(right.Variables);
-        var rightLocal = _names.Next("arithRight");
+        var rightLocal = ArithmeticLocal("arithRight", kind.Value);
         variables.Add(rightLocal);
         statements.Add(new Assignment(rightLocal, right.Value));
         statements.Add(new IfStatement(
             GuardCall(guardMethod, leftLocal, rightLocal),
             new Block([Failure(OverflowMessage(op, kind.Value), nameof(OverflowException))])));
-        return new LoweredExpression(statements, variables,
+        return GuardArithmeticByPresence(node, statements, variables,
             RawCheckedOperation(op, leftLocal, rightLocal));
+    }
+
+    /// <summary>
+    /// #624/#936: when an arithmetic expression reads through a to-one hop, its hoisted operand/guard
+    /// statements run only while that hop is present. The consumer already treats the value as absent when
+    /// the guard is false, so no dereference or overflow guard runs on the absent branch.
+    /// </summary>
+    private LoweredExpression GuardArithmeticByPresence(
+        DomainExpression node, List<Node> statements, List<Variable> variables, Node value) {
+        var presence = PresenceOf(node, _currentSubject);
+        if (!presence.ThroughHop || presence.Guard is null)
+            return new LoweredExpression(statements, variables, value);
+        return new LoweredExpression(
+            [new IfStatement(presence.Guard, new Block(statements))],
+            variables,
+            value);
     }
 
     private static Node RawCheckedOperation(CheckedArithmetic op, Node left, Node right) => op switch {
@@ -195,11 +242,11 @@ public sealed partial class DomainExpressionLoweringPass {
         }
     }
 
-    protected override LoweredExpression Modulo(Modulo m) {
+    protected override LoweredExpression Modulo(Modulo m) => LowerWithArithmeticOperands(m, () => {
         var left = Route(m.Left);
         var right = Route(m.Right);
         return LowerGuardedArithmetic(m, left, right, isModulo: true);
-    }
+    });
 
     /// <summary>
     /// #502: numeric division and modulo fail closed on a zero divisor (and, for the integral
@@ -217,30 +264,41 @@ public sealed partial class DomainExpressionLoweringPass {
         if (kind is null)
             return LoweredExpression.Combine([left, right], Operation(left.Value, right.Value, isModulo));
         var integral = kind is NumericKind.Integer64;
+        var decimalDivision = kind is NumericKind.Decimal && !isModulo;
         var constant = ConstantNumber(right.Value);
         var zeroGuard = constant is not { } divisor || divisor == 0m;
-        var overflowGuard = integral && (constant is not { } value || value == -1m);
-        if (overflowGuard && constant is null && left.Value is Constant { Value: long or int } leftConstant) {
-            var leftValue = leftConstant.Value is long l ? l : (int)leftConstant.Value;
-            if (leftValue != long.MinValue) overflowGuard = false;
+        var overflowGuard = false;
+        if (integral) {
+            overflowGuard = constant is not { } value || value == -1m;
+            if (overflowGuard && constant is null && left.Value is Constant { Value: long or int } leftConstant) {
+                var leftValue = leftConstant.Value is long l ? l : (int)leftConstant.Value;
+                if (leftValue != long.MinValue) overflowGuard = false;
+            }
+        }
+        else if (decimalDivision) {
+            overflowGuard = DecimalDivisionMayOverflow(left.Value, right.Value);
         }
         if (!zeroGuard && !overflowGuard)
             return LoweredExpression.Combine([left, right], Operation(left.Value, right.Value, isModulo));
 
-        var statements = new List<Node>([.. left.Statements, .. right.Statements]);
-        var variables = new List<Variable>([.. left.Variables.Cast<Variable>(), .. right.Variables.Cast<Variable>()]);
+        var statements = new List<Node>([.. left.Statements]);
+        var variables = new List<Variable>([.. left.Variables.Cast<Variable>()]);
         var zero = integral ? new Constant(0L) : new Constant(0m);
-        var divisorLocal = _names.Next("divisor");
-        variables.Add(divisorLocal);
-        statements.Add(new Assignment(divisorLocal, right.Value));
 
+        // Evaluate the left operand before the right one (left into the dividend local first when the
+        // overflow guard needs both operands once).
         Node dividend = left.Value;
         if (overflowGuard) {
-            var dividendLocal = _names.Next("dividend");
+            var dividendLocal = ArithmeticLocal("dividend", kind.Value);
             variables.Add(dividendLocal);
             statements.Add(new Assignment(dividendLocal, left.Value));
             dividend = dividendLocal;
         }
+        statements.AddRange(right.Statements);
+        variables.AddRange(right.Variables.Cast<Variable>());
+        var divisorLocal = ArithmeticLocal("divisor", kind.Value);
+        variables.Add(divisorLocal);
+        statements.Add(new Assignment(divisorLocal, right.Value));
 
         var operation = isModulo ? "modulo" : "division";
         if (zeroGuard) {
@@ -249,13 +307,46 @@ public sealed partial class DomainExpressionLoweringPass {
                 new Block([Failure(operation + " by zero", nameof(DivideByZeroException))])));
         }
         if (overflowGuard) {
-            statements.Add(new IfStatement(
-                new SN.And(
-                    new SN.Equal(dividend, new Constant(long.MinValue)),
-                    new SN.Equal(divisorLocal, new Constant(-1L))),
-                new Block([Failure("integer overflow in " + operation, nameof(OverflowException))])));
+            if (decimalDivision) {
+                statements.Add(new IfStatement(
+                    GuardCall("DivideOverflows", dividend, divisorLocal),
+                    new Block([Failure("decimal overflow in " + operation, nameof(OverflowException))])));
+            }
+            else {
+                statements.Add(new IfStatement(
+                    new SN.And(
+                        new SN.Equal(dividend, new Constant(long.MinValue)),
+                        new SN.Equal(divisorLocal, new Constant(-1L))),
+                    new Block([Failure("integer overflow in " + operation, nameof(OverflowException))])));
+            }
         }
-        return new LoweredExpression(statements, variables, Operation(dividend, divisorLocal, isModulo));
+        return GuardArithmeticByPresence(
+            node, statements, variables, Operation(dividend, divisorLocal, isModulo));
+    }
+
+    /// <summary>
+    /// True when a Decimal quotient may overflow and therefore needs the runtime <c>DivideOverflows</c>
+    /// guard. A zero divisor is the zero guard's job; a constant divisor of magnitude at least one cannot
+    /// grow a finite dividend past the Decimal range, and a constant dividend and divisor are checked now.
+    /// </summary>
+    private static bool DecimalDivisionMayOverflow(Node left, Node right) {
+        if (TryConstantDecimal(left, out var leftDecimal) && leftDecimal == 0m)
+            return false;
+        if (!TryConstantDecimal(right, out var rightDecimal))
+            return true;
+        if (rightDecimal == 0m)
+            return false;
+        if (Math.Abs(rightDecimal) >= 1m)
+            return false;
+        if (!TryConstantDecimal(left, out leftDecimal))
+            return true;
+        try {
+            _ = leftDecimal / rightDecimal;
+            return false;
+        }
+        catch (OverflowException) {
+            return true;
+        }
     }
 
     private static Node Operation(Node left, Node right, bool isModulo) =>

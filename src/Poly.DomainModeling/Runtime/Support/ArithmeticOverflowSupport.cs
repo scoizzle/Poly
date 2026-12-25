@@ -23,7 +23,7 @@ internal static class ArithmeticOverflowSupport {
             SupportSyntax.RuntimeNamespace,
             Methods: [
                 LongAdd(), LongSubtract(), LongMultiply(), LongNegate(),
-                DecimalAdd(), DecimalSubtract(), DecimalMultiply(),
+                DecimalAdd(), DecimalSubtract(), DecimalMultiply(), DecimalDivide(),
                 NullableBinary("AddOverflows", longType),
                 NullableBinary("SubtractOverflows", longType),
                 NullableBinary("MultiplyOverflows", longType),
@@ -31,6 +31,7 @@ internal static class ArithmeticOverflowSupport {
                 NullableBinary("AddOverflows", decimalType),
                 NullableBinary("SubtractOverflows", decimalType),
                 NullableBinary("MultiplyOverflows", decimalType),
+                NullableBinary("DivideOverflows", decimalType),
             ]) { IsStatic = true };
     }
 
@@ -118,6 +119,25 @@ internal static class ArithmeticOverflowSupport {
         var catchClause = new CatchClause(TypeReference.To(typeof(OverflowException)), null, B(Ret(True)));
         return Method("MultiplyOverflows", BoolType, [left, right],
             B(new TryCatchFinally(tryBlock, [catchClause])), isStatic: true);
+    }
+
+    private static MethodDefinitionNode DecimalDivide() {
+        var left = Param("left", TypeReference.To(typeof(decimal)));
+        var right = Param("right", TypeReference.To(typeof(decimal)));
+        var decimalType = TypeReference.To(typeof(decimal));
+        var quotient = new Variable("__quotient");
+        var tryBlock = new Block([
+            SetLocal(quotient, decimalType, new Divide(left, right)),
+            Ret(OrElse(
+                new GreaterThan(quotient, new Constant(decimal.MaxValue)),
+                new LessThan(quotient, new Constant(decimal.MinValue))))
+        ], [quotient]);
+        var overflowClause = new CatchClause(TypeReference.To(typeof(OverflowException)), null, B(Ret(True)));
+        // A zero divisor is the caller's zero guard; this predicate still answers false rather than
+        // letting DivideByZeroException escape if it is ever reached with one.
+        var zeroClause = new CatchClause(TypeReference.To(typeof(DivideByZeroException)), null, B(Ret(False)));
+        return Method("DivideOverflows", BoolType, [left, right],
+            B(new TryCatchFinally(tryBlock, [overflowClause, zeroClause])), isStatic: true);
     }
 
     private static MethodDefinitionNode NullableBinary(string name, Node type) {

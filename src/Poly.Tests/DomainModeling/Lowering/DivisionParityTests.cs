@@ -215,4 +215,65 @@ public class DivisionParityTests {
             .Because($"{outcomes[^1].ExceptionType} {outcomes[^1].Message}");
         await Assert.That(outcomes[^1].State["R"]).IsEqualTo("0");
     }
+
+    const string DecimalOverflowDsl = """
+        domain DecDivOverflow
+        Acct: entity {
+          Rate: Decimal
+          Part: Decimal
+          Before: Number
+          Out: Decimal
+          Div: action { assign Before to 99 assign Out to Rate / Part }
+          ConstDiv: action { assign Before to 99 assign Out to 79228162514264337593543950335 / 0.5 }
+          ConstSafe: action { assign Before to 99 assign Out to 10.5 / 1.5 }
+        }
+        """;
+
+    /// <summary>
+    /// Decimal division overflow fails closed with <c>FailureKind.Arithmetic</c>, the action's path
+    /// and rollback on both hosts, never a raw <c>OverflowException</c>. A zero divisor still takes
+    /// the zero guard first; a provably safe constant divisor needs no overflow guard.
+    /// </summary>
+    [Test]
+    public async Task DecimalDivisionOverflow_FailsArithmeticWithPathAndRollback_OnBothHosts() {
+        foreach (var action in new[] { "Div", "ConstDiv" }) {
+            var outcomes = await ParityScenario.FromDsl(DecimalOverflowDsl, "ParityDecDivOverflow" + action)
+                .AssertAgree(side => {
+                    side.Create("Acct", ("Rate", decimal.MaxValue), ("Part", 0.5m),
+                        ("Before", 1L), ("Out", 0m));
+                    side.Invoke(action);
+                });
+            var outcome = outcomes[^1];
+            await Assert.That(outcome.Success).IsFalse()
+                .Because($"{action}: {outcome.ExceptionType} {outcome.Message}");
+            await Assert.That(outcome.ExceptionType).IsNull();
+            await Assert.That(outcome.FailureKind).IsEqualTo("Arithmetic");
+            await Assert.That(outcome.FailurePath).IsEqualTo("Acct." + action);
+            await Assert.That(outcome.State["Before"]).IsEqualTo("1");
+            await Assert.That(decimal.Parse(outcome.State["Out"]!, System.Globalization.CultureInfo.InvariantCulture))
+                .IsEqualTo(0m);
+        }
+    }
+
+    [Test]
+    public async Task DecimalDivisionNonzero_SafeTwin_Succeeds_OnBothHosts() {
+        var outcomes = await ParityScenario.FromDsl(DecimalOverflowDsl, "ParityDecDivSafe")
+            .AssertAgree(side => {
+                side.Create("Acct", ("Rate", decimal.MaxValue), ("Part", 1.5m),
+                    ("Before", 1L), ("Out", 0m));
+                side.Invoke("Div");
+                side.Create("Acct", ("Rate", 2m), ("Part", 1m), ("Before", 1L), ("Out", 0m));
+                side.Invoke("ConstSafe");
+            });
+        var div = outcomes.First(o => o.Step == "invoke Div");
+        await Assert.That(div.Success).IsTrue()
+            .Because($"{div.ExceptionType} {div.Message}");
+        await Assert.That(decimal.Parse(div.State["Out"]!, System.Globalization.CultureInfo.InvariantCulture))
+            .IsEqualTo(decimal.MaxValue / 1.5m);
+        var safe = outcomes.First(o => o.Step == "invoke ConstSafe");
+        await Assert.That(safe.Success).IsTrue()
+            .Because($"{safe.ExceptionType} {safe.Message}");
+        await Assert.That(decimal.Parse(safe.State["Out"]!, System.Globalization.CultureInfo.InvariantCulture))
+            .IsEqualTo(7m);
+    }
 }

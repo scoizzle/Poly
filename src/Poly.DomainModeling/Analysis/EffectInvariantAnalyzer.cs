@@ -324,10 +324,10 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// <summary>
     /// An assign the walk records where it no longer models the instance (<see cref="WalkTrust.Trusted"/> false:
     /// after a loop, a transition, a cross-entity invoke, ...) takes its value from a second walk over the guards
-    /// master narrowed by (<see cref="PolicyGuardFacts.PreconditionGuards"/>, callees included): there V-18's
-    /// <c>require not</c> and stage-gate narrowing could compose with the unsound loop and write-back environments
-    /// (#863, V-15) into a new clean. The walk's shape does not depend on the environment, so the two walks record the
-    /// same effects in the same order; a mismatch is a broken invariant and throws.
+    /// master narrowed by (<see cref="PolicyGuardFacts.PreconditionGuards"/>, callees included), so V-18's
+    /// <c>require not</c> and stage-gate narrowing never compose with an untrusted effect into a new clean
+    /// (#863, V-15). The walk's shape does not depend on the environment, so the two walks record the same effects
+    /// in the same order; a mismatch is a broken invariant and throws.
     /// </summary>
     private static void JudgeUntrustedWritesByPreconditions(
         Action action, Entity entity, Stage? stage, string? stageName, Domain domain, DomainGuardAxes axes,
@@ -851,34 +851,53 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                 case InvokeActionEffect invoke:
                     // A cross-entity callee can invoke back into this instance, and a callee the walk does not
                     // enter still runs: either way the environment no longer describes this instance.
-                    if (!ApplyInvoke(invoke, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes))
+                    if (!ApplyInvoke(invoke, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes)) {
                         flow.Untrust();
+                        RefreshToDeclared(env, entity);
+                    }
                     DropAllRelations(env);
                     break;
                 case ForEachEffect fe:
-                    // Zero or more iterations: assigns join into the env (Merge), so the
-                    // pre-loop value still holds for zero iterations. The body is walked once on the pre-loop
-                    // environment, so neither the body nor what follows the loop is a sound place to read it from (#863).
+                    // Zero or more iterations: the body is iterated to a sound loop fixpoint on the properties
+                    // it can write (widened to their declared constraints when it does not converge quickly) and
+                    // the post-loop environment merges the entry environment with that fixpoint (#863, V-15).
                     flow.Untrust();
-                    ApplyEffects(fe.Body, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes);
+                    ApplyLoop(fe, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes);
                     break;
                 case ForEachInvokeEffect efe:
                     flow.Untrust();
                     ApplyForEachInvoke(efe, entity, action, env, paramEnv, visited, result, flow, domain, axes);
+                    // A fan-out callee can invoke back into this instance (or create records whose handlers do),
+                    // so the caller's properties may have been rewritten to any value their declarations admit.
+                    RefreshToDeclared(env, entity);
                     DropAllRelations(env);
                     break;
                 case CreateEntityInstance create:
                     RecordInitializers(create.Initializers, entity, action, env, paramEnv, flow);
                     flow.Untrust();
+                    RefreshToDeclared(env, entity);
+                    DropAllRelations(env);
                     break;
                 case CreateEntityInRelationshipEffect createIn:
                     RecordInitializers(createIn.Initializers, entity, action, env, paramEnv, flow);
                     flow.Untrust();
+                    RefreshToDeclared(env, entity);
+                    DropAllRelations(env);
+                    break;
+                case StageTransitionEffect transition:
+                    // A transition runs the source stage's exit and the target stage's entry block; entry assigns
+                    // rewrite this instance's properties, so refresh to declarations and step the entry effects.
+                    flow.Untrust();
+                    RefreshToDeclared(env, entity);
+                    DropAllRelations(env);
+                    ApplyStageEntry(transition, entity, action, env, paramEnv, visited, flow, domain, axes);
                     break;
                 default:
-                    // A transition runs the target stage's entry block, and an effect without an arm here (a link
-                    // or an unlink, which analysis refuses today, or a later kind) is one the walk does not model.
+                    // An effect without an arm here (a link or an unlink, which analysis refuses today, or a later
+                    // kind) is one the walk does not model.
                     flow.Untrust();
+                    RefreshToDeclared(env, entity);
+                    DropAllRelations(env);
                     break;
             }
         }
@@ -920,6 +939,161 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             ? PolicyGuardFacts.PreconditionGuards(callee, stage: null)
             : PolicyGuardFacts.Guards(callee, stage: null);
     }
+
+    /// <summary>Properties a loop body can write, or <see cref="AllWrites"/> when some nested effect can write
+    /// an unknown set (a cross-entity or fan-out invoke, a create whose handlers may fire, a transition, or an
+    /// unmodelled effect). Writes reached through a self-invoke are collected from the callee's body.</summary>
+    private sealed record LoopWrites(HashSet<string> Names, bool AllWrites);
+
+    private static LoopWrites CollectLoopWrites(
+        IReadOnlyList<Effect> effects, Entity entity, Domain domain, string? currentStage) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var all = false;
+        Collect(effects, names, ref all, entity, domain, currentStage, new HashSet<Action>(ReferenceEqualityComparer.Instance));
+        return new LoopWrites(names, all);
+
+        static void Collect(
+            IReadOnlyList<Effect> list, HashSet<string> names, ref bool all, Entity entity, Domain domain,
+            string? currentStage, HashSet<Action> seen) {
+            foreach (var effect in list) {
+                if (all) return;
+                switch (effect) {
+                    case AssignEffect { Target: PropertyAccess pa }:
+                        names.Add(pa.Name);
+                        break;
+                    case AssignEffect:
+                        all = true;
+                        break;
+                    case ConditionalEffect cond:
+                        Collect(cond.ThenEffects, names, ref all, entity, domain, currentStage, seen);
+                        if (cond.ElseEffects is not null)
+                            Collect(cond.ElseEffects, names, ref all, entity, domain, currentStage, seen);
+                        break;
+                    case CompositeEffect composite:
+                        Collect(composite.Effects, names, ref all, entity, domain, currentStage, seen);
+                        break;
+                    case ForEachEffect nested:
+                        Collect(nested.Body, names, ref all, entity, domain, currentStage, seen);
+                        break;
+                    case InvokeActionEffect { TargetRelationship: null } invoke:
+                        var target = DomainAnalysis.FindAction(entity, invoke.ActionName, currentStage);
+                        if (target is null || !seen.Add(target)) {
+                            all = true;
+                            break;
+                        }
+                        Collect(target.Effects, names, ref all, entity, domain, currentStage, seen);
+                        seen.Remove(target);
+                        break;
+                    case InvokeActionEffect or ForEachInvokeEffect or CreateEntityInstance
+                        or CreateEntityInRelationshipEffect or StageTransitionEffect:
+                        all = true;
+                        break;
+                    default:
+                        all = true;
+                        break;
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sound loop transfer (#863): compute the loop fixpoint for the properties the body can write and merge the
+    /// entry environment into it, so zero iterations keeps the entry facts and any later iteration is judged
+    /// against every value it can carry. A body that can write an unknown property, or a fixpoint that does not
+    /// settle in a few rounds, widens the written properties to their declared constraints. The body is then
+    /// walked once on the fixpoint with the real flow so its postconditions carry the sound values.</summary>
+    private static void ApplyLoop(
+        ForEachEffect loop, Entity entity, Action action,
+        Dictionary<string, AbstractValue> env,
+        IReadOnlyDictionary<string, AbstractValue>? paramEnv,
+        HashSet<Action> visited, List<EffectPostcondition> result, WalkTrust flow, Domain domain,
+        string? currentStage, DomainGuardAxes axes) {
+        var writes = CollectLoopWrites(loop.Body, entity, domain, currentStage);
+        var header = CloneEnv(env);
+        if (writes.AllWrites) {
+            RefreshToDeclared(header, entity);
+        }
+        else if (writes.Names.Count > 0) {
+            const int MaxFixpointRounds = 4;
+            for (var round = 0; ; round++) {
+                var bodyOut = CloneEnv(header);
+                ApplyScratchEffects(loop.Body, entity, action, bodyOut, paramEnv, visited, flow, domain, currentStage, axes);
+                var next = CloneEnv(header);
+                var changed = false;
+                foreach (var name in writes.Names) {
+                    if (!next.TryGetValue(name, out var current) || !bodyOut.TryGetValue(name, out var after))
+                        continue;
+                    var joined = SoundArm(current, name, entity).Join(SoundArm(after, name, entity));
+                    if (!SameAbstractValue(current, joined)) changed = true;
+                    next[name] = joined;
+                }
+                if (!changed) {
+                    header = next;
+                    break;
+                }
+                if (round >= MaxFixpointRounds) {
+                    foreach (var name in writes.Names) {
+                        if (!next.ContainsKey(name)) continue;
+                        var prop = entity.Properties.FirstOrDefault(p =>
+                            string.Equals(p.Name, name, StringComparison.Ordinal));
+                        if (prop is not null) next[name] = AbstractValue.From(prop.Constraints);
+                    }
+                    header = next;
+                    break;
+                }
+                header = next;
+            }
+        }
+
+        var bodyEnv = CloneEnv(header);
+        ApplyEffects(loop.Body, entity, action, bodyEnv, paramEnv, visited, result, flow, domain, currentStage, axes);
+        foreach (var key in env.Keys.ToList()) env.Remove(key);
+        foreach (var (key, value) in header) env[key] = value;
+        DropAllRelations(env);
+    }
+
+    /// <summary>Steps effects on a temporary environment with a scratch flow so the real outcome and flow are
+    /// touched only by the final loop/entry walk.</summary>
+    private static void ApplyScratchEffects(
+        IReadOnlyList<Effect> effects, Entity entity, Action action,
+        Dictionary<string, AbstractValue> env,
+        IReadOnlyDictionary<string, AbstractValue>? paramEnv,
+        HashSet<Action> visited, WalkTrust parentFlow, Domain domain, string? currentStage,
+        DomainGuardAxes axes) {
+        var scratchFlow = new WalkTrust(action, parentFlow.PreconditionGuardsOnly, parentFlow.Cache) { Trusted = false };
+        var scratchVisited = new HashSet<Action>(visited, ReferenceEqualityComparer.Instance);
+        var scratchResult = new List<EffectPostcondition>();
+        ApplyEffects(effects, entity, action, env, paramEnv, scratchVisited, scratchResult, scratchFlow, domain, currentStage, axes);
+    }
+
+    /// <summary>Steps the target stage's entry block on the caller's environment after a transition; the entry
+    /// assigns rewrite this instance's properties. Only this action's effects produce postconditions, so the
+    /// entry block runs against a scratch result and flow.</summary>
+    private static void ApplyStageEntry(
+        StageTransitionEffect transition, Entity entity, Action action,
+        Dictionary<string, AbstractValue> env,
+        IReadOnlyDictionary<string, AbstractValue>? paramEnv,
+        HashSet<Action> visited, WalkTrust flow, Domain domain, DomainGuardAxes axes) {
+        var target = entity.Stages.FirstOrDefault(s =>
+            string.Equals(s.Name, transition.TargetStage.StageName, StringComparison.Ordinal));
+        if (target is null || target.OnEntryEffects.Count == 0) return;
+        ApplyScratchEffects(target.OnEntryEffects, entity, action, env, paramEnv, visited, flow, domain,
+            transition.TargetStage.StageName, axes);
+    }
+
+    /// <summary>Resets every tracked property to its declared constraints, dropping any guard or flow fact a
+    /// callee, handler or transition may have invalidated.</summary>
+    private static void RefreshToDeclared(Dictionary<string, AbstractValue> env, Entity entity) {
+        foreach (var key in env.Keys.ToList()) {
+            var prop = entity.Properties.FirstOrDefault(p =>
+                string.Equals(p.Name, key, StringComparison.Ordinal));
+            env[key] = prop is null ? AbstractValue.Unknown : AbstractValue.From(prop.Constraints);
+        }
+    }
+
+    private static bool SameAbstractValue(AbstractValue left, AbstractValue right) =>
+        ReferenceEquals(left, right)
+        || (left.Unsatisfiable == right.Unsatisfiable && left.Constraints.SequenceEqual(right.Constraints));
 
     /// <summary>Records each initializer's value, evaluated in the creator's scope as
     /// <see cref="InferValue"/> evaluates it (no domain, so a navigation stays Unknown), under the walk's

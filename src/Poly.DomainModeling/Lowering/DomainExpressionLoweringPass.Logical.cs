@@ -153,10 +153,13 @@ public sealed partial class DomainExpressionLoweringPass {
     }
 
     private bool IsOptionalBoolean(DomainExpression expr) {
-        if (expr is RelationshipNavigation navigation)
-            expr = PathLeaf(navigation) ?? expr;
-        return _analysis.GetMetadata<TypedExpressionMetadata>(expr) is { Type: { Optional: true, Definition: { } definition } }
-            && Poly.DomainModeling.Meaning.DomainTypeSystem.WordOf(definition) is "Boolean";
+        if (_analysis.GetMetadata<TypedExpressionMetadata>(expr) is { Type: { Optional: true, Definition: { } definition } }
+            && Poly.DomainModeling.Meaning.DomainTypeSystem.WordOf(definition) is "Boolean")
+            return true;
+        if (expr is RelationshipNavigation navigation && PathLeaf(navigation) is { } leaf)
+            return _analysis.GetMetadata<TypedExpressionMetadata>(leaf) is { Type: { Optional: true, Definition: { } leafDefinition } }
+                && Poly.DomainModeling.Meaning.DomainTypeSystem.WordOf(leafDefinition) is "Boolean";
+        return false;
     }
 
     /// <summary>

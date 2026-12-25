@@ -80,14 +80,25 @@ public sealed partial class DomainExpressionLoweringPass {
         var leftPresence = PresenceOf(leftPath, _currentSubject);
         if (PathTarget(leftPath, out var targetEntity, out var targetSubject)
             && RightResolvesInTargetScope(comparison.Right, targetEntity)) {
+            var hopPresence = HopPresence(leftPath, _currentSubject);
             var rightPass = EntityPass(targetEntity!.Name);
             // Both operands answer absent while the hop is unlinked (#936): the right
             // operand's target-scope reads share the left path's hop guards.
-            rightPass._subjectPresence = HopPresence(leftPath, _currentSubject).Guard;
+            rightPass._subjectPresence = hopPresence.Guard;
             var right = enumTarget is { } target
                 ? rightPass.AdaptTo(comparison.Right, target, targetSubject)
                 : rightPass.LowerExpression(comparison.Right, targetSubject);
             var rightPresence = rightPass.PresenceOf(comparison.Right, targetSubject, targetEntity.Name);
+            if (right.Statements.Count > 0 && hopPresence.Guard is { } hopGuard) {
+                // Hoisted statements (a quantifier loop, sum) must not run while the hop is
+                // unlinked; the result defaults false exactly as the guarded predicate did.
+                var t = _names.Next("t");
+                var thenBlock = new Block([.. right.Statements, new Assignment(t, right.Value)], right.Variables);
+                right = new LoweredExpression(
+                    [new Assignment(t, new Constant(false)), new IfStatement(hopGuard, thenBlock)],
+                    [t], t);
+                rightPresence = ValuePresence.Present;
+            }
             return LowerComparisonOperands(
                 comparison, leftPath, left, comparison.Right, right, leftPresence, rightPresence, rightPass);
         }

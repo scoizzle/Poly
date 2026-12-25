@@ -243,6 +243,10 @@ internal static class ConstraintCheckWriter {
                             CreatePresence(),
                             new Constant($"'{prop.Name}' must equal {eq.ExpectedValue}.")));
                     break;
+
+                // A create-time mint marker, not a value guard.
+                case PrefixedConstraint:
+                    break;
             }
         }
 
@@ -292,6 +296,8 @@ internal static class ConstraintCheckWriter {
         "marker: the default feeds requiredness and default lowering, not a guard");
     private static readonly Coverage RelationalCoverage = Coverage.NoGuard(
         "marker: an analysis-derived relation between two properties (#367 A-6); policies lower the guard, not this fact");
+    private static readonly Coverage PrefixedCoverage = Coverage.NoGuard(
+        "marker: a create-time minted identity; the Create factory mints the value and no value guard exists");
 
     /// <summary>
     /// Every coverage row, one per <see cref="Constraint"/> record, derived from the exhaustive
@@ -323,6 +329,7 @@ internal static class ConstraintCheckWriter {
             UniqueConstraint => UniqueCoverage,
             OptionalConstraint => OptionalCoverage,
             DefaultValueConstraint => DefaultValueCoverage,
+            PrefixedConstraint => PrefixedCoverage,
             RelationalConstraint => RelationalCoverage,
         };
     }

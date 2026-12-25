@@ -271,6 +271,8 @@ internal static class GuardClosedProperties {
                 return equality.ExpectedValue is null ? "an equality to null has no guard" : null;
             case OptionalConstraint or DefaultValueConstraint or UniqueConstraint:
                 return null; // optionality is requiredness; default is a writer; unique is storage-owned
+            case PrefixedConstraint:
+                return "a prefixed identity is minted at create and has no guard-closed proof";
             case RelationalConstraint:
                 return "a relational constraint depends on another property's value";
             default:

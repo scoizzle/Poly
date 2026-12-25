@@ -278,7 +278,7 @@ public sealed class RoundTripMatrixTests {
     [Test]
     public async Task Matrix_IsLarge_AndEveryDimensionHasCells() {
         var cells = RoundTripMatrixCells.All;
-        await Assert.That(cells.Count).IsEqualTo(331);
+        await Assert.That(cells.Count).IsEqualTo(332);
         var expected = new Dictionary<string, int> {
             ["nav"] = 16,
             ["keyword-target"] = 200,
@@ -288,7 +288,7 @@ public sealed class RoundTripMatrixTests {
             ["quantifier"] = 6,
             ["subscription"] = 5,
             ["effect"] = 17,
-            ["constraint"] = 10,
+            ["constraint"] = 11,
             ["annotation"] = 10,
             ["optionality"] = 3,
             ["designation"] = 4,

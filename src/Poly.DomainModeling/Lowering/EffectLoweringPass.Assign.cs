@@ -134,7 +134,7 @@ public sealed partial class EffectLoweringPass {
                 case PatternConstraint:
                     return false;
                 // Markers, not checks: they decide requiredness/defaults, never a guard.
-                case DefaultValueConstraint or OptionalConstraint or UniqueConstraint:
+                case DefaultValueConstraint or OptionalConstraint or UniqueConstraint or PrefixedConstraint:
                     break;
                 default:
                     return false;

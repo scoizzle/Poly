@@ -685,3 +685,10 @@ X	ladder:Core:ResolveOnParseStack#5/Core:ResolveOnParseStack#6	exclusive branche
 X	off:T:Constraints:ParseBounds#2:eof	the site fires only on a second bound, a number or a minus sign
 X	off:T:Constraints:ParseBounds#2:kw	the site fires only on a second bound, a number or a minus sign
 X	off:T:Constraints:ParseBounds#2:str	the site fires only on a second bound, a number or a minus sign
+E	site:Constraints:ParseConstraint#11	Constraints:ParseConstraint#11	-	domain A\nX: entity {\n  N: Text prefixed(5)\n}	GrammarException @3:20 off=-1 len=0 :: Expected StringLiteral, got '5' (Number)
+E	site:Constraints:ParseConstraint#12	Constraints:ParseConstraint#12	-	domain A\nX: entity {\n  N: Text prefixed("p_"\n}	GrammarException @4:1 off=-1 len=0 :: Expected RParen, got '}' (RBrace)
+E	site:Constraints:ParseConstraint#13	Constraints:ParseConstraint#13	-	domain A\nX: entity {\n  N: Text prefixed("")\n}	GrammarException @4:1 off=-1 len=0 :: prefixed("") requires a non-empty prefix.
+E	ladder:Constraints:ParseConstraint#11/Constraints:ParseConstraint#12	Constraints:ParseConstraint#11	Constraints:ParseConstraint#12	domain A\nX: entity {\n  N: Text prefixed(5\n}	GrammarException @3:20 off=-1 len=0 :: Expected StringLiteral, got '5' (Number)
+E	ladder:Constraints:ParseConstraint#12/Constraints:ParseConstraint#13	Constraints:ParseConstraint#12	Constraints:ParseConstraint#13	domain A\nX: entity {\n  N: Text prefixed(""\n}	GrammarException @4:1 off=-1 len=0 :: Expected RParen, got '}' (RBrace)
+R	ladder:Constraints:ParseConstraint#11/Constraints:ParseConstraint#12	domain A\nX: entity {\n  N: Text prefixed("p_"\n}	GrammarException @4:1 off=-1 len=0 :: Expected RParen, got '}' (RBrace)
+R	ladder:Constraints:ParseConstraint#12/Constraints:ParseConstraint#13	domain A\nX: entity {\n  N: Text prefixed("")\n}	GrammarException @4:1 off=-1 len=0 :: prefixed("") requires a non-empty prefix.

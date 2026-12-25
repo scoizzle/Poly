@@ -312,7 +312,8 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     /// <c>optional</c>); otherwise a required property is Required and an optional one Optional.
     /// </summary>
     internal static CreateSlotKind SlotKindFor(Property property) =>
-        property.Constraints.Any(static c => c is DefaultValueConstraint) ? CreateSlotKind.Defaulted
+        property.Constraints.Any(static c => c is PrefixedConstraint) ? CreateSlotKind.Generated
+        : property.Constraints.Any(static c => c is DefaultValueConstraint) ? CreateSlotKind.Defaulted
         : IsRequired(property) ? CreateSlotKind.Required
         : CreateSlotKind.Optional;
 

@@ -114,19 +114,22 @@ public sealed partial class MinimalApiGenerator {
     private IReadOnlyList<CreateSlot> GetRequiredScalarSlots(Entity entity) =>
         [.. GetCreateSlots(entity).Where(s => s is { Shape: CreateSlotShape.Scalar, Kind: CreateSlotKind.Required })];
 
-    /// <summary>Every scalar create slot: Required, Defaulted and Optional. These are the create DTO's members
-    /// (#588) — a Defaulted member's null takes the authored default, an Optional member's null is stored.</summary>
+    /// <summary>Every caller-supplied scalar create slot: Required, Defaulted and Optional. These are the create DTO's members
+    /// (#588) — a Defaulted member's null takes the authored default, an Optional member's null is stored. A Generated
+    /// slot is minted by Create and never travels on the transport contract.</summary>
     private IReadOnlyList<CreateSlot> GetScalarSlots(Entity entity) =>
-        [.. GetCreateSlots(entity).Where(s => s.Shape == CreateSlotShape.Scalar)];
+        [.. GetCreateSlots(entity).Where(s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })];
 
-    /// <summary>True when the entity's POST body carries at least one member: any scalar create slot, or a
-    /// Required link. False means the route takes no body at all: a record with no members is a parameter no
+    /// <summary>True when the entity's POST body carries at least one member: any caller-supplied scalar create slot,
+    /// or a Required link. False means the route takes no body at all: a record with no members is a parameter no
     /// client can set, and emitting it undeclared is a compile error (#641).</summary>
     internal static bool HasCreateDto(Entity entity, IReadOnlyList<CreateSlot> slots) =>
-        slots.Any(s => s.Shape == CreateSlotShape.Scalar) || slots.Any(IsRequiredLink);
+        slots.Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })
+        || slots.Any(IsRequiredLink);
 
     private bool HasCreateDto(Entity entity) =>
-        GetCreateSlots(entity).Any(s => s.Shape == CreateSlotShape.Scalar) || GetRequiredLinkSlots(entity).Count > 0;
+        GetCreateSlots(entity).Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })
+        || GetRequiredLinkSlots(entity).Count > 0;
 
     /// <summary>A Required link: a Required singular-navigation create slot, which the POST body carries as the target's key.</summary>
     internal static bool IsRequiredLink(CreateSlot slot) =>
@@ -149,6 +152,8 @@ public sealed partial class MinimalApiGenerator {
         bool passAllScalars = false) {
         var args = new Dictionary<string, Node>(StringComparer.Ordinal);
         foreach (var slot in GetCreateSlots(entity)) {
+            if (slot.Kind == CreateSlotKind.Generated)
+                continue;
             if (link is not null && IsRequiredLink(slot)) {
                 args[ToCamelCase(slot.Name)] = link(slot);
                 continue;

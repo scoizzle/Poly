@@ -370,6 +370,41 @@ public class ReviewCommandTests {
         await Assert.That(JsonNode.Parse(run.Out)!["references"]!.AsArray().Count).IsEqualTo(1).Because(run.Out);
     }
 
+    // refs binds only names that can carry the symbol and formats only candidates that can match; these are the forms
+    // that do not carry the symbol's own name.
+    [Test]
+    public async Task Refs_FormsWithoutTheSymbolsName_StillResolveAndReport() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "a.cs", """
+            using Alias = Demo.Foo;
+            namespace Demo;
+            public class Foo { }
+            public class U {
+                public void M(int? limit = null) {
+                    var made = Make();
+                    Alias other = made;
+                }
+                private static Foo Make() => new();
+            }
+            """);
+
+        var type = Run(["refs", "Foo", file, "--format", "json"]);
+        await Assert.That(type.Exit).IsEqualTo(0).Because(type.Err);
+        var typeLines = JsonNode.Parse(type.Out)!["references"]!.AsArray()
+            .Where(static hit => (string)hit!["kind"]! == "type").Select(static hit => (int)hit!["line"]!).ToList();
+        await Assert.That(typeLines).Contains(6).Because(type.Out);
+        await Assert.That(typeLines).Contains(7).Because(type.Out);
+
+        var keyword = Run(["refs", "string", file, "--format", "json"]);
+        await Assert.That(keyword.Exit).IsEqualTo(0).Because(keyword.Err);
+        await Assert.That((string)JsonNode.Parse(keyword.Out)!["symbolKind"]!).IsEqualTo("NamedType");
+
+        var parameter = Run(["refs", "int? limit = null", file, "--format", "json"]);
+        await Assert.That(parameter.Exit).IsEqualTo(0).Because(parameter.Err);
+        await Assert.That(JsonNode.Parse(parameter.Out)!["references"]!.AsArray()
+            .Any(static hit => (string)hit!["kind"]! == "declaration" && (int)hit["line"]! == 5)).IsTrue().Because(parameter.Out);
+    }
+
     [Test]
     public async Task Refs_Constructor_ReportsObjectCreationCallSite() {
         var dir = HostingTestSupport.TempDir();

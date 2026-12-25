@@ -2657,7 +2657,7 @@ part book Qty (to-one hops, control) | create = ok
 part book Qty (to-one hops, control) | invoke = ok
 part book Qty (to-one hops, control) | call = ok
 part book Qty (to-one hops, control) | return = n/a
-part book Qty (to-one hops, control) | form == = DMSEM005
+part book Qty (to-one hops, control) | form == = ok
 part book Qty (to-one hops, control) | == form = ok
 part book Qty (to-one hops, control) | match arm = ok
 part book Qty (to-one hops, control) | entry = ok
@@ -2669,7 +2669,7 @@ p book Qty (binder hops) | create = ok
 p book Qty (binder hops) | invoke = ok
 p book Qty (binder hops) | call = ok
 p book Qty (binder hops) | return = n/a
-p book Qty (binder hops) | form == = DMSEM005
+p book Qty (binder hops) | form == = ok
 p book Qty (binder hops) | == form = ok
 p book Qty (binder hops) | match arm = ok
 p book Qty (binder hops) | entry = n/a

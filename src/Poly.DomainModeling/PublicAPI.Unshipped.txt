@@ -3477,6 +3477,9 @@ Poly.DomainModeling.Compile.DomainSession.Compile(Poly.DomainModeling.Ontology.D
 Poly.DomainModeling.Compile.DomainSession.LowerToCatalog(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> (System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! Module, Poly.DomainModeling.Compile.ArtifactCatalog! Catalog)
 Poly.DomainModeling.Compile.DomainSession.RequireCoreLoaded() -> void
 static Poly.DomainModeling.Compile.DomainElementPath.Resolve(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Node! node) -> string!
+static Poly.DomainModeling.Compile.DomainElementPath.Index(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.DomainModeling.Compile.DomainElementPath.Paths!
+Poly.DomainModeling.Compile.DomainElementPath.Paths
+Poly.DomainModeling.Compile.DomainElementPath.Paths.Resolve(Poly.AbstractSyntax.Node! node) -> string!
 static Poly.DomainModeling.Compile.DomainSession.RegisterCatalogReferenceReport(Poly.DomainModeling.Compile.ArtifactCatalog! catalog, Poly.DomainModeling.Ontology.Domain! domain, string! producer) -> void
 *REMOVED*Poly.DomainModeling.Lowering.DomainToCSharpExporter
 *REMOVED*Poly.DomainModeling.Lowering.DomainToCSharpExporter.DomainToCSharpExporter() -> void
@@ -4973,6 +4976,9 @@ static Poly.DomainModeling.Compile.ArtifactContribution.operator !=(Poly.DomainM
 static Poly.DomainModeling.Compile.ArtifactContribution.operator ==(Poly.DomainModeling.Compile.ArtifactContribution? left, Poly.DomainModeling.Compile.ArtifactContribution? right) -> bool
 Poly.DomainModeling.Compile.LoweringProvenance
 Poly.DomainModeling.Compile.LoweringProvenance.TryResolve(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module, Poly.AbstractSyntax.Node! node, out string! elementPath, out Poly.AbstractSyntax.SourceLocation? location) -> bool
+Poly.DomainModeling.Compile.LoweringProvenance.Index(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module) -> Poly.DomainModeling.Compile.LoweringProvenance.ModuleIndex!
+Poly.DomainModeling.Compile.LoweringProvenance.ModuleIndex
+Poly.DomainModeling.Compile.LoweringProvenance.ModuleIndex.TryResolve(Poly.AbstractSyntax.Node! node, out string! elementPath, out Poly.AbstractSyntax.SourceLocation? location) -> bool
 Poly.DomainModeling.Compile.CompiledDomain.LoweringProvenance.get -> Poly.DomainModeling.Compile.LoweringProvenance!
 const Poly.DomainModeling.Queries.DocumentExportArtifact.JsonSchemaType = "json-schema" -> string!
 const Poly.DomainModeling.Queries.DocumentExportArtifact.JsonLdType = "json-ld" -> string!

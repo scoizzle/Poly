@@ -322,15 +322,17 @@ public static class DomainSessionEmitExtensions {
         AnalysisResult analysis,
         LoweringProvenance provenance) {
         catalog.DeclareType(VmAnalysisReportType, mayPointAt: []);
+        LoweringProvenance.ModuleIndex? index = null;
+        DomainElementPath.Paths? paths = null;
         var findings = analysis.Diagnostics
             .Select(d => {
-                if (provenance.TryResolve(module, d.Node, out var elementPath, out var location))
+                if ((index ??= provenance.Index(module)).TryResolve(d.Node, out var elementPath, out var location))
                     return new AnalysisFinding(d.Code, d.Severity, d.Message, elementPath, location);
                 return new AnalysisFinding(
                     d.Code,
                     d.Severity,
                     d.Message,
-                    DomainElementPath.Resolve(domain, d.Node));
+                    (paths ??= DomainElementPath.Index(domain)).Resolve(d.Node));
             })
             .ToArray();
         catalog.Register(new Artifact(

@@ -179,9 +179,13 @@ internal sealed class AnalyzeQueries(params IEnumerable<ISourcePackageFrontEnd> 
             .Select(static entry => (entry.Document, entry.Member))
             .ToHashSet();
         // Contract fields are additional members the join searched in this package's own documents.
-        var extraMembers = joined.Coverage
-            .Where(entry => entry.Member is not null && entry.Document is not null && ownDocuments.Contains(entry.Document))
-            .Select(static entry => (entry.Document, entry.Member))
+        var extraMembers = joined.SearchedMembers
+            .Where(member => ownDocuments.Contains(member.Document))
+            .Select(static member => (member.Document, member.Member))
+            .Concat(joined.Coverage
+                .Where(entry => entry.Member is not null && entry.Document is not null
+                    && ownDocuments.Contains(entry.Document))
+                .Select(static entry => (entry.Document!, entry.Member!)))
             .Where(pair => !known.Contains(pair))
             .Distinct()
             .Count();

@@ -1,8 +1,95 @@
+using Poly.Extensions.CSharp.Roslyn;
 using Poly.Extensions.Ingestion;
+using Poly.Extensions.PlSql;
+using Poly.Hosting.Analyze;
+using Poly.Hosting.Conversions;
+using Poly.Tests.Hosting;
 
 namespace Poly.Tests.Ingestion;
 
 public class ContractCoverageTotalsTests {
+    private static void Write(string root, string relative, string text) {
+        var path = Path.Combine(root, relative);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, text);
+    }
+
+    [Test]
+    public async Task MergeContract_CountsMappedCleanAndUnmappedConsumerProperties_ButNoProviderFields() {
+        var root = HostingTestSupport.TempDir();
+        Write(root, "consumer/Rec.cs", """
+            namespace Demo {
+                [System.AttributeUsage(System.AttributeTargets.Property)]
+                public sealed class MaxLengthAttribute : System.Attribute {
+                    public MaxLengthAttribute(int length) { Length = length; }
+                    public int Length;
+                }
+                public class Rec {
+                    [MaxLength(20)] public string Name { get; set; } = "";
+                    public long Id { get; set; }
+                    public int Count { get; set; }
+                }
+            }
+            """);
+        Write(root, "schema.sql", """
+            CREATE TABLE odpt.rec (
+              id NUMBER NOT NULL,
+              name VARCHAR2(20) NOT NULL,
+              other VARCHAR2(10)
+            );
+            """);
+        Write(root, "map.json", """
+            {"version":1,"contracts":[
+              {"csharp":"Demo.Rec.Id","column":"odpt.rec.id"},
+              {"csharp":"Demo.Rec.Name","column":"odpt.rec.name"}]}
+            """);
+        Write(root, "provider/pkg.pkb", """
+            CREATE OR REPLACE PACKAGE BODY PKG IS
+              PROCEDURE PROC IS
+                v odpt.rec.id%TYPE;
+                x odpt.rec.other%TYPE;
+              BEGIN
+                NULL;
+              END;
+            END PKG;
+            /
+            """);
+        var queries = new AnalyzeQueries(new RoslynCSharpFrontEnd(), new PlSqlPackageFrontEnd());
+        var consumerPath = Path.Combine(root, "consumer");
+        var plain = await queries.RunAsync(
+            new PackageInput(consumerPath) { Language = PackageInput.CSharp }, new AnalyzeFilter(), default);
+        var merged = await queries.RunAsync(
+            new PackageInput(consumerPath) {
+                Language = PackageInput.CSharp,
+                Schemas = [Path.Combine(root, "schema.sql")],
+                AllowSchemas = true,
+            },
+            new AnalyzeFilter(), default,
+            new AnalyzeOptions(
+                [new PackageInput(Path.Combine(root, "provider")) {
+                    Language = PackageInput.PlSql,
+                    Schemas = [Path.Combine(root, "schema.sql")],
+                    AllowSchemas = true,
+                }],
+                ContractPath: Path.Combine(root, "map.json")));
+
+        var plainTotals = plain.Result.Totals;
+        var totals = merged.Result.Totals;
+        await Assert.That(plainTotals.Members).IsNotNull();
+        await Assert.That(totals.Members).IsEqualTo(plainTotals.Members + 3)
+            .Because("all three consumer contract properties were searched, mapped or not");
+        await Assert.That(totals.MembersCovered).IsEqualTo(totals.Members - 1)
+            .Because("only the unmapped Count property is uncovered; mapped clean fields are covered");
+        await Assert.That(merged.Result.Coverage.Entries
+                .Where(static entry => entry.Construct == "contract-property")
+                .Select(static entry => entry.Member).SequenceEqual(["Demo.Rec.Count"])).IsTrue();
+        await Assert.That(merged.Result.Coverage.Entries.Any(static entry =>
+            entry.Construct.StartsWith("contract-provider:", StringComparison.Ordinal))).IsTrue()
+            .Because("the provider declaration stays in the ledger without entering consumer totals");
+        await Assert.That(totals.Members).IsEqualTo(plainTotals.Members + 3)
+            .Because("provider fields are excluded from consumer member totals");
+    }
+
     [Test]
     public async Task MergedProviderEntries_DoNotCountTowardConsumerDocumentsOrMembers_ButConsumerContractMembersDo() {
         var package = new SourcePackage("consumer", "csharp", "/work/consumer", null, [

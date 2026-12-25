@@ -11,10 +11,22 @@ public sealed record DataContractJoinRequest(
     IReadOnlyList<ContractFieldFact>? SchemaFields = null,
     bool SchemaProvided = false);
 
+/// <summary>A consumer contract member the join searched: its document and qualified member identity.</summary>
+public sealed record DataContractSearchedMember(string Document, string Member) {
+    public string Document { get; } = PackagePath.Normalize(Required(Document, nameof(Document)));
+    public string Member { get; } = Required(Member, nameof(Member));
+
+    private static string Required(string? value, string name) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(value, name);
+        return value;
+    }
+}
+
 public sealed record DataContractJoinResult(
     IReadOnlyList<DataContractFact> Facts,
     IReadOnlyList<AnalysisFinding> Findings,
-    IReadOnlyList<CoverageLedgerEntry> Coverage);
+    IReadOnlyList<CoverageLedgerEntry> Coverage,
+    IReadOnlyList<DataContractSearchedMember> SearchedMembers);
 
 /// <summary>
 /// Joins explicit data-contract map edges to C# property fields, Oracle schema columns and PL/SQL
@@ -331,7 +343,18 @@ public static class DataContractJoin {
             .ThenBy(static entry => entry.Code, StringComparer.Ordinal)
             .ThenBy(static entry => entry.Member, StringComparer.Ordinal)
             .ToList();
-        return new DataContractJoinResult(orderedFacts, findings, orderedCoverage);
+        var consumerDocuments = consumer.Package.Documents.Select(static document => document.Path)
+            .ToHashSet(StringComparer.Ordinal);
+        var searchedMembers = localOwned
+            .Select(static item => item.Fact)
+            .Where(fact => fact.Span is not null && consumerDocuments.Contains(fact.Span.Document))
+            .Select(static fact => new DataContractSearchedMember(
+                fact.Span!.Document, fact.Field.Origin.Member ?? fact.Field.Name))
+            .Distinct()
+            .OrderBy(static member => member.Document, StringComparer.Ordinal)
+            .ThenBy(static member => member.Member, StringComparer.Ordinal)
+            .ToList();
+        return new DataContractJoinResult(orderedFacts, findings, orderedCoverage, searchedMembers);
     }
 
     private static List<OwnedField> CollectFields(DataContractJoinRequest request) {

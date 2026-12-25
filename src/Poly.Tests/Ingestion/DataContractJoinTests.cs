@@ -342,6 +342,16 @@ public class DataContractJoinTests {
         await Expect("nullability-unknown", "contract-property", 6, "Ns.Type.NullabilityUnknownLocal");
         await ExpectProvider("nullability-unknown", "contract-provider:Demo:contract-column");
         await Assert.That(joined.Coverage.Any(static entry => entry.Span == CSharpSpan(8))).IsFalse();
+        await Assert.That(joined.SearchedMembers.Select(static member => (member.Document, member.Member)).SequenceEqual([
+            ("src/T.cs", "Ns.Type.Agreement"),
+            ("src/T.cs", "Ns.Type.LengthUnknown"),
+            ("src/T.cs", "Ns.Type.LocalUnsupported"),
+            ("src/T.cs", "Ns.Type.NullabilityUnknownLocal"),
+            ("src/T.cs", "Ns.Type.NullabilityUnknownRemote"),
+            ("src/T.cs", "Ns.Type.NumericLengthUnknown"),
+            ("src/T.cs", "Ns.Type.RemoteUnsupported"),
+            ("src/T.cs", "Ns.Type.TypeUnknown"),
+        ])).IsTrue();
     }
 
     [Test]
@@ -373,6 +383,10 @@ public class DataContractJoinTests {
         await Assert.That(property.Code).IsEqualTo("unmapped-property");
         await Assert.That(property.Span).IsEqualTo(CSharpSpan(2));
         await Assert.That(property.Member).IsEqualTo("Ns.Type.Unmapped");
+        await Assert.That(joined.SearchedMembers.Select(static member => (member.Document, member.Member)).SequenceEqual([
+            ("src/T.cs", "Ns.Type.Mapped"),
+            ("src/T.cs", "Ns.Type.Unmapped"),
+        ])).IsTrue();
         var plsql = joined.Coverage.Single(static entry => entry.Construct == "contract-provider:Demo:contract-plsql");
         await Assert.That(plsql.Code).IsEqualTo("unmapped-percent-type");
         await Assert.That(plsql.Span).IsNull();

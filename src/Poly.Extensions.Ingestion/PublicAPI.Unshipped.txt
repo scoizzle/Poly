@@ -494,13 +494,27 @@ Poly.Extensions.Ingestion.DataContractJoinResult
 Poly.Extensions.Ingestion.DataContractJoinResult.<Clone>$() -> Poly.Extensions.Ingestion.DataContractJoinResult!
 Poly.Extensions.Ingestion.DataContractJoinResult.Coverage.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>!
 Poly.Extensions.Ingestion.DataContractJoinResult.Coverage.init -> void
-Poly.Extensions.Ingestion.DataContractJoinResult.DataContractJoinResult(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage) -> void
-Poly.Extensions.Ingestion.DataContractJoinResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage) -> void
+Poly.Extensions.Ingestion.DataContractJoinResult.DataContractJoinResult(System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage, System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractSearchedMember!>! SearchedMembers) -> void
+Poly.Extensions.Ingestion.DataContractJoinResult.Deconstruct(out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>! Facts, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>! Findings, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.CoverageLedgerEntry!>! Coverage, out System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractSearchedMember!>! SearchedMembers) -> void
 Poly.Extensions.Ingestion.DataContractJoinResult.Equals(Poly.Extensions.Ingestion.DataContractJoinResult? other) -> bool
 Poly.Extensions.Ingestion.DataContractJoinResult.Facts.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractFact!>!
 Poly.Extensions.Ingestion.DataContractJoinResult.Facts.init -> void
 Poly.Extensions.Ingestion.DataContractJoinResult.Findings.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.AnalysisFinding!>!
 Poly.Extensions.Ingestion.DataContractJoinResult.Findings.init -> void
+Poly.Extensions.Ingestion.DataContractJoinResult.SearchedMembers.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractSearchedMember!>!
+Poly.Extensions.Ingestion.DataContractJoinResult.SearchedMembers.init -> void
+Poly.Extensions.Ingestion.DataContractSearchedMember
+Poly.Extensions.Ingestion.DataContractSearchedMember.<Clone>$() -> Poly.Extensions.Ingestion.DataContractSearchedMember!
+Poly.Extensions.Ingestion.DataContractSearchedMember.DataContractSearchedMember(string! Document, string! Member) -> void
+Poly.Extensions.Ingestion.DataContractSearchedMember.Deconstruct(out string! Document, out string! Member) -> void
+Poly.Extensions.Ingestion.DataContractSearchedMember.Document.get -> string!
+Poly.Extensions.Ingestion.DataContractSearchedMember.Equals(Poly.Extensions.Ingestion.DataContractSearchedMember? other) -> bool
+Poly.Extensions.Ingestion.DataContractSearchedMember.Member.get -> string!
+override Poly.Extensions.Ingestion.DataContractSearchedMember.Equals(object? obj) -> bool
+override Poly.Extensions.Ingestion.DataContractSearchedMember.GetHashCode() -> int
+override Poly.Extensions.Ingestion.DataContractSearchedMember.ToString() -> string!
+static Poly.Extensions.Ingestion.DataContractSearchedMember.operator !=(Poly.Extensions.Ingestion.DataContractSearchedMember? left, Poly.Extensions.Ingestion.DataContractSearchedMember? right) -> bool
+static Poly.Extensions.Ingestion.DataContractSearchedMember.operator ==(Poly.Extensions.Ingestion.DataContractSearchedMember? left, Poly.Extensions.Ingestion.DataContractSearchedMember? right) -> bool
 Poly.Extensions.Ingestion.DataContractMap
 Poly.Extensions.Ingestion.DataContractMap.Edges.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Ingestion.DataContractMapEdge!>!
 Poly.Extensions.Ingestion.DataContractMap.IsColumnTarget(string! remoteIdentity) -> bool

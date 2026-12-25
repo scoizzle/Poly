@@ -1189,6 +1189,14 @@ typed `Policy` failure with the action's state rolled back on both hosts. Entity
 parameter-free: referencing an action parameter there is `DMSEM005`. An inline guard that names something both a
 parameter and an entity property (or navigation) is refused as ambiguous (`DMSEM007`); rename one.
 
+A bare `require Name` / `require not Name` whose name is not a defined policy but is a property declared in the
+entity body or an action parameter is the same inline guard (`Name` or `not Name`): a Boolean property or Boolean
+parameter guards on that value directly, while a non-Boolean one is a type error (`DMSEM003`, action require guard
+must be Boolean). A named policy with that name still takes precedence over a same-named action parameter.
+
+A navigation/relationship is wired through `create in`, `link` or `unlink`; `assign` cannot target it directly
+(`DMEFF001` names the relationship rule rather than claiming the property is missing).
+
 <!-- poly-verify: fragment:entity wrapper:policy-gate -->
 ```poly
 PositiveTotal: policy { Total > 0 }

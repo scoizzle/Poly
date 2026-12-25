@@ -269,6 +269,9 @@ jobs:
           # On top of the arena cap: peak 6.0 GB and 6.1 GB (two runs: 5,996 and 6,082 MB), lowest
           # available memory 8.8 and 8.7 GB, durations 4m29s and 3m50s against about 4m30s before.
           DOTNET_GCConserveMemory: '7'
+          # dotnet run applied this from src/Poly.Tests/Properties/launchSettings.json; started as a dll
+          # the reporter's ActivityListener is on, and the tracing tests that assert no listener fail.
+          TUNIT_DISABLE_HTML_REPORTER: 'true'
         run: |
           filter="$(scripts/test-shard-filter.sh '${{ matrix.shard }}')"
           echo "shard: ${{ matrix.shard }}"

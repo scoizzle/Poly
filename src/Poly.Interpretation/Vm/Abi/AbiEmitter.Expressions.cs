@@ -24,12 +24,8 @@ public static partial class AbiEmitter {
     private static readonly MethodInfo SyntaxCastHandleInfo =
         Ref.Method((Expression<Func<VmManagedObjectHeap, long, AstTypeDefinition, long>>)(
             (heap, handle, target) => SyntaxRuntime.CastHandle(heap, handle, target)));
-    private static readonly MethodInfo SyntaxTagInfo =
-        Ref.Method((Expression<Func<object?, AstTypeDefinition, object?>>)((value, type) => TagSyntax(value, type)));
     private static readonly MethodInfo SyntaxHasTypeInfo =
         Ref.Method((Expression<Func<object?, bool>>)(value => SyntaxRuntime.HasRecordedType(value)));
-    private static readonly MethodInfo SyntaxIsRuntimeTypeInfo =
-        Ref.Method((Expression<Func<object?, AstTypeDefinition, bool>>)((value, type) => SyntaxRuntime.IsRuntimeType(value, type)));
     private static readonly MethodInfo SyntaxTagHandleInfo =
         Ref.Method((Expression<Func<VmManagedObjectHeap, long, AstTypeDefinition, object?>>)(
             (heap, handle, type) => TagHandleSyntax(heap, handle, type)));
@@ -383,9 +379,9 @@ public static partial class AbiEmitter {
 
     private static Expression EmitLogicalAndCore(And and, Context ctx) {
         var ring = ctx.OpenRing();
-        var left = ctx.RingVar(ring.AddValue(TruthWord(and.LeftHandValue, CompileNode(and.LeftHandValue, ctx), ctx)));
+        var left = ctx.RingVar(ring.AddValue(TruthWord(and.LeftHandValue, CompileValue(and.LeftHandValue, ctx), ctx)));
 
-        var right = TruthWord(and.RightHandValue, CompileNode(and.RightHandValue, ctx), ctx);
+        var right = TruthWord(and.RightHandValue, CompileValue(and.RightHandValue, ctx), ctx);
 
         var result = Assign(ctx.RingVar(ring.Base),
             ring.Then(
@@ -404,9 +400,9 @@ public static partial class AbiEmitter {
 
     private static Expression EmitLogicalOrCore(Or or, Context ctx) {
         var ring = ctx.OpenRing();
-        var left = ctx.RingVar(ring.AddValue(TruthWord(or.LeftHandValue, CompileNode(or.LeftHandValue, ctx), ctx)));
+        var left = ctx.RingVar(ring.AddValue(TruthWord(or.LeftHandValue, CompileValue(or.LeftHandValue, ctx), ctx)));
 
-        var right = TruthWord(or.RightHandValue, CompileNode(or.RightHandValue, ctx), ctx);
+        var right = TruthWord(or.RightHandValue, CompileValue(or.RightHandValue, ctx), ctx);
 
         var result = Assign(ctx.RingVar(ring.Base),
             ring.Then(
@@ -435,7 +431,7 @@ public static partial class AbiEmitter {
     /// in-place shape, not a spill of a value form.</summary>
     private static Expression EmitNot(Not not, Context ctx) {
         var ring = ctx.OpenRing();
-        var slot = ring.AddValue(CompileNode(not.Value, ctx));
+        var slot = ring.AddValue(CompileValue(not.Value, ctx));
         var result = Assign(slot.Read,
             Condition(Equal(slot.Read, Constant(0L)), Constant(1L), Constant(0L)));
         return ring.Then(result);
@@ -446,7 +442,7 @@ public static partial class AbiEmitter {
     /// the frame word would negate the handle.</summary>
     private static Expression EmitUnaryMinus(UnaryMinus unaryMinus, Context ctx) {
         var ring = ctx.OpenRing();
-        var compiled = CompileNode(unaryMinus.Operand, ctx);
+        var compiled = CompileValue(unaryMinus.Operand, ctx);
         if (NullableValue(compiled, ctx) is { } nullable)
             return SpillToRing(Negate(LocalType.AsWordType(nullable)), ctx);
         if (HeapUnary(unaryMinus.Operand, compiled, Negate, "-", ctx) is { } heap)
@@ -474,7 +470,7 @@ public static partial class AbiEmitter {
     /// wide, so its complement is the 32-bit one, zero-extended into the word.</summary>
     private static Expression EmitBitwiseNot(BitwiseNot n, Context ctx) {
         var ring = ctx.OpenRing();
-        var compiled = CompileNode(n.Operand, ctx);
+        var compiled = CompileValue(n.Operand, ctx);
         if (NullableValue(compiled, ctx) is { } nullable)
             return SpillToRing(Not(LocalType.AsWordType(nullable)), ctx);
         if (HeapUnary(n.Operand, compiled, OnesComplement, "~", ctx) is { } heap)
@@ -516,7 +512,7 @@ public static partial class AbiEmitter {
     /// ring slot — an in-place shape, not a spill of a value form.</summary>
     private static Expression EmitPopCount(PopCount pc, Context ctx) {
         var ring = ctx.OpenRing();
-        var slot = ring.AddValue(CompileNode(pc.Operand, ctx));
+        var slot = ring.AddValue(CompileValue(pc.Operand, ctx));
         var call = Call(null, BitOperationsPopCount,
             Convert(slot.Read, typeof(ulong)));
         return ring.Then(Assign(slot.Read, Convert(call, typeof(long))));
@@ -824,34 +820,6 @@ public static partial class AbiEmitter {
         return result;
     }
 
-    private static IEnumerable<AstTypeDefinition> InterfaceClosure(
-        AstTypeDefinition concrete, AstTypeDefinition? contractInterface = null) {
-        var seen = new HashSet<ITypeDefinition>();
-        var list = new List<AstTypeDefinition>();
-        void VisitType(ITypeDefinition type) {
-            if (type is AstTypeDefinition ast) {
-                foreach (var implemented in ast.Interfaces)
-                    VisitInterface(implemented);
-                if (ast.BaseType is AstTypeDefinition baseType && baseType.Form != TypeDeclarationForm.Interface)
-                    VisitType(baseType);
-            }
-        }
-        void VisitInterface(ITypeDefinition type) {
-            if (type is not AstTypeDefinition ast || !seen.Add(ast))
-                return;
-            list.Add(ast);
-            foreach (var parent in ast.Interfaces)
-                VisitInterface(parent);
-        }
-        foreach (var implemented in concrete.Interfaces)
-            VisitInterface(implemented);
-        if (contractInterface is not null)
-            VisitInterface(contractInterface);
-        if (concrete.BaseType is AstTypeDefinition baseClass && baseClass.Form != TypeDeclarationForm.Interface)
-            VisitType(baseClass);
-        return list;
-    }
-
     private static int InheritanceDepth(AstTypeDefinition type) {
         var depth = 0;
         for (var current = type.BaseType as AstTypeDefinition; current is not null; current = current.BaseType as AstTypeDefinition)
@@ -1022,7 +990,7 @@ public static partial class AbiEmitter {
             return EmitSyntaxTypeIs(t, syntaxTarget, ctx);
 
         var ring = ctx.OpenRing();
-        var resultSlot = ring.AddValue(CompileNode(t.Operand, ctx));
+        var resultSlot = ring.AddValue(CompileValue(t.Operand, ctx));
 
         // The reader folds `x is T` to a primitive or named reference,
         // and analysis resolves the TypeIs node itself to bool — so resolve the target from
@@ -1086,7 +1054,7 @@ public static partial class AbiEmitter {
     /// A scalar operand is never a Syntax instance; an untagged bag fails closed at run time.</summary>
     private static Expression EmitSyntaxTypeIs(TypeIs t, AstTypeDefinition target, Context ctx) {
         var ring = ctx.OpenRing();
-        var operandSlot = ring.Add(CompileNode(t.Operand, ctx));
+        var operandSlot = ring.Add(CompileValue(t.Operand, ctx));
         var outSlot = ctx.Reserve();
         ctx.RingDepth = outSlot.RingSlot + 1;
         var steps = new List<Expression>();
@@ -1141,7 +1109,7 @@ public static partial class AbiEmitter {
                 $"Await operand '{await.Operand}' has no resolved CLR type.");
 
         var ring = ctx.OpenRing();
-        var slot = ring.AddValue(CompileNode(await.Operand, ctx));
+        var slot = ring.AddValue(CompileValue(await.Operand, ctx));
         // A reference awaitable (Task) or a boxed struct awaitable (ValueTask, custom)
         // both arrive as a heap handle; deref then convert to the awaitable type.
         var operandObj = Convert(
@@ -1201,7 +1169,7 @@ public static partial class AbiEmitter {
     /// bag's recorded Syntax type is assignable to T, otherwise the ABI null handle.</summary>
     private static Expression EmitSyntaxTypeAs(TypeAs t, AstTypeDefinition target, Context ctx) {
         var ring = ctx.OpenRing();
-        int slot = ring.Add(CompileNode(t.Operand, ctx));
+        int slot = ring.Add(CompileValue(t.Operand, ctx));
         var kind = ctx.RepresentationOf(t.Operand).Kind;
         if (kind == ValueRepresentationKind.StackScalar)
             return ring.Then(Assign(ctx.RingVar(slot), Constant(0L)));
@@ -1217,7 +1185,7 @@ public static partial class AbiEmitter {
     /// <see cref="InvalidCastException"/> at run time (as C# does).</summary>
     private static Expression EmitSyntaxTypeCast(TypeCast t, AstTypeDefinition target, Context ctx) {
         var ring = ctx.OpenRing();
-        int slot = ring.Add(CompileNode(t.Operand, ctx));
+        int slot = ring.Add(CompileValue(t.Operand, ctx));
         var kind = ctx.RepresentationOf(t.Operand).Kind;
         if (kind == ValueRepresentationKind.StackScalar)
             return ring.Then(Throw(
@@ -1240,7 +1208,7 @@ public static partial class AbiEmitter {
         if (targetType.IsValueType)
             throw new VmCompileRejectedException($"TypeAs target '{targetType}' is a value type.");
         var ring = ctx.OpenRing();
-        var slot = ring.AddValue(CompileNode(t.Operand, ctx));
+        var slot = ring.AddValue(CompileValue(t.Operand, ctx));
         return ring.Then(
             Assign(slot.Read,
                 Call(null, TypeAsAbiInfo, ctx.HeapLocal, slot.Read, Constant(targetType, typeof(Type)))));
@@ -1265,7 +1233,7 @@ public static partial class AbiEmitter {
             if (t.Operand is Constant { Value: null }
                 || targetForm.Kind == ValueRepresentationKind.HeapRef) {
                 var passthrough = ctx.OpenRing();
-                passthrough.AddValue(CompileNode(t.Operand, ctx));
+                passthrough.AddValue(CompileValue(t.Operand, ctx));
                 return Block(passthrough.Steps);
             }
             throw new VmCompileRejectedException(
@@ -1434,10 +1402,10 @@ public static partial class AbiEmitter {
         bool cached = ssb.Array is Variable receiver
             && ctx.TryArrayCache(receiver, out cachedArray)
             && cachedArray!.Type == typeof(long[]);
-        Value? arrSlot = cached ? null : ring.AddValue(CompileNode(ssb.Array, ctx));
-        var startSlot = ring.AddValue(CompileNode(ssb.StartValue, ctx));
-        var stepSlot = ring.AddValue(CompileNode(ssb.Step, ctx));
-        var limitSlot = ring.AddValue(CompileNode(ssb.Limit, ctx));
+        Value? arrSlot = cached ? null : ring.AddValue(CompileValue(ssb.Array, ctx));
+        var startSlot = ring.AddValue(CompileValue(ssb.StartValue, ctx));
+        var stepSlot = ring.AddValue(CompileValue(ssb.Step, ctx));
+        var limitSlot = ring.AddValue(CompileValue(ssb.Limit, ctx));
 
         // ABI-level strided set: the promoted local, or the heap array cast to long[].
         var arrObj = cached ? cachedArray! : RingCodec.LongArray(ctx.HeapLocal, arrSlot!.Value.Read);

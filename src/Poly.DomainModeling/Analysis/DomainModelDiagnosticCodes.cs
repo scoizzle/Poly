@@ -337,12 +337,6 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string RequiredToOneCycle = "DMREL006";
 
-    // Retired: nested invoke/create/transition now lower (session.Lower). Kept so
-    // historical messages remain identifiable; analysis no longer reports it.
-
-    /// Retired. Nested effects in Composite/Conditional lower to Syntax; they are not dropped.
-    public const string NestedDirectEffectDropped = "DMEFF006";
-
     /// Invoke quantifier/filter/relationship shape is invalid
     /// (e.g. any/all without a collection relationship, where on singular/self).
     public const string EffectInvokeShape = "DMEFF007";

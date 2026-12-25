@@ -6,11 +6,8 @@ public sealed record AnalyzerPassTelemetry(
 );
 
 public sealed record AnalysisTelemetry(
-    IReadOnlyList<AnalyzerPassTelemetry> Passes,
-    TimeSpan TotalElapsed
-) {
-    public static readonly AnalysisTelemetry Empty = new([], TimeSpan.Zero);
-}
+    IReadOnlyList<AnalyzerPassTelemetry> Passes
+);
 
 internal sealed class AnalysisTelemetryCollector {
     private readonly List<AnalyzerPassTelemetry> _passes = [];
@@ -18,6 +15,6 @@ internal sealed class AnalysisTelemetryCollector {
     public void RecordPass(string passName, TimeSpan elapsed) =>
         _passes.Add(new AnalyzerPassTelemetry(passName, elapsed));
 
-    public AnalysisTelemetry ToSnapshot(TimeSpan totalElapsed) =>
-        new([.. _passes], totalElapsed);
+    public AnalysisTelemetry ToSnapshot() =>
+        new([.. _passes]);
 }

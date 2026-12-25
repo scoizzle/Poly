@@ -108,20 +108,20 @@ public sealed class HttpFileGenerator {
 
     private void AppendEntitySection(StringBuilder sb, Entity entity, bool isRoot) {
         var store = GetStorageEntity(entity);
-        sb.AppendLine($"### ──────────── {Pluralize(entity.Name)} ────────────");
+        sb.AppendLine($"### ──────────── {Pluralizer.Pluralize(entity.Name)} ────────────");
         sb.AppendLine();
 
         if (isRoot) {
             var listRoute = RequireRoute(ApiRouteKind.List, entity);
             var detailRoute = RequireRoute(ApiRouteKind.Detail, entity);
-            sb.AppendLine($"### List all {Pluralize(ToCamelCase(entity.Name))}");
+            sb.AppendLine($"### List all {Pluralizer.Pluralize(DomainTypeMapping.ToCamelCase(entity.Name))}");
             sb.AppendLine($"GET {_baseUrl}{Materialize(listRoute)}");
             sb.AppendLine();
-            sb.AppendLine($"### Get {ToCamelCase(entity.Name)} by {(MinimalApiGenerator.RouteKeyFor(store).Property?.Name ?? "id")}");
+            sb.AppendLine($"### Get {DomainTypeMapping.ToCamelCase(entity.Name)} by {(MinimalApiGenerator.RouteKeyFor(store).Property?.Name ?? "id")}");
             sb.AppendLine($"GET {_baseUrl}{Materialize(detailRoute)}");
             sb.AppendLine();
             if (RouteFor(ApiRouteKind.Create, entity) is { } createRoute) {
-                sb.AppendLine($"### Create a new {ToCamelCase(entity.Name)}");
+                sb.AppendLine($"### Create a new {DomainTypeMapping.ToCamelCase(entity.Name)}");
                 sb.AppendLine($"POST {_baseUrl}{Materialize(createRoute)}");
                 var scalarProps = GetCreateScalarParams(entity)
                     .Select(p => entity.Properties.First(x => string.Equals(x.Name, p.Name, StringComparison.Ordinal)))
@@ -152,11 +152,11 @@ public sealed class HttpFileGenerator {
         if (!isRoot && RouteFor(ApiRouteKind.ChildList, entity) is { } childList) {
             var parent = childList.ParentEntity!;
             var keyExample = GetKeyExample(entity);
-            sb.AppendLine($"### List {Pluralize(ToCamelCase(entity.Name))} for {ToCamelCase(parent.Name)}");
+            sb.AppendLine($"### List {Pluralizer.Pluralize(DomainTypeMapping.ToCamelCase(entity.Name))} for {DomainTypeMapping.ToCamelCase(parent.Name)}");
             sb.AppendLine($"GET {_baseUrl}{Materialize(childList)}");
             sb.AppendLine();
             if (RouteFor(ApiRouteKind.ChildDetail, entity) is { } childDetail) {
-                sb.AppendLine($"### Get {ToCamelCase(entity.Name)} by id for {ToCamelCase(parent.Name)}");
+                sb.AppendLine($"### Get {DomainTypeMapping.ToCamelCase(entity.Name)} by id for {DomainTypeMapping.ToCamelCase(parent.Name)}");
                 sb.AppendLine($"GET {_baseUrl}{Materialize(childDetail)}");
                 sb.AppendLine();
             }
@@ -194,10 +194,6 @@ public sealed class HttpFileGenerator {
         sb.AppendLine();
     }
 
-    private static string Pluralize(string name) => Pluralizer.Pluralize(name);
-    private static string ToCamelCase(string name) => DomainTypeMapping.ToCamelCase(name);
-    private static string Pascalize(string name) => DomainTypeMapping.ToPascalCase(name);
-
     /// <summary>An entity argument's body value: the target's route key as <see cref="GetExampleJsonValue(Property, List{string}?)"/>
     /// prints it (a JSON number, boolean, or quoted literal), or <c>1</c> for a shadow key — which has no value a client
     /// could know (P-12), the same id <see cref="GetKeyExample"/> uses.</summary>
@@ -231,7 +227,7 @@ public sealed class HttpFileGenerator {
     private string GetExampleJsonValueForType(Property prop) {
         if (prop.Constraints.Any(c => c is UniqueConstraint) &&
             (prop.Type.TypeName is "Text" or "String")) {
-            var baseVal = ToCamelCase(prop.Name);
+            var baseVal = DomainTypeMapping.ToCamelCase(prop.Name);
             return $"\"example-{baseVal}\"";
         }
         _enumLookup.TryGetValue(prop.Type.TypeName, out var enumType);
@@ -375,7 +371,7 @@ public sealed class HttpFileGenerator {
         var parts = new string[valueType.Properties.Count];
         for (var i = 0; i < valueType.Properties.Count; i++) {
             var field = valueType.Properties[i];
-            parts[i] = $"\"{ToCamelCase(field.Name)}\": {GetExampleJsonValue(field, stack)}";
+            parts[i] = $"\"{DomainTypeMapping.ToCamelCase(field.Name)}\": {GetExampleJsonValue(field, stack)}";
         }
         stack.Remove(valueType.Name);
         return "{ " + string.Join(", ", parts) + " }";

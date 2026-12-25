@@ -17,7 +17,6 @@ namespace Poly.Interpretation.Vm.Abi;
 /// access in the same scope throws <see cref="TypeInitializationException"/>.
 /// </summary>
 internal sealed class VmStaticStorage {
-    private const byte Uninitialized = 0;
     private const byte Initializing = 1;
     private const byte Initialized = 2;
     private const byte Faulted = 3;

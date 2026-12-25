@@ -29,17 +29,11 @@ public class RecordAndDimTests {
     private static Node Str => TypeReference.To(typeof(string));
     private static Node Lng => TypeReference.To(typeof(long));
     private static Node Bool => TypeReference.To(typeof(bool));
-    private static Node Obj => TypeReference.To(typeof(object));
-
     private static TypeDefinitionNode PointRecord() => new(
         "Point", "Sample",
         PrimaryConstructorParameters: [new Parameter("X", Lng), new Parameter("Y", Lng)],
         Form: TypeDeclarationForm.Record,
         Semantics: TypeDefinitionSemantics.ImmutableValue) { IsSealed = true };
-
-    private static Block MakePoint(long x, long y) => new([
-        new Assignment(new Variable("p"), new New(T("Point"), new Constant(x), new Constant(y))),
-    ], [new Variable("p")]);
 
     // ── reader/writer ───────────────────────────────────────────────────
 

@@ -314,8 +314,6 @@ public sealed class RoundTripMatrixTests {
 
     private static MatrixCell CellById(string id) => RoundTripMatrixCells.All.Single(c => c.Id == id);
 
-    private static Entity OnlyEntity(Domain domain) => domain.Types.OfType<Entity>().Single(e => e.Name == "A");
-
     private static Domain MapEntity(Domain domain, Func<Entity, Entity> map) =>
         domain with { Types = [.. domain.Types.Select(t => t is Entity { Name: "A" } e ? map(e) : t)] };
 

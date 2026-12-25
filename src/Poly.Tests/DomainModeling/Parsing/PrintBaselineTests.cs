@@ -80,8 +80,6 @@ public sealed class PrintBaselineTests {
 
     private const string PipelineDocument = "document: parse > ApplyAndAnalyze > print(DomainSession.Create(uses, Core+ImplicitIds))";
 
-    private const string PipelineBuilt = "built: print(code-built Domain)";
-
     private static string Normalise(string text) => text.Replace("\r\n", "\n", StringComparison.Ordinal);
 
     // ── the pure oracle ──────────────────────────────────────────────────────────────

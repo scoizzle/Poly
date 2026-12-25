@@ -1096,8 +1096,6 @@ internal sealed partial class RoslynLowering {
     private static string SpellType(INamedTypeSymbol? type) =>
         type?.ToDisplayString(CSharpSpelling.Type) ?? "";
 
-    private string SpellContainingType(IMethodSymbol symbol) => SpellType(symbol.ContainingType);
-
     private Node LowerElementAccess(ElementAccessExpressionSyntax access, string site) {
         var value = LowerExpression(access.Expression, ConversionSites.Operand);
         var symbol = _model.GetSymbolInfo(access, _cancellationToken).Symbol;

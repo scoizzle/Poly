@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Runtime.Support;
 using Poly.DomainModeling.Lowering;
 using Poly.Interpretation.Vm;
 
@@ -36,7 +37,7 @@ public sealed partial class ModuleInstanceExecutor {
                 var callArgs = new object?[parameters.Count];
                 for (var i = 0; i < parameters.Count; i++) {
                     var parameter = parameters[i];
-                    if (IsStoragePort(parameter)) {
+                    if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
                         known.Add(parameter.Name);
                         callArgs[i] = TryValue(supplied, parameter.Name, out var given)
                             && IsRecognizedStoragePort(given)

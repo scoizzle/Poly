@@ -47,15 +47,6 @@ public class OverloadSweepTests {
     /// <b>a later slice that legitimately changes a winner adds a row here and explains it in its PR</b>, as T-16 does for
     /// <c>PopCount(1)</c>. Each row is pinned in a test of its own.
     /// </summary>
-    private const string S2bWhy = "#998 S2b: the exporter's `new NotSupportedException(...)` guard binds through C#'s implicit "
-        + "`using System`, where the retired bare-name alias left it unresolved; the analysis now completes and records the "
-        + "constructor site, and no winner changes";
-
-    private const string ReceiverBindingWhy = "#998: a short type receiver is bound by the analysis, not the reader's text scan. "
-        + "In `using System; long Math = 5; Math.Abs(-1);` read as a bare unit, top-level statements form no block, so the "
-        + "local is never registered: its declaration stays an error (the unit is still refused) and the receiver now binds "
-        + "System.Math. CSharpScript wraps top-level statements in a block, where the local wins (LocalNamedLikeANamespace_Wins)";
-
     private static readonly (string Key, string Before, string After, string Why)[] ExplainedDeltas = [
         ("csharp src/Poly.Tests/Interpretation/CSharpQualifiedNameTests.cs #4",
          "  errors: 1\n",

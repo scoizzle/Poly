@@ -10,7 +10,7 @@ using DmPrimitiveType = Poly.DomainModeling.Ontology.PrimitiveType;
 namespace Poly.Tests.DomainModeling.Analysis;
 
 /// <summary>
-/// #367 audit of every Convert.ToDouble failure-hiding site. Principle (same as ConstraintValidation.IsInRange):
+/// #367 audit of every Convert.ToDouble failure-hiding site. Principle (same as ConstraintValidation.RangeVerdict):
 /// a bound or value that cannot be ordered against a number is never skipped or passed; it is not-in-range /
 /// not-verified / not-subsumed. These tests use a DateTime-bounded range on a Number property, reachable through
 /// the programmatic API (the DSL only produces numeric bounds).

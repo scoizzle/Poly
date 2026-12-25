@@ -35,7 +35,7 @@ public sealed partial class MinimalApiGenerator {
         }
         var dbParam = new Parameter("db", new TypeReference(dbContextName));
         var locals = new HashSet<string>(["db"], StringComparer.Ordinal);
-        var rowName = FreshLocal(locals, ToCamelCase(entity.Name));
+        var rowName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(entity.Name));
 
         // app.MapGet("/api/books", async (dbContextName db) => await db.Books.ToListAsync())
         // Each row's navigations load first (#594): a GET answers as the simulator's `get` does.
@@ -48,17 +48,17 @@ public sealed partial class MinimalApiGenerator {
                     new Await(
                         new Invoke(
                             new Member(
-                                new Member(new TypeReference("db"), Pluralize(entity.Name)),
+                                new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)),
                                 "ToListAsync"))))));
         }
         else {
-            var rowsName = FreshLocal(locals, ToCamelCase(Pluralize(entity.Name)));
+            var rowsName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(Pluralizer.Pluralize(entity.Name)));
             statements.Add(new Invoke(
                 new Member(new TypeReference(AppVar), "MapGet"),
                 new Constant(route),
                 new Lambda([dbParam], Stmts([
                     Init(rowsName, new Await(
-                        new Invoke(new Member(new Member(new TypeReference("db"), Pluralize(entity.Name)), "ToListAsync")))),
+                        new Invoke(new Member(new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)), "ToListAsync")))),
                     new ForEachLoop(new Variable(rowName), new Variable(rowsName), Stmts(rowLoads)),
                     new Return(new Variable(rowsName)),
                 ]))));
@@ -68,7 +68,7 @@ public sealed partial class MinimalApiGenerator {
         //     await db.Books.FindAsync(key) is Book book ? Results.Ok(book) : a 404 ProblemDetails)
         // A natural key compares the unique property; FindAsync is the shadow key.
         var keyParam = new Parameter(keyName, ClrTypeNode(keyType));
-        var camelName = ToCamelCase(entity.Name);
+        var camelName = DomainTypeMapping.ToCamelCase(entity.Name);
         if (rowLoads.Count == 0) {
             statements.Add(new Invoke(
                 new Member(new TypeReference(AppVar), "MapGet"),
@@ -76,7 +76,7 @@ public sealed partial class MinimalApiGenerator {
                 new Lambda([keyParam, dbParam],
                     new Conditional(
                         new TypeIs(
-                            LoadByRouteKey(Pluralize(entity.Name), store, new Variable(keyName)),
+                            LoadByRouteKey(Pluralizer.Pluralize(entity.Name), store, new Variable(keyName)),
                             new NamedTypeReference(VisibleType(entity.Name))) {
                             VariableName = camelName
                         },
@@ -89,7 +89,7 @@ public sealed partial class MinimalApiGenerator {
                 new Member(new TypeReference(AppVar), "MapGet"),
                 new Constant($"{route}/{{{keyName}}}"),
                 new Lambda([keyParam, dbParam], Stmts([
-                    Init(rowName, LoadByRouteKey(Pluralize(entity.Name), store, new Variable(keyName))),
+                    Init(rowName, LoadByRouteKey(Pluralizer.Pluralize(entity.Name), store, new Variable(keyName))),
                     new IfStatement(new Equal(new Variable(rowName), new Constant(null!)),
                         new Block(new Return(ProblemResponse(404, "Not Found")))),
                     .. rowLoads,
@@ -154,7 +154,7 @@ public sealed partial class MinimalApiGenerator {
     private void AppendCreateCallStatements(List<Node> statements, Entity entity,
         Parameter? dtoParam, Parameter dbParam,
         string route, RouteKey key) {
-        var resultVarName = $"{ToCamelCase(entity.Name)}Result";
+        var resultVarName = $"{DomainTypeMapping.ToCamelCase(entity.Name)}Result";
         var locals = new HashSet<string>(["dto", "db", resultVarName], StringComparer.Ordinal);
         var bodyNodes = new List<Node>();
 
@@ -177,13 +177,13 @@ public sealed partial class MinimalApiGenerator {
         var linkLocals = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var slot in GetRequiredLinkSlots(entity)) {
             var target = slot.Type.TypeName;
-            var local = FreshLocal(locals, ToCamelCase(target));
+            var local = FreshLocal(locals, DomainTypeMapping.ToCamelCase(target));
             linkLocals[slot.Name] = local;
             Node Given() => new Member(new Variable("dto"), CreateLinkMemberName(slot.Name));
             bodyNodes.Add(Init(local, new Conditional(
                 new Equal(Given(), new Constant(null!)),
                 new Constant(null!),
-                LoadByRouteKey(Pluralize(target), _storageLookup[target], Given()))));
+                LoadByRouteKey(Pluralizer.Pluralize(target), _storageLookup[target], Given()))));
             bodyNodes.Add(new IfStatement(
                 new Poly.AbstractSyntax.Nodes.And(
                     new NotEqual(Given(), new Constant(null!)),
@@ -197,7 +197,7 @@ public sealed partial class MinimalApiGenerator {
                 below.AddRange(targetStore.CollectionNavigations.Select(n => LoadCollection(local, n.PropertyName)));
                 below.AddRange(targetStore.ReferenceNavigations.Select(n => LoadReference(local, n.PropertyName)));
             }
-            else if (reads.Roots.FirstOrDefault(r => r.Name == ToCamelCase(slot.Name)) is { } linkReads) {
+            else if (reads.Roots.FirstOrDefault(r => r.Name == DomainTypeMapping.ToCamelCase(slot.Name)) is { } linkReads) {
                 loadedRoots.Add(linkReads.Name);
                 AppendReadLoads(below, local, linkReads.Children, new HashSet<string>(), locals);
             }
@@ -226,7 +226,7 @@ public sealed partial class MinimalApiGenerator {
         // db.Set.Add(result.Value)
         bodyNodes.Add(new Invoke(
             new Member(
-                new Member(new TypeReference("db"), Pluralize(entity.Name)),
+                new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)),
                 "Add"),
             new Member(new Variable(resultVarName), "Value")));
 
@@ -304,7 +304,7 @@ public sealed partial class MinimalApiGenerator {
             Node comparison = new Equal(new Member(row, column.Name), current);
             conflictBody.Add(new IfStatement(
                 new Await(new Invoke(
-                    new Member(new Member(new TypeReference("db"), Pluralize(entity.Name)), "AnyAsync"),
+                    new Member(new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)), "AnyAsync"),
                     new Lambda([row], comparison))),
                 new Block(DomainFailureProblem(
                     "Unique",
@@ -331,7 +331,7 @@ public sealed partial class MinimalApiGenerator {
         Entity parentEntity, string relNameRaw, string? backRefRaw, string dbContextName) {
         var childStore = GetStorageEntity(entity);
         var parentStore = GetStorageEntity(parentEntity);
-        var relName = ToCamelCase(relNameRaw);
+        var relName = DomainTypeMapping.ToCamelCase(relNameRaw);
         var parentRouteKey = RouteKeyFor(parentStore);
         var childRouteKey = RouteKeyFor(childStore);
         var parentKey = parentRouteKey.Name;
@@ -339,9 +339,9 @@ public sealed partial class MinimalApiGenerator {
         var childKey = childRouteKey.Name;
         var childKeyType = childRouteKey.ClrType;
         var childKeyParam = DistinctChildKeyParam(parentKey, childKey, entity.Name);
-        var pascalRel = Pascalize(relNameRaw);
+        var pascalRel = DomainTypeMapping.ToPascalCase(relNameRaw);
         var isCollection = IsCollectionNavigation(parentStore, pascalRel);
-        var pluralParent = Pluralize(parentEntity.Name);
+        var pluralParent = Pluralizer.Pluralize(parentEntity.Name);
         var listRoute = RouteFor(ApiRouteKind.ChildList, entity).Template;
         var parentKeyP = new Parameter(parentKey, ClrTypeNode(parentKeyType));
         var childKeyP = new Parameter(childKeyParam, ClrTypeNode(childKeyType));
@@ -357,7 +357,7 @@ public sealed partial class MinimalApiGenerator {
 
         // Each child's own navigations load too (#594), one level, as the simulator's `get` shows them.
         var childLocals = new HashSet<string>(["parent", "db", parentKey, childKeyParam, "e"], StringComparer.Ordinal);
-        var childRow = FreshLocal(childLocals, ToCamelCase(entity.Name));
+        var childRow = FreshLocal(childLocals, DomainTypeMapping.ToCamelCase(entity.Name));
         var childLoads = NavigationLoads(childStore, childRow);
         var listBody = new List<Node> {
             Init("parent",
@@ -395,7 +395,7 @@ public sealed partial class MinimalApiGenerator {
 
         // Detail: back-ref filtering matching string oracle
         var detailBody = new List<Node>();
-        var backRefName = backRefRaw != null ? Pascalize(backRefRaw) : null;
+        var backRefName = backRefRaw != null ? DomainTypeMapping.ToPascalCase(backRefRaw) : null;
         var parentKeyPropName = parentRouteKey.Property?.Name;
         var childKeyPropName = childRouteKey.Property?.Name;
 
@@ -407,7 +407,7 @@ public sealed partial class MinimalApiGenerator {
                         new Member(
                             new Invoke(
                                 new Member(
-                                    new Member(new TypeReference("db"), Pluralize(entity.Name)),
+                                    new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)),
                                     "Where"),
                                 new Lambda([eParam2],
                                     new Poly.AbstractSyntax.Nodes.And(
@@ -452,7 +452,7 @@ public sealed partial class MinimalApiGenerator {
             else {
                 // Shadow key: no CLR property to compare. The route id is that key.
                 detailBody.Add(Init("child",
-                    LoadByRouteKey(Pluralize(entity.Name), childStore, new Variable(childKeyParam))));
+                    LoadByRouteKey(Pluralizer.Pluralize(entity.Name), childStore, new Variable(childKeyParam))));
                 var match = new Parameter("e");
                 detailBody.Add(new IfStatement(
                     new Poly.AbstractSyntax.Nodes.Or(

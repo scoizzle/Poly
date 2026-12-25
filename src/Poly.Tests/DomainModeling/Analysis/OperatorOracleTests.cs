@@ -516,9 +516,6 @@ internal static class LedgerCheck {
 public class OperatorOracleTests {
     private const string Comparisons = "Equal,NotEqual,LessThan,LessThanOrEqual,GreaterThan,GreaterThanOrEqual";
     private const string Ordering = "LessThan,LessThanOrEqual,GreaterThan,GreaterThanOrEqual";
-    private const string Arithmetic = "Add,Subtract,Multiply,Divide,Modulo";
-
-    private const string AllButOrder = "Number,Int32,Decimal,Float,Text,Boolean,Date,Time,DateTime,Duration,Uuid,Status,Money";
 
     private static readonly LedgerRule[] AnalyzerRules = [
         // Enum member literals compared as Text.

@@ -66,21 +66,6 @@ public class RecordReviewRound8ReproTests {
         await Assert.That(exec.Result.Value?.ToString() ?? "<null>").IsEqualTo(expected);
     }
 
-    private static async Task AssertPositionedDispatchRefusal(string source, string expectedNode) {
-        var program = Compile(source);
-        VmCompileRejectedException? rejected = null;
-        try {
-            using var exec = Interpreter.Execute(program, _ => { });
-        }
-        catch (VmCompileRejectedException e) {
-            rejected = e;
-        }
-        await Assert.That(rejected).IsNotNull();
-        await Assert.That(rejected!.At).IsNotNull();
-        await Assert.That(rejected.At is Poly.AbstractSyntax.Nodes.TypeDefinitionNode typeNode && typeNode.Name == expectedNode).IsTrue();
-        await Assert.That(rejected.InnerException).IsTypeOf<VmCompileRejectedException>();
-    }
-
     private const string RecordOfClass =
         "public class C { public C() { } } public record R(C V); "
         + "public class G { public G() { } public string F() => new R(new C()).ToString(); } ";

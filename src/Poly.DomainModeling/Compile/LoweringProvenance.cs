@@ -35,16 +35,6 @@ public sealed class LoweringProvenance {
         _methods[(typeName, methodName)] = new Anchor(elementPath, Usable(location));
     }
 
-    internal void AddNode(Node node, string elementPath, SourceLocation? location = null) {
-        ArgumentNullException.ThrowIfNull(node);
-        if (string.IsNullOrEmpty(elementPath))
-            return;
-        var anchor = new Anchor(elementPath, Usable(location));
-        _nodes[node] = anchor;
-        if (Usable(node.Location) is { } nodeLocation)
-            _locations[nodeLocation] = anchor;
-    }
-
     internal void AnchorSubtree(Node? node, string elementPath, SourceLocation? location = null) {
         if (node is null || string.IsNullOrEmpty(elementPath))
             return;

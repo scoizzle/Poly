@@ -99,18 +99,6 @@ public class RecordReviewRound7ReproTests {
     // Blocker 3: a refusal raised while compiling a method body reached through `new H().M()` loses its
     // position: AbiEmitter.Invoke.cs wraps it as "has no compilable body" without At.
 
-    private static async Task AssertRefusalPositioned(string source) {
-        VmCompileRejectedException? rejected = null;
-        try {
-            Compile(source);
-        }
-        catch (VmCompileRejectedException e) {
-            rejected = e;
-        }
-        await Assert.That(rejected).IsNotNull();
-        await Assert.That(rejected!.At).IsNotNull();
-    }
-
     [Test]
     public async Task OpenGenericSyntaxArray_InGenericClassMethod_PrintsMasterRuntimeType() =>
         await Assert.That(Outcome(

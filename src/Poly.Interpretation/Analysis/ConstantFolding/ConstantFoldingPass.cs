@@ -96,9 +96,6 @@ public sealed class ConstantFoldingPass : INodeAnalyzer {
         };
     }
 
-    private static object? CastConstantValue(AnalysisContext context, TypeCast cast, object value) =>
-        CastConstantValue((INodeMetadataProvider)context, cast, value);
-
     /// <summary>C#'s explicit constant conversion to an integral type: truncate toward zero, then reject a value
     /// outside the target range (the checked constant context §12.23). Native integer targets use the constant
     /// ranges Roslyn gives them (32-bit signed for <c>nint</c>, 32-bit unsigned for <c>nuint</c>).</summary>

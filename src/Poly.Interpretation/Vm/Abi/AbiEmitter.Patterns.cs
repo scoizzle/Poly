@@ -31,7 +31,7 @@ public static partial class AbiEmitter {
             : node is Constant { Value: null } ? typeof(object) : null);
 
     private static Expression EmitIsPattern(IsPattern isPattern, Context ctx) {
-        var subjectValue = CompileNode(isPattern.Operand, ctx);
+        var subjectValue = CompileValue(isPattern.Operand, ctx);
         var subjectClr = StaticPatternClr(isPattern.Operand, ctx)
             ?? throw new VmCompileRejectedException(
                 $"cannot resolve the type of '{isPattern.Operand}' in '{isPattern}'.", at: isPattern);
@@ -198,7 +198,7 @@ public static partial class AbiEmitter {
     private static CompiledPatternValue CompilePatternValue(Node valueNode, Context ctx) {
         Value compiled;
         using (ctx.OpenRingScope()) {
-            compiled = CompileNode(valueNode, ctx);
+            compiled = CompileValue(valueNode, ctx);
         }
         var clr = StaticPatternClr(valueNode, ctx) ?? typeof(object);
         var clrValue = compiled.ReadAs(clr, ctx);
@@ -228,7 +228,7 @@ public static partial class AbiEmitter {
         // A raw expression in a switch case keeps the legacy word comparison semantics.
         Value compiled;
         using (ctx.OpenRingScope()) {
-            compiled = CompileNode(patternExpr, ctx);
+            compiled = CompileValue(patternExpr, ctx);
         }
         var valueClr = StaticPatternClr(patternExpr, ctx) ?? typeof(object);
         var patternWord = LocalType.Of(valueClr).Kind == ValueRepresentationKind.StackScalar
@@ -559,7 +559,7 @@ public static partial class AbiEmitter {
 
     private static Expression EmitSwitchExpression(AstSwitchExpression switchExpression, Context ctx) {
         var ring = ctx.OpenRing();
-        var val = ring.AddValue(CompileNode(switchExpression.Subject, ctx));
+        var val = ring.AddValue(CompileValue(switchExpression.Subject, ctx));
         int savedDepth = val.RingSlot + 1;
         var subjectWord = val.Read;
         var subjectClr = StaticPatternClr(switchExpression.Subject, ctx)

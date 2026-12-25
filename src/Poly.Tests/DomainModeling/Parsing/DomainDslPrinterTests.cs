@@ -126,21 +126,6 @@ public sealed class DomainDslPrinterTests {
         await Assert.That(changes.Count > 0).IsTrue();
     }
 
-    private const string InterleavedDsl = """
-        domain Orders
-        Customer: entity {
-          Name: Text
-        }
-        Order: entity {
-          Id: Text
-          Status: stage { }
-          Total: Number
-          Submit: action { }
-          Valid: policy { Total > 0 }
-          customer: Customer
-        }
-        """;
-
     private static (EvolutionResult Result, string Text) Generate(string poly) {
         var session = DomainSession.Create(DslSyntaxTree.Parse(poly).Uses, SessionOptions.Bare(TestCatalogs.Core));
         var result = new DomainEvolution(TestCatalogs.Core, DomainTestFactory.Create("_", [], []))

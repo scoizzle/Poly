@@ -72,12 +72,6 @@ public class NullableReturnPathVmTests {
         await Assert.That(Convert.ToDouble(RunPrinted(source))).IsEqualTo(expected).Because("printed C#");
     }
 
-    private static IReadOnlyList<Diagnostic> Errors(string source) {
-        var unit = CSharpLanguage.Read(source);
-        return [.. CSharpInterpreter.Analyze(unit).Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error)];
-    }
-
-
     private const string Padding = """
                 var x0 = (int?)100; var x1 = (int?)101; var x2 = (int?)102;
                 var x3 = (int?)103; var x4 = (int?)104; var x5 = (int?)105;

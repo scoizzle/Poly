@@ -84,7 +84,7 @@ internal sealed class CapabilityAnalyzer : INodeAnalyzer {
         var stagesByName = ResolveOwnerStages(context, domain, ownerEntity);
 
         var transitionTargetStages = new List<Stage>();
-        foreach (var effect in FlattenEffects(action.Effects)) {
+        foreach (var effect in EffectHelpers.FlattenEffects(action.Effects)) {
             if (effect is not StageTransitionEffect ste)
                 continue;
             // Real Stage refs from catalog only — no empty stub stages.
@@ -151,7 +151,4 @@ internal sealed class CapabilityAnalyzer : INodeAnalyzer {
 
         context.SetMetadata(stage, new StageCapabilityMetadata(view));
     }
-
-    private static IEnumerable<Effect> FlattenEffects(IEnumerable<Effect> effects) =>
-        EffectHelpers.FlattenEffects(effects);
 }

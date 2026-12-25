@@ -67,7 +67,4 @@ internal static class TargetTypeAdapter {
     internal static bool IsDecimal(Domain domain, string typeName) =>
         RuntimeAnalysisCache.ResolveClrType(domain, typeName) == typeof(decimal);
 
-    private static bool IsEntityType(Domain domain, string typeName) =>
-        domain.Types.OfType<Entity>().Any(e =>
-            string.Equals(e.Name, typeName, StringComparison.Ordinal));
 }

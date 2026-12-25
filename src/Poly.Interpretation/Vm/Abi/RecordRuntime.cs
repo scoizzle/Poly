@@ -24,14 +24,6 @@ internal static class RecordRuntime {
             ? RuntimeCollectionTypeName(value, collection)
             : null;
 
-    internal static object? DisplayTaggedCollectionOrSelf(object? value) =>
-        value is not null && SyntaxRuntime.CollectionTypeOf(value) is { } collection
-            ? RuntimeCollectionTypeName(value, collection)
-            : value;
-
-    internal static bool IsTaggedSyntax(object? instance) =>
-        instance is not null && SyntaxRuntime.TypeOf(instance) is not null;
-
     internal static string? TaggedSyntaxDisplayName(object? value) {
         if (value is null)
             return null;
@@ -259,13 +251,6 @@ internal static class RecordRuntime {
     private static bool HasComputedGetter(AstPropertyDefinition property) =>
         property.Definition.Getter?.Body is not null;
 
-    internal static bool HasUserEqualsTyped(AstTypeDefinition type) =>
-        type.Methods.OfType<AstMethodDefinition>().Any(m =>
-            !m.IsStatic
-            && string.Equals(m.Name, "Equals", StringComparison.Ordinal)
-            && m.Parameters.Count() == 1
-            && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, type));
-
     internal static AstMethodDefinition? UserPrintMembers(AstTypeDefinition type) =>
         type.Methods.OfType<AstMethodDefinition>().FirstOrDefault(m =>
             !m.IsStatic
@@ -281,17 +266,6 @@ internal static class RecordRuntime {
             && ReferenceEquals(m.DeclaringTypeDefinition, type)
             && TypeDefinitionExtensions.IsSameType(m.Parameters.First().ParameterTypeDefinition, type));
 
-    internal static AstMethodDefinition? UserToString(AstTypeDefinition type) =>
-        type.Methods.OfType<AstMethodDefinition>().FirstOrDefault(m =>
-            !m.IsStatic
-            && string.Equals(m.Name, "ToString", StringComparison.Ordinal)
-            && m.Parameters.Count() == 0
-            && ReferenceEquals(m.DeclaringTypeDefinition, type))
-        ?? type.Methods.OfType<AstMethodDefinition>().FirstOrDefault(m =>
-            !m.IsStatic
-            && string.Equals(m.Name, "ToString", StringComparison.Ordinal)
-            && m.Parameters.Count() == 0);
-
     internal static object? CloneRecord(object? instance, AstTypeDefinition type) {
         if (instance is not IDictionary<string, object?> bag)
             throw new InvalidOperationException("with expression requires a record instance.");
@@ -306,9 +280,6 @@ internal static class RecordRuntime {
             throw new InvalidOperationException("with expression requires a record instance.");
         bag[name] = value;
     }
-
-    internal static bool IsTaggedRecord(object? instance) =>
-        instance is not null && SyntaxRuntime.TypeOf(instance) is { Form: TypeDeclarationForm.Record };
 
     internal static object? GuardRecordToClr(object? value, string boundary, Type? enumerableElementType) {
         if (value is null || value is string)

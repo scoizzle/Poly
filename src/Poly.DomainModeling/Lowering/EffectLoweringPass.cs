@@ -278,21 +278,6 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
 
     // ── Runtime default expression helpers ─────────────────
 
-    /// <summary>
-    /// Builds a Syntax AST node for a runtime default expression, adapted to the
-    /// target property's CLR type when known (discovery round5 F1–F3).
-    /// Library clocks resolve via session ident rewrite then Meaning.Defaults.
-    /// <c>guid</c> → <c>Guid.NewGuid()</c> on a Guid target,
-    /// <c>Guid.NewGuid().ToString()</c> on a Text target.
-    /// Returns null for literal defaults (handled directly by the exporter).
-    /// </summary>
-    private Node? LowerDefault(DomainExpression expr, Node? typeHint = null) =>
-        LowerDefaultExpression(
-            expr,
-            typeHint,
-            _context.Meaning ?? RuntimeAnalysisCache.MeaningFor(_domain),
-            _context.Forms ?? RuntimeAnalysisCache.FormsFor(_domain));
-
     internal static Node? LowerDefaultExpression(
         DomainExpression expr,
         Node? typeHint = null,

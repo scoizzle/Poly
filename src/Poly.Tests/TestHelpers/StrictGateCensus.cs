@@ -183,13 +183,6 @@ internal static class StrictGateCensus {
         return string.Join('\n', lines);
     }
 
-    /// <summary>The scenario every residual cell runs through the doors: create, the action, leave the first stage.</summary>
-    internal static readonly SimStep[] ResidualSteps = [
-        SimStep.Create("Order", """{"Stamp":"2026-01-02T00:00:00","Day":"2026-01-02"}""", "o"),
-        SimStep.Invoke("o", "Tick"),
-        SimStep.Invoke("o", "Go"),
-    ];
-
     /// <summary>A verdict: the distinct error codes in code order, or <c>ok</c>.</summary>
     internal static string Verdict(string dsl) {
         var codes = GuideBlocks.Analyze(dsl).Diagnostics

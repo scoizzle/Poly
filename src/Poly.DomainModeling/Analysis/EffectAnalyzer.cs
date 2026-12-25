@@ -326,7 +326,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         IReadOnlyList<Effect> effects,
         string expectedType,
         DomainTypeLookupMetadata lookup) {
-        foreach (var effect in FlattenEffects(effects)) {
+        foreach (var effect in EffectHelpers.FlattenEffects(effects)) {
             switch (effect) {
                 case CreateEntityInstance cei
                     when string.Equals(cei.Type.TypeName, expectedType, StringComparison.Ordinal):
@@ -1501,7 +1501,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         AnalysisContext context, Action action, Entity entity, DomainTypeLookupMetadata lookup) {
         var covered = CollectCoveredProperties(action.Effects);
 
-        foreach (var effect in FlattenEffects(action.Effects)) {
+        foreach (var effect in EffectHelpers.FlattenEffects(action.Effects)) {
             switch (effect) {
                 case StageTransitionEffect ste:
                     ValidateStageTransitionRequirements(context, ste, entity, action, covered);
@@ -1572,14 +1572,11 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
 
     private static HashSet<string> CollectCoveredProperties(IReadOnlyList<Effect> effects) {
         var covered = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var effect in FlattenEffects(effects)) {
+        foreach (var effect in EffectHelpers.FlattenEffects(effects)) {
             if (effect is AssignEffect ae && ae.Target is PropertyAccess pa) {
                 covered.Add(pa.Name);
             }
         }
         return covered;
     }
-
-    private static IEnumerable<Effect> FlattenEffects(IEnumerable<Effect> effects) =>
-        EffectHelpers.FlattenEffects(effects);
 }

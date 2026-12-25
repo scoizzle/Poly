@@ -20,26 +20,6 @@ public static class NodeExtensions {
         }
 
         /// <summary>
-        /// Folds a value over the node's children in <see cref="Node.Children"/> order, using the provided selection and combination functions.
-        /// </summary>
-        /// <typeparam name="T">The type of the value to fold.</typeparam>
-        /// <param name="select">A function that selects a value from each child.</param>
-        /// <param name="combine">A function that combines two values.</param>
-        /// <param name="identity">The identity value for the combination function.</param>
-        /// <returns>The result of folding the values over the children.</returns>
-        public T AggregateChildren<T>(Func<Node, T> select, Func<T, T, T> combine, T identity) {
-            ArgumentNullException.ThrowIfNull(node);
-            ArgumentNullException.ThrowIfNull(select);
-            ArgumentNullException.ThrowIfNull(combine);
-
-            T result = identity;
-            foreach (var child in node.Children) {
-                result = combine(result, select(child));
-            }
-            return result;
-        }
-
-        /// <summary>
         /// Determines whether any child of the node satisfies the specified predicate.
         /// </summary>
         /// <param name="predicate">The predicate to test each child against.</param>

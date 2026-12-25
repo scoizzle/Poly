@@ -152,9 +152,6 @@ public static partial class AbiEmitter {
         private readonly List<Expression> _exceptionCleanups = new();
         private bool _hasIteratorCleanup;
 
-        /// <summary>The innermost lowered cleanup region being compiled, or null.</summary>
-        internal ResumableCleanup? CurrentCleanup => _currentCleanup;
-
         /// <summary>True once any lowered cleanup exists; the iterator shape records it so
         /// <c>Dispose</c> knows whether resuming a suspended body can have an effect.</summary>
         internal bool HasIteratorCleanup => _hasIteratorCleanup;
@@ -1347,7 +1344,6 @@ public static partial class AbiEmitter {
         }
 
         public void MarkCellBacked(Variable v) => _cellBacked.Add(v);
-        internal void MarkCellBacked(Parameter parameter) => _cellBackedParameters.Add(BoundDeclaredParameter(parameter) ?? parameter);
 
         /// <summary>The parameter a use is bound to by the bind pass, or null for a
         /// local or an unbound use. The binding is the identity edge; no name lookup.</summary>

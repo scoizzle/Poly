@@ -204,7 +204,6 @@ static Poly.Introspection.CommonLanguageRuntime.ClrTypeConversion.Declared(Poly.
 static Poly.Introspection.CommonLanguageRuntime.ClrTypeConversion.Intrinsic(Poly.Introspection.ConversionOperatorKind kind, Poly.Introspection.ITypeDefinition! source, Poly.Introspection.ITypeDefinition! result) -> Poly.Introspection.CommonLanguageRuntime.ClrTypeConversion!
 static Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry.Shared.get -> Poly.Introspection.CommonLanguageRuntime.ClrTypeDefinitionRegistry!
 static Poly.Introspection.CommonLanguageRuntime.DelegateShape.IsDelegate(System.Type? type) -> bool
-static Poly.Introspection.CommonLanguageRuntime.DelegateShape.IsDelegateOrExpression(System.Type? type) -> bool
 static Poly.Introspection.CommonLanguageRuntime.DelegateShape.IsExpressionOfDelegate(System.Type? type, out System.Type! delegateType) -> bool
 static Poly.Introspection.CommonLanguageRuntime.DelegateShape.TryGet(System.Type? type, out System.Type! delegateType, out bool isExpressionOf) -> bool
 static Poly.Introspection.CommonLanguageRuntime.Ref.Constructor<T>(System.Linq.Expressions.Expression<System.Func<T>!>! expr) -> System.Reflection.ConstructorInfo!

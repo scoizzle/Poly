@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Analysis;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
@@ -197,6 +198,38 @@ public class TypeDefinitionNodeAnalyzerTests {
         await Assert.That(() => resolved!.Properties.Single().MemberTypeDefinition)
             .Throws<InvalidOperationException>()
             .WithMessageContaining("DoesNotExist");
+    }
+
+    [Test]
+    public async Task Analyze_UnresolvedBase_ReportsBaseAndStillChecksInterfaces() {
+        const string source = """
+            public interface IFoo { void M(); }
+            public interface IBar { void M() { int x = 1; } }
+            public class C : Missing, IFoo, IBar { }
+            """;
+        var unit = CSharpLanguage.Read(source);
+        var classNode = unit.Types.Single(static type => type.Name == "C");
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var errors = analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToList();
+
+        await Assert.That(errors.Select(static e => e.Code ?? "null").OrderBy(static code => code, StringComparer.Ordinal).ToArray())
+            .IsEquivalentTo(new[] { "CS0246", "CS0535" });
+        await Assert.That(errors.All(error => ReferenceEquals(error.Node, classNode))).IsTrue();
+    }
+
+    [Test]
+    public async Task Analyze_UnresolvedInterface_DoesNotAbortInterfaceValidation() {
+        const string source = """
+            public interface IFoo { void M(); }
+            public interface IBar { void M() { int x = 1; } }
+            public class C : IFoo, IBar, IMissing { }
+            """;
+        var unit = CSharpLanguage.Read(source);
+        var analysis = CSharpInterpreter.Analyze(unit);
+        var errors = analysis.Diagnostics.Where(static d => d.Severity == DiagnosticSeverity.Error).ToList();
+
+        await Assert.That(errors.Count).IsEqualTo(1);
+        await Assert.That(errors[0].Code).IsEqualTo("CS0535");
     }
 
     [Test]

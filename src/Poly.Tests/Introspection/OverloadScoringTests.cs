@@ -312,7 +312,7 @@ public class OverloadScoringTests {
         """;
 
     private static readonly MethodInfo ArgumentMatchesMethod =
-        typeof(SyntaxTypeCompatibilityAnalyzer).GetMethod("ArgumentMatches", BindingFlags.NonPublic | BindingFlags.Static)!;
+        typeof(SyntaxTypeCompatibilityAnalyzer).GetMethod("ArgumentMatchesCore", BindingFlags.NonPublic | BindingFlags.Static)!;
 
     private static readonly MethodInfo TryConversionInvokeMethod =
         typeof(SyntaxTypeCompatibilityAnalyzer).GetMethod("TryConversionInvoke", BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -320,13 +320,13 @@ public class OverloadScoringTests {
     /// <summary>The analyzer's own plausibility check (<c>ArgumentMatches</c>) for the same lone methods.</summary>
     private static string AnalyzerAccepts(string parameterMethod, Type argument) {
         var parameter = Clr(typeof(Lone)).Methods.WithName(parameterMethod).Single().Parameters.Single();
-        return (bool)ArgumentMatchesMethod.Invoke(null, [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), parameter, Clr(argument), Wrap(1)])! ? "A" : ".";
+        return (bool)ArgumentMatchesMethod.Invoke(null, [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), parameter, Clr(argument), Wrap(1), true])! ? "A" : ".";
     }
 
     /// <summary>The type-only path: an unresolved variable, so no constant value is supplied.</summary>
     private static string AnalyzerAcceptsType(string parameterMethod, Type argument) {
         var parameter = Clr(typeof(Lone)).Methods.WithName(parameterMethod).Single().Parameters.Single();
-        return (bool)ArgumentMatchesMethod.Invoke(null, [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), parameter, Clr(argument), new Variable("v")])! ? "A" : ".";
+        return (bool)ArgumentMatchesMethod.Invoke(null, [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), parameter, Clr(argument), new Variable("v"), true])! ? "A" : ".";
     }
 
     internal static string AnalyzerMatrix() {
@@ -498,7 +498,7 @@ public class OverloadScoringTests {
         var context = AnalysisContext.CreateDefault(CSharpTypeSystem.Shared);
         bool Accepts(string method, object value) {
             var parameter = Clr(typeof(Lone)).Methods.WithName(method).Single().Parameters.Single();
-            return (bool)ArgumentMatchesMethod.Invoke(null, [context, parameter, Clr(typeof(int)), Wrap(value)])!;
+            return (bool)ArgumentMatchesMethod.Invoke(null, [context, parameter, Clr(typeof(int)), Wrap(value), true])!;
         }
         await Assert.That(Accepts("UInt32", 1)).IsTrue();
         await Assert.That(Accepts("UInt8", 1)).IsTrue();
@@ -514,7 +514,7 @@ public class OverloadScoringTests {
     public async Task AnalyzerArgumentMatches_StringIntoClrEnumParameter_IsRejected_WhileModeledEnumAccepts() {
         var enumParameter = Clr(typeof(Lone)).Methods.WithName("Color").Single().Parameters.Single();
         await Assert.That((bool)ArgumentMatchesMethod.Invoke(null,
-            [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), enumParameter, Clr(typeof(string)), Wrap("Red")])!).IsFalse()
+            [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), enumParameter, Clr(typeof(string)), Wrap("Red"), true])!).IsFalse()
             .Because("C# rejects a string argument for a CLR enum parameter (CS1503)");
         await Assert.That(AnalyzerAccepts("Color", typeof(bool))).IsEqualTo(".");
 
@@ -523,7 +523,7 @@ public class OverloadScoringTests {
             new Poly.AbstractSyntax.Analysis.AstTypeRegistry(), CSharpTypeSystem.Shared);
         var modeledParameter = new Poly.AbstractSyntax.Analysis.AstSynthesizedRecordParameter("m", modeledEnum, isOut: false, position: 0);
         await Assert.That((bool)ArgumentMatchesMethod.Invoke(null,
-            [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), modeledParameter, Clr(typeof(string)), Wrap("Red")])!).IsTrue()
+            [AnalysisContext.CreateDefault(CSharpTypeSystem.Shared), modeledParameter, Clr(typeof(string)), Wrap("Red"), true])!).IsTrue()
             .Because("a projected/modeled enum accepts its member-name string");
     }
 

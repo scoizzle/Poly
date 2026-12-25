@@ -135,9 +135,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         ImmutableHashSet<Action> Entered);
 
     /// <summary>A structural snapshot of an environment or parameter map. Values are immutable, so the snapshot holds
-    /// them by reference, but equality compares their constraints by value: every walk clones the dictionary and
-    /// refines its entries into new instances, so reference equality would never describe the same entry state.</summary>
-    private sealed class EnvFingerprint : IEquatable<EnvFingerprint> {
+    /// them by reference, but equality compares their constraints semantically: every walk clones the dictionary and
+    /// refines its entries into new instances with fresh constraint node ids, so reference equality (or record
+    /// equality that includes <see cref="Node.Id"/>) would never describe the same entry state. Equality is a
+    /// one-to-one match on <see cref="ConstraintMerge.Identical"/>, and <see cref="GetHashCode"/> combines each
+    /// constraint's <see cref="ConstraintMerge.SemanticHashCode"/> order-independently so equal entries hash equal.</summary>
+    internal sealed class EnvFingerprint : IEquatable<EnvFingerprint> {
         private readonly (string Name, AbstractValue Value)[] _entries;
 
         private EnvFingerprint((string Name, AbstractValue Value)[] entries) => _entries = entries;
@@ -164,14 +167,33 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             foreach (var (name, value) in _entries) {
                 hash.Add(name, StringComparer.Ordinal);
                 hash.Add(value.Unsatisfiable);
-                foreach (var constraint in value.Constraints) hash.Add(constraint);
+                hash.Add(value.Constraints.Count);
+                var constraints = 0;
+                foreach (var constraint in value.Constraints)
+                    constraints = unchecked(constraints + ConstraintMerge.SemanticHashCode(constraint));
+                hash.Add(constraints);
             }
             return hash.ToHashCode();
         }
 
-        private static bool ValueEquals(AbstractValue left, AbstractValue right) =>
-            ReferenceEquals(left, right)
-            || (left.Unsatisfiable == right.Unsatisfiable && left.Constraints.SequenceEqual(right.Constraints));
+        internal static bool ValueEquals(AbstractValue left, AbstractValue right) {
+            if (ReferenceEquals(left, right)) return true;
+            if (left.Unsatisfiable != right.Unsatisfiable) return false;
+            if (left.Constraints.Count != right.Constraints.Count) return false;
+            if (left.Constraints.Count == 0) return true;
+            var matched = new bool[right.Constraints.Count];
+            foreach (var constraint in left.Constraints) {
+                var found = false;
+                for (var i = 0; i < right.Constraints.Count; i++) {
+                    if (matched[i] || !ConstraintMerge.Identical(constraint, right.Constraints[i])) continue;
+                    matched[i] = true;
+                    found = true;
+                    break;
+                }
+                if (!found) return false;
+            }
+            return true;
+        }
     }
 
     /// <summary>One action entered with one caller environment. Every part of the entry state the walk reads is in the
@@ -1115,16 +1137,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
     }
 
-    private static bool SameAbstractValue(AbstractValue left, AbstractValue right) {
-        if (ReferenceEquals(left, right)) return true;
-        if (left.Unsatisfiable != right.Unsatisfiable) return false;
-        if (left.Constraints.Count != right.Constraints.Count) return false;
-        foreach (var constraint in left.Constraints) {
-            if (!right.Constraints.Any(candidate => ConstraintMerge.Identical(constraint, candidate)))
-                return false;
-        }
-        return true;
-    }
+    private static bool SameAbstractValue(AbstractValue left, AbstractValue right) =>
+        EnvFingerprint.ValueEquals(left, right);
 
     /// <summary>
     /// True when creating a record through <paramref name="relationshipName"/> can run code that writes

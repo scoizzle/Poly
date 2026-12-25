@@ -513,7 +513,7 @@ public class RoslynCSharpFrontEndTests {
     [Test]
     public async Task AnalysisTooComplex_IsALedgerEntry_AndOtherDocumentsStillReport() {
         var deep = new System.Text.StringBuilder("class Deep { long M(int x) { ");
-        const int depth = 1000;
+        const int depth = 4000;
         for (var i = 0; i < depth; i++)
             deep.Append("if (x > ").Append(i).Append(") { ");
         deep.Append("long q = x; return q; ");

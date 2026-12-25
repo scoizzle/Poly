@@ -40,7 +40,7 @@ public class PolyMcpTests {
         });
         var command = document.RootElement.GetProperty("mcp").GetProperty("poly-local").GetProperty("command")
             .EnumerateArray().Select(e => e.GetString()).ToArray();
-        string[] expected = ["dotnet", "run", "--project", "./src/Poly/Poly.csproj", "--", "mcp"];
+        string[] expected = ["./scripts/poly-mcp.sh"];
         await Assert.That(command.SequenceEqual(expected)).IsTrue();
     }
 

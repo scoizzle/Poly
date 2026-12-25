@@ -102,6 +102,10 @@ public sealed class OracleTypeSystem : ITypeSystem, ITypeShapeRules, IFailurePat
     public ITypeConversion? Conversion(ITypeDefinition source, ITypeDefinition destination) =>
         OracleConversions.Find(source, destination) is { IsSubtype: false } ? new ImplicitConversion(source, destination) : null;
 
+    /// <summary>Whether adding NOT NULL to <paramref name="source"/> changes its conversion to <paramref name="destination"/>.</summary>
+    internal bool ConversionChangesWithNotNull(OracleType source, OracleType destination) =>
+        OracleConversions.Find(source with { NotNull = true }, destination) != OracleConversions.Find(source, destination);
+
     /// <summary>The operator Oracle documents for the operands, or null: also null where its documentation contradicts itself.
     /// A parameter is what the operand becomes, so an operand that is not converted has its own type there.</summary>
     public ITypeOperator? Operator(OperatorKind kind, ITypeDefinition left, ITypeDefinition? right) =>

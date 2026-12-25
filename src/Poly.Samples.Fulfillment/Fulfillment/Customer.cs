@@ -6,6 +6,11 @@ using Poly.Runtime;
 
 namespace Fulfillment;
 
+public enum CustomerStage
+{
+    Active = 0
+}
+
 public class Customer : Poly.Runtime.IActionScoped
 {
     private Customer(string code, decimal creditLimit, decimal owed)
@@ -13,10 +18,12 @@ public class Customer : Poly.Runtime.IActionScoped
         this.Code = code;
         this.CreditLimit = creditLimit;
         this.Owed = owed;
+        this.CurrentStage = CustomerStage.Active;
     }
     public string Code { get; private set; } = default!;
     public decimal CreditLimit { get; private set; }
     public decimal Owed { get; private set; }
+    public CustomerStage CurrentStage { get; private set; }
     internal DomainResult Charge(decimal amount)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
@@ -43,16 +50,22 @@ public class Customer : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfCharge(decimal amount)
     {
-        var __assignValue0 = this.Owed + amount;
-        if (__assignValue0 < 0m)
+        if (this.CurrentStage != CustomerStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Owed' must be >= 0.", "Customer.Owed"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Charge' requires stage 'Active' on entity 'Customer'.", "Customer.Charge", "Active"));
         }
-        if (__assignValue0 > 1000000m)
+        if (!this.OwedInRange())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Owed' must be <= 1000000.", "Customer.Owed"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'.", "Customer.Charge", "OwedInRange"));
         }
-        this.Owed = __assignValue0;
+        this.Owed = this.Owed + amount;
+        if (this.CurrentStage == CustomerStage.Active)
+        {
+            if (!this.OwedInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Charge", "OwedInRange"));
+            }
+        }
         return DomainResult.Success();
     }
     internal DomainResult Refund(decimal amount)
@@ -81,18 +94,25 @@ public class Customer : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfRefund(decimal amount)
     {
-        var __assignValue0 = this.Owed - amount;
-        if (__assignValue0 < 0m)
+        if (this.CurrentStage != CustomerStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Owed' must be >= 0.", "Customer.Owed"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Refund' requires stage 'Active' on entity 'Customer'.", "Customer.Refund", "Active"));
         }
-        if (__assignValue0 > 1000000m)
+        if (!this.OwedInRange())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Owed' must be <= 1000000.", "Customer.Owed"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'.", "Customer.Refund", "OwedInRange"));
         }
-        this.Owed = __assignValue0;
+        this.Owed = this.Owed - amount;
+        if (this.CurrentStage == CustomerStage.Active)
+        {
+            if (!this.OwedInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Refund", "OwedInRange"));
+            }
+        }
         return DomainResult.Success();
     }
+    public bool OwedInRange() => this.Owed >= 0L && this.Owed <= 1000000L;
     public static DomainResult<Customer> Create(string? code = default, decimal? creditLimit = default, decimal? owed = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
@@ -145,24 +165,24 @@ public class Customer : Poly.Runtime.IActionScoped
             return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Range("'CreditLimit' must be <= 1000000.", "Customer.CreditLimit"));
         }
         var __owed = (owed == null ? 0m : (decimal)owed);
-        if (__owed < 0m)
-        {
-            return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Range("'Owed' must be >= 0.", "Customer.Owed"));
-        }
-        if (__owed > 1000000m)
-        {
-            return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Range("'Owed' must be <= 1000000.", "Customer.Owed"));
-        }
         var __created = new Customer(__code, __creditLimit, __owed);
         Poly.Runtime.ActionScope.Create(__created, "Customer");
+        if (__created.CurrentStage == CustomerStage.Active)
+        {
+            if (!__created.OwedInRange())
+            {
+                return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Create", "OwedInRange"));
+            }
+        }
         return DomainResult<Customer>.Success(__created);
     }
     public object __Snapshot()
     {
-        var __state = new object?[3];
+        var __state = new object?[4];
         __state[0] = this.Code;
         __state[1] = this.CreditLimit;
         __state[2] = this.Owed;
+        __state[3] = this.CurrentStage;
         return __state;
     }
     public void __Restore(object state)
@@ -171,5 +191,6 @@ public class Customer : Poly.Runtime.IActionScoped
         this.Code = (string)__saved[0]!;
         this.CreditLimit = (decimal)__saved[1]!;
         this.Owed = (decimal)__saved[2]!;
+        this.CurrentStage = (CustomerStage)__saved[3]!;
     }
 }

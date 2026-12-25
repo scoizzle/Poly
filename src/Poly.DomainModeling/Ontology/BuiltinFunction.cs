@@ -7,7 +7,8 @@ public enum BuiltinNumericFunction {
     Min,
     Max,
     Floor,
-    Ceiling
+    Ceiling,
+    Length
 }
 
 /// <summary>
@@ -18,10 +19,11 @@ public enum BuiltinNumericFunction {
 public sealed record BuiltinFunction(string Name, BuiltinNumericFunction Function, IReadOnlyList<string> Parameters);
 
 /// <summary>
-/// The six built-in numeric functions, all on <c>Number</c> and <c>Decimal</c>: <c>Round</c> (the money rule,
-/// midpoint away from zero), <c>Abs</c>, <c>Min</c>, <c>Max</c>, <c>Floor</c> and <c>Ceiling</c>. The table
-/// carries names and arity only; analysis states each call's type and lowering emits its one
-/// <c>System.Math</c> call, so the interpreter and the printed C# execute the same meaning.
+/// The built-in functions: six numeric ones on <c>Number</c> and <c>Decimal</c> — <c>Round</c> (the money rule,
+/// midpoint away from zero), <c>Abs</c>, <c>Min</c>, <c>Max</c>, <c>Floor</c> and <c>Ceiling</c> — and
+/// <c>Length</c> over <c>Text</c> (null counts as 0). The table carries names and arity only; analysis
+/// states each call's type and lowering emits its one operation, so the interpreter and the printed C#
+/// execute the same meaning.
 /// </summary>
 public static class BuiltinFunctions {
     public static IReadOnlyList<BuiltinFunction> All { get; } = [
@@ -31,6 +33,7 @@ public static class BuiltinFunctions {
         new("Max", BuiltinNumericFunction.Max, ["left", "right"]),
         new("Floor", BuiltinNumericFunction.Floor, ["value"]),
         new("Ceiling", BuiltinNumericFunction.Ceiling, ["value"]),
+        new("Length", BuiltinNumericFunction.Length, ["value"]),
     ];
 
     private static readonly Dictionary<string, BuiltinFunction> ByName =

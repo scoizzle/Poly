@@ -6,6 +6,11 @@ using Poly.Runtime;
 
 namespace Fulfillment;
 
+public enum StockItemStage
+{
+    Active = 0
+}
+
 public class StockItem : Poly.Runtime.IActionScoped
 {
     private StockItem(string sku, decimal unitPrice, long available, long reserved, long reorderPoint)
@@ -15,12 +20,14 @@ public class StockItem : Poly.Runtime.IActionScoped
         this.Available = available;
         this.Reserved = reserved;
         this.ReorderPoint = reorderPoint;
+        this.CurrentStage = StockItemStage.Active;
     }
     public string Sku { get; private set; } = default!;
     public decimal UnitPrice { get; private set; }
     public long Available { get; private set; }
     public long Reserved { get; private set; }
     public long ReorderPoint { get; private set; }
+    public StockItemStage CurrentStage { get; private set; }
     internal DomainResult Reserve(long quantity)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
@@ -47,26 +54,31 @@ public class StockItem : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfReserve(long quantity)
     {
-        var __assignValue0 = this.Available - quantity;
-        if (__assignValue0 < 0L)
+        if (this.CurrentStage != StockItemStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Available' must be >= 0.", "StockItem.Available"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reserve' requires stage 'Active' on entity 'StockItem'.", "StockItem.Reserve", "Active"));
         }
-        if (__assignValue0 > 1000000L)
+        if (!this.AvailableInRange())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Available' must be <= 1000000.", "StockItem.Available"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'.", "StockItem.Reserve", "AvailableInRange"));
         }
-        this.Available = __assignValue0;
-        var __assignValue1 = this.Reserved + quantity;
-        if (__assignValue1 < 0L)
+        if (!this.ReservedInRange())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Reserved' must be >= 0.", "StockItem.Reserved"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'.", "StockItem.Reserve", "ReservedInRange"));
         }
-        if (__assignValue1 > 1000000L)
+        this.Available = this.Available - quantity;
+        this.Reserved = this.Reserved + quantity;
+        if (this.CurrentStage == StockItemStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Reserved' must be <= 1000000.", "StockItem.Reserved"));
+            if (!this.AvailableInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "AvailableInRange"));
+            }
+            if (!this.ReservedInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "ReservedInRange"));
+            }
         }
-        this.Reserved = __assignValue1;
         return DomainResult.Success();
     }
     internal DomainResult Release(long quantity)
@@ -95,26 +107,31 @@ public class StockItem : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfRelease(long quantity)
     {
-        var __assignValue0 = this.Reserved - quantity;
-        if (__assignValue0 < 0L)
+        if (this.CurrentStage != StockItemStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Reserved' must be >= 0.", "StockItem.Reserved"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Release' requires stage 'Active' on entity 'StockItem'.", "StockItem.Release", "Active"));
         }
-        if (__assignValue0 > 1000000L)
+        if (!this.AvailableInRange())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Reserved' must be <= 1000000.", "StockItem.Reserved"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'.", "StockItem.Release", "AvailableInRange"));
         }
-        this.Reserved = __assignValue0;
-        var __assignValue1 = this.Available + quantity;
-        if (__assignValue1 < 0L)
+        if (!this.ReservedInRange())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Available' must be >= 0.", "StockItem.Available"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'.", "StockItem.Release", "ReservedInRange"));
         }
-        if (__assignValue1 > 1000000L)
+        this.Reserved = this.Reserved - quantity;
+        this.Available = this.Available + quantity;
+        if (this.CurrentStage == StockItemStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Available' must be <= 1000000.", "StockItem.Available"));
+            if (!this.AvailableInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "AvailableInRange"));
+            }
+            if (!this.ReservedInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "ReservedInRange"));
+            }
         }
-        this.Available = __assignValue1;
         return DomainResult.Success();
     }
     internal DomainResult Withdraw(long quantity)
@@ -143,19 +160,35 @@ public class StockItem : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfWithdraw(long quantity)
     {
-        var __assignValue0 = this.Reserved - quantity;
-        if (__assignValue0 < 0L)
+        if (this.CurrentStage != StockItemStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Reserved' must be >= 0.", "StockItem.Reserved"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Withdraw' requires stage 'Active' on entity 'StockItem'.", "StockItem.Withdraw", "Active"));
         }
-        if (__assignValue0 > 1000000L)
+        if (!this.AvailableInRange())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Reserved' must be <= 1000000.", "StockItem.Reserved"));
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'.", "StockItem.Withdraw", "AvailableInRange"));
         }
-        this.Reserved = __assignValue0;
+        if (!this.ReservedInRange())
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange"));
+        }
+        this.Reserved = this.Reserved - quantity;
+        if (this.CurrentStage == StockItemStage.Active)
+        {
+            if (!this.AvailableInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "AvailableInRange"));
+            }
+            if (!this.ReservedInRange())
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "ReservedInRange"));
+            }
+        }
         return DomainResult.Success();
     }
     public bool NeedsReorder() => this.Available <= this.ReorderPoint;
+    public bool AvailableInRange() => this.Available >= 0L && this.Available <= 1000000L;
+    public bool ReservedInRange() => this.Reserved >= 0L && this.Reserved <= 1000000L;
     public static DomainResult<StockItem> Create(string? sku = default, decimal? unitPrice = default, long? available = default, long? reserved = default, long? reorderPoint = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
@@ -216,23 +249,7 @@ public class StockItem : Poly.Runtime.IActionScoped
             return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Required("'Available' is required.", "StockItem.Available"));
         }
         var __available = (long)available;
-        if (__available < 0L)
-        {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Range("'Available' must be >= 0.", "StockItem.Available"));
-        }
-        if (__available > 1000000L)
-        {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Range("'Available' must be <= 1000000.", "StockItem.Available"));
-        }
         var __reserved = (reserved == null ? 0L : (long)reserved);
-        if (__reserved < 0L)
-        {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Range("'Reserved' must be >= 0.", "StockItem.Reserved"));
-        }
-        if (__reserved > 1000000L)
-        {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Range("'Reserved' must be <= 1000000.", "StockItem.Reserved"));
-        }
         var __reorderPoint = (reorderPoint == null ? 0L : (long)reorderPoint);
         if (__reorderPoint < 0L)
         {
@@ -244,16 +261,28 @@ public class StockItem : Poly.Runtime.IActionScoped
         }
         var __created = new StockItem(__sku, __unitPrice, __available, __reserved, __reorderPoint);
         Poly.Runtime.ActionScope.Create(__created, "StockItem");
+        if (__created.CurrentStage == StockItemStage.Active)
+        {
+            if (!__created.AvailableInRange())
+            {
+                return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Create", "AvailableInRange"));
+            }
+            if (!__created.ReservedInRange())
+            {
+                return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Create", "ReservedInRange"));
+            }
+        }
         return DomainResult<StockItem>.Success(__created);
     }
     public object __Snapshot()
     {
-        var __state = new object?[5];
+        var __state = new object?[6];
         __state[0] = this.Sku;
         __state[1] = this.UnitPrice;
         __state[2] = this.Available;
         __state[3] = this.Reserved;
         __state[4] = this.ReorderPoint;
+        __state[5] = this.CurrentStage;
         return __state;
     }
     public void __Restore(object state)
@@ -264,5 +293,6 @@ public class StockItem : Poly.Runtime.IActionScoped
         this.Available = (long)__saved[2]!;
         this.Reserved = (long)__saved[3]!;
         this.ReorderPoint = (long)__saved[4]!;
+        this.CurrentStage = (StockItemStage)__saved[5]!;
     }
 }

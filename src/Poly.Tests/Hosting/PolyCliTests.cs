@@ -53,6 +53,7 @@ public class PolyCliTests {
         await Assert.That(stdout).Contains(": warning DMREL002: ");
         await Assert.That(stdout).DoesNotContain("DMAS001");
         await Assert.That(Run(["check", path, "--warn-as-error"]).Exit).IsEqualTo(1);
+        await Assert.That(Run(["check", path, "--fail-on-warning"]).Exit).IsEqualTo(1);
         await Assert.That(Run(["check", path, "--verbosity", "hint"]).Out).Contains("DMAS001");
     }
 
@@ -61,8 +62,15 @@ public class PolyCliTests {
         var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "broken.poly", HostingTestSupport.ManyErrors(12));
         var text = Run(["check", path]).Out;
-        var diagnostics = JsonNode.Parse(Run(["check", path, "--format", "json"]).Out)!.AsArray();
+        var report = JsonNode.Parse(Run(["check", path, "--format", "json"]).Out)!.AsObject();
+        var diagnostics = report["diagnostics"]!.AsArray();
         await Assert.That(diagnostics.Count).IsGreaterThanOrEqualTo(12);
+        var summary = report["summary"]!.AsObject();
+        await Assert.That(summary["total"]!.GetValue<int>()).IsEqualTo(diagnostics.Count);
+        await Assert.That(summary["errors"]!.GetValue<int>())
+            .IsEqualTo(diagnostics.Count(d => d!["severity"]!.GetValue<string>() == "error"));
+        await Assert.That(summary["warnings"]!.GetValue<int>())
+            .IsEqualTo(diagnostics.Count(d => d!["severity"]!.GetValue<string>() == "warning"));
         // Text shows errors and warnings by default; JSON is never filtered.
         var shown = diagnostics.Select(d => DiagnosticFormat.FromJson(d!)).Where(d => d.IsError || d.IsWarning).ToList();
         var textLines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
@@ -71,6 +79,19 @@ public class PolyCliTests {
         for (var i = 0; i < shown.Count; i++)
             await Assert.That(textLines[i]).IsEqualTo(DiagnosticFormat.Text(shown[i]));
         await Assert.That(shown.Any(d => d.IsError)).IsTrue();
+    }
+
+    /// <summary>The checked-in sample domains are the CLI gate: neither may regress into warnings.</summary>
+    [Test]
+    public async Task Check_CheckedInSampleDomains_HaveZeroWarnings() {
+        foreach (var relative in new[] { "src/Poly.RestApi/library.poly", "src/Poly.Samples.Fulfillment/fulfillment.poly" }) {
+            var path = Path.Combine(HostingTestSupport.RepoRoot(), relative);
+            var run = Run(["check", path, "--warn-as-error", "--format", "json"]);
+            await Assert.That(run.Exit).IsEqualTo(0).Because($"{relative}: {run.Err}{run.Out}");
+            var summary = JsonNode.Parse(run.Out)!["summary"]!;
+            await Assert.That(summary["warnings"]!.GetValue<int>()).IsEqualTo(0).Because(relative);
+            await Assert.That(summary["errors"]!.GetValue<int>()).IsEqualTo(0).Because(relative);
+        }
     }
 
     [Test]
@@ -157,11 +178,12 @@ public class PolyCliTests {
     }
 
     [Test]
-    public async Task Json_IsAnArrayOfRecords_AndBuildWritesPathsToStderr() {
+    public async Task Json_CheckIsEnvelopeAndBuildWritesPathsToStderr() {
         var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
-        var check = JsonNode.Parse(Run(["check", path, "--format", "json"]).Out);
-        await Assert.That(check).IsTypeOf<JsonArray>();
+        var check = JsonNode.Parse(Run(["check", path, "--format", "json"]).Out)!.AsObject();
+        await Assert.That(check["diagnostics"]).IsTypeOf<JsonArray>();
+        await Assert.That(check["summary"]).IsTypeOf<JsonObject>();
 
         var outDir = Path.Combine(dir, "out");
         var (exit, _, err) = Run(["build", path, "--out", outDir, "--format", "json"]);
@@ -267,7 +289,7 @@ public class PolyCliTests {
         var a = Write(dir, "a.poly", HostingTestSupport.Orders);
         var b = Write(dir, "b.poly", HostingTestSupport.Orders);
 
-        var records = JsonNode.Parse(Run(["check", a, b, "--target", "bogus", "--format", "json"]).Out)!.AsArray();
+        var records = JsonNode.Parse(Run(["check", a, b, "--target", "bogus", "--format", "json"]).Out)!.AsObject()["diagnostics"]!.AsArray();
 
         await Assert.That(records.Count).IsEqualTo(2);
         var parsed = records.Select(r => DiagnosticFormat.FromJson(r!)).ToList();
@@ -298,7 +320,7 @@ public class PolyCliTests {
         var dir = HostingTestSupport.TempDir();
         var path = Write(dir, "orders.poly", HostingTestSupport.Orders);
 
-        var records = JsonNode.Parse(Run(["check", path, "--target", "bogus", "--format", "json"]).Out)!.AsArray();
+        var records = JsonNode.Parse(Run(["check", path, "--target", "bogus", "--format", "json"]).Out)!.AsObject()["diagnostics"]!.AsArray();
 
         await Assert.That(records.Count).IsEqualTo(1);
         var record = DiagnosticFormat.FromJson(records[0]!);
@@ -322,6 +344,9 @@ public class PolyCliTests {
         await Assert.That(checkExit).IsEqualTo(0);
         await Assert.That(buildExit).IsEqualTo(0);
         await Assert.That(checkOut).Contains("--target");
+        await Assert.That(checkOut).Contains("--format");
+        await Assert.That(checkOut).Contains("summary counts");
+        await Assert.That(checkOut).Contains("--fail-on-warning");
         await Assert.That(buildOut).Contains("--target");
         await Assert.That(checkOut).DoesNotContain("windows");
         await Assert.That(buildOut).DoesNotContain("windows");
@@ -448,7 +473,7 @@ public class PolyCliTests {
 
         var format = Run(["check", path, "--format", "text", "--format", "json"]);
         await Assert.That(format.Exit).IsEqualTo(0);
-        await Assert.That(JsonNode.Parse(format.Out)).IsTypeOf<JsonArray>();
+        await Assert.That(JsonNode.Parse(format.Out)).IsTypeOf<JsonObject>();
 
         var target = Run(["check", path, "--target", "windows", "--target", "posix"]);
         await Assert.That(target.Exit).IsEqualTo(0);

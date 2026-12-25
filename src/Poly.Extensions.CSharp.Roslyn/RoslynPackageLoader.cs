@@ -31,6 +31,8 @@ internal static class RoslynPackageLoader {
         var ledger = new List<CoverageLedgerEntry>();
         var documents = new List<SourceDocument>();
         var trees = new List<SyntaxTree>();
+        foreach (var unsupported in settings.UnsupportedDocuments)
+            ledger.Add(new CoverageLedgerEntry(CoverageEntryKind.DocumentNotRead, "razor", "unsupported", unsupported));
         foreach (var path in request.Documents) {
             cancellationToken.ThrowIfCancellationRequested();
             byte[] bytes;
@@ -78,7 +80,8 @@ internal static class RoslynPackageLoader {
             ? trees : [.. trees, CSharpSyntaxTree.ParseText(settings.GlobalUsings, settings.Parse, cancellationToken: cancellationToken)];
         // The id is the assembly's name, so a reference's InternalsVisibleTo applies; a name cannot hold a path character.
         return CSharpCompilation.Create(
-            request.Id.Replace('/', '_').Replace('\\', '_').Replace(':', '_').Trim(), sources, references.Select(static metadata => metadata.GetReference()),
+            settings.AssemblyName is { Length: > 0 } assemblyName ? assemblyName : request.Id.Replace('/', '_').Replace('\\', '_').Replace(':', '_').Trim(),
+            sources, references.Select(static metadata => metadata.GetReference()),
             new CSharpCompilationOptions(output, allowUnsafe: true, nullableContextOptions: settings.Nullable));
     }
 

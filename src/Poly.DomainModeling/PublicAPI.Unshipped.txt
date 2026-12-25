@@ -5077,3 +5077,4 @@ static Poly.DomainModeling.Queries.DomainDeadIssue.operator ==(Poly.DomainModeli
 static Poly.DomainModeling.Queries.DomainDeadQueries.Analyze(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.DomainModeling.Queries.DomainDeadReport!
 static Poly.DomainModeling.Queries.DomainDeadReport.operator !=(Poly.DomainModeling.Queries.DomainDeadReport? left, Poly.DomainModeling.Queries.DomainDeadReport? right) -> bool
 static Poly.DomainModeling.Queries.DomainDeadReport.operator ==(Poly.DomainModeling.Queries.DomainDeadReport? left, Poly.DomainModeling.Queries.DomainDeadReport? right) -> bool
+Poly.DomainModeling.Ontology.BuiltinNumericFunction.Length = 6 -> Poly.DomainModeling.Ontology.BuiltinNumericFunction

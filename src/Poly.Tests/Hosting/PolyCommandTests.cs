@@ -43,4 +43,36 @@ public class PolyCommandTests {
             await Assert.That(stderr.ToString()).IsEmpty().Because(string.Join(' ', args));
         }
     }
+
+    [Test]
+    public async Task Version_PrintsVersionCommitAndBuildInfo() {
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var exit = PolyApp.Run(["--version"], TextReader.Null, false, stdout, stderr);
+        var informational = typeof(PolyApp).Assembly
+            .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .Cast<System.Reflection.AssemblyInformationalVersionAttribute>()
+            .Single().InformationalVersion;
+        await Assert.That(exit).IsEqualTo(0);
+        await Assert.That(stderr.ToString()).IsEmpty();
+        await Assert.That(stdout.ToString()).StartsWith("poly " + informational);
+        await Assert.That(stdout.ToString()).Contains(System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription);
+    }
+
+    [Test]
+    public async Task Help_NamesBuildPrerequisiteConfigurationAndDotnetRoot() {
+        var rootHelp = new StringWriter();
+        await Assert.That(PolyApp.Run(["--help"], TextReader.Null, false, rootHelp, new StringWriter())).IsEqualTo(0);
+        await Assert.That(rootHelp.ToString()).Contains("DOTNET_ROOT");
+        var analyzeHelp = new StringWriter();
+        await Assert.That(PolyApp.Run(["analyze", "--help"], TextReader.Null, false, analyzeHelp, new StringWriter())).IsEqualTo(0);
+        var text = analyzeHelp.ToString();
+        await Assert.That(text).Contains("dotnet build");
+        await Assert.That(text).Contains("--configuration");
+        await Assert.That(text).Contains("--fail-on");
+        await Assert.That(text).Contains("--summary");
+        await Assert.That(text).Contains("--path");
+        await Assert.That(text).Contains("--limit");
+        await Assert.That(text).Contains("--signal");
+    }
 }

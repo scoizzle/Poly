@@ -428,6 +428,8 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
             || flow.Break || flow.Continue;
         if (!canCompleteNormally)
             return;
+        if (rules.Language == "csharp" && HandlesCSharpFailure(context, clause))
+            return;
         var observation = NormalObservation(flow);
         var site = rules.HandlerSite(handler.BodyEmpty, handler.CatchesAll, handler.HasFilter);
         var category = rules.Language switch {
@@ -461,6 +463,61 @@ internal sealed partial class FailurePathAnalyzer : INodeAnalyzer {
         };
         walk.ReportedDiagnostics.Add((clause.Body.Id, metadata.Code));
         context.ReportDiagnostic(clause.Body, diagnosticSeverity, metadata.Message, metadata.Code);
+    }
+
+    /// <summary>
+    /// A C# handler that passes the caught exception to a call, stores it, returns it, or rethrows it is handling the
+    /// failure, not silently swallowing it. A conditional or read-only use (for example a message inside an
+    /// <c>if (verbose)</c> log, or <c>e.Message</c> discarded into a local) does not handle every path.
+    /// </summary>
+    private static bool HandlesCSharpFailure(AnalysisContext context, CatchClause clause) {
+        if (clause.Body is not { } body || string.IsNullOrEmpty(clause.VariableName))
+            return false;
+        return Visit(body, conditional: false, argument: false, returned: false, assignedValue: false, underMember: false);
+
+        bool Visit(
+            Node node, bool conditional, bool argument, bool returned, bool assignedValue, bool underMember) {
+            if (node is Variable named && string.Equals(named.Name, clause.VariableName, StringComparison.Ordinal))
+                return !conditional && (argument || returned || (assignedValue && !underMember));
+            var nextConditional = conditional || node is IfStatement or Conditional or SwitchStatement or SwitchExpression
+                or WhileLoop or DoWhileLoop or ForLoop or ForEachLoop or Lambda;
+            var nextReturned = returned || node is Return or ThrowStatement or ThrowExpression;
+            switch (node) {
+                case Invoke invoke:
+                    if (Visit(invoke.Delegate, nextConditional, argument, nextReturned, assignedValue, underMember))
+                        return true;
+                    foreach (var typeArgument in invoke.TypeArguments)
+                        if (Visit(typeArgument, nextConditional, argument, nextReturned, assignedValue, underMember))
+                            return true;
+                    foreach (var item in invoke.Arguments)
+                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember))
+                            return true;
+                    return false;
+                case New created:
+                    if (Visit(created.Type, nextConditional, argument, nextReturned, assignedValue, underMember))
+                        return true;
+                    foreach (var item in created.Arguments)
+                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember))
+                            return true;
+                    return false;
+                case TargetTypedNew target:
+                    foreach (var item in target.Arguments)
+                        if (Visit(item, nextConditional, true, nextReturned, assignedValue, underMember))
+                            return true;
+                    return false;
+                case Assignment assignment:
+                    if (Visit(assignment.Destination, nextConditional, argument, nextReturned, false, underMember))
+                        return true;
+                    return Visit(assignment.Value, nextConditional, argument, nextReturned, true, false);
+                case Member member:
+                    return Visit(member.Value, nextConditional, argument, nextReturned, assignedValue, true);
+                default:
+                    foreach (var child in node.Children)
+                        if (Visit(child, nextConditional, argument, nextReturned, assignedValue, underMember))
+                            return true;
+                    return false;
+            }
+        }
     }
 
     private static FailurePathObservation NormalObservation(FailurePathFlow flow) {

@@ -42,6 +42,7 @@ internal sealed class RequiredPropertiesPass : INodeAnalyzer {
             if (!required.Contains(property.Name)) continue;
             if (entryAssigned.Contains(property.Name)) continue;
             if (property.Constraints.OfType<DefaultValueConstraint>().Any()) continue;
+            if (property.Constraints.OfType<PrefixedConstraint>().Any()) continue;
             if (!requiredByPolicy.Contains(property))
                 requiredByPolicy.Add(property);
         }

@@ -146,6 +146,7 @@ internal static class RoundTripMatrixCells {
         Constraint("Optional", "Text", new OptionalConstraint(), nameof(OptionalConstraint));
         Constraint("Default/number", "Number", new DefaultValueConstraint(Num(3)), nameof(DefaultValueConstraint));
         Constraint("Default/text", "Text", new DefaultValueConstraint(DomainExpression.Literal("x")), nameof(DefaultValueConstraint));
+        Constraint("Prefixed", "Text", new PrefixedConstraint("p_"), nameof(PrefixedConstraint));
         Constraint("Equality", "Text", new EqualityConstraint("Q"), nameof(EqualityConstraint));
 
         // property optionality, with and without another constraint

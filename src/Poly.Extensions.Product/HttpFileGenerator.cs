@@ -52,7 +52,7 @@ public sealed class HttpFileGenerator {
     /// </summary>
     private IReadOnlyList<CreateSlot> GetCreateScalarParams(Entity entity) {
         if (_analysis.GetStructure(entity) is { } esm)
-            return [.. esm.CreateSlots.Where(s => s.Shape == CreateSlotShape.Scalar)];
+            return [.. esm.CreateSlots.Where(s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })];
         return [];
     }
 

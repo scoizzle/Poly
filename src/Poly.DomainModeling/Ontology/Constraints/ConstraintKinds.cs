@@ -179,6 +179,16 @@ public static class ConstraintKinds {
         describe: _ => "default(...)",
         print: (dv, host) => $"default({host.Expression(dv.Expression)})");
 
+    private static readonly ConstraintKind Prefixed = Row<PrefixedConstraint>(
+        merge: (a, b) => string.Equals(a.Prefix, b.Prefix, StringComparison.Ordinal)
+            ? ConstraintMergeResult.Of(a)
+            : ConstraintMergeResult.Empty,
+        join: null,
+        identical: (x, y) => string.Equals(x.Prefix, y.Prefix, StringComparison.Ordinal),
+        evaluate: (_, _) => ConstraintVerdict.Satisfied, // a create-time mint, not a value predicate
+        describe: p => $"prefixed(\"{p.Prefix}\")",
+        print: (p, host) => $"prefixed(\"{host.EscapeString(p.Prefix)}\")");
+
     private static readonly ConstraintKind Relational = Row<RelationalConstraint>(
         // Same pair: intersect the ordering sets (none left = bottom). A different pair is an
         // independent fact: Unmergeable, kept beside it (ConstraintMerge.Coexists).
@@ -222,6 +232,7 @@ public static class ConstraintKinds {
             PatternConstraint => Pattern,
             UniqueConstraint => Unique,
             DefaultValueConstraint => DefaultValue,
+            PrefixedConstraint => Prefixed,
             RelationalConstraint => Relational,
         };
     }

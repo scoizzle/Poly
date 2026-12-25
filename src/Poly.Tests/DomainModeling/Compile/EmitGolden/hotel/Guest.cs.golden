@@ -325,14 +325,32 @@ internal class Guest : Poly.Runtime.IActionScoped
     internal DomainResult WhenEachReservationDeparted(Reservation stay)
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.StayCount = this.StayCount + 1L;
-        this.NightCount = this.NightCount + stay.Nights;
+        var __arithLeft0 = this.StayCount;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
+        }
+        this.StayCount = __arithLeft0 + __arithRight1;
+        var __arithLeft2 = this.NightCount;
+        var __arithRight3 = stay.Nights;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
+        }
+        this.NightCount = __arithLeft2 + __arithRight3;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachEventHoldReleased()
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.EventCount = this.EventCount + 1L;
+        var __arithLeft0 = this.EventCount;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
+        }
+        this.EventCount = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal static DomainResult<Guest> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, string? phone = default, long? stayCount = default, long? nightCount = default, long? eventCount = default, IEnumerable<EventHold>? events = default, IEnumerable<Reservation>? reservations = default)

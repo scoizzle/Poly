@@ -2,6 +2,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
+using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -186,8 +187,8 @@ public class UnlinkedComparisonAgreeTests {
             """);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
         var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
-        var policyLine = source.Split('\n').First(l => l.Contains("bool YoungerThanBoth()"));
-        await Assert.That(policyLine.Split("this.Advisor != null").Length - 1).IsEqualTo(1).Because(policyLine);
+        var body = ExportedCSharp.ExtractMethod(source, "bool YoungerThanBoth()");
+        await Assert.That(body.Split("this.Advisor != null").Length - 1).IsEqualTo(1).Because(body);
 
         var advisor = exec.Create("Advisor", new Dictionary<string, object?> { ["Age"] = 25L }).Instance!;
         var customer = exec.Create("Customer", new Dictionary<string, object?> { ["Age"] = 20L }).Instance!;

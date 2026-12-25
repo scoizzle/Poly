@@ -66,8 +66,20 @@ public class StockItem : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'.", "StockItem.Reserve", "ReservedInRange"));
         }
-        this.Available = this.Available - quantity;
-        this.Reserved = this.Reserved + quantity;
+        var __arithLeft0 = this.Available;
+        var __arithRight1 = quantity;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "StockItem.Reserve"));
+        }
+        this.Available = __arithLeft0 - __arithRight1;
+        var __arithLeft2 = this.Reserved;
+        var __arithRight3 = quantity;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "StockItem.Reserve"));
+        }
+        this.Reserved = __arithLeft2 + __arithRight3;
         if (this.CurrentStage == StockItemStage.Active)
         {
             if (!this.AvailableInRange())
@@ -119,8 +131,20 @@ public class StockItem : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'.", "StockItem.Release", "ReservedInRange"));
         }
-        this.Reserved = this.Reserved - quantity;
-        this.Available = this.Available + quantity;
+        var __arithLeft0 = this.Reserved;
+        var __arithRight1 = quantity;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "StockItem.Release"));
+        }
+        this.Reserved = __arithLeft0 - __arithRight1;
+        var __arithLeft2 = this.Available;
+        var __arithRight3 = quantity;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "StockItem.Release"));
+        }
+        this.Available = __arithLeft2 + __arithRight3;
         if (this.CurrentStage == StockItemStage.Active)
         {
             if (!this.AvailableInRange())
@@ -172,7 +196,13 @@ public class StockItem : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange"));
         }
-        this.Reserved = this.Reserved - quantity;
+        var __arithLeft0 = this.Reserved;
+        var __arithRight1 = quantity;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "StockItem.Withdraw"));
+        }
+        this.Reserved = __arithLeft0 - __arithRight1;
         if (this.CurrentStage == StockItemStage.Active)
         {
             if (!this.AvailableInRange())

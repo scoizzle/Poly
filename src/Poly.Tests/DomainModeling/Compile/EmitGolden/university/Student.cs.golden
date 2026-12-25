@@ -124,14 +124,20 @@ internal class Student : Poly.Runtime.IActionScoped
         {
             return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Policy("'Enroll' blocked by policy 'AtLimit'.", "Student.Enroll", "AtLimit"));
         }
-        this.OpenCredits = this.OpenCredits + 3L;
-        var __create0 = this.CreateEnrollments((DateOnly?)null, (DateOnly?)null, (long?)null, offering);
-        if (!__create0.IsSuccess)
+        var __arithLeft0 = this.OpenCredits;
+        var __arithRight1 = 3L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult<Enrollment>.Failure(__create0.Error!.At("Student.Enroll"));
+            return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Student.Enroll"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Enrollment>.Success(__created1);
+        this.OpenCredits = __arithLeft0 + __arithRight1;
+        var __create2 = this.CreateEnrollments((DateOnly?)null, (DateOnly?)null, (long?)null, offering);
+        if (!__create2.IsSuccess)
+        {
+            return DomainResult<Enrollment>.Failure(__create2.Error!.At("Student.Enroll"));
+        }
+        var __created3 = __create2.Value;
+        return DomainResult<Enrollment>.Success(__created3);
     }
     internal DomainResult DropRegistered()
     {
@@ -333,7 +339,13 @@ internal class Student : Poly.Runtime.IActionScoped
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Student'.", "Student.Suspend", "Active"));
         }
         this.CurrentStage = StudentStage.Suspended;
-        this.Holds = this.Holds + 1L;
+        var __arithLeft0 = this.Holds;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Student.Suspend"));
+        }
+        this.Holds = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult Reinstate()
@@ -374,19 +386,37 @@ internal class Student : Poly.Runtime.IActionScoped
     internal DomainResult WhenEachEnrollmentDropped()
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.OpenCredits = this.OpenCredits - 3L;
+        var __arithLeft0 = this.OpenCredits;
+        var __arithRight1 = 3L;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Student"));
+        }
+        this.OpenCredits = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachEnrollmentCompleted()
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.OpenCredits = this.OpenCredits - 3L;
+        var __arithLeft0 = this.OpenCredits;
+        var __arithRight1 = 3L;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Student"));
+        }
+        this.OpenCredits = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachEnrollmentCompleted(Enrollment done)
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.Completions = this.Completions + 1L;
+        var __arithLeft0 = this.Completions;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Student"));
+        }
+        this.Completions = __arithLeft0 + __arithRight1;
         this.LastGrade = done.Grade;
         return DomainResult.Success();
     }

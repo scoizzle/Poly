@@ -186,14 +186,20 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines"));
         }
-        this.CurrentBorrowCount = this.CurrentBorrowCount + 1L;
-        var __create0 = this.CreateLoans((DateTime?)null, (DateTime?)null, (long?)null, book);
-        if (!__create0.IsSuccess)
+        var __arithLeft0 = this.CurrentBorrowCount;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult<Loan>.Failure(__create0.Error!.At("Patron.CheckOut"));
+            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Patron.CheckOut"));
         }
-        var __created1 = __create0.Value;
-        return DomainResult<Loan>.Success(__created1);
+        this.CurrentBorrowCount = __arithLeft0 + __arithRight1;
+        var __create2 = this.CreateLoans((DateTime?)null, (DateTime?)null, (long?)null, book);
+        if (!__create2.IsSuccess)
+        {
+            return DomainResult<Loan>.Failure(__create2.Error!.At("Patron.CheckOut"));
+        }
+        var __created3 = __create2.Value;
+        return DomainResult<Loan>.Success(__created3);
     }
     internal DomainResult Suspend()
     {
@@ -331,19 +337,37 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(__create0.Error!);
         }
-        this.OutstandingFines = this.OutstandingFines + 5L;
+        var __arithLeft1 = this.OutstandingFines;
+        var __arithRight2 = 5L;
+        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft1, __arithRight2))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Patron"));
+        }
+        this.OutstandingFines = __arithLeft1 + __arithRight2;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachLoanReturned()
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.CurrentBorrowCount = this.CurrentBorrowCount - 1L;
+        var __arithLeft0 = this.CurrentBorrowCount;
+        var __arithRight1 = 1L;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Patron"));
+        }
+        this.CurrentBorrowCount = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachFineResolved()
     {
         Poly.Runtime.ActionScope.Touch(this);
-        this.OutstandingFines = this.OutstandingFines - 5L;
+        var __arithLeft0 = this.OutstandingFines;
+        var __arithRight1 = 5L;
+        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        {
+            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Patron"));
+        }
+        this.OutstandingFines = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal static DomainResult<Patron> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, DateOnly? memberSince = default, PatronStatus? status = default, long? maxItems = default, long? currentBorrowCount = default, long? outstandingFines = default, IEnumerable<Loan>? loans = default, IEnumerable<Fine>? fines = default)

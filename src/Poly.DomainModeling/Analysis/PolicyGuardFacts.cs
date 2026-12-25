@@ -54,18 +54,22 @@ internal static class PolicyGuardFacts {
     /// runtime evaluates it; the marker's own expression is never read, so <c>Not</c> wraps the policy's expression
     /// exactly once. An owner with no such policy narrows nothing. <paramref name="args"/> (F-09's
     /// <c>require P(args)</c>) are substituted by <paramref name="instantiate"/>; arguments with no instantiator throw.
+    /// <paramref name="paramEnv"/> is narrowed only for an inline action guard (<see cref="Policy.IsInlineGuard"/>):
+    /// named policies are entity-scoped and never read action parameters.
     /// </summary>
     public static void Refine(
         Dictionary<string, AbstractValue> env, GuardedPolicy guard, Entity owner,
         IReadOnlyList<DomainExpression>? args, PolicyInstantiator? instantiate, EffectInvariantAnalyzer.GuardAxes axes,
-        List<EffectInvariantAnalyzer.RelationConflict>? conflicts = null, bool relations = true) {
+        List<EffectInvariantAnalyzer.RelationConflict>? conflicts = null, bool relations = true,
+        Dictionary<string, AbstractValue>? paramEnv = null, Domain? domain = null) {
         var policy = guard.Negated ? NegatedTarget(guard.Policy, owner) : guard.Policy;
         if (policy is null) return;
         var condition = args is null ? policy.Expression : Instantiate(policy, owner, args, instantiate);
+        var parameterScope = policy.IsInlineGuard ? paramEnv : null;
         if (guard.Negated)
-            EffectInvariantAnalyzer.RefineNegated(env, condition, axes, conflicts, relations);
+            EffectInvariantAnalyzer.RefineNegated(env, condition, axes, conflicts, relations, parameterScope, domain);
         else
-            EffectInvariantAnalyzer.Refine(env, condition, axes, conflicts, relations);
+            EffectInvariantAnalyzer.Refine(env, condition, axes, conflicts, relations, parameterScope, domain);
     }
 
     /// <summary>The entity policy a <c>not_P</c> marker negates, found by name as the runtime finds it; null when the

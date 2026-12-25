@@ -88,6 +88,12 @@ internal sealed partial class EffectAnalyzer {
         if (ae.Value is ParameterAccess pa && action is not null
             && action.Parameters.FirstOrDefault(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal))
                 is { } sourceParam) {
+            // Inline guards on an action parameter narrow its abstract value in the postcondition; let
+            // the shared write-verification path judge a guarded parameter against the target.
+            if (action.Policies.Any(p => p.IsInlineGuard && ExpressionMentions(p.Expression, sourceParam.Name))) {
+                ValidateAssignedValue(context, domain, ae, entity, action, targetProp);
+                return;
+            }
             var tally = new WriteTally();
             ValidateParameterConstraintCompatibility(context, ae, sourceParam, targetProp, ref tally);
 
@@ -202,6 +208,13 @@ internal sealed partial class EffectAnalyzer {
             }
         }
     }
+
+    private static bool ExpressionMentions(DomainExpression expression, string name) =>
+        expression switch {
+            PropertyAccess property => string.Equals(property.Name, name, StringComparison.Ordinal),
+            ParameterAccess parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal),
+            _ => expression.Children.OfType<DomainExpression>().Any(child => ExpressionMentions(child, name)),
+        };
 
     private static string FormatValueForMessage(object? value) => value switch {
         null => "<null>",

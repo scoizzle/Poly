@@ -33,6 +33,7 @@ public sealed class ConstraintKind {
         Func<Constraint, Constraint, ConstraintMergeResult> merge,
         Func<Constraint, Constraint, Constraint?> join,
         Func<Constraint, Constraint, bool> identical,
+        Func<Constraint, int> hash,
         Func<Constraint, object?, ConstraintVerdict> evaluate,
         Func<Constraint, string> describe,
         Func<Constraint, IConstraintPrintHost, string>? print,
@@ -42,6 +43,7 @@ public sealed class ConstraintKind {
         Merge = merge;
         Join = join;
         Identical = identical;
+        Hash = hash;
         Evaluate = evaluate;
         Describe = describe;
         Print = print;
@@ -59,6 +61,9 @@ public sealed class ConstraintKind {
 
     /// <summary>Structural sameness of two constraints of this kind.</summary>
     internal Func<Constraint, Constraint, bool> Identical { get; }
+
+    /// <summary>A hash consistent with <see cref="Identical"/>: identical constraints hash equal.</summary>
+    internal Func<Constraint, int> Hash { get; }
 
     /// <summary>Three-valued check of a literal against this kind.</summary>
     internal Func<Constraint, object?, ConstraintVerdict> Evaluate { get; }
@@ -98,6 +103,13 @@ public static class ConstraintKinds {
         merge: ConstraintMerge.MergeRangeResult,
         join: ConstraintMerge.JoinRange,
         identical: (x, y) => ConstraintMerge.BoundsEqual(x.Minimum, y.Minimum) && ConstraintMerge.BoundsEqual(x.Maximum, y.Maximum) && Equals(x.Intervals, y.Intervals),
+        hash: r => {
+            var h = new HashCode();
+            h.Add(ConstraintMerge.HashBound(r.Minimum));
+            h.Add(ConstraintMerge.HashBound(r.Maximum));
+            h.Add(r.Intervals);
+            return h.ToHashCode();
+        },
         evaluate: (r, v) => ConstraintValidation.RangeVerdict(r, v),
         describe: ConstraintValidation.FormatRange,
         // A union has no DSL word; it prints as its hull, a sound widening.
@@ -111,6 +123,7 @@ public static class ConstraintKinds {
             : ConstraintMergeResult.Empty,
         join: (a, b) => new LengthConstraint(Math.Min(a.MinLength, b.MinLength), Math.Max(a.MaxLength, b.MaxLength)),
         identical: (x, y) => x.MinLength == y.MinLength && x.MaxLength == y.MaxLength,
+        hash: l => HashCode.Combine(l.MinLength, l.MaxLength),
         evaluate: (l, v) => ConstraintValidation.Of(ConstraintValidation.IsValidLength(v, l.MinLength, l.MaxLength)),
         describe: l => $"length({l.MinLength}, {l.MaxLength})",
         print: (l, host) => l.MinLength == l.MaxLength
@@ -123,6 +136,7 @@ public static class ConstraintKinds {
         merge: (_, _) => ConstraintMergeResult.Of(new RequiredConstraint()),
         join: (_, _) => new RequiredConstraint(),
         identical: (_, _) => true,
+        hash: _ => 0,
         evaluate: (_, v) => ConstraintValidation.Of(v is not null),
         describe: _ => "required (non-null)",
         print: null);
@@ -131,6 +145,7 @@ public static class ConstraintKinds {
         merge: (_, _) => ConstraintMergeResult.Of(new OptionalConstraint()),
         join: (_, _) => new OptionalConstraint(),
         identical: (_, _) => true,
+        hash: _ => 0,
         evaluate: (_, _) => ConstraintVerdict.Satisfied, // optional is the opt-out of requiredness; any value (incl. null) is legal
         describe: _ => "optional",
         print: (_, _) => "optional");
@@ -141,6 +156,7 @@ public static class ConstraintKinds {
             : ConstraintMergeResult.Empty,
         join: null,
         identical: (x, y) => Equals(x.ExpectedValue, y.ExpectedValue),
+        hash: e => e.ExpectedValue?.GetHashCode() ?? 0,
         evaluate: (eq, v) => ConstraintValidation.Of(Equals(v, eq.ExpectedValue)),
         describe: eq => $"== {eq.ExpectedValue}",
         print: (e, host) => $"equals({host.Literal(e.ExpectedValue)})",
@@ -155,6 +171,7 @@ public static class ConstraintKinds {
             : ConstraintMergeResult.Unmergeable,
         join: null,
         identical: (x, y) => string.Equals(x.Pattern, y.Pattern, StringComparison.Ordinal),
+        hash: p => StringComparer.Ordinal.GetHashCode(p.Pattern),
         evaluate: (p, v) => ConstraintValidation.Of(ConstraintValidation.IsValidPattern(v, p.Pattern)),
         describe: p => $"pattern({p.Pattern})",
         print: (p, host) => $"pattern(\"{host.EscapeString(p.Pattern)}\")",
@@ -165,6 +182,7 @@ public static class ConstraintKinds {
         merge: (a, _) => ConstraintMergeResult.Of(a),
         join: null,
         identical: (_, _) => true,
+        hash: _ => 0,
         evaluate: (_, _) => ConstraintVerdict.Satisfied, // cannot validate statically; requires instance set
         describe: _ => "unique",
         print: (_, _) => "unique");
@@ -175,6 +193,7 @@ public static class ConstraintKinds {
             : ConstraintMergeResult.Empty,
         join: null,
         identical: (x, y) => ConstraintMerge.SameDefault(x.Expression, y.Expression),
+        hash: d => DomainExpressionStructuralComparer.Hash(d.Expression),
         evaluate: (_, _) => ConstraintVerdict.Satisfied, // default-expression does not constrain assignment
         describe: _ => "default(...)",
         print: (dv, host) => $"default({host.Expression(dv.Expression)})");
@@ -185,6 +204,7 @@ public static class ConstraintKinds {
             : ConstraintMergeResult.Empty,
         join: null,
         identical: (x, y) => string.Equals(x.Prefix, y.Prefix, StringComparison.Ordinal),
+        hash: p => StringComparer.Ordinal.GetHashCode(p.Prefix),
         evaluate: (_, _) => ConstraintVerdict.Satisfied, // a create-time mint, not a value predicate
         describe: p => $"prefixed(\"{p.Prefix}\")",
         print: (p, host) => $"prefixed(\"{host.EscapeString(p.Prefix)}\")");
@@ -203,6 +223,7 @@ public static class ConstraintKinds {
                 ? a with { Orderings = either }
                 : null,
         identical: (x, y) => string.Equals(x.Other, y.Other, StringComparison.Ordinal) && x.Orderings == y.Orderings,
+        hash: r => HashCode.Combine(StringComparer.Ordinal.GetHashCode(r.Other), (int)r.Orderings),
         // A relation needs the other property's value; a lone literal cannot decide it.
         evaluate: (_, _) => ConstraintVerdict.Undecided,
         describe: r => $"{RelationalConstraint.Symbol(r.Orderings)} {r.Other}",
@@ -241,6 +262,7 @@ public static class ConstraintKinds {
         Func<T, T, ConstraintMergeResult> merge,
         Func<T, T, Constraint?>? join,
         Func<T, T, bool> identical,
+        Func<T, int> hash,
         Func<T, object?, ConstraintVerdict> evaluate,
         Func<T, string> describe,
         Func<T, IConstraintPrintHost, string>? print,
@@ -253,6 +275,7 @@ public static class ConstraintKinds {
                 ? (a, b) => identical((T)a, (T)b) ? a : null
                 : (a, b) => join((T)a, (T)b),
             (a, b) => identical((T)a, (T)b),
+            c => hash((T)c),
             (c, v) => evaluate((T)c, v),
             c => describe((T)c),
             print is null ? null : (c, host) => print((T)c, host),

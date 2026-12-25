@@ -169,12 +169,16 @@ public sealed partial class DomainModuleLowering {
         ContractSplicePlan? splice = null, Node? methodResultType = null) {
         var paramNames = new HashSet<string>(
             action.Parameters.Select(p => p.Name), StringComparer.Ordinal);
+        // One local-name source for the guards and the effects body when a guard is present: both lower into
+        // the same method block. Actions without inline guards keep their existing lowering and splice names.
+        var methodNames = names ?? (action.Policies.Any(p => p.IsInlineGuard) ? new LocalNames() : null);
         var effectsBody = LowerActionToMethodBody(entity, action, paramNames, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
-            loweringSourceStage, domain, analysis, isVoid, names, methodResultType);
+            loweringSourceStage, domain, analysis, isVoid, methodNames, methodResultType);
         effectsBody = SpliceContractBody(domain, entity, action, effectsBody, isVoid, analysis, splice, names);
         return BuildActionBodyWithGuards(action, entity, effectsBody, domain,
-            guardSourceStage, stageEnumTypeName, isVoid, analysis, loweringSourceStage, methodResultType);
+            guardSourceStage, stageEnumTypeName, isVoid, analysis, loweringSourceStage, methodResultType,
+            methodNames);
     }
 
     private static void AddStageDispatchedActionMethod(Entity entity,

@@ -32,11 +32,11 @@ internal static class PolicyProjection {
                     foreach (var policy in stage.Policies)
                         rows.Add(Row(entity, policy, $"stage:{stage.Name}", printer));
                     foreach (var action in stage.Actions)
-                        foreach (var policy in action.Policies)
+                        foreach (var policy in action.Policies.Where(p => !p.IsInlineGuard))
                             rows.Add(Row(entity, policy, $"action:{stage.Name}.{action.Name}", printer));
                     break;
                 case Action action:
-                    foreach (var policy in action.Policies)
+                    foreach (var policy in action.Policies.Where(p => !p.IsInlineGuard))
                         rows.Add(Row(entity, policy, $"action:{action.Name}", printer));
                     break;
             }

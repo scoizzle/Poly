@@ -110,7 +110,8 @@ public sealed partial class DomainModuleLowering {
         Action action, Entity entity, Node? effectsBody,
         Domain domain, string? sourceStageName, string? stageEnumTypeName,
         bool isVoid, INodeMetadataProvider analysis, string? policyStageName = null,
-        Node? methodResultType = null) {
+        Node? methodResultType = null, LocalNames? names = null) {
+        var methodNames = names ?? new LocalNames();
 
         // Build the DomainResult type reference for failure/success returns. A stage
         // branch that yields no value inside a typed merged method still returns the
@@ -170,6 +171,19 @@ public sealed partial class DomainModuleLowering {
         // is Policy: the policy body is absence-safe, and no pre-guard answers Required
         // for a read that has a documented absent value.
         foreach (var policy in action.Policies) {
+            if (policy.IsInlineGuard) {
+                var lowered = LowerInlineGuard(policy.Expression, action, entity, domain, analysis, methodNames);
+                var guardText = StructuralExpressionPrinter.PrintExpression(policy.Expression);
+                nodes.AddRange(lowered.Statements);
+                locals.AddRange(lowered.Variables);
+                nodes.Add(new IfStatement(
+                    new Syntactic.Not(lowered.Value),
+                    new Block([FailureReturn(new FailureLowering.Spec(
+                        FailureKind.Policy,
+                        new Constant($"'{action.Name}' blocked by guard '{guardText}'."),
+                        $"{entity.Name}.{action.Name}", guardText))])));
+                continue;
+            }
             if (PolicyNegation.TryGetNegated(policy.Name, out var realName)) {
                 var guardCall = new Invoke(
                     new Member(new ThisReference(), realName));
@@ -305,5 +319,38 @@ public sealed partial class DomainModuleLowering {
 
         // Block is a sequence; an empty action body is an empty block.
         return new Block(nodes, locals);
+    }
+
+    /// <summary>
+    /// Lowers an inline action guard in the action's parameter scope: a name that is an action parameter becomes
+    /// the generated method parameter, and an enum-typed parameter contributes its enum to the map the comparison
+    /// arm uses to qualify the other side's member name. The same shared tree runs on the VM and prints to C#.
+    /// </summary>
+    private static LoweredExpression LowerInlineGuard(
+        DomainExpression expression, Action action, Entity entity, Domain domain, INodeMetadataProvider analysis,
+        LocalNames names) {
+        Dictionary<string, string>? enumProps = GetEnumPropertyNames(entity, domain, analysis) is { } existing
+            ? new Dictionary<string, string>(existing, StringComparer.Ordinal)
+            : null;
+        var types = analysis.GetTypeLookup(domain)?.Types;
+        if (types is not null) {
+            foreach (var parameter in action.Parameters) {
+                if (types.TryGetValue(parameter.Type.TypeName, out var resolved) && resolved is EnumType)
+                    (enumProps ??= new(StringComparer.Ordinal))[parameter.Name] = parameter.Type.TypeName;
+            }
+        }
+        var context = new LoweringContext(
+            new ThisReference(),
+            analysis,
+            domain,
+            ActionParameterNames: new HashSet<string>(
+                action.Parameters.Select(p => p.Name), StringComparer.Ordinal),
+            EnumPropertyNames: enumProps,
+            NavigationNameResolver: EffectLoweringPass.BuildNavigationNameResolver(entity, domain, analysis),
+            IsCollectionNavigation: EffectLoweringPass.BuildIsCollectionNavigation(entity, domain, analysis),
+            PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
+            SourceEntityName: entity.Name,
+            Names: names);
+        return new DomainExpressionLoweringPass(context).LowerCondition(expression, new ThisReference());
     }
 }

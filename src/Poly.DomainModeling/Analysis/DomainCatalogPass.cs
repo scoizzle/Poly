@@ -156,12 +156,14 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
                     .ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
                 foreach (var action in stage.Actions) {
                     actionPolicyLookup[action.Name] = action.Policies
+                        .Where(p => !p.IsInlineGuard)
                         .GroupBy(p => p.Name, StringComparer.Ordinal)
                         .ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
                 }
             }
             foreach (var action in entity.Actions) {
                 actionPolicyLookup[action.Name] = action.Policies
+                    .Where(p => !p.IsInlineGuard)
                     .GroupBy(p => p.Name, StringComparer.Ordinal)
                     .ToDictionary(g => g.Key, g => g.Last(), StringComparer.Ordinal);
             }

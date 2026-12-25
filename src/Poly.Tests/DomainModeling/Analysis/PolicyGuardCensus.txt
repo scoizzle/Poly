@@ -52,7 +52,7 @@ docs/probes/dogfood/hotel.poly | 183:7 | DMCS003? | Cannot verify 'create EventH
 docs/probes/dogfood/hotel.poly | 183:7 | DMCS003? | Cannot verify 'create EventHold { DayRate: section DayRate }' against constraint range(0, 100000) on property 'DayRate': the assigned value has no bound analysis can use.
 docs/probes/dogfood/hotel.poly | 259:7 | DMCS003? | Cannot verify 'assign Balance to (Balance + amount)' against constraint range(0, 1000000) on property 'Balance': the assigned value has no bound analysis can use.
 docs/probes/dogfood/hotel.poly | 262:7 | DMCS003? | Cannot verify 'assign Balance to (Balance + amount)' against constraint range(0, 1000000) on property 'Balance': the assigned value has no bound analysis can use.
-docs/probes/dogfood/university.poly | 149:9 | DMCS003? | Cannot verify 'assign Grade to score' against constraint range(0, 100) on property 'Grade': the assigned value has no bound analysis can use.
+docs/probes/dogfood/university.poly | 149:9 | DMEFF008? | Assigned expression value range [70, +∞] can fall outside constraint range(0, 100) on property 'Grade'.
 docs/probes/fleet-eval/09-transport/orders.poly | 41:5 | DMCS003? | Cannot verify 'assign CancelReason to reason' against constraint length(0, 200) on property 'CancelReason': the assigned value has no bound analysis can use.
 docs/probes/fleet-eval/09-transport/orders.poly | 46:5 | DMCS003? | Cannot verify 'assign Discount to amount' against constraint range(0, 100) on property 'Discount': the assigned value has no bound analysis can use.
 docs/probes/fleet-eval/09-transport/warehouse.poly | 33:5 | DMCS003? | Cannot verify 'assign Capacity to (Capacity + delta)' against constraint range(1, 10000) on property 'Capacity': the assigned value has no bound analysis can use.
@@ -128,3 +128,7 @@ docs/probes/scratch-2026-10-14/roastery.poly | 45:7 | DMCS003? | Cannot verify '
 # entering its initial stage notifies the creator).
 # Placement update (#1229): measured positions move to each effect's own statement (line/column) for all
 # 59 rows; the row set, denominators, codes and messages are unchanged.
+#
+# Inline parameter guard narrowing (#1511): university.poly:149 changes from DMCS003? ("no bound") to DMEFF008?
+# ("range [70, +∞] can fall outside range(0, 100)") because `if (score >= 70)` now narrows the action parameter
+# score through the shared refiner. The finding remains a warning and the row set/denominators are unchanged.

@@ -131,7 +131,8 @@ public static class DomainHtmlExporter {
                     : string.Join(", ", action.Parameters.Select(p => $"{p.Name}: {p.Type.TypeName}"));
                 var guards = action.Policies.Count == 0
                     ? "—"
-                    : string.Join(", ", action.Policies.Select(p => p.Name));
+                    : string.Join(", ", action.Policies.Select(p =>
+                        p.IsInlineGuard ? StructuralExpressionPrinter.PrintExpression(p.Expression) : p.Name));
                 sb.AppendLine($"<tr><td>{E(action.Name)}</td><td>{E(stage ?? "entity")}</td>" +
                     $"<td>{E(parameters)}</td><td>{E(guards)}</td></tr>");
             }

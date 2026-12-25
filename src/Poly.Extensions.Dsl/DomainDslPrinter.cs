@@ -174,7 +174,7 @@ public sealed partial class DomainDslPrinter {
         _sb.AppendLine();
         _sb.Append("require:");
         foreach (var policy in action.Policies)
-            _sb.Append(policy.Name).Append(',');
+            _sb.Append(policy.IsInlineGuard ? "guard:" + PrintExpression(policy.Expression) : policy.Name).Append(',');
         _sb.AppendLine();
         _sb.AppendLine("effects:");
         foreach (var effect in action.Effects)

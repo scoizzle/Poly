@@ -5110,6 +5110,8 @@ static Poly.DomainModeling.Queries.DomainDeadQueries.Analyze(Poly.DomainModeling
 static Poly.DomainModeling.Queries.DomainDeadReport.operator !=(Poly.DomainModeling.Queries.DomainDeadReport? left, Poly.DomainModeling.Queries.DomainDeadReport? right) -> bool
 static Poly.DomainModeling.Queries.DomainDeadReport.operator ==(Poly.DomainModeling.Queries.DomainDeadReport? left, Poly.DomainModeling.Queries.DomainDeadReport? right) -> bool
 Poly.DomainModeling.Ontology.BuiltinNumericFunction.Length = 6 -> Poly.DomainModeling.Ontology.BuiltinNumericFunction
+Poly.DomainModeling.Ontology.Policy.IsInlineGuard.get -> bool
+Poly.DomainModeling.Ontology.Policy.IsInlineGuard.init -> void
 Poly.DomainModeling.Analysis.CreateSlotKind.Generated = 3 -> Poly.DomainModeling.Analysis.CreateSlotKind
 Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint
 Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint.Deconstruct(out string! Prefix) -> void

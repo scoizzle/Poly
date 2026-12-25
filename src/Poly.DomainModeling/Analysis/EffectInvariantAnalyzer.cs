@@ -108,8 +108,16 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// that environment belongs to, so a callee's guard uses the callee entity's.</summary>
     private sealed class DomainGuardAxes(DomainTypeModel model) {
         private readonly Dictionary<Entity, GuardAxes> _byEntity = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<Action, GuardAxes> _parameterAxesByAction = new(ReferenceEqualityComparer.Instance);
 
-        public GuardAxes For(Entity entity) {
+        public GuardAxes For(Entity entity, Action? action = null) {
+            var axes = ForEntity(entity);
+            return action is null || action.Parameters.Count == 0
+                ? axes
+                : Combined(entity, action, axes, ForParameters(action));
+        }
+
+        private GuardAxes ForEntity(Entity entity) {
             if (_byEntity.TryGetValue(entity, out var axes)) return axes;
             axes = new GuardAxes(
                 entity.Properties.Where(p => model.KindOf(model.OfProperty(p)) == NumericKind.Integer64)
@@ -118,6 +126,32 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     .Select(p => p.Name).ToHashSet(StringComparer.Ordinal));
             _byEntity[entity] = axes;
             return axes;
+        }
+
+        private GuardAxes ForParameters(Action action) {
+            if (_parameterAxesByAction.TryGetValue(action, out var axes)) return axes;
+            axes = new GuardAxes(
+                action.Parameters.Where(p => model.KindOf(model.OfProperty(p)) == NumericKind.Integer64)
+                    .Select(p => p.Name).ToHashSet(StringComparer.Ordinal),
+                action.Parameters.Where(p => !EntityStructureAnalyzer.IsRequired(p))
+                    .Select(p => p.Name).ToHashSet(StringComparer.Ordinal));
+            _parameterAxesByAction[action] = axes;
+            return axes;
+        }
+
+        private static GuardAxes Combined(Entity entity, Action action, GuardAxes entityAxes, GuardAxes parameterAxes) {
+            var integral = entityAxes.Integral.Concat(parameterAxes.Integral).ToHashSet(StringComparer.Ordinal);
+            // A name shared by a property and a parameter resolves to the parameter, so when their types disagree on
+            // integrality neither scope's strict-bound exactness may be assumed: fall back to the inclusive rule.
+            foreach (var parameter in action.Parameters) {
+                if (!entity.Properties.Any(p => string.Equals(p.Name, parameter.Name, StringComparison.Ordinal)))
+                    continue;
+                if (!(entityAxes.Integral.Contains(parameter.Name) && parameterAxes.Integral.Contains(parameter.Name)))
+                    integral.Remove(parameter.Name);
+            }
+            return new GuardAxes(
+                integral,
+                entityAxes.Optional.Concat(parameterAxes.Optional).ToHashSet(StringComparer.Ordinal));
         }
     }
 
@@ -135,9 +169,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         ImmutableHashSet<Action> Entered);
 
     /// <summary>A structural snapshot of an environment or parameter map. Values are immutable, so the snapshot holds
-    /// them by reference, but equality compares their constraints by value: every walk clones the dictionary and
-    /// refines its entries into new instances, so reference equality would never describe the same entry state.</summary>
-    private sealed class EnvFingerprint : IEquatable<EnvFingerprint> {
+    /// them by reference, but equality compares their constraints semantically: every walk clones the dictionary and
+    /// refines its entries into new instances with fresh constraint node ids, so reference equality (or record
+    /// equality that includes <see cref="Node.Id"/>) would never describe the same entry state. Equality is a
+    /// one-to-one match on <see cref="ConstraintMerge.Identical"/>, and <see cref="GetHashCode"/> combines each
+    /// constraint's <see cref="ConstraintMerge.SemanticHashCode"/> order-independently so equal entries hash equal.</summary>
+    internal sealed class EnvFingerprint : IEquatable<EnvFingerprint> {
         private readonly (string Name, AbstractValue Value)[] _entries;
 
         private EnvFingerprint((string Name, AbstractValue Value)[] entries) => _entries = entries;
@@ -164,14 +201,33 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             foreach (var (name, value) in _entries) {
                 hash.Add(name, StringComparer.Ordinal);
                 hash.Add(value.Unsatisfiable);
-                foreach (var constraint in value.Constraints) hash.Add(constraint);
+                hash.Add(value.Constraints.Count);
+                var constraints = 0;
+                foreach (var constraint in value.Constraints)
+                    constraints = unchecked(constraints + ConstraintMerge.SemanticHashCode(constraint));
+                hash.Add(constraints);
             }
             return hash.ToHashCode();
         }
 
-        private static bool ValueEquals(AbstractValue left, AbstractValue right) =>
-            ReferenceEquals(left, right)
-            || (left.Unsatisfiable == right.Unsatisfiable && left.Constraints.SequenceEqual(right.Constraints));
+        internal static bool ValueEquals(AbstractValue left, AbstractValue right) {
+            if (ReferenceEquals(left, right)) return true;
+            if (left.Unsatisfiable != right.Unsatisfiable) return false;
+            if (left.Constraints.Count != right.Constraints.Count) return false;
+            if (left.Constraints.Count == 0) return true;
+            var matched = new bool[right.Constraints.Count];
+            foreach (var constraint in left.Constraints) {
+                var found = false;
+                for (var i = 0; i < right.Constraints.Count; i++) {
+                    if (matched[i] || !ConstraintMerge.Identical(constraint, right.Constraints[i])) continue;
+                    matched[i] = true;
+                    found = true;
+                    break;
+                }
+                if (!found) return false;
+            }
+            return true;
+        }
     }
 
     /// <summary>One action entered with one caller environment. Every part of the entry state the walk reads is in the
@@ -301,9 +357,12 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         foreach (var (stageName, stage) in ValidStages(action, entity)) {
             var preconditions = CollectPreconditions(action, entity, stage);
             var guards = PolicyGuardFacts.Guards(action, stage);
+            var actionAxes = axes.For(entity, action);
             var conflicts = new List<RelationConflict>();
-            var env = BuildInitialEnv(entity, guards, axes.For(entity), conflicts);
-            var scalarEnv = conflicts.Count == 0 ? env : BuildInitialEnv(entity, guards, axes.For(entity), relations: false);
+            var (env, paramEnv) = BuildInitialScopes(entity, action, guards, actionAxes, domain, conflicts);
+            var scalarEnv = conflicts.Count == 0
+                ? env
+                : BuildInitialScopes(entity, action, guards, actionAxes, domain, relations: false).Env;
             ReportUnsatisfiablePreconditions(context, action, stageName, env, scalarEnv, conflicts);
             var narrowed = env.ToDictionary(kv => kv.Key, kv => kv.Value.NumericRange, StringComparer.Ordinal);
             var merged = env.ToDictionary(kv => kv.Key, kv => (IReadOnlyList<Constraint>)kv.Value.Constraints, StringComparer.Ordinal);
@@ -311,7 +370,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             // Call-stack scoped: an action is in the set only while its walk is on the stack.
             var visited = new HashSet<Action>(ReferenceEqualityComparer.Instance) { action };
             var flow = new WalkTrust(action, preconditionGuardsOnly: false, walks);
-            ApplyEffects(action.Effects, entity, action, env, paramEnv: null, visited, postconditions, flow, domain, stageName, axes);
+            ApplyEffects(action.Effects, entity, action, env, paramEnv, visited, postconditions, flow, domain, stageName, axes);
             if (flow.UntrustedWrites.Count > 0)
                 JudgeUntrustedWritesByPreconditions(action, entity, stage, stageName, domain, axes, walks, postconditions, flow.UntrustedWrites);
             contexts.Add(new ActionStageInvariant(stageName, preconditions, narrowed, merged, postconditions) {
@@ -333,8 +392,10 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         Action action, Entity entity, Stage? stage, string? stageName, Domain domain, DomainGuardAxes axes,
         EffectWalkCache walks, List<EffectPostcondition> postconditions, IReadOnlyList<int> untrusted) {
         var shadow = new List<EffectPostcondition>();
+        var (shadowEnv, shadowParams) = BuildInitialScopes(
+            entity, action, PolicyGuardFacts.PreconditionGuards(action, stage), axes.For(entity, action), domain);
         ApplyEffects(action.Effects, entity, action,
-            BuildInitialEnv(entity, PolicyGuardFacts.PreconditionGuards(action, stage), axes.For(entity)), paramEnv: null,
+            shadowEnv, shadowParams,
             new HashSet<Action>(ReferenceEqualityComparer.Instance) { action }, shadow,
             new WalkTrust(action, preconditionGuardsOnly: true, walks), domain, stageName, axes);
         foreach (var i in untrusted) {
@@ -360,24 +421,33 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
 
     internal static IReadOnlyList<Policy> CollectPreconditions(Action action, Entity entity, Stage? stage) {
         return action.Policies
-            .Where(p => !PolicyNegation.IsMarker(p))
+            .Where(p => !p.IsInlineGuard && !PolicyNegation.IsMarker(p))
             .Concat(stage?.Policies ?? [])
             .ToList();
     }
 
     // ── Abstract environment ────────────────────────────────────
 
-    /// <summary>The initial abstract environment: each property's declared constraints as an
-    /// <see cref="AbstractValue"/>, refined by every guard (<see cref="PolicyGuardFacts"/>).</summary>
-    private static Dictionary<string, AbstractValue> BuildInitialEnv(
-        Entity entity, IReadOnlyList<GuardedPolicy> guards, GuardAxes axes,
-        List<RelationConflict>? conflicts = null, bool relations = true) {
+    /// <summary>The initial abstract scopes: each property's declared constraints as an
+    /// <see cref="AbstractValue"/>, each parameter's declared constraints when the action has any,
+    /// both refined by every guard (<see cref="PolicyGuardFacts"/>).</summary>
+    private static (Dictionary<string, AbstractValue> Env, Dictionary<string, AbstractValue>? ParamEnv)
+        BuildInitialScopes(
+            Entity entity, Action action, IReadOnlyList<GuardedPolicy> guards, GuardAxes axes, Domain domain,
+            List<RelationConflict>? conflicts = null, bool relations = true) {
         var env = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
         foreach (var prop in entity.Properties)
             env[prop.Name] = AbstractValue.From(prop.Constraints);
+        Dictionary<string, AbstractValue>? paramEnv = null;
+        if (action.Parameters.Count > 0) {
+            paramEnv = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
+            foreach (var parameter in action.Parameters)
+                paramEnv[parameter.Name] = AbstractValue.From(parameter.Constraints);
+        }
         foreach (var guard in guards)
-            PolicyGuardFacts.Refine(env, guard, entity, args: null, instantiate: null, axes, conflicts, relations);
-        return env;
+            PolicyGuardFacts.Refine(env, guard, entity, args: null, instantiate: null, axes, conflicts, relations,
+                paramEnv, domain);
+        return (env, paramEnv);
     }
 
     /// <summary>A relation (<c>Start &lt; End</c>) whose refinement is what made two previously
@@ -386,8 +456,10 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
 
     /// <summary>
     /// Narrows the symbols an environment mentions by a boolean condition (a guard, an if-branch, or a where-filter).
-    /// With <see cref="RefineNegated"/> this is the one condition refiner: a comparison against a literal or between
-    /// two properties, <c>and</c>, <c>or</c> (the hull of the arms) and <c>not</c> (the complement). Soundness
+    /// With <see cref="RefineNegated"/> this is the one condition refiner: a comparison against a literal, a
+    /// <c>Length(...)</c> comparison, or a comparison between two properties, <c>and</c>, <c>or</c> (the hull of the
+    /// arms) and <c>not</c> (the complement). <paramref name="paramEnv"/> is the action's parameter scope, refined
+    /// only when supplied (inline guards and action-body conditions, never named entity policies). Soundness
     /// contract: the refined environment never excludes a value the condition admits, so a leaf the flow does not
     /// model narrows nothing, positively or negated. A strict bound is exact on an integral axis
     /// (<see cref="GuardAxes.Integral"/>) and inclusive on any other (OQ-5). Ranges describe present values: a guard
@@ -396,22 +468,25 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// </summary>
     internal static void Refine(
         Dictionary<string, AbstractValue> env, DomainExpression condition, GuardAxes axes,
-        List<RelationConflict>? conflicts = null, bool relations = true) {
+        List<RelationConflict>? conflicts = null, bool relations = true,
+        Dictionary<string, AbstractValue>? paramEnv = null, Domain? domain = null) {
         switch (condition) {
             case And and:
-                Refine(env, and.Left, axes, conflicts, relations);
-                Refine(env, and.Right, axes, conflicts, relations);
+                Refine(env, and.Left, axes, conflicts, relations, paramEnv, domain);
+                Refine(env, and.Right, axes, conflicts, relations, paramEnv, domain);
                 return;
             case Or or:
-                RefineDisjunction(env,
-                    arm => Refine(arm, or.Left, axes, conflicts: null, relations: false),
-                    arm => Refine(arm, or.Right, axes, conflicts: null, relations: false));
+                RefineDisjunction(env, paramEnv,
+                    (arm, armParams) => Refine(arm, or.Left, axes, conflicts: null, relations: false,
+                        armParams, domain),
+                    (arm, armParams) => Refine(arm, or.Right, axes, conflicts: null, relations: false,
+                        armParams, domain));
                 return;
             case Not not:
-                RefineNegated(env, not.Operand, axes, conflicts, relations);
+                RefineNegated(env, not.Operand, axes, conflicts, relations, paramEnv, domain);
                 return;
             case Comparison cmp:
-                RefineComparison(env, cmp, negated: false, axes, conflicts, relations);
+                RefineComparison(env, cmp, negated: false, axes, conflicts, relations, paramEnv, domain);
                 return;
         }
     }
@@ -421,22 +496,25 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// is <c>not a and not b</c>, and a comparison takes its complement kind. Same contract as <see cref="Refine"/>.</summary>
     internal static void RefineNegated(
         Dictionary<string, AbstractValue> env, DomainExpression condition, GuardAxes axes,
-        List<RelationConflict>? conflicts = null, bool relations = true) {
+        List<RelationConflict>? conflicts = null, bool relations = true,
+        Dictionary<string, AbstractValue>? paramEnv = null, Domain? domain = null) {
         switch (condition) {
             case Not not:
-                Refine(env, not.Operand, axes, conflicts, relations);
+                Refine(env, not.Operand, axes, conflicts, relations, paramEnv, domain);
                 return;
             case And and:
-                RefineDisjunction(env,
-                    arm => RefineNegated(arm, and.Left, axes, conflicts: null, relations: false),
-                    arm => RefineNegated(arm, and.Right, axes, conflicts: null, relations: false));
+                RefineDisjunction(env, paramEnv,
+                    (arm, armParams) => RefineNegated(arm, and.Left, axes, conflicts: null, relations: false,
+                        armParams, domain),
+                    (arm, armParams) => RefineNegated(arm, and.Right, axes, conflicts: null, relations: false,
+                        armParams, domain));
                 return;
             case Or or:
-                RefineNegated(env, or.Left, axes, conflicts, relations);
-                RefineNegated(env, or.Right, axes, conflicts, relations);
+                RefineNegated(env, or.Left, axes, conflicts, relations, paramEnv, domain);
+                RefineNegated(env, or.Right, axes, conflicts, relations, paramEnv, domain);
                 return;
             case Comparison cmp:
-                RefineComparison(env, cmp, negated: true, axes, conflicts, relations);
+                RefineComparison(env, cmp, negated: true, axes, conflicts, relations, paramEnv, domain);
                 return;
         }
     }
@@ -449,7 +527,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// </summary>
     private static void RefineComparison(
         Dictionary<string, AbstractValue> env, Comparison cmp, bool negated, GuardAxes axes,
-        List<RelationConflict>? conflicts, bool relations) {
+        List<RelationConflict>? conflicts, bool relations,
+        Dictionary<string, AbstractValue>? paramEnv, Domain? domain) {
         var holdsForNull = negated != (cmp.Kind == ComparisonKind.NotEqual);
         if (TryGetRelation(cmp, out var left, out var right, out var orderings)) {
             // A property-vs-property comparison negates exactly: the ordering is trichotomous
@@ -465,16 +544,37 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             RefineRelation(env, left, right, relation, conflicts);
             return;
         }
-        if (!TryGetComparisonBound(cmp, out var propName, out decimal value, out var bound)) return;
-        if (!env.TryGetValue(propName, out var current)) return;
+        if (TryGetLengthComparison(cmp, domain, out var lengthName, out var lengthIsParameter,
+                out var lengthValue, out var lengthKind)) {
+            if (!TryResolveNarrowTarget(lengthName, lengthIsParameter, env, paramEnv, out var lengthTarget, out var lengthKey))
+                return;
+            var currentLength = lengthTarget[lengthKey];
+            var holdsForNullLength = negated
+                ? !LengthComparisonHolds(0m, lengthValue, lengthKind)
+                : LengthComparisonHolds(0m, lengthValue, lengthKind);
+            if (negated) lengthKind = Complement(lengthKind);
+            var narrowedLength = lengthKind == ComparisonKind.NotEqual
+                ? NarrowLengthNotEqual(currentLength, lengthValue)
+                : LengthBoundConstraint(lengthKind, lengthValue, out var impossible) is { } lengthConstraint
+                    ? currentLength.Narrow(lengthConstraint)
+                    : impossible ? currentLength.AsUnsatisfiable() : currentLength;
+            if (narrowedLength.Unsatisfiable && !currentLength.Unsatisfiable && holdsForNullLength
+                && axes.Optional.Contains(lengthKey))
+                return;
+            lengthTarget[lengthKey] = narrowedLength;
+            return;
+        }
+        if (!TryGetComparisonBound(cmp, out var propName, out var isParameter, out decimal value, out var bound)) return;
+        if (!TryResolveNarrowTarget(propName, isParameter, env, paramEnv, out var target, out var key)) return;
+        var current = target[key];
         if (negated) bound = Complement(bound);
-        var integral = axes.Integral.Contains(propName);
+        var integral = axes.Integral.Contains(key);
         var narrowed = bound == ComparisonKind.NotEqual
             ? NarrowNotEqual(current, value, integral)
             : BoundConstraint(bound, value, integral) is { } narrowing ? current.Narrow(narrowing) : current;
-        if (narrowed.Unsatisfiable && !current.Unsatisfiable && holdsForNull && axes.Optional.Contains(propName))
+        if (narrowed.Unsatisfiable && !current.Unsatisfiable && holdsForNull && axes.Optional.Contains(key))
             return;
-        env[propName] = narrowed;
+        target[key] = narrowed;
     }
 
     /// <summary>
@@ -487,23 +587,178 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// </summary>
     private static void RefineDisjunction(
         Dictionary<string, AbstractValue> env,
-        System.Action<Dictionary<string, AbstractValue>> refineLeft,
-        System.Action<Dictionary<string, AbstractValue>> refineRight) {
+        Dictionary<string, AbstractValue>? paramEnv,
+        System.Action<Dictionary<string, AbstractValue>, Dictionary<string, AbstractValue>?> refineLeft,
+        System.Action<Dictionary<string, AbstractValue>, Dictionary<string, AbstractValue>?> refineRight) {
         var left = CloneEnv(env);
-        refineLeft(left);
+        var leftParams = paramEnv is null ? null : CloneEnv(paramEnv);
+        refineLeft(left, leftParams);
         var right = CloneEnv(env);
-        refineRight(right);
-        var leftDead = ArmIsDead(env, left);
-        var rightDead = ArmIsDead(env, right);
+        var rightParams = paramEnv is null ? null : CloneEnv(paramEnv);
+        refineRight(right, rightParams);
+        var leftDead = ArmIsDead(env, left, paramEnv, leftParams);
+        var rightDead = ArmIsDead(env, right, paramEnv, rightParams);
         if (leftDead && rightDead) return;
-        if (leftDead) { AdoptArm(env, right); return; }
-        if (rightDead) { AdoptArm(env, left); return; }
-        foreach (var key in env.Keys.ToList()) {
-            var incoming = env[key];
+        if (leftDead) {
+            AdoptArm(env, right);
+            if (paramEnv is not null && rightParams is not null) AdoptArm(paramEnv, rightParams);
+            return;
+        }
+        if (rightDead) {
+            AdoptArm(env, left);
+            if (paramEnv is not null && leftParams is not null) AdoptArm(paramEnv, leftParams);
+            return;
+        }
+        HullInPlace(env, left, right);
+        if (paramEnv is not null && leftParams is not null && rightParams is not null)
+            HullInPlace(paramEnv, leftParams, rightParams);
+    }
+
+    private static void HullInPlace(
+        Dictionary<string, AbstractValue> target,
+        Dictionary<string, AbstractValue> left,
+        Dictionary<string, AbstractValue> right) {
+        foreach (var key in target.Keys.ToList()) {
+            var incoming = target[key];
             if (!left.TryGetValue(key, out var fromLeft) || !right.TryGetValue(key, out var fromRight)) continue;
             if (ReferenceEquals(fromLeft, incoming) || ReferenceEquals(fromRight, incoming)) continue;
-            env[key] = fromLeft.Join(fromRight);
+            target[key] = fromLeft.Join(fromRight);
         }
+    }
+
+    /// <summary>Finds the mutable slot a guard comparison narrows: an action parameter first (runtime parameter
+    /// scope), then an entity property; an explicit <see cref="ParameterAccess"/> never falls back to a property.</summary>
+    private static bool TryResolveNarrowTarget(
+        string name, bool isParameter, Dictionary<string, AbstractValue> env,
+        Dictionary<string, AbstractValue>? paramEnv, out Dictionary<string, AbstractValue> target, out string key) {
+        if (paramEnv is not null && paramEnv.ContainsKey(name)) {
+            target = paramEnv;
+            key = name;
+            return true;
+        }
+        if (!isParameter && env.ContainsKey(name)) {
+            target = env;
+            key = name;
+            return true;
+        }
+        target = null!;
+        key = "";
+        return false;
+    }
+
+    /// <summary><c>Length(x) &lt;op&gt; literal</c> (either side order), where <c>Length</c> is the built-in and
+    /// <c>x</c> names an action parameter or entity property. The bound is in <c>x</c>'s length domain.</summary>
+    private static bool TryGetLengthComparison(
+        Comparison cmp, Domain? domain, out string name, out bool isParameter,
+        out decimal value, out ComparisonKind kind) {
+        if (TryLengthOperand(cmp.Left, domain, out name, out isParameter)
+            && cmp.Right is Literal { Value: not null } rightLit
+            && DeclaredBound(rightLit.Value) is { } rightBound
+            && SetBound(cmp.Kind, rightBound, out value, out kind))
+            return true;
+        if (TryLengthOperand(cmp.Right, domain, out name, out isParameter)
+            && cmp.Left is Literal { Value: not null } leftLit
+            && DeclaredBound(leftLit.Value) is { } leftBound
+            && SetBound(Flip(cmp.Kind), leftBound, out value, out kind))
+            return true;
+        name = "";
+        isParameter = false;
+        value = 0;
+        kind = default;
+        return false;
+    }
+
+    private static bool TryLengthOperand(
+        DomainExpression expression, Domain? domain, out string name, out bool isParameter) {
+        name = "";
+        isParameter = false;
+        if (expression is not FunctionCall { Arguments.Count: 1 } call
+            || BuiltinFunctions.Find(domain, call.Name) is not { Function: BuiltinNumericFunction.Length })
+            return false;
+        switch (call.Arguments[0]) {
+            case PropertyAccess property:
+                name = property.Name;
+                return true;
+            case ParameterAccess parameter:
+                name = parameter.Name;
+                isParameter = true;
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool LengthComparisonHolds(decimal length, decimal value, ComparisonKind kind) => kind switch {
+        ComparisonKind.LessThan => length < value,
+        ComparisonKind.LessThanOrEqual => length <= value,
+        ComparisonKind.GreaterThan => length > value,
+        ComparisonKind.GreaterThanOrEqual => length >= value,
+        ComparisonKind.Equal => length == value,
+        ComparisonKind.NotEqual => length != value,
+        _ => false,
+    };
+
+    /// <summary>
+    /// The length interval a comparison implies, with one-sided bounds clamped to the exact string-length domain
+    /// <c>[0, int.MaxValue]</c> and strict endpoints made exact because a length is an integer. A point equality
+    /// outside that domain or a fractional length is impossible (an unreachable guard/arm). <c>!=</c> is handled by
+    /// <see cref="NarrowLengthNotEqual"/> instead.
+    /// </summary>
+    private static LengthConstraint? LengthBoundConstraint(ComparisonKind kind, decimal value, out bool impossible) {
+        impossible = false;
+        decimal? min = null;
+        decimal? max = null;
+        switch (kind) {
+            case ComparisonKind.LessThan:
+                max = decimal.Ceiling(value) - 1;
+                break;
+            case ComparisonKind.LessThanOrEqual:
+                max = decimal.Floor(value);
+                break;
+            case ComparisonKind.GreaterThan:
+                min = decimal.Floor(value) + 1;
+                break;
+            case ComparisonKind.GreaterThanOrEqual:
+                min = decimal.Ceiling(value);
+                break;
+            case ComparisonKind.Equal:
+                if (value != decimal.Truncate(value)) {
+                    impossible = true;
+                    return null;
+                }
+                min = value;
+                max = value;
+                break;
+            default:
+                return null;
+        }
+        var lo = min ?? 0m;
+        var hi = max ?? int.MaxValue;
+        if (lo < 0m) lo = 0m;
+        if (hi > int.MaxValue) hi = int.MaxValue;
+        if (lo > int.MaxValue || hi < 0m || lo > hi) {
+            impossible = true;
+            return null;
+        }
+        return new LengthConstraint((int)lo, (int)hi);
+    }
+
+    /// <summary>Excludes one integer length from the length interval (the implicit full interval <c>[0, int.MaxValue]</c>
+    /// when the value carries none): a point becomes empty, an endpoint moves inward by one, and anything else (a
+    /// fractional/out-of-range value, an interior length) is not narrowed.</summary>
+    private static AbstractValue NarrowLengthNotEqual(AbstractValue current, decimal value) {
+        if (value != decimal.Truncate(value) || value < 0m || value > int.MaxValue) return current;
+        var length = current.Constraints.OfType<LengthConstraint>().FirstOrDefault();
+        var min = length?.MinLength ?? 0;
+        var max = length?.MaxLength ?? int.MaxValue;
+        var excluded = (int)value;
+        if (excluded < min || excluded > max) return current;
+        if (min == excluded && max == excluded) return current.AsUnsatisfiable();
+        if (min == excluded)
+            return current.Narrow(new LengthConstraint(excluded + 1, max));
+        if (max == excluded)
+            return current.Narrow(new LengthConstraint(min, excluded - 1));
+        return current;
     }
 
     /// <summary>
@@ -596,19 +851,35 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     };
 
     private static bool TryGetComparisonBound(
-        Comparison cmp, out string propName, out decimal value, out ComparisonKind bound) {
+        Comparison cmp, out string propName, out bool isParameter, out decimal value, out ComparisonKind bound) {
         propName = "";
+        isParameter = false;
         value = 0;
         bound = default;
-        if (cmp.Left is PropertyAccess pa && cmp.Right is Literal { Value: not null } lit) {
-            propName = pa.Name;
+        if (TryAccessName(cmp.Left, out propName, out isParameter) && cmp.Right is Literal { Value: not null } lit) {
             return DeclaredBound(lit.Value) is { } d && SetBound(cmp.Kind, d, out value, out bound);
         }
-        if (cmp.Left is Literal { Value: not null } lit2 && cmp.Right is PropertyAccess pa2) {
-            propName = pa2.Name;
+        if (cmp.Left is Literal { Value: not null } lit2 && TryAccessName(cmp.Right, out propName, out isParameter)) {
             return DeclaredBound(lit2.Value) is { } d2 && SetBound(Flip(cmp.Kind), d2, out value, out bound);
         }
         return false;
+    }
+
+    private static bool TryAccessName(DomainExpression expr, out string name, out bool isParameter) {
+        switch (expr) {
+            case PropertyAccess property:
+                name = property.Name;
+                isParameter = false;
+                return true;
+            case ParameterAccess parameter:
+                name = parameter.Name;
+                isParameter = true;
+                return true;
+            default:
+                name = "";
+                isParameter = false;
+                return false;
+        }
     }
 
     private static ComparisonKind Flip(ComparisonKind kind) => kind switch {
@@ -796,7 +1067,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     private static void ApplyEffects(
         IReadOnlyList<Effect> effects, Entity entity, Action action,
         Dictionary<string, AbstractValue> env,
-        IReadOnlyDictionary<string, AbstractValue>? paramEnv,
+        Dictionary<string, AbstractValue>? paramEnv,
         HashSet<Action> visited, List<EffectPostcondition> result, WalkTrust flow, Domain domain,
         string? currentStage, DomainGuardAxes axes, HashSet<string>? stageChain = null) {
         // A self-invoke steps the callee's body here (ApplyInvoke), so this walk's depth follows an invoke
@@ -826,24 +1097,28 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
                     }
                 case ConditionalEffect cond:
                     var thenEnv = CloneEnv(env);
-                    Refine(thenEnv, cond.Condition, axes.For(entity));
-                    var thenDead = ArmIsDead(env, thenEnv);
+                    var thenParams = paramEnv is null ? null : CloneEnv(paramEnv);
+                    Refine(thenEnv, cond.Condition, axes.For(entity, action), paramEnv: thenParams, domain: domain);
+                    var thenDead = ArmIsDead(env, thenEnv, paramEnv, thenParams);
                     var trustedBefore = flow.Trusted;
-                    ApplyEffects(cond.ThenEffects, entity, action, thenEnv, paramEnv, visited, result, flow, domain, currentStage, axes, stageChain);
+                    ApplyEffects(cond.ThenEffects, entity, action, thenEnv, thenParams, visited, result, flow, domain, currentStage, axes, stageChain);
                     var thenTrusted = flow.Trusted;
                     flow.Trusted = trustedBefore;
                     Dictionary<string, AbstractValue>? elseEnv = null;
+                    Dictionary<string, AbstractValue>? elseParams = null;
                     var elseDead = false;
                     if (cond.ElseEffects is not null) {
                         elseEnv = CloneEnv(env);
-                        RefineNegated(elseEnv, cond.Condition, axes.For(entity));
-                        elseDead = ArmIsDead(env, elseEnv);
-                        ApplyEffects(cond.ElseEffects, entity, action, elseEnv, paramEnv, visited, result, flow, domain, currentStage, axes, stageChain);
+                        elseParams = paramEnv is null ? null : CloneEnv(paramEnv);
+                        RefineNegated(elseEnv, cond.Condition, axes.For(entity, action), paramEnv: elseParams, domain: domain);
+                        elseDead = ArmIsDead(env, elseEnv, paramEnv, elseParams);
+                        ApplyEffects(cond.ElseEffects, entity, action, elseEnv, elseParams, visited, result, flow, domain, currentStage, axes, stageChain);
                     }
                     // Each arm is its own path: an effect the walk does not model in one arm leaves the other arm
                     // trusted, and the join is trusted only when both arms are.
                     flow.Trusted = thenTrusted && flow.Trusted;
-                    JoinBranches(env, thenEnv, thenDead, elseEnv, elseDead, entity);
+                    JoinBranches(env, thenEnv, thenDead, elseEnv, elseDead, entity,
+                        paramEnv, thenParams, elseParams, action);
                     break;
                 case CompositeEffect composite:
                     ApplyEffects(composite.Effects, entity, action, env, paramEnv, visited, result, flow, domain, currentStage, axes, stageChain);
@@ -1017,7 +1292,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     private static void ApplyLoop(
         ForEachEffect loop, Entity entity, Action action,
         Dictionary<string, AbstractValue> env,
-        IReadOnlyDictionary<string, AbstractValue>? paramEnv,
+        Dictionary<string, AbstractValue>? paramEnv,
         HashSet<Action> visited, List<EffectPostcondition> result, WalkTrust flow, Domain domain,
         string? currentStage, DomainGuardAxes axes, HashSet<string>? stageChain = null) {
         var writes = CollectLoopWrites(loop.Body, entity, domain, currentStage);
@@ -1080,7 +1355,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     private static void ApplyScratchEffects(
         IReadOnlyList<Effect> effects, Entity entity, Action action,
         Dictionary<string, AbstractValue> env,
-        IReadOnlyDictionary<string, AbstractValue>? paramEnv,
+        Dictionary<string, AbstractValue>? paramEnv,
         HashSet<Action> visited, WalkTrust parentFlow, Domain domain, string? currentStage,
         DomainGuardAxes axes, HashSet<string>? stageChain = null) {
         var scratchFlow = new WalkTrust(action, parentFlow.PreconditionGuardsOnly, parentFlow.Cache) { Trusted = false };
@@ -1095,7 +1370,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     private static void ApplyStageEntry(
         StageTransitionEffect transition, Entity entity, Action action,
         Dictionary<string, AbstractValue> env,
-        IReadOnlyDictionary<string, AbstractValue>? paramEnv,
+        Dictionary<string, AbstractValue>? paramEnv,
         HashSet<Action> visited, WalkTrust flow, Domain domain, DomainGuardAxes axes,
         HashSet<string> stageChain) {
         var target = entity.Stages.FirstOrDefault(s =>
@@ -1115,16 +1390,8 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
     }
 
-    private static bool SameAbstractValue(AbstractValue left, AbstractValue right) {
-        if (ReferenceEquals(left, right)) return true;
-        if (left.Unsatisfiable != right.Unsatisfiable) return false;
-        if (left.Constraints.Count != right.Constraints.Count) return false;
-        foreach (var constraint in left.Constraints) {
-            if (!right.Constraints.Any(candidate => ConstraintMerge.Identical(constraint, candidate)))
-                return false;
-        }
-        return true;
-    }
+    private static bool SameAbstractValue(AbstractValue left, AbstractValue right) =>
+        EnvFingerprint.ValueEquals(left, right);
 
     /// <summary>
     /// True when creating a record through <paramref name="relationshipName"/> can run code that writes
@@ -1255,12 +1522,9 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         // The argument values are part of the callee's entry state, not the caller's parameter map: an argument
         // expression is evaluated here, in the caller's scope, so two call sites with the same caller environment
         // can still hand the callee different values.
-        Dictionary<string, AbstractValue>? targetParams = null;
-        if (invoke.ParameterBindings.Count > 0) {
-            targetParams = new(StringComparer.Ordinal);
-            foreach (var binding in invoke.ParameterBindings)
-                targetParams[binding.PropertyName] = Eval(binding.Expression, entity, action, env, paramEnv, domain: domain);
-        }
+        var targetParams = BuildCalleeParameterValues(target,
+            invoke.ParameterBindings.Select(binding =>
+                (binding.PropertyName, Eval(binding.Expression, entity, action, env, paramEnv, domain: domain))));
 
         var key = new EffectWalkKey(
             target, entity, currentStage, flow.PreconditionGuardsOnly, flow.Trusted,
@@ -1276,8 +1540,10 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         visited.Add(target);
 
         var targetEnv = CloneEnv(env);
+        var targetAxes = axes.For(entity, target);
         foreach (var guard in flow.CalleeGuards(target))
-            PolicyGuardFacts.Refine(targetEnv, guard, entity, args: null, instantiate: null, axes.For(entity));
+            PolicyGuardFacts.Refine(targetEnv, guard, entity, args: null, instantiate: null, targetAxes,
+                paramEnv: targetParams, domain: domain);
 
         // The callee's own guards refine its entry state; only what its EFFECTS change afterwards is
         // carried back to the caller (the guard facts stay the callee's).
@@ -1310,6 +1576,21 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
             flow.Cache.Store(key, new WalkOutcome(posts, changes, flow.Trusted, untrusted, childEntered));
         }
         return true;
+    }
+
+    /// <summary>The callee's parameter scope: each supplied argument's abstract value, then declared
+    /// constraints for any declared parameter the invoke did not bind (invalid DSL, reported elsewhere).
+    /// Null when the target action has no parameters.</summary>
+    private static Dictionary<string, AbstractValue>? BuildCalleeParameterValues(
+        Action target, IEnumerable<(string Name, AbstractValue Value)> bindings) {
+        if (target.Parameters.Count == 0) return null;
+        var values = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
+        foreach (var (name, value) in bindings)
+            values[name] = value;
+        foreach (var parameter in target.Parameters)
+            if (!values.ContainsKey(parameter.Name))
+                values[parameter.Name] = AbstractValue.From(parameter.Constraints);
+        return values;
     }
 
     /// <summary>Replays a cached action walk on this caller's environment: append the recorded postconditions and
@@ -1381,20 +1662,18 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
         flow.Entered = flow.Entered.Add(targetAction);
 
-        // The target entity's environment: declared constraints, refined by its own
-        // preconditions.
+        // The target entity's environment: declared constraints, and the target parameters' bounds,
+        // both refined by its own preconditions.
         var targetEnv = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
         foreach (var prop in targetEntity.Properties)
             targetEnv[prop.Name] = AbstractValue.From(prop.Constraints);
+        var targetParams = BuildCalleeParameterValues(targetAction,
+            invoke.ParameterBindings.Select(binding =>
+                (binding.PropertyName, Eval(binding.Expression, entity, action, env, paramEnv, domain: domain))));
+        var targetAxes = axes.For(targetEntity, targetAction);
         foreach (var guard in flow.CalleeGuards(targetAction))
-            PolicyGuardFacts.Refine(targetEnv, guard, targetEntity, args: null, instantiate: null, axes.For(targetEntity));
-
-        Dictionary<string, AbstractValue>? targetParams = null;
-        if (invoke.ParameterBindings.Count > 0) {
-            targetParams = new(StringComparer.Ordinal);
-            foreach (var binding in invoke.ParameterBindings)
-                targetParams[binding.PropertyName] = Eval(binding.Expression, entity, action, env, paramEnv, domain: domain);
-        }
+            PolicyGuardFacts.Refine(targetEnv, guard, targetEntity, args: null, instantiate: null, targetAxes,
+                paramEnv: targetParams, domain: domain);
 
         try {
             ApplyEffects(targetAction.Effects, targetEntity, targetAction, targetEnv, targetParams, visited, result, flow, domain, currentStage: null, axes);
@@ -1427,27 +1706,25 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         }
         flow.Entered = flow.Entered.Add(targetAction);
 
-        // Target environment: declared constraints refined by its own preconditions and by
-        // the predicate's named policy (a require-gate-style refinement).
+        // Target environment: declared constraints and target parameter bounds refined by its own
+        // preconditions and the predicate's named policy (a require-gate-style refinement).
         var targetEnv = new Dictionary<string, AbstractValue>(StringComparer.Ordinal);
         foreach (var prop in targetEntity.Properties)
             targetEnv[prop.Name] = AbstractValue.From(prop.Constraints);
+        var targetParams = BuildCalleeParameterValues(targetAction,
+            efe.ParameterBindings.Select(binding =>
+                (binding.PropertyName, EvalForEachBinding(
+                    binding.Expression, efe.BinderName, targetEntity, entity, action, env, paramEnv, domain))));
+        var targetAxes = axes.For(targetEntity, targetAction);
         foreach (var guard in flow.CalleeGuards(targetAction))
-            PolicyGuardFacts.Refine(targetEnv, guard, targetEntity, args: null, instantiate: null, axes.For(targetEntity));
+            PolicyGuardFacts.Refine(targetEnv, guard, targetEntity, args: null, instantiate: null, targetAxes,
+                paramEnv: targetParams, domain: domain);
         if (efe.Predicate is ForEachNamedPolicy { PolicyName: var policyName }) {
             var predicatePolicy = targetEntity.Policies.FirstOrDefault(p =>
                 string.Equals(p.Name, policyName, StringComparison.Ordinal));
             if (predicatePolicy is not null)
                 PolicyGuardFacts.Refine(targetEnv, new GuardedPolicy(predicatePolicy, Negated: false), targetEntity,
-                    args: null, instantiate: null, axes.For(targetEntity));
-        }
-
-        Dictionary<string, AbstractValue>? targetParams = null;
-        if (efe.ParameterBindings.Count > 0) {
-            targetParams = new(StringComparer.Ordinal);
-            foreach (var binding in efe.ParameterBindings)
-                targetParams[binding.PropertyName] = EvalForEachBinding(
-                    binding.Expression, efe.BinderName, targetEntity, entity, action, env, paramEnv, domain);
+                    args: null, instantiate: null, targetAxes, paramEnv: targetParams, domain: domain);
         }
 
         try {
@@ -1505,27 +1782,49 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
         Dictionary<string, AbstractValue> env,
         Dictionary<string, AbstractValue> thenEnv, bool thenDead,
         Dictionary<string, AbstractValue>? elseEnv, bool elseDead,
-        Entity entity) {
+        Entity entity,
+        Dictionary<string, AbstractValue>? paramEnv = null,
+        Dictionary<string, AbstractValue>? thenParams = null,
+        Dictionary<string, AbstractValue>? elseParams = null,
+        Action? action = null) {
+        JoinScope(env, thenEnv, thenDead, elseEnv, elseDead, key => DeclaredArm(entity.Properties, key));
+        if (paramEnv is not null && thenParams is not null)
+            JoinScope(paramEnv, thenParams, thenDead, elseParams, elseDead,
+                key => DeclaredArm(action?.Parameters, key));
+    }
+
+    private static void JoinScope(
+        Dictionary<string, AbstractValue> target,
+        Dictionary<string, AbstractValue> thenMap, bool thenDead,
+        Dictionary<string, AbstractValue>? elseMap, bool elseDead,
+        Func<string, AbstractValue> declaredFallback) {
         // A dead arm (its condition contradicts the incoming facts) is bottom: it is skipped.
-        // Both dead: the incoming environment is already the best statement.
+        // Both dead: the incoming state is already the best statement.
         if (thenDead && elseDead) return;
-        if (thenDead) { if (elseEnv is not null) AdoptArm(env, elseEnv); return; }
-        if (elseDead) { AdoptArm(env, thenEnv); return; }
-        var keys = new HashSet<string>(env.Keys, StringComparer.Ordinal);
-        keys.UnionWith(thenEnv.Keys);
-        if (elseEnv is not null) keys.UnionWith(elseEnv.Keys);
+        if (thenDead) { if (elseMap is not null) AdoptArm(target, elseMap); return; }
+        if (elseDead) { AdoptArm(target, thenMap); return; }
+        var keys = new HashSet<string>(target.Keys, StringComparer.Ordinal);
+        keys.UnionWith(thenMap.Keys);
+        if (elseMap is not null) keys.UnionWith(elseMap.Keys);
 
         foreach (var key in keys) {
-            env.TryGetValue(key, out var incoming);
-            if (!thenEnv.TryGetValue(key, out var fromThen)) continue;
+            target.TryGetValue(key, out var incoming);
+            if (!thenMap.TryGetValue(key, out var fromThen)) continue;
             AbstractValue? fromElse;
-            if (elseEnv is null) fromElse = incoming;
-            else if (!elseEnv.TryGetValue(key, out fromElse)) continue;
+            if (elseMap is null) fromElse = incoming;
+            else if (!elseMap.TryGetValue(key, out fromElse)) continue;
             if (fromElse is null) continue;
             if (ReferenceEquals(fromThen, incoming) && ReferenceEquals(fromElse, incoming)) continue;
 
-            env[key] = SoundArm(fromThen, key, entity).Join(SoundArm(fromElse, key, entity));
+            var thenArm = fromThen.Unsatisfiable ? declaredFallback(key) : fromThen;
+            var elseArm = fromElse.Unsatisfiable ? declaredFallback(key) : fromElse;
+            target[key] = thenArm.Join(elseArm);
         }
+    }
+
+    private static AbstractValue DeclaredArm(IReadOnlyList<Property>? declarations, string key) {
+        var declared = declarations?.FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.Ordinal));
+        return declared is null ? AbstractValue.Unknown : AbstractValue.From(declared.Constraints);
     }
 
     /// <summary>With the then arm dead and an else present, the else arm is the only path.</summary>
@@ -1537,17 +1836,22 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
     /// <summary>True when refining by the branch condition turned a satisfiable incoming
     /// symbol into an unsatisfiable one: the arm is unreachable.</summary>
     private static bool ArmIsDead(
-        Dictionary<string, AbstractValue> incoming, Dictionary<string, AbstractValue> refined) {
+        Dictionary<string, AbstractValue> incoming, Dictionary<string, AbstractValue> refined,
+        Dictionary<string, AbstractValue>? incomingParams = null,
+        Dictionary<string, AbstractValue>? refinedParams = null) {
         foreach (var (key, value) in refined)
             if (value.Unsatisfiable && incoming.TryGetValue(key, out var before) && !before.Unsatisfiable)
+                return true;
+        if (incomingParams is null || refinedParams is null) return false;
+        foreach (var (key, value) in refinedParams)
+            if (value.Unsatisfiable && incomingParams.TryGetValue(key, out var before) && !before.Unsatisfiable)
                 return true;
         return false;
     }
 
     private static AbstractValue SoundArm(AbstractValue arm, string key, Entity entity) {
         if (!arm.Unsatisfiable) return arm;
-        var prop = entity.Properties.FirstOrDefault(p => string.Equals(p.Name, key, StringComparison.Ordinal));
-        return prop is null ? AbstractValue.Unknown : AbstractValue.From(prop.Constraints);
+        return DeclaredArm(entity.Properties, key);
     }
 
     private static Dictionary<string, AbstractValue> CloneEnv(Dictionary<string, AbstractValue> env) =>

@@ -323,6 +323,7 @@ public static class DomainSessionEmitExtensions {
         LoweringProvenance provenance) {
         catalog.DeclareType(VmAnalysisReportType, mayPointAt: []);
         var index = provenance.Index(module);
+        DomainElementPath.Paths? paths = null;
         var findings = analysis.Diagnostics
             .Select(d => {
                 if (index.TryResolve(d.Node, out var elementPath, out var location))
@@ -331,7 +332,7 @@ public static class DomainSessionEmitExtensions {
                     d.Code,
                     d.Severity,
                     d.Message,
-                    DomainElementPath.Resolve(domain, d.Node));
+                    (paths ??= DomainElementPath.Index(domain)).Resolve(d.Node));
             })
             .ToArray();
         catalog.Register(new Artifact(

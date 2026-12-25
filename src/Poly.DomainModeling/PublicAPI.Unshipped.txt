@@ -3477,6 +3477,9 @@ Poly.DomainModeling.Compile.DomainSession.Compile(Poly.DomainModeling.Ontology.D
 Poly.DomainModeling.Compile.DomainSession.LowerToCatalog(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Analysis.CleanAnalysis! analysis) -> (System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! Module, Poly.DomainModeling.Compile.ArtifactCatalog! Catalog)
 Poly.DomainModeling.Compile.DomainSession.RequireCoreLoaded() -> void
 static Poly.DomainModeling.Compile.DomainElementPath.Resolve(Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Node! node) -> string!
+static Poly.DomainModeling.Compile.DomainElementPath.Index(Poly.DomainModeling.Ontology.Domain! domain) -> Poly.DomainModeling.Compile.DomainElementPath.Paths!
+Poly.DomainModeling.Compile.DomainElementPath.Paths
+Poly.DomainModeling.Compile.DomainElementPath.Paths.Resolve(Poly.AbstractSyntax.Node! node) -> string!
 static Poly.DomainModeling.Compile.DomainSession.RegisterCatalogReferenceReport(Poly.DomainModeling.Compile.ArtifactCatalog! catalog, Poly.DomainModeling.Ontology.Domain! domain, string! producer) -> void
 *REMOVED*Poly.DomainModeling.Lowering.DomainToCSharpExporter
 *REMOVED*Poly.DomainModeling.Lowering.DomainToCSharpExporter.DomainToCSharpExporter() -> void

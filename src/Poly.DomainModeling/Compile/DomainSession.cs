@@ -465,12 +465,13 @@ public sealed partial class DomainSession {
     /// </summary>
     private static void RegisterAnalysisReport(ArtifactCatalog catalog, Domain domain, AnalysisResult analysis) {
         catalog.DeclareType(AnalysisReportType, mayPointAt: []);
+        var paths = DomainElementPath.Index(domain);
         var findings = analysis.Diagnostics
             .Select(d => new AnalysisFinding(
                 d.Code,
                 d.Severity,
                 d.Message,
-                DomainElementPath.Resolve(domain, d.Node),
+                paths.Resolve(d.Node),
                 d.Node.Location is { Line: > 0, Column: > 0 } location ? location : null))
             .ToArray();
         catalog.Register(new Artifact(

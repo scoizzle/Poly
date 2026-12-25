@@ -25,6 +25,47 @@ public static class DomainElementPath {
         return domain.Name;
     }
 
+    /// <summary>
+    /// One walk of <paramref name="domain"/> that answers <see cref="Paths.Resolve"/> for every node in it, as
+    /// <see cref="Resolve(Domain, Node)"/> would: for placing many nodes of one domain without walking it per node.
+    /// The index is a snapshot of the domain it was built from.
+    /// </summary>
+    public static Paths Index(Domain domain) {
+        ArgumentNullException.ThrowIfNull(domain);
+        var paths = new Dictionary<Node, string>(ReferenceEqualityComparer.Instance);
+        Record(domain, domain.Name, paths);
+        return new Paths(domain, paths);
+    }
+
+    /// <summary>The element path of every node in one domain, from <see cref="Index"/>.</summary>
+    public sealed class Paths {
+        private readonly Domain _domain;
+        private readonly Dictionary<Node, string> _paths;
+
+        internal Paths(Domain domain, Dictionary<Node, string> paths) {
+            _domain = domain;
+            _paths = paths;
+        }
+
+        /// <summary>The path <see cref="Resolve(Domain, Node)"/> gives <paramref name="node"/> in the indexed domain.</summary>
+        public string Resolve(Node node) {
+            ArgumentNullException.ThrowIfNull(node);
+            if (ReferenceEquals(_domain, node))
+                return _domain.Name;
+            return _paths.TryGetValue(node, out var path) ? path : _domain.Name;
+        }
+    }
+
+    private static void Record(Node current, string currentPath, Dictionary<Node, string> paths) {
+        foreach (var child in current.Children) {
+            var named = NameOf(child);
+            var childPath = named is null ? currentPath : $"{currentPath}/{named}";
+            // The first visit wins, as Walk stops there; that visit already recorded the node's whole subtree.
+            if (paths.TryAdd(child, childPath))
+                Record(child, childPath, paths);
+        }
+    }
+
     private static bool Walk(Node current, Node target, List<string> path) {
         foreach (var child in current.Children) {
             var named = NameOf(child);

@@ -249,8 +249,9 @@ public sealed class PolyCompiler {
             }
         }
 
+        var analysisPlacement = placing is null ? null : new AnalysisPlacement(placing);
         foreach (var diagnostic in analysisDiagnostics)
-            diags.Add(PlaceAnalysis(build, document, text, placing, domainName, diagnostic));
+            diags.Add(PlaceAnalysis(build, document, text, analysisPlacement, domainName, diagnostic));
         foreach (var mutation in outcome.MutationErrors)
             diags.Add(build.Unplaced(Severities.Error, DiagnosticCodes.Refused, mutation, domainName));
 
@@ -445,13 +446,14 @@ public sealed class PolyCompiler {
     }
 
     private CompileDiagnostic PlaceAnalysis(
-        DiagnosticBuilder build, FrontEndDocument document, string text, Domain? root, string domainName, Diagnostic diagnostic) {
+        DiagnosticBuilder build, FrontEndDocument document, string text, AnalysisPlacement? placement, string domainName,
+        Diagnostic diagnostic) {
         var severity = SeverityOf(diagnostic.Severity);
         var code = diagnostic.Code ?? DiagnosticCodes.AnalysisUncoded;
-        if (root is null)
+        if (placement is null)
             return build.Unplaced(severity, code, diagnostic.Message, "");
-        var path = DomainElementPath.Resolve(root, diagnostic.Node);
-        if (NodePosition(root, diagnostic.Node) is { Line: > 0 } position) {
+        var path = placement.PathOf(diagnostic.Node);
+        if (placement.PositionOf(diagnostic.Node) is { Line: > 0 } position) {
             // The node knows where its own keyword sits (a `match`, a call, a literal), so the diagnostic is placed
             // there rather than at the nearest named element that holds it.
             var at = build.Lines.OffsetOf(position.Line, position.Column);
@@ -474,28 +476,35 @@ public sealed class PolyCompiler {
         node.Location is { Line: > 0 } location ? location : null;
 
     /// <summary>
-    /// The node's own source position when it records one, else the nearest located ancestor in the
-    /// domain tree (for example the effect statement that holds a literal without its own location).
+    /// The domain one batch of analysis diagnostics is placed in, walked at most once per question for the whole batch
+    /// rather than once per diagnostic: each node's element path, and its own source position or else the nearest
+    /// located ancestor's in the domain tree (for example the effect statement that holds a literal without its own
+    /// location). A node reached by more than one path answers from its first visit, depth first.
     /// </summary>
-    private static SourceLocation? NodePosition(Node root, Node node) {
-        if (NodePosition(node) is { } own)
-            return own;
-        var (found, position) = FindPosition(root, node, inherited: null);
-        return found ? position : null;
-    }
+    private sealed class AnalysisPlacement(Domain root) {
+        private DomainElementPath.Paths? _paths;
+        private Dictionary<Node, SourceLocation?>? _positions;
 
-    private static (bool Found, SourceLocation? Position) FindPosition(
-        Node current, Node target, SourceLocation? inherited) {
-        if (NodePosition(current) is { } own)
-            inherited = own;
-        if (ReferenceEquals(current, target))
-            return (true, inherited);
-        foreach (var child in current.Children) {
-            var result = FindPosition(child, target, inherited);
-            if (result.Found)
-                return result;
+        public string PathOf(Node node) => (_paths ??= DomainElementPath.Index(root)).Resolve(node);
+
+        public SourceLocation? PositionOf(Node node) {
+            if (NodePosition(node) is { } own)
+                return own;
+            if (_positions is null) {
+                _positions = new Dictionary<Node, SourceLocation?>(ReferenceEqualityComparer.Instance);
+                RecordPositions(root, inherited: null, _positions);
+            }
+            return _positions.TryGetValue(node, out var position) ? position : null;
         }
-        return (false, null);
+
+        private static void RecordPositions(Node current, SourceLocation? inherited, Dictionary<Node, SourceLocation?> positions) {
+            if (NodePosition(current) is { } own)
+                inherited = own;
+            if (!positions.TryAdd(current, inherited))
+                return;
+            foreach (var child in current.Children)
+                RecordPositions(child, inherited, positions);
+        }
     }
 
     /// <summary>

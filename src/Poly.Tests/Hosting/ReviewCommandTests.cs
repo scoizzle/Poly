@@ -417,6 +417,42 @@ public class ReviewCommandTests {
     }
 
     [Test]
+    public async Task Refs_UnresolvedQualifiedSymbol_SuggestsNearbyContainer() {
+        var dir = HostingTestSupport.TempDir();
+        var file = Write(dir, "Emitter.Records.cs", """
+            namespace Demo;
+            public static partial class Emitter {
+                private sealed class Dispatcher {
+                    public static int Lookup(int x) => x;
+                }
+                public static int Use() => Dispatcher.Lookup(1);
+            }
+            public class Unrelated { public int Reach() => 0; }
+            """);
+
+        var wrongFileQualifier = Run(["refs", "Emitter.Records.Lookup", file]);
+        await Assert.That(wrongFileQualifier.Exit).IsEqualTo(1);
+        await Assert.That(wrongFileQualifier.Out).IsEmpty();
+        await Assert.That(wrongFileQualifier.Err).StartsWith("poly: ");
+        await Assert.That(wrongFileQualifier.Err).Contains("Emitter.Records.Lookup");
+        await Assert.That(wrongFileQualifier.Err).Contains("Demo.Emitter.Dispatcher.Lookup");
+        await Assert.That(wrongFileQualifier.Err).DoesNotContain("Unrelated");
+
+        var typo = Run(["refs", "Emitter.Dispatcher.Lookp", file]);
+        await Assert.That(typo.Exit).IsEqualTo(1);
+        await Assert.That(typo.Err).Contains("Demo.Emitter.Dispatcher.Lookup");
+
+        var resolved = Run(["refs", "Demo.Emitter.Dispatcher.Lookup", file, "--format", "json"]);
+        await Assert.That(resolved.Exit).IsEqualTo(0).Because(resolved.Err);
+        await Assert.That(JsonNode.Parse(resolved.Out)!["references"]!.AsArray()
+            .Any(item => (string)item!["kind"]! == "call")).IsTrue();
+
+        var missing = Run(["refs", "Missing", file]);
+        await Assert.That(missing.Exit).IsEqualTo(1);
+        await Assert.That(missing.Err).DoesNotContain("Did you mean");
+    }
+
+    [Test]
     public async Task Refs_WithReference_ResolvesMetadataSymbolAndReportsCallSites() {
         var dir = HostingTestSupport.TempDir();
         var source = Write(dir, "a.cs", """

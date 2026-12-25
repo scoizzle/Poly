@@ -105,7 +105,7 @@ public sealed class AstTypeRegistry : IQualifiedNameSource, ITypeDefinitionNodeP
         var ambiguous = false;
         foreach (var type in _types.Values) {
             if (!string.Equals(type.Name, bareName, StringComparison.Ordinal)
-                && !string.Equals(type.FullName, bareName, StringComparison.Ordinal))
+                && !IsFullName(type.Namespace, type.Name, bareName))
                 continue;
             var genericCount = type.GenericParameters.Count();
             if (arity is int required) {
@@ -138,6 +138,18 @@ public sealed class AstTypeRegistry : IQualifiedNameSource, ITypeDefinitionNodeP
         if (arity is null && nonGeneric is not null)
             return nonGeneric;
         return match;
+    }
+
+    /// <summary>Whether <paramref name="candidate"/> is the full name <c>Namespace.Name</c> (or <c>Name</c> with no
+    /// namespace) without building it: a lookup that misses scans every registered type.</summary>
+    private static bool IsFullName(string? @namespace, string name, string candidate) {
+        if (@namespace is null)
+            return string.Equals(name, candidate, StringComparison.Ordinal);
+        var span = candidate.AsSpan();
+        return span.Length == @namespace.Length + 1 + name.Length
+            && span.StartsWith(@namespace, StringComparison.Ordinal)
+            && span[@namespace.Length] == '.'
+            && span.EndsWith(name, StringComparison.Ordinal);
     }
 
     private static int? TryReadArity(string typeName, out string bareName) {

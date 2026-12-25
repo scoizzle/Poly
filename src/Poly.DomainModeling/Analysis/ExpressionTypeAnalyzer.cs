@@ -319,6 +319,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 break;
             case ConditionalEffect cond:
                 WalkExpression(context, cond.Condition, props, parameters, enumTypes);
+                CheckIfConditionEnumParameterText(context, cond.Condition, props, parameters, enumTypes);
                 var condType = InferType(context, cond.Condition, props, parameters, enumTypes);
                 if (!IsTyped(condType))
                     RequireTyped(context, cond.Condition, condType, cond, props, parameters, enumTypes);

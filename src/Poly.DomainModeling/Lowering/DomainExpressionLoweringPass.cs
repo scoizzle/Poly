@@ -321,11 +321,19 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
                 return null;
             return new DomainTypeReference(pathEnum.Name);
         }
-        if (expr is not PropertyAccess property
-            || _context.EnumPropertyNames is null
-            || !_context.EnumPropertyNames.TryGetValue(property.Name, out var enumTypeName))
+        if (expr is not PropertyAccess property)
             return null;
-        return new DomainTypeReference(enumTypeName);
+        var enumTypeName = EnumTypeNameOf(property.Name);
+        return enumTypeName is null ? null : new DomainTypeReference(enumTypeName);
+    }
+
+    /// <summary>The enum type a bare/action-parameter name or entity enum property carries, if any.</summary>
+    private string? EnumTypeNameOf(string name) {
+        if (_context.EnumPropertyNames?.TryGetValue(name, out var propertyEnum) == true)
+            return propertyEnum;
+        return _context.ActionEnumParameterNames?.TryGetValue(name, out var parameterEnum) == true
+            ? parameterEnum
+            : null;
     }
 
     /// <summary>The leaf property access of a path-prefix expression, or null.</summary>
@@ -384,6 +392,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     private bool Shadows(string name) =>
         _actionParameterNames?.Contains(name) == true
         || _context.EnumPropertyNames?.ContainsKey(name) == true
+        || _context.ActionEnumParameterNames?.ContainsKey(name) == true
         || SourceEntityHasProperty(name);
 
     /// <summary>

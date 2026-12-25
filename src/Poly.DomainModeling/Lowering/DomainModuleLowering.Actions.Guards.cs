@@ -237,17 +237,8 @@ public sealed partial class DomainModuleLowering {
             // If the last effect is already a Return, leave it.
             // If there are no effects (body was empty), emit a structural error.
             if (nodes.Count > 0) {
-                var lastIdx = nodes.Count - 1;
-                // Type-create may trail with collection.Add (void) after the created
-                // local assignment — skip those so Success wraps the entity, not void.
-                while (lastIdx >= 0
-                       && nodes[lastIdx] is Syntactic.Invoke {
-                           Delegate: Syntactic.Member { MemberName: "Add" }
-                       }) {
-                    lastIdx--;
-                }
-
-                if (lastIdx < 0) {
+                if (!TryWrapReturningNodes(nodes, actionResultType, action.Name)) {
+                    // Non-returnable last node — structural error (still throw)
                     nodes.Add(new ThrowStatement(
                         new New(
                             new NamedTypeReference("NotSupportedException"),
@@ -255,41 +246,6 @@ public sealed partial class DomainModuleLowering {
                                 $"Action '{action.Name}' has return type but its last effect " +
                                 $"does not produce a value. Use an 'assign' statement as the " +
                                 $"final effect, or remove the -> return type declaration."))));
-                }
-                else {
-                    var last = nodes[lastIdx];
-
-                    if (last is Return) {
-                        // Already wrapped — leave as-is.
-                    }
-                    else if (last is Syntactic.Assignment a) {
-                        // `var created = Fine.Create(...).Value` is already T.
-                        // A cast would print `(Fine)created` over a typed Value.
-                        nodes.Add(new Return(
-                            new Invoke(
-                                new Member(actionResultType, "Success"),
-                                [a.Destination])));
-                    }
-                    else if (last is Syntactic.Invoke
-                             or Syntactic.Member or Syntactic.Constant
-                             or Syntactic.New or Syntactic.UnaryMinus
-                             or Syntactic.Not or Syntactic.Add or Syntactic.Subtract
-                             or Syntactic.Multiply or Syntactic.Divide or Syntactic.Modulo) {
-                        nodes[lastIdx] = new Return(
-                            new Invoke(
-                                new Member(actionResultType, "Success"),
-                                [last]));
-                    }
-                    else {
-                        // Non-returnable last node — structural error (still throw)
-                        nodes.Add(new ThrowStatement(
-                            new New(
-                                new NamedTypeReference("NotSupportedException"),
-                                new Constant(
-                                    $"Action '{action.Name}' has return type but its last effect " +
-                                    $"does not produce a value. Use an 'assign' statement as the " +
-                                    $"final effect, or remove the -> return type declaration."))));
-                    }
                 }
             }
             else {
@@ -321,6 +277,86 @@ public sealed partial class DomainModuleLowering {
         return new Block(nodes, locals);
     }
 
+    /// <summary>The last node that can produce the action's return value; trailing <c>collection.Add</c> calls are void
+    /// bookkeeping emitted after a create and are skipped so Success wraps the entity, not the Add call.</summary>
+    private static int LastValueIndex(List<Node> nodes) {
+        var lastIdx = nodes.Count - 1;
+        while (lastIdx >= 0
+               && nodes[lastIdx] is Syntactic.Invoke {
+                   Delegate: Syntactic.Member { MemberName: "Add" }
+               }) {
+            lastIdx--;
+        }
+        return lastIdx;
+    }
+
+    /// <summary>
+    /// Wraps a returning action's produced value in <c>DomainResult&lt;T&gt;.Success(...)</c>. A final
+    /// <c>if / else</c> (including nested <c>else if</c>) wraps every branch's produced value, so each
+    /// path returns the created entity; analysis has already refused a missing branch or a branch that
+    /// does not produce the declared type (DMEFF010). Returns false when the last node does not produce
+    /// a value, so the caller keeps the existing structural throw.
+    /// </summary>
+    private static bool TryWrapReturningNodes(List<Node> nodes, Node actionResultType, string actionName) {
+        var lastIdx = LastValueIndex(nodes);
+        if (lastIdx < 0)
+            return false;
+        var last = nodes[lastIdx];
+        if (last is Return)
+            return true;
+        if (last is IfStatement or Block) {
+            if (!TryWrapReturningNode(last, actionResultType, actionName, out var wrapped))
+                return false;
+            nodes[lastIdx] = wrapped;
+            return true;
+        }
+        if (last is Syntactic.Assignment assignment) {
+            // `var created = Fine.Create(...).Value` is already T.
+            // A cast would print `(Fine)created` over a typed Value.
+            nodes.Add(new Return(new Invoke(new Member(actionResultType, "Success"), [assignment.Destination])));
+            return true;
+        }
+        if (last is Syntactic.Invoke
+            or Syntactic.Member or Syntactic.Constant
+            or Syntactic.New or Syntactic.UnaryMinus
+            or Syntactic.Not or Syntactic.Add or Syntactic.Subtract
+            or Syntactic.Multiply or Syntactic.Divide or Syntactic.Modulo) {
+            nodes[lastIdx] = new Return(new Invoke(new Member(actionResultType, "Success"), [last]));
+            return true;
+        }
+        return false;
+    }
+
+    private static bool TryWrapReturningNode(Node node, Node actionResultType, string actionName, out Node wrapped) {
+        switch (node) {
+            case Block block: {
+                var inner = block.Nodes.ToList();
+                if (!TryWrapReturningNodes(inner, actionResultType, actionName)) {
+                    wrapped = node;
+                    return false;
+                }
+                wrapped = new Block(inner, block.Variables);
+                return true;
+            }
+            case IfStatement ifs: {
+                if (ifs.ElseBranch is null) {
+                    wrapped = node;
+                    return false;
+                }
+                if (!TryWrapReturningNode(ifs.ThenBranch, actionResultType, actionName, out var then)
+                    || !TryWrapReturningNode(ifs.ElseBranch, actionResultType, actionName, out var otherwise)) {
+                    wrapped = node;
+                    return false;
+                }
+                wrapped = ifs with { ThenBranch = then, ElseBranch = otherwise };
+                return true;
+            }
+            default:
+                wrapped = node;
+                return false;
+        }
+    }
+
     /// <summary>
     /// Lowers an inline action guard in the action's parameter scope: a name that is an action parameter becomes
     /// the generated method parameter, and an enum-typed parameter contributes its enum to the map the comparison
@@ -329,16 +365,7 @@ public sealed partial class DomainModuleLowering {
     private static LoweredExpression LowerInlineGuard(
         DomainExpression expression, Action action, Entity entity, Domain domain, INodeMetadataProvider analysis,
         LocalNames names) {
-        Dictionary<string, string>? enumProps = GetEnumPropertyNames(entity, domain, analysis) is { } existing
-            ? new Dictionary<string, string>(existing, StringComparer.Ordinal)
-            : null;
-        var types = analysis.GetTypeLookup(domain)?.Types;
-        if (types is not null) {
-            foreach (var parameter in action.Parameters) {
-                if (types.TryGetValue(parameter.Type.TypeName, out var resolved) && resolved is EnumType)
-                    (enumProps ??= new(StringComparer.Ordinal))[parameter.Name] = parameter.Type.TypeName;
-            }
-        }
+        var enumProps = GetEnumPropertyNames(entity, domain, analysis);
         var context = new LoweringContext(
             new ThisReference(),
             analysis,
@@ -350,7 +377,9 @@ public sealed partial class DomainModuleLowering {
             IsCollectionNavigation: EffectLoweringPass.BuildIsCollectionNavigation(entity, domain, analysis),
             PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
             SourceEntityName: entity.Name,
-            Names: names);
+            Names: names) {
+            ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis)
+        };
         return new DomainExpressionLoweringPass(context).LowerCondition(expression, new ThisReference());
     }
 }

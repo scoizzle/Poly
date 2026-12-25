@@ -106,6 +106,44 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         kind is ComparisonKind.LessThan or ComparisonKind.LessThanOrEqual
             or ComparisonKind.GreaterThan or ComparisonKind.GreaterThanOrEqual;
 
+    /// <summary>
+    /// #1520: in an <c>if</c> condition, an enum action parameter compared with a Text literal is refused
+    /// as a type mismatch (DMSEM003). Inline <c>require</c> guards and enum properties keep the T-07
+    /// string-literal spelling, which lowering qualifies to <c>Enum.Member</c>.
+    /// </summary>
+    private void CheckIfConditionEnumParameterText(
+        AnalysisContext context,
+        DomainExpression condition,
+        Dictionary<string, string> props,
+        Dictionary<string, string>? parameters,
+        Dictionary<string, EnumType> enumTypes) {
+        if (condition is Comparison cmp) {
+            var left = InferType(context, cmp.Left, props, parameters, enumTypes);
+            var right = InferType(context, cmp.Right, props, parameters, enumTypes);
+            var enumParameterText =
+                (Family(left) is TypeFamily.Enum && cmp.Right is Literal { Value: string }
+                    && IsEnumParameter(cmp.Left, props, parameters))
+                || (Family(right) is TypeFamily.Enum && cmp.Left is Literal { Value: string }
+                    && IsEnumParameter(cmp.Right, props, parameters));
+            if (enumParameterText)
+                Report(context, cmp,
+                    $"comparison between incompatible types '{Describe(left)}' and '{Describe(right)}'");
+            return;
+        }
+        foreach (var child in condition.Children.OfType<DomainExpression>())
+            CheckIfConditionEnumParameterText(context, child, props, parameters, enumTypes);
+    }
+
+    /// <summary>True when <paramref name="expr"/> reads an action parameter rather than an entity property.</summary>
+    private static bool IsEnumParameter(
+        DomainExpression expr, Dictionary<string, string> props, Dictionary<string, string>? parameters) =>
+        expr switch {
+            ParameterAccess { Name: var name } => parameters?.ContainsKey(name) == true,
+            PropertyAccess { Name: var name } => parameters?.ContainsKey(name) == true
+                && props?.ContainsKey(name) != true,
+            _ => false
+        };
+
     /// <summary>A bare name that is no property or parameter, against an enum that declares it, is that enum's member.</summary>
     private static ExprType AsEnumMember(
         DomainExpression expr, ExprType type, ExprType other,

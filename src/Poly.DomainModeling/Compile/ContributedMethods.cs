@@ -363,6 +363,9 @@ internal static class ContributedMethods {
                 Member { Value: ThisReference } own => ReceiverTypeName(DeclaredType(module[enclosing], own.MemberName)),
                 // A cast names its receiver's type (`((IList)this._items).Clear()` in __Restore).
                 TypeCast cast => ReceiverTypeName(cast.TargetTypeReference),
+                // A method parameter has its signature type (`db.Record(...)` in __BodyOfCreate, #1519): a call on a
+                // parameter of a non-module type (such as the storage port) cannot thread a module action of that name.
+                Parameter parameter => ParameterTypeName(methods, enclosing, enclosingMethod, parameter),
                 _ => LoopVariableElementType(member.Value, enclosing, enclosingMethod, module, methods)
             };
             if (resolved is "")
@@ -411,6 +414,21 @@ internal static class ContributedMethods {
             missing.Add((index, slot));
         }
         return missing.OrderBy(m => m.Index).ToList();
+    }
+
+    /// <summary>The declared receiver type name of a method parameter; falls back to the enclosing method's signature when
+    /// the body's parameter node carries no type reference.</summary>
+    private static string? ParameterTypeName(
+        List<List<MethodDefinitionNode>> methods,
+        int enclosing,
+        string enclosingMethod,
+        Parameter parameter) {
+        if (parameter.TypeReference is { } declared)
+            return ReceiverTypeName(declared);
+        var signature = methods[enclosing]
+            .FirstOrDefault(m => string.Equals(m.Name, enclosingMethod, StringComparison.Ordinal))?.Parameters;
+        var match = signature?.FirstOrDefault(p => string.Equals(p.Name, parameter.Name, StringComparison.Ordinal));
+        return ReceiverTypeName(match?.TypeReference);
     }
 
     /// <summary>The type <paramref name="type"/> declares for its field or property <paramref name="memberName"/>; null when it declares none.</summary>

@@ -278,6 +278,8 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         IReadOnlyList<Effect> effects,
         string expectedType,
         DomainTypeLookupMetadata lookup) {
+        if (effects.Count == 0)
+            return false;
         var last = effects[^1];
         switch (last) {
             case CreateEntityInstance cei:
@@ -289,7 +291,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             case ConditionalEffect cond:
                 // Every branch must terminate in a producer, and there must be a
                 // final else — otherwise a false condition produces no value.
-                return cond.ElseEffects is not null
+                return cond.ElseEffects is { Count: > 0 }
                     && LastStatementProducesEntityType(context, domain, sourceEntity, cond.ThenEffects, expectedType, lookup)
                     && LastStatementProducesEntityType(context, domain, sourceEntity, cond.ElseEffects, expectedType, lookup);
 

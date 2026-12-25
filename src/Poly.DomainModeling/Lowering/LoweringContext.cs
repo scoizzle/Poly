@@ -136,4 +136,8 @@ public sealed record LoweringContext(
     /// binder entity's members and enum types, not the source entity's.
     /// </summary>
     internal IReadOnlyDictionary<string, string>? ParameterEntityTypes { get; init; }
+
+    /// <summary>Enum-typed action parameter map (parameter name → enum type name). Kept separate from the
+    /// entity's property map so a hop or quantifier body keeps the action's own enum parameters in scope.</summary>
+    internal IReadOnlyDictionary<string, string>? ActionEnumParameterNames { get; init; }
 }

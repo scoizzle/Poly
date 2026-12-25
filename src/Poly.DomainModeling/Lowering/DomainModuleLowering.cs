@@ -344,6 +344,20 @@ public sealed partial class DomainModuleLowering {
         return map;
     }
 
+    /// <summary>The enum-typed action parameter map (parameter name → enum type name), or null when none.</summary>
+    internal static Dictionary<string, string>? GetEnumParameterNames(
+        Ontology.Action action, Domain domain, INodeMetadataProvider analysis) {
+        var types = analysis.GetTypeLookup(domain)?.Types;
+        if (types is null)
+            return null;
+        Dictionary<string, string>? map = null;
+        foreach (var parameter in action.Parameters) {
+            if (types.TryGetValue(parameter.Type.TypeName, out var resolved) && resolved is EnumType)
+                (map ??= new(StringComparer.Ordinal))[parameter.Name] = parameter.Type.TypeName;
+        }
+        return map;
+    }
+
     // ── String helpers ──────────────────────────────────────────
 
     internal static string ToPascalCase(string name) => DomainTypeMapping.ToPascalCase(name);

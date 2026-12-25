@@ -365,7 +365,9 @@ public sealed partial class DomainModuleLowering {
             LifecycleEnumTypeName: esm?.LifecycleEnumTypeName,
             ActionName: action.Name,
             ActionResultType: actionResultType,
-            Names: names);
+            Names: names) {
+            ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis)
+        };
         var effectPass = new EffectLoweringPass(entity, context);
         return effectPass.LowerActionBody(action.Effects);
     }

@@ -1175,11 +1175,19 @@ publisher's instance widens the stage set, and the `invoke` after the transition
 
 ### Require Gates
 
-Require gates reference **named policies** defined on the entity.
-Named policies are predicates — they do **not** automatically gate every action.
+Require gates either reference **named policies** defined on the entity, or write an **action-local guard
+expression** inline. Named policies are predicates — they do **not** automatically gate every action.
 An action is blocked by a policy only when it lists `require PolicyName`.
 `require not PolicyName` negates the policy; a `require not P` refusal reports the real policy name `P`
 (not `not_P`) as its guard.
+
+An inline guard is `require <expression>` and reads the enclosing action's parameters alongside the entity's
+properties, with parameter types checked as ordinary properties: `Accept(expectedRevision: Number): action
+require expectedRevision == Revision { … }`, `Reject(reason: Text): action require Length(reason) > 0 { … }`,
+and `Approve(actorKind: AuthorKind): action require actorKind is Human { … }`. A failed inline guard returns a
+typed `Policy` failure with the action's state rolled back on both hosts. Entity-level `policy` definitions stay
+parameter-free: referencing an action parameter there is `DMSEM005`. An inline guard that names something both a
+parameter and an entity property (or navigation) is refused as ambiguous (`DMSEM007`); rename one.
 
 <!-- poly-verify: fragment:entity wrapper:policy-gate -->
 ```poly

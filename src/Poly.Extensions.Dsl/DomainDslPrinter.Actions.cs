@@ -38,29 +38,50 @@ public sealed partial class DomainDslPrinter {
             _sb.Append(action.Result.Members[0].Type.TypeName);
         }
 
-        // Print require gates: positive + negated (skip internal when_* policies)
-        var positiveRequires = action.Policies
-            .Where(p => !p.Name.StartsWith("when_", StringComparison.Ordinal)
-                     && !PolicyNegation.IsMarker(p.Name))
-            .Select(p => p.Name)
-            .ToList();
-
-        var negatedRequires = new List<string>();
-        foreach (var policy in action.Policies)
-            if (PolicyNegation.TryGetNegated(policy.Name, out var negated))
-                negatedRequires.Add(negated);
-
-        if (positiveRequires.Count > 0) {
-            _sb.AppendLine();
-            _sb.Append(indent);
-            _sb.Append("  require ");
-            _sb.Append(string.Join(", ", positiveRequires));
+        // Print require gates in source order when the action mixes named and inline guards, so the printed
+        // document keeps the failure order; named-only actions keep their combined spelling.
+        if (action.Policies.Any(p => p.IsInlineGuard)) {
+            foreach (var policy in action.Policies) {
+                string? text;
+                if (policy.IsInlineGuard)
+                    text = "require " + PrintGuardExpression(policy.Expression);
+                else if (policy.Name.StartsWith("when_", StringComparison.Ordinal)
+                      || PolicyNegation.IsMarker(policy.Name))
+                    continue;
+                else if (PolicyNegation.TryGetNegated(policy.Name, out var realName))
+                    text = "require not " + realName;
+                else
+                    text = "require " + policy.Name;
+                _sb.AppendLine();
+                _sb.Append(indent);
+                _sb.Append("  ");
+                _sb.Append(text);
+            }
         }
-        foreach (var name in negatedRequires) {
-            _sb.AppendLine();
-            _sb.Append(indent);
-            _sb.Append("  require not ");
-            _sb.Append(name);
+        else {
+            var positiveRequires = action.Policies
+                .Where(p => !p.Name.StartsWith("when_", StringComparison.Ordinal)
+                         && !PolicyNegation.IsMarker(p.Name))
+                .Select(p => p.Name)
+                .ToList();
+
+            var negatedRequires = new List<string>();
+            foreach (var policy in action.Policies)
+                if (PolicyNegation.TryGetNegated(policy.Name, out var negated))
+                    negatedRequires.Add(negated);
+
+            if (positiveRequires.Count > 0) {
+                _sb.AppendLine();
+                _sb.Append(indent);
+                _sb.Append("  require ");
+                _sb.Append(string.Join(", ", positiveRequires));
+            }
+            foreach (var name in negatedRequires) {
+                _sb.AppendLine();
+                _sb.Append(indent);
+                _sb.Append("  require not ");
+                _sb.Append(name);
+            }
         }
 
         _sb.AppendLine(" {");
@@ -75,4 +96,15 @@ public sealed partial class DomainDslPrinter {
         _sb.Append(indent);
         _sb.AppendLine("}");
     }
+
+    /// <summary>
+    /// Prints an inline guard so the parser reads it back as an expression, never as a named policy reference.
+    /// A bare identifier (or its negation) would otherwise lex as a policy name list item.
+    /// </summary>
+    private string PrintGuardExpression(DomainExpression expression) => expression switch {
+        PropertyAccess property => $"({property.Name})",
+        Poly.DomainModeling.Ontology.Not { Operand: PropertyAccess property } => $"not ({property.Name})",
+        Poly.DomainModeling.Ontology.NotExists => $"({PrintExpression(expression)})",
+        _ => PrintExpression(expression),
+    };
 }

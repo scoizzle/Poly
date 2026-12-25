@@ -11,5 +11,13 @@ public sealed record Policy(
     string Name,
     DomainExpression Expression
 ) : DomainMember(Name) {
+    /// <summary>
+    /// True for an action-local <c>require</c> guard written inline (<c>require expectedRevision == revision</c>).
+    /// Its expression is evaluated in the enclosing action's parameter scope and lowered inline into the action
+    /// body; it is not a named policy method and is not addressable by name. <see cref="Name"/> is a unique
+    /// internal placeholder for identity and never printed.
+    /// </summary>
+    public bool IsInlineGuard { get; init; }
+
     public sealed override IEnumerable<Node> Children => [Expression];
 }

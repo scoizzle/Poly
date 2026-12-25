@@ -25,6 +25,7 @@ public sealed record DomainChanges(List<DomainChange> Items);
 public sealed partial class DomainResolver : DslCursor {
     private readonly DslExpressionParser _expressions;
     private int _entityIndex;
+    private int _guardSequence;
     private bool _primitivesAdded;
 
     // Accumulated changes for the current entity
@@ -64,7 +65,8 @@ public sealed partial class DomainResolver : DslCursor {
         string? StageName,
         string PolicyName,
         bool Negated,
-        DslToken At);
+        DslToken At,
+        DomainExpression? InlineExpression = null);
 
     private readonly record struct PendingStageRequire(
         string StageName,

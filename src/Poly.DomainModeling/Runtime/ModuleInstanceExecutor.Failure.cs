@@ -17,7 +17,7 @@ public sealed partial class ModuleInstanceExecutor {
             && string.Equals(failure.ElementPath, $"{entityName}.{action.Name}", StringComparison.Ordinal))
             return failure.Guard is { } guard ? [guard] : [];
         if (failure.Kind == FailureKind.Required && IsNavigationPath(failure.ElementPath))
-            return [.. action.Policies.Select(p => p.Name)];
+            return [.. action.Policies.Where(p => !p.IsInlineGuard).Select(p => p.Name)];
         return [];
     }
 

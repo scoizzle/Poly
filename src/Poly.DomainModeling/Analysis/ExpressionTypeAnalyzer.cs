@@ -208,8 +208,9 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         WalkExpression(context, policy.Expression, props, parameters, enumTypes, walked);
         var type = InferType(context, policy.Expression, props, parameters, enumTypes);
         if (IsTyped(type) && Family(type) is not TypeFamily.Boolean)
-            Report(context, policy.Expression,
-                $"policy '{policy.Name}' body must be Boolean (got '{Describe(type)}')");
+            Report(context, policy.Expression, policy.IsInlineGuard
+                ? $"action require guard must be Boolean (got '{Describe(type)}')"
+                : $"policy '{policy.Name}' body must be Boolean (got '{Describe(type)}')");
         StampOptionalBoolean(context, policy.Expression, type);
     }
 

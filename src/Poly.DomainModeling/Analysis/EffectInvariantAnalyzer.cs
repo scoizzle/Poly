@@ -382,7 +382,7 @@ internal sealed class EffectInvariantAnalyzer : INodeAnalyzer {
 
     internal static IReadOnlyList<Policy> CollectPreconditions(Action action, Entity entity, Stage? stage) {
         return action.Policies
-            .Where(p => !PolicyNegation.IsMarker(p))
+            .Where(p => !p.IsInlineGuard && !PolicyNegation.IsMarker(p))
             .Concat(stage?.Policies ?? [])
             .ToList();
     }

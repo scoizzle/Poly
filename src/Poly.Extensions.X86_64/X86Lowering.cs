@@ -86,12 +86,20 @@ internal static class X86Lowering {
                     break;
                 case X86Mnemonic.Cbw:
                     Implicit(statements, range, member, X86Sites.Accumulator, "a8", "a16");
+                    RegisterWrite(statements, range, member, new("ax", 16, false, true));
                     break;
-                case X86Mnemonic.Cwde or X86Mnemonic.Cwd:
+                case X86Mnemonic.Cwde:
                     Implicit(statements, range, member, X86Sites.Accumulator, "a16", "a32");
+                    RegisterWrite(statements, range, member, new("eax", 32, false, true));
+                    break;
+                case X86Mnemonic.Cwd:
+                    Implicit(statements, range, member, X86Sites.Accumulator, "a16", "a32");
+                    RegisterWrite(statements, range, member, new("dx", 16, false, true));
                     break;
                 case X86Mnemonic.Cdqe or X86Mnemonic.Cdq:
                     Implicit(statements, range, member, X86Sites.Accumulator, "a32", "a64");
+                    if (instruction.Mnemonic is X86Mnemonic.Cdq)
+                        RegisterWrite(statements, range, member, new("edx", 32, false, true));
                     break;
                 case X86Mnemonic.Cqo:
                     Implicit(statements, range, member, X86Sites.Accumulator, "a64", "a128");

@@ -28,7 +28,7 @@ public class X86ConversionsProcessTests {
         var json = JsonNode.Parse(run.Stdout)!;
         await Assert.That((string)json["package"]!["language"]!).IsEqualTo("x86_64");
         await Assert.That((string)json["producer"]!).StartsWith("x86_64-poly@");
-        await Assert.That(json["conversions"]!.AsArray().Count).IsEqualTo(29);
+        await Assert.That(json["conversions"]!.AsArray().Count).IsEqualTo(34);
         var entry = json["coverage"]!["entries"]!.AsArray().Single(entry => (string)entry!["code"]! == "x86-unsupported-mnemonic")!;
         await Assert.That(((string)entry["code"]!, (string)entry["construct"]!)).IsEqualTo(("x86-unsupported-mnemonic", "cpuid"));
         await Assert.That(json["coverage"]!["entries"]!.AsArray().Any(entry => (string)entry!["code"]! == "x86-uncovered-bytes")).IsTrue();

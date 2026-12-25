@@ -4973,6 +4973,9 @@ static Poly.DomainModeling.Compile.ArtifactContribution.operator !=(Poly.DomainM
 static Poly.DomainModeling.Compile.ArtifactContribution.operator ==(Poly.DomainModeling.Compile.ArtifactContribution? left, Poly.DomainModeling.Compile.ArtifactContribution? right) -> bool
 Poly.DomainModeling.Compile.LoweringProvenance
 Poly.DomainModeling.Compile.LoweringProvenance.TryResolve(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module, Poly.AbstractSyntax.Node! node, out string! elementPath, out Poly.AbstractSyntax.SourceLocation? location) -> bool
+Poly.DomainModeling.Compile.LoweringProvenance.Index(System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>! module) -> Poly.DomainModeling.Compile.LoweringProvenance.ModuleIndex!
+Poly.DomainModeling.Compile.LoweringProvenance.ModuleIndex
+Poly.DomainModeling.Compile.LoweringProvenance.ModuleIndex.TryResolve(Poly.AbstractSyntax.Node! node, out string! elementPath, out Poly.AbstractSyntax.SourceLocation? location) -> bool
 Poly.DomainModeling.Compile.CompiledDomain.LoweringProvenance.get -> Poly.DomainModeling.Compile.LoweringProvenance!
 const Poly.DomainModeling.Queries.DocumentExportArtifact.JsonSchemaType = "json-schema" -> string!
 const Poly.DomainModeling.Queries.DocumentExportArtifact.JsonLdType = "json-ld" -> string!

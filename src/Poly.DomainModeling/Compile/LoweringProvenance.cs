@@ -12,7 +12,7 @@ namespace Poly.DomainModeling.Compile;
 /// so callers fall back to the existing domain path or unplaced finding instead of inventing a path.
 /// </summary>
 public sealed class LoweringProvenance {
-    private readonly record struct Anchor(string ElementPath, SourceLocation? Location = null);
+    internal readonly record struct Anchor(string ElementPath, SourceLocation? Location = null);
 
     private readonly Dictionary<(string Type, string Method), Anchor> _methods = new();
     private readonly Dictionary<string, Anchor> _types = new(StringComparer.Ordinal);
@@ -75,35 +75,64 @@ public sealed class LoweringProvenance {
     /// path and the nearest recorded source location: the node's own location when it carries one,
     /// else the nearest located ancestor in the lowered tree, else the enclosing method/policy/action
     /// anchor. Returns false when the node has no provenance (a hand-built or injected module), so the
-    /// caller keeps its existing fail-closed fallback.
+    /// caller keeps its existing fail-closed fallback. To resolve many nodes of one module, use
+    /// <see cref="Index"/> once instead.
     /// </summary>
     public bool TryResolve(
         IReadOnlyList<TypeDefinitionNode> module,
         Node node,
         out string elementPath,
-        out SourceLocation? location) {
-        ArgumentNullException.ThrowIfNull(module);
-        ArgumentNullException.ThrowIfNull(node);
-        elementPath = "";
-        location = null;
-        if (IsEmpty)
-            return false;
+        out SourceLocation? location) =>
+        Index(module).TryResolve(node, out elementPath, out location);
 
-        foreach (var type in module) {
-            if (Search(type, node, type.Name, null, null, out elementPath, out location))
-                return true;
+    /// <summary>
+    /// One walk of <paramref name="module"/> that answers <see cref="ModuleIndex.TryResolve"/> for every
+    /// node in it, as <see cref="TryResolve(IReadOnlyList{TypeDefinitionNode}, Node, out string, out SourceLocation?)"/>
+    /// would. The index is a snapshot: it does not see nodes added to the module afterwards.
+    /// </summary>
+    public ModuleIndex Index(IReadOnlyList<TypeDefinitionNode> module) {
+        ArgumentNullException.ThrowIfNull(module);
+        var entries = new Dictionary<Node, (Anchor? Anchor, SourceLocation? Nearest)>(ReferenceEqualityComparer.Instance);
+        if (!IsEmpty) {
+            foreach (var type in module)
+                Record(entries, type, type.Name, null, null);
         }
-        return false;
+        return new ModuleIndex(this, entries);
     }
 
-    private bool Search(
+    /// <summary>
+    /// The resolution of every node in one module, from <see cref="Index"/>. A node reached by more than
+    /// one path resolves at its first visit in module order, depth first.
+    /// </summary>
+    public sealed class ModuleIndex {
+        private readonly LoweringProvenance _owner;
+        private readonly Dictionary<Node, (Anchor? Anchor, SourceLocation? Nearest)> _entries;
+
+        internal ModuleIndex(LoweringProvenance owner, Dictionary<Node, (Anchor? Anchor, SourceLocation? Nearest)> entries) {
+            _owner = owner;
+            _entries = entries;
+        }
+
+        /// <summary>
+        /// The source domain element path and nearest recorded source location of <paramref name="node"/>;
+        /// false when the module does not hold it or it has no provenance.
+        /// </summary>
+        public bool TryResolve(Node node, out string elementPath, out SourceLocation? location) {
+            ArgumentNullException.ThrowIfNull(node);
+            if (_entries.TryGetValue(node, out var entry))
+                return _owner.ResolveAt(entry.Anchor, entry.Nearest, out elementPath, out location);
+            elementPath = "";
+            location = null;
+            return false;
+        }
+    }
+
+    private void Record(
+        Dictionary<Node, (Anchor? Anchor, SourceLocation? Nearest)> entries,
         Node current,
-        Node target,
         string typeName,
         Anchor? inherited,
-        SourceLocation? inheritedLocation,
-        out string elementPath,
-        out SourceLocation? location) {
+        SourceLocation? inheritedLocation) {
         var anchor = inherited;
         if (current is TypeDefinitionNode type && _types.TryGetValue(type.Name, out var typeAnchor))
             anchor = typeAnchor;
@@ -118,16 +147,13 @@ public sealed class LoweringProvenance {
             inheritedLocation = anchorLocation;
 
         var nearest = Usable(current.Location) ?? inheritedLocation;
-        if (ReferenceEquals(current, target))
-            return ResolveAt(anchor, nearest, out elementPath, out location);
+        // The first visit wins, as a depth-first search for the node would stop there. That visit already walked the
+        // node's whole subtree, so a later visit has nothing new to record below it.
+        if (!entries.TryAdd(current, (anchor, nearest)))
+            return;
 
-        foreach (var child in current.Children) {
-            if (Search(child, target, typeName, anchor, nearest, out elementPath, out location))
-                return true;
-        }
-        elementPath = "";
-        location = null;
-        return false;
+        foreach (var child in current.Children)
+            Record(entries, child, typeName, anchor, nearest);
     }
 
     private bool ResolveAt(Anchor? anchor, SourceLocation? nearest, out string elementPath, out SourceLocation? location) {

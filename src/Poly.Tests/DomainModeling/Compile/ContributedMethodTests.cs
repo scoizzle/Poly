@@ -174,6 +174,133 @@ public class ContributedMethodTests {
         await Assert.That((string)lot.Bag["Note"]!).IsEqualTo("floor");
     }
 
+    private const string SingularInverseNotifyFixture = """
+        domain S
+        uses persistence
+        Document: entity {
+          Code: Text unique default("c")
+          proposals: many Proposal
+          Propose: action (note: Text) -> Proposal { create in proposals { Note: note } }
+          when proposals Accepted as p { assign Code to "x" }
+        }
+        Proposal: entity {
+          Note: Text optional
+          document: Document
+          Open: stage { Accept: action { transition to Accepted } }
+          Accepted: stage { }
+        }
+        """;
+
+    private const string CollectionInverseNotifyFixture = """
+        domain C
+        uses persistence
+        Document: entity {
+          Code: Text unique default("d")
+          proposals: many Proposal
+          Add: action (note: Text) -> Proposal { create in proposals { Note: note } }
+          Open: stage { Close: action { transition to Closed } }
+          Closed: stage { }
+        }
+        Proposal: entity {
+          Code: Text unique default("p")
+          Note: Text optional
+          document: Document via proposals
+          when document Closed { assign Code to "x" }
+        }
+        """;
+
+    [Test]
+    public async Task SingularInverseNotify_IsPatternBinding_ThreadsContributedParameter() {
+        // #1572: the notify dispatcher binds the subscriber with `this.Document is { } subscriber`; the pattern
+        // variable's type comes from the navigation property so the handler's db parameter can thread through.
+        var (domain, analysis, session) = Compile(SingularInverseNotifyFixture, new ProbeLibrary());
+        var module = session.Lower(domain, analysis.RequireClean());
+
+        var notify = Method(module, "Proposal", "NotifyAcceptedSubscribers");
+        await Assert.That(Names(notify)).Contains("db");
+        await Assert.That(Matches(notify.Body!, node => node is IsPattern)).IsTrue();
+
+        var call = Invokes(notify.Body!).Single(invoke =>
+            invoke.Delegate is Member { MemberName: var name } && name.StartsWith("When", StringComparison.Ordinal));
+        await Assert.That(call.Arguments.OfType<Parameter>().Any(parameter => parameter.Name == "db")).IsTrue();
+
+        var handler = module.First(type => type.Name == "Document").Methods!
+            .Single(method => method.Name.StartsWith("When", StringComparison.Ordinal));
+        await Assert.That(Names(handler)).Contains("db");
+    }
+
+    [Test]
+    public async Task InverseCollectionNotify_ForEachOverNavigationProperty_ThreadsContributedParameter() {
+        // #1572 sibling: the inverse collection is an IReadOnlyList<T> navigation property, not a List<T> field.
+        var (domain, analysis, session) = Compile(CollectionInverseNotifyFixture, new ProbeLibrary());
+        var module = session.Lower(domain, analysis.RequireClean());
+
+        var notify = Method(module, "Document", "NotifyClosedSubscribers");
+        await Assert.That(Names(notify)).Contains("db");
+        await Assert.That(Matches(notify.Body!, node => node is ForEachLoop { Collection: Member })).IsTrue();
+
+        var call = Invokes(notify.Body!).Single(invoke =>
+            invoke.Delegate is Member { MemberName: var name } && name.StartsWith("When", StringComparison.Ordinal));
+        await Assert.That(call.Arguments.OfType<Parameter>().Any(parameter => parameter.Name == "db")).IsTrue();
+
+        var handler = module.First(type => type.Name == "Proposal").Methods!
+            .Single(method => method.Name.StartsWith("When", StringComparison.Ordinal));
+        await Assert.That(Names(handler)).Contains("db");
+    }
+
+    private const string TwoInverseCollectionSubscribersFixture = """
+        domain M
+        uses persistence
+        Target: entity {
+          Revision: Number default(1)
+          firsts: many FirstSub
+          seconds: many SecondSub
+          Open: stage { Close: action { transition to Closed } }
+          Closed: stage { }
+        }
+        FirstSub: entity {
+          receipts: many ReceiptA
+          AddReceipt: action { create in receipts { Code: "a" } }
+          target: Target via firsts
+          when target Closed { invoke AddReceipt }
+        }
+        SecondSub: entity {
+          receipts: many ReceiptB
+          AddReceipt: action { create in receipts { Code: "b" } }
+          target: Target via seconds
+          when target Closed { invoke AddReceipt }
+        }
+        ReceiptA: entity { Code: Text unique default("a") }
+        ReceiptB: entity { Code: Text unique default("b") }
+        """;
+
+    [Test]
+    public async Task MultipleInverseCollectionSubscribers_SameTargetStage_UseDistinctLoopVariables() {
+        // Each inverse-collection loop binds its own variable; a shared `__sub` name made the second loop's
+        // handler resolve the first loop's element type, silently dropping its contributed parameter.
+        var (domain, analysis, session) = Compile(TwoInverseCollectionSubscribersFixture, new ProbeLibrary());
+        var module = session.Lower(domain, analysis.RequireClean());
+
+        var notify = Method(module, "Target", "NotifyClosedSubscribers");
+        await Assert.That(Names(notify)).Contains("db");
+        List<ForEachLoop> loops = [];
+        void Walk(Node node) {
+            if (node is ForEachLoop loop)
+                loops.Add(loop);
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+        Walk(notify.Body!);
+        await Assert.That(loops.Count).IsEqualTo(2);
+        var names = loops.Select(loop => loop.LoopVariable.Name).ToList();
+        await Assert.That(names.Distinct(StringComparer.Ordinal).Count()).IsEqualTo(2);
+        foreach (var loop in loops) {
+            var call = Invokes(loop.Body).Single(invoke =>
+                invoke.Delegate is Member { MemberName: var name } && name.StartsWith("When", StringComparison.Ordinal));
+            await Assert.That(call.Arguments.OfType<Parameter>().Any(parameter => parameter.Name == "db")).IsTrue();
+        }
+    }
+
     [Test]
     public async Task Route_ContributedParameter_IsPassedOnTheActionThatUsesIt() {
         var (domain, analysis, session) = Compile(Poly, new ProbeLibrary());

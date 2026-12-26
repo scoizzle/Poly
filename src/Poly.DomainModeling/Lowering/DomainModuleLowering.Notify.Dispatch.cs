@@ -274,10 +274,11 @@ public sealed partial class DomainModuleLowering {
                     if (inverse is not null) {
                         var inverseMember = new Member(new ThisReference(), ToPascalCase(inverse.Name));
                         if (CreateInWiring.IsCollection(inverse)) {
+                            var loopVariable = names.Next("sub");
                             notifyNodes.Add(new ForEachLoop(
-                                new Variable("__sub"),
+                                loopVariable,
                                 inverseMember,
-                                new Block(HandlerCalls(new Variable("__sub")), handlerLocals)));
+                                new Block(HandlerCalls(loopVariable), handlerLocals)));
                         }
                         else {
                             var subscriber = names.Next("subscriber");
@@ -287,14 +288,15 @@ public sealed partial class DomainModuleLowering {
                         }
                         continue;
                     }
+                    var registryLoopVariable = names.Next("sub");
                     notifyNodes.Add(new IfStatement(
                         new NotEqual(
                             new Member(new ThisReference(), fieldName),
                             new Constant(null)),
                         new ForEachLoop(
-                            new Variable("__sub"),
+                            registryLoopVariable,
                             new Member(new ThisReference(), fieldName),
-                            new Block(HandlerCalls(new Variable("__sub")), handlerLocals))));
+                            new Block(HandlerCalls(registryLoopVariable), handlerLocals))));
                 }
                 // `__depth` is reserved, so no handler local or parameter can collide with it.
                 var depth = new Variable("__depth");

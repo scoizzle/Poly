@@ -59,6 +59,93 @@ public class SubscriptionStoragePortTests {
         }
         """;
 
+    // #1572: the singular inverse navigation resolves the subscriber via IsPattern (`this.Document is { } sub`).
+    // The handler needs the storage port, so the pattern-bound variable's type must resolve for threading.
+    private const string SingularInverseUniqueAssignInHandler = """
+        domain S
+        uses persistence
+        Document: entity {
+          Revision: Number default(1)
+          proposals: many Proposal
+          receipts: many Receipt
+          Propose: action (note: Text) -> Proposal { create in proposals { Note: note } }
+          AddReceipt: action { create in receipts { Code: "r" } }
+          when proposals Accepted as p {
+            invoke AddReceipt
+            assign Revision to Revision + 1
+          }
+        }
+        Proposal: entity {
+          Note: Text optional
+          document: Document
+          Open: stage { Accept: action { transition to Accepted } }
+          Accepted: stage { }
+        }
+        Receipt: entity { Code: Text unique default("r") }
+        """;
+
+    [Test]
+    public async Task SingularInverseNotify_HandlerWithContributedPort_RunsOnBothHosts() {
+        object? document = null;
+        var outcomes = await ParityScenario.FromDsl(SingularInverseUniqueAssignInHandler, "SingularInverseStoragePort")
+            .AssertAgree(side => {
+                document = side.Create("Document");
+                side.Invoke("Propose", ("note", "n"));
+                side.UseLinked("proposals");
+                side.Invoke("Accept");
+                side.Use(document);
+            });
+
+        await Assert.That(outcomes[3].Success).IsTrue().Because(outcomes[3].Message ?? "");
+        await Assert.That(outcomes[4].State["Revision"]).IsEqualTo("2");
+    }
+
+    // #1572: the inverse collection is a navigation property, not a backing List field; the foreach dispatch must
+    // resolve its element type through the property's declared IReadOnlyList<T> type for the handler's port.
+    private const string CollectionInverseUniqueAssignInHandler = """
+        domain C
+        uses persistence
+        Document: entity {
+          proposals: many Proposal
+          Add: action (note: Text) -> Proposal { create in proposals { Note: note } }
+          Open: stage { Close: action { transition to Closed } }
+          Closed: stage { }
+        }
+        Proposal: entity {
+          Count: Number default(0)
+          Note: Text optional
+          receipts: many Receipt
+          AddReceipt: action {
+            create in receipts { Code: "r" }
+            assign Count to Count + 1
+          }
+          document: Document via proposals
+          when document Closed {
+            invoke AddReceipt
+            assign Note to "closed"
+          }
+        }
+        Receipt: entity { Code: Text unique default("r") }
+        """;
+
+    [Test]
+    public async Task CollectionInverseNotify_HandlerWithContributedPort_RunsOnBothHosts() {
+        object? document = null;
+        var outcomes = await ParityScenario.FromDsl(CollectionInverseUniqueAssignInHandler, "CollectionInverseStoragePort")
+            .AssertAgree(side => {
+                document = side.Create("Document");
+                side.Invoke("Add", ("note", "open"));
+                side.Invoke("Close");
+                side.UseLinked("proposals");
+                side.Use(document);
+            });
+
+        await Assert.That(outcomes[2].Success).IsTrue().Because(outcomes[2].Message ?? "");
+        await Assert.That(outcomes[3].State["Count"]).IsEqualTo("1");
+        await Assert.That(outcomes[3].State["Note"]).IsEqualTo("closed");
+        await Assert.That(outcomes[4].Success).IsTrue();
+    }
+
     [Test]
     public async Task SubscriptionHandler_ThatInvokesAnActionAssigningAUniqueProperty_RunsOnBothHosts() {
         object? owner = null;

@@ -5243,3 +5243,7 @@ static Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.Resolve(Po
 Poly.DomainModeling.Compile.SessionOptions.WorkspaceDomainApi.get -> bool
 Poly.DomainModeling.Compile.SessionOptions.WorkspaceDomainApi.init -> void
 static Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(Poly.DomainModeling.Ontology.Domain! domain) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ParameterName.get -> string?
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ParameterName.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ResultType.get -> Poly.DomainModeling.Ontology.DomainTypeReference?
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ResultType.init -> void

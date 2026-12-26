@@ -246,7 +246,7 @@ public sealed class MinimalApiHostArtifactContributor : IArtifactContributor {
             ContributedFile.Create(
                 domain,
                 "Program.cs",
-                new CSharpWriter().Write(programUnit),
+                new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(domain)).Write(programUnit),
                 nameof(MinimalApiHostArtifactContributor),
                 [programTree.Descriptor.Id]),
             ContributedFile.Create(domain, "demo.http", httpGen.Generate(), nameof(MinimalApiHostArtifactContributor)),

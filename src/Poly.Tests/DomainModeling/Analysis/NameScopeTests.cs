@@ -234,7 +234,22 @@ public sealed class NameScopeTests {
 
         var errors = Errors(analysis, DomainModelDiagnosticCodes.GeneratedIdentifierCollision);
         await Assert.That(errors.Count).IsEqualTo(1);
-        await Assert.That(errors[0].Message).Contains("constructor parameter");
+        await Assert.That(errors[0].Message).Contains("C# member 'N'");
+    }
+
+    [Test]
+    public async Task LowercasePropertyAndPascalCaseAction_IsDMSTR008() {
+        var analysis = Analyze("""
+            domain Scope
+            A: entity {
+              check: Number default(0)
+              Check: action { assign check to 1 }
+            }
+            """);
+
+        var errors = Errors(analysis, DomainModelDiagnosticCodes.GeneratedIdentifierCollision);
+        await Assert.That(errors.Count).IsEqualTo(1);
+        await Assert.That(errors[0].Message).Contains("C# member 'Check'");
     }
 
     [Test]
@@ -442,11 +457,8 @@ public sealed class NameScopeTests {
             "_notifyDepth",
             "EnterNotifyCascade",
             "ExitNotifyCascade",
-            // #630: the creation-time notification record and its replay on a watched target.
-            "__pendingStageNotifications",
-            "__deferringStageNotifications",
-            "__DeferStageNotification",
-            "__ReplayStageNotifications",
+            // #630: the creation-time notification record and its replay are emitted only when a
+            // watched target's initial stage has entry effects; this Group's initial stage has none.
         };
         var reserved = ReservedNames.ForEntity(group, domain).Select(r => r.Name).ToHashSet(StringComparer.Ordinal);
 

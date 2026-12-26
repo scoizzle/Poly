@@ -29,7 +29,7 @@ builder.Services.AddScoped<Poly.Runtime.IStoragePort, CrmDbContext>();
 
 var app = builder.Build();
 
-var schemaId = 1152109137;
+var schemaId = 1050101808;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -37,7 +37,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1152109137");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1050101808");
     }
     else
     {
@@ -226,7 +226,7 @@ app.MapGet("/api/accounts/{id}/contacts", async (int id, CrmDbContext db) => {
     {
         await db.Entry(contact).Reference(e => e.Account).LoadAsync();
     }
-    return Results.Ok(parent.Contacts);
+    return Results.Ok(parent.Contacts.ToList());
 });
 
 app.MapGet("/api/accounts/{id}/contacts/{email}", async (int id, string email, CrmDbContext db) => {
@@ -260,7 +260,7 @@ app.MapGet("/api/accounts/{id}/opportunities", async (int id, CrmDbContext db) =
         await db.Entry(opportunity).Reference(e => e.Account).LoadAsync();
         await db.Entry(opportunity).Reference(e => e.Contact).LoadAsync();
     }
-    return Results.Ok(parent.Opportunities);
+    return Results.Ok(parent.Opportunities.ToList());
 });
 
 app.MapGet("/api/accounts/{id}/opportunities/{opportunityId}", async (int id, int opportunityId, CrmDbContext db) => {
@@ -294,7 +294,7 @@ app.MapGet("/api/opportunities/{id}/activities", async (int id, CrmDbContext db)
     {
         await db.Entry(activity).Reference(e => e.Opportunity).LoadAsync();
     }
-    return Results.Ok(parent.Activities);
+    return Results.Ok(parent.Activities.ToList());
 });
 
 app.MapGet("/api/opportunities/{id}/activities/{activityId}", async (int id, int activityId, CrmDbContext db) => {
@@ -325,7 +325,7 @@ app.MapGet("/api/opportunities/{id}/quotes", async (int id, CrmDbContext db) => 
         await db.Entry(quote).Collection(e => e.Lines).LoadAsync();
         await db.Entry(quote).Reference(e => e.Opportunity).LoadAsync();
     }
-    return Results.Ok(parent.Quotes);
+    return Results.Ok(parent.Quotes.ToList());
 });
 
 app.MapGet("/api/opportunities/{id}/quotes/{quoteId}", async (int id, int quoteId, CrmDbContext db) => {
@@ -357,7 +357,7 @@ app.MapGet("/api/campaigns/{id}/members", async (int id, CrmDbContext db) => {
         await db.Entry(campaignMember).Reference(e => e.Contact).LoadAsync();
         await db.Entry(campaignMember).Reference(e => e.Campaign).LoadAsync();
     }
-    return Results.Ok(parent.Members);
+    return Results.Ok(parent.Members.ToList());
 });
 
 app.MapGet("/api/campaigns/{id}/members/{campaignMemberId}", async (int id, int campaignMemberId, CrmDbContext db) => {
@@ -388,7 +388,7 @@ app.MapGet("/api/accounts/{id}/tickets", async (int id, CrmDbContext db) => {
     {
         await db.Entry(ticket).Reference(e => e.Account).LoadAsync();
     }
-    return Results.Ok(parent.Tickets);
+    return Results.Ok(parent.Tickets.ToList());
 });
 
 app.MapGet("/api/accounts/{id}/tickets/{ticketId}", async (int id, int ticketId, CrmDbContext db) => {
@@ -419,7 +419,7 @@ app.MapGet("/api/opportunities/{id}/lines", async (int id, CrmDbContext db) => {
         await db.Entry(line).Reference(e => e.Product).LoadAsync();
         await db.Entry(line).Reference(e => e.Opportunity).LoadAsync();
     }
-    return Results.Ok(parent.Lines);
+    return Results.Ok(parent.Lines.ToList());
 });
 
 app.MapGet("/api/opportunities/{id}/lines/{lineId}", async (int id, int lineId, CrmDbContext db) => {
@@ -451,7 +451,7 @@ app.MapGet("/api/quotes/{id}/lines", async (int id, CrmDbContext db) => {
         await db.Entry(quoteLine).Reference(e => e.Product).LoadAsync();
         await db.Entry(quoteLine).Reference(e => e.Quote).LoadAsync();
     }
-    return Results.Ok(parent.Lines);
+    return Results.Ok(parent.Lines.ToList());
 });
 
 app.MapGet("/api/quotes/{id}/lines/{quoteLineId}", async (int id, int quoteLineId, CrmDbContext db) => {
@@ -1852,8 +1852,8 @@ static IResult StatusProblem(int status, string title, string? detail = null)
 
 static async System.Threading.Tasks.Task RestoreSubscribersAsync(CrmDbContext db, string moved, string cascaded)
 {
-    var seen = new System.Collections.Generic.HashSet<string>();
-    var rounds = new System.Collections.Generic.Queue<string>();
+    var seen = new HashSet<string>();
+    var rounds = new Queue<string>();
     rounds.Enqueue(moved);
     rounds.Enqueue(cascaded);
     while (rounds.Count > 0)

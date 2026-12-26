@@ -380,8 +380,14 @@ public sealed partial class MinimalApiGenerator {
                     Stmts(childLoads)));
             }
         }
-        listBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"),
-            new Member(new Variable("parent"), pascalRel))));
+        // The entity's navigation getter is a cached read-only view (#1553). A collection route returns a
+        // snapshot list so the root is not the same reference as the navigation property serialized inside
+        // each child's owner; ReferenceHandler.IgnoreCycles then breaks the child cycle inside the array as
+        // before (array [null]) instead of nulling the owner's whole collection property.
+        Node childResult = isCollection
+            ? new Invoke(new Member(new Member(new Variable("parent"), pascalRel), "ToList"))
+            : new Member(new Variable("parent"), pascalRel);
+        listBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), childResult)));
 
         statements.Add(new Invoke(
             new Member(new TypeReference(AppVar), "MapGet"),

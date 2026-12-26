@@ -221,8 +221,8 @@ public sealed partial class DomainModuleLowering {
 
                 // The getter hands out a copy, never the live List the field holds (#556, #541):
                 // a downcast to List<T>/IList<T> would otherwise bypass every generated guard,
-                // subscription registration and constraint. A copy is safe to mutate and safe to
-                // enumerate while an action mutates the aggregate.
+                // subscription registration and constraint. The printed C# replaces this copy with
+                // one cached read-only view per instance (CSharpEmit), so both hosts stay safe.
                 props.Add(new PropertyDefinitionNode(
                     pascalName, readOnlyType,
                     Getter: new PropertyGetterDefinitionNode(

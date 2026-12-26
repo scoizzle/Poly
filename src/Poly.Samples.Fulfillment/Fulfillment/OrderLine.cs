@@ -368,8 +368,8 @@ public class OrderLine : Poly.Runtime.IActionScoped
         this.Quantity = (long)__saved[0]!;
         this.UnitPrice = (decimal)__saved[1]!;
         this.Amount = (decimal)__saved[2]!;
-        this.Item = (StockItem?)__saved[3]!;
-        this.Order = (Order?)__saved[4]!;
+        this.Item = (StockItem?)__saved[3];
+        this.Order = (Order?)__saved[4];
         this.CurrentStage = (OrderLineStage)__saved[5]!;
     }
 }

@@ -17,7 +17,13 @@ internal class Section : Poly.Runtime.IActionScoped
 {
     private List<Enrollment> _enrollments = new List<Enrollment>();
     private List<WaitOffer> _waitlist = new List<WaitOffer>();
-    private Section() { }
+    private readonly IReadOnlyList<Enrollment> _enrollmentsView;
+    private readonly IReadOnlyList<WaitOffer> _waitlistView;
+    private Section()
+    {
+        this._enrollmentsView = this._enrollments.AsReadOnly();
+        this._waitlistView = this._waitlist.AsReadOnly();
+    }
     private Section(long cap, long seatsTaken, Term offeringTerm, Course? course, Instructor? instructor, IEnumerable<Enrollment>? enrollments, IEnumerable<WaitOffer>? waitlist, long offeredSeats, long waitCleared)
     {
         this.Cap = cap;
@@ -30,6 +36,8 @@ internal class Section : Poly.Runtime.IActionScoped
         this.OfferedSeats = offeredSeats;
         this.WaitCleared = waitCleared;
         this.CurrentStage = SectionStage.Open;
+        this._enrollmentsView = this._enrollments.AsReadOnly();
+        this._waitlistView = this._waitlist.AsReadOnly();
     }
     public long Cap { get; private set; }
     public long SeatsTaken { get; private set; }
@@ -40,11 +48,11 @@ internal class Section : Poly.Runtime.IActionScoped
     public Instructor? Instructor { get; private set; }
     public IReadOnlyList<Enrollment> Enrollments
     {
-        get => new List<Enrollment>(this._enrollments);
+        get => this._enrollmentsView;
     }
     public IReadOnlyList<WaitOffer> Waitlist
     {
-        get => new List<WaitOffer>(this._waitlist);
+        get => this._waitlistView;
     }
     public SectionStage CurrentStage { get; private set; }
     internal void AttachCourse(Course child)
@@ -98,11 +106,6 @@ internal class Section : Poly.Runtime.IActionScoped
             return DomainResult<WaitOffer>.Failure(__waitOfferResult.Error!);
         }
         var __waitOffer = __waitOfferResult.Value;
-        var __notify = __waitOffer.__ReplayStageNotifications();
-        if (!__notify.IsSuccess)
-        {
-            return DomainResult<WaitOffer>.Failure(__notify.Error!);
-        }
         return DomainResult<WaitOffer>.Success(__waitOffer);
     }
     internal DomainResult AttachWaitlist(WaitOffer child)
@@ -485,16 +488,16 @@ internal class Section : Poly.Runtime.IActionScoped
         this.OfferingTerm = (Term)__saved[2]!;
         this.OfferedSeats = (long)__saved[3]!;
         this.WaitCleared = (long)__saved[4]!;
-        this.Course = (Course?)__saved[5]!;
-        this.Instructor = (Instructor?)__saved[6]!;
+        this.Course = (Course?)__saved[5];
+        this.Instructor = (Instructor?)__saved[6];
         this.CurrentStage = (SectionStage)__saved[7]!;
-        ((System.Collections.IList)this._enrollments).Clear();
-        foreach (var __item8 in(List<Enrollment>)__saved[8]!)
+        this._enrollments.Clear();
+        foreach (var __item8 in (List<Enrollment>)__saved[8]!)
         {
             this._enrollments.Add(__item8);
         }
-        ((System.Collections.IList)this._waitlist).Clear();
-        foreach (var __item9 in(List<WaitOffer>)__saved[9]!)
+        this._waitlist.Clear();
+        foreach (var __item9 in (List<WaitOffer>)__saved[9]!)
         {
             this._waitlist.Add(__item9);
         }

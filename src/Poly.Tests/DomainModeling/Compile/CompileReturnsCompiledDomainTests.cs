@@ -49,12 +49,12 @@ public sealed class CompileReturnsCompiledDomainTests {
     /// The domain has no entity named Program, so the writer output is the file text.
     /// </summary>
     private static List<(string FileName, string Source)> FilesFrom(DomainSession session, CompiledDomain compiled) {
-        var writer = new CSharpWriter(compiled.VmAnalysis);
+        var writer = new CSharpWriter(compiled.VmAnalysis, DomainSessionEmitExtensions.MemberNameMap(compiled.Domain));
         var ns = CSharpEmit.CSharpNamespace(compiled.Domain);
         var files = new List<(string FileName, string Source)>();
         foreach (var tree in session.ArtifactCatalog.Artifacts.Where(a => a.Descriptor.Id.Type == "entity")) {
             var entityName = tree.Descriptor.Id.Segments[^1];
-            var types = (IReadOnlyList<TypeDefinitionNode>)tree.Payload!;
+            var types = ((IReadOnlyList<TypeDefinitionNode>)tree.Payload!).Select(DomainSessionEmitExtensions.PrintType).ToList();
             files.Add(($"{entityName}.cs", writer.Write(new CompilationUnitNode([], ns, types, null))));
         }
 

@@ -126,7 +126,7 @@ public sealed partial class DbContextGenerator {
 
     /// <summary>Generates the complete DbContext C# source via IR.</summary>
     public string Generate(string? @namespace = null) =>
-        new CSharpWriter().Write(GenerateCompilationUnit(@namespace));
+        new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(_domain)).Write(GenerateCompilationUnit(@namespace));
 
     /// <summary>Generates the DbContext as a Syntax IR compilation unit.</summary>
     public CompilationUnitNode GenerateCompilationUnit(string? @namespace = null) {
@@ -177,11 +177,14 @@ public sealed partial class DbContextGenerator {
 
         var methods = new List<MethodDefinitionNode> {
             onModelCreatingMethod,
-            BumpVersionsMethod(),
-            BumpVersionsCoreMethod(),
-            SaveChangesMethod(),
-            SaveChangesAsyncMethod(),
         };
+        // Workspace domains expose no HTTP routes that call the route-entity bump; SaveChanges still bumps
+        // every modified row through the shared core helper.
+        if (!Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(_domain))
+            methods.Add(BumpVersionsMethod());
+        methods.Add(BumpVersionsCoreMethod());
+        methods.Add(SaveChangesMethod());
+        methods.Add(SaveChangesAsyncMethod());
         var trackedMethod = TrackedSubscriptionsMethod();
         if (trackedMethod is not null)
             methods.Add(trackedMethod);

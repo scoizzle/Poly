@@ -147,6 +147,6 @@ internal class Delivery : Poly.Runtime.IActionScoped
         this.Reference = (string)__saved[0]!;
         this.Weight = (long)__saved[1]!;
         this.Notes = (string)__saved[2]!;
-        this.Truck = (Truck?)__saved[3]!;
+        this.Truck = (Truck?)__saved[3];
     }
 }

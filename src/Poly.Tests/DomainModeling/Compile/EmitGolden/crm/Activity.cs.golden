@@ -160,7 +160,7 @@ internal class Activity : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Subject = (string)__saved[0]!;
         this.DueOn = (DateOnly)__saved[1]!;
-        this.Opportunity = (Opportunity?)__saved[2]!;
+        this.Opportunity = (Opportunity?)__saved[2];
         this.CurrentStage = (ActivityStage)__saved[3]!;
     }
 }

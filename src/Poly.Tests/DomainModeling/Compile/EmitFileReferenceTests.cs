@@ -104,10 +104,12 @@ public sealed class EmitFileReferenceTests {
             await Assert.That(tree!.Descriptor.Id.Type).IsEqualTo(target.Type);
             await Assert.That(target.Type).IsEqualTo(ExpectedTreeType(name));
             if (tree.Payload is CompilationUnitNode unit) {
-                // The emitter prints through an analysis-aware writer, which shortens System.Collections.Generic
-                // names to the using in the file header; the tree-only generator has no analysis, so compare
-                // with that redundant qualifier stripped from both.
-                var expected = new CSharpGenerator().Generate(unit).Replace("System.Collections.Generic.", "", StringComparison.Ordinal);
+                // The emitter prints through its generated-code writer (member-name projection and idiom
+                // simplification), so predict with the same writer and strip the redundant qualifier from both.
+                var domain = (Poly.DomainModeling.Ontology.Domain)catalog
+                    .Find(ArtifactId.Create(["Catalog"], "source-domain"))!.Payload!;
+                var expected = new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(domain)).Write(unit)
+                    .Replace("System.Collections.Generic.", "", StringComparison.Ordinal);
                 var actual = ContributedFile.Text(file).Replace("System.Collections.Generic.", "", StringComparison.Ordinal);
                 await Assert.That(actual).IsEqualTo(expected);
             }

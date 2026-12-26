@@ -18,8 +18,6 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
 {
     private List<Section>? _sectionWaitlistOfferedSubscribers;
     private List<Section>? _sectionWaitlistCancelledSubscribers;
-    private List<string>? __pendingStageNotifications;
-    private bool __deferringStageNotifications;
     private int _notifyDepth;
     private WaitOffer() { }
     private WaitOffer(Student? student, Section? section)
@@ -155,11 +153,6 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
         var __depth = this.EnterNotifyCascade("Offered");
         try
         {
-            if (this.__deferringStageNotifications)
-            {
-                this.__DeferStageNotification("Offered");
-                return DomainResult.Success();
-            }
             if (this._sectionWaitlistOfferedSubscribers != null)
             {
                 foreach (var __sub in this._sectionWaitlistOfferedSubscribers)
@@ -183,11 +176,6 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
         var __depth = this.EnterNotifyCascade("Cancelled");
         try
         {
-            if (this.__deferringStageNotifications)
-            {
-                this.__DeferStageNotification("Cancelled");
-                return DomainResult.Success();
-            }
             if (this._sectionWaitlistCancelledSubscribers != null)
             {
                 foreach (var __sub in this._sectionWaitlistCancelledSubscribers)
@@ -203,45 +191,6 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
         finally
         {
             this.ExitNotifyCascade(__depth);
-        }
-        return DomainResult.Success();
-    }
-    private void __DeferStageNotification(string stage)
-    {
-        Poly.Runtime.ActionScope.Touch(this);
-        if (this.__pendingStageNotifications == null)
-        {
-            this.__pendingStageNotifications = new List<string>();
-        }
-        this.__pendingStageNotifications.Add(stage);
-    }
-    internal DomainResult __ReplayStageNotifications()
-    {
-        Poly.Runtime.ActionScope.Touch(this);
-        if (this.__pendingStageNotifications == null)
-        {
-            return DomainResult.Success();
-        }
-        var __pending = this.__pendingStageNotifications;
-        this.__pendingStageNotifications = null;
-        foreach (var __stage in __pending)
-        {
-            if (__stage == "Offered")
-            {
-                var __notified0 = this.NotifyOfferedSubscribers();
-                if (!__notified0.IsSuccess)
-                {
-                    return __notified0;
-                }
-            }
-            if (__stage == "Cancelled")
-            {
-                var __notified1 = this.NotifyCancelledSubscribers((WaitOfferStage?)null);
-                if (!__notified1.IsSuccess)
-                {
-                    return __notified1;
-                }
-            }
         }
         return DomainResult.Success();
     }
@@ -307,22 +256,20 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     }
     public object __Snapshot()
     {
-        var __state = new object?[8];
+        var __state = new object?[6];
         __state[0] = this.Student;
         __state[1] = this.Section;
         __state[2] = this.CurrentStage;
         __state[3] = (this._sectionWaitlistOfferedSubscribers == null ? null : new List<Section>(this._sectionWaitlistOfferedSubscribers));
         __state[4] = (this._sectionWaitlistCancelledSubscribers == null ? null : new List<Section>(this._sectionWaitlistCancelledSubscribers));
-        __state[5] = (this.__pendingStageNotifications == null ? null : new List<string>(this.__pendingStageNotifications));
-        __state[6] = this.__deferringStageNotifications;
-        __state[7] = this._notifyDepth;
+        __state[5] = this._notifyDepth;
         return __state;
     }
     public void __Restore(object state)
     {
         var __saved = (object?[])state;
-        this.Student = (Student?)__saved[0]!;
-        this.Section = (Section?)__saved[1]!;
+        this.Student = (Student?)__saved[0];
+        this.Section = (Section?)__saved[1];
         this.CurrentStage = (WaitOfferStage)__saved[2]!;
         if (__saved[3] == null)
         {
@@ -334,8 +281,8 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
             {
                 this._sectionWaitlistOfferedSubscribers = new List<Section>();
             }
-            ((System.Collections.IList)this._sectionWaitlistOfferedSubscribers).Clear();
-            foreach (var __item3 in(List<Section>)__saved[3]!)
+            this._sectionWaitlistOfferedSubscribers.Clear();
+            foreach (var __item3 in (List<Section>)__saved[3]!)
             {
                 this._sectionWaitlistOfferedSubscribers.Add(__item3);
             }
@@ -350,29 +297,12 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
             {
                 this._sectionWaitlistCancelledSubscribers = new List<Section>();
             }
-            ((System.Collections.IList)this._sectionWaitlistCancelledSubscribers).Clear();
-            foreach (var __item4 in(List<Section>)__saved[4]!)
+            this._sectionWaitlistCancelledSubscribers.Clear();
+            foreach (var __item4 in (List<Section>)__saved[4]!)
             {
                 this._sectionWaitlistCancelledSubscribers.Add(__item4);
             }
         }
-        if (__saved[5] == null)
-        {
-            this.__pendingStageNotifications = null;
-        }
-        else
-        {
-            if (this.__pendingStageNotifications == null)
-            {
-                this.__pendingStageNotifications = new List<string>();
-            }
-            ((System.Collections.IList)this.__pendingStageNotifications).Clear();
-            foreach (var __item5 in(List<string>)__saved[5]!)
-            {
-                this.__pendingStageNotifications.Add(__item5);
-            }
-        }
-        this.__deferringStageNotifications = (bool)__saved[6]!;
-        this._notifyDepth = (int)__saved[7]!;
+        this._notifyDepth = (int)__saved[5]!;
     }
 }

@@ -29,7 +29,7 @@ builder.Services.AddScoped<Poly.Runtime.IStoragePort, LibraryDbContext>();
 
 var app = builder.Build();
 
-var schemaId = 1203836895;
+var schemaId = 1633651067;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -37,7 +37,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1203836895");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1633651067");
     }
     else
     {
@@ -179,7 +179,7 @@ app.MapGet("/api/patrons/{email}/loans", async (string email, LibraryDbContext d
         await db.Entry(loan).Reference(e => e.Book).LoadAsync();
         await db.Entry(loan).Reference(e => e.Borrower).LoadAsync();
     }
-    return Results.Ok(parent.Loans);
+    return Results.Ok(parent.Loans.ToList());
 });
 
 app.MapGet("/api/patrons/{email}/loans/{id}", async (string email, int id, LibraryDbContext db) => {
@@ -210,7 +210,7 @@ app.MapGet("/api/patrons/{email}/fines", async (string email, LibraryDbContext d
     {
         await db.Entry(fine).Reference(e => e.Patron).LoadAsync();
     }
-    return Results.Ok(parent.Fines);
+    return Results.Ok(parent.Fines.ToList());
 });
 
 app.MapGet("/api/patrons/{email}/fines/{id}", async (string email, int id, LibraryDbContext db) => {
@@ -606,8 +606,8 @@ static IResult StatusProblem(int status, string title, string? detail = null)
 
 static async System.Threading.Tasks.Task RestoreSubscribersAsync(LibraryDbContext db, string moved, string cascaded)
 {
-    var seen = new System.Collections.Generic.HashSet<string>();
-    var rounds = new System.Collections.Generic.Queue<string>();
+    var seen = new HashSet<string>();
+    var rounds = new Queue<string>();
     rounds.Enqueue(moved);
     rounds.Enqueue(cascaded);
     while (rounds.Count > 0)

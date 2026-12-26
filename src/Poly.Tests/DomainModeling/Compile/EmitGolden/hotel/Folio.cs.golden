@@ -261,7 +261,7 @@ internal class Folio : Poly.Runtime.IActionScoped
     {
         var __saved = (object?[])state;
         this.Balance = (decimal)__saved[0]!;
-        this.Reservation = (Reservation?)__saved[1]!;
+        this.Reservation = (Reservation?)__saved[1];
         this.CurrentStage = (FolioStage)__saved[2]!;
     }
 }

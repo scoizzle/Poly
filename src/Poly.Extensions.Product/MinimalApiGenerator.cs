@@ -180,7 +180,7 @@ public sealed partial class MinimalApiGenerator {
 
     /// <summary>Generates the Minimal API Program.cs via Syntax IR.</summary>
     public string Generate(string dbContextName) =>
-        new CSharpWriter().Write(GenerateCompilationUnit(dbContextName));
+        new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(_domain)).Write(GenerateCompilationUnit(dbContextName));
 
     private readonly string BuilderVar = "builder";
     private readonly string AppVar = "app";

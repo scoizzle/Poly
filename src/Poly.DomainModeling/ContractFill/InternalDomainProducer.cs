@@ -153,8 +153,12 @@ public sealed class InternalDomainProducer {
                     new DomainTypeReference(payloadType)) {
                     SourceName = representative.Name,
                     Preconditions = preconditions,
-                    IsReadOnlyQuery = IsReadOnly(representative.Effects),
+                    IsReadOnlyQuery = ReadOnlyEffectClassifier.IsReadOnly(representative.Effects),
                     TargetEntity = entity.Name,
+                    ParameterName = representative.Parameters[0].Name,
+                    ResultType = representative.Result.Members.Count > 0
+                        ? new DomainTypeReference(representative.Result.Members[0].Type.TypeName)
+                        : null,
                 });
             }
         }
@@ -277,23 +281,6 @@ public sealed class InternalDomainProducer {
         return keys;
     }
 
-    /// <summary>True when an action has no effect that writes state (a read-only query candidate).</summary>
-    private static bool IsReadOnly(IReadOnlyList<Effect> effects) =>
-        effects.All(effect => effect switch {
-            ConditionalEffect conditional => IsReadOnly(conditional.ThenEffects)
-                && IsReadOnly(conditional.ElseEffects ?? []),
-            CompositeEffect composite => IsReadOnly(composite.Effects),
-            ForEachEffect loop => IsReadOnly(loop.Body),
-            AssignEffect => false,
-            CreateEntityInstance => false,
-            CreateEntityInRelationshipEffect => false,
-            LinkEffect => false,
-            UnlinkEffect => false,
-            StageTransitionEffect => false,
-            InvokeActionEffect => false,
-            ForEachInvokeEffect => false,
-        });
-
     /// <summary>
     /// Walks the surface from the endpoint payloads and exported key schemas through exported
     /// value-type properties. A value type is exported only when it is public; a public enum is
@@ -319,6 +306,7 @@ public sealed class InternalDomainProducer {
                 enums[name] = enumType;
         }
         var pending = new Queue<string>(endpoints.Select(e => e.PayloadType.TypeName)
+            .Concat(endpoints.Where(e => e.ResultType is not null).Select(e => e.ResultType!.TypeName))
             .Concat(entityKeys.SelectMany(entityKey => entityKey.KeyFields.Select(field => field.TypeName))));
         var seen = new HashSet<string>(StringComparer.Ordinal);
 

@@ -18,7 +18,9 @@ public sealed partial class EffectLoweringPass {
     /// Zero records — an empty collection or a <c>where</c> that matched none — is a no-op.
     /// </summary>
     protected override Node ForEach(ForEachEffect e) {
-        var navMember = new Member(Subject, DomainModuleLowering.ToPascalCase(e.RelationshipName));
+        var navMember = SnapshotNavigation(
+            e.RelationshipName,
+            new Member(Subject, DomainModuleLowering.ToPascalCase(e.RelationshipName)));
         var loopVar = _names.Next("target");
 
         var mergedParams = new Dictionary<string, Node>(StringComparer.Ordinal);
@@ -82,5 +84,21 @@ public sealed partial class EffectLoweringPass {
         ClearCursorIf(CanChangeStage(e.Body));
 
         return new Block([new ForEachLoop(loopVar, navMember, new Block(loopBody, loopLocals))]);
+    }
+
+    /// <summary>
+    /// Iterates a copy of a collection navigation. The printed C# getter is a cached read-only view
+    /// (one allocation per entity), while the loop body may add to the same navigation; materializing
+    /// a List here restores the snapshot semantics the getter's former per-access copy provided on
+    /// both hosts (#607, #1553).
+    /// </summary>
+    private Node SnapshotNavigation(string relationshipName, Node navMember) {
+        var targetName = _entity.Navigations.FirstOrDefault(n =>
+            string.Equals(n.Name, relationshipName, StringComparison.Ordinal))?.Target.TypeName;
+        if (targetName is null)
+            return navMember;
+        return new New(
+            new NamedTypeReference("List", TypeArguments: [new NamedTypeReference(targetName)]),
+            navMember);
     }
 }

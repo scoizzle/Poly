@@ -1,3 +1,5 @@
+using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Nodes;
 using Poly.Extensions.CSharp;
 
 using Poly.Interpretation;
@@ -541,4 +543,21 @@ public class CSharpWriterUnitTests {
         await Assert.That(printed).Contains("var k = (int)x;");
         await Assert.That(printed).DoesNotContain("const ");
     }
+    [Test]
+    public async Task Write_Generated_CollectionNamesInferTheirUsing() {
+        var unit = new CompilationUnitNode([], "Demo", [
+            new TypeDefinitionNode("Bag", Fields: [
+                new FieldDefinitionNode(
+                    "Items",
+                    new NamedTypeReference("System.Collections.Generic.IEnumerable", TypeArguments: [TypeReference.To<int>()])),
+            ]),
+        ], null);
+
+        var text = new CSharpWriter(simplifyGenerated: true).Write(unit);
+
+        await Assert.That(text).Contains("using System.Collections.Generic;");
+        await Assert.That(text).Contains("IEnumerable<int>");
+        await Assert.That(text).DoesNotContain("System.Collections.Generic.IEnumerable");
+    }
+
 }

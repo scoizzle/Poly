@@ -19,7 +19,13 @@ internal class Patron : Poly.Runtime.IActionScoped
 {
     private List<Loan> _loans = new List<Loan>();
     private List<Fine> _fines = new List<Fine>();
-    private Patron() { }
+    private readonly IReadOnlyList<Loan> _loansView;
+    private readonly IReadOnlyList<Fine> _finesView;
+    private Patron()
+    {
+        this._loansView = this._loans.AsReadOnly();
+        this._finesView = this._fines.AsReadOnly();
+    }
     private Patron(string name, string email, DateOnly memberSince, PatronStatus status, long maxItems, long currentBorrowCount, long outstandingFines, IEnumerable<Loan>? loans, IEnumerable<Fine>? fines)
     {
         this.Name = name;
@@ -32,6 +38,8 @@ internal class Patron : Poly.Runtime.IActionScoped
         this._loans = new List<Loan>(loans ?? new List<Loan>());
         this._fines = new List<Fine>(fines ?? new List<Fine>());
         this.CurrentStage = PatronStage.Active;
+        this._loansView = this._loans.AsReadOnly();
+        this._finesView = this._fines.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
@@ -42,11 +50,11 @@ internal class Patron : Poly.Runtime.IActionScoped
     public long OutstandingFines { get; private set; }
     public IReadOnlyList<Loan> Loans
     {
-        get => new List<Loan>(this._loans);
+        get => this._loansView;
     }
     public IReadOnlyList<Fine> Fines
     {
-        get => new List<Fine>(this._fines);
+        get => this._finesView;
     }
     public PatronStage CurrentStage { get; private set; }
     internal DomainResult<Loan> CreateLoans(DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Book? book = default)
@@ -129,11 +137,6 @@ internal class Patron : Poly.Runtime.IActionScoped
             return DomainResult<Fine>.Failure(__fineResult.Error!);
         }
         var __fine = __fineResult.Value;
-        var __notify = __fine.__ReplayStageNotifications();
-        if (!__notify.IsSuccess)
-        {
-            return DomainResult<Fine>.Failure(__notify.Error!);
-        }
         return DomainResult<Fine>.Success(__fine);
     }
     internal DomainResult AttachFines(Fine child)
@@ -535,13 +538,13 @@ internal class Patron : Poly.Runtime.IActionScoped
         this.CurrentBorrowCount = (long)__saved[5]!;
         this.OutstandingFines = (long)__saved[6]!;
         this.CurrentStage = (PatronStage)__saved[7]!;
-        ((System.Collections.IList)this._loans).Clear();
-        foreach (var __item8 in(List<Loan>)__saved[8]!)
+        this._loans.Clear();
+        foreach (var __item8 in (List<Loan>)__saved[8]!)
         {
             this._loans.Add(__item8);
         }
-        ((System.Collections.IList)this._fines).Clear();
-        foreach (var __item9 in(List<Fine>)__saved[9]!)
+        this._fines.Clear();
+        foreach (var __item9 in (List<Fine>)__saved[9]!)
         {
             this._fines.Add(__item9);
         }

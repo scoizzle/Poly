@@ -16,7 +16,11 @@ internal enum RoomStage
 internal class Room : Poly.Runtime.IActionScoped
 {
     private List<Reservation> _stays = new List<Reservation>();
-    private Room() { }
+    private readonly IReadOnlyList<Reservation> _staysView;
+    private Room()
+    {
+        this._staysView = this._stays.AsReadOnly();
+    }
     private Room(string number, long floor, decimal nightlyRate, long maxOccupancy, bool occupied, bool dirty, bool offline, Property? property, RoomType? roomType, IEnumerable<Reservation>? stays)
     {
         this.Number = number;
@@ -30,6 +34,7 @@ internal class Room : Poly.Runtime.IActionScoped
         this.RoomType = roomType;
         this._stays = new List<Reservation>(stays ?? new List<Reservation>());
         this.CurrentStage = RoomStage.InService;
+        this._staysView = this._stays.AsReadOnly();
     }
     public string Number { get; private set; } = default!;
     public long Floor { get; private set; }
@@ -42,7 +47,7 @@ internal class Room : Poly.Runtime.IActionScoped
     public RoomType? RoomType { get; private set; }
     public IReadOnlyList<Reservation> Stays
     {
-        get => new List<Reservation>(this._stays);
+        get => this._staysView;
     }
     public RoomStage CurrentStage { get; private set; }
     internal void AttachProperty(Property child)
@@ -389,11 +394,11 @@ internal class Room : Poly.Runtime.IActionScoped
         this.Occupied = (bool)__saved[4]!;
         this.Dirty = (bool)__saved[5]!;
         this.Offline = (bool)__saved[6]!;
-        this.Property = (Property?)__saved[7]!;
-        this.RoomType = (RoomType?)__saved[8]!;
+        this.Property = (Property?)__saved[7];
+        this.RoomType = (RoomType?)__saved[8];
         this.CurrentStage = (RoomStage)__saved[9]!;
-        ((System.Collections.IList)this._stays).Clear();
-        foreach (var __item10 in(List<Reservation>)__saved[10]!)
+        this._stays.Clear();
+        foreach (var __item10 in (List<Reservation>)__saved[10]!)
         {
             this._stays.Add(__item10);
         }

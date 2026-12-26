@@ -399,13 +399,13 @@ internal class Loan : Poly.Runtime.IActionScoped
     public void __Restore(object state)
     {
         var __saved = (object?[])state;
-        this.Status = (string?)__saved[0]!;
+        this.Status = (string?)__saved[0];
         this.CheckedOutAt = (DateTime)__saved[1]!;
         this.DueDate = (DateTime)__saved[2]!;
-        this.ReturnedAt = (DateTime?)__saved[3]!;
+        this.ReturnedAt = (DateTime?)__saved[3];
         this.TimesRenewed = (long)__saved[4]!;
-        this.Book = (Book?)__saved[5]!;
-        this.Borrower = (Patron?)__saved[6]!;
+        this.Book = (Book?)__saved[5];
+        this.Borrower = (Patron?)__saved[6];
         this.CurrentStage = (LoanStage)__saved[7]!;
         if (__saved[8] == null)
         {
@@ -417,8 +417,8 @@ internal class Loan : Poly.Runtime.IActionScoped
             {
                 this._patronLoansOverdueSubscribers = new List<Patron>();
             }
-            ((System.Collections.IList)this._patronLoansOverdueSubscribers).Clear();
-            foreach (var __item8 in(List<Patron>)__saved[8]!)
+            this._patronLoansOverdueSubscribers.Clear();
+            foreach (var __item8 in (List<Patron>)__saved[8]!)
             {
                 this._patronLoansOverdueSubscribers.Add(__item8);
             }
@@ -433,8 +433,8 @@ internal class Loan : Poly.Runtime.IActionScoped
             {
                 this._patronLoansReturnedSubscribers = new List<Patron>();
             }
-            ((System.Collections.IList)this._patronLoansReturnedSubscribers).Clear();
-            foreach (var __item9 in(List<Patron>)__saved[9]!)
+            this._patronLoansReturnedSubscribers.Clear();
+            foreach (var __item9 in (List<Patron>)__saved[9]!)
             {
                 this._patronLoansReturnedSubscribers.Add(__item9);
             }
@@ -449,8 +449,8 @@ internal class Loan : Poly.Runtime.IActionScoped
             {
                 this.__pendingStageNotifications = new List<string>();
             }
-            ((System.Collections.IList)this.__pendingStageNotifications).Clear();
-            foreach (var __item10 in(List<string>)__saved[10]!)
+            this.__pendingStageNotifications.Clear();
+            foreach (var __item10 in (List<string>)__saved[10]!)
             {
                 this.__pendingStageNotifications.Add(__item10);
             }

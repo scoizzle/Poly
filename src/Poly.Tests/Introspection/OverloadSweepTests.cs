@@ -112,6 +112,56 @@ public class OverloadSweepTests {
     ];
 
     /// <summary>
+    /// Identities of the create-time deferral queue that #1553 stops emitting for entities whose initial stage has no
+    /// entry effects. The lines are dropped only from the listed baseline entries, never from the run, so a regression
+    /// that brings the dead queue back fails as a changed entry; each row is pinned below.
+    /// </summary>
+    private static readonly string[] DeferralQueueListIdentities = [
+        "System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
+        "System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Add(System.String)",
+        "System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])",
+    ];
+
+    private static readonly (string Key, string Why)[] ExplainedRemovals = [
+        ("poly file docs/missions/evolve-2026-10-14/jobqueue.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/dogfood/hotel.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/dogfood/peer-tracking-transition.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/dogfood/university.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/fleet-eval/12-mcp/mcp-library.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/grep-2026-10-17/grep.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/scratch-2026-10-14/banking.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/scratch-2026-10-14/fleet.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/scratch-2026-10-14/gym.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/scratch-2026-10-14/insurance.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/scratch-2026-10-14/logistics.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/scratch-2026-10-14/payroll.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly file docs/probes/scratch-2026-10-14/roastery.poly",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+        ("poly guide Pending: stage { #0",
+         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
+    ];
+
+    private static string WithoutExplainedRemovals(string key, string body) {
+        if (!ExplainedRemovals.Any(entry => string.Equals(entry.Key, key, StringComparison.Ordinal)))
+            return body;
+        return string.Concat(body.Split('\n')
+            .Where(line => !DeferralQueueListIdentities.Any(identity => line == "  " + identity))
+            .Select(line => line + "\n"))[..^1];
+    }
+
+    /// <summary>
     /// Corpus snippets excluded from the sweep because they are not standalone units. Each row names the snippet
     /// and why it cannot be compared as one.
     /// </summary>
@@ -199,8 +249,8 @@ public class OverloadSweepTests {
         await Assert.That(run.Sum(static e => e.Body.Split('\n').Count(static l => l.StartsWith("  ", StringComparison.Ordinal) && !l.StartsWith("  errors:", StringComparison.Ordinal) && !l.StartsWith("  status:", StringComparison.Ordinal))))
             .IsGreaterThan(0).Because("a run that records no identity proves nothing");
 
-        // The explained sites also leave the baseline (after the deltas above, whose text they may sit in).
-        baseline = [.. baseline.Select(static e => (e.Key, WithoutExplainedAdditions(e.Body)))];
+        // The explained removals and sites also leave the baseline (after the deltas above, whose text they may sit in).
+        baseline = [.. baseline.Select(static e => (e.Key, WithoutExplainedRemovals(e.Key, WithoutExplainedAdditions(e.Body))))];
         var comparison = Compare(baseline, run);
         if (comparison.Added.Count > 0)
             Console.WriteLine($"OverloadSweep: {comparison.Added.Count} entries not in the baseline (reported, not compared):\n  " + string.Join("\n  ", comparison.Added));
@@ -240,6 +290,27 @@ public class OverloadSweepTests {
         }
         await Assert.That(WithoutExplainedAdditions("  errors: 0\n  " + ExplainedAdditions[0].Identity + "\n  X.M(Int32)\n"))
             .IsEqualTo("  errors: 0\n  X.M(Int32)\n");
+    }
+
+    // Each explained removal names a real baseline entry that contains the deferral queue sites the run no longer has.
+    [Test]
+    public async Task ExplainedRemovals_RemoveOnlyTheDeferralQueueSites() {
+        var baseline = Parse((await File.ReadAllTextAsync(BaselinePath())).Replace("\r\n", "\n"));
+        var run = Sweep.Value.ToDictionary(static e => e.Key, static e => e.Body, StringComparer.Ordinal);
+        foreach (var (key, why) in ExplainedRemovals) {
+            var entry = baseline.SingleOrDefault(e => e.Key == key);
+            await Assert.That(entry.Key).IsEqualTo(key).Because(why);
+            await Assert.That(run.ContainsKey(key)).IsTrue().Because(why);
+            foreach (var identity in DeferralQueueListIdentities) {
+                await Assert.That(entry.Body).Contains("  " + identity + "\n").Because(why);
+                await Assert.That(run[key]).DoesNotContain("  " + identity + "\n").Because(why);
+            }
+            var stripped = WithoutExplainedRemovals(key, entry.Body);
+            foreach (var identity in DeferralQueueListIdentities)
+                await Assert.That(stripped).DoesNotContain("  " + identity + "\n").Because(why);
+        }
+        await Assert.That(WithoutExplainedRemovals("not a listed key", "  errors: 0\n  " + DeferralQueueListIdentities[1] + "\n"))
+            .IsEqualTo("  errors: 0\n  " + DeferralQueueListIdentities[1] + "\n");
     }
 
     // Excluded corpus entries are explained and absent from the sweep; each key names a real corpus source.

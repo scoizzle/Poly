@@ -150,17 +150,18 @@ public sealed class WorkspaceCodegenIntegrationTests {
             .DoesNotContain("Poly.Runtime.csproj");
         var billingContract = plan.Files.Single(file => file.RelativePath == "Contracts/Billing.cs").Text;
         await Assert.That(billingContract)
-            .Contains("public global::Poly.Generated.Billing.Meter? Meter { get; init; }");
-        await Assert.That(billingContract).Contains("public long Quantity { get; init; }");
+            .Contains("public required Meter? Meter { get; init; }");
+        await Assert.That(billingContract).Contains("public required long Quantity { get; init; }");
 
         var host = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceHost.cs").Text;
-        await Assert.That(host).Contains("public sealed partial class McpBillingOperationAdapter");
+        await Assert.That(host).Contains("public sealed partial class BillingOperationsAdapter");
         await Assert.That(host).Contains("public sealed partial class AuthoringProposalAcceptedEventDispatcher");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains("public sealed class BillingContractOperations");
         await Assert.That(integration).Contains("public global::Billing.Entitlement? ViewTarget { get; init; }");
-        await Assert.That(integration).Contains("public System.Func<global::Poly.Generated.Billing.UsageCharge, global::Billing.Entitlement?>? ViewTargetResolver { get; init; }");
-        await Assert.That(integration).Contains("public McpBillingOperationAdapter(global::Mcp.Quota target)");
+        await Assert.That(integration).Contains("public Func<UsageCharge, global::Billing.Entitlement?>? ViewTargetResolver { get; init; }");
+        await Assert.That(integration).Contains("public BillingOperationsAdapter(");
+        await Assert.That(integration).Contains("global::Mcp.Quota target)");
         await Assert.That(integration).Contains("public RealtimeObserveProposalAcceptedEventHandler(global::Realtime.DocumentFeed target)");
         await Assert.That(integration).Contains("public void AttachTo(global::Authoring.Proposal target)");
         await Assert.That(integration).Contains("global::Authoring.IProposalAcceptedHandler");
@@ -171,7 +172,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
             .Contains("public interface IProposalAcceptedHandler");
         var proposal = authoring.Files.Single(file => file.FileName == "Proposal.cs").Source;
         await Assert.That(proposal).Contains("public IProposalAcceptedHandler? ProposalAcceptedHandler { get; set; }");
-        await Assert.That(proposal).Contains("__handler0.Handle(request.documentId, request.revision)");
+        await Assert.That(proposal).Contains("__handler0.Handle(request.DocumentId, request.Revision)");
     }
 
     [Test]

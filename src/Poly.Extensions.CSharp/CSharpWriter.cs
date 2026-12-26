@@ -22,10 +22,14 @@ namespace Poly.Extensions.CSharp;
 /// </summary>
 public sealed class CSharpWriter {
     private readonly AnalysisResult? _analysisResult;
+    private readonly Func<string, string>? _memberNameMap;
     private readonly bool _applyReplacements;
+    private readonly bool _simplifyGenerated;
+    private bool _shortenCollections;
     private readonly Stack<LocalScope> _declScopes = new();
     private bool _fuseUndeclaredName;
     private bool _insideUnchecked;
+    private int _statementIndent;
 
     /// <summary>Creates a writer without analysis metadata. Some type-aware
     /// features (e.g. resolved member names) may be unavailable.</summary>
@@ -39,6 +43,23 @@ public sealed class CSharpWriter {
         _analysisResult = analysisResult;
     }
 
+    public CSharpWriter(Func<string, string> memberNameMap) {
+        ArgumentNullException.ThrowIfNull(memberNameMap);
+        _memberNameMap = memberNameMap;
+        _simplifyGenerated = true;
+    }
+
+    internal CSharpWriter(AnalysisResult analysisResult, Func<string, string>? memberNameMap) : this(analysisResult) {
+        _memberNameMap = memberNameMap;
+        _simplifyGenerated = true;
+    }
+
+    internal CSharpWriter(bool simplifyGenerated) {
+        _simplifyGenerated = simplifyGenerated;
+    }
+
+    private string MemberName(string name) => _memberNameMap?.Invoke(name) ?? name;
+
     /// <summary>Prints with analysis metadata and substitutes each analyzed node replacement (used for folded-node display).</summary>
     internal CSharpWriter(AnalysisResult analysisResult, bool applyReplacements) : this(analysisResult) {
         _applyReplacements = applyReplacements;
@@ -48,6 +69,7 @@ public sealed class CSharpWriter {
     /// as expression statements).</summary>
     public string Write(Node node) {
         ArgumentNullException.ThrowIfNull(node);
+        _shortenCollections = false;
         return WithDeclScope(() => {
             var sb = new StringBuilder();
             WriteStatement(sb, node, 0);
@@ -62,6 +84,7 @@ public sealed class CSharpWriter {
     /// <c>Write(Read(x))</c> is stable.</summary>
     public string Write(CompilationUnitNode unit) {
         ArgumentNullException.ThrowIfNull(unit);
+        _shortenCollections = _simplifyGenerated;
         return WithDeclScope(() => {
             var body = new StringBuilder();
             if (unit.TopLevelStatements != null) {
@@ -109,6 +132,7 @@ public sealed class CSharpWriter {
         IReadOnlyList<string> usings) {
         ArgumentNullException.ThrowIfNull(blocks);
         ArgumentNullException.ThrowIfNull(usings);
+        _shortenCollections = _simplifyGenerated;
         return WithDeclScope(() => {
             var body = new StringBuilder();
             foreach (var (ns, types) in blocks) {
@@ -209,6 +233,7 @@ public sealed class CSharpWriter {
     /// type definitions.</summary>
     public string Write(IReadOnlyList<TypeDefinitionNode> typeDefs, IReadOnlyList<Node>? testStatements) {
         ArgumentNullException.ThrowIfNull(typeDefs);
+        _shortenCollections = _simplifyGenerated;
         return WithDeclScope(() => {
             var body = new StringBuilder();
             if (testStatements is not null) {
@@ -344,6 +369,20 @@ public sealed class CSharpWriter {
     // ── statements ───────────────────────────────────────────────────────────
 
     private void WriteStatement(StringBuilder sb, Node node, int indent) {
+        _statementIndent = indent;
+        if (_simplifyGenerated && node is IfStatement guard
+            && TrySimplifiedArgumentNull(guard, out var simplified)) {
+            sb.Append(Pad(indent));
+            sb.AppendLine(simplified);
+            return;
+        }
+        if (_simplifyGenerated && node is Block locked
+            && TrySimplifiedLock(locked, out var lockGate, out var lockBody)) {
+            sb.Append(Pad(indent));
+            sb.AppendLine($"lock ({Expr(lockGate)})");
+            sb.AppendLine(BlockText(lockBody, indent));
+            return;
+        }
         if (_applyReplacements && _analysisResult?.GetEffectiveNode(node) is { } effective && !ReferenceEquals(effective, node)) {
             WriteStatement(sb, effective, indent);
             return;
@@ -474,6 +513,8 @@ public sealed class CSharpWriter {
     }
 
     private string BlockText(Block block, int indent) {
+        if (_simplifyGenerated && TrySimplifiedLock(block, out var gate, out var lockedBody))
+            return Pad(indent) + $"lock ({Expr(gate)})" + "\n" + BlockText(lockedBody, indent);
         if (block.Nodes.Count == 0 && block.Variables.Count == 0)
             return Pad(indent) + Render("block", "block", Braces(), " ");
         return Pad(indent) + Render("block", "block", Braces(),
@@ -746,12 +787,15 @@ public sealed class CSharpWriter {
     private string ForEachText(ForEachLoop forEach, int indent) {
         _declScopes.Push(new LocalScope());
         try {
+            var collection = Expr(forEach.Collection);
+            if (collection.StartsWith('('))
+                collection = " " + collection;
             return Render("statement", "foreach",
                 Fills.Of(("name", EscapeIdent(DeclareLocal(forEach.LoopVariable.Name)))),
                 forEach.DeclaredType is null
                     ? Render("foreach-decl", "var")
                     : Render("foreach-decl", "typed", TypeText(forEach.DeclaredType)),
-                Expr(forEach.Collection), BodyText(forEach.Body, indent));
+                collection, BodyText(forEach.Body, indent));
         }
         finally {
             _declScopes.Pop();
@@ -1020,6 +1064,9 @@ public sealed class CSharpWriter {
             + (method.IsStatic ? "static " : "")
             + (method.IsAsync ? "async " : "");
         var body = method.Body switch {
+            Block block when _simplifyGenerated && TrySimplifiedLock(block, out var gate, out var lockedBody) =>
+                "\n" + Pad(indent) + "{\n" + Pad(indent + 1) + $"lock ({Expr(gate)})\n"
+                + BlockText(lockedBody, indent + 1) + "\n" + Pad(indent) + "}",
             Block { Nodes: [Return r] } when r.Value is null => " { return; }",
             Block { Nodes: [Return r] } => " " + Render("method-body", "arrow", Expr(r.Value!)),
             Block block => "\n" + BlockText(block, indent),
@@ -1113,17 +1160,17 @@ public sealed class CSharpWriter {
                 block.Append(Pad(indent));
                 accessorsBody = "\n" + Pad(indent) + Render("property-body", "body", Braces(), block.ToString());
             }
-            return attrs + Pad(indent) + Render("member", "property", Fills.Of(("name", EscapeIdent(prop.Name))),
+            return attrs + Pad(indent) + Render("member", "property", Fills.Of(("name", EscapeIdent(MemberName(prop.Name)))),
                 null, mods.Trim(), TypeText(prop.MemberType), accessorsBody, init);
         }
 
         if (init != null) {
             // No accessors, initializer only: syntactically a field.
-            return attrs + Pad(indent) + Render("member", "field", Fills.Of(("name", EscapeIdent(prop.Name))),
+            return attrs + Pad(indent) + Render("member", "field", Fills.Of(("name", EscapeIdent(MemberName(prop.Name)))),
                 null, mods.Trim(), TypeText(prop.MemberType), init);
         }
         var body = " " + Render("property-body", "body", Braces(), " get; set; ");
-        return attrs + Pad(indent) + Render("member", "property", Fills.Of(("name", EscapeIdent(prop.Name))),
+        return attrs + Pad(indent) + Render("member", "property", Fills.Of(("name", EscapeIdent(MemberName(prop.Name)))),
             null, mods.Trim(), TypeText(prop.MemberType), body, null);
     }
 
@@ -1173,9 +1220,7 @@ public sealed class CSharpWriter {
                 // Callee position stays raw: nameof(...) and string.Concat.
                 return typeRef.TypeName;
             case NamedTypeReference named:
-                return EscapeTypeName(named.FullName) + (named.TypeArguments is { Count: > 0 }
-                    ? "<" + string.Join(", ", named.TypeArguments.Select(TypeText)) + ">"
-                    : "");
+                return NamedTypeText(named, asArgument: false);
             case OptionalTypeReference opt:
                 return TypeText(opt.InnerType) + "?";
             case CollectionTypeReference coll:
@@ -1186,6 +1231,12 @@ public sealed class CSharpWriter {
                 return "Dictionary<" + TypeText(map.KeyType) + ", " + TypeText(map.ValueType) + ">";
             case UnaryMinus minus:
                 return Render("expr-unary", "unary-minus", PrefixOperandText(minus.Operand));
+            case Not { Value: Not inner } when _simplifyGenerated:
+                return Expr(inner.Value);
+            case Not { Value: Equal equal } when _simplifyGenerated:
+                return Expr(new NotEqual(equal.LeftHandValue, equal.RightHandValue));
+            case Not { Value: NotEqual notEqual } when _simplifyGenerated:
+                return Expr(new Equal(notEqual.LeftHandValue, notEqual.RightHandValue));
             case Not not:
                 return Render("expr-unary", "not", PrefixOperandText(not.Value));
             case NullForgiving nf:
@@ -1264,8 +1315,19 @@ public sealed class CSharpWriter {
                     Fills.Of(("open", "["), ("close", "]")),
                     CollectionElementsText(collectionExpression.Elements));
             case TypeCast cast:
+                if (_simplifyGenerated
+                    && cast.TargetTypeReference is OptionalTypeReference
+                    && cast.Operand is NullForgiving forgiving)
+                    return Expr(new TypeCast(forgiving.Operand, cast.TargetTypeReference));
                 var operand = Expr(cast.Operand);
                 var type = TypeText(cast.TargetTypeReference);
+                if (_memberNameMap is not null
+                    && cast.Operand is Member { Value: ThisReference }
+                    && cast.TargetTypeReference is NamedTypeReference {
+                        FullName: "System.Collections.Generic.List"
+                    }) {
+                    return Expr(cast.Operand);
+                }
                 // (int)-7 is a cast. (Customer)-c is subtraction to the C# compiler.
                 if ((operand.StartsWith('-') || operand.StartsWith('+'))
                     && CastOfSignedOperandIsSubtraction(type))
@@ -1315,7 +1377,7 @@ public sealed class CSharpWriter {
                         Fills.Of(("open", " {"), ("close", "}")),
                         withExpression.Assignments.Count == 0
                             ? null
-                            : " " + string.Join(", ", withExpression.Assignments.Select(a => EscapeIdent(a.Name) + " = " + Expr(a.Value))) + " ") + ")";
+                            : " " + string.Join(", ", withExpression.Assignments.Select(a => EscapeIdent(MemberName(a.Name)) + " = " + Expr(a.Value))) + " ") + ")";
                 }
             case SuspendNode suspend:
                 return Expr(suspend.Inner);
@@ -1396,11 +1458,88 @@ public sealed class CSharpWriter {
         };
     }
 
+    private bool TrySimplifiedLock(Block block, out Node gate, out Block body) {
+        gate = null!;
+        body = null!;
+        if (block.Nodes is not [
+                Invoke {
+                    Delegate: Member { MemberName: "Enter", Value: var enterType },
+                    Arguments: [var enterGate]
+                },
+                TryCatchFinally {
+                    CatchClauses: null,
+                    FinallyBlock: Block {
+                        Nodes: [Invoke {
+                            Delegate: Member { MemberName: "Exit", Value: var exitType },
+                            Arguments: [var exitGate]
+                        }]
+                    },
+                    TryBlock: var tryBlock
+                }
+            ])
+            return false;
+        if (!ReferenceEquals(enterGate, exitGate) || !IsMonitor(enterType) || !IsMonitor(exitType))
+            return false;
+        gate = enterGate;
+        body = tryBlock as Block ?? new Block([tryBlock]);
+        return true;
+    }
+
+    private static bool IsMonitor(Node type) => type switch {
+        NamedTypeReference named => named.FullName is "System.Threading.Monitor" or "Monitor",
+        TypeDefinitionReference definition => definition.TypeDefinition.FullName is "System.Threading.Monitor" or "Monitor",
+        TypeReference reference => reference.TypeName is "System.Threading.Monitor" or "Monitor",
+        _ => false,
+    };
+
+    private bool TrySimplifiedArgumentNull(IfStatement guard, out string text) {
+        text = "";
+        if (guard.ElseBranch is not null)
+            return false;
+        var value = guard.Condition switch {
+            Equal { RightHandValue: Constant { Value: null } } equal => equal.LeftHandValue,
+            Equal { LeftHandValue: Constant { Value: null } } equal => equal.RightHandValue,
+            _ => null,
+        };
+        var thrown = guard.ThenBranch switch {
+            ThrowStatement statement => statement,
+            Block { Nodes: [ThrowStatement statement] } => statement,
+            _ => null,
+        };
+        if (value is null
+            || thrown?.Exception is not New { Type: var exceptionType, Arguments: [Constant { Value: string parameterName }] })
+            return false;
+        var typeName = exceptionType switch {
+            NamedTypeReference named => named.FullName,
+            TypeDefinitionReference definition => definition.TypeDefinition.FullName,
+            TypeReference reference => reference.TypeName,
+            _ => null,
+        };
+        if (typeName is not ("ArgumentNullException" or "System.ArgumentNullException"))
+            return false;
+        var expression = Expr(value);
+        var name = value is Parameter or Variable ? $"nameof({expression})" : $"\"{parameterName}\"";
+        text = $"ArgumentNullException.ThrowIfNull({expression}, {name});";
+        return true;
+    }
+
     private string MemberAccessText(Member member) {
         if (member.Value is ParameterReference)
-            return IdentText(member.MemberName);
-        return ReceiverText(member.Value) + Render("postfix-tail", "member", Fills.Of(("name", EscapeIdent(member.MemberName))));
+            return IdentText(MemberName(member.MemberName));
+        if (member.Value is TypeCast cast && IsSuppressedListCast(cast))
+            return Expr(cast.Operand) + Render("postfix-tail", "member", Fills.Of(("name", EscapeIdent(MemberName(member.MemberName)))));
+        return ReceiverText(member.Value) + Render("postfix-tail", "member", Fills.Of(("name", EscapeIdent(MemberName(member.MemberName)))));
     }
+
+    private bool IsSuppressedListCast(TypeCast cast) =>
+        _memberNameMap is not null
+        && cast.Operand is Member { Value: ThisReference }
+        && (cast.TargetTypeReference is NamedTypeReference { FullName: "System.Collections.Generic.List" }
+            || cast.TargetTypeReference switch {
+                TypeReference { TypeName: "System.Collections.IList" or "IList" } => true,
+                TypeDefinitionReference { TypeDefinition: { FullName: "System.Collections.IList" } } => true,
+                _ => false,
+            });
 
     private string ArmText(SwitchExpressionArm arm) {
         var pattern = PatternText(arm.Pattern);
@@ -1480,12 +1619,21 @@ public sealed class CSharpWriter {
 
     private string LambdaText(Lambda lambda) {
         _declScopes.Push(new LocalScope());
+        var indent = _statementIndent;
         try {
             foreach (var parameter in lambda.Parameters)
                 DeclareLocal(parameter.Name);
             var async = BodyContainsAwait(lambda.Body) ? Render("async-kw", "async") + " " : null;
             var block = lambda.Body as Block;
-            var body = Expr(lambda.Body);
+            string body;
+            if (block is not null) {
+                var text = BlockText(block, indent);
+                var pad = Pad(indent);
+                body = text.StartsWith(pad, StringComparison.Ordinal) ? text[pad.Length..] : text;
+            }
+            else {
+                body = Expr(lambda.Body);
+            }
             if (lambda.Parameters.Count == 1 && lambda.Parameters[0].TypeReference is null)
                 return Render("expr-primary", block is null ? "lambda-ident" : "lambda-block-ident",
                     Fills.Of(("param", EscapeIdent(LocalText(lambda.Parameters[0].Name)))),
@@ -1494,6 +1642,7 @@ public sealed class CSharpWriter {
                 async, string.Join(", ", lambda.Parameters.Select(ParamText)), body);
         }
         finally {
+            _statementIndent = indent;
             _declScopes.Pop();
         }
     }
@@ -1921,13 +2070,18 @@ public sealed class CSharpWriter {
     private string NamedTypeText(NamedTypeReference reference, bool asArgument) {
         if (reference.TypeArguments is { Count: > 0 } arguments) {
             // A CLR-erased generic name carries a backtick ("Func`2"); its head is the short name. A name already
-            // written as C# ("System.Func") keeps its qualification.
+            // written as C# ("System.Func") keeps its qualification, except the collection family whose using is
+            // inferred from the printed text.
             var head = reference.FullName.Contains('`', StringComparison.Ordinal)
                 ? ShortTypeHead(reference.FullName)
-                : string.Concat(ArgumentSpelling(reference.FullName));
+                : _shortenCollections && reference.FullName.StartsWith("System.Collections.Generic.", StringComparison.Ordinal)
+                    ? ShortTypeHead(reference.FullName)
+                    : string.Concat(ArgumentSpelling(reference.FullName));
             return head + "<"
                 + string.Join(", ", arguments.Select(argument => TypeText(argument, asArgument: true))) + ">";
         }
+        if (_shortenCollections && reference.FullName.StartsWith("System.Collections.Generic.", StringComparison.Ordinal))
+            return EscapeTypeName(ShortTypeHead(reference.FullName));
         return asArgument ? ArgumentSpelling(reference.FullName) : EscapeTypeName(reference.FullName.Replace('+', '.'));
     }
 
@@ -2074,15 +2228,19 @@ public sealed class CSharpWriter {
         || ContainsIdentifier(text, "DateTimeOffset")
         || ContainsIdentifier(text, "TimeSpan")
         || ContainsIdentifier(text, "TimeOnly")
-        || ContainsIdentifier(text, "Guid");
+        || ContainsIdentifier(text, "Guid")
+        || ContainsIdentifier(text, "ArgumentNullException");
+
+    private static readonly string[] CollectionTypeNames = [
+        "Comparer", "Dictionary", "EqualityComparer", "HashSet", "KeyValuePair", "LinkedList",
+        "List", "PriorityQueue", "Queue", "ReferenceEqualityComparer", "SortedDictionary",
+        "SortedList", "SortedSet", "Stack", "ICollection", "IComparer", "IDictionary",
+        "IEnumerable", "IEnumerator", "IEqualityComparer", "IList", "IReadOnlyCollection",
+        "IReadOnlyDictionary", "IReadOnlyList", "ISet",
+    ];
 
     private static bool UsesCollections(string text) =>
-        ContainsIdentifier(text, "List")
-        || ContainsIdentifier(text, "IEnumerable")
-        || ContainsIdentifier(text, "IReadOnlyList")
-        || ContainsIdentifier(text, "Dictionary")
-        || ContainsIdentifier(text, "HashSet")
-        || ContainsIdentifier(text, "ISet");
+        CollectionTypeNames.Any(name => ContainsIdentifier(text, name));
 
     /// <summary>The shared result family's namespace: the type the printed members
     /// return and call.</summary>

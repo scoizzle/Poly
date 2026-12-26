@@ -184,7 +184,7 @@ internal class Contact : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
         this.Email = (string)__saved[1]!;
-        this.Account = (Account?)__saved[2]!;
+        this.Account = (Account?)__saved[2];
         this.CurrentStage = (ContactStage)__saved[3]!;
     }
     public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Contact", "Email", email);

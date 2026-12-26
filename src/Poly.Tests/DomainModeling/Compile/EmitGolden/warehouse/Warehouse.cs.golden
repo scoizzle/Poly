@@ -10,7 +10,11 @@ namespace Fleet;
 internal class Warehouse : Poly.Runtime.IActionScoped
 {
     private List<Truck> _trucks = new List<Truck>();
-    private Warehouse() { }
+    private readonly IReadOnlyList<Truck> _trucksView;
+    private Warehouse()
+    {
+        this._trucksView = this._trucks.AsReadOnly();
+    }
     private Warehouse(string code, string name, string zip, long capacity, long safetyStock, TruckStatus status, IEnumerable<Truck>? trucks)
     {
         this.Code = code;
@@ -20,6 +24,7 @@ internal class Warehouse : Poly.Runtime.IActionScoped
         this.SafetyStock = safetyStock;
         this.Status = status;
         this._trucks = new List<Truck>(trucks ?? new List<Truck>());
+        this._trucksView = this._trucks.AsReadOnly();
     }
     public string Code { get; private set; } = default!;
     public string Name { get; private set; } = default!;
@@ -29,7 +34,7 @@ internal class Warehouse : Poly.Runtime.IActionScoped
     public TruckStatus Status { get; private set; }
     public IReadOnlyList<Truck> Trucks
     {
-        get => new List<Truck>(this._trucks);
+        get => this._trucksView;
     }
     internal DomainResult<Truck> CreateTrucks(Poly.Runtime.IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default)
     {
@@ -340,8 +345,8 @@ internal class Warehouse : Poly.Runtime.IActionScoped
         this.Capacity = (long)__saved[3]!;
         this.SafetyStock = (long)__saved[4]!;
         this.Status = (TruckStatus)__saved[5]!;
-        ((System.Collections.IList)this._trucks).Clear();
-        foreach (var __item6 in(List<Truck>)__saved[6]!)
+        this._trucks.Clear();
+        foreach (var __item6 in (List<Truck>)__saved[6]!)
         {
             this._trucks.Add(__item6);
         }

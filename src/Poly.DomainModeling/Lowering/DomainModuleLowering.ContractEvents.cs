@@ -88,7 +88,7 @@ public sealed partial class DomainModuleLowering {
         var parameters = payload is null
             ? []
             : payload.Properties
-                .Select(property => new Parameter(property.Name, MapDomainTypeRef(property.Type, domain, metadata)))
+                .Select(property => new Parameter(EventParameterName(property.Name), MapDomainTypeRef(property.Type, domain, metadata)))
                 .ToList();
         return new TypeDefinitionNode(
             $"I{declaration.Name}Handler",
@@ -257,7 +257,8 @@ public sealed partial class DomainModuleLowering {
                     var parameter = parameters.First(candidate =>
                         string.Equals(candidate.Name, source.Name, StringComparison.Ordinal));
                     arguments.Add(new Member(
-                        new Parameter(parameter.Name, parameter.TypeReference), source.PropertyName!));
+                        new Parameter(parameter.Name, parameter.TypeReference),
+                        source.PropertyName!));
                     break;
                 }
                 case ContractEventPayloadSourceKind.EntityProperty:

@@ -86,7 +86,9 @@ public sealed partial class EffectLoweringPass {
     /// </summary>
     protected override Node ForEachInvoke(ForEachInvokeEffect e) {
         var relName = e.RelationshipName;
-        var navMember = new Member(Subject, DomainModuleLowering.ToPascalCase(relName));
+        var navMember = SnapshotNavigation(
+            relName,
+            new Member(Subject, DomainModuleLowering.ToPascalCase(relName)));
 
         var loopVar = _names.Next("target");
 

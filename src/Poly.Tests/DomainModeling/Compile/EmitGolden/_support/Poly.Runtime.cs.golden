@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Poly.Runtime;
@@ -92,7 +93,7 @@ public sealed record DomainResult : Poly.Runtime.IDomainResult
     public Poly.Runtime.DomainFailure? Error { get; }
     public string? ErrorMessage
     {
-        get => (!(this.Error == null) ? this.Error.Render() : null);
+        get => (this.Error != null ? this.Error.Render() : null);
     }
     public static Poly.Runtime.DomainResult Success() => new Poly.Runtime.DomainResult((Poly.Runtime.DomainFailure?)null);
     public static Poly.Runtime.DomainResult Failure(Poly.Runtime.DomainFailure error)
@@ -128,7 +129,7 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
     public Poly.Runtime.DomainFailure? Error { get; }
     public string? ErrorMessage
     {
-        get => (!(this.Error == null) ? this.Error.Render() : null);
+        get => (this.Error != null ? this.Error.Render() : null);
     }
     public T Value
     {
@@ -451,9 +452,9 @@ public sealed record CreatedInstance(object Instance, string Entity);
 
 internal sealed class Frame
 {
-    internal static readonly int StateOpen = 0;
-    internal static readonly int StateCommitted = 1;
-    internal static readonly int StateRolledBack = 2;
+    internal const int StateOpen = 0;
+    internal const int StateCommitted = 1;
+    internal const int StateRolledBack = 2;
     internal Frame()
     {
         this.OpenScopes = new System.Collections.Generic.HashSet<int>();

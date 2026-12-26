@@ -17,7 +17,11 @@ internal enum TruckStage
 internal class Truck : Poly.Runtime.IActionScoped
 {
     private List<Delivery> _deliveries = new List<Delivery>();
-    private Truck() { }
+    private readonly IReadOnlyList<Delivery> _deliveriesView;
+    private Truck()
+    {
+        this._deliveriesView = this._deliveries.AsReadOnly();
+    }
     private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Warehouse? warehouse, IEnumerable<Delivery>? deliveries)
     {
         this.Vin = vin;
@@ -27,6 +31,7 @@ internal class Truck : Poly.Runtime.IActionScoped
         this.Warehouse = warehouse;
         this._deliveries = new List<Delivery>(deliveries ?? new List<Delivery>());
         this.CurrentStage = TruckStage.Idle;
+        this._deliveriesView = this._deliveries.AsReadOnly();
     }
     public string Vin { get; private set; } = default!;
     public long MaxLoad { get; private set; }
@@ -35,7 +40,7 @@ internal class Truck : Poly.Runtime.IActionScoped
     public Warehouse? Warehouse { get; private set; }
     public IReadOnlyList<Delivery> Deliveries
     {
-        get => new List<Delivery>(this._deliveries);
+        get => this._deliveriesView;
     }
     public TruckStage CurrentStage { get; private set; }
     internal void AttachWarehouse(Warehouse child)
@@ -268,10 +273,10 @@ internal class Truck : Poly.Runtime.IActionScoped
         this.MaxLoad = (long)__saved[1]!;
         this.CurrentLoad = (long)__saved[2]!;
         this.Status = (TruckStatus)__saved[3]!;
-        this.Warehouse = (Warehouse?)__saved[4]!;
+        this.Warehouse = (Warehouse?)__saved[4];
         this.CurrentStage = (TruckStage)__saved[5]!;
-        ((System.Collections.IList)this._deliveries).Clear();
-        foreach (var __item6 in(List<Delivery>)__saved[6]!)
+        this._deliveries.Clear();
+        foreach (var __item6 in (List<Delivery>)__saved[6]!)
         {
             this._deliveries.Add(__item6);
         }

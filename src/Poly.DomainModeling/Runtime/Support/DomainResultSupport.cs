@@ -23,7 +23,7 @@ internal static class DomainResultSupport {
     }
 
     private static Node ErrorIsNull => Eq(Prop(new ThisReference(), "Error"), Null);
-    private static Node ErrorIsNotNull => NotExpr(ErrorIsNull);
+    private static Node ErrorIsNotNull => new NotEqual(Prop(new ThisReference(), "Error"), Null);
     private static Node ThisMember(string name) => Prop(new ThisReference(), name);
     private static Node TypeMemberOf(string type, string name) => TypeMember(N(type), name);
     private static Node StaticCallOf(string type, string name, params Node[] arguments) =>

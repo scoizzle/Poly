@@ -36,7 +36,12 @@ public static class GeneratedEntity {
     }
 
     public static object? Property(object entity, string name) =>
-        entity.GetType().GetProperty(name, AnyInstance)!.GetValue(entity);
+        (entity.GetType().GetProperty(name, AnyInstance)
+            ?? entity.GetType().GetProperties(AnyInstance).FirstOrDefault(property =>
+                string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException(
+                $"Type '{entity.GetType().Name}' has no property '{name}'."))
+        .GetValue(entity);
 
     public static void InitializeSubscriptions(object entity) =>
         entity.GetType().GetMethod("InitializeSubscriptions", AnyInstance)!.Invoke(entity, null);

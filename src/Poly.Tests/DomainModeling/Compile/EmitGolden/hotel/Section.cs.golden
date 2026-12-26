@@ -218,6 +218,6 @@ internal class Section : Poly.Runtime.IActionScoped
         this.Capacity = (long)__saved[1]!;
         this.DayRate = (decimal)__saved[2]!;
         this.Occupied = (bool)__saved[3]!;
-        this.Hall = (Hall?)__saved[4]!;
+        this.Hall = (Hall?)__saved[4];
     }
 }

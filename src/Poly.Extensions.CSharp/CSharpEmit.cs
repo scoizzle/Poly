@@ -1,9 +1,11 @@
 // C# emit path: module printing and contributed artifacts (moved out of DomainModeling).
 
+using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
+using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Runtime.Support;
 
@@ -70,7 +72,7 @@ public static class CSharpEmit {
     public static string RuntimeSource() {
         var unit = new CompilationUnitNode(
             ["System.Diagnostics.CodeAnalysis"], "Poly.Runtime", RuntimeSupport.Types, null);
-        return new CSharpWriter().Write(unit);
+        return new CSharpWriter(simplifyGenerated: true).Write(unit);
     }
 }
 
@@ -131,7 +133,7 @@ public static class DomainSessionEmitExtensions {
                 domain,
                 files,
                 entityName == "Program" ? "Program.Entity.cs" : $"{entityName}.cs",
-                writer.Write(Unit(ns, TypesOf(tree))),
+                writer.Write(Unit(ns, PrintTypes(TypesOf(tree)))),
                 tree);
         }
         var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))!;
@@ -183,6 +185,7 @@ public static class DomainSessionEmitExtensions {
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
+            .Select(PrintType)
             .ToList();
         var source = attempt.Writer.WriteBlockUnit(
             [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
@@ -209,6 +212,7 @@ public static class DomainSessionEmitExtensions {
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
+            .Select(PrintType)
             .ToList();
         var source = attempt.Writer.WriteBlockUnit(
             [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
@@ -244,8 +248,9 @@ public static class DomainSessionEmitExtensions {
         var types = catalog.Artifacts
             .Where(static a => a.Descriptor.Id.Type is EntityType or ScaffoldingType)
             .SelectMany(TypesOf)
+            .Select(PrintType)
             .ToList();
-        var source = new CSharpWriter(compiled.VmAnalysis).WriteBlockUnit(
+        var source = new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain)).WriteBlockUnit(
             [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
         return new GeneratedSource(source) { Catalog = catalog };
     }
@@ -253,6 +258,94 @@ public static class DomainSessionEmitExtensions {
     /// <summary>A lowered-and-printed module attempt, or the VM refusal that stopped it.</summary>
     private sealed record LowerAttempt(CSharpWriter? Writer, ArtifactCatalog Catalog, IReadOnlyList<string> Errors) {
         public bool Refused => Writer is null;
+    }
+
+    /// <summary>Prints cached collection navigation views as the read-only view the C# surface promises,
+    /// while the VM module keeps the copy constructor it can compile.</summary>
+    private static IReadOnlyList<TypeDefinitionNode> PrintTypes(IReadOnlyList<TypeDefinitionNode> types) =>
+        types.Select(PrintType).ToList();
+
+    internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) {
+        var properties = type.Properties?.ToList();
+        var fields = type.Fields?.ToList();
+        var viewFields = new List<(string Field, string Backing, Node ReadOnlyType)>();
+        if (properties is not null) {
+            for (var index = 0; index < properties.Count; index++) {
+                var property = properties[index];
+                if (property.Getter?.Body is not New {
+                        Type: NamedTypeReference { TypeName: "List", TypeArguments: [var elementType] },
+                        Arguments: [Member { Value: ThisReference, MemberName: var backingField }]
+                    })
+                    continue;
+                var viewField = backingField + "View";
+                if (fields?.Any(field => string.Equals(field.Name, viewField, StringComparison.Ordinal)) == true)
+                    continue;
+                var readOnlyType = new NamedTypeReference("IReadOnlyList", TypeArguments: [elementType]);
+                viewFields.Add((viewField, backingField, readOnlyType));
+                properties[index] = new PropertyDefinitionNode(
+                    property.Name,
+                    property.MemberType,
+                    Getter: new PropertyGetterDefinitionNode(new Member(new ThisReference(), viewField)),
+                    Setter: property.Setter,
+                    Initializer: property.Initializer,
+                    IsStatic: property.IsStatic,
+                    IsVolatile: property.IsVolatile,
+                    IsReadOnly: property.IsReadOnly,
+                    IsConst: property.IsConst,
+                    IndexParameters: property.IndexParameters,
+                    Constraints: property.Constraints,
+                    AccessModifier: property.AccessModifier) {
+                    Attributes = property.Attributes,
+                };
+            }
+        }
+        if (viewFields.Count > 0 && type.Constructors is not { Count: > 0 })
+            return type;
+        List<ConstructorDefinitionNode>? constructors = null;
+        if (viewFields.Count > 0 && type.Constructors is { Count: > 0 } existingConstructors) {
+            fields ??= [];
+            foreach (var (field, _, readOnlyType) in viewFields)
+                fields.Add(new FieldDefinitionNode(
+                    field, readOnlyType, IsReadOnly: true, AccessModifier: AccessModifier.Private));
+            constructors = existingConstructors.Select(ctor => {
+                var init = viewFields.Select(view => (Node)new Assignment(
+                    new Member(new ThisReference(), view.Field),
+                    new Invoke(new Member(new Member(new ThisReference(), view.Backing), "AsReadOnly")))).ToList();
+                if (ctor.Body is Block block)
+                    return ctor with { Body = new Block([.. block.Nodes, .. init], block.Variables) };
+                return ctor with { Body = new Block(init) };
+            }).ToList();
+        }
+        if (constructors is null && viewFields.Count == 0)
+            return type;
+        return type with {
+            Properties = properties,
+            Fields = fields,
+            Constructors = constructors ?? type.Constructors,
+        };
+    }
+
+    /// <summary>Maps DSL property names to the PascalCase C# members the printed module declares, while
+    /// the VM keeps the domain model's own property names for its dictionary bags and type lookup.</summary>
+    public static Func<string, string> MemberNameMap(Domain domain) {
+        ArgumentNullException.ThrowIfNull(domain);
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        void Add(string name) {
+            var mapped = DomainTypeMapping.ToPascalCase(name);
+            if (!string.Equals(mapped, name, StringComparison.Ordinal))
+                map[name] = mapped;
+        }
+        foreach (var entity in domain.Types.OfType<Entity>())
+            foreach (var property in entity.Properties)
+                Add(property.Name);
+        foreach (var valueType in domain.Types.OfType<Poly.DomainModeling.Ontology.ValueType>())
+            foreach (var property in valueType.Properties)
+                Add(property.Name);
+        foreach (var contract in domain.ImportedContracts)
+            foreach (var valueType in contract.Types)
+                foreach (var property in valueType.Properties)
+                    Add(property.Name);
+        return map.Count == 0 ? static name => name : name => map.TryGetValue(name, out var mapped) ? mapped : name;
     }
 
     /// <summary>
@@ -275,7 +368,7 @@ public static class DomainSessionEmitExtensions {
             DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
             return new LowerAttempt(null, catalog, errors);
         }
-        return new LowerAttempt(new CSharpWriter(compiled.VmAnalysis), catalog, []);
+        return new LowerAttempt(new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain)), catalog, []);
     }
 
     /// <summary>
@@ -304,8 +397,8 @@ public static class DomainSessionEmitExtensions {
             .Where(type => !excludedTypeNames.Contains(type.Name))
             .ToList();
         if (types.Count == 0)
-            return new CSharpWriter(compiled.VmAnalysis).Write(types);
-        return new CSharpWriter(compiled.VmAnalysis).Write(Unit(ns, types));
+            return new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain)).Write(types);
+        return new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain)).Write(Unit(ns, types));
     }
 
     /// <summary>

@@ -10,15 +10,17 @@ namespace SimulateCreateType;
 internal class Patron : Poly.Runtime.IActionScoped
 {
     private List<Fine> _fines = new List<Fine>();
+    private readonly IReadOnlyList<Fine> _finesView;
     private Patron(string name, IEnumerable<Fine>? fines)
     {
         this.Name = name;
         this._fines = new List<Fine>(fines ?? new List<Fine>());
+        this._finesView = this._fines.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public IReadOnlyList<Fine> Fines
     {
-        get => new List<Fine>(this._fines);
+        get => this._finesView;
     }
     internal DomainResult AttachFines(Fine child)
     {
@@ -130,8 +132,8 @@ internal class Patron : Poly.Runtime.IActionScoped
     {
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
-        ((System.Collections.IList)this._fines).Clear();
-        foreach (var __item1 in(List<Fine>)__saved[1]!)
+        this._fines.Clear();
+        foreach (var __item1 in (List<Fine>)__saved[1]!)
         {
             this._fines.Add(__item1);
         }

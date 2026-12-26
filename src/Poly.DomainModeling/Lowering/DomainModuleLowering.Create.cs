@@ -225,7 +225,9 @@ public sealed partial class DomainModuleLowering {
             // order, after the initial stage's own notification (the child entered it first). This relationship
             // is one this create-in registers, so the target wrote its record and its replay
             // (DefersCreationNotifications).
-            if (subscriberSubs is { Count: > 0 }
+            if (metadata.GetStructure(targetEntity) is { HasStages: true }
+                && targetEntity.InitialStage is { OnEntryEffects.Count: > 0 }
+                && subscriberSubs is { Count: > 0 }
                 && subscriberSubs.Any(i => string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))) {
                 if (notifyResult is null) {
                     notifyResult = new Variable("__notify");
@@ -555,7 +557,7 @@ public sealed partial class DomainModuleLowering {
         // ── Private constructor + public static Create factory ─────
         // #630: one fact, read here (the entry's record window) and by AddSubscriptionRegistry (the record, its
         // queue and the replay): this entity is a watched subscription target, so a create-time entry notifies.
-        var defersCreationNotifications = DefersCreationNotifications(esm, postTransitionNotifyStages);
+        var defersCreationNotifications = DefersCreationNotifications(entity, esm, postTransitionNotifyStages);
         // Every entity publishes Create, including one with no slots, so
         // a type-name call resolves. No slots and no stages still emit a
         // single private parameterless constructor (CS0111).
@@ -644,7 +646,7 @@ public sealed partial class DomainModuleLowering {
 
         // Private parameterless constructor only when a library published the neutral
         // materialization fact (EF materialization). Collection fields carry their list
-        // initializer, so this ctor is always empty (D9).
+        // initializer; the cached navigation views are created in every constructor (D9).
         var needsParameterlessConstructor = metadata.GetMetadata<ParameterlessConstructorMetadata>(domain) is not null;
         if (ctorParams.Count > 0 && needsParameterlessConstructor) {
             ctors = [new ConstructorDefinitionNode(

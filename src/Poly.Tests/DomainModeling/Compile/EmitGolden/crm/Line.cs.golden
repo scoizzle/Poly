@@ -117,7 +117,7 @@ internal class Line : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Qty = (long)__saved[0]!;
         this.UnitPrice = (decimal)__saved[1]!;
-        this.Product = (Product?)__saved[2]!;
-        this.Opportunity = (Opportunity?)__saved[3]!;
+        this.Product = (Product?)__saved[2];
+        this.Opportunity = (Opportunity?)__saved[3];
     }
 }

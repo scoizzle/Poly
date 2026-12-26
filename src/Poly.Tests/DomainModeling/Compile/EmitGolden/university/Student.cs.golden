@@ -17,7 +17,11 @@ internal enum StudentStage
 internal class Student : Poly.Runtime.IActionScoped
 {
     private List<Enrollment> _enrollments = new List<Enrollment>();
-    private Student() { }
+    private readonly IReadOnlyList<Enrollment> _enrollmentsView;
+    private Student()
+    {
+        this._enrollmentsView = this._enrollments.AsReadOnly();
+    }
     private Student(string name, string email, long maxCredits, long openCredits, long holds, long completions, long lastGrade, IEnumerable<Enrollment>? enrollments)
     {
         this.Name = name;
@@ -29,6 +33,7 @@ internal class Student : Poly.Runtime.IActionScoped
         this.LastGrade = lastGrade;
         this._enrollments = new List<Enrollment>(enrollments ?? new List<Enrollment>());
         this.CurrentStage = StudentStage.Active;
+        this._enrollmentsView = this._enrollments.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
@@ -39,7 +44,7 @@ internal class Student : Poly.Runtime.IActionScoped
     public long LastGrade { get; private set; }
     public IReadOnlyList<Enrollment> Enrollments
     {
-        get => new List<Enrollment>(this._enrollments);
+        get => this._enrollmentsView;
     }
     public StudentStage CurrentStage { get; private set; }
     internal DomainResult<Enrollment> CreateEnrollments(DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default, Section? section = default)
@@ -74,11 +79,6 @@ internal class Student : Poly.Runtime.IActionScoped
             return DomainResult<Enrollment>.Failure(__enrollmentResult.Error!);
         }
         var __enrollment = __enrollmentResult.Value;
-        var __notify = __enrollment.__ReplayStageNotifications();
-        if (!__notify.IsSuccess)
-        {
-            return DomainResult<Enrollment>.Failure(__notify.Error!);
-        }
         return DomainResult<Enrollment>.Success(__enrollment);
     }
     internal DomainResult AttachEnrollments(Enrollment child)
@@ -169,7 +169,7 @@ internal class Student : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'DropRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropRegistered", "Active"));
         }
-        foreach (var __target0 in this.Enrollments)
+        foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (__target0.CurrentStage != EnrollmentStage.Registered)
             {
@@ -250,7 +250,7 @@ internal class Student : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CompleteRegistered' requires stage 'Active' on entity 'Student'.", "Student.CompleteRegistered", "Active"));
         }
-        foreach (var __target0 in this.Enrollments)
+        foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (__target0.CurrentStage != EnrollmentStage.Registered)
             {
@@ -294,7 +294,7 @@ internal class Student : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CompletePassing' requires stage 'Active' on entity 'Student'.", "Student.CompletePassing", "Active"));
         }
-        foreach (var __target0 in this.Enrollments)
+        foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (!__target0.IsPassing())
             {
@@ -551,8 +551,8 @@ internal class Student : Poly.Runtime.IActionScoped
         this.Completions = (long)__saved[5]!;
         this.LastGrade = (long)__saved[6]!;
         this.CurrentStage = (StudentStage)__saved[7]!;
-        ((System.Collections.IList)this._enrollments).Clear();
-        foreach (var __item8 in(List<Enrollment>)__saved[8]!)
+        this._enrollments.Clear();
+        foreach (var __item8 in (List<Enrollment>)__saved[8]!)
         {
             this._enrollments.Add(__item8);
         }

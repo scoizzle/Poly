@@ -1016,7 +1016,8 @@ public class PolyCliTests {
         var host = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceHost.cs"));
         await Assert.That(host).Contains("WorkspaceExecutionContext");
         await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
-        await Assert.That(host).Contains("ObserveProposalAcceptedEventHandler");
+        var integration = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceIntegration.cs"));
+        await Assert.That(integration).Contains("ObserveProposalAcceptedEventHandler");
         await Assert.That(host).DoesNotContain("WorkspaceOutbox");
         await Assert.That(host).DoesNotContain("IOutbox");
         var contracts = File.ReadAllText(Path.Combine(outDir, "Contracts", "Contracts.cs"));
@@ -1026,8 +1027,8 @@ public class PolyCliTests {
         await Assert.That(contracts).Contains("CrossServiceRelay");
         await Assert.That(contracts).DoesNotContain("OwnedInProcess");
         await Assert.That(contracts).DoesNotContain("OutboxIntent");
-        await Assert.That(host).Contains("McpBillingOperationAdapter");
-        await Assert.That(host).Contains("IAuthoringOperations");
+        await Assert.That(host).Contains("BillingOperationsAdapter");
+        await Assert.That(integration).Contains("AuthoringContractOperations : IAuthoringOperations");
         await Assert.That(File.Exists(Path.Combine(outDir, "PolyWorkspace.slnx"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(outDir, "poly-workspace.manifest"))).IsTrue();
 
@@ -1219,11 +1220,12 @@ public class PolyCliTests {
         await Assert.That(exit).IsEqualTo(0).Because(stdout + stderr);
         var contracts = File.ReadAllText(Path.Combine(outDir, "Contracts", "Billing.cs"));
         await Assert.That(contracts).Contains("namespace Poly.Generated.Billing;");
-        await Assert.That(contracts).Contains("public decimal Amount");
-        await Assert.That(contracts).Contains("public global::System.DateOnly At");
-        await Assert.That(contracts).Contains("public global::System.Guid Ref");
+        await Assert.That(contracts).Contains("public required decimal Amount");
+        await Assert.That(contracts).Contains("public required DateOnly At");
+        await Assert.That(contracts).Contains("public required Guid Ref");
         var host = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceHost.cs"));
-        await Assert.That(host).Contains("global::Poly.Generated.Billing.Money");
+        await Assert.That(host).Contains("using Poly.Generated.Billing;");
+        await Assert.That(host).Contains("Money");
         await Assert.That(host).DoesNotContain("global::Poly.Generated.billing.");
         await Assert.That(host).DoesNotContain("global::Poly.Generated.mcp.");
     }

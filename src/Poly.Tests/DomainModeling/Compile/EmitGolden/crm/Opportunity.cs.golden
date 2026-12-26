@@ -28,7 +28,15 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     private List<string>? __pendingStageNotifications;
     private bool __deferringStageNotifications;
     private int _notifyDepth;
-    private Opportunity() { }
+    private readonly IReadOnlyList<Activity> _activitiesView;
+    private readonly IReadOnlyList<Line> _linesView;
+    private readonly IReadOnlyList<Quote> _quotesView;
+    private Opportunity()
+    {
+        this._activitiesView = this._activities.AsReadOnly();
+        this._linesView = this._lines.AsReadOnly();
+        this._quotesView = this._quotes.AsReadOnly();
+    }
     private Opportunity(string title, decimal amount, DateOnly closeBy, Account? account, Contact? contact, IEnumerable<Activity>? activities, IEnumerable<Line>? lines, IEnumerable<Quote>? quotes)
     {
         this.Title = title;
@@ -40,6 +48,9 @@ internal class Opportunity : Poly.Runtime.IActionScoped
         this._lines = new List<Line>(lines ?? new List<Line>());
         this._quotes = new List<Quote>(quotes ?? new List<Quote>());
         this.CurrentStage = OpportunityStage.Qualify;
+        this._activitiesView = this._activities.AsReadOnly();
+        this._linesView = this._lines.AsReadOnly();
+        this._quotesView = this._quotes.AsReadOnly();
     }
     public string Title { get; private set; } = default!;
     public decimal Amount { get; private set; }
@@ -49,15 +60,15 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     public Contact? Contact { get; private set; }
     public IReadOnlyList<Activity> Activities
     {
-        get => new List<Activity>(this._activities);
+        get => this._activitiesView;
     }
     public IReadOnlyList<Line> Lines
     {
-        get => new List<Line>(this._lines);
+        get => this._linesView;
     }
     public IReadOnlyList<Quote> Quotes
     {
-        get => new List<Quote>(this._quotes);
+        get => this._quotesView;
     }
     public OpportunityStage CurrentStage { get; private set; }
     internal void AttachAccount(Account child)
@@ -219,7 +230,7 @@ internal class Opportunity : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfCompleteOpenWork()
     {
-        foreach (var __target0 in this.Activities)
+        foreach (var __target0 in new List<Activity>(this.Activities))
         {
             if (__target0.CurrentStage != ActivityStage.Open)
             {
@@ -943,21 +954,21 @@ internal class Opportunity : Poly.Runtime.IActionScoped
         this.Amount = (decimal)__saved[1]!;
         this.CloseBy = (DateOnly)__saved[2]!;
         this.Probability = (long)__saved[3]!;
-        this.Account = (Account?)__saved[4]!;
-        this.Contact = (Contact?)__saved[5]!;
+        this.Account = (Account?)__saved[4];
+        this.Contact = (Contact?)__saved[5];
         this.CurrentStage = (OpportunityStage)__saved[6]!;
-        ((System.Collections.IList)this._activities).Clear();
-        foreach (var __item7 in(List<Activity>)__saved[7]!)
+        this._activities.Clear();
+        foreach (var __item7 in (List<Activity>)__saved[7]!)
         {
             this._activities.Add(__item7);
         }
-        ((System.Collections.IList)this._lines).Clear();
-        foreach (var __item8 in(List<Line>)__saved[8]!)
+        this._lines.Clear();
+        foreach (var __item8 in (List<Line>)__saved[8]!)
         {
             this._lines.Add(__item8);
         }
-        ((System.Collections.IList)this._quotes).Clear();
-        foreach (var __item9 in(List<Quote>)__saved[9]!)
+        this._quotes.Clear();
+        foreach (var __item9 in (List<Quote>)__saved[9]!)
         {
             this._quotes.Add(__item9);
         }
@@ -971,8 +982,8 @@ internal class Opportunity : Poly.Runtime.IActionScoped
             {
                 this._accountOpportunitiesWonSubscribers = new List<Account>();
             }
-            ((System.Collections.IList)this._accountOpportunitiesWonSubscribers).Clear();
-            foreach (var __item10 in(List<Account>)__saved[10]!)
+            this._accountOpportunitiesWonSubscribers.Clear();
+            foreach (var __item10 in (List<Account>)__saved[10]!)
             {
                 this._accountOpportunitiesWonSubscribers.Add(__item10);
             }
@@ -987,8 +998,8 @@ internal class Opportunity : Poly.Runtime.IActionScoped
             {
                 this._accountOpportunitiesProposeSubscribers = new List<Account>();
             }
-            ((System.Collections.IList)this._accountOpportunitiesProposeSubscribers).Clear();
-            foreach (var __item11 in(List<Account>)__saved[11]!)
+            this._accountOpportunitiesProposeSubscribers.Clear();
+            foreach (var __item11 in (List<Account>)__saved[11]!)
             {
                 this._accountOpportunitiesProposeSubscribers.Add(__item11);
             }
@@ -1003,8 +1014,8 @@ internal class Opportunity : Poly.Runtime.IActionScoped
             {
                 this._accountOpportunitiesLostSubscribers = new List<Account>();
             }
-            ((System.Collections.IList)this._accountOpportunitiesLostSubscribers).Clear();
-            foreach (var __item12 in(List<Account>)__saved[12]!)
+            this._accountOpportunitiesLostSubscribers.Clear();
+            foreach (var __item12 in (List<Account>)__saved[12]!)
             {
                 this._accountOpportunitiesLostSubscribers.Add(__item12);
             }
@@ -1019,8 +1030,8 @@ internal class Opportunity : Poly.Runtime.IActionScoped
             {
                 this.__pendingStageNotifications = new List<string>();
             }
-            ((System.Collections.IList)this.__pendingStageNotifications).Clear();
-            foreach (var __item13 in(List<string>)__saved[13]!)
+            this.__pendingStageNotifications.Clear();
+            foreach (var __item13 in (List<string>)__saved[13]!)
             {
                 this.__pendingStageNotifications.Add(__item13);
             }

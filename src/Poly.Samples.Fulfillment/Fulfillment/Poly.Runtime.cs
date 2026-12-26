@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using Poly.Runtime;
@@ -41,10 +42,7 @@ public sealed record DomainFailure
     private DomainFailure(Poly.Runtime.DomainFailureKind kind, string message, string? elementPath, string? guard)
     {
         this.Kind = kind;
-        if (message == null)
-        {
-            throw new System.ArgumentNullException("message");
-        }
+        ArgumentNullException.ThrowIfNull(message, nameof(message));
         this.Message = message;
         this.ElementPath = (elementPath == null || elementPath.Length == 0 ? null : elementPath);
         this.Guard = guard;
@@ -92,23 +90,17 @@ public sealed record DomainResult : Poly.Runtime.IDomainResult
     public Poly.Runtime.DomainFailure? Error { get; }
     public string? ErrorMessage
     {
-        get => (!(this.Error == null) ? this.Error.Render() : null);
+        get => (this.Error != null ? this.Error.Render() : null);
     }
     public static Poly.Runtime.DomainResult Success() => new Poly.Runtime.DomainResult((Poly.Runtime.DomainFailure?)null);
     public static Poly.Runtime.DomainResult Failure(Poly.Runtime.DomainFailure error)
     {
-        if (error == null)
-        {
-            throw new System.ArgumentNullException("error");
-        }
+        ArgumentNullException.ThrowIfNull(error, nameof(error));
         return new Poly.Runtime.DomainResult(error);
     }
     public static Poly.Runtime.DomainResult Failure(string message)
     {
-        if (message == null)
-        {
-            throw new System.ArgumentNullException("message");
-        }
+        ArgumentNullException.ThrowIfNull(message, nameof(message));
         return new Poly.Runtime.DomainResult(Poly.Runtime.DomainFailure.Constraint(message));
     }
 }
@@ -128,7 +120,7 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
     public Poly.Runtime.DomainFailure? Error { get; }
     public string? ErrorMessage
     {
-        get => (!(this.Error == null) ? this.Error.Render() : null);
+        get => (this.Error != null ? this.Error.Render() : null);
     }
     public T Value
     {
@@ -137,18 +129,12 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
     public static Poly.Runtime.DomainResult<T> Success(T value) => new Poly.Runtime.DomainResult<T>(value, (Poly.Runtime.DomainFailure?)null);
     public static Poly.Runtime.DomainResult<T> Failure(Poly.Runtime.DomainFailure error)
     {
-        if (error == null)
-        {
-            throw new System.ArgumentNullException("error");
-        }
+        ArgumentNullException.ThrowIfNull(error, nameof(error));
         return new Poly.Runtime.DomainResult<T>(default(T)!, error);
     }
     public static Poly.Runtime.DomainResult<T> Failure(string message)
     {
-        if (message == null)
-        {
-            throw new System.ArgumentNullException("message");
-        }
+        ArgumentNullException.ThrowIfNull(message, nameof(message));
         return new Poly.Runtime.DomainResult<T>(default(T)!, Poly.Runtime.DomainFailure.Constraint(message));
     }
     public bool TryGetValue([MaybeNullWhen(false)] out T value)
@@ -190,8 +176,7 @@ public static class ActionScope
     }
     public static Poly.Runtime.ActionScopeToken Begin()
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        lock (Poly.Runtime.ActionScope.Gate)
         {
             var ambient = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
             if (ambient != null && ambient.State == Poly.Runtime.Frame.StateRolledBack)
@@ -209,20 +194,12 @@ public static class ActionScope
             ambient.OpenScopes.Add(scopeId);
             return new Poly.Runtime.ActionScopeToken(ambient, scopeId);
         }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
-        }
     }
     public static void Touch(object instance)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        lock (Poly.Runtime.ActionScope.Gate)
         {
-            if (instance == null)
-            {
-                throw new System.ArgumentNullException("instance");
-            }
+            ArgumentNullException.ThrowIfNull(instance, nameof(instance));
             var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null)
             {
@@ -248,24 +225,13 @@ public static class ActionScope
                 throw new System.ArgumentException("ActionScope.Touch cannot snapshot " + instance.GetType().FullName + ": an entity must implement Poly.Runtime.IActionScoped." + "", "instance");
             }
         }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
-        }
     }
     public static void Create(object instance, string entity)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        lock (Poly.Runtime.ActionScope.Gate)
         {
-            if (instance == null)
-            {
-                throw new System.ArgumentNullException("instance");
-            }
-            if (entity == null)
-            {
-                throw new System.ArgumentNullException("entity");
-            }
+            ArgumentNullException.ThrowIfNull(instance, nameof(instance));
+            ArgumentNullException.ThrowIfNull(entity, nameof(entity));
             var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null)
             {
@@ -277,15 +243,10 @@ public static class ActionScope
             }
             frame.Created.Add(new Poly.Runtime.CreatedInstance(instance, entity));
         }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
-        }
     }
     public static void Commit(Poly.Runtime.ActionScopeToken token)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        lock (Poly.Runtime.ActionScope.Gate)
         {
             var frame = (Poly.Runtime.Frame)Poly.Runtime.ActionScope.Resolve(token);
             if (frame.State == Poly.Runtime.Frame.StateCommitted)
@@ -311,15 +272,10 @@ public static class ActionScope
             frame.State = Poly.Runtime.Frame.StateCommitted;
             Poly.Runtime.ActionScope.Close(frame);
         }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
-        }
     }
     public static void Rollback(Poly.Runtime.ActionScopeToken token)
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        lock (Poly.Runtime.ActionScope.Gate)
         {
             var frame = (Poly.Runtime.Frame)Poly.Runtime.ActionScope.Resolve(token);
             if (frame.State == Poly.Runtime.Frame.StateRolledBack)
@@ -334,7 +290,7 @@ public static class ActionScope
             {
                 throw new System.InvalidOperationException("The action scope was committed; it cannot be rolled back.");
             }
-            var errors = new System.Collections.Generic.List<System.Exception>();
+            var errors = new List<System.Exception>();
             var i = (int)(frame.Touched.Count - 1);
             while (i >= 0)
             {
@@ -361,10 +317,6 @@ public static class ActionScope
             {
                 throw new System.AggregateException("ActionScope.Rollback could not restore every touched object.", errors);
             }
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
         }
     }
     private static Poly.Runtime.Frame Resolve(Poly.Runtime.ActionScopeToken token)
@@ -394,8 +346,7 @@ public static class ActionScope
     }
     private static IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstancesCore()
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        lock (Poly.Runtime.ActionScope.Gate)
         {
             var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null || frame.State != Poly.Runtime.Frame.StateOpen)
@@ -404,22 +355,13 @@ public static class ActionScope
             }
             return new List<Poly.Runtime.CreatedInstance>(frame.Created);
         }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
-        }
     }
     private static bool HasOpenScopeCore()
     {
-        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
-        try
+        lock (Poly.Runtime.ActionScope.Gate)
         {
             var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
             return frame != null && frame.State == Poly.Runtime.Frame.StateOpen;
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
         }
     }
 }
@@ -451,27 +393,27 @@ public sealed record CreatedInstance(object Instance, string Entity);
 
 internal sealed class Frame
 {
-    internal static readonly int StateOpen = 0;
-    internal static readonly int StateCommitted = 1;
-    internal static readonly int StateRolledBack = 2;
+    internal const int StateOpen = 0;
+    internal const int StateCommitted = 1;
+    internal const int StateRolledBack = 2;
     internal Frame()
     {
-        this.OpenScopes = new System.Collections.Generic.HashSet<int>();
+        this.OpenScopes = new HashSet<int>();
         this.OpenScopes.Add(0);
-        this.TouchedSet = new System.Collections.Generic.HashSet<object>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
-        this.Touched = new System.Collections.Generic.List<object>();
-        this.Snapshots = new System.Collections.Generic.List<object>();
-        this.Created = new System.Collections.Generic.List<Poly.Runtime.CreatedInstance>();
+        this.TouchedSet = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        this.Touched = new List<object>();
+        this.Snapshots = new List<object>();
+        this.Created = new List<Poly.Runtime.CreatedInstance>();
         this.NextScopeId = 1;
         this.State = 0;
     }
     internal int State { get; set; }
     internal int NextScopeId { get; set; }
-    internal System.Collections.Generic.HashSet<int> OpenScopes { get; }
-    internal System.Collections.Generic.HashSet<object> TouchedSet { get; }
-    internal System.Collections.Generic.List<object> Touched { get; }
-    internal System.Collections.Generic.List<object> Snapshots { get; }
-    internal System.Collections.Generic.List<Poly.Runtime.CreatedInstance> Created { get; }
+    internal HashSet<int> OpenScopes { get; }
+    internal HashSet<object> TouchedSet { get; }
+    internal List<object> Touched { get; }
+    internal List<object> Snapshots { get; }
+    internal List<Poly.Runtime.CreatedInstance> Created { get; }
 }
 
 public interface IStoragePort
@@ -486,10 +428,7 @@ public static class KeyCodec
 {
     public static string Canonical(params object?[] parts)
     {
-        if (parts == null)
-        {
-            throw new System.ArgumentNullException("parts");
-        }
+        ArgumentNullException.ThrowIfNull(parts, nameof(parts));
         var builder = new System.Text.StringBuilder();
         foreach (var part in parts)
         {
@@ -535,74 +474,45 @@ public static class KeyCodec
 public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
 {
     private readonly object _gate;
-    private readonly System.Collections.Generic.HashSet<string> _keys;
+    private readonly HashSet<string> _keys;
     public InMemoryStoragePort()
     {
         this._gate = new object();
-        this._keys = new System.Collections.Generic.HashSet<string>(System.StringComparer.Ordinal);
+        this._keys = new HashSet<string>(System.StringComparer.Ordinal);
     }
     public bool Exists(string entity, string property, string value)
     {
-        System.Threading.Monitor.Enter(this._gate);
-        try
+        lock (this._gate)
         {
             return this._keys.Contains(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(this._gate);
         }
     }
     public bool TryReserve(string entity, string property, string value)
     {
-        System.Threading.Monitor.Enter(this._gate);
-        try
+        lock (this._gate)
         {
             return this._keys.Add(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(this._gate);
         }
     }
     public void Release(string entity, string property, string value)
     {
-        System.Threading.Monitor.Enter(this._gate);
-        try
+        lock (this._gate)
         {
             this._keys.Remove(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(this._gate);
         }
     }
     public void Record(string entity, string property, string value)
     {
-        System.Threading.Monitor.Enter(this._gate);
-        try
+        lock (this._gate)
         {
             this._keys.Add(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(this._gate);
         }
     }
     private static string Key(string entity, string property, string value)
     {
-        if (entity == null)
-        {
-            throw new System.ArgumentNullException("entity");
-        }
-        if (property == null)
-        {
-            throw new System.ArgumentNullException("property");
-        }
-        if (value == null)
-        {
-            throw new System.ArgumentNullException("value");
-        }
+        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
+        ArgumentNullException.ThrowIfNull(property, nameof(property));
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
         return Poly.Runtime.KeyCodec.Canonical(entity, property, value);
     }
 }

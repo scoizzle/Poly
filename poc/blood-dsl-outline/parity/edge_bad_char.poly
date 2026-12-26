@@ -1,0 +1,4 @@
+domain Edge
+E: entity {
+  Total: Number ?
+}

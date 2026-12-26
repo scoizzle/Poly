@@ -1,0 +1,264 @@
+namespace poly_dsl_outline
+
+fn find_in(nodes: Vec<OutlineNode>, path: str) -> Option<OutlineNode> {
+    for n in nodes {
+        if n.path == path {
+            return .Some(n.clone())
+        }
+        let hit = find_in(n.children, path)
+        if hit is .Some(_) {
+            return hit
+        }
+    }
+    .None
+}
+
+fn find_node(o: Outline, path: str) -> Option<OutlineNode> {
+    match find_in(o.roots, path) {
+        .Some(n) => .Some(n),
+        .None => find_in(o.declarations, path),
+    }
+}
+
+fn slice(text: str, n: OutlineNode) -> str {
+    text[n.start_offset..n.end_offset].clone()
+}
+
+fn build(text: str) -> Outline {
+    match tokenize(text) {
+        .Ok(tokens) => {
+            let n = tokens.len()
+            if n > 0 && tokens[n - 1].kind == .EndOfFile {
+                tokens.truncate(n - 1)
+            }
+            build_outline(text, tokens)
+        }
+        .Err(_) => Outline { roots: [], declarations: [] },
+    }
+}
+
+fn entity_names(o: Outline) -> Vec<str> {
+    let out: Vec<str> = []
+    for n in o.roots {
+        if n.kind == .Entity {
+            out.push(n.name.clone())
+        }
+    }
+    out
+}
+
+/// Ported from `Poly.Tests/Mcp/DslOutlineTests.Outline_FindsTopLevelEntitiesInOrder`.
+test "outline finds top-level entities in order" {
+    let doc = "domain Shop\n\n// Orders come first\nZebra: entity {\n  Total: Number range(0, 100) // sum so far\n  Note: Text optional\n}\n\nAlpha: entity {\n  Name: Text\n}\n"
+    let o = build(doc)
+    let names = entity_names(o)
+    assert names.len() == 2 && names[0] == "Zebra" && names[1] == "Alpha"
+    let zebra = o.roots[1].clone()
+    let zs = slice(doc, zebra)
+    assert zs.starts_with("Zebra: entity {") && zs.ends_with("}")
+    let kids: Vec<str> = []
+    for c in zebra.children {
+        kids.push(c.path.clone())
+    }
+    assert kids.len() == 2 && kids[0] == "Zebra.Total" && kids[1] == "Zebra.Note"
+    match find_node(o, "Zebra.Total") {
+        .Some(total) => assert slice(doc, total) == "Total: Number range(0, 100)",
+        .None => assert false,
+    }
+}
+
+/// Ported from `Outline_HandlesSingleLineBlock`.
+test "outline handles single-line block" {
+    let text = "domain D\nE: entity {\n  Live: stage {}\n  Name: Text\n}"
+    let o = build(text)
+    let live = find_node(o, "E.Live")
+    match live {
+        .Some(l) => {
+            assert l.kind == .Stage
+            assert l.addressable
+            assert slice(text, l) == "Live: stage {}"
+        }
+        .None => assert false,
+    }
+    let name = find_node(o, "E.Name")
+    match name {
+        .Some(n) => assert slice(text, n) == "Name: Text",
+        .None => assert false,
+    }
+}
+
+/// Ported from `Outline_HandlesSameLineMembers`.
+test "outline marks same-line members shared" {
+    let text = "domain D\nE: entity {\n  Lexeme: Text Note: Text optional\n  Other: Text\n}"
+    let o = build(text)
+    let lexeme = find_node(o, "E.Lexeme")
+    match lexeme {
+        .Some(l) => assert l.shared_line == 3,
+        .None => assert false,
+    }
+    let other = find_node(o, "E.Other")
+    match other {
+        .Some(n) => assert n.shared_line == 0,
+        .None => assert false,
+    }
+}
+
+/// Ported from `Outline_SkipsBracesInCommentsAndStrings`.
+test "outline skips braces in comments and strings" {
+    let text = "domain D\nE: entity {\n  // stray } and {\n  Code: Text pattern(\"}{\")\n  Next: Text\n}\nF: entity {\n  X: Text\n}"
+    let o = build(text)
+    let names = entity_names(o)
+    assert names.len() == 2 && names[0] == "E" && names[1] == "F"
+    assert find_node(o, "E.Next") is .Some(_)
+    match find_node(o, "E.Code") {
+        .Some(code) => assert slice(text, code) == "Code: Text pattern(\"}{\")",
+        .None => assert false,
+    }
+}
+
+/// Ported from `Outline_UsesTabsAndCrlfIndent`.
+test "outline uses tabs and crlf indent" {
+    let text = "domain D\r\nE: entity {\r\n\tName: Text\r\n\tAge: Number\r\n}"
+    let o = build(text)
+    let name = find_node(o, "E.Name")
+    match name {
+        .Some(n) => {
+            assert n.indent == "\t"
+            assert slice(text, n) == "Name: Text"
+            assert n.start_line == 3
+            assert n.end_line == 3
+        }
+        .None => assert false,
+    }
+}
+
+/// Ported from `Outline_RejectsUnnamedMembers`.
+test "outline shows unnamed members as non-addressable" {
+    let text = "domain D\nE: entity {\n  Draft: stage {\n    entry { }\n    Submit: action { transition to Active }\n  }\n  Active: stage {}\n}"
+    let o = build(text)
+    let entry = find_node(o, "E.Draft.entry")
+    match entry {
+        .Some(e) => {
+            assert e.kind == .Unnamed
+            assert !e.addressable
+            assert e.name == "entry"
+        }
+        .None => assert false,
+    }
+    let submit = find_node(o, "E.Draft.Submit")
+    match submit {
+        .Some(s) => {
+            assert s.kind == .Action
+            assert s.addressable
+            assert slice(text, s) == "Submit: action { transition to Active }"
+        }
+        .None => assert false,
+    }
+    assert find_node(o, "E.Missing") is .None
+    assert find_node(o, "E.Active") is .Some(_)
+}
+
+/// Ported from `Outline_FindsMarkedEntityValueAndAction`.
+test "outline finds marked entity value and action" {
+    let text = "domain Shop\n\npublic value Money {\n  Amount: Number\n}\n\npublic entity Order {\n  Total: Number\n  public action Pay {\n  }\n}\n"
+    let o = build(text)
+    let money = find_node(o, "Money")
+    match money {
+        .Some(m) => {
+            assert m.kind == .Value
+            assert slice(text, m).starts_with("public value Money")
+            assert slice(text, m).ends_with("}")
+            assert m.children.len() == 0
+        }
+        .None => assert false,
+    }
+    let order = find_node(o, "Order")
+    match order {
+        .Some(ord) => {
+            assert ord.kind == .Entity
+            assert slice(text, ord).starts_with("public entity Order")
+            let kids: Vec<str> = []
+            for c in ord.children {
+                kids.push(c.path.clone())
+            }
+            assert kids.len() == 2 && kids[0] == "Order.Total" && kids[1] == "Order.Pay"
+        }
+        .None => assert false,
+    }
+    let pay = find_node(o, "Order.Pay")
+    match pay {
+        .Some(p) => {
+            assert p.kind == .Action
+            assert slice(text, p).starts_with("public action Pay")
+        }
+        .None => assert false,
+    }
+}
+
+test "outline keeps uses pins out of the next declaration" {
+    let text = "domain Shop\nuses sqlite 1.2.3\nuses http \"v1\"\nOrder: entity {\n  Total: Number\n}\n"
+    let o = build(text)
+    assert o.roots.len() == 4
+    assert o.roots[0].kind == .Domain
+    assert o.roots[1].kind == .Uses
+    assert o.roots[1].name == "sqlite"
+    assert o.roots[1].path == "uses:sqlite"
+    assert slice(text, o.roots[1].clone()) == "uses sqlite 1.2.3"
+    assert o.roots[2].kind == .Uses
+    assert o.roots[2].name == "http"
+    assert slice(text, o.roots[2].clone()) == "uses http \"v1\""
+    let order = find_node(o, "Order")
+    match order {
+        .Some(ord) => assert ord.kind == .Entity && ord.children.len() == 1,
+        .None => assert false,
+    }
+}
+
+test "outline records a function declaration without reading its parameters as members" {
+    let text = "domain D\nfunction total(order: Order) -> Number\nOrder: entity {\n  Total: Number\n}\n"
+    let o = build(text)
+    assert o.declarations.len() == 1
+    assert o.declarations[0].kind == .Function
+    assert o.declarations[0].name == "total"
+    assert o.declarations[0].path == "total"
+    assert o.roots.len() == 2
+    assert o.roots[1].kind == .Entity && o.roots[1].name == "Order"
+    assert o.roots[1].children.len() == 1
+}
+
+test "outline fails at the scanner position for bad input" {
+    match tokenize("domain D\n  E: entity { ? }") {
+        .Ok(_) => assert false,
+        .Err(e) => assert e.line == 2 && e.col == 15,
+    }
+}
+
+test "outline covers actions, policies, navigation and enum roots" {
+    let text = "domain D\nColor: enum {\n  Red\n  Blue\n}\nOrder: entity {\n  Status: Text\n  Policy1: policy { require Status != null }\n  Customer: one Customer\n  Submit: action {\n    transition to Active\n  }\n  Active: stage {\n    Pay: action {\n      assign Status to \"paid\"\n    }\n  }\n}\n"
+    let o = build(text)
+    assert entity_names(o)[0] == "Order"
+    let color = find_node(o, "Color")
+    match color {
+        .Some(c) => assert c.kind == .Enum && c.children.len() == 0,
+        .None => assert false,
+    }
+    let policy = find_node(o, "Order.Policy1")
+    match policy {
+        .Some(p) => assert p.kind == .Policy,
+        .None => assert false,
+    }
+    let nav = find_node(o, "Order.Customer")
+    match nav {
+        .Some(n) => assert n.kind == .Navigation,
+        .None => assert false,
+    }
+    let pay = find_node(o, "Order.Active.Pay")
+    match pay {
+        .Some(p) => {
+            assert p.kind == .Action
+            assert p.addressable
+            assert slice(text, p) == "Pay: action {\n      assign Status to \"paid\"\n    }"
+        }
+        .None => assert false,
+    }
+}

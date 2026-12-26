@@ -1,0 +1,18 @@
+domain Edge
+E: entity {
+  Foo("x")
+  Bar(12)
+  Pub(zzz)
+  Action1(x: Number): action {
+  }
+  Require: Text
+  When: Text
+  Entry: Text
+  Draft: stage {
+    entry { }
+    exit { }
+    when E: entity { }
+    Inner: action {
+    }
+  }
+}

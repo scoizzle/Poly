@@ -21,7 +21,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         Domain domain, INodeMetadataProvider analysis,
         ContractSplicePlan? splice = null,
-        LoweringProvenance? provenance = null) {
+        LoweringProvenance? provenance = null,
+        IReadOnlyList<ContractEventHook>? contractEventHooks = null) {
         var variants = new List<(Action Action, string? SourceStage)>();
         foreach (var action in entity.Actions)
             variants.Add((action, null));
@@ -35,18 +36,20 @@ public sealed partial class DomainModuleLowering {
                 var (action, source) = items[0];
                 AddActionMethod(entity, action, methods, stageEnumTypeName,
                     postTransitionNotifyStages, previousStageNotifyStages,
-                    source, domain, analysis, splice, provenance: provenance);
+                    source, domain, analysis, splice, provenance: provenance,
+                    contractEventHooks: contractEventHooks);
                 continue;
             }
 
             AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
-                postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, splice, provenance);
+                postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, splice, provenance,
+                contractEventHooks);
         }
     }
 
     private static AccessModifier ActionGroupAccess(
-        IReadOnlyList<(Action Action, string? SourceStage)> variants) =>
-        variants.Any(v => DomainAccess.ForAction(v.Action) == AccessModifier.Public)
+        Domain domain, IReadOnlyList<(Action Action, string? SourceStage)> variants) =>
+        variants.Any(v => DomainAccess.ForAction(domain, v.Action) == AccessModifier.Public)
             ? AccessModifier.Public
             : AccessModifier.Internal;
 
@@ -56,7 +59,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         string? sourceStageName, Domain domain,
         INodeMetadataProvider analysis, ContractSplicePlan? splice = null,
-        AccessModifier? access = null, LoweringProvenance? provenance = null) {
+        AccessModifier? access = null, LoweringProvenance? provenance = null,
+        IReadOnlyList<ContractEventHook>? contractEventHooks = null) {
         var isVoid = action.Result is not { Members.Count: > 0 };
         var body = BuildFullActionBody(entity, action, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
@@ -80,14 +84,24 @@ public sealed partial class DomainModuleLowering {
                 TypeArguments: [innerType]);
         }
 
+        var mappedParameters = action.Parameters
+            .Select(p => new Parameter(p.Name, MapDomainTypeRef(p.Type, domain, analysis)))
+            .ToList();
+        var hooks = contractEventHooks is null
+            ? []
+            : HooksForAction(contractEventHooks, action);
+        var dispatch = BuildContractEventDispatch(
+            domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
+            stageEnumTypeName, $"{entity.Name}.{action.Name}");
         AddScopedActionMethods(methods, action.Name, returnType,
-            action.Parameters
-                .Select(p => new Parameter(p.Name, MapDomainTypeRef(p.Type, domain, analysis)))
-                .ToList(),
+            mappedParameters,
             body,
             DomainAccess.Demote(
-                access ?? DomainAccess.ForAction(action), domain,
-                [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]));
+                access ?? DomainAccess.ForAction(domain, action), domain,
+                [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
+            prologue: dispatch.Prologue,
+            success: dispatch.Success,
+            extraLocals: dispatch.Locals);
     }
 
     internal const string ActionBodyPrefix = "__BodyOf";
@@ -114,29 +128,40 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static void AddScopedActionMethods(List<MethodDefinitionNode> methods, string name,
         Node returnType, List<Parameter> parameters, Block body, AccessModifier access,
-        Node? staticReceiver = null) {
+        Node? staticReceiver = null,
+        IReadOnlyList<Node>? prologue = null,
+        IReadOnlyList<Node>? success = null,
+        IReadOnlyList<Node>? extraLocals = null) {
         var bodyName = ActionBodyPrefix + name;
         var scope = new Variable("__scope");
         var done = new Variable("__done");
         var result = new Variable("__result");
         var isStatic = staticReceiver is not null;
         var call = new Invoke(new Member(staticReceiver ?? new ThisReference(), bodyName), [.. parameters]);
+        var tryNodes = new List<Node>();
+        if (!isStatic)
+            tryNodes.Add(TouchThis());
+        if (prologue is not null)
+            tryNodes.AddRange(prologue);
+        tryNodes.Add(new Assignment(result, call));
+        tryNodes.Add(new IfStatement(
+            new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess")),
+            new Block([new Return(result)])));
+        if (success is not null)
+            tryNodes.AddRange(success);
+        tryNodes.Add(ActionScopeCall("Commit", scope));
+        tryNodes.Add(new Assignment(done, new Constant(true)));
+        tryNodes.Add(new Return(result));
+        var tryLocals = new List<Node> { result };
+        if (extraLocals is not null)
+            tryLocals.AddRange(extraLocals);
         var wrapper = new Block([
             new Assignment(scope, new TypeCast(
                 ActionScopeCall("Begin"),
                 new TypeReference("Poly.Runtime.ActionScopeToken"))),
             new Assignment(done, new Constant(false)),
             new TryCatchFinally(
-                new Block([
-                    .. isStatic ? Array.Empty<Node>() : [TouchThis()],
-                    new Assignment(result, call),
-                    new IfStatement(
-                        new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess")),
-                        new Block([new Return(result)])),
-                    ActionScopeCall("Commit", scope),
-                    new Assignment(done, new Constant(true)),
-                    new Return(result)
-                ], [result]),
+                new Block(tryNodes, tryLocals),
                 FinallyBlock: new Block([
                     new IfStatement(new Poly.AbstractSyntax.Nodes.Not(done), ActionScopeCall("Rollback", scope))
                 ]))
@@ -188,7 +213,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         Domain domain, INodeMetadataProvider analysis,
         ContractSplicePlan? splice = null,
-        LoweringProvenance? provenance = null) {
+        LoweringProvenance? provenance = null,
+        IReadOnlyList<ContractEventHook>? contractEventHooks = null) {
         var representative = variants[0].Action;
         var paramSignature = DomainAnalysis.ParameterSignature(representative);
         foreach (var (action, _) in variants) {
@@ -243,7 +269,8 @@ public sealed partial class DomainModuleLowering {
             AddActionMethod(entity, chosen, methods,
                 stageEnumTypeName, postTransitionNotifyStages, previousStageNotifyStages,
                 sourceStageName: null, domain, analysis, splice,
-                access: ActionGroupAccess(variants), provenance: provenance);
+                access: ActionGroupAccess(domain, variants), provenance: provenance,
+                contractEventHooks: contractEventHooks);
             return;
         }
 
@@ -320,14 +347,24 @@ public sealed partial class DomainModuleLowering {
             ? new NamedTypeReference("DomainResult")
             : actionResultType;
 
+        var mappedParameters = representative.Parameters
+            .Select(p => new Parameter(p.Name, MapDomainTypeRef(p.Type, domain, analysis)))
+            .ToList();
+        var hooks = contractEventHooks is null
+            ? []
+            : HooksForAction(contractEventHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
+        var dispatch = BuildContractEventDispatch(
+            domain, entity, representative, hooks, mappedParameters, new ThisReference(), returnType,
+            stageEnumTypeName, $"{entity.Name}.{representative.Name}");
         AddScopedActionMethods(methods, representative.Name, returnType,
-            representative.Parameters
-                .Select(p => new Parameter(p.Name, MapDomainTypeRef(p.Type, domain, analysis)))
-                .ToList(),
+            mappedParameters,
             new Block(nodes, locals),
             DomainAccess.Demote(
-                ActionGroupAccess(variants), domain,
-                [.. representative.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]));
+                ActionGroupAccess(domain, variants), domain,
+                [.. representative.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
+            prologue: dispatch.Prologue,
+            success: dispatch.Success,
+            extraLocals: dispatch.Locals);
         var representativePath = LoweringSourceLocations.Path(domain, representative);
         var representativeLocation = LoweringSourceLocations.ForAction(representative);
         provenance?.AddMethod(entity.Name, representative.Name, representativePath, representativeLocation);

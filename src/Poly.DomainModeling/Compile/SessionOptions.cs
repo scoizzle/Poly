@@ -38,6 +38,13 @@ public sealed record SessionOptions(
     public bool Authoring { get; init; }
 
     /// <summary>
+    /// True for a domain compiled as a project in a generated workspace: the domain API its
+    /// owning service/host references is <c>public</c>, while the DSL's own <c>public</c> mark
+    /// still controls only what is exported onto <c>Contracts</c>.
+    /// </summary>
+    public bool WorkspaceDomainApi { get; init; }
+
+    /// <summary>
     /// Libraries the host loaded outside the document's <c>uses</c>. They join the selection
     /// once, after it. Blank or repeated entries are rejected here; a value set through
     /// <c>with</c> is re-checked by <see cref="LibrarySelection.Resolve"/>.

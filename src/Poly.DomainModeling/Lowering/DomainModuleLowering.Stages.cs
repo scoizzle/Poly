@@ -100,12 +100,12 @@ public sealed partial class DomainModuleLowering {
     /// that declares stages.
     /// </summary>
     private static void AddStageMembers(
-        Entity entity, EntityStructureMetadata esm, string? stageEnumTypeName,
+        Domain domain, Entity entity, EntityStructureMetadata esm, string? stageEnumTypeName,
         List<TypeDefinitionNode> typeDefs, List<PropertyDefinitionNode> props) {
         // ── Stage enum + CurrentStage property ────────────────────
         if (esm.HasStages) {
             var enumTypeName = stageEnumTypeName!;
-            typeDefs.Add(BuildEnumTypeDef(enumTypeName, entity.Stages.Select(s => s.Name), DomainAccess.ForEntity(entity)));
+            typeDefs.Add(BuildEnumTypeDef(enumTypeName, entity.Stages.Select(s => s.Name), DomainAccess.ForEntity(domain, entity)));
 
             props.Add(new PropertyDefinitionNode(
                 "CurrentStage",

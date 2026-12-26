@@ -6,6 +6,7 @@ using Poly.DomainModeling.Ontology.Contract;
 using Poly.Interpretation.Contracts;
 
 using Action = Poly.DomainModeling.Ontology.Action;
+using Poly.DomainModeling.Lowering;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
 
 namespace Poly.DomainModeling.Analysis;
@@ -122,6 +123,37 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 valueType.Name,
             };
             ValidateEventPayloadFields(context, domain, declaration, valueType, visited);
+            if (resolved is { } observable)
+                ValidateEventPayloadSources(context, domain, declaration, valueType, observable);
+        }
+    }
+
+    private static void ValidateEventPayloadSources(
+        AnalysisContext context,
+        Domain domain,
+        ContractEventDeclaration declaration,
+        ValueType payload,
+        (ContractEventObservableKind Kind, Entity Entity, Action? Action, Stage? Stage) observable) {
+        if (!DomainAccess.WorkspaceDomainApi(domain))
+            return;
+        var actions = observable.Kind == ContractEventObservableKind.Action
+            ? observable.Action is { } onlyAction ? [onlyAction] : []
+            : observable.Entity.Actions
+                .Concat(observable.Entity.Stages.SelectMany(stage => stage.Actions))
+                .Where(candidate => DomainModuleLowering.ActionReachesStage(candidate, observable.Stage!.Name))
+                .ToList();
+        foreach (var candidateAction in actions) {
+            foreach (var property in payload.Properties) {
+                if (!DomainModuleLowering.TryResolveEventPayloadSource(
+                        domain, observable.Entity, candidateAction, property, out _)) {
+                    context.ReportError(
+                        declaration,
+                        $"Contract event '{declaration.Name}' on {observable.Entity.Name}.{candidateAction.Name} cannot source " +
+                        $"payload field '{property.Name}' of '{payload.Name}'. Add a matching action parameter or entity property.",
+                        DomainModelDiagnosticCodes.ContractEventPayload);
+                    return;
+                }
+            }
         }
     }
 

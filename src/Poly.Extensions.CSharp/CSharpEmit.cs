@@ -65,6 +65,13 @@ public static class CSharpEmit {
         domain.Types.Any(t => t is not Poly.DomainModeling.Ontology.PrimitiveType && t.Name == typeName)
             ? CSharpNamespace(domain) + "." + (CSharpWriter.IsKeyword(typeName) ? "@" + typeName : typeName)
             : typeName;
+
+    /// <summary>The one shared <c>Poly.Runtime.cs</c> source a workspace emits once.</summary>
+    public static string RuntimeSource() {
+        var unit = new CompilationUnitNode(
+            ["System.Diagnostics.CodeAnalysis"], "Poly.Runtime", RuntimeSupport.Types, null);
+        return new CSharpWriter().Write(unit);
+    }
 }
 
 /// <summary>C# emission extensions on the platform-neutral session.</summary>
@@ -269,6 +276,36 @@ public static class DomainSessionEmitExtensions {
             return new LowerAttempt(null, catalog, errors);
         }
         return new LowerAttempt(new CSharpWriter(compiled.VmAnalysis), catalog, []);
+    }
+
+    /// <summary>
+    /// Prints the domain's <c>Poly.Types.cs</c> scaffolding without the type declarations a
+    /// workspace's <c>Contracts</c> project owns. The caller supplies the exact set of names it
+    /// emits into <c>Contracts</c>; the returned source keeps every other generated value/enum/ref.
+    /// </summary>
+    public static string PrintScaffoldingWithout(
+        this DomainSession session,
+        Domain domain,
+        AnalysisResult analysis,
+        ArtifactCatalog catalog,
+        IReadOnlySet<string> excludedTypeNames) {
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(domain);
+        ArgumentNullException.ThrowIfNull(analysis);
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(excludedTypeNames);
+        session.RequireCoreLoaded();
+        var ns = CSharpEmit.CSharpNamespace(domain);
+        var compiled = session.Compile(domain, analysis.RequireClean());
+        var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))
+            ?? throw new InvalidOperationException(
+                $"Domain '{domain.Name}' has no scaffolding artifact to print.");
+        var types = TypesOf(scaffolding)
+            .Where(type => !excludedTypeNames.Contains(type.Name))
+            .ToList();
+        if (types.Count == 0)
+            return new CSharpWriter(compiled.VmAnalysis).Write(types);
+        return new CSharpWriter(compiled.VmAnalysis).Write(Unit(ns, types));
     }
 
     /// <summary>

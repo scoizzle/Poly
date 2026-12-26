@@ -47,6 +47,7 @@ public sealed class WorkspaceCompiler {
         _frontEnd = frontEnd ?? DslFrontEnd.Instance;
         _options = options with {
             Authoring = true,
+            WorkspaceDomainApi = true,
             TargetTypeSystem = options.TargetTypeSystem ?? CSharpTypeSystem.Shared,
         };
         _catalog = catalog;

@@ -1,6 +1,7 @@
 using Poly.Extensions.Storage;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
 using Poly.DomainModeling.Ontology;
 using Poly.Extensions.CSharp;
@@ -49,11 +50,24 @@ public class DbContextGeneratorTests {
 
     /// <summary>Returns the OnModelCreating method from the DbContext IR.</summary>
     private static MethodDefinitionNode OnModelCreating(Domain domain) {
-        var unit = GenerationAssertions.DbContextIr(domain);
+        var unit = DbContextIr(domain);
         var ctxType = unit.FindType($"{domain.Name}DbContext");
         if (ctxType is null)
             throw new InvalidOperationException($"Type '{domain.Name}DbContext' not found in IR unit.");
         return ctxType.FindMethod("OnModelCreating")!;
+    }
+
+    /// <summary>The generic test catalog carries persistence only; a domain that names sqlite is analyzed
+    /// through the product model catalog so its vendor type map and dialect are loaded.</summary>
+    private static CompilationUnitNode DbContextIr(Domain domain) {
+        if (!domain.Extensions.Contains("sqlite", StringComparer.Ordinal))
+            return GenerationAssertions.DbContextIr(domain);
+        var session = DomainSession.Create(
+            domain.Extensions,
+            new SessionOptions(ProductCatalog.Model, ProductCatalog.AuthoringSeed) { Authoring = true });
+        var analysis = session.Analyze(domain);
+        var storage = analysis.GetMetadata<StorageMappingMetadata>(domain)!.Storage;
+        return new DbContextGenerator(domain, storage).GenerateCompilationUnit();
     }
 
     [Test]
@@ -263,8 +277,9 @@ public class DbContextGeneratorTests {
 
     [Test]
     public async Task EnumColumn_IntegerStorageWithConverter() {
-        var domain = ParseDomain("""
+        var domain = ParseSqliteDomain("""
             domain T
+            uses sqlite
             Kind: enum { A, B }
             Item: entity { Kind: Kind }
             """);
@@ -352,8 +367,9 @@ public class DbContextGeneratorTests {
     /// </summary>
     [Test]
     public async Task CheckConstraint_AbsentWhenAWriterCanExceedTheDeclaredRange() {
-        var domain = ParseDomain("""
+        var domain = ParseSqliteDomain("""
             domain Test
+            uses sqlite
             Warehouse: entity {
               Capacity: Number range(0, 100000)
               Grow: action { assign Capacity to Capacity + 1 }
@@ -371,8 +387,9 @@ public class DbContextGeneratorTests {
     /// </summary>
     [Test]
     public async Task CheckConstraint_PresentWhenEveryWriterStaysInsideTheDeclaredRange() {
-        var domain = ParseDomain("""
+        var domain = ParseSqliteDomain("""
             domain Test
+            uses sqlite
             Warehouse: entity {
               Capacity: Number range(0, 100000)
               Hold: action { assign Capacity to Capacity * 1 }
@@ -392,8 +409,9 @@ public class DbContextGeneratorTests {
     /// </summary>
     [Test]
     public async Task CheckConstraint_OpenMaximum_KeepsTheOneSidedCheck() {
-        var domain = ParseDomain("""
+        var domain = ParseSqliteDomain("""
             domain Test
+            uses sqlite
             Warehouse: entity {
               Capacity: Number range(0)
               Grow: action { assign Capacity to Capacity + 1 }
@@ -442,8 +460,9 @@ public class DbContextGeneratorTests {
     /// through <c>double</c> to <c>…992</c>.</summary>
     [Test]
     public async Task CheckSql_BoundAbove2Pow53_IsExact() {
-        var domain = ParseDomain("""
+        var domain = ParseSqliteDomain("""
             domain Test
+            uses sqlite
             Item: entity {
               Price: Decimal range(0, 9007199254740993)
             }
@@ -451,16 +470,17 @@ public class DbContextGeneratorTests {
 
         var checks = CheckConstraints(domain);
         await Assert.That(checks.Count).IsEqualTo(1);
-        await Assert.That(checks[0]).Contains("\"price\" >= 0");
-        await Assert.That(checks[0]).Contains("\"price\" <= 9007199254740993");
+        await Assert.That(checks[0]).IsEqualTo(
+            "CAST(\"price\" AS REAL) >= 0.0 AND CAST(\"price\" AS REAL) <= 9007199254740993.0");
     }
 
     /// <summary>V-05b A13: the CHECK text keeps the declared decimal scale
     /// (<c>range(0.00, 100.00)</c> is <c>&gt;= 0.00</c>, not <c>&gt;= 0</c>).</summary>
     [Test]
     public async Task CheckSql_DeclaredScale_IsKept() {
-        var domain = ParseDomain("""
+        var domain = ParseSqliteDomain("""
             domain Test
+            uses sqlite
             Item: entity {
               Price: Decimal range(0.00, 100.00)
             }
@@ -468,8 +488,8 @@ public class DbContextGeneratorTests {
 
         var checks = CheckConstraints(domain);
         await Assert.That(checks.Count).IsEqualTo(1);
-        await Assert.That(checks[0]).Contains("\"price\" >= 0.00");
-        await Assert.That(checks[0]).Contains("\"price\" <= 100.00");
+        await Assert.That(checks[0]).Contains(">= 0.00");
+        await Assert.That(checks[0]).Contains("<= 100.00");
     }
 
     /// <summary>V-05b fix round 1: an API-built fractional double bound is not an exact number, but it is
@@ -478,13 +498,13 @@ public class DbContextGeneratorTests {
     public async Task CheckSql_ApiBuiltFractionalDoubleBounds_KeepBothSides() {
         var price = new Property("Price", new DomainTypeReference("Decimal"), [new RangeConstraint(0.5d, 1.5d)]);
         var domain = DomainTestFactory.Create("Test", [new Entity("Item", [price], [], [], [])], [])
-            with { Extensions = ["persistence"] };
+            with { Extensions = ["sqlite"] };
 
         var checks = CheckConstraints(domain);
 
         await Assert.That(checks.Count).IsEqualTo(1);
-        await Assert.That(checks[0]).Contains("\"price\" >= 0.5");
-        await Assert.That(checks[0]).Contains("\"price\" <= 1.5");
+        await Assert.That(checks[0]).Contains(">= 0.5");
+        await Assert.That(checks[0]).Contains("<= 1.5");
     }
 
     /// <summary>V-05b fix round 2: a tiny finite double bound must not round to 0 in the CHECK; an open
@@ -493,7 +513,7 @@ public class DbContextGeneratorTests {
     public async Task CheckSql_TinyDoubleMaximum_IsOpenNotZero() {
         var price = new Property("Price", new DomainTypeReference("Decimal"), [new RangeConstraint(null, 1e-30d)]);
         var domain = DomainTestFactory.Create("Test", [new Entity("Item", [price], [], [], [])], [])
-            with { Extensions = ["persistence"] };
+            with { Extensions = ["sqlite"] };
 
         var checks = CheckConstraints(domain);
 
@@ -505,12 +525,12 @@ public class DbContextGeneratorTests {
     public async Task CheckSql_UlongBoundAboveLongMax_IsExact() {
         var price = new Property("Price", new DomainTypeReference("Decimal"), [new RangeConstraint(0UL, 18446744073709551615UL)]);
         var domain = DomainTestFactory.Create("Test", [new Entity("Item", [price], [], [], [])], [])
-            with { Extensions = ["persistence"] };
+            with { Extensions = ["sqlite"] };
 
         var checks = CheckConstraints(domain);
 
         await Assert.That(checks.Count).IsEqualTo(1);
-        await Assert.That(checks[0]).Contains("\"price\" <= 18446744073709551615");
+        await Assert.That(checks[0]).Contains("<= 18446744073709551615");
     }
 
     /// <summary>#632: the CHECK expression quotes the column identifier. An unquoted one is a
@@ -518,8 +538,9 @@ public class DbContextGeneratorTests {
     /// <c>Group</c>), which crashes the generated app in <c>EnsureCreatedAsync</c>.</summary>
     [Test]
     public async Task CheckSql_ColumnIdentifier_IsQuoted() {
-        var domain = ParseDomain("""
+        var domain = ParseSqliteDomain("""
             domain Test
+            uses sqlite
             Item: entity {
               Limit: Number range(0, 100)
             }
@@ -535,8 +556,9 @@ public class DbContextGeneratorTests {
     /// UTF-8 bytes (<c>length(CAST(… AS BLOB))</c>), so neither side can reject a value Create accepts.</summary>
     [Test]
     public async Task LengthConstraint_MinimumAndMaximum_EmitCheck() {
-        var domain = ParseDomain("""
+        var domain = ParseSqliteDomain("""
             domain Test
+            uses sqlite
             Item: entity {
               Code: Text length(2, 80)
             }
@@ -673,7 +695,7 @@ public class DbContextGeneratorTests {
         var rendered = new CSharpWriter().Write(unit);
 
         await Assert.That(rendered).Contains("""b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);""");
-        await Assert.That(rendered).Contains("public void BumpVersions(object entity)");
+        await Assert.That(rendered).Contains("public void BumpVersions(object? entity = null)");
         await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue""");
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
     }
@@ -689,12 +711,12 @@ public class DbContextGeneratorTests {
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
 
         await Assert.That(rendered).Contains("public override int SaveChanges(bool acceptAllChangesOnSuccess)");
-        await Assert.That(rendered).Contains("public override System.Threading.Tasks.Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, System.Threading.CancellationToken cancellationToken = default)");
+        await Assert.That(rendered).Contains("public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)");
         await Assert.That(rendered).Contains("return base.SaveChanges(acceptAllChangesOnSuccess);");
         await Assert.That(rendered).Contains("return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);");
-        await Assert.That(rendered).Contains("public void BumpVersions(object entity)");
-        await Assert.That(rendered).Contains("private void BumpVersionsCore(object? entity)");
-        await Assert.That(rendered).Contains("this.BumpVersionsCore(null);");
+        await Assert.That(rendered).Contains("public void BumpVersions(object? entity = null)");
+        await Assert.That(rendered).DoesNotContain("BumpVersionsCore");
+        await Assert.That(rendered).Contains("this.BumpVersions();");
         await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;""");
         await Assert.That(rendered.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
@@ -722,12 +744,14 @@ public class DbContextGeneratorTests {
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
 
         await Assert.That(rendered).Contains("ChangeTracker.Tracked += OnEntityTracked;");
-        await Assert.That(rendered).Contains("private void OnEntityTracked(object? sender, Microsoft.EntityFrameworkCore.ChangeTracking.EntityTrackedEventArgs e)");
-        await Assert.That(rendered).Contains("if (e.Entry.Entity is Document __tracked0)");
-        await Assert.That(rendered).Contains("__tracked0.InitializeSubscriptions();");
-        await Assert.That(rendered).Contains("if (e.Entry.Entity is Proposal __tracked1)");
-        await Assert.That(rendered).Contains("if (__tracked1.Document != null)");
-        await Assert.That(rendered).Contains("__tracked1.RegisterDocumentProposalsAcceptedSubscriber(__tracked1.Document);");
+        await Assert.That(rendered).Contains("using Microsoft.EntityFrameworkCore.ChangeTracking;");
+        await Assert.That(rendered).Contains("private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)");
+        await Assert.That(rendered).Contains("switch (e.Entry.Entity)");
+        await Assert.That(rendered).Contains("case Document document:");
+        await Assert.That(rendered).Contains("document.InitializeSubscriptions();");
+        await Assert.That(rendered).Contains("case Proposal proposal:");
+        await Assert.That(rendered).Contains("if (proposal.Document != null)");
+        await Assert.That(rendered).Contains("proposal.RegisterDocumentProposalsAcceptedSubscriber(proposal.Document);");
         await Assert.That(rendered).DoesNotContain("ChangeTracker.Entries<");
     }
 
@@ -752,14 +776,14 @@ public class DbContextGeneratorTests {
             """);
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
 
-        await Assert.That(rendered).Contains("private readonly System.Collections.Generic.HashSet<Owner> _trackedOwnerTicketsSubscribers = new System.Collections.Generic.HashSet<Owner>();");
-        await Assert.That(rendered).Contains("this._trackedOwnerTicketsSubscribers.Add(__tracked0);");
-        await Assert.That(rendered).Contains("foreach (var __subscriber0 in this._trackedOwnerTicketsSubscribers)");
-        await Assert.That(rendered).Contains("foreach (var __linked1 in __subscriber0.Tickets)");
-        await Assert.That(rendered).Contains("if (object.ReferenceEquals(__linked1, __tracked1))");
-        await Assert.That(rendered).Contains("__tracked1.RegisterOwnerTicketsDoneSubscriber(__subscriber0);");
+        await Assert.That(rendered).Contains("private readonly HashSet<Owner> _trackedOwnerTicketsSubscribers = new HashSet<Owner>();");
+        await Assert.That(rendered).Contains("this._trackedOwnerTicketsSubscribers.Add(owner);");
+        await Assert.That(rendered).Contains("foreach (var subscriber in this._trackedOwnerTicketsSubscribers)");
+        await Assert.That(rendered).Contains("foreach (var linked in subscriber.Tickets)");
+        await Assert.That(rendered).Contains("if (object.ReferenceEquals(linked, ticket))");
+        await Assert.That(rendered).Contains("ticket.RegisterOwnerTicketsDoneSubscriber(subscriber);");
         await Assert.That(rendered).DoesNotContain("ChangeTracker.Entries<");
-        await Assert.That(rendered).DoesNotContain("__entry.Entity.InitializeSubscriptions();");
+        await Assert.That(rendered).DoesNotContain("__tracked");
     }
 
     /// <summary>#626/#653: a domain property may already be called <c>Version</c>. It keeps its own value and its own

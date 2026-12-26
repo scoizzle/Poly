@@ -53,13 +53,27 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfOccupy()
     {
-        if (!this.CanBook())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Section.Occupy", "CanBook"));
+            var policyResult = this.__ResultOfCanBook();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Section.Occupy", "CanBook"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Section.Occupy", "CanBook"));
+            }
         }
-        if (!this.ParentFree())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Occupy' blocked by policy 'ParentFree'.", "Section.Occupy", "ParentFree"));
+            var policyResult = this.__ResultOfParentFree();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Section.Occupy", "ParentFree"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Occupy' blocked by policy 'ParentFree'.", "Section.Occupy", "ParentFree"));
+            }
         }
         this.Occupied = true;
         if (this.Hall == null)
@@ -99,9 +113,16 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfVacate()
     {
-        if (!this.IsOccupied())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Section.Vacate", "IsOccupied"));
+            var policyResult = this.__ResultOfIsOccupied();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Section.Vacate", "IsOccupied"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Section.Vacate", "IsOccupied"));
+            }
         }
         this.Occupied = false;
         if (this.Hall == null)
@@ -115,10 +136,30 @@ internal class Section : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    public bool IsVacant() => !this.Occupied;
-    public bool IsOccupied() => this.Occupied;
-    public bool ParentFree() => this.Hall != null && !this.Hall!.Occupied && (this.Hall != null && !this.Hall!.Offline);
-    public bool CanBook() => !this.Occupied;
+    internal DomainResult<bool> __ResultOfIsVacant() => DomainResult<bool>.Success(!this.Occupied);
+    public bool IsVacant()
+    {
+        var result = this.__ResultOfIsVacant();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfIsOccupied() => DomainResult<bool>.Success(this.Occupied);
+    public bool IsOccupied()
+    {
+        var result = this.__ResultOfIsOccupied();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfParentFree() => DomainResult<bool>.Success(this.Hall != null && !this.Hall!.Occupied && (this.Hall != null && !this.Hall!.Offline));
+    public bool ParentFree()
+    {
+        var result = this.__ResultOfParentFree();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfCanBook() => DomainResult<bool>.Success(!this.Occupied);
+    public bool CanBook()
+    {
+        var result = this.__ResultOfCanBook();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<Section> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, Hall? hall = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

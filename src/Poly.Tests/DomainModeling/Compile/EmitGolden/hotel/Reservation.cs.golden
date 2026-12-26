@@ -130,13 +130,27 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'Reservation'.", "Reservation.Confirm", "Requested"));
         }
-        if (!this.DatesValid())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "Reservation.Confirm", "DatesValid"));
+            var policyResult = this.__ResultOfDatesValid();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.Confirm", "DatesValid"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "Reservation.Confirm", "DatesValid"));
+            }
         }
-        if (!this.PartyFits())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "Reservation.Confirm", "PartyFits"));
+            var policyResult = this.__ResultOfPartyFits();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.Confirm", "PartyFits"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "Reservation.Confirm", "PartyFits"));
+            }
         }
         this.CurrentStage = ReservationStage.Confirmed;
         return DomainResult.Success();
@@ -209,9 +223,16 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CheckIn' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.CheckIn", "Confirmed"));
         }
-        if (!this.RoomReady())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CheckIn' blocked by policy 'RoomReady'.", "Reservation.CheckIn", "RoomReady"));
+            var policyResult = this.__ResultOfRoomReady();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.CheckIn", "RoomReady"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CheckIn' blocked by policy 'RoomReady'.", "Reservation.CheckIn", "RoomReady"));
+            }
         }
         if (this.Folio != null)
         {
@@ -298,9 +319,16 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'PostStayCharge' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.PostStayCharge", "InHouse"));
         }
-        if (!this.HasFolio())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'PostStayCharge' blocked by policy 'HasFolio'.", "Reservation.PostStayCharge", "HasFolio"));
+            var policyResult = this.__ResultOfHasFolio();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.PostStayCharge", "HasFolio"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'PostStayCharge' blocked by policy 'HasFolio'.", "Reservation.PostStayCharge", "HasFolio"));
+            }
         }
         if (this.Folio == null)
         {
@@ -343,13 +371,27 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CheckOut' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.CheckOut", "InHouse"));
         }
-        if (!this.HasFolio())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'HasFolio'.", "Reservation.CheckOut", "HasFolio"));
+            var policyResult = this.__ResultOfHasFolio();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.CheckOut", "HasFolio"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'HasFolio'.", "Reservation.CheckOut", "HasFolio"));
+            }
         }
-        if (!this.BillSettled())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'BillSettled'.", "Reservation.CheckOut", "BillSettled"));
+            var policyResult = this.__ResultOfBillSettled();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.CheckOut", "BillSettled"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'BillSettled'.", "Reservation.CheckOut", "BillSettled"));
+            }
         }
         this.CurrentStage = ReservationStage.Departed;
         var __notify0 = this.NotifyDepartedSubscribers();
@@ -359,11 +401,36 @@ internal class Reservation : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    public bool DatesValid() => this.CheckOutDate > this.CheckInDate;
-    public bool PartyFits() => this.PartySize <= this.MaxOccupancy;
-    public bool RoomReady() => this.Room != null && !this.Room!.Occupied && (this.Room != null && !this.Room!.Dirty) && (this.Room != null && !this.Room!.Offline);
-    public bool BillSettled() => this.Folio != null && this.Folio!.Balance == 0L;
-    public bool HasFolio() => this.Folio != null;
+    internal DomainResult<bool> __ResultOfDatesValid() => DomainResult<bool>.Success(this.CheckOutDate > this.CheckInDate);
+    public bool DatesValid()
+    {
+        var result = this.__ResultOfDatesValid();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfPartyFits() => DomainResult<bool>.Success(this.PartySize <= this.MaxOccupancy);
+    public bool PartyFits()
+    {
+        var result = this.__ResultOfPartyFits();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfRoomReady() => DomainResult<bool>.Success(this.Room != null && !this.Room!.Occupied && (this.Room != null && !this.Room!.Dirty) && (this.Room != null && !this.Room!.Offline));
+    public bool RoomReady()
+    {
+        var result = this.__ResultOfRoomReady();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfBillSettled() => DomainResult<bool>.Success(this.Folio != null && this.Folio!.Balance == 0L);
+    public bool BillSettled()
+    {
+        var result = this.__ResultOfBillSettled();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasFolio() => DomainResult<bool>.Success(this.Folio != null);
+    public bool HasFolio()
+    {
+        var result = this.__ResultOfHasFolio();
+        return result.IsSuccess && result.Value;
+    }
     internal void RegisterRoomStaysInHouseSubscriber(Room subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
@@ -449,15 +516,12 @@ internal class Reservation : Poly.Runtime.IActionScoped
         var __depth = this.EnterNotifyCascade("InHouse");
         try
         {
-            if (this._roomStaysInHouseSubscribers != null)
+            if (this.Room is { } __subscriber0)
             {
-                foreach (var __sub in this._roomStaysInHouseSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachReservationInHouse();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachReservationInHouse();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -472,31 +536,25 @@ internal class Reservation : Poly.Runtime.IActionScoped
         var __depth = this.EnterNotifyCascade("Departed");
         try
         {
-            if (this._roomStaysDepartedSubscribers != null)
+            if (this.Room is { } __subscriber0)
             {
-                foreach (var __sub in this._roomStaysDepartedSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachReservationDeparted_SetOccupied();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachReservationDeparted_SetOccupied();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
-                    var __handlerResult1 = __sub.WhenEachReservationDeparted_SetDirty();
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult1;
+                }
+                var __handlerResult2 = __subscriber0.WhenEachReservationDeparted_SetDirty();
+                if (!__handlerResult2.IsSuccess)
+                {
+                    return __handlerResult2;
                 }
             }
-            if (this._guestReservationsDepartedSubscribers != null)
+            if (this.Guest is { } __subscriber3)
             {
-                foreach (var __sub in this._guestReservationsDepartedSubscribers)
+                var __handlerResult4 = __subscriber3.WhenEachReservationDeparted(this);
+                if (!__handlerResult4.IsSuccess)
                 {
-                    var __handlerResult2 = __sub.WhenEachReservationDeparted(this);
-                    if (!__handlerResult2.IsSuccess)
-                    {
-                        return __handlerResult2;
-                    }
+                    return __handlerResult4;
                 }
             }
         }
@@ -511,15 +569,12 @@ internal class Reservation : Poly.Runtime.IActionScoped
         var __depth = this.EnterNotifyCascade("Cancelled");
         try
         {
-            if (this._roomStaysCancelledSubscribers != null)
+            if (this.Room is { } __subscriber0)
             {
-                foreach (var __sub in this._roomStaysCancelledSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachReservationCancelled();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachReservationCancelled();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -534,15 +589,12 @@ internal class Reservation : Poly.Runtime.IActionScoped
         var __depth = this.EnterNotifyCascade("NoShow");
         try
         {
-            if (this._roomStaysNoShowSubscribers != null)
+            if (this.Room is { } __subscriber0)
             {
-                foreach (var __sub in this._roomStaysNoShowSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachReservationNoShow();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachReservationNoShow();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }

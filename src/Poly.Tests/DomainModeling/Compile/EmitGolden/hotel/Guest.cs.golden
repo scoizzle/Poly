@@ -318,8 +318,18 @@ internal class Guest : Poly.Runtime.IActionScoped
         this.CurrentStage = GuestStage.Active;
         return DomainResult.Success();
     }
-    public bool HasStays() => this.Reservations.Count > 0;
-    public bool HasEvents() => this.Events.Count > 0;
+    internal DomainResult<bool> __ResultOfHasStays() => DomainResult<bool>.Success(this.Reservations.Count > 0);
+    public bool HasStays()
+    {
+        var result = this.__ResultOfHasStays();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasEvents() => DomainResult<bool>.Success(this.Events.Count > 0);
+    public bool HasEvents()
+    {
+        var result = this.__ResultOfHasEvents();
+        return result.IsSuccess && result.Value;
+    }
     internal DomainResult WhenEachReservationDeparted(Reservation stay)
     {
         Poly.Runtime.ActionScope.Touch(this);

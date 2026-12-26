@@ -54,12 +54,6 @@ public sealed partial class ModuleInstanceExecutor {
                         list.Add(target.Bag);
                     else
                         source.Bag[field] = new List<object> { target.Bag };
-                    // A child entering the collection gets its paired to-one (#572): the two
-                    // sides of the pair agree on this host, and on the printed one whose attach
-                    // does the same. Refusing a second owner is S-12b's row, so this re-points
-                    // exactly as the printed attach does.
-                    if (PairedSingularInverse(contract) is { } paired)
-                        target.Bag[DomainTypeMapping.ToPascalCase(paired.Name)] = source.Bag;
                 }
                 else {
                     if (ReadLinked(source.Bag, contract).Any())
@@ -68,6 +62,9 @@ public sealed partial class ModuleInstanceExecutor {
                             $"{source.EntityName}.{relationshipName}");
                     source.Bag[SingularField(contract)] = target.Bag;
                 }
+                // A paired navigation is wired on both sides (#572): the two hosts agree, so notify-time
+                // resolution through the target's inverse navigation sees the same graph.
+                WirePairedInverse(contract, source, target);
                 foreach (var field in SubscriberFields(contract))
                     AddSubscriber(target.Bag, field, source.Bag);
                 return ModuleOutcome.Ok(change: LinkChange.Linked);
@@ -102,6 +99,14 @@ public sealed partial class ModuleInstanceExecutor {
                     return LinkFailure(
                         Relationship.RequiredUnlinkViolationMessage(relationshipName),
                         $"{source.EntityName}.{relationshipName}");
+                // Clearing a paired inverse that is itself a required to-one would leave that
+                // navigation null and break its invariant (#1556); refuse the same way.
+                if (PairedInverse(contract) is { } inverse
+                    && !CreateInWiring.IsCollection(inverse)
+                    && inverse.IsRequiredToOne())
+                    return LinkFailure(
+                        Relationship.RequiredUnlinkViolationMessage(inverse.Name),
+                        $"{source.EntityName}.{relationshipName}");
 
                 if (IsToMany(contract)) {
                     var list = (IList)source.Bag[CollectionField(contract)]!;
@@ -113,6 +118,9 @@ public sealed partial class ModuleInstanceExecutor {
                 else {
                     source.Bag[SingularField(contract)] = null;
                 }
+                // #1556: clear the inverse navigation too, so notify-time resolution through it cannot
+                // resurrect the subscriber the unlink just removed from the registry.
+                ClearPairedInverse(contract, source, target);
                 foreach (var field in SubscriberFields(contract))
                     RemoveSubscriber(target.Bag, field, source.Bag);
                 return ModuleOutcome.Ok(change: LinkChange.Unlinked);
@@ -228,19 +236,63 @@ public sealed partial class ModuleInstanceExecutor {
         contract.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
 
     /// <summary>
-    /// The child's navigation that pairs with this collection relationship
-    /// (<see cref="CreateInWiring.Inverse"/>), or null when none or more than one qualifies, or the
-    /// pair is itself a collection. The host sets it when a link puts the child in the collection.
+    /// The target's navigation that pairs with this relationship (<see cref="CreateInWiring.Inverse"/>),
+    /// or null when none or more than one qualifies. The host wires both sides of a link and clears the
+    /// inverse on unlink, matching the generated factory's attach and notify-time resolution.
     /// </summary>
-    private Relationship? PairedSingularInverse(RelationshipContract contract) {
+    private Relationship? PairedInverse(RelationshipContract contract) {
         var source = RequireEntity(contract.SourceEntityName);
         var nav = source.Navigations.FirstOrDefault(n =>
             string.Equals(n.Name, contract.Name, StringComparison.Ordinal));
         if (nav is null)
             return null;
         var target = RequireEntity(contract.TargetEntityName);
-        var paired = CreateInWiring.Inverse(source, nav, target);
-        return paired is null || CreateInWiring.IsCollection(paired) ? null : paired;
+        return DomainModuleLowering.SubscriptionInverse(source, nav, target);
+    }
+
+    private void WirePairedInverse(RelationshipContract contract, ModuleInstance source, ModuleInstance target) {
+        if (PairedInverse(contract) is not { } inverse)
+            return;
+        if (CreateInWiring.IsCollection(inverse)) {
+            // A singular source paired with a target collection wires that collection (the
+            // one-to-many reverse); a two-collection many-to-many is wired by the generated
+            // create-in (both collections) and by EF fixup, so the host link door leaves it.
+            if (IsToMany(contract))
+                return;
+            var field = "_" + DomainTypeMapping.ToCamelCase(inverse.Name);
+            if (target.Bag.TryGetValue(field, out var raw) && raw is IList list) {
+                foreach (var item in list) {
+                    if (ReferenceEquals(item, source.Bag))
+                        return;
+                }
+                list.Add(source.Bag);
+            }
+            else {
+                target.Bag[field] = new List<object> { source.Bag };
+            }
+            return;
+        }
+        target.Bag[DomainTypeMapping.ToPascalCase(inverse.Name)] = source.Bag;
+    }
+
+    private void ClearPairedInverse(RelationshipContract contract, ModuleInstance source, ModuleInstance target) {
+        if (PairedInverse(contract) is not { } inverse)
+            return;
+        if (CreateInWiring.IsCollection(inverse)) {
+            if (IsToMany(contract))
+                return;
+            var field = "_" + DomainTypeMapping.ToCamelCase(inverse.Name);
+            if (target.Bag.TryGetValue(field, out var raw) && raw is IList list) {
+                for (var i = list.Count - 1; i >= 0; i--) {
+                    if (ReferenceEquals(list[i], source.Bag))
+                        list.RemoveAt(i);
+                }
+            }
+            return;
+        }
+        var singular = DomainTypeMapping.ToPascalCase(inverse.Name);
+        if (target.Bag.TryGetValue(singular, out var current) && ReferenceEquals(current, source.Bag))
+            target.Bag[singular] = null;
     }
 
     private static string CollectionField(RelationshipContract contract) =>

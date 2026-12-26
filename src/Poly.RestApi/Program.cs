@@ -29,7 +29,7 @@ builder.Services.AddScoped<Poly.Runtime.IStoragePort, LibraryDbContext>();
 
 var app = builder.Build();
 
-var schemaId = 1633651067;
+var schemaId = 339850401;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -37,7 +37,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1633651067");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 339850401");
     }
     else
     {
@@ -639,10 +639,6 @@ static async System.Threading.Tasks.Task RestoreSubscribersAsync(LibraryDbContex
         {
             rounds.Enqueue(cascaded);
         }
-    }
-    foreach (var patronEntry in db.ChangeTracker.Entries<Library.Patron>().OrderBy(e => e.Property<int>("Id").CurrentValue))
-    {
-        patronEntry.Entity.InitializeSubscriptions();
     }
 }
 

@@ -52,6 +52,8 @@ Poly.Extensions.Storage.StorageDialect.ConstraintNameFor.init -> void
 Poly.Extensions.Storage.StorageDialect.ConstraintNameFor.get -> System.Func<string!, string!, string?, string!>!
 Poly.Extensions.Storage.StorageDialect.DurationStoresTicks.get -> System.Func<Poly.Extensions.Storage.StorageColumn!, bool>!
 Poly.Extensions.Storage.StorageDialect.DurationStoresTicks.init -> void
+Poly.Extensions.Storage.StorageDialect.IsProviderNeutral.get -> bool
+Poly.Extensions.Storage.StorageDialect.IsProviderNeutral.init -> void
 Poly.Extensions.Storage.StorageDialect.QuoteIdentifier(string! identifier) -> string!
 static Poly.Extensions.Storage.StorageDialect.Generic.get -> Poly.Extensions.Storage.StorageDialect!
 Poly.Extensions.Storage.StorageDialect.LengthCheckSql(Poly.Extensions.Storage.StorageColumn! column, Poly.DomainModeling.Ontology.Constraints.LengthConstraint! length) -> string?

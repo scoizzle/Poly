@@ -668,8 +668,8 @@ public class AbsenceParityTests {
 
         // The function body compares the bound argument to the text literal: no
         // enum type is known inside the nested pass, so nothing is qualified.
-        await Assert.That(printed).Contains("ActiveNow() => this.Status == \"Active\"");
-        await Assert.That(printed).DoesNotContain("ActiveNow() => this.Status == PatronStatus.Active");
+        await Assert.That(printed).Contains("__ResultOfActiveNow() => DomainResult<bool>.Success(this.Status == \"Active\")");
+        await Assert.That(printed).DoesNotContain("__ResultOfActiveNow() => DomainResult<bool>.Success(this.Status == PatronStatus.Active)");
     }
 
     /// <summary>

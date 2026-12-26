@@ -5,7 +5,10 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Library;
 
@@ -77,9 +80,9 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
             b.HasKey("Id");
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Status).HasColumnName("status").HasColumnType("TEXT");
-            b.Property(x => x.CheckedOutAt).HasColumnName("checkedOutAt").HasColumnType("TEXT").HasConversion(v => (v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : DateTime.SpecifyKind(v, DateTimeKind.Utc)), v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
-            b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(v => (v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : DateTime.SpecifyKind(v, DateTimeKind.Utc)), v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
-            b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? (DateTime?)null : (v.Value.Kind == DateTimeKind.Local ? v.Value.ToUniversalTime() : DateTime.SpecifyKind(v.Value, DateTimeKind.Utc))), v => (v == null ? (DateTime?)null : DateTime.SpecifyKind(v.Value, DateTimeKind.Utc)));
+            b.Property(x => x.CheckedOutAt).HasColumnName("checkedOutAt").HasColumnType("TEXT").HasConversion(v => Poly.Runtime.DateTimeInstant.ToUtc(v), v => Poly.Runtime.DateTimeInstant.ToUtc(v));
+            b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(v => Poly.Runtime.DateTimeInstant.ToUtc(v), v => Poly.Runtime.DateTimeInstant.ToUtc(v));
+            b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? (DateTime?)null : Poly.Runtime.DateTimeInstant.ToUtc(v.Value)), v => (v == null ? (DateTime?)null : Poly.Runtime.DateTimeInstant.ToUtc(v.Value)));
             b.Property(x => x.TimesRenewed).HasColumnName("timesRenewed").HasColumnType("INTEGER").HasDefaultValue(0L);
         });
         modelBuilder.Entity<Fine>(b => {
@@ -89,7 +92,7 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("INTEGER");
             b.Property(x => x.Reason).HasColumnName("reason").HasColumnType("TEXT").IsRequired();
-            b.Property(x => x.DateIssued).HasColumnName("dateIssued").HasColumnType("TEXT").HasConversion(v => (v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : DateTime.SpecifyKind(v, DateTimeKind.Utc)), v => DateTime.SpecifyKind(v, DateTimeKind.Utc));
+            b.Property(x => x.DateIssued).HasColumnName("dateIssued").HasColumnType("TEXT").HasConversion(v => Poly.Runtime.DateTimeInstant.ToUtc(v), v => Poly.Runtime.DateTimeInstant.ToUtc(v));
             b.Property(x => x.Paid).HasColumnName("paid").HasColumnType("INTEGER");
         });
         modelBuilder.Entity<PremiumPatron>(b => {
@@ -108,11 +111,7 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
         modelBuilder.Entity<Loan>().HasOne(e => e.Borrower).WithMany(i => i.Loans).IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Fine>().HasOne(e => e.Patron).WithMany(i => i.Fines).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }
-    public void BumpVersions(object entity)
-    {
-        this.BumpVersionsCore(entity);
-    }
-    private void BumpVersionsCore(object? entity)
+    public void BumpVersions(object? entity = null)
     {
         this.ChangeTracker.DetectChanges();
         foreach (var entry in this.ChangeTracker.Entries())
@@ -129,34 +128,40 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        this.BumpVersionsCore(null);
+        this.BumpVersions();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
-    public override System.Threading.Tasks.Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, System.Threading.CancellationToken cancellationToken = default)
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        this.BumpVersionsCore(null);
+        this.BumpVersions();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
-    private void OnEntityTracked(object? sender, Microsoft.EntityFrameworkCore.ChangeTracking.EntityTrackedEventArgs e)
+    private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
     {
-        if (e.Entry.Entity is Patron __tracked0)
+        switch (e.Entry.Entity)
         {
-            __tracked0.InitializeSubscriptions();
-        }
-        if (e.Entry.Entity is Loan __tracked1)
-        {
-            if (__tracked1.Borrower != null)
+            case Patron patron:
             {
-                __tracked1.RegisterPatronLoansOverdueSubscriber(__tracked1.Borrower);
-                __tracked1.RegisterPatronLoansReturnedSubscriber(__tracked1.Borrower);
+                patron.InitializeSubscriptions();
             }
-        }
-        if (e.Entry.Entity is Fine __tracked2)
-        {
-            if (__tracked2.Patron != null)
+            break;
+            case Loan loan:
             {
-                __tracked2.RegisterPatronFinesResolvedSubscriber(__tracked2.Patron);
+                if (loan.Borrower != null)
+                {
+                    loan.RegisterPatronLoansOverdueSubscriber(loan.Borrower);
+                    loan.RegisterPatronLoansReturnedSubscriber(loan.Borrower);
+                }
             }
+            break;
+            case Fine fine:
+            {
+                if (fine.Patron != null)
+                {
+                    fine.RegisterPatronFinesResolvedSubscriber(fine.Patron);
+                }
+            }
+            break;
         }
     }
     public bool Exists(string entity, string property, string value)

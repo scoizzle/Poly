@@ -143,6 +143,9 @@ public sealed class WorkspaceCodegenIntegrationTests {
         await Assert.That(paths).Contains("Poly.Runtime/Poly.Runtime.csproj");
         await Assert.That(paths).Contains("Poly.Runtime/Poly.Runtime.cs");
         await Assert.That(paths.Count(path => path.EndsWith("Poly.Runtime.cs", StringComparison.Ordinal))).IsEqualTo(1);
+        var runtime = plan.Files.Single(file => file.RelativePath == "Poly.Runtime/Poly.Runtime.cs").Text;
+        await Assert.That(runtime).Contains("class DateTimeInstant");
+        await Assert.That(runtime).Contains("public static DateTime ToUtc(DateTime value)");
         await Assert.That(plan.Files.Single(file => file.RelativePath == "PolyWorkspace.slnx").Text)
             .Contains("Poly.Runtime/Poly.Runtime.csproj");
 

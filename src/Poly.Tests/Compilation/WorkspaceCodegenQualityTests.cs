@@ -244,7 +244,7 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(dbContext).Contains("modelBuilder.Entity<Page>(b => {");
         await Assert.That(dbContext).DoesNotContain("=>        {");
         await Assert.That(dbContext).DoesNotContain("public void BumpVersions(");
-        await Assert.That(dbContext).Contains("private void BumpVersionsCore(object? entity)");
+        await Assert.That(dbContext).Contains("private void BumpVersions(object? entity = null)");
     }
 
     [Test]

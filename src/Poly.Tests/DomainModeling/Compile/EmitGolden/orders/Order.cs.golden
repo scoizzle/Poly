@@ -203,7 +203,12 @@ internal class Order : Poly.Runtime.IActionScoped
         this.State = OrderState.Shipped;
         return DomainResult.Success();
     }
-    public bool IsPaid() => this.State == OrderState.Paid;
+    internal DomainResult<bool> __ResultOfIsPaid() => DomainResult<bool>.Success(this.State == OrderState.Paid);
+    public bool IsPaid()
+    {
+        var result = this.__ResultOfIsPaid();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<Order> Create(decimal? total = default, decimal? discount = default, OrderState? state = default, Customer? customer = default, IEnumerable<OrderItem>? items = default, string? cancelReason = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

@@ -52,7 +52,17 @@ public static class GeneratedEntity {
     public static object LoadWithInclude(EfModel model, DbContext db, string entityName, string navigation) =>
         LoadAllWithInclude(model, db, entityName, navigation).Single();
 
-    public static IReadOnlyList<object> LoadAllWithInclude(EfModel model, DbContext db, string entityName, string navigation) {
+    public static IReadOnlyList<object> LoadAllWithInclude(EfModel model, DbContext db, string entityName, string navigation) =>
+        LoadAllWithInclude(model, db, entityName, navigation, noTracking: false);
+
+    public static object LoadWithIncludeNoTracking(EfModel model, DbContext db, string entityName, string navigation) =>
+        LoadAllWithIncludeNoTracking(model, db, entityName, navigation).Single();
+
+    public static IReadOnlyList<object> LoadAllWithIncludeNoTracking(EfModel model, DbContext db, string entityName, string navigation) =>
+        LoadAllWithInclude(model, db, entityName, navigation, noTracking: true);
+
+    private static IReadOnlyList<object> LoadAllWithInclude(
+        EfModel model, DbContext db, string entityName, string navigation, bool noTracking) {
         var entityType = Type(model, entityName);
         var set = Set(model, db, entityType);
         var include = typeof(EntityFrameworkQueryableExtensions).GetMethods(BindingFlags.Static | BindingFlags.Public)
@@ -61,6 +71,13 @@ public static class GeneratedEntity {
                 && method.GetParameters()[1].ParameterType == typeof(string))
             .MakeGenericMethod(entityType);
         var query = include.Invoke(null, [set, navigation])!;
+        if (noTracking) {
+            var asNoTracking = typeof(EntityFrameworkQueryableExtensions).GetMethods(BindingFlags.Static | BindingFlags.Public)
+                .Single(method => method.Name == "AsNoTracking" && method.IsGenericMethodDefinition
+                    && method.GetParameters().Length == 1)
+                .MakeGenericMethod(entityType);
+            query = asNoTracking.Invoke(null, [query])!;
+        }
         return ((IEnumerable)query).Cast<object>().ToList();
     }
 

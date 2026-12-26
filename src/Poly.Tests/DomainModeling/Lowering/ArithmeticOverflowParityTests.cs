@@ -256,8 +256,10 @@ public class ArithmeticOverflowParityTests {
         await AssertRolledBack(outcomes[5]);
     }
 
+    /// <summary>#1549: a public bool policy predicate has no result channel, so arithmetic overflow answers
+    /// <c>false</c> (the predicate is not satisfied) on both hosts instead of throwing out of the method.</summary>
     [Test]
-    public async Task PolicyWithNoResultChannel_ThrowsOverflowExceptionOnBothHosts() {
+    public async Task PolicyPredicate_OverflowAnswersFalseOnBothHosts() {
         const string dsl = """
             domain OverflowPolicy
             Acc: entity {
@@ -268,17 +270,132 @@ public class ArithmeticOverflowParityTests {
               PositiveDecimal: policy { Rate + Second > 0 }
             }
             """;
-        var outcomes = await ParityScenario.FromDsl(dsl, "ParityArithmeticOverflowPolicy",
-                recordedExceptions: ["OverflowException"])
+        var outcomes = await ParityScenario.FromDsl(dsl, "ParityArithmeticOverflowPolicy")
             .AssertAgree(side => {
                 side.Create("Acc", ("Amt", long.MinValue), ("Rate", decimal.MaxValue), ("Second", 1m));
                 side.EvaluatePolicy("PositiveNumber");
                 side.EvaluatePolicy("PositiveDecimal");
             });
-        await Assert.That(outcomes[1].Success).IsFalse();
-        await Assert.That(outcomes[1].ExceptionType).IsEqualTo("OverflowException");
-        await Assert.That(outcomes[2].Success).IsFalse();
-        await Assert.That(outcomes[2].ExceptionType).IsEqualTo("OverflowException");
+        await Assert.That(outcomes[1].Success).IsTrue();
+        await Assert.That(outcomes[1].ExceptionType).IsNull();
+        await Assert.That(outcomes[1].State["PositiveNumber"]).IsEqualTo("False");
+        await Assert.That(outcomes[2].Success).IsTrue();
+        await Assert.That(outcomes[2].ExceptionType).IsNull();
+        await Assert.That(outcomes[2].State["PositiveDecimal"]).IsEqualTo("False");
+    }
+
+    /// <summary>#1549: arithmetic overflow inside an inline <c>require</c> guard uses the same result channel as
+    /// an effect: <c>FailureKind.Arithmetic</c>, the action path, and the authored guard text in <c>Guard</c>,
+    /// without throwing or applying the body. Both Number and Decimal overflow, and a guard division by zero
+    /// follows the same channel.</summary>
+    [Test]
+    public async Task InlineGuardArithmeticOverflow_ReturnsArithmeticFailureWithGuardTextOnBothHosts() {
+        const string dsl = """
+            domain OverflowGuard
+            Ledger: entity {
+              Total: Number default(0)
+              Limit: Number default(10)
+              Rate: Decimal default(0)
+              Extra: Decimal default(1)
+              Before: Number default(0)
+              Guarded: action (quantity: Number) require Total + quantity <= Limit {
+                assign Before to 99
+                assign Total to Total + quantity
+              }
+              DecimalGuarded: action (extra: Decimal) require Rate + extra > 0 {
+                assign Before to 99
+                assign Extra to extra
+              }
+              DivGuarded: action (divisor: Number) require 100 / divisor > 0 {
+                assign Before to 99
+              }
+            }
+            """;
+        var outcomes = await ParityScenario.FromDsl(dsl, "ParityArithmeticOverflowGuard")
+            .AssertAgree(side => {
+                side.Create("Ledger",
+                    ("Total", long.MaxValue - 1), ("Limit", 10L), ("Rate", decimal.MaxValue),
+                    ("Extra", 1m), ("Before", 1L));
+                side.Invoke("Guarded", ("quantity", 5L));
+                side.Invoke("DecimalGuarded", ("extra", 1m));
+                side.Invoke("DivGuarded", ("divisor", 0L));
+            });
+        var guard = outcomes[1];
+        await Assert.That(guard.Success).IsFalse();
+        await Assert.That(guard.ExceptionType).IsNull();
+        await Assert.That(guard.FailureKind).IsEqualTo("Arithmetic");
+        await Assert.That(guard.FailurePath).IsEqualTo("Ledger.Guarded");
+        await Assert.That(guard.FailureGuard).Contains("Total + quantity");
+        await Assert.That(guard.State["Before"]).IsEqualTo("1");
+
+        var decimalGuard = outcomes[2];
+        await Assert.That(decimalGuard.ExceptionType).IsNull();
+        await Assert.That(decimalGuard.FailureKind).IsEqualTo("Arithmetic");
+        await Assert.That(decimalGuard.FailurePath).IsEqualTo("Ledger.DecimalGuarded");
+        await Assert.That(decimalGuard.FailureGuard).Contains("Rate + extra");
+        await Assert.That(decimalGuard.State["Before"]).IsEqualTo("1");
+
+        var divideGuard = outcomes[3];
+        await Assert.That(divideGuard.ExceptionType).IsNull();
+        await Assert.That(divideGuard.FailureKind).IsEqualTo("Arithmetic");
+        await Assert.That(divideGuard.FailurePath).IsEqualTo("Ledger.DivGuarded");
+        await Assert.That(divideGuard.FailureGuard).Contains("100 / divisor");
+    }
+
+    /// <summary>#1549: a named bool policy used as an action guard fails closed when its own arithmetic
+    /// overflows: the action returns a <c>Policy</c> failure naming the policy, with no exception and no
+    /// body effects applied, on both hosts.</summary>
+    [Test]
+    public async Task PolicyUsedAsGuard_OverflowRefusesActionWithoutThrowingOnBothHosts() {
+        const string dsl = """
+            domain OverflowPolicyGuard
+            Ledger: entity {
+              Limit: Number default(10)
+              Before: Number default(0)
+              HasHeadroom: policy { Limit + 1 > 0 }
+              OverLimit: policy { Limit + 1 > 100 }
+              Bump: action require HasHeadroom {
+                assign Before to 99
+              }
+              BumpUnlessOver: action require not OverLimit {
+                assign Before to 99
+              }
+              GuardExpression: action require Before == 0 or not OverLimit {
+                assign Before to 99
+              }
+            }
+            """;
+        var outcomes = await ParityScenario.FromDsl(dsl, "ParityArithmeticOverflowPolicyGuard")
+            .AssertAgree(side => {
+                side.Create("Ledger", ("Limit", long.MaxValue), ("Before", 1L));
+                side.Invoke("Bump");
+                side.Invoke("BumpUnlessOver");
+                side.Invoke("GuardExpression");
+            });
+        var outcome = outcomes[1];
+        await Assert.That(outcome.Success).IsFalse();
+        await Assert.That(outcome.ExceptionType).IsNull();
+        await Assert.That(outcome.FailureKind).IsEqualTo("Arithmetic");
+        await Assert.That(outcome.FailurePath).IsEqualTo("Ledger.Bump");
+        await Assert.That(outcome.FailureGuard).IsEqualTo("HasHeadroom");
+        await Assert.That(outcome.State["Before"]).IsEqualTo("1");
+
+        var negated = outcomes[2];
+        await Assert.That(negated.Success).IsFalse()
+            .Because("an overflowing negated policy must fail closed, not turn into allowed");
+        await Assert.That(negated.ExceptionType).IsNull();
+        await Assert.That(negated.FailureKind).IsEqualTo("Arithmetic");
+        await Assert.That(negated.FailurePath).IsEqualTo("Ledger.BumpUnlessOver");
+        await Assert.That(negated.FailureGuard).IsEqualTo("OverLimit");
+        await Assert.That(negated.State["Before"]).IsEqualTo("1");
+
+        var expression = outcomes[3];
+        await Assert.That(expression.Success).IsFalse();
+        await Assert.That(expression.ExceptionType).IsNull();
+        await Assert.That(expression.FailureKind).IsEqualTo("Arithmetic");
+        await Assert.That(expression.FailurePath).IsEqualTo("Ledger.GuardExpression");
+        await Assert.That(expression.FailureGuard).Contains("OverLimit");
+        await Assert.That(expression.State["Before"]).IsEqualTo("1");
     }
 
     [Test]

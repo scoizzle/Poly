@@ -155,9 +155,16 @@ internal class Folio : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
         }
-        if (!this.HasBalance())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
+            var policyResult = this.__ResultOfHasBalance();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Folio.Settle", "HasBalance"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
+            }
         }
         this.Balance = 0L;
         this.CurrentStage = FolioStage.Settled;
@@ -193,15 +200,32 @@ internal class Folio : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open"));
         }
-        if (!this.IsSettled())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));
+            var policyResult = this.__ResultOfIsSettled();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Folio.CloseEmpty", "IsSettled"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));
+            }
         }
         this.CurrentStage = FolioStage.Settled;
         return DomainResult.Success();
     }
-    public bool HasBalance() => this.Balance > 0L;
-    public bool IsSettled() => this.Balance == 0L;
+    internal DomainResult<bool> __ResultOfHasBalance() => DomainResult<bool>.Success(this.Balance > 0L);
+    public bool HasBalance()
+    {
+        var result = this.__ResultOfHasBalance();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfIsSettled() => DomainResult<bool>.Success(this.Balance == 0L);
+    public bool IsSettled()
+    {
+        var result = this.__ResultOfIsSettled();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<Folio> Create(decimal? balance = default, Reservation? reservation = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

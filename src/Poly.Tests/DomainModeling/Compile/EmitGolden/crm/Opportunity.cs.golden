@@ -488,9 +488,16 @@ internal class Opportunity : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Commit' requires stage 'Propose' on entity 'Opportunity'.", "Opportunity.Commit", "Propose"));
         }
-        if (!this.HasLines())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines"));
+            var policyResult = this.__ResultOfHasLines();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Opportunity.Commit", "HasLines"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines"));
+            }
         }
         this.CurrentStage = OpportunityStage.Commit;
         this.Probability = 80L;
@@ -585,7 +592,12 @@ internal class Opportunity : Poly.Runtime.IActionScoped
         this.Amount = __assignValue0;
         return DomainResult.Success();
     }
-    public bool HasLines() => this.Lines.Count > 0;
+    internal DomainResult<bool> __ResultOfHasLines() => DomainResult<bool>.Success(this.Lines.Count > 0);
+    public bool HasLines()
+    {
+        var result = this.__ResultOfHasLines();
+        return result.IsSuccess && result.Value;
+    }
     internal void RegisterAccountOpportunitiesWonSubscriber(Account subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
@@ -644,20 +656,17 @@ internal class Opportunity : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Won");
                 return DomainResult.Success();
             }
-            if (this._accountOpportunitiesWonSubscribers != null)
+            if (this.Account is { } __subscriber0)
             {
-                foreach (var __sub in this._accountOpportunitiesWonSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachOpportunityWon();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachOpportunityWon();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
-                    var __handlerResult1 = __sub.WhenEachOpportunityWon(this);
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult1;
+                }
+                var __handlerResult2 = __subscriber0.WhenEachOpportunityWon(this);
+                if (!__handlerResult2.IsSuccess)
+                {
+                    return __handlerResult2;
                 }
             }
         }
@@ -677,15 +686,12 @@ internal class Opportunity : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Propose");
                 return DomainResult.Success();
             }
-            if (this._accountOpportunitiesProposeSubscribers != null)
+            if (this.Account is { } __subscriber0)
             {
-                foreach (var __sub in this._accountOpportunitiesProposeSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachOpportunityPropose(this);
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachOpportunityPropose(this);
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -705,15 +711,12 @@ internal class Opportunity : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Lost");
                 return DomainResult.Success();
             }
-            if (this._accountOpportunitiesLostSubscribers != null)
+            if (this.Account is { } __subscriber0)
             {
-                foreach (var __sub in this._accountOpportunitiesLostSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachOpportunityLost(this);
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachOpportunityLost(this);
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }

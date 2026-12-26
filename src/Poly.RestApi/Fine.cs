@@ -148,15 +148,12 @@ internal class Fine : Poly.Runtime.IActionScoped
         var __depth = this.EnterNotifyCascade("Resolved");
         try
         {
-            if (this._patronFinesResolvedSubscribers != null)
+            if (this.Patron is { } __subscriber0)
             {
-                foreach (var __sub in this._patronFinesResolvedSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachFineResolved();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachFineResolved();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }

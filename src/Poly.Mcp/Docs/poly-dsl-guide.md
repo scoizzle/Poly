@@ -1729,10 +1729,12 @@ Offsets (`Now - 12 Days`) author, lower, and execute as `Add*` on that clock val
 Adding a duration to a *required* Date or DateTime that was never set fails with `'PropertyName' is not set` and does not change the instance. An offset or a difference on an `optional` date or date-time is rejected at analysis (#648): the property may be unset, and no door computes with an absent date.
 Compare a `Date` with `Today` and a `DateTime` with `Now`. A mixed comparison (`Date < Now`,
 `DateTime < Today`) is rejected at analysis.
-A `DateTime` ordering (`<`, `<=`, `>`, `>=`) compares instants, not clock fields: a value whose `Kind` is `Local` is
-read as its UTC instant (`ToUniversalTime()`), and a `Utc` or `Unspecified` value is read as its clock time — the one
-clock `Now` reads. So a .NET caller may pass `DateTime.Now`, or a value parsed without a marker, and the policy answers
-for the instant it names. An `optional` DateTime is still ordered only when it is present.
+A `DateTime` comparison (`<`, `<=`, `>`, `>=`, `==`, `!=`) compares instants, not clock fields: every DateTime operand —
+stored property, action parameter, or `Now` — is normalized through `Poly.Runtime.DateTimeInstant.ToUtc` before the
+comparison. A value whose `Kind` is `Local` is read as its UTC instant (`ToUniversalTime()`); an `Unspecified` value is
+the UTC clock (its `Kind` is fixed to `Utc` without shifting ticks); a `Utc` value is unchanged. This is the same rule
+the generated EF column converter applies, so a property compares the same before and after a reload. An `optional`
+DateTime is still ordered only when it is present, and equality keeps the lifted null comparison.
 
 **Explicitly NOT shipped:** `schedule at` / `at <time>`, business days, and named time zones are out of scope — no
 `at 9am`, no business-day arithmetic, no `TimeZoneInfo` conversion. A `DateTime` still compares as its UTC instant,
@@ -2299,14 +2301,19 @@ See §3 for the full syntax reference.
 ### Constraint propagation into transport contracts
 
 Storage projection (EF `OnModelCreating`) is not the same map as the transport DTO
-attributes below. What reaches the database:
+attributes below. `uses persistence` alone is provider-neutral: the generated DbContext omits
+`HasColumnType` for primitive columns (an explicit `column("name", "TYPE")` still pins the type) and emits
+no dialect-specific CHECK constraints, leaving both to the host EF provider. A provider-neutral
+`Decimal` pins `HasPrecision(38, 28)` and a `Duration` stores ticks as `long` so no provider's default
+truncates it. A vendor library (`uses sqlite`, `uses sqlserver`, `uses mysql`) supplies the column
+types and CHECK dialect in the table below. What reaches the database with a vendor library:
 
 | Constraint | Database projection |
 |------------|---------------------|
 | `unique` | `HasIndex(x => x.Prop).IsUnique()` on every unique property. The primary key is a synthetic `int` `Id`, not the unique column. |
-| `range` | `HasCheckConstraint` only when invariant analysis verified every writer stays inside the range. An unverified range is not a CHECK. |
-| `length(min, max)` | `HasMaxLength(max)` plus a `CK_<column>_length` CHECK. The minimum is checked on the value's UTF-8 byte length and the maximum on SQLite's character count, so the database never refuses a value `Create` accepts (it may accept a few that `Create` refuses). |
-| `pattern` | No SQL projection: SQLite has no regular expressions. The pattern is still enforced when the VM writes the value. |
+| `range` | A vendor dialect emits `HasCheckConstraint` only when invariant analysis verified every writer stays inside the range. An unverified range is not a CHECK. |
+| `length(min, max)` | `HasMaxLength(max)` plus a vendor dialect's `CK_<column>_length` CHECK. On SQLite the minimum is checked on the value's UTF-8 byte length and the maximum on character count, so the database never refuses a value `Create` accepts (it may accept a few that `Create` refuses). |
+| `pattern` | No SQL projection: SQL dialects have no portable regular-expression predicate. The pattern is still enforced when the VM writes the value. |
 | `default(...)` | `HasDefaultValue(...)` for a literal or an enum member. A runtime default (`Now`, `Today`, `Guid`) has no database default. |
 | no `optional` | `IsRequired()` for reference-typed columns. |
 | a required link (a to-one not declared `optional`) | A `NOT NULL` foreign key (`IsRequired()` on the relationship). An `optional` link keeps a nullable key (`IsRequired(false)`). |

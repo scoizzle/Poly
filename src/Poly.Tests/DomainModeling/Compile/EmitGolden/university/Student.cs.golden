@@ -120,9 +120,16 @@ internal class Student : Poly.Runtime.IActionScoped
         {
             return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Student'.", "Student.Enroll", "Active"));
         }
-        if (this.AtLimit())
         {
-            return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Policy("'Enroll' blocked by policy 'AtLimit'.", "Student.Enroll", "AtLimit"));
+            var policyResult = this.__ResultOfAtLimit();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Student.Enroll", "AtLimit"));
+            }
+            if (policyResult.Value)
+            {
+                return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Policy("'Enroll' blocked by policy 'AtLimit'.", "Student.Enroll", "AtLimit"));
+            }
         }
         var __arithLeft0 = this.OpenCredits;
         var __arithRight1 = 3L;
@@ -381,8 +388,18 @@ internal class Student : Poly.Runtime.IActionScoped
         this.CurrentStage = StudentStage.Active;
         return DomainResult.Success();
     }
-    public bool AtLimit() => this.OpenCredits >= this.MaxCredits;
-    public bool HasLoad() => this.Enrollments.Count > 0;
+    internal DomainResult<bool> __ResultOfAtLimit() => DomainResult<bool>.Success(this.OpenCredits >= this.MaxCredits);
+    public bool AtLimit()
+    {
+        var result = this.__ResultOfAtLimit();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasLoad() => DomainResult<bool>.Success(this.Enrollments.Count > 0);
+    public bool HasLoad()
+    {
+        var result = this.__ResultOfHasLoad();
+        return result.IsSuccess && result.Value;
+    }
     internal DomainResult WhenEachEnrollmentDropped()
     {
         Poly.Runtime.ActionScope.Touch(this);

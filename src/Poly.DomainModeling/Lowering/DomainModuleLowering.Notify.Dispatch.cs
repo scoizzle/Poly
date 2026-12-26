@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.Interpretation;
@@ -67,6 +68,33 @@ public sealed partial class DomainModuleLowering {
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The target's navigation back to the subscriber for notify-time resolution. The create/attach
+    /// pairing rule covers paired singular/collection links; a many-to-many pair has two collection ends
+    /// and pairs through the declared <c>via</c> or the one navigation pointing back.
+    /// </summary>
+    internal static Relationship? SubscriptionInverse(Entity source, Relationship relationship, Entity target) {
+        if (CreateInWiring.Inverse(source, relationship, target) is { } paired)
+            return paired;
+        if (!CreateInWiring.IsCollection(relationship))
+            return null;
+        var self = string.Equals(source.Name, target.Name, StringComparison.Ordinal);
+        var candidates = target.Navigations
+            .Where(n => !ReferenceEquals(n, relationship)
+                && string.Equals(n.Target.TypeName, source.Name, StringComparison.Ordinal)
+                && CreateInWiring.IsCollection(n))
+            .Where(n => !self
+                || string.Equals(relationship.Inverse, n.Name, StringComparison.Ordinal)
+                || string.Equals(n.Inverse, relationship.Name, StringComparison.Ordinal))
+            .ToList();
+        if (relationship.Inverse is { Length: > 0 } declared)
+            return candidates.FirstOrDefault(n => string.Equals(n.Name, declared, StringComparison.Ordinal));
+        var declaring = candidates.Where(n => string.Equals(n.Inverse, relationship.Name, StringComparison.Ordinal)).ToList();
+        if (declaring.Count == 1)
+            return declaring[0];
+        return candidates.Count == 1 ? candidates[0] : null;
     }
 
     /// <summary>Printed notify-cascade bound. Nested calls past this throw instead of overflowing the stack.</summary>
@@ -216,22 +244,48 @@ public sealed partial class DomainModuleLowering {
                 foreach (var infos in stageGroup) {
                     var fieldName = SubscriberRegistryFieldName(infos[0]);
                     var handlerLocals = new List<Node>();
-                    var notifyCalls = new List<Node>();
-                    foreach (var info in infos) {
-                        var args = new List<Node>();
-                        if (HasPeerBinding(info))
-                            args.Add(new ThisReference());
-                        if (NeedsAllPreviousStage(info))
-                            args.Add(notifyPrevious);
-                        // The first failing handler stops the fan-out and its result is the dispatcher's.
-                        var handlerResult = names.Next("handlerResult");
-                        handlerLocals.Add(handlerResult);
-                        notifyCalls.Add(new Assignment(handlerResult, new Invoke(
-                            new Member(new Variable("__sub"), handlerNames![info]),
-                            [.. args])));
-                        notifyCalls.Add(new IfStatement(
-                            new Syntactic.Not(new Member(handlerResult, "IsSuccess")),
-                            new Block([new Return(handlerResult)])));
+                    List<Node> HandlerCalls(Node subscriber) {
+                        var calls = new List<Node>();
+                        foreach (var info in infos) {
+                            var args = new List<Node>();
+                            if (HasPeerBinding(info))
+                                args.Add(new ThisReference());
+                            if (NeedsAllPreviousStage(info))
+                                args.Add(notifyPrevious);
+                            // The first failing handler stops the fan-out and its result is the dispatcher's.
+                            var handlerResult = names.Next("handlerResult");
+                            handlerLocals.Add(handlerResult);
+                            calls.Add(new Assignment(handlerResult, new Invoke(
+                                new Member(subscriber, handlerNames![info]),
+                                [.. args])));
+                            calls.Add(new IfStatement(
+                                new Syntactic.Not(new Member(handlerResult, "IsSuccess")),
+                                new Block([new Return(handlerResult)])));
+                        }
+                        return calls;
+                    }
+
+                    // #1556: when the target has an inverse navigation back to the subscriber, resolve the
+                    // subscriber(s) from that navigation at notify time. A no-tracking or detached EF load
+                    // never runs the tracked hook that fills the registry, but relationship fixup still fills
+                    // the inverse navigation. A one-way relationship has no inverse to walk, so it keeps the
+                    // tracked registry path restored by InitializeSubscriptions.
+                    var inverse = SubscriptionInverse(infos[0].SourceEntity, infos[0].Relationship, entity);
+                    if (inverse is not null) {
+                        var inverseMember = new Member(new ThisReference(), ToPascalCase(inverse.Name));
+                        if (CreateInWiring.IsCollection(inverse)) {
+                            notifyNodes.Add(new ForEachLoop(
+                                new Variable("__sub"),
+                                inverseMember,
+                                new Block(HandlerCalls(new Variable("__sub")), handlerLocals)));
+                        }
+                        else {
+                            var subscriber = names.Next("subscriber");
+                            notifyNodes.Add(new IfStatement(
+                                new IsPattern(inverseMember, new PropertyPattern(null, subscriber.Name, [])),
+                                new Block(HandlerCalls(subscriber), handlerLocals)));
+                        }
+                        continue;
                     }
                     notifyNodes.Add(new IfStatement(
                         new NotEqual(
@@ -240,7 +294,7 @@ public sealed partial class DomainModuleLowering {
                         new ForEachLoop(
                             new Variable("__sub"),
                             new Member(new ThisReference(), fieldName),
-                            new Block(notifyCalls, handlerLocals))));
+                            new Block(HandlerCalls(new Variable("__sub")), handlerLocals))));
                 }
                 // `__depth` is reserved, so no handler local or parameter can collide with it.
                 var depth = new Variable("__depth");

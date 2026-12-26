@@ -463,10 +463,40 @@ public sealed partial class DomainModuleLowering {
             NavigationNameResolver: EffectLoweringPass.BuildNavigationNameResolver(entity, domain, analysis),
             IsCollectionNavigation: EffectLoweringPass.BuildIsCollectionNavigation(entity, domain, analysis),
             PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
-            SourceEntityName: entity.Name);
+            SourceEntityName: entity.Name) {
+            BoolPredicateFailsClosed = true
+        };
         var pass = new DomainExpressionLoweringPass(context);
         var lowered = pass.LowerCondition(expr, new ThisReference());
         var body = lowered.Before(new Return(lowered.Value));
         return body is Block ? body : new Block([body]);
+    }
+
+    /// <summary>The internal <c>DomainResult&lt;bool&gt;</c> policy body (#1549): arithmetic failures and
+    /// failures of nested policy references return a typed <c>FailureKind.Arithmetic</c> error instead of
+    /// collapsing to <c>false</c>, so guards (including <c>require not P</c>) can fail closed.</summary>
+    internal static Block LowerPolicyResultToMethodBody(
+        DomainExpression expr, Entity entity, Domain domain,
+        INodeMetadataProvider analysis, string policyName) {
+        var enumProps = GetEnumPropertyNames(entity, domain, analysis);
+        var resultType = BoolResultType();
+        var context = new LoweringContext(
+            new ThisReference(),
+            analysis,
+            domain,
+            EnumPropertyNames: enumProps,
+            ActionName: policyName,
+            NavigationNameResolver: EffectLoweringPass.BuildNavigationNameResolver(entity, domain, analysis),
+            IsCollectionNavigation: EffectLoweringPass.BuildIsCollectionNavigation(entity, domain, analysis),
+            PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
+            ActionResultType: resultType,
+            SourceEntityName: entity.Name) {
+            ActiveGuard = policyName
+        };
+        var pass = new DomainExpressionLoweringPass(context);
+        var lowered = pass.LowerCondition(expr, new ThisReference());
+        var success = new Invoke(new Member(resultType, "Success"), lowered.Value);
+        var body = lowered.Before(new Return(success));
+        return body as Block ?? new Block([body]);
     }
 }

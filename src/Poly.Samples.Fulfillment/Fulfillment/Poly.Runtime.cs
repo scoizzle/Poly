@@ -584,3 +584,9 @@ public static class ArithmeticOverflow
     public static bool MultiplyOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(left.Value, right.Value);
     public static bool DivideOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.DivideOverflows(left.Value, right.Value);
 }
+
+public static class DateTimeInstant
+{
+    public static DateTime ToUtc(DateTime value) => (value.Kind switch { DateTimeKind.Local => value.ToUniversalTime(), DateTimeKind.Unspecified => DateTime.SpecifyKind(value, DateTimeKind.Utc), _ => value });
+    public static DateTime? ToUtc(DateTime? value) => (value.HasValue ? DateTimeInstant.ToUtc(value.Value) : null);
+}

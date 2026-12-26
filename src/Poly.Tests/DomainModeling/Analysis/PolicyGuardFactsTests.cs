@@ -725,7 +725,10 @@ public class PolicyGuardFactsTests {
             var body = cs[start..cs.IndexOf("return DomainResult.Success();", start, StringComparison.Ordinal)];
             // Distinct: the same policy is now checked before AND after the body (the stage-require
             // post-check, #577/#518), and this row asserts the SET the three consumers agree on.
-            var emitted = System.Text.RegularExpressions.Regex.Matches(body, @"if \(!this\.(\w+)\(\)\)")
+            var emitted = System.Text.RegularExpressions.Regex.Matches(
+                    body,
+                    @"var policyResult = this\.__ResultOf(\w+)\(\);\s*if \(!policyResult\.IsSuccess\)\s*\{[^}]*\}\s*if \(!policyResult\.Value\)",
+                    System.Text.RegularExpressions.RegexOptions.Singleline)
                 .Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal);
             var presence = ProvableGuards.StagePresence(action, open).Order(StringComparer.Ordinal);
             rows.Add($"{name}: rule=[{string.Join(",", rule)}] guards=[{string.Join(",", guards)}] " +

@@ -43,6 +43,8 @@
 		<Compile Include="..\Poly.Tests\TestHelpers\ParitySides.cs" Link="Shared\ParitySides.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\ModuleExec.cs" Link="Shared\ModuleExec.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\ExportedCSharp.cs" Link="Shared\ExportedCSharp.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\EfModel.cs" Link="Shared\EfModel.cs" />
+		<Compile Include="..\Poly.Tests\TestHelpers\GeneratedEntity.cs" Link="Shared\GeneratedEntity.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\PrintedSupport.cs" Link="Shared\PrintedSupport.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\SupportSides.cs" Link="Shared\SupportSides.cs" />
 		<Compile Include="..\Poly.Tests\TestHelpers\AnalysisContextDeclarations.cs" Link="Shared\AnalysisContextDeclarations.cs" />

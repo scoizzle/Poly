@@ -1351,8 +1351,12 @@ public sealed class CSharpWriter {
         return Render("statement", "expr-stmt", Expr(assign));
     }
 
+    // A compound assignment carries its desugared BinaryOperation value and prints desugared; a non-binary
+    // value (an event handler subscription) prints as += rather than dropping the compound form.
     private string AssignmentText(Assignment assign) =>
-        Render("expr-assignment", "assign", Expr(assign.Destination), " = " + Expr(assign.Value));
+        assign.IsCompound && assign.Value is not BinaryOperation
+            ? Render("expr-assignment", "assign", Expr(assign.Destination), " += " + Expr(assign.Value))
+            : Render("expr-assignment", "assign", Expr(assign.Destination), " = " + Expr(assign.Value));
 
     private string MemberAccessText(Member member) {
         if (member.Value is ParameterReference)

@@ -678,6 +678,58 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
     }
 
+    /// <summary>#1542: the save overrides bump every modified row from <c>OriginalValue + 1</c> through one shared
+    /// helper, so a repeated bump/save in one context is idempotent; <c>BumpVersions</c> stays the route-entity door.</summary>
+    [Test]
+    public async Task ConcurrencyToken_SaveOverridesBumpModifiedRowsThroughOneSharedHelper() {
+        var domain = ParseDomain("""
+            domain Test
+            Item: entity { Name: Text }
+            """);
+        var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
+
+        await Assert.That(rendered).Contains("public override int SaveChanges(bool acceptAllChangesOnSuccess)");
+        await Assert.That(rendered).Contains("public override System.Threading.Tasks.Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, System.Threading.CancellationToken cancellationToken = default)");
+        await Assert.That(rendered).Contains("return base.SaveChanges(acceptAllChangesOnSuccess);");
+        await Assert.That(rendered).Contains("return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);");
+        await Assert.That(rendered).Contains("public void BumpVersions(object entity)");
+        await Assert.That(rendered).Contains("private void BumpVersionsCore(object? entity)");
+        await Assert.That(rendered).Contains("this.BumpVersionsCore(null);");
+        await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;""");
+        await Assert.That(rendered.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
+        await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
+        await Assert.That(rendered).DoesNotContain("OnEntityTracked");
+    }
+
+    /// <summary>#1543: a subscriber entity's <c>InitializeSubscriptions</c> is restored when EF tracks it or one of
+    /// the targets it watches, after relationship fixup; without subscriptions the context carries no tracked hook.</summary>
+    [Test]
+    public async Task SubscriptionTargets_EmitTrackedMaterializationRestoration() {
+        var domain = ParseDomain("""
+            domain Test
+            Document: entity {
+              Count: Number default(0)
+              proposals: many Proposal
+              when proposals Accepted { assign Count to Count + 1 }
+            }
+            Proposal: entity {
+              document: Document
+              Note: Text optional
+              Open: stage { Accept: action { transition to Accepted } }
+              Accepted: stage { }
+            }
+            """);
+        var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
+
+        await Assert.That(rendered).Contains("this.ChangeTracker.Tracked += this.OnEntityTracked;");
+        await Assert.That(rendered).Contains("private void OnEntityTracked(object? sender, Microsoft.EntityFrameworkCore.ChangeTracking.EntityTrackedEventArgs e)");
+        await Assert.That(rendered).Contains("if (e.Entry.Entity is Document __tracked0)");
+        await Assert.That(rendered).Contains("__tracked0.InitializeSubscriptions();");
+        await Assert.That(rendered).Contains("if (e.Entry.Entity is Proposal)");
+        await Assert.That(rendered).Contains("foreach (var __entry in this.ChangeTracker.Entries<Document>())");
+        await Assert.That(rendered).Contains("__entry.Entity.InitializeSubscriptions();");
+    }
+
     /// <summary>#626/#653: a domain property may already be called <c>Version</c>. It keeps its own value and its own
     /// column, and the token moves to the first free <c>PolyVersion</c> name rather than silently taking it over.</summary>
     [Test]

@@ -27,12 +27,17 @@ public sealed class EfModel : IDisposable {
     private static readonly ConcurrentDictionary<string, Lazy<(Assembly Assembly, Type ContextType)>> CompiledFixtures =
         new(StringComparer.Ordinal);
     private readonly AssemblyLoadContext? _context;
+    private readonly Type _contextType;
+    private readonly DbContextOptions _options;
     private bool _created;
 
-    private EfModel(DbContext db, SqliteConnection connection, Assembly assembly, AssemblyLoadContext? context) {
+    private EfModel(DbContext db, SqliteConnection connection, Assembly assembly,
+        Type contextType, DbContextOptions options, AssemblyLoadContext? context) {
         Db = db;
         Connection = connection;
         Assembly = assembly;
+        _contextType = contextType;
+        _options = options;
         _context = context;
     }
 
@@ -57,6 +62,9 @@ public sealed class EfModel : IDisposable {
         }
     }
 
+    /// <summary>A second DbContext over the same open SQLite connection and schema, for concurrent-writer tests.</summary>
+    public DbContext NewContext() => (DbContext)Activator.CreateInstance(_contextType, _options)!;
+
     /// <summary>Creates the schema EF derives from the model in the open connection (once).</summary>
     public EfModel EnsureSchema() {
         if (!_created) {
@@ -73,6 +81,20 @@ public sealed class EfModel : IDisposable {
     /// <summary>The one foreign key held by <paramref name="dependent"/> that references <paramref name="principal"/>.</summary>
     public IForeignKey Fk(string dependent, string principal) =>
         Entity(dependent).GetForeignKeys().Single(fk => fk.PrincipalEntityType.ClrType.Name == principal);
+
+    /// <summary>The same emitted sources compiled with warnings as errors, for a codegen compile gate.</summary>
+    public static IReadOnlyList<Microsoft.CodeAnalysis.Diagnostic> WarningsAsErrors(string poly, string name = "Probe") {
+        var result = new PolyCompiler(ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
+            .Compile(poly, name + ".poly");
+        if (!result.Succeeded) {
+            throw new InvalidOperationException(
+                "poly refused the fixture: " + string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
+        }
+        var files = result.Files
+            .Where(f => f.FileName.EndsWith(".cs", StringComparison.Ordinal) && f.FileName != "Program.cs")
+            .ToList();
+        return ExportedCSharp.CompileWithWarningsAsErrors(name, files);
+    }
 
     public static EfModel Create(string poly, string name = "Probe") {
         var compiled = CompiledFixtures.GetOrAdd(poly, _ => new Lazy<(Assembly Assembly, Type ContextType)>(() => {
@@ -146,7 +168,7 @@ public sealed class EfModel : IDisposable {
         var builder = (DbContextOptionsBuilder)Activator.CreateInstance(optionsType)!;
         builder.UseSqlite(connection);
         var db = (DbContext)Activator.CreateInstance(contextType, builder.Options)!;
-        return new EfModel(db, connection, assembly, context: null);
+        return new EfModel(db, connection, assembly, contextType, builder.Options, context: null);
     }
 
     public void Dispose() {

@@ -25,7 +25,7 @@ internal class Guest : IActionScoped
         this._eventsView = this._events.AsReadOnly();
         this._reservationsView = this._reservations.AsReadOnly();
     }
-    private Guest(string name, string email, string phone, long stayCount, long nightCount, long eventCount, IEnumerable<EventHold>? events, IEnumerable<Reservation>? reservations)
+    private Guest(string name, string email, string phone, long stayCount, long nightCount, long eventCount)
     {
         this.Name = name;
         this.Email = email;
@@ -33,8 +33,8 @@ internal class Guest : IActionScoped
         this.StayCount = stayCount;
         this.NightCount = nightCount;
         this.EventCount = eventCount;
-        this._events = new List<EventHold>(events ?? new List<EventHold>());
-        this._reservations = new List<Reservation>(reservations ?? new List<Reservation>());
+        this._events = new List<EventHold>();
+        this._reservations = new List<Reservation>();
         this.CurrentStage = GuestStage.Active;
         this._eventsView = this._events.AsReadOnly();
         this._reservationsView = this._reservations.AsReadOnly();
@@ -164,6 +164,7 @@ internal class Guest : IActionScoped
     }
     private DomainResult<Reservation> __BodyOfBookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != GuestStage.Active)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Stage("'BookStay' requires stage 'Active' on entity 'Guest'.", "Guest.BookStay", "Active"));
@@ -202,6 +203,7 @@ internal class Guest : IActionScoped
     }
     private DomainResult<EventHold> __BodyOfBookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != GuestStage.Active)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookHall' requires stage 'Active' on entity 'Guest'.", "Guest.BookHall", "Active"));
@@ -240,6 +242,7 @@ internal class Guest : IActionScoped
     }
     private DomainResult<EventHold> __BodyOfBookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != GuestStage.Active)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookSection' requires stage 'Active' on entity 'Guest'.", "Guest.BookSection", "Active"));
@@ -278,6 +281,7 @@ internal class Guest : IActionScoped
     }
     private DomainResult __BodyOfBlock()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != GuestStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Block' requires stage 'Active' on entity 'Guest'.", "Guest.Block", "Active"));
@@ -311,6 +315,7 @@ internal class Guest : IActionScoped
     }
     private DomainResult __BodyOfReinstate()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != GuestStage.Blocked)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Blocked' on entity 'Guest'.", "Guest.Reinstate", "Blocked"));
@@ -369,13 +374,13 @@ internal class Guest : IActionScoped
         this.EventCount = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Guest> Create(IStoragePort db, string? name = default, string? email = default, string? phone = default, long? stayCount = default, long? nightCount = default, long? eventCount = default, IEnumerable<EventHold>? events = default, IEnumerable<Reservation>? reservations = default)
+    internal static DomainResult<Guest> Create(IStoragePort db, string? name = default, string? email = default, string? phone = default, long? stayCount = default, long? nightCount = default, long? eventCount = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Guest.__BodyOfCreate(name, email, phone, stayCount, nightCount, eventCount, events, reservations, db);
+            var __result = Guest.__BodyOfCreate(name, email, phone, stayCount, nightCount, eventCount, db);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -392,7 +397,7 @@ internal class Guest : IActionScoped
             }
         }
     }
-    private static DomainResult<Guest> __BodyOfCreate(string? name, string? email, string? phone, long? stayCount, long? nightCount, long? eventCount, IEnumerable<EventHold>? events, IEnumerable<Reservation>? reservations, IStoragePort db)
+    private static DomainResult<Guest> __BodyOfCreate(string? name, string? email, string? phone, long? stayCount, long? nightCount, long? eventCount, IStoragePort db)
     {
         if (name == null)
         {
@@ -424,56 +429,14 @@ internal class Guest : IActionScoped
         var __stayCount = (stayCount == null ? 0L : (long)stayCount);
         var __nightCount = (nightCount == null ? 0L : (long)nightCount);
         var __eventCount = (eventCount == null ? 0L : (long)eventCount);
-        if (events != null)
-        {
-            foreach (var __eventsElement in events)
-            {
-                if (__eventsElement == null)
-                {
-                    return DomainResult<Guest>.Failure(DomainFailure.Required("'events' contains a null element.", "Guest.events"));
-                }
-            }
-        }
-        if (reservations != null)
-        {
-            foreach (var __reservationsElement in reservations)
-            {
-                if (__reservationsElement == null)
-                {
-                    return DomainResult<Guest>.Failure(DomainFailure.Required("'reservations' contains a null element.", "Guest.reservations"));
-                }
-            }
-        }
         if (Guest.ExistsWithEmail(db, __email))
         {
             return DomainResult<Guest>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Guest'.", "Guest.Email"));
         }
-        var __created = new Guest(__name, __email, __phone, __stayCount, __nightCount, __eventCount, events, reservations);
+        var __created = new Guest(__name, __email, __phone, __stayCount, __nightCount, __eventCount);
         ActionScope.Create(__created, "Guest");
         __created.InitializeSubscriptions();
-        if (events != null)
-        {
-            foreach (var __child in events)
-            {
-                if (__child.Guest != null && __child.Guest != __created)
-                {
-                    return DomainResult<Guest>.Failure(DomainFailure.Link("Cannot add a link on 'events': the child's 'guest' is already set to another owner.", "Guest.events"));
-                }
-                __child.AttachGuest(__created);
-            }
-        }
-        if (reservations != null)
-        {
-            foreach (var __child in reservations)
-            {
-                if (__child.Guest != null && __child.Guest != __created)
-                {
-                    return DomainResult<Guest>.Failure(DomainFailure.Link("Cannot add a link on 'reservations': the child's 'guest' is already set to another owner.", "Guest.reservations"));
-                }
-                __child.AttachGuest(__created);
-            }
-        }
-        db.Record("Guest", "Email", __email);
+        ActionScope.Record(db, "Hotel.Guest", "Email", __email);
         return DomainResult<Guest>.Success(__created);
     }
     internal void InitializeSubscriptions()
@@ -534,5 +497,5 @@ internal class Guest : IActionScoped
             this._reservations.Add(__item8);
         }
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Guest", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Hotel.Guest", "Email", email);
 }

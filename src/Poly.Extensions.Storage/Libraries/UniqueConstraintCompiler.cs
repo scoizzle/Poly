@@ -21,6 +21,8 @@ namespace Poly.Extensions.Storage;
 /// An assign that is not the EnsureUnique-then-assign shape fails closed.
 /// </summary>
 public sealed class UniqueConstraintCompiler : IConstraintCompiler {
+    private readonly Dictionary<string, string> _qualifiedEntities = new(StringComparer.Ordinal);
+
     public UniqueConstraintCompiler(string libraryId) {
         ArgumentException.ThrowIfNullOrWhiteSpace(libraryId);
         LibraryId = libraryId;
@@ -39,7 +41,9 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         var portType = StoragePortType;
         var text = request.TypeReference(typeof(string));
 
-        var entityName = storage.Name;
+        var entityName = Qualify(request.Domain?.Name ?? request.StorageModel?.DomainName, storage.Name);
+        _qualifiedEntities[request.Entity.Name] = entityName;
+        var minted = IsPolyMinted(request.Property);
         var propertyName = request.Property.Name;
         var parameterName = DomainTypeMapping.ToCamelCase(propertyName);
         // The value Create has settled on: the effective-value local of a Required or
@@ -67,8 +71,8 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             request.TypeReference(typeof(bool)),
             Parameters: [existsDb, existsValue],
             Body: new Block([
-                new Return(new Invoke(
-                    new Member(existsDb, "Exists"),
+                new Return(ActionScopeCall(
+                    "Exists", existsDb,
                     new Constant(entityName),
                     new Constant(propertyName),
                     existsValue))
@@ -78,20 +82,18 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         var db = new Parameter("db", portType);
         var failureType = new NamedTypeReference(
             "DomainResult", TypeArguments: [new NamedTypeReference(request.Entity.Name)]);
-        Node guard = new IfStatement(
+        Node? guard = minted ? null : new IfStatement(
             new Invoke(new Member(new NamedTypeReference(request.Entity.Name), methodName), db, portValue),
             new Block([
                 FailureCalls.Return(failureType, FailureKind.Unique, new Constant(Violation(request.Entity.Name, propertyName)), $"{request.Entity.Name}.{propertyName}")
             ]));
-        Node record = new Invoke(
-            new Member(db, "Record"),
-            new Constant(entityName),
-            new Constant(propertyName),
-            portValue);
+        Node record = ActionScopeCall(
+            "Record", db, new Constant(entityName), new Constant(propertyName), portValue);
         // An absent optional value is not a key: it is neither checked nor recorded, so any number
         // of instances may omit it and no null is ever stored as a key (#611, #634). A Required or
         // Defaulted slot's value cannot be null here; its own check has already refused a missing one.
-        if (created is not null
+        if (guard is not null
+            && created is not null
             && EntityStructureFacts.SlotKindFor(request.Property) is CreateSlotKind.Optional) {
             var present = new NotEqual(value, new Constant(null));
             guard = new IfStatement(present, new Block([guard]));
@@ -102,11 +104,25 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             LibraryId,
             request.Entity.Name,
             new ConstraintAnchor.Create(),
-            [guard],
+            guard is null ? [] : [guard],
             [record],
             [new ImpliedParameter("db", portType, ThreadToCallers: true)],
-            [exists]);
+            minted ? null : [exists]);
     }
+
+    private static string Qualify(string? domainName, string entityName) =>
+        string.IsNullOrEmpty(domainName) ? entityName : $"{domainName}.{entityName}";
+
+    private static Invoke ActionScopeCall(string method, params Node[] arguments) =>
+        new(new Member(new NamedTypeReference("Poly.Runtime.ActionScope"), method), arguments);
+
+    /// <summary>A create-minted unique identity (prefixed or <c>default(Guid)</c>) cannot collide with an
+    /// existing row, so Create neither probes the port nor calls the unique index-backed existence guard.</summary>
+    private static bool IsPolyMinted(Property property) =>
+        property.Constraints.Any(static c => c is PrefixedConstraint)
+        || (property.Type.TypeName is "Text" or "String" or "Uuid" or "Guid"
+            && property.Constraints.OfType<DefaultValueConstraint>()
+                .Any(static c => c.Expression is PropertyAccess { Name: "Guid" }));
 
     public IReadOnlyList<ConstraintContribution> AssignObligations(
         ConstraintCompileRequest request, TypeDefinitionNode type) {
@@ -143,7 +159,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         return new ModuleRewrite(types ?? module, replaced);
     }
 
-    private static TypeDefinitionNode RewriteType(
+    private TypeDefinitionNode RewriteType(
         TypeDefinitionNode type, List<(Node From, Node To)> replaced, ITypeSystem? provider) {
         if (type.Constructors is not null) {
             foreach (var ctor in type.Constructors) {
@@ -162,7 +178,8 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             var propertyTypes = type.Properties?.ToDictionary(p => p.Name, p => p.MemberType, StringComparer.Ordinal)
                 ?? new Dictionary<string, Node>(StringComparer.Ordinal);
             var walk = new AssignWalk(
-                type.Name, method.Name, replaced,
+                type.Name, _qualifiedEntities.TryGetValue(type.Name, out var qualified) ? qualified : type.Name,
+                method.Name, replaced,
                 StoragePortType, TypeReferenceTo(provider, typeof(object)), propertyTypes);
             var body = walk.Rewrite(method.Body);
             RejectRemaining(body, $"{type.Name}.{method.Name}");
@@ -236,15 +253,17 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
     private sealed class AssignWalk {
         private readonly string _typeName;
+        private readonly string _entityName;
         private readonly string _methodName;
         private readonly Parameter _db;
         private readonly Node _objectType;
         private readonly IReadOnlyDictionary<string, Node> _propertyTypes;
         private readonly List<(Node From, Node To)> _replaced;
 
-        public AssignWalk(string typeName, string methodName, List<(Node From, Node To)> replaced, Node portType, Node objectType,
+        public AssignWalk(string typeName, string entityName, string methodName, List<(Node From, Node To)> replaced, Node portType, Node objectType,
             IReadOnlyDictionary<string, Node> propertyTypes) {
             _typeName = typeName;
+            _entityName = entityName;
             _methodName = methodName;
             _replaced = replaced;
             _db = new("db", portType);
@@ -364,8 +383,9 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
             Invoke PortCall(string name, Node argument) =>
                 new(
-                    new Member(_db, name),
-                    new Constant(_typeName),
+                    new Member(new NamedTypeReference("Poly.Runtime.ActionScope"), name),
+                    _db,
+                    new Constant(_entityName),
                     new Constant(match.Property),
                     CanonicalKeyValue(argument, match.Property, _propertyTypes));
         }

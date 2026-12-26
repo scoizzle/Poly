@@ -271,7 +271,7 @@ public sealed class CSharpExportCompileTests {
             """);
 
         await Assert.That(e.Type("Order").GetMembers("Lines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
-        await Assert.That(e.Methods("Order", "Create").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
+        await Assert.That(e.Methods("Order", "Create").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
         await Assert.That(e.Methods("Order", "CreateLines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         await Assert.That(e.Methods("Order", "AddLine").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
         var db = DbContextText(e);
@@ -353,7 +353,8 @@ public sealed class CSharpExportCompileTests {
 
         await Assert.That(e.Type("Order").GetMembers("Lines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         await Assert.That(e.Type("Line").GetMembers("Order").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
-        await Assert.That(e.Methods("Order", "Create").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
+        // #526: Create no longer takes the internal Line collection, so it exposes no internal type and stays public.
+        await Assert.That(e.Methods("Order", "Create").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Public);
         await Assert.That(e.Methods("Order", "CreateLines").Single().DeclaredAccessibility).IsEqualTo(Accessibility.Internal);
         await Assert.That(DbContextText(e)).Contains("b.HasMany(e => e.Lines).WithOne(i => i.Order)");
         await Assert.That(e.Diagnostics).IsEmpty();

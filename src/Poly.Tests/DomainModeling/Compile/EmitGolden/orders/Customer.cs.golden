@@ -15,12 +15,12 @@ internal class Customer : IActionScoped
     {
         this._ordersView = this._orders.AsReadOnly();
     }
-    private Customer(string email, string name, string tier, IEnumerable<Order>? orders)
+    private Customer(string email, string name, string tier)
     {
         this.Email = email;
         this.Name = name;
         this.Tier = tier;
-        this._orders = new List<Order>(orders ?? new List<Order>());
+        this._orders = new List<Order>();
         this._ordersView = this._orders.AsReadOnly();
     }
     public string Email { get; private set; } = default!;
@@ -119,13 +119,13 @@ internal class Customer : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Customer> Create(IStoragePort db, string? email = default, string? name = default, string? tier = default, IEnumerable<Order>? orders = default)
+    internal static DomainResult<Customer> Create(IStoragePort db, string? email = default, string? name = default, string? tier = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Customer.__BodyOfCreate(email, name, tier, orders, db);
+            var __result = Customer.__BodyOfCreate(email, name, tier, db);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -142,7 +142,7 @@ internal class Customer : IActionScoped
             }
         }
     }
-    private static DomainResult<Customer> __BodyOfCreate(string? email, string? name, string? tier, IEnumerable<Order>? orders, IStoragePort db)
+    private static DomainResult<Customer> __BodyOfCreate(string? email, string? name, string? tier, IStoragePort db)
     {
         if (email == null)
         {
@@ -163,34 +163,13 @@ internal class Customer : IActionScoped
             return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at most 100 characters.", "Customer.Name"));
         }
         var __tier = (tier == null ? "standard" : tier);
-        if (orders != null)
-        {
-            foreach (var __ordersElement in orders)
-            {
-                if (__ordersElement == null)
-                {
-                    return DomainResult<Customer>.Failure(DomainFailure.Required("'orders' contains a null element.", "Customer.orders"));
-                }
-            }
-        }
         if (Customer.ExistsWithEmail(db, __email))
         {
             return DomainResult<Customer>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Customer'.", "Customer.Email"));
         }
-        var __created = new Customer(__email, __name, __tier, orders);
+        var __created = new Customer(__email, __name, __tier);
         ActionScope.Create(__created, "Customer");
-        if (orders != null)
-        {
-            foreach (var __child in orders)
-            {
-                if (__child.Customer != null && __child.Customer != __created)
-                {
-                    return DomainResult<Customer>.Failure(DomainFailure.Link("Cannot add a link on 'orders': the child's 'customer' is already set to another owner.", "Customer.orders"));
-                }
-                __child.AttachCustomer(__created);
-            }
-        }
-        db.Record("Customer", "Email", __email);
+        ActionScope.Record(db, "Logistics.Customer", "Email", __email);
         return DomainResult<Customer>.Success(__created);
     }
     private DomainResult EnsureUnique(string propertyName, object value)
@@ -226,5 +205,5 @@ internal class Customer : IActionScoped
             this._orders.Add(__item3);
         }
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Customer", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Logistics.Customer", "Email", email);
 }

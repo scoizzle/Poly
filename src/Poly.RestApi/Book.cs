@@ -98,7 +98,7 @@ internal class Book : IActionScoped
         }
         var __created = new Book(__title, __author, __isbn, __pages, __genre);
         ActionScope.Create(__created, "Book");
-        db.Record("Book", "ISBN", __isbn);
+        ActionScope.Record(db, "Library.Book", "ISBN", __isbn);
         return DomainResult<Book>.Success(__created);
     }
     private DomainResult EnsureUnique(string propertyName, object value)
@@ -132,5 +132,5 @@ internal class Book : IActionScoped
         this.Pages = (long)__saved[3]!;
         this.Genre = (Library.Genre)__saved[4]!;
     }
-    public static bool ExistsWithISBN(IStoragePort db, string isbn) => db.Exists("Book", "ISBN", isbn);
+    public static bool ExistsWithISBN(IStoragePort db, string isbn) => ActionScope.Exists(db, "Library.Book", "ISBN", isbn);
 }

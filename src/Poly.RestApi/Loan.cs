@@ -23,10 +23,9 @@ internal class Loan : IActionScoped
     private bool __deferringStageNotifications;
     private int _notifyDepth;
     private Loan() { }
-    private Loan(DateTime dueDate, DateTime? returnedAt, long timesRenewed, Library.Book? book, Patron? borrower)
+    private Loan(DateTime dueDate, long timesRenewed, Library.Book? book, Patron? borrower)
     {
         this.DueDate = dueDate;
-        this.ReturnedAt = returnedAt;
         this.TimesRenewed = timesRenewed;
         this.Book = book;
         this.Borrower = borrower;
@@ -76,6 +75,7 @@ internal class Loan : IActionScoped
     }
     private DomainResult __BodyOfRenew()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LoanStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Renew' requires stage 'Active' on entity 'Loan'.", "Loan.Renew", "Active"));
@@ -116,6 +116,7 @@ internal class Loan : IActionScoped
     }
     private DomainResult __BodyOfMarkOverdue()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LoanStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
@@ -155,6 +156,7 @@ internal class Loan : IActionScoped
     }
     private DomainResult __BodyOfReturn()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage == LoanStage.Active || this.CurrentStage == LoanStage.Overdue)
         {
             this.ReturnedAt = DateTime.UtcNow;
@@ -305,13 +307,13 @@ internal class Loan : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Loan> Create(DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Library.Book? book = default, Patron? borrower = default)
+    internal static DomainResult<Loan> Create(DateTime? dueDate = default, long? timesRenewed = default, Library.Book? book = default, Patron? borrower = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Loan.__BodyOfCreate(dueDate, returnedAt, timesRenewed, book, borrower);
+            var __result = Loan.__BodyOfCreate(dueDate, timesRenewed, book, borrower);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -328,7 +330,7 @@ internal class Loan : IActionScoped
             }
         }
     }
-    private static DomainResult<Loan> __BodyOfCreate(DateTime? dueDate, DateTime? returnedAt, long? timesRenewed, Library.Book? book, Patron? borrower)
+    private static DomainResult<Loan> __BodyOfCreate(DateTime? dueDate, long? timesRenewed, Library.Book? book, Patron? borrower)
     {
         var __dueDate = (dueDate == null ? DateTime.UtcNow : (DateTime)dueDate);
         var __timesRenewed = (timesRenewed == null ? 0L : (long)timesRenewed);
@@ -342,7 +344,7 @@ internal class Loan : IActionScoped
             return DomainResult<Loan>.Failure(DomainFailure.Required("'borrower' is required.", "Loan.borrower"));
         }
         var __borrower = borrower;
-        var __created = new Loan(__dueDate, returnedAt, __timesRenewed, __book, __borrower);
+        var __created = new Loan(__dueDate, __timesRenewed, __book, __borrower);
         ActionScope.Create(__created, "Loan");
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)

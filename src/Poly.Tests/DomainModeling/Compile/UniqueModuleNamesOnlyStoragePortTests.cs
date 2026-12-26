@@ -29,21 +29,21 @@ public class UniqueModuleNamesOnlyStoragePortTests {
         await Assert.That(source).DoesNotContain("PrintedPort");
         await Assert.That(source).DoesNotContain("PrintedCollision");
         await Assert.That(source).DoesNotContain("PrintedRecord");
-        await Assert.That(source).Contains("db.Exists(\"Widget\", \"Code\"");
+        await Assert.That(source).Contains("ActionScope.Exists(db, \"Lab.Widget\", \"Code\"");
     }
 
     [Test]
     public async Task Create_WhenPortHasTheKey_FailsThroughPortExists() {
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(Lower(Dsl), "UniqueOnlyPortCreate");
         var port = new RecordingPort();
-        port.Seed("Widget", "Code", "A");
+        port.Seed("Lab.Widget", "Code", "A");
 
         var type = assembly.GetType("Widget")!;
         var result = ExportedCSharp.InvokeCreate(type, ("code", "A"), ("db", port));
 
         await Assert.That(Success(result)).IsFalse();
         await Assert.That(Message(result)).Contains("Unique constraint violated");
-        await Assert.That(port.ExistsCalls).Contains(("Widget", "Code", "A"));
+        await Assert.That(port.ExistsCalls).Contains(("Lab.Widget", "Code", "A"));
         await Assert.That(port.RecordCalls).IsEmpty();
     }
 
@@ -57,7 +57,7 @@ public class UniqueModuleNamesOnlyStoragePortTests {
 
         await Assert.That(Success(result)).IsTrue();
         await Assert.That(port.RecordCalls.Count).IsEqualTo(1);
-        await Assert.That(port.RecordCalls[0]).IsEqualTo(("Widget", "Code", "A"));
+        await Assert.That(port.RecordCalls[0]).IsEqualTo(("Lab.Widget", "Code", "A"));
     }
 
     [Test]
@@ -66,7 +66,7 @@ public class UniqueModuleNamesOnlyStoragePortTests {
         var port = new RecordingPort();
         var type = assembly.GetType("Widget")!;
         var widget = ExportedCSharp.CreateEntity(type, ("code", "A"), ("db", port));
-        port.Seed("Widget", "Code", "B");
+        port.Seed("Lab.Widget", "Code", "B");
 
         var relabel = type.GetMethod("Relabel", PrintedMembers.Any)!;
         var result = relabel.Invoke(widget, ["B", PrintedSupport.AdaptPort(assembly, port)])!;

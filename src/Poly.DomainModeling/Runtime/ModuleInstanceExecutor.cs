@@ -340,16 +340,17 @@ public sealed partial class ModuleInstanceExecutor {
                     $"Property '{name}' does not exist on entity '{instance.EntityName}'.");
             if (property.Constraints.Any(c => c is UniqueConstraint)) {
                 var text = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                var entityKey = $"{_domain.Name}.{instance.EntityName}";
                 if (instance.Bag.TryGetValue(name, out var current)
                     && string.Equals(Convert.ToString(current, System.Globalization.CultureInfo.InvariantCulture), text, StringComparison.Ordinal)) {
                     instance.Bag[name] = value;
                     return;
                 }
-                if (!_port.TryReserve(instance.EntityName, name, text))
+                if (!_port.TryReserve(entityKey, name, text))
                     throw new InvalidOperationException(
                         $"Unique constraint violated: '{name}' value is already used on another '{instance.EntityName}'.");
                 if (current is not null)
-                    _port.Release(instance.EntityName, name,
+                    _port.Release(entityKey, name,
                         Convert.ToString(current, System.Globalization.CultureInfo.InvariantCulture) ?? "");
             }
             instance.Bag[name] = value;

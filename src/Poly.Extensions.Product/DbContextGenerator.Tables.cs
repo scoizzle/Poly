@@ -103,6 +103,13 @@ public sealed partial class DbContextGenerator {
                     new Member(bParam, "Ignore"),
                     new Lambda([xParam], new Member(xParam, $"{declaration.Name}Handler"))));
             }
+            // Injected operation ports are host wiring, not persisted state (#1576, #1588).
+            foreach (var portProperty in WorkspaceOperationPorts.ForEntity(_domain, entity.Name)) {
+                var xParam = new Parameter("x");
+                bodyNodes.Add(new Invoke(
+                    new Member(bParam, "Ignore"),
+                    new Lambda([xParam], new Member(xParam, portProperty))));
+            }
         }
 
         foreach (var col in store.Columns.Where(c => c.IsUnique)) {

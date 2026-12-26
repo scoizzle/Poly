@@ -765,7 +765,7 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;""");
         await Assert.That(rendered.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
-        await Assert.That(rendered).Contains("Poly.Runtime.ActionScope.PeekTouched(entry.Entity)");
+        await Assert.That(rendered).Contains("Poly.Runtime.ActionScope.PeekVersion(entry.Entity)");
         await Assert.That(rendered).Contains("this.ClearTouchedMarkers();");
         await Assert.That(rendered).Contains("Poly.Runtime.ActionScope.RequiredCollections(entry.Entity)");
         await Assert.That(rendered).DoesNotContain("OnEntityTracked");

@@ -36,7 +36,7 @@ internal sealed class OperationBindPrinting {
         var sites = new List<Site>();
         if (!DomainAccess.WorkspaceDomainApi(domain))
             return new OperationBindPrinting(sites);
-        var portNames = new Dictionary<(string Entity, string Contract), string>();
+        var portNames = WorkspaceOperationPorts.PortNames(domain);
         foreach (var binding in domain.ContractBindings.OrderBy(b => b.Name, StringComparer.Ordinal)) {
             var contract = domain.ImportedContracts.FirstOrDefault(candidate =>
                 string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
@@ -52,14 +52,9 @@ internal sealed class OperationBindPrinting {
             if (target is null)
                 continue;
             var (entity, action) = target.Value;
-            var key = (entity.Name, contract.Name);
-            if (!portNames.TryGetValue(key, out var portName)) {
-                portName = $"{contract.Name}Operations";
-                var entityNames = entity.Properties.Select(p => p.Name).ToHashSet(StringComparer.Ordinal);
-                while (entityNames.Contains(portName))
-                    portName += "Port";
-                portNames[key] = portName;
-            }
+            if (!portNames.TryGetValue((entity.Name, contract.Name), out var portName))
+                throw new System.Diagnostics.UnreachableException(
+                    $"Operation port for {entity.Name}.{contract.Name} was not computed.");
             sites.Add(new Site(
                 "__BindOperation_" + binding.Name,
                 entity, action, binding, contract, endpoint, portName));

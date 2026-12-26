@@ -23,12 +23,12 @@ internal class Quote : IActionScoped
     {
         this._linesView = this._lines.AsReadOnly();
     }
-    private Quote(string title, decimal amount, Crm.Opportunity? opportunity, IEnumerable<QuoteLine>? lines)
+    private Quote(string title, decimal amount, Crm.Opportunity? opportunity)
     {
         this.Title = title;
         this.Amount = amount;
         this.Opportunity = opportunity;
-        this._lines = new List<QuoteLine>(lines ?? new List<QuoteLine>());
+        this._lines = new List<QuoteLine>();
         this.CurrentStage = QuoteStage.Draft;
         this._linesView = this._lines.AsReadOnly();
     }
@@ -112,6 +112,7 @@ internal class Quote : IActionScoped
     }
     private DomainResult<QuoteLine> __BodyOfAddLine(Product sku, long qty)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != QuoteStage.Draft)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Stage("'AddLine' requires stage 'Draft' on entity 'Quote'.", "Quote.AddLine", "Draft"));
@@ -172,6 +173,7 @@ internal class Quote : IActionScoped
     }
     private DomainResult __BodyOfPresent()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != QuoteStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Present' requires stage 'Draft' on entity 'Quote'.", "Quote.Present", "Draft"));
@@ -205,6 +207,7 @@ internal class Quote : IActionScoped
     }
     private DomainResult __BodyOfAccept()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != QuoteStage.Presented)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Accept' requires stage 'Presented' on entity 'Quote'.", "Quote.Accept", "Presented"));
@@ -238,6 +241,7 @@ internal class Quote : IActionScoped
     }
     private DomainResult __BodyOfReject()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != QuoteStage.Presented)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reject' requires stage 'Presented' on entity 'Quote'.", "Quote.Reject", "Presented"));
@@ -245,13 +249,13 @@ internal class Quote : IActionScoped
         this.CurrentStage = QuoteStage.Rejected;
         return DomainResult.Success();
     }
-    internal static DomainResult<Quote> Create(string? title = default, decimal? amount = default, Crm.Opportunity? opportunity = default, IEnumerable<QuoteLine>? lines = default)
+    internal static DomainResult<Quote> Create(string? title = default, decimal? amount = default, Crm.Opportunity? opportunity = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Quote.__BodyOfCreate(title, amount, opportunity, lines);
+            var __result = Quote.__BodyOfCreate(title, amount, opportunity);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -268,7 +272,7 @@ internal class Quote : IActionScoped
             }
         }
     }
-    private static DomainResult<Quote> __BodyOfCreate(string? title, decimal? amount, Crm.Opportunity? opportunity, IEnumerable<QuoteLine>? lines)
+    private static DomainResult<Quote> __BodyOfCreate(string? title, decimal? amount, Crm.Opportunity? opportunity)
     {
         if (title == null)
         {
@@ -293,17 +297,7 @@ internal class Quote : IActionScoped
             return DomainResult<Quote>.Failure(DomainFailure.Required("'opportunity' is required.", "Quote.opportunity"));
         }
         var __opportunity = opportunity;
-        if (lines != null)
-        {
-            foreach (var __linesElement in lines)
-            {
-                if (__linesElement == null)
-                {
-                    return DomainResult<Quote>.Failure(DomainFailure.Required("'lines' contains a null element.", "Quote.lines"));
-                }
-            }
-        }
-        var __created = new Quote(__title, __amount, __opportunity, lines);
+        var __created = new Quote(__title, __amount, __opportunity);
         ActionScope.Create(__created, "Quote");
         if (opportunity != null)
         {
@@ -311,17 +305,6 @@ internal class Quote : IActionScoped
             if (!__attach.IsSuccess)
             {
                 return DomainResult<Quote>.Failure(__attach.Error!);
-            }
-        }
-        if (lines != null)
-        {
-            foreach (var __child in lines)
-            {
-                if (__child.Quote != null && __child.Quote != __created)
-                {
-                    return DomainResult<Quote>.Failure(DomainFailure.Link("Cannot add a link on 'lines': the child's 'quote' is already set to another owner.", "Quote.lines"));
-                }
-                __child.AttachQuote(__created);
             }
         }
         return DomainResult<Quote>.Success(__created);

@@ -398,7 +398,8 @@ public class ConstraintAssignLoweringTests {
             """);
         var exec = ModuleExec.For(domain);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Widget");
-        var instance = exec.Create((entity).Name, new Dictionary<string, object?> { ["Status"] = "Active" }).Instance!;
+        var instance = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
+        await Assert.That(exec.Invoke(instance, "SetStatus", new Dictionary<string, object?> { ["status"] = "Active" }).Succeeded).IsTrue();
 
         var result = exec.Invoke(instance, "SetStatus", new Dictionary<string, object?> { ["status"] = "Inactive" });
 
@@ -440,7 +441,8 @@ public class ConstraintAssignLoweringTests {
             """);
         var exec = ModuleExec.For(domain);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Widget");
-        var instance = exec.Create((entity).Name, new Dictionary<string, object?> { ["Status"] = "Active" }).Instance!;
+        var instance = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
+        await Assert.That(exec.Invoke(instance, "SetStatus", new Dictionary<string, object?> { ["status"] = "Active" }).Succeeded).IsTrue();
 
         var result = exec.Invoke(instance, "SetStatus", new Dictionary<string, object?> { ["status"] = null });
 
@@ -460,7 +462,7 @@ public class ConstraintAssignLoweringTests {
             """);
         var exec = ModuleExec.For(domain);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Widget");
-        var instance = exec.Create((entity).Name, new Dictionary<string, object?> { ["Status"] = "Active" }).Instance!;
+        var instance = exec.Create((entity).Name, new Dictionary<string, object?>()).Instance!;
 
         var result = exec.Invoke(instance, "SetStatus", new Dictionary<string, object?> { ["status"] = "Active" });
 

@@ -14,11 +14,11 @@ namespace Poly.Extensions.Product;
 public sealed partial class DbContextGenerator {
     /// <summary>
     /// The context is the host half of <see cref="IStoragePort"/>: <c>Exists</c>
-    /// queries the mapped <c>DbSet</c>; <c>TryReserve</c> atomically adds the pending
-    /// key a nested create must see before the host saves; <c>Record</c> is the shim
-    /// that does the same add; <c>Release</c> drops a pending key this invocation
-    /// replaced. The persisted unique index is the authority, so a saved row is left
-    /// for the host to reject at commit.
+    /// queries the mapped <c>DbSet</c>; <c>TryReserve</c> checks existence and adds the pending
+    /// key a nested create must see before the host saves; <c>Record</c> records a committed
+    /// action reservation; <c>Release</c> drops a pending key this invocation replaced. The
+    /// persisted unique index is the authority, so a saved row is left for the host to reject at commit.
+    /// Unknown entities and properties fail closed with <see cref="ArgumentException"/>.
     /// </summary>
     private static FieldDefinitionNode PendingKeysField() =>
         new("_pendingKeys",
@@ -26,6 +26,61 @@ public sealed partial class DbContextGenerator {
             DefaultValue: new New(new NamedTypeReference("HashSet", TypeArguments: [TypeReference.To(typeof(string))])),
             IsReadOnly: true,
             AccessModifier: AccessModifier.Private);
+
+    private string QualifiedEntityName(StorageEntity store) => $"{_domain.Name}.{store.Name}";
+
+    private static Node AddText(Node left, Node right) => new Poly.AbstractSyntax.Nodes.Add(left, right);
+
+    private static Node UnknownPropertyMessage(Node propertyParam, StorageEntity store) =>
+        AddText(
+            AddText(new Constant("Unknown unique property '"), propertyParam),
+            new Constant($"' on entity '{store.Name}'."));
+
+    private static Node UnknownEntityMessage(Node entityParam) =>
+        AddText(AddText(new Constant("Unknown entity '"), entityParam), new Constant("'."));
+
+    private static Node ArgumentExceptionCall(Node message, string paramName) =>
+        new New(new NamedTypeReference("ArgumentException"), message, new Constant(paramName));
+
+    private MethodDefinitionNode ValidateKeyMethod() {
+        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
+        var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
+        var nodes = new List<Node> {
+            new IfStatement(
+                new Equal(entityParam, new Constant(null)),
+                new Block([ThrowStatementFor(new NamedTypeReference("ArgumentNullException"), new Constant("entity"))])),
+            new IfStatement(
+                new Equal(propertyParam, new Constant(null)),
+                new Block([ThrowStatementFor(new NamedTypeReference("ArgumentNullException"), new Constant("property"))])),
+        };
+        foreach (var store in _storageModel.Entities.OrderBy(e => e.Name, StringComparer.Ordinal)) {
+            var body = new List<Node>();
+            var unique = store.Columns.Where(c => c.IsUnique).OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
+            foreach (var column in unique) {
+                body.Add(new IfStatement(
+                    new Equal(propertyParam, new Constant(column.Name)),
+                    new Block([new Return()])));
+            }
+            body.Add(new ThrowStatement(ArgumentExceptionCall(
+                UnknownPropertyMessage(propertyParam, store),
+                "property")));
+            nodes.Add(new IfStatement(
+                new Equal(entityParam, new Constant(QualifiedEntityName(store))),
+                new Block(body)));
+        }
+        nodes.Add(new ThrowStatement(ArgumentExceptionCall(
+            UnknownEntityMessage(entityParam),
+            "entity")));
+        return new MethodDefinitionNode(
+            "ValidateKey",
+            new TypeReference("void"),
+            Parameters: [entityParam, propertyParam],
+            Body: new Block(nodes),
+            AccessModifier: AccessModifier.Private);
+    }
+
+    private static ThrowStatement ThrowStatementFor(Node exceptionType, Node argument) =>
+        new(new New(exceptionType, argument));
 
     private MethodDefinitionNode ExistsMethod() {
         var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
@@ -36,7 +91,8 @@ public sealed partial class DbContextGenerator {
                 new Invoke(
                     new Member(new Member(new ThisReference(), "_pendingKeys"), "Contains"),
                     PendingKey(entityParam, propertyParam, valueParam)),
-                new Block([new Return(new Constant(true))]))
+                new Block([new Return(new Constant(true))])),
+            new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
         };
 
         foreach (var store in _storageModel.Entities.OrderBy(e => e.Name, StringComparer.Ordinal)) {
@@ -44,8 +100,6 @@ public sealed partial class DbContextGenerator {
                 .Where(c => c.IsUnique)
                 .OrderBy(c => c.Name, StringComparer.Ordinal)
                 .ToList();
-            if (unique.Count == 0)
-                continue;
             var body = new List<Node>();
             foreach (var column in unique) {
                 var row = new Parameter("e");
@@ -60,13 +114,17 @@ public sealed partial class DbContextGenerator {
                     new Equal(propertyParam, new Constant(column.Name)),
                     new Block([new Return(any)])));
             }
-            body.Add(new Return(new Constant(false)));
+            body.Add(new ThrowStatement(ArgumentExceptionCall(
+                UnknownPropertyMessage(propertyParam, store),
+                "property")));
             nodes.Add(new IfStatement(
-                new Equal(entityParam, new Constant(store.Name)),
+                new Equal(entityParam, new Constant(QualifiedEntityName(store))),
                 new Block(body)));
         }
 
-        nodes.Add(new Return(new Constant(false)));
+        nodes.Add(new ThrowStatement(ArgumentExceptionCall(
+            UnknownEntityMessage(entityParam),
+            "entity")));
         return new MethodDefinitionNode(
             "Exists",
             TypeReference.To(typeof(bool)),
@@ -114,7 +172,7 @@ public sealed partial class DbContextGenerator {
         };
     }
 
-    private static MethodDefinitionNode TryReserveMethod() {
+    private MethodDefinitionNode TryReserveMethod() {
         var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
         var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
         var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
@@ -123,13 +181,17 @@ public sealed partial class DbContextGenerator {
             TypeReference.To(typeof(bool)),
             Parameters: [entityParam, propertyParam, valueParam],
             Body: new Block([
+                new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
+                new IfStatement(
+                    new Invoke(new Member(new ThisReference(), "Exists"), entityParam, propertyParam, valueParam),
+                    new Block([new Return(new Constant(false))])),
                 new Return(new Invoke(
                     new Member(new Member(new ThisReference(), "_pendingKeys"), "Add"),
                     PendingKey(entityParam, propertyParam, valueParam)))
             ]));
     }
 
-    private static MethodDefinitionNode RecordMethod() {
+    private MethodDefinitionNode RecordMethod() {
         var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
         var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
         var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
@@ -138,13 +200,14 @@ public sealed partial class DbContextGenerator {
             new TypeReference("void"),
             Parameters: [entityParam, propertyParam, valueParam],
             Body: new Block([
+                new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
                 new Invoke(
                     new Member(new Member(new ThisReference(), "_pendingKeys"), "Add"),
                     PendingKey(entityParam, propertyParam, valueParam))
             ]));
     }
 
-    private static MethodDefinitionNode ReleaseMethod() {
+    private MethodDefinitionNode ReleaseMethod() {
         var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
         var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
         var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
@@ -153,11 +216,20 @@ public sealed partial class DbContextGenerator {
             new TypeReference("void"),
             Parameters: [entityParam, propertyParam, valueParam],
             Body: new Block([
+                new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
                 new Invoke(
                     new Member(new Member(new ThisReference(), "_pendingKeys"), "Remove"),
                     PendingKey(entityParam, propertyParam, valueParam))
             ]));
     }
+
+    private MethodDefinitionNode ClearPendingKeysMethod() =>
+        new("ClearPendingKeys",
+            new TypeReference("void"),
+            Body: new Block([
+                new Invoke(new Member(new Member(new ThisReference(), "_pendingKeys"), "Clear")),
+            ]),
+            AccessModifier: AccessModifier.Private);
 
     // One encoding for the host and the simulator: the length-prefixed KeyCodec key.
     private static Node PendingKey(Node entity, Node property, Node value) =>

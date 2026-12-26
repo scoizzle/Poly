@@ -19,13 +19,12 @@ public class Order : IActionScoped
 {
     private List<OrderLine> _lines = new List<OrderLine>();
     private readonly IReadOnlyList<OrderLine> _linesView;
-    private Order(string reference, ServiceLevel level, string? tracking, Fulfillment.Customer? customer, IEnumerable<OrderLine>? lines)
+    private Order(string reference, ServiceLevel level, Fulfillment.Customer? customer)
     {
         this.Reference = reference;
         this.Level = level;
-        this.Tracking = tracking;
         this.Customer = customer;
-        this._lines = new List<OrderLine>(lines ?? new List<OrderLine>());
+        this._lines = new List<OrderLine>();
         this.CurrentStage = OrderStage.Draft;
         this._linesView = this._lines.AsReadOnly();
     }
@@ -118,11 +117,13 @@ public class Order : IActionScoped
     }
     private DomainResult __BodyOfAddLine(StockItem item, long quantity)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'AddLine' requires stage 'Draft' on entity 'Order'.", "Order.AddLine", "Draft"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfSubtotalInRange();
             if (!policyResult.IsSuccess)
             {
@@ -134,6 +135,7 @@ public class Order : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfDiscountInRange();
             if (!policyResult.IsSuccess)
             {
@@ -145,6 +147,7 @@ public class Order : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfTotalInRange();
             if (!policyResult.IsSuccess)
             {
@@ -168,6 +171,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfSubtotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -179,6 +183,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfDiscountInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -190,6 +195,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -204,6 +210,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTrackingValid();
                 if (!policyResult.IsSuccess)
                 {
@@ -244,11 +251,13 @@ public class Order : IActionScoped
     private DomainResult __BodyOfReprice()
     {
         decimal __match6 = default(decimal);
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reprice' requires stage 'Draft' on entity 'Order'.", "Order.Reprice", "Draft"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfSubtotalInRange();
             if (!policyResult.IsSuccess)
             {
@@ -260,6 +269,7 @@ public class Order : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfDiscountInRange();
             if (!policyResult.IsSuccess)
             {
@@ -271,6 +281,7 @@ public class Order : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfTotalInRange();
             if (!policyResult.IsSuccess)
             {
@@ -348,6 +359,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfSubtotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -359,6 +371,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfDiscountInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -370,6 +383,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -384,6 +398,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTrackingValid();
                 if (!policyResult.IsSuccess)
                 {
@@ -423,11 +438,13 @@ public class Order : IActionScoped
     }
     private DomainResult __BodyOfSubmit()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Submit' requires stage 'Draft' on entity 'Order'.", "Order.Submit", "Draft"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasLines();
             if (!policyResult.IsSuccess)
             {
@@ -439,6 +456,7 @@ public class Order : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfWithinCredit();
             if (!policyResult.IsSuccess)
             {
@@ -450,6 +468,7 @@ public class Order : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfSubtotalInRange();
             if (!policyResult.IsSuccess)
             {
@@ -461,6 +480,7 @@ public class Order : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfDiscountInRange();
             if (!policyResult.IsSuccess)
             {
@@ -472,6 +492,7 @@ public class Order : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfTotalInRange();
             if (!policyResult.IsSuccess)
             {
@@ -504,6 +525,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfSubtotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -515,6 +537,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfDiscountInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -526,6 +549,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -540,6 +564,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTrackingValid();
                 if (!policyResult.IsSuccess)
                 {
@@ -579,6 +604,7 @@ public class Order : IActionScoped
     }
     private DomainResult __BodyOfShip(string tracking)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Allocated)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Allocated' on entity 'Order'.", "Order.Ship", "Allocated"));
@@ -597,6 +623,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfSubtotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -608,6 +635,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfDiscountInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -619,6 +647,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -633,6 +662,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTrackingValid();
                 if (!policyResult.IsSuccess)
                 {
@@ -672,6 +702,7 @@ public class Order : IActionScoped
     }
     private DomainResult __BodyOfCancel()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Allocated)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Cancel' requires stage 'Allocated' on entity 'Order'.", "Order.Cancel", "Allocated"));
@@ -698,6 +729,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfSubtotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -709,6 +741,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfDiscountInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -720,6 +753,7 @@ public class Order : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTotalInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -734,6 +768,7 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfTrackingValid();
                 if (!policyResult.IsSuccess)
                 {
@@ -813,13 +848,13 @@ public class Order : IActionScoped
         }
         return DomainResult.Success();
     }
-    public static DomainResult<Order> Create(string? reference = default, ServiceLevel? level = default, string? tracking = default, Fulfillment.Customer? customer = default, IEnumerable<OrderLine>? lines = default)
+    public static DomainResult<Order> Create(string? reference = default, ServiceLevel? level = default, Fulfillment.Customer? customer = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Order.__BodyOfCreate(reference, level, tracking, customer, lines);
+            var __result = Order.__BodyOfCreate(reference, level, customer);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -836,7 +871,7 @@ public class Order : IActionScoped
             }
         }
     }
-    private static DomainResult<Order> __BodyOfCreate(string? reference, ServiceLevel? level, string? tracking, Fulfillment.Customer? customer, IEnumerable<OrderLine>? lines)
+    private static DomainResult<Order> __BodyOfCreate(string? reference, ServiceLevel? level, Fulfillment.Customer? customer)
     {
         if (reference == null)
         {
@@ -861,17 +896,7 @@ public class Order : IActionScoped
             return DomainResult<Order>.Failure(DomainFailure.Required("'customer' is required.", "Order.customer"));
         }
         var __customer = customer;
-        if (lines != null)
-        {
-            foreach (var __linesElement in lines)
-            {
-                if (__linesElement == null)
-                {
-                    return DomainResult<Order>.Failure(DomainFailure.Required("'lines' contains a null element.", "Order.lines"));
-                }
-            }
-        }
-        var __created = new Order(__reference, __level, tracking, __customer, lines);
+        var __created = new Order(__reference, __level, __customer);
         ActionScope.Create(__created, "Order");
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
@@ -926,17 +951,6 @@ public class Order : IActionScoped
                 {
                     return DomainResult<Order>.Failure(DomainFailure.Policy("'Create' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Create", "TrackingValid"));
                 }
-            }
-        }
-        if (lines != null)
-        {
-            foreach (var __child in lines)
-            {
-                if (__child.Order != null && __child.Order != __created)
-                {
-                    return DomainResult<Order>.Failure(DomainFailure.Link("Cannot add a link on 'lines': the child's 'order' is already set to another owner.", "Order.lines"));
-                }
-                __child.AttachOrder(__created);
             }
         }
         return DomainResult<Order>.Success(__created);

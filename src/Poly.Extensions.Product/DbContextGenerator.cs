@@ -222,13 +222,16 @@ public sealed partial class DbContextGenerator {
             usings.Add("System.Collections.Generic");
         }
         if (_implementsStoragePort) {
+            usings.Add("System");
             usings.Add("System.Collections.Generic");
             usings.Add("System.Linq");
             fields.Insert(0, PendingKeysField());
+            methods.Add(ValidateKeyMethod());
             methods.Add(ExistsMethod());
             methods.Add(TryReserveMethod());
             methods.Add(RecordMethod());
             methods.Add(ReleaseMethod());
+            methods.Add(ClearPendingKeysMethod());
             interfaces = [new NamedTypeReference("IStoragePort", "Poly.Runtime")];
         }
         usings = usings.Distinct(StringComparer.Ordinal).ToList();
@@ -307,7 +310,7 @@ public sealed partial class DbContextGenerator {
         var peekTouched = new Assignment(
             touchedVar,
             new Invoke(
-                new Member(new TypeReference("Poly.Runtime.ActionScope"), "PeekTouched"),
+                new Member(new TypeReference("Poly.Runtime.ActionScope"), "PeekVersion"),
                 new Member(entryParam, "Entity")));
         var modified = new Equal(
             new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Modified"));
@@ -440,18 +443,37 @@ public sealed partial class DbContextGenerator {
     private MethodDefinitionNode SaveChangesMethod() {
         var acceptParam = new Parameter("acceptAllChangesOnSuccess", TypeReference.To(typeof(bool)));
         var saved = new Variable("saved");
+        var baseSave = new Assignment(saved, new Invoke(
+            new Member(new BaseConstructorInvocationNode([]), "SaveChanges"),
+            new Parameter("acceptAllChangesOnSuccess")));
+        var bodyNodes = new List<Node>();
+        if (_implementsStoragePort) {
+            // BumpVersions can throw before the save reaches the database; pending keys must still be
+            // cleared for a same-context retry (#1589). ClearTouchedMarkers stays success-only (#1579/#1580).
+            var inner = new List<Node> {
+                baseSave,
+                new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")),
+                new Return(saved),
+            };
+            bodyNodes.Add(new Assignment(saved, new Constant(0)));
+            bodyNodes.Add(new TryCatchFinally(
+                new Block([
+                    new Invoke(new Member(new ThisReference(), "BumpVersions")),
+                    new Block(inner),
+                ]),
+                FinallyBlock: new Block([new Invoke(new Member(new ThisReference(), "ClearPendingKeys"))])));
+        }
+        else {
+            bodyNodes.Add(new Invoke(new Member(new ThisReference(), "BumpVersions")));
+            bodyNodes.Add(baseSave);
+            bodyNodes.Add(new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")));
+            bodyNodes.Add(new Return(saved));
+        }
         return new MethodDefinitionNode(
             "SaveChanges",
             TypeReference.To(typeof(int)),
             Parameters: [acceptParam],
-            Body: new Block([
-                new Invoke(new Member(new ThisReference(), "BumpVersions")),
-                new Assignment(saved, new Invoke(
-                    new Member(new BaseConstructorInvocationNode([]), "SaveChanges"),
-                    new Parameter("acceptAllChangesOnSuccess"))),
-                new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")),
-                new Return(saved),
-            ], [saved]),
+            Body: new Block(bodyNodes, [saved]),
             IsOverride: true);
     }
 
@@ -466,20 +488,37 @@ public sealed partial class DbContextGenerator {
             new NamedTypeReference("CancellationToken"),
             new Default());
         var saved = new Variable("saved");
+        var baseSave = new Assignment(saved, new Await(new Invoke(
+            new Member(new BaseConstructorInvocationNode([]), "SaveChangesAsync"),
+            new Parameter("acceptAllChangesOnSuccess"),
+            new Parameter("cancellationToken"))));
+        var bodyNodes = new List<Node>();
+        if (_implementsStoragePort) {
+            var inner = new List<Node> {
+                baseSave,
+                new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")),
+                new Return(saved),
+            };
+            bodyNodes.Add(new Assignment(saved, new Constant(0)));
+            bodyNodes.Add(new TryCatchFinally(
+                new Block([
+                    new Invoke(new Member(new ThisReference(), "BumpVersions")),
+                    new Block(inner),
+                ]),
+                FinallyBlock: new Block([new Invoke(new Member(new ThisReference(), "ClearPendingKeys"))])));
+        }
+        else {
+            bodyNodes.Add(new Invoke(new Member(new ThisReference(), "BumpVersions")));
+            bodyNodes.Add(baseSave);
+            bodyNodes.Add(new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")));
+            bodyNodes.Add(new Return(saved));
+        }
         return new MethodDefinitionNode(
             "SaveChangesAsync",
             new NamedTypeReference("Task",
                 TypeArguments: [TypeReference.To(typeof(int))]),
             Parameters: [acceptParam, cancellationParam],
-            Body: new Block([
-                new Invoke(new Member(new ThisReference(), "BumpVersions")),
-                new Assignment(saved, new Await(new Invoke(
-                    new Member(new BaseConstructorInvocationNode([]), "SaveChangesAsync"),
-                    new Parameter("acceptAllChangesOnSuccess"),
-                    new Parameter("cancellationToken")))),
-                new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")),
-                new Return(saved),
-            ], [saved]),
+            Body: new Block(bodyNodes, [saved]),
             IsOverride: true,
             IsAsync: true);
     }

@@ -55,6 +55,7 @@ internal class Folio : IActionScoped
     }
     private DomainResult __BodyOfPostRoomNight(decimal amount)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FolioStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'PostRoomNight' requires stage 'Open' on entity 'Folio'.", "Folio.PostRoomNight", "Open"));
@@ -103,6 +104,7 @@ internal class Folio : IActionScoped
     }
     private DomainResult __BodyOfPostCharge(long amount)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FolioStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'PostCharge' requires stage 'Open' on entity 'Folio'.", "Folio.PostCharge", "Open"));
@@ -151,11 +153,13 @@ internal class Folio : IActionScoped
     }
     private DomainResult __BodyOfSettle()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FolioStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasBalance();
             if (!policyResult.IsSuccess)
             {
@@ -196,11 +200,13 @@ internal class Folio : IActionScoped
     }
     private DomainResult __BodyOfCloseEmpty()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FolioStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfIsSettled();
             if (!policyResult.IsSuccess)
             {

@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -230,7 +231,7 @@ internal class CrmDbContext : DbContext, IStoragePort
             {
                 continue;
             }
-            var touched = ActionScope.PeekTouched(entry.Entity);
+            var touched = ActionScope.PeekVersion(entry.Entity);
             var @required = ActionScope.RequiredCollections(entry.Entity);
             if (entry.State != EntityState.Added)
             {
@@ -273,17 +274,37 @@ internal class CrmDbContext : DbContext, IStoragePort
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        this.BumpVersions();
-        var saved = base.SaveChanges(acceptAllChangesOnSuccess);
-        this.ClearTouchedMarkers();
-        return saved;
+        var saved = 0;
+        try
+        {
+            this.BumpVersions();
+            {
+                saved = base.SaveChanges(acceptAllChangesOnSuccess);
+                this.ClearTouchedMarkers();
+                return saved;
+            }
+        }
+        finally
+        {
+            this.ClearPendingKeys();
+        }
     }
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        this.BumpVersions();
-        var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        this.ClearTouchedMarkers();
-        return saved;
+        var saved = 0;
+        try
+        {
+            this.BumpVersions();
+            {
+                saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+                this.ClearTouchedMarkers();
+                return saved;
+            }
+        }
+        finally
+        {
+            this.ClearPendingKeys();
+        }
     }
     private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
     {
@@ -314,45 +335,170 @@ internal class CrmDbContext : DbContext, IStoragePort
             break;
         }
     }
+    private void ValidateKey(string entity, string property)
+    {
+        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
+        ArgumentNullException.ThrowIfNull(property, nameof(property));
+        if (entity == "Crm.Account")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Account'.", "property");
+        }
+        if (entity == "Crm.Activity")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Activity'.", "property");
+        }
+        if (entity == "Crm.Campaign")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Campaign'.", "property");
+        }
+        if (entity == "Crm.CampaignMember")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'CampaignMember'.", "property");
+        }
+        if (entity == "Crm.Contact")
+        {
+            if (property == "Email")
+            {
+                return;
+            }
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Contact'.", "property");
+        }
+        if (entity == "Crm.Lead")
+        {
+            if (property == "Email")
+            {
+                return;
+            }
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Lead'.", "property");
+        }
+        if (entity == "Crm.Line")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Line'.", "property");
+        }
+        if (entity == "Crm.Opportunity")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Opportunity'.", "property");
+        }
+        if (entity == "Crm.Product")
+        {
+            if (property == "Sku")
+            {
+                return;
+            }
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Product'.", "property");
+        }
+        if (entity == "Crm.Quote")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Quote'.", "property");
+        }
+        if (entity == "Crm.QuoteLine")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'QuoteLine'.", "property");
+        }
+        if (entity == "Crm.Site")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Site'.", "property");
+        }
+        if (entity == "Crm.Ticket")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Ticket'.", "property");
+        }
+        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
+    }
     public bool Exists(string entity, string property, string value)
     {
         if (this._pendingKeys.Contains(KeyCodec.Canonical(entity, property, value)))
         {
             return true;
         }
-        if (entity == "Contact")
+        this.ValidateKey(entity, property);
+        if (entity == "Crm.Account")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Account'.", "property");
+        }
+        if (entity == "Crm.Activity")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Activity'.", "property");
+        }
+        if (entity == "Crm.Campaign")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Campaign'.", "property");
+        }
+        if (entity == "Crm.CampaignMember")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'CampaignMember'.", "property");
+        }
+        if (entity == "Crm.Contact")
         {
             if (property == "Email")
             {
                 return this.Contacts.Any(e => e.Email == value);
             }
-            return false;
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Contact'.", "property");
         }
-        if (entity == "Lead")
+        if (entity == "Crm.Lead")
         {
             if (property == "Email")
             {
                 return this.Leads.Any(e => e.Email == value);
             }
-            return false;
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Lead'.", "property");
         }
-        if (entity == "Product")
+        if (entity == "Crm.Line")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Line'.", "property");
+        }
+        if (entity == "Crm.Opportunity")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Opportunity'.", "property");
+        }
+        if (entity == "Crm.Product")
         {
             if (property == "Sku")
             {
                 return this.Products.Any(e => e.Sku == value);
             }
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Product'.", "property");
+        }
+        if (entity == "Crm.Quote")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Quote'.", "property");
+        }
+        if (entity == "Crm.QuoteLine")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'QuoteLine'.", "property");
+        }
+        if (entity == "Crm.Site")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Site'.", "property");
+        }
+        if (entity == "Crm.Ticket")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Ticket'.", "property");
+        }
+        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
+    }
+    public bool TryReserve(string entity, string property, string value)
+    {
+        this.ValidateKey(entity, property);
+        if (this.Exists(entity, property, value))
+        {
             return false;
         }
-        return false;
+        return this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     }
-    public bool TryReserve(string entity, string property, string value) => this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     public void Record(string entity, string property, string value)
     {
+        this.ValidateKey(entity, property);
         this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     }
     public void Release(string entity, string property, string value)
     {
+        this.ValidateKey(entity, property);
         this._pendingKeys.Remove(KeyCodec.Canonical(entity, property, value));
+    }
+    private void ClearPendingKeys()
+    {
+        this._pendingKeys.Clear();
     }
 }

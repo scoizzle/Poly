@@ -37,16 +37,16 @@ internal class Opportunity : IActionScoped
         this._linesView = this._lines.AsReadOnly();
         this._quotesView = this._quotes.AsReadOnly();
     }
-    private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Account? account, Crm.Contact? contact, IEnumerable<Activity>? activities, IEnumerable<Line>? lines, IEnumerable<Quote>? quotes)
+    private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Account? account, Crm.Contact? contact)
     {
         this.Title = title;
         this.Amount = amount;
         this.CloseBy = closeBy;
         this.Account = account;
         this.Contact = contact;
-        this._activities = new List<Activity>(activities ?? new List<Activity>());
-        this._lines = new List<Line>(lines ?? new List<Line>());
-        this._quotes = new List<Quote>(quotes ?? new List<Quote>());
+        this._activities = new List<Activity>();
+        this._lines = new List<Line>();
+        this._quotes = new List<Quote>();
         this.CurrentStage = OpportunityStage.Qualify;
         this._activitiesView = this._activities.AsReadOnly();
         this._linesView = this._lines.AsReadOnly();
@@ -189,7 +189,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult<Quote> __BodyOfCreateQuotes(string? title, decimal? amount)
     {
-        var __quoteResult = Quote.Create(title, amount, this, new List<QuoteLine>());
+        var __quoteResult = Quote.Create(title, amount, this);
         if (!__quoteResult.IsSuccess)
         {
             return DomainResult<Quote>.Failure(__quoteResult.Error!);
@@ -271,6 +271,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult __BodyOfPropose()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Qualify)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Propose' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.Propose", "Qualify"));
@@ -310,6 +311,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult __BodyOfLose()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
             this.CurrentStage = OpportunityStage.Lost;
@@ -349,6 +351,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult<Activity> __BodyOfLog(string subject)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
             var __create0 = this.CreateActivities(subject);
@@ -387,6 +390,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult<Line> __BodyOfAddLine(Product sku, long qty)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
             var __arithLeft2 = this.Amount;
@@ -447,6 +451,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult<Quote> __BodyOfQuoteDeal()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Qualify)
         {
             return DomainResult<Quote>.Failure(DomainFailure.Stage("'QuoteDeal' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.QuoteDeal", "Qualify"));
@@ -485,11 +490,13 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult __BodyOfCommit()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Propose)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Commit' requires stage 'Propose' on entity 'Opportunity'.", "Opportunity.Commit", "Propose"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasLines();
             if (!policyResult.IsSuccess)
             {
@@ -530,6 +537,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult __BodyOfWin()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Commit)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Win' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Win", "Commit"));
@@ -577,6 +585,7 @@ internal class Opportunity : IActionScoped
         {
             return DomainResult.Failure(DomainFailure.Required("'Currency' is required.", "request.Currency"));
         }
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Commit)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Capture' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Capture", "Commit"));
@@ -792,13 +801,13 @@ internal class Opportunity : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Opportunity> Create(string? title = default, decimal? amount = default, DateOnly? closeBy = default, Crm.Account? account = default, Crm.Contact? contact = default, IEnumerable<Activity>? activities = default, IEnumerable<Line>? lines = default, IEnumerable<Quote>? quotes = default)
+    internal static DomainResult<Opportunity> Create(string? title = default, decimal? amount = default, DateOnly? closeBy = default, Crm.Account? account = default, Crm.Contact? contact = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Opportunity.__BodyOfCreate(title, amount, closeBy, account, contact, activities, lines, quotes);
+            var __result = Opportunity.__BodyOfCreate(title, amount, closeBy, account, contact);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -815,7 +824,7 @@ internal class Opportunity : IActionScoped
             }
         }
     }
-    private static DomainResult<Opportunity> __BodyOfCreate(string? title, decimal? amount, DateOnly? closeBy, Crm.Account? account, Crm.Contact? contact, IEnumerable<Activity>? activities, IEnumerable<Line>? lines, IEnumerable<Quote>? quotes)
+    private static DomainResult<Opportunity> __BodyOfCreate(string? title, decimal? amount, DateOnly? closeBy, Crm.Account? account, Crm.Contact? contact)
     {
         if (title == null)
         {
@@ -841,37 +850,7 @@ internal class Opportunity : IActionScoped
             return DomainResult<Opportunity>.Failure(DomainFailure.Required("'account' is required.", "Opportunity.account"));
         }
         var __account = account;
-        if (activities != null)
-        {
-            foreach (var __activitiesElement in activities)
-            {
-                if (__activitiesElement == null)
-                {
-                    return DomainResult<Opportunity>.Failure(DomainFailure.Required("'activities' contains a null element.", "Opportunity.activities"));
-                }
-            }
-        }
-        if (lines != null)
-        {
-            foreach (var __linesElement in lines)
-            {
-                if (__linesElement == null)
-                {
-                    return DomainResult<Opportunity>.Failure(DomainFailure.Required("'lines' contains a null element.", "Opportunity.lines"));
-                }
-            }
-        }
-        if (quotes != null)
-        {
-            foreach (var __quotesElement in quotes)
-            {
-                if (__quotesElement == null)
-                {
-                    return DomainResult<Opportunity>.Failure(DomainFailure.Required("'quotes' contains a null element.", "Opportunity.quotes"));
-                }
-            }
-        }
-        var __created = new Opportunity(__title, __amount, __closeBy, __account, contact, activities, lines, quotes);
+        var __created = new Opportunity(__title, __amount, __closeBy, __account, contact);
         ActionScope.Create(__created, "Opportunity");
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
@@ -884,39 +863,6 @@ internal class Opportunity : IActionScoped
             if (!__attach.IsSuccess)
             {
                 return DomainResult<Opportunity>.Failure(__attach.Error!);
-            }
-        }
-        if (activities != null)
-        {
-            foreach (var __child in activities)
-            {
-                if (__child.Opportunity != null && __child.Opportunity != __created)
-                {
-                    return DomainResult<Opportunity>.Failure(DomainFailure.Link("Cannot add a link on 'activities': the child's 'opportunity' is already set to another owner.", "Opportunity.activities"));
-                }
-                __child.AttachOpportunity(__created);
-            }
-        }
-        if (lines != null)
-        {
-            foreach (var __child in lines)
-            {
-                if (__child.Opportunity != null && __child.Opportunity != __created)
-                {
-                    return DomainResult<Opportunity>.Failure(DomainFailure.Link("Cannot add a link on 'lines': the child's 'opportunity' is already set to another owner.", "Opportunity.lines"));
-                }
-                __child.AttachOpportunity(__created);
-            }
-        }
-        if (quotes != null)
-        {
-            foreach (var __child in quotes)
-            {
-                if (__child.Opportunity != null && __child.Opportunity != __created)
-                {
-                    return DomainResult<Opportunity>.Failure(DomainFailure.Link("Cannot add a link on 'quotes': the child's 'opportunity' is already set to another owner.", "Opportunity.quotes"));
-                }
-                __child.AttachOpportunity(__created);
             }
         }
         return DomainResult<Opportunity>.Success(__created);

@@ -75,11 +75,13 @@ internal class Enrollment : IActionScoped
     }
     private DomainResult __BodyOfConfirm()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EnrollmentStage.Pending)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Confirm", "Pending"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfSectionFull();
             if (!policyResult.IsSuccess)
             {
@@ -125,6 +127,7 @@ internal class Enrollment : IActionScoped
     }
     private DomainResult __BodyOfWithdraw()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EnrollmentStage.Pending)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Withdraw", "Pending"));
@@ -163,6 +166,7 @@ internal class Enrollment : IActionScoped
     }
     private DomainResult __BodyOfRecordGrade(long score)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
             return DomainResult.Failure(DomainFailure.Stage("'RecordGrade' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.RecordGrade", "Registered"));
@@ -212,6 +216,7 @@ internal class Enrollment : IActionScoped
     }
     private DomainResult __BodyOfComplete()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Complete", "Registered"));
@@ -250,6 +255,7 @@ internal class Enrollment : IActionScoped
     }
     private DomainResult __BodyOfDrop()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Drop' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Drop", "Registered"));

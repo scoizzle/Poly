@@ -52,6 +52,7 @@ public sealed partial class ModuleInstanceExecutor {
                         slotType, property?.Type.TypeName, raw, label,
                         $"{entityName}.{propertyName}", namedTypeFailure: supplied);
                 }
+                var collectionValues = new List<(Relationship Nav, object? Raw)>();
                 foreach (var key in values.Keys) {
                     if (known.Contains(key))
                         continue;
@@ -72,6 +73,14 @@ public sealed partial class ModuleInstanceExecutor {
                             $"Property '{declared.Name}' for entity '{entityName}' is minted at create by "
                             + "'prefixed(...)', so it cannot be supplied at create; omit it.",
                             $"{entityName}.{declared.Name}");
+                    // Collection navigations are linked after creation (the public factory starts them empty).
+                    var nav = entity.Navigations.FirstOrDefault(n =>
+                        string.Equals(n.Name, key, StringComparison.OrdinalIgnoreCase)
+                        && n.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany);
+                    if (nav is not null) {
+                        collectionValues.Add((nav, values[key]));
+                        continue;
+                    }
                     throw HostArgument($"Unknown property '{key}' for entity '{entityName}'.",
                         $"{entityName}.{key}");
                 }
@@ -87,6 +96,23 @@ public sealed partial class ModuleInstanceExecutor {
                     throw new InvalidOperationException($"Create on '{entityName}' did not return a dictionary instance.");
 
                 var instance = Register(entityName, bag);
+                foreach (var (nav, raw) in collectionValues) {
+                    if (raw is null)
+                        continue;
+                    var resolved = ResolveEntityValue(
+                        nav.Target.TypeName, true, raw,
+                        $"Relationship '{nav.Name}'", $"{entityName}.{nav.Name}");
+                    foreach (var itemBag in (List<object>)resolved!) {
+                        if (itemBag is not IDictionary<string, object?> childBag
+                            || !_byBag.TryGetValue(childBag, out var target))
+                            throw HostArgument(
+                                $"Relationship '{nav.Name}': instance of '{nav.Target.TypeName}' not found.",
+                                $"{entityName}.{nav.Name}");
+                        var linked = Link(nav.Name, instance, target);
+                        if (!linked.Succeeded)
+                            return linked;
+                    }
+                }
                 return ModuleOutcome.Ok(instance, AdoptCreatedChildren());
             }, constraintThrows: true);
         }

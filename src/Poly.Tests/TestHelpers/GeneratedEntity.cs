@@ -19,9 +19,42 @@ public static class GeneratedEntity {
             .Where(method => method.Name == "Create")
             .OrderByDescending(method => method.GetParameters().Length)
             .First();
-        var result = create.Invoke(null, Bind(create.GetParameters(), model.Db, arguments))!;
+        var parameters = create.GetParameters();
+        var result = create.Invoke(null, Bind(parameters, model.Db, arguments))!;
         RequireSuccess(result, $"{entityName}.Create");
-        return result.GetType().GetProperty("Value")!.GetValue(result)!;
+        var created = result.GetType().GetProperty("Value")!.GetValue(result)!;
+        foreach (var (name, value) in arguments) {
+            if (value is null
+                || parameters.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+                continue;
+            ApplyExtra(created, name, value);
+        }
+        return created;
+    }
+
+    private static void ApplyExtra(object instance, string name, object value) {
+        var type = instance.GetType();
+        var attachName = "Attach" + char.ToUpperInvariant(name[0]) + name[1..];
+        var attach = type.GetMethods(AnyInstance)
+            .FirstOrDefault(method => method.Name == attachName && method.GetParameters().Length == 1);
+        var items = value is IEnumerable and not string
+            ? ((IEnumerable)value).Cast<object?>().ToArray()
+            : [value];
+        if (attach is null) {
+            var property = type.GetProperty(name, AnyInstance | BindingFlags.IgnoreCase);
+            var setter = property?.GetSetMethod(nonPublic: true);
+            if (setter is not null)
+                setter.Invoke(instance, [value]);
+            return;
+        }
+        var parameterType = attach.GetParameters()[0].ParameterType;
+        foreach (var item in items) {
+            if (item is null)
+                continue;
+            var applied = attach.Invoke(instance, [PrintedSupport.AdaptArgument(parameterType, item)]);
+            if (applied is not null)
+                RequireSuccess(applied, $"{type.Name}.{attachName}");
+        }
     }
 
     public static object Invoke(EfModel model, object entity, string actionName,

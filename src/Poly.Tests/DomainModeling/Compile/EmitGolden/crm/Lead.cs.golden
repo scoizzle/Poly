@@ -60,11 +60,13 @@ internal class Lead : IActionScoped
     }
     private DomainResult __BodyOfConvert()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LeadStage.New)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasAccount();
             if (!policyResult.IsSuccess)
             {
@@ -104,6 +106,7 @@ internal class Lead : IActionScoped
     }
     private DomainResult __BodyOfDisqualify()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LeadStage.New)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New"));
@@ -167,7 +170,7 @@ internal class Lead : IActionScoped
         }
         var __created = new Lead(__name, __email, __company, account);
         ActionScope.Create(__created, "Lead");
-        db.Record("Lead", "Email", __email);
+        ActionScope.Record(db, "Crm.Lead", "Email", __email);
         return DomainResult<Lead>.Success(__created);
     }
     private DomainResult EnsureUnique(string propertyName, object value)
@@ -201,5 +204,5 @@ internal class Lead : IActionScoped
         this.Account = (Crm.Account?)__saved[3];
         this.CurrentStage = (LeadStage)__saved[4]!;
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Lead", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Crm.Lead", "Email", email);
 }

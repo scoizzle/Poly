@@ -98,12 +98,28 @@ public sealed partial class DomainModuleLowering {
         var policyFailure = failureReturn(new FailureLowering.Spec(
             FailureKind.Policy, new Constant(refusalMessage), elementPath, policyName));
         Node violation = negated ? new Member(result, "Value") : new Syntactic.Not(new Member(result, "Value"));
-        return new Block([
-            new Assignment(result, new Invoke(new Member(subject, PolicyResultMethodName(policyName)))),
-            new IfStatement(new Syntactic.Not(new Member(result, "IsSuccess")),
-                new Block([FailureLowering.PropagateWithPath(resultType, result, elementPath)])),
-            new IfStatement(violation, new Block([policyFailure])),
-        ], [result]);
+        var body = new List<Node>();
+        // A guard over the entity's own state serialises concurrent writers on an untouched root (#1590).
+        if (subject is ThisReference)
+            body.Add(ActionScopeCall("RequireVersion", subject));
+        body.Add(new Assignment(result, new Invoke(new Member(subject, PolicyResultMethodName(policyName)))));
+        body.Add(new IfStatement(new Syntactic.Not(new Member(result, "IsSuccess")),
+            new Block([FailureLowering.PropagateWithPath(resultType, result, elementPath)])));
+        body.Add(new IfStatement(violation, new Block([policyFailure])));
+        return new Block(body, [result]);
+    }
+
+    private static bool ReadsSubjectState(IEnumerable<Node> nodes) =>
+        nodes.Any(ReadsSubjectState);
+
+    private static bool ReadsSubjectState(Node node) {
+        if (node is Member { Value: ThisReference })
+            return true;
+        foreach (var child in node.Children) {
+            if (child is not null && ReadsSubjectState(child))
+                return true;
+        }
+        return false;
     }
 
     /// <summary>
@@ -169,6 +185,8 @@ public sealed partial class DomainModuleLowering {
         // Emit stage guard for stage-scoped actions.
         // Returns DomainResult[<T>].Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"))
         if (sourceStageName is not null && stageEnumTypeName is not null) {
+            // The stage gate reads CurrentStage: a concurrent transition must collide with the action (#1590).
+            nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
             nodes.Add(new IfStatement(
                 new NotEqual(
                     new Member(new ThisReference(), "CurrentStage"),
@@ -194,6 +212,9 @@ public sealed partial class DomainModuleLowering {
                 var guardText = StructuralExpressionPrinter.PrintExpression(policy.Expression);
                 var lowered = LowerInlineGuard(
                     policy.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardText);
+                if (lowered.Statements.Any(node => ReadsSubjectState(node))
+                    || ReadsSubjectState(lowered.Value))
+                    nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
                 nodes.AddRange(lowered.Statements);
                 locals.AddRange(lowered.Variables);
                 nodes.Add(new IfStatement(

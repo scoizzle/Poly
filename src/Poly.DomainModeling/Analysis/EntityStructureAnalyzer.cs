@@ -280,15 +280,19 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
 
     /// <summary>
     /// The entity's <c>Create</c> slots in member declaration order: every property that is not
-    /// definitely entry-assigned (the constructor's entry effects initialize those), and every
-    /// navigation.
+    /// definitely entry-assigned (the constructor's entry effects initialize those) and is not
+    /// action-derived (assigned only by effects, with no declared create default), and every
+    /// singular navigation. Collection navigations are owned by create-in actions (#526), so the
+    /// public factory starts them empty instead of accepting unvalidated children.
     /// </summary>
     private static IReadOnlyList<CreateSlot> ComputeCreateSlots(
         Entity entity, IReadOnlySet<string> entryAssigned) {
+        var actionAssigned = ComputeActionAssignedPropertyNames(entity);
         var slots = new List<CreateSlot>();
         foreach (var member in EntityDeclarationOrder.Members(entity)) {
             switch (member.Node) {
-                case Property prop when !entryAssigned.Contains(prop.Name):
+                case Property prop when !entryAssigned.Contains(prop.Name)
+                    && !IsActionDerived(prop, actionAssigned):
                     slots.Add(new CreateSlot(
                         prop.Name, SlotKindFor(prop), prop.Type, CreateSlotShape.Scalar,
                         prop.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault()));
@@ -296,15 +300,58 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
                 case Relationship rel: {
                         var isMany = rel.Cardinality is RelationshipCardinality.OneToMany
                             or RelationshipCardinality.ManyToMany;
+                        if (isMany)
+                            break;
                         slots.Add(new CreateSlot(
                             rel.Name, SlotKindFor(rel), rel.Target,
-                            isMany ? CreateSlotShape.Collection : CreateSlotShape.Reference,
+                            CreateSlotShape.Reference,
                             IsSelfNavigation: string.Equals(rel.Target.TypeName, entity.Name, StringComparison.Ordinal)));
                         break;
                     }
             }
         }
         return slots;
+    }
+
+    /// <summary>An optional property with no declared default that actions assign: action-derived state,
+    /// not a public create input (#526). Shared by slot selection and initializer fail-closed validation.</summary>
+    internal static bool IsActionDerived(Entity entity, Property property) =>
+        IsActionDerived(property, ComputeActionAssignedPropertyNames(entity));
+
+    private static bool IsActionDerived(Property property, IReadOnlySet<string> actionAssigned) =>
+        !IsRequired(property)
+        && !property.Constraints.Any(static c => c is DefaultValueConstraint)
+        && actionAssigned.Contains(property.Name);
+
+    /// <summary>Properties assigned by entity or stage action effects (not subscriptions or entry/exit blocks).</summary>
+    private static IReadOnlySet<string> ComputeActionAssignedPropertyNames(Entity entity) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        void Walk(IEnumerable<Effect> effects) {
+            foreach (var effect in effects) {
+                switch (effect) {
+                    case AssignEffect { Target: PropertyAccess property }:
+                        names.Add(property.Name);
+                        break;
+                    case CompositeEffect composite:
+                        Walk(composite.Effects);
+                        break;
+                    case ForEachEffect forEach:
+                        Walk(forEach.Body);
+                        break;
+                    case ConditionalEffect conditional:
+                        Walk(conditional.ThenEffects);
+                        if (conditional.ElseEffects is not null)
+                            Walk(conditional.ElseEffects);
+                        break;
+                }
+            }
+        }
+        foreach (var action in entity.Actions)
+            Walk(action.Effects);
+        foreach (var stage in entity.Stages)
+            foreach (var action in stage.Actions)
+                Walk(action.Effects);
+        return names;
     }
 
     /// <summary>

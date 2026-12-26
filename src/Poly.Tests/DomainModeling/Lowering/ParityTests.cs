@@ -1152,7 +1152,7 @@ public class ParityTests {
             }
             """;
         var outcomes = await ParityScenario.FromDsl(dsl, "ParityEntryTransitionMixed")
-            .AssertAgree(side => side.Create("Z", ("Tag", "t"), ("Note", ""), ("Log", "")));
+            .AssertAgree(side => side.Create("Z", ("Tag", "t")));
         await Assert.That(outcomes[0].Success).IsTrue();
         await Assert.That(outcomes[0].State["Stage"]).IsEqualTo("B");
         await Assert.That(outcomes[0].State["Note"]).IsEqualTo("before");

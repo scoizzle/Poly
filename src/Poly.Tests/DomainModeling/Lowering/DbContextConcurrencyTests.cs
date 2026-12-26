@@ -43,6 +43,63 @@ public class DbContextConcurrencyTests {
         }
         """;
 
+    private const string AppendOnlyFixture = """
+        domain Mcp
+        uses sqlite
+
+        Principal: entity {
+          Id: Text unique
+          decisions: many AuthDecision
+          Authorize: action (allowed: Boolean) {
+            create in decisions { Allowed: allowed }
+          }
+        }
+        AuthDecision: entity {
+          Allowed: Boolean
+        }
+
+        AuditLog: entity {
+          Id: Text unique
+          entries: many AuditEntry
+          Record: action (message: Text) {
+            create in entries { Message: message }
+          }
+        }
+        AuditEntry: entity {
+          Message: Text
+        }
+        """;
+
+    private const string StageGateFixture = """
+        domain Contracts
+        uses sqlite
+
+        Contract: entity {
+          Code: Text unique
+          claims: many Claim
+          InForce: stage {
+            FileClaim: action (amount: Number) require amount > 0 {
+              create in claims { Amount: amount }
+            }
+            Close: action { transition to Closed }
+          }
+          Closed: stage { }
+        }
+        Claim: entity {
+          Amount: Number
+        }
+        """;
+
+    private static EfModel SeedAppendOnly() {
+        var model = EfModel.Create(AppendOnlyFixture, "McpAppendOnly").EnsureSchema();
+        var principal = GeneratedEntity.Create(model, "Principal", ("Id", "p1"));
+        var log = GeneratedEntity.Create(model, "AuditLog", ("Id", "a1"));
+        model.Db.AddRange(principal, log);
+        model.Db.SaveChanges();
+        model.Db.ChangeTracker.Clear();
+        return model;
+    }
+
     private static long StateVersion(DbContext db, object entity) =>
         (long)db.Entry(entity).Property(DbContextGenerator.VersionProperty).CurrentValue!;
 
@@ -204,5 +261,67 @@ public class DbContextConcurrencyTests {
         await context.SaveChangesAsync();
         await Assert.That(StateVersion(context, loaded)).IsEqualTo(1L);
         await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 1")).IsEqualTo("1");
+    }
+
+    /// <summary>#1590: two concurrent append-only actions on the same aggregate root both save because neither
+    /// evaluated a collection guard over the root's state.</summary>
+    [Test]
+    public async Task TwoContexts_ConcurrentAppendOnlyActions_OnPrincipalAuthorize_BothSave() {
+        using var model = SeedAppendOnly();
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstPrincipal = GeneratedEntity.LoadWithInclude(model, first, "Principal", "Decisions");
+        var secondPrincipal = GeneratedEntity.LoadWithInclude(model, second, "Principal", "Decisions");
+
+        GeneratedEntity.Invoke(model, firstPrincipal, "Authorize", ("allowed", true));
+        GeneratedEntity.Invoke(model, secondPrincipal, "Authorize", ("allowed", false));
+
+        await first.SaveChangesAsync();
+        await second.SaveChangesAsync();
+
+        await Assert.That(Scalar(model, "SELECT Version FROM Principals")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM AuthDecisions")).IsEqualTo("2");
+    }
+
+    [Test]
+    public async Task TwoContexts_ConcurrentAppendOnlyActions_OnAuditLogRecord_BothSave() {
+        using var model = SeedAppendOnly();
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstLog = GeneratedEntity.LoadWithInclude(model, first, "AuditLog", "Entries");
+        var secondLog = GeneratedEntity.LoadWithInclude(model, second, "AuditLog", "Entries");
+
+        GeneratedEntity.Invoke(model, firstLog, "Record", ("message", "one"));
+        GeneratedEntity.Invoke(model, secondLog, "Record", ("message", "two"));
+
+        await first.SaveChangesAsync();
+        await second.SaveChangesAsync();
+
+        await Assert.That(Scalar(model, "SELECT Version FROM AuditLogs")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM AuditEntries")).IsEqualTo("2");
+    }
+
+    /// <summary>#1590: a stage-gated action reads CurrentStage, so a concurrent transition on the same root conflicts.</summary>
+    [Test]
+    public async Task TwoContexts_StageGatedAction_ConflictsWithConcurrentStageTransition() {
+        using var model = EfModel.Create(StageGateFixture, "ContractsStageGate").EnsureSchema();
+        var contract = GeneratedEntity.Create(model, "Contract", ("Code", "c1"));
+        model.Db.Add(contract);
+        model.Db.SaveChanges();
+        model.Db.ChangeTracker.Clear();
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstContract = GeneratedEntity.LoadWithInclude(model, first, "Contract", "Claims");
+        var secondContract = GeneratedEntity.LoadWithInclude(model, second, "Contract", "Claims");
+
+        GeneratedEntity.Invoke(model, firstContract, "FileClaim", ("amount", 5L));
+        GeneratedEntity.Invoke(model, secondContract, "Close");
+
+        await second.SaveChangesAsync();
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Claims")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT Version FROM Contracts")).IsEqualTo("1");
     }
 }

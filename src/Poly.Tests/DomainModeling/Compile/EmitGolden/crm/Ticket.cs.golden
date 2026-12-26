@@ -59,6 +59,7 @@ internal class Ticket : IActionScoped
     }
     private DomainResult __BodyOfWork()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != TicketStage.New)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New"));
@@ -92,6 +93,7 @@ internal class Ticket : IActionScoped
     }
     private DomainResult __BodyOfClose()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage == TicketStage.New || this.CurrentStage == TicketStage.Working)
         {
             this.CurrentStage = TicketStage.Closed;

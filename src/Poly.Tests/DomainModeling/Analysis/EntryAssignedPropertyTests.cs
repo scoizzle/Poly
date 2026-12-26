@@ -408,7 +408,7 @@ public sealed class EntryAssignedPropertyTests {
             }
             Token: entity {
               Kids: many Kid
-              P: Number optional
+              P: Number optional default(1)
               Fix: action { assign P to 1 }
               Q: stage { entry { for Kids as k invoke k.Touch } }
             }

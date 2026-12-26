@@ -24,17 +24,17 @@ internal class Section : IActionScoped
         this._enrollmentsView = this._enrollments.AsReadOnly();
         this._waitlistView = this._waitlist.AsReadOnly();
     }
-    private Section(long cap, long seatsTaken, Term offeringTerm, University.Course? course, University.Instructor? instructor, IEnumerable<Enrollment>? enrollments, IEnumerable<WaitOffer>? waitlist, long offeredSeats, long waitCleared)
+    private Section(long cap, long seatsTaken, Term offeringTerm, University.Course? course, University.Instructor? instructor, long offeredSeats, long waitCleared)
     {
         this.Cap = cap;
         this.SeatsTaken = seatsTaken;
         this.OfferingTerm = offeringTerm;
         this.Course = course;
         this.Instructor = instructor;
-        this._enrollments = new List<Enrollment>(enrollments ?? new List<Enrollment>());
-        this._waitlist = new List<WaitOffer>(waitlist ?? new List<WaitOffer>());
         this.OfferedSeats = offeredSeats;
         this.WaitCleared = waitCleared;
+        this._enrollments = new List<Enrollment>();
+        this._waitlist = new List<WaitOffer>();
         this.CurrentStage = SectionStage.Open;
         this._enrollmentsView = this._enrollments.AsReadOnly();
         this._waitlistView = this._waitlist.AsReadOnly();
@@ -143,11 +143,13 @@ internal class Section : IActionScoped
     }
     private DomainResult __BodyOfClose()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != SectionStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Section'.", "Section.Close", "Open"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasInstructor();
             if (!policyResult.IsSuccess)
             {
@@ -187,6 +189,7 @@ internal class Section : IActionScoped
     }
     private DomainResult<WaitOffer> __BodyOfQueue(Student who)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != SectionStage.Open)
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open"));
@@ -225,11 +228,13 @@ internal class Section : IActionScoped
     }
     private DomainResult __BodyOfStaffLeave()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != SectionStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'StaffLeave' requires stage 'Open' on entity 'Section'.", "Section.StaffLeave", "Open"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasInstructor();
             if (!policyResult.IsSuccess)
             {
@@ -277,6 +282,7 @@ internal class Section : IActionScoped
     }
     private DomainResult __BodyOfReopen()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != SectionStage.Closed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Section'.", "Section.Reopen", "Closed"));
@@ -377,13 +383,13 @@ internal class Section : IActionScoped
         this.WaitCleared = 1L;
         return DomainResult.Success();
     }
-    internal static DomainResult<Section> Create(long? cap = default, long? seatsTaken = default, Term? offeringTerm = default, University.Course? course = default, University.Instructor? instructor = default, IEnumerable<Enrollment>? enrollments = default, IEnumerable<WaitOffer>? waitlist = default, long? offeredSeats = default, long? waitCleared = default)
+    internal static DomainResult<Section> Create(long? cap = default, long? seatsTaken = default, Term? offeringTerm = default, University.Course? course = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Section.__BodyOfCreate(cap, seatsTaken, offeringTerm, course, instructor, enrollments, waitlist, offeredSeats, waitCleared);
+            var __result = Section.__BodyOfCreate(cap, seatsTaken, offeringTerm, course, instructor, offeredSeats, waitCleared);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -400,7 +406,7 @@ internal class Section : IActionScoped
             }
         }
     }
-    private static DomainResult<Section> __BodyOfCreate(long? cap, long? seatsTaken, Term? offeringTerm, University.Course? course, University.Instructor? instructor, IEnumerable<Enrollment>? enrollments, IEnumerable<WaitOffer>? waitlist, long? offeredSeats, long? waitCleared)
+    private static DomainResult<Section> __BodyOfCreate(long? cap, long? seatsTaken, Term? offeringTerm, University.Course? course, University.Instructor? instructor, long? offeredSeats, long? waitCleared)
     {
         if (cap == null)
         {
@@ -430,53 +436,11 @@ internal class Section : IActionScoped
             return DomainResult<Section>.Failure(DomainFailure.Required("'course' is required.", "Section.course"));
         }
         var __course = course;
-        if (enrollments != null)
-        {
-            foreach (var __enrollmentsElement in enrollments)
-            {
-                if (__enrollmentsElement == null)
-                {
-                    return DomainResult<Section>.Failure(DomainFailure.Required("'enrollments' contains a null element.", "Section.enrollments"));
-                }
-            }
-        }
-        if (waitlist != null)
-        {
-            foreach (var __waitlistElement in waitlist)
-            {
-                if (__waitlistElement == null)
-                {
-                    return DomainResult<Section>.Failure(DomainFailure.Required("'waitlist' contains a null element.", "Section.waitlist"));
-                }
-            }
-        }
         var __offeredSeats = (offeredSeats == null ? 0L : (long)offeredSeats);
         var __waitCleared = (waitCleared == null ? 0L : (long)waitCleared);
-        var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, enrollments, waitlist, __offeredSeats, __waitCleared);
+        var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, __offeredSeats, __waitCleared);
         ActionScope.Create(__created, "Section");
         __created.InitializeSubscriptions();
-        if (enrollments != null)
-        {
-            foreach (var __child in enrollments)
-            {
-                if (__child.Section != null && __child.Section != __created)
-                {
-                    return DomainResult<Section>.Failure(DomainFailure.Link("Cannot add a link on 'enrollments': the child's 'section' is already set to another owner.", "Section.enrollments"));
-                }
-                __child.AttachSection(__created);
-            }
-        }
-        if (waitlist != null)
-        {
-            foreach (var __child in waitlist)
-            {
-                if (__child.Section != null && __child.Section != __created)
-                {
-                    return DomainResult<Section>.Failure(DomainFailure.Link("Cannot add a link on 'waitlist': the child's 'section' is already set to another owner.", "Section.waitlist"));
-                }
-                __child.AttachSection(__created);
-            }
-        }
         return DomainResult<Section>.Success(__created);
     }
     internal void InitializeSubscriptions()

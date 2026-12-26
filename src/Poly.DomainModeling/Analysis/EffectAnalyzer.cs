@@ -617,6 +617,8 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
 
                 if (ValidateNotEntryAssigned(context, targetEntity, entryAssigned, initializer)) continue;
 
+                if (ValidateNotActionDerived(context, targetEntity, targetProp, initializer)) continue;
+
                 // Every initializer write gets exactly one verdict, recorded once (A3): a literal
                 // through the constraint evaluator, every other value through the flow channel.
                 // The value is inferred in the CREATOR's scope, with the creating action in scope (A1).
@@ -806,6 +808,23 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
         return true;
     }
 
+    /// <summary>
+    /// True (after reporting DMEFF001) when the initializer supplies an action-derived property: an
+    /// optional property with no default that effects assign, so it is not a public Create slot (#526).
+    /// Silently dropping the value would report success while losing the write.
+    /// </summary>
+    private static bool ValidateNotActionDerived(
+        AnalysisContext context, Entity targetEntity, Property targetProp, PropertyBinding initializer) {
+        if (!EntityStructureAnalyzer.IsActionDerived(targetEntity, targetProp))
+            return false;
+        context.ReportError(
+            initializer,
+            $"Create initializer cannot supply action-derived property '{targetProp.Name}' on entity '{targetEntity.Name}': "
+            + "it is assigned only by effects and has no declared default, so it is not a create slot.",
+            DomainModelDiagnosticCodes.EffectBinding);
+        return true;
+    }
+
     private static void ValidateCreateEntityInRelationship(
         AnalysisContext context, CreateEntityInRelationshipEffect createIn, Entity entity, Domain domain, DomainTypeLookupMetadata lookup, Action? action) {
         // amu-w1-1 / F1: catalog+RLM name resolve (no domain.Relationships scan);
@@ -877,6 +896,8 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
             if (ValidateNotGeneratedProperty(context, targetProp, initializer)) continue;
 
             if (ValidateNotEntryAssigned(context, targetEntity, entryAssigned, initializer)) continue;
+
+            if (ValidateNotActionDerived(context, targetEntity, targetProp, initializer)) continue;
 
             // Same channel, same creator scope: `create in` runs inside the source entity's action.
             ValidateInitializerValue(context, domain, initializer, entity, action, targetEntity, targetProp);

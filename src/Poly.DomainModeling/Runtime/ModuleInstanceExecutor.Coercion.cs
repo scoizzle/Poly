@@ -127,7 +127,7 @@ public sealed partial class ModuleInstanceExecutor {
             if (!bag.TryGetValue(property.Name, out var value) || value is null)
                 continue;
             var text = Convert.ToString(value, CultureInfo.InvariantCulture) ?? "";
-            if (_port.Exists(entityName, property.Name, text))
+            if (_port.Exists($"{_domain.Name}.{entityName}", property.Name, text))
                 return $"Unique constraint violated: '{property.Name}' value is already used on another '{entityName}'.";
         }
         return null;

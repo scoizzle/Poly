@@ -54,11 +54,13 @@ public class StockItem : IActionScoped
     }
     private DomainResult __BodyOfReserve(long quantity)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StockItemStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Active' on entity 'StockItem'.", "StockItem.Reserve", "Active"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfAvailableInRange();
             if (!policyResult.IsSuccess)
             {
@@ -70,6 +72,7 @@ public class StockItem : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfReservedInRange();
             if (!policyResult.IsSuccess)
             {
@@ -97,6 +100,7 @@ public class StockItem : IActionScoped
         if (this.CurrentStage == StockItemStage.Active)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfAvailableInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -108,6 +112,7 @@ public class StockItem : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfReservedInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -147,11 +152,13 @@ public class StockItem : IActionScoped
     }
     private DomainResult __BodyOfRelease(long quantity)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StockItemStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Active' on entity 'StockItem'.", "StockItem.Release", "Active"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfAvailableInRange();
             if (!policyResult.IsSuccess)
             {
@@ -163,6 +170,7 @@ public class StockItem : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfReservedInRange();
             if (!policyResult.IsSuccess)
             {
@@ -190,6 +198,7 @@ public class StockItem : IActionScoped
         if (this.CurrentStage == StockItemStage.Active)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfAvailableInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -201,6 +210,7 @@ public class StockItem : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfReservedInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -240,11 +250,13 @@ public class StockItem : IActionScoped
     }
     private DomainResult __BodyOfWithdraw(long quantity)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StockItemStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Active' on entity 'StockItem'.", "StockItem.Withdraw", "Active"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfAvailableInRange();
             if (!policyResult.IsSuccess)
             {
@@ -256,6 +268,7 @@ public class StockItem : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfReservedInRange();
             if (!policyResult.IsSuccess)
             {
@@ -276,6 +289,7 @@ public class StockItem : IActionScoped
         if (this.CurrentStage == StockItemStage.Active)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfAvailableInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -287,6 +301,7 @@ public class StockItem : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfReservedInRange();
                 if (!policyResult.IsSuccess)
                 {

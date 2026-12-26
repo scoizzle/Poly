@@ -180,6 +180,7 @@ public static class ActionScope
     private static readonly object TouchMarker = new object();
     private static readonly object ConsumedMarker = new object();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingTouched = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingVersion = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, List<object>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, List<object>>();
     static public IReadOnlyList<CreatedInstance> CreatedInstances
     {
@@ -256,6 +257,7 @@ public static class ActionScope
             {
                 throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
+            frame.VersionSet.Add(instance);
             frame.RequiredInstances.Add(instance);
             frame.RequiredCollections.Add(navigation);
             frame.RequiredCounts.Add(count);
@@ -305,6 +307,7 @@ public static class ActionScope
                 touched = marker == ActionScope.TouchMarker;
             }
             ActionScope.PendingTouched.AddOrUpdate(instance, ActionScope.ConsumedMarker);
+            ActionScope.PendingVersion.AddOrUpdate(instance, ActionScope.ConsumedMarker);
             ActionScope.PendingRequired.AddOrUpdate(instance, new List<object>());
             return touched;
         }
@@ -356,6 +359,21 @@ public static class ActionScope
             {
                 ActionScope.PendingTouched.AddOrUpdate(touched, ActionScope.TouchMarker);
             }
+            foreach (var instance in frame.VersionSet)
+            {
+                ActionScope.PendingVersion.AddOrUpdate(instance, ActionScope.TouchMarker);
+            }
+            foreach (var reservation in frame.Reservations)
+            {
+                if (((PendingReservation)reservation).Added)
+                {
+                    ((PendingReservation)reservation).Port.Record(((PendingReservation)reservation).Entity, ((PendingReservation)reservation).Property, ((PendingReservation)reservation).Value);
+                }
+                else
+                {
+                    ((PendingReservation)reservation).Port.Release(((PendingReservation)reservation).Entity, ((PendingReservation)reservation).Property, ((PendingReservation)reservation).Value);
+                }
+            }
             ActionScope.MarkRequired(frame);
             frame.State = Frame.StateCommitted;
             ActionScope.Close(frame);
@@ -400,6 +418,8 @@ public static class ActionScope
             frame.RequiredInstances.Clear();
             frame.RequiredCollections.Clear();
             frame.RequiredCounts.Clear();
+            frame.Reservations.Clear();
+            frame.VersionSet.Clear();
             if (token.ScopeId == 0)
             {
                 ActionScope.Close(frame);
@@ -465,6 +485,143 @@ public static class ActionScope
             requiredIndex = requiredIndex + 1;
         }
     }
+    public static void RequireVersion(object instance)
+    {
+        lock (ActionScope.Gate)
+        {
+            ArgumentNullException.ThrowIfNull(instance, nameof(instance));
+            var frame = (Frame?)ActionScope.Ambient.Value;
+            if (frame == null)
+            {
+                return;
+            }
+            if (frame.State != Frame.StateOpen)
+            {
+                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+            }
+            frame.VersionSet.Add(instance);
+        }
+    }
+    public static bool PeekVersion(object instance)
+    {
+        lock (ActionScope.Gate)
+        {
+            if (instance == null)
+            {
+                return false;
+            }
+            if (!ActionScope.PendingVersion.TryGetValue(instance, out var marker))
+            {
+                return false;
+            }
+            return marker == ActionScope.TouchMarker;
+        }
+    }
+    public static bool Exists(IStoragePort port, string entity, string property, string value)
+    {
+        ArgumentNullException.ThrowIfNull(port, nameof(port));
+        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
+        ArgumentNullException.ThrowIfNull(property, nameof(property));
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
+        var frame = (Frame?)ActionScope.Ambient.Value;
+        var matched = false;
+        var result = false;
+        if (frame != null && frame.State == Frame.StateOpen)
+        {
+            lock (ActionScope.Gate)
+            {
+                foreach (var reservation in frame.Reservations)
+                {
+                    if (object.ReferenceEquals(((PendingReservation)reservation).Port, port) && (((PendingReservation)reservation).Entity == entity && (((PendingReservation)reservation).Property == property && ((PendingReservation)reservation).Value == value)))
+                    {
+                        matched = true;
+                        result = ((PendingReservation)reservation).Added;
+                    }
+                }
+            }
+        }
+        if (matched)
+        {
+            return result;
+        }
+        return port.Exists(entity, property, value);
+    }
+    public static void Record(IStoragePort port, string entity, string property, string value)
+    {
+        lock (ActionScope.Gate)
+        {
+            ArgumentNullException.ThrowIfNull(port, nameof(port));
+            ArgumentNullException.ThrowIfNull(entity, nameof(entity));
+            ArgumentNullException.ThrowIfNull(property, nameof(property));
+            ArgumentNullException.ThrowIfNull(value, nameof(value));
+            var frame = (Frame?)ActionScope.Ambient.Value;
+            if (frame == null)
+            {
+                port.Record(entity, property, value);
+                return;
+            }
+            if (frame.State != Frame.StateOpen)
+            {
+                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+            }
+            var index = 0;
+            index = (int)(frame.Reservations.Count - 1);
+            while (index >= 0)
+            {
+                if (object.ReferenceEquals(((PendingReservation)frame.Reservations[index]).Port, port) && (((PendingReservation)frame.Reservations[index]).Entity == entity && (((PendingReservation)frame.Reservations[index]).Property == property && ((PendingReservation)frame.Reservations[index]).Value == value)))
+                {
+                    if (((PendingReservation)frame.Reservations[index]).Added)
+                    {
+                        return;
+                    }
+                    frame.Reservations.RemoveAt(index);
+                }
+                index = index - 1;
+            }
+            frame.Reservations.Add(new PendingReservation(port, entity, property, value, true));
+        }
+    }
+    public static void Release(IStoragePort port, string entity, string property, string value)
+    {
+        lock (ActionScope.Gate)
+        {
+            ArgumentNullException.ThrowIfNull(port, nameof(port));
+            ArgumentNullException.ThrowIfNull(entity, nameof(entity));
+            ArgumentNullException.ThrowIfNull(property, nameof(property));
+            ArgumentNullException.ThrowIfNull(value, nameof(value));
+            var frame = (Frame?)ActionScope.Ambient.Value;
+            if (frame == null)
+            {
+                port.Release(entity, property, value);
+                return;
+            }
+            if (frame.State != Frame.StateOpen)
+            {
+                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+            }
+            var index = 0;
+            index = (int)(frame.Reservations.Count - 1);
+            while (index >= 0)
+            {
+                if (object.ReferenceEquals(((PendingReservation)frame.Reservations[index]).Port, port) && (((PendingReservation)frame.Reservations[index]).Entity == entity && (((PendingReservation)frame.Reservations[index]).Property == property && ((PendingReservation)frame.Reservations[index]).Value == value)))
+                {
+                    if (((PendingReservation)frame.Reservations[index]).Added)
+                    {
+                        frame.Reservations.RemoveAt(index);
+                    }
+                    else
+                    {
+                        return;
+                    }
+                }
+                index = index - 1;
+            }
+            if (port.Exists(entity, property, value))
+            {
+                frame.Reservations.Add(new PendingReservation(port, entity, property, value, false));
+            }
+        }
+    }
 }
 
 public sealed class ActionScopeToken
@@ -492,6 +649,8 @@ public interface IActionScoped
 
 public sealed record CreatedInstance(object Instance, string Entity);
 
+public sealed record PendingReservation(IStoragePort Port, string Entity, string Property, string Value, bool Added);
+
 internal sealed class Frame
 {
     internal const int StateOpen = 0;
@@ -502,9 +661,11 @@ internal sealed class Frame
         this.OpenScopes = new HashSet<int>();
         this.OpenScopes.Add(0);
         this.TouchedSet = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        this.VersionSet = new HashSet<object>(ReferenceEqualityComparer.Instance);
         this.Touched = new List<object>();
         this.Snapshots = new List<object>();
         this.Created = new List<CreatedInstance>();
+        this.Reservations = new List<PendingReservation>();
         this.RequiredInstances = new List<object>();
         this.RequiredCollections = new List<object>();
         this.RequiredCounts = new List<object>();
@@ -515,9 +676,11 @@ internal sealed class Frame
     internal int NextScopeId { get; set; }
     internal HashSet<int> OpenScopes { get; }
     internal HashSet<object> TouchedSet { get; }
+    internal HashSet<object> VersionSet { get; }
     internal List<object> Touched { get; }
     internal List<object> Snapshots { get; }
     internal List<CreatedInstance> Created { get; }
+    internal List<PendingReservation> Reservations { get; }
     internal List<object> RequiredInstances { get; }
     internal List<object> RequiredCollections { get; }
     internal List<object> RequiredCounts { get; }

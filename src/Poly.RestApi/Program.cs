@@ -117,7 +117,7 @@ app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db) => {
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Email' contains '/', which no route can read back; use a key without '/'");
     }
-    var patronResult = Library.Patron.Create(db, dto.Name, dto.Email, dto.MemberSince, dto.Status, dto.MaxItems, dto.CurrentBorrowCount, dto.OutstandingFines, null, null);
+    var patronResult = Library.Patron.Create(db, dto.Name, dto.Email, dto.MemberSince, dto.Status, dto.MaxItems, dto.CurrentBorrowCount, dto.OutstandingFines);
     if (!patronResult.IsSuccess)
     {
         return Problem(patronResult.Error!);
@@ -650,7 +650,7 @@ static async System.Threading.Tasks.Task SeedAsync(LibraryDbContext db)
     {
         db.Add(bookResult.Value);
     }
-    var patronResult = Library.Patron.Create(db, "Sample", "user@test.com", null, null, 10, null, null, null, null);
+    var patronResult = Library.Patron.Create(db, "Sample", "user@test.com", null, null, 10, null, null);
     if (patronResult.IsSuccess)
     {
         db.Add(patronResult.Value);

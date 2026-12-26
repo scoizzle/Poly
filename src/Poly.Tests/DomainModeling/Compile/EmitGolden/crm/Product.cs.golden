@@ -80,7 +80,7 @@ internal class Product : IActionScoped
         }
         var __created = new Product(__sku, __name, __listPrice);
         ActionScope.Create(__created, "Product");
-        db.Record("Product", "Sku", __sku);
+        ActionScope.Record(db, "Crm.Product", "Sku", __sku);
         return DomainResult<Product>.Success(__created);
     }
     private DomainResult EnsureUnique(string propertyName, object value)
@@ -110,5 +110,5 @@ internal class Product : IActionScoped
         this.Name = (string)__saved[1]!;
         this.ListPrice = (decimal)__saved[2]!;
     }
-    public static bool ExistsWithSku(IStoragePort db, string sku) => db.Exists("Product", "Sku", sku);
+    public static bool ExistsWithSku(IStoragePort db, string sku) => ActionScope.Exists(db, "Crm.Product", "Sku", sku);
 }

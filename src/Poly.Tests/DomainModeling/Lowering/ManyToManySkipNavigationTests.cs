@@ -77,7 +77,10 @@ public sealed class ManyToManySkipNavigationTests {
         var items = (System.Collections.IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(itemType))!;
         items.Add(first);
         items.Add(second);
-        var order = Construct(orderType, items);
+        var order = Construct(orderType);
+        var attach = orderType.GetMethod("AttachItems", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!;
+        foreach (var item in items)
+            attach.Invoke(order, [item]);
 
         model.Db.Add(order);
         model.Db.AddRange(first, second);

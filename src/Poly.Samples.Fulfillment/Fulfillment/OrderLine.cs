@@ -63,11 +63,13 @@ public class OrderLine : IActionScoped
     }
     private DomainResult __BodyOfReserve()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderLineStage.Priced)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Reserve", "Priced"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfStockAvailable();
             if (!policyResult.IsSuccess)
             {
@@ -79,6 +81,7 @@ public class OrderLine : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfQuantityInRange();
             if (!policyResult.IsSuccess)
             {
@@ -90,6 +93,7 @@ public class OrderLine : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfUnitPriceInRange();
             if (!policyResult.IsSuccess)
             {
@@ -101,6 +105,7 @@ public class OrderLine : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfAmountInRange();
             if (!policyResult.IsSuccess)
             {
@@ -123,6 +128,7 @@ public class OrderLine : IActionScoped
         if (this.CurrentStage == OrderLineStage.Priced)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfQuantityInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -134,6 +140,7 @@ public class OrderLine : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfUnitPriceInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -145,6 +152,7 @@ public class OrderLine : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfAmountInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -184,11 +192,13 @@ public class OrderLine : IActionScoped
     }
     private DomainResult __BodyOfRelease()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderLineStage.Priced)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Release", "Priced"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfStockReserved();
             if (!policyResult.IsSuccess)
             {
@@ -200,6 +210,7 @@ public class OrderLine : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfQuantityInRange();
             if (!policyResult.IsSuccess)
             {
@@ -211,6 +222,7 @@ public class OrderLine : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfUnitPriceInRange();
             if (!policyResult.IsSuccess)
             {
@@ -222,6 +234,7 @@ public class OrderLine : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfAmountInRange();
             if (!policyResult.IsSuccess)
             {
@@ -244,6 +257,7 @@ public class OrderLine : IActionScoped
         if (this.CurrentStage == OrderLineStage.Priced)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfQuantityInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -255,6 +269,7 @@ public class OrderLine : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfUnitPriceInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -266,6 +281,7 @@ public class OrderLine : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfAmountInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -305,11 +321,13 @@ public class OrderLine : IActionScoped
     }
     private DomainResult __BodyOfWithdraw()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderLineStage.Priced)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Withdraw", "Priced"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfStockReserved();
             if (!policyResult.IsSuccess)
             {
@@ -321,6 +339,7 @@ public class OrderLine : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfQuantityInRange();
             if (!policyResult.IsSuccess)
             {
@@ -332,6 +351,7 @@ public class OrderLine : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfUnitPriceInRange();
             if (!policyResult.IsSuccess)
             {
@@ -343,6 +363,7 @@ public class OrderLine : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfAmountInRange();
             if (!policyResult.IsSuccess)
             {
@@ -365,6 +386,7 @@ public class OrderLine : IActionScoped
         if (this.CurrentStage == OrderLineStage.Priced)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfQuantityInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -376,6 +398,7 @@ public class OrderLine : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfUnitPriceInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -387,6 +410,7 @@ public class OrderLine : IActionScoped
                 }
             }
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfAmountInRange();
                 if (!policyResult.IsSuccess)
                 {

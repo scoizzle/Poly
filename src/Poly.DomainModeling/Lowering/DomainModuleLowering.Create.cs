@@ -601,6 +601,17 @@ public sealed partial class DomainModuleLowering {
             bodyNodes.Add(ConstructorAssignment(slot, ctorParam));
             ctorArgs.Add(AppendCreateSlot(entity, domain, metadata, slot, parameter, constraintChecks, slotLocals));
         }
+        // Collection navigations are not create slots (#526): the constructor still starts each backing
+        // list empty so the VM and EF materialization observe the same non-null navigation.
+        foreach (var rel in entity.Navigations.Where(rel =>
+                     rel.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)) {
+            var pascalName = ToPascalCase(rel.Name);
+            var fieldName = $"_{DomainTypeMapping.ToCamelCase(pascalName)}";
+            var listType = new NamedTypeReference("List",
+                TypeArguments: [new NamedTypeReference(rel.Target.TypeName)]);
+            bodyNodes.Add(new Assignment(
+                new Member(new ThisReference(), fieldName), new New(listType)));
+        }
 
         MethodDefinitionNode? entryMethod = null;
         if (esm.HasStages) {

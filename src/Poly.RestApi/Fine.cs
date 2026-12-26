@@ -19,12 +19,11 @@ internal class Fine : IActionScoped
     private List<Library.Patron>? _patronFinesResolvedSubscribers;
     private int _notifyDepth;
     private Fine() { }
-    private Fine(long amount, string reason, DateTime dateIssued, bool? paid, Library.Patron? patron)
+    private Fine(long amount, string reason, DateTime dateIssued, Library.Patron? patron)
     {
         this.Amount = amount;
         this.Reason = reason;
         this.DateIssued = dateIssued;
-        this.Paid = paid;
         this.Patron = patron;
         this.CurrentStage = FineStage.Unpaid;
     }
@@ -65,6 +64,7 @@ internal class Fine : IActionScoped
     }
     private DomainResult __BodyOfPay()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FineStage.Unpaid)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid"));
@@ -112,6 +112,7 @@ internal class Fine : IActionScoped
     }
     private DomainResult __BodyOfWaive()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FineStage.Unpaid)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Waive' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Waive", "Unpaid"));
@@ -163,13 +164,13 @@ internal class Fine : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, DateTime? dateIssued = default, bool? paid = default, Library.Patron? patron = default)
+    internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, DateTime? dateIssued = default, Library.Patron? patron = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Fine.__BodyOfCreate(amount, reason, dateIssued, paid, patron);
+            var __result = Fine.__BodyOfCreate(amount, reason, dateIssued, patron);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -186,7 +187,7 @@ internal class Fine : IActionScoped
             }
         }
     }
-    private static DomainResult<Fine> __BodyOfCreate(long? amount, string? reason, DateTime? dateIssued, bool? paid, Library.Patron? patron)
+    private static DomainResult<Fine> __BodyOfCreate(long? amount, string? reason, DateTime? dateIssued, Library.Patron? patron)
     {
         if (amount == null)
         {
@@ -204,7 +205,7 @@ internal class Fine : IActionScoped
             return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron"));
         }
         var __patron = patron;
-        var __created = new Fine(__amount, __reason, __dateIssued, paid, __patron);
+        var __created = new Fine(__amount, __reason, __dateIssued, __patron);
         ActionScope.Create(__created, "Fine");
         if (patron != null)
         {

@@ -55,7 +55,7 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(second.Succeeded).IsFalse();
         await Assert.That(second.Failure!.Kind).IsEqualTo(FailureKind.Unique);
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
-        await Assert.That(executor.Port.Exists("Widget", "Code", "A")).IsTrue();
+        await Assert.That(executor.Port.Exists("Lab.Widget", "Code", "A")).IsTrue();
     }
 
     /// <summary>A unique <c>Number</c> key is the number's text on the port: every create used to
@@ -76,7 +76,7 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(first.Succeeded).IsTrue();
         await Assert.That(second.Succeeded).IsFalse();
         await Assert.That(second.Failure!.Kind).IsEqualTo(FailureKind.Unique);
-        await Assert.That(executor.Port.Exists("Thing", "K", "9")).IsTrue();
+        await Assert.That(executor.Port.Exists("Lab.Thing", "K", "9")).IsTrue();
     }
 
     [Test]
@@ -101,8 +101,8 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(outcome.Succeeded).IsTrue();
         await Assert.That(widget.Bag["Code"]).IsEqualTo("B");
-        await Assert.That(executor.Port.Exists("Widget", "Code", "B")).IsTrue();
-        await Assert.That(executor.Port.Exists("Widget", "Code", "A")).IsFalse();
+        await Assert.That(executor.Port.Exists("Lab.Widget", "Code", "B")).IsTrue();
+        await Assert.That(executor.Port.Exists("Lab.Widget", "Code", "A")).IsFalse();
     }
 
     /// <summary>
@@ -142,7 +142,7 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(outcome.Succeeded).IsFalse();
         await Assert.That(outcome.Failure!.Kind).IsEqualTo(FailureKind.Unique);
         await Assert.That(a.Bag["Code"]).IsEqualTo("A");
-        await Assert.That(executor.Port.Exists("Widget", "Code", "A")).IsTrue();
+        await Assert.That(executor.Port.Exists("Lab.Widget", "Code", "A")).IsTrue();
     }
 
     // ── actions: unknown / missing / coercion ────────────────────────────────
@@ -422,7 +422,7 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(lot.Bag["Issued"]).IsEqualTo(0L);
         await Assert.That(((System.Collections.IList)lot.Bag["_permits"]!).Count).IsEqualTo(0);
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
-        await Assert.That(executor.Port.Exists("Permit", "Plate", "P2")).IsFalse();
+        await Assert.That(executor.Port.Exists("Parking.Permit", "Plate", "P2")).IsFalse();
     }
 
     // ── policies ─────────────────────────────────────────────────────────────
@@ -785,7 +785,7 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(second.Failure!.Kind).IsEqualTo(FailureKind.Unique);
         await Assert.That(second.Failure.ElementPath).IsEqualTo("Widget.Code");
         await Assert.That(executor.Instances.Count).IsEqualTo(1);
-        await Assert.That(executor.Port.Exists("Widget", "Code", "A")).IsTrue();
+        await Assert.That(executor.Port.Exists("Lab.Widget", "Code", "A")).IsTrue();
     }
 
     [Test]
@@ -1204,9 +1204,9 @@ public sealed class ModuleInstanceExecutorTests {
         var parameterOutcome = parameter.Invoke(doc2.Instance!, "Go", Values(("n", 2L)));
 
         await Assert.That(literalOutcome.Succeeded).IsTrue().Because(literalOutcome.Error ?? "");
-        await Assert.That(literal.Port.Exists("Visit", "K", "1")).IsTrue();
+        await Assert.That(literal.Port.Exists("M.Visit", "K", "1")).IsTrue();
         await Assert.That(parameterOutcome.Succeeded).IsTrue().Because(parameterOutcome.Error ?? "");
-        await Assert.That(parameter.Port.Exists("Visit", "K", "2")).IsTrue();
+        await Assert.That(parameter.Port.Exists("M.Visit", "K", "2")).IsTrue();
     }
 
     private static ModuleInstanceExecutor ExecutorFor(string poly) =>

@@ -17,6 +17,7 @@ internal static class ActionScopeSupport {
         yield return ActionScopeToken();
         yield return IActionScoped();
         yield return CreatedInstance();
+        yield return PendingReservation();
         yield return Frame();
     }
 
@@ -32,6 +33,7 @@ internal static class ActionScopeSupport {
         var touchMarker = Field("TouchMarker", ObjType, new New(ObjType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
         var consumedMarker = Field("ConsumedMarker", ObjType, new New(ObjType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
         var pendingTouched = Field("PendingTouched", pendingType, new New(pendingType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
+        var pendingVersion = Field("PendingVersion", pendingType, new New(pendingType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
         var pendingRequired = Field("PendingRequired", requiredType, new New(requiredType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
 
         var begin = Method("Begin", N("ActionScopeToken"),
@@ -45,9 +47,17 @@ internal static class ActionScopeSupport {
             [Param("instance", ObjType), Param("navigation", StrType), Param("count", IntType)],
             Locked(Gate, RequireCollectionBody()),
             isStatic: true);
+        var requireVersion = Method("RequireVersion", VoidType,
+            [Param("instance", ObjType)],
+            Locked(Gate, RequireVersionBody()),
+            isStatic: true);
         var peekTouched = Method("PeekTouched", BoolType,
             [Param("instance", ObjType)],
             Locked(Gate, PeekTouchedBody()),
+            isStatic: true);
+        var peekVersion = Method("PeekVersion", BoolType,
+            [Param("instance", ObjType)],
+            Locked(Gate, PeekVersionBody()),
             isStatic: true);
         var requiredCollections = Method("RequiredCollections", IReadOnlyListOf(ObjType),
             [Param("instance", ObjType)],
@@ -56,6 +66,18 @@ internal static class ActionScopeSupport {
         var consumeTouched = Method("ConsumeTouched", BoolType,
             [Param("instance", ObjType)],
             Locked(Gate, ConsumeTouchedBody()),
+            isStatic: true);
+        var portExists = Method("Exists", BoolType,
+            [Param("port", N("IStoragePort")), Param("entity", StrType), Param("property", StrType), Param("value", StrType)],
+            PortExistsBody(),
+            isStatic: true);
+        var portRecord = Method("Record", VoidType,
+            [Param("port", N("IStoragePort")), Param("entity", StrType), Param("property", StrType), Param("value", StrType)],
+            Locked(Gate, PortRecordBody()),
+            isStatic: true);
+        var portRelease = Method("Release", VoidType,
+            [Param("port", N("IStoragePort")), Param("entity", StrType), Param("property", StrType), Param("value", StrType)],
+            Locked(Gate, PortReleaseBody()),
             isStatic: true);
         var create = Method("Create", VoidType,
             [Param("instance", ObjType), Param("entity", StrType)],
@@ -103,8 +125,9 @@ internal static class ActionScopeSupport {
             RuntimeNamespace,
             Properties: [createdInstances, hasOpenScope],
             Methods: [begin, touch, requireCollection, peekTouched, requiredCollections, consumeTouched,
-                create, commit, rollback, resolve, close, restore, createdCore, hasOpenCore, markRequired],
-            Fields: [gate, ambient, touchMarker, consumedMarker, pendingTouched, pendingRequired]) { IsStatic = true };
+                create, commit, rollback, resolve, close, restore, createdCore, hasOpenCore, markRequired,
+                requireVersion, peekVersion, portExists, portRecord, portRelease],
+            Fields: [gate, ambient, touchMarker, consumedMarker, pendingTouched, pendingVersion, pendingRequired]) { IsStatic = true };
     }
 
     private static Node MarkRequiredBody() {
@@ -136,9 +159,24 @@ internal static class ActionScopeSupport {
             If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
+            Call(Prop(frame, "VersionSet"), "Add", instance),
             Call(Prop(frame, "RequiredInstances"), "Add", instance),
             Call(Prop(frame, "RequiredCollections"), "Add", navigation),
             Call(Prop(frame, "RequiredCounts"), "Add", count)
+        ], [frame]);
+    }
+
+    private static Node RequireVersionBody() {
+        var instance = new Parameter("instance", ObjType);
+        var frame = new Variable("frame");
+        return new Block([
+            RequireNotNull(instance, "instance"),
+            SetLocal(frame, Optional(N("Frame")), AmbientValue),
+            If(IsNull(frame), B(Ret())),
+            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+                ThrowNew(typeof(InvalidOperationException),
+                    new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
+            Call(Prop(frame, "VersionSet"), "Add", instance)
         ], [frame]);
     }
 
@@ -147,6 +185,18 @@ internal static class ActionScopeSupport {
         var markerOut = new Variable("marker") { IsOut = true, OutVar = true };
         var marker = new Variable("marker");
         var pending = TypeMember(N("ActionScope"), "PendingTouched");
+        return new Block([
+            If(IsNull(instance), B(Ret(False))),
+            If(NotExpr(Call(pending, "TryGetValue", instance, markerOut)), B(Ret(False))),
+            Ret(Eq(marker, TypeMember(N("ActionScope"), "TouchMarker")))
+        ], [markerOut]);
+    }
+
+    private static Node PeekVersionBody() {
+        var instance = new Parameter("instance", ObjType);
+        var markerOut = new Variable("marker") { IsOut = true, OutVar = true };
+        var marker = new Variable("marker");
+        var pending = TypeMember(N("ActionScope"), "PendingVersion");
         return new Block([
             If(IsNull(instance), B(Ret(False))),
             If(NotExpr(Call(pending, "TryGetValue", instance, markerOut)), B(Ret(False))),
@@ -183,9 +233,124 @@ internal static class ActionScopeSupport {
             If(Call(pending, "TryGetValue", instance, markerOut),
                 B(Set(touched, Eq(marker, TypeMember(N("ActionScope"), "TouchMarker"))))),
             Call(pending, "AddOrUpdate", instance, TypeMember(N("ActionScope"), "ConsumedMarker")),
+            Call(TypeMember(N("ActionScope"), "PendingVersion"), "AddOrUpdate", instance,
+                TypeMember(N("ActionScope"), "ConsumedMarker")),
             Call(TypeMember(N("ActionScope"), "PendingRequired"), "AddOrUpdate", instance, new New(ListOf(ObjType))),
             Ret(touched)
         ], [markerOut, touched]);
+    }
+
+    private static Node ReservationMatches(Node reservation, Node port, Node entity, Node property, Node value) {
+        var typed = Cast(reservation, N("PendingReservation"));
+        return AndAlso(
+            StaticCall(typeof(object), "ReferenceEquals", Prop(typed, "Port"), port),
+            AndAlso(
+                Eq(Prop(typed, "Entity"), entity),
+                AndAlso(Eq(Prop(typed, "Property"), property), Eq(Prop(typed, "Value"), value))));
+    }
+
+    private static Node PortExistsBody() {
+        var port = new Parameter("port", N("IStoragePort"));
+        var entity = new Parameter("entity", StrType);
+        var property = new Parameter("property", StrType);
+        var value = new Parameter("value", StrType);
+        var frame = new Variable("frame");
+        var reservation = new Variable("reservation");
+        var matched = new Variable("matched");
+        var result = new Variable("result");
+        return new Block([
+            RequireNotNull(port, "port"),
+            RequireNotNull(entity, "entity"),
+            RequireNotNull(property, "property"),
+            RequireNotNull(value, "value"),
+            SetLocal(frame, Optional(N("Frame")), AmbientValue),
+            Set(matched, False),
+            Set(result, False),
+            If(AndAlso(IsNotNull(frame), Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen"))),
+                B(Locked(Gate, new ForEachLoop(reservation, Prop(frame, "Reservations"),
+                    B(If(ReservationMatches(reservation, port, entity, property, value),
+                        B(
+                            Set(matched, True),
+                            Set(result, Prop(Cast(reservation, N("PendingReservation")), "Added"))))))))),
+            If(matched, B(Ret(result))),
+            Ret(Call(port, "Exists", entity, property, value))
+        ], [frame, matched, result]);
+    }
+
+    private static Node PortRecordBody() {
+        var port = new Parameter("port", N("IStoragePort"));
+        var entity = new Parameter("entity", StrType);
+        var property = new Parameter("property", StrType);
+        var value = new Parameter("value", StrType);
+        var frame = new Variable("frame");
+        var reservation = new Variable("reservation");
+        var index = new Variable("index");
+        return new Block([
+            RequireNotNull(port, "port"),
+            RequireNotNull(entity, "entity"),
+            RequireNotNull(property, "property"),
+            RequireNotNull(value, "value"),
+            SetLocal(frame, Optional(N("Frame")), AmbientValue),
+            If(IsNull(frame),
+                B(Call(port, "Record", entity, property, value), Ret())),
+            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+                ThrowNew(typeof(InvalidOperationException),
+                    new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
+            Set(index, new Constant(0)),
+            Set(index, Cast(new Poly.AbstractSyntax.Nodes.Subtract(
+                Prop(Prop(frame, "Reservations"), "Count"), new Constant(1)), IntType)),
+            new WhileLoop(
+                new GreaterThanOrEqual(index, new Constant(0)),
+                B(
+                    If(ReservationMatches(new IndexAccess(Prop(frame, "Reservations"), index),
+                            port, entity, property, value),
+                        B(
+                            If(Prop(Cast(new IndexAccess(Prop(frame, "Reservations"), index),
+                                    N("PendingReservation")), "Added"),
+                                B(Ret())),
+                            Call(Prop(frame, "Reservations"), "RemoveAt", index))),
+                    Set(index, new Poly.AbstractSyntax.Nodes.Subtract(index, new Constant(1))))),
+            Call(Prop(frame, "Reservations"), "Add",
+                new New(N("PendingReservation"), port, entity, property, value, True))
+        ], [frame, index]);
+    }
+
+    private static Node PortReleaseBody() {
+        var port = new Parameter("port", N("IStoragePort"));
+        var entity = new Parameter("entity", StrType);
+        var property = new Parameter("property", StrType);
+        var value = new Parameter("value", StrType);
+        var frame = new Variable("frame");
+        var index = new Variable("index");
+        return new Block([
+            RequireNotNull(port, "port"),
+            RequireNotNull(entity, "entity"),
+            RequireNotNull(property, "property"),
+            RequireNotNull(value, "value"),
+            SetLocal(frame, Optional(N("Frame")), AmbientValue),
+            If(IsNull(frame),
+                B(Call(port, "Release", entity, property, value), Ret())),
+            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+                ThrowNew(typeof(InvalidOperationException),
+                    new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
+            Set(index, new Constant(0)),
+            Set(index, Cast(new Poly.AbstractSyntax.Nodes.Subtract(
+                Prop(Prop(frame, "Reservations"), "Count"), new Constant(1)), IntType)),
+            new WhileLoop(
+                new GreaterThanOrEqual(index, new Constant(0)),
+                B(
+                    If(ReservationMatches(new IndexAccess(Prop(frame, "Reservations"), index),
+                            port, entity, property, value),
+                        B(
+                            If(Prop(Cast(new IndexAccess(Prop(frame, "Reservations"), index),
+                                    N("PendingReservation")), "Added"),
+                                B(Call(Prop(frame, "Reservations"), "RemoveAt", index)),
+                                B(Ret())))),
+                    Set(index, new Poly.AbstractSyntax.Nodes.Subtract(index, new Constant(1))))),
+            If(Call(port, "Exists", entity, property, value),
+                B(Call(Prop(frame, "Reservations"), "Add",
+                    new New(N("PendingReservation"), port, entity, property, value, False))))
+        ], [frame, index]);
     }
 
     private static Node BeginBody() {
@@ -277,6 +442,8 @@ internal static class ActionScopeSupport {
     private static Node CommitBody() {
         var token = new Parameter("token", N("ActionScopeToken"));
         var frame = new Variable("frame");
+        var reservation = new Variable("reservation");
+        var instance = new Variable("instance");
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
             If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
@@ -292,6 +459,19 @@ internal static class ActionScopeSupport {
             new ForEachLoop(new Variable("touched"), Prop(frame, "Touched"), B(
                 Call(TypeMember(N("ActionScope"), "PendingTouched"), "AddOrUpdate",
                     new Variable("touched"), TypeMember(N("ActionScope"), "TouchMarker")))),
+            new ForEachLoop(instance, Prop(frame, "VersionSet"), B(
+                Call(TypeMember(N("ActionScope"), "PendingVersion"), "AddOrUpdate",
+                    instance, TypeMember(N("ActionScope"), "TouchMarker")))),
+            new ForEachLoop(reservation, Prop(frame, "Reservations"), B(
+                If(Prop(Cast(reservation, N("PendingReservation")), "Added"),
+                    B(Call(Prop(Cast(reservation, N("PendingReservation")), "Port"), "Record",
+                        Prop(Cast(reservation, N("PendingReservation")), "Entity"),
+                        Prop(Cast(reservation, N("PendingReservation")), "Property"),
+                        Prop(Cast(reservation, N("PendingReservation")), "Value"))),
+                    B(Call(Prop(Cast(reservation, N("PendingReservation")), "Port"), "Release",
+                        Prop(Cast(reservation, N("PendingReservation")), "Entity"),
+                        Prop(Cast(reservation, N("PendingReservation")), "Property"),
+                        Prop(Cast(reservation, N("PendingReservation")), "Value")))))),
             Call(N("ActionScope"), "MarkRequired", frame),
             Set(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
             Call(N("ActionScope"), "Close", frame)
@@ -331,6 +511,8 @@ internal static class ActionScopeSupport {
             Call(Prop(frame, "RequiredInstances"), "Clear"),
             Call(Prop(frame, "RequiredCollections"), "Clear"),
             Call(Prop(frame, "RequiredCounts"), "Clear"),
+            Call(Prop(frame, "Reservations"), "Clear"),
+            Call(Prop(frame, "VersionSet"), "Clear"),
             If(Eq(Prop(token, "ScopeId"), new Constant(0)), B(Call(N("ActionScope"), "Close", frame))),
             If(new GreaterThan(Prop(errors, "Count"), new Constant(0)),
                 ThrowNew(typeof(AggregateException),
@@ -406,20 +588,39 @@ internal static class ActionScopeSupport {
         Semantics: TypeDefinitionSemantics.ImmutableValue,
         AccessModifier: AccessModifier.Public) { IsSealed = true };
 
+    private static TypeDefinitionNode PendingReservation() => new(
+        "PendingReservation",
+        RuntimeNamespace,
+        PrimaryConstructorParameters: [
+            Param("Port", N("IStoragePort")),
+            Param("Entity", StrType),
+            Param("Property", StrType),
+            Param("Value", StrType),
+            Param("Added", BoolType)
+        ],
+        Form: TypeDeclarationForm.Record,
+        Semantics: TypeDefinitionSemantics.ImmutableValue,
+        AccessModifier: AccessModifier.Public) { IsSealed = true };
+
     private static TypeDefinitionNode Frame() {
         var openScopes = Clr("System.Collections.Generic.HashSet", IntType);
         var objectSet = Clr("System.Collections.Generic.HashSet", ObjType);
         var objects = ListOf(ObjType);
         var created = ListOf(N("CreatedInstance"));
+        var reservations = ListOf(N("PendingReservation"));
         var ctorBody = B(
             Set(Prop(new ThisReference(), "OpenScopes"), new New(openScopes)),
             Call(Prop(new ThisReference(), "OpenScopes"), "Add", new Constant(0)),
             Set(Prop(new ThisReference(), "TouchedSet"),
                 new New(objectSet,
                     Prop(new NamedTypeReference("System.Collections.Generic.ReferenceEqualityComparer"), "Instance"))),
+            Set(Prop(new ThisReference(), "VersionSet"),
+                new New(objectSet,
+                    Prop(new NamedTypeReference("System.Collections.Generic.ReferenceEqualityComparer"), "Instance"))),
             Set(Prop(new ThisReference(), "Touched"), new New(objects)),
             Set(Prop(new ThisReference(), "Snapshots"), new New(objects)),
             Set(Prop(new ThisReference(), "Created"), new New(created)),
+            Set(Prop(new ThisReference(), "Reservations"), new New(reservations)),
             Set(Prop(new ThisReference(), "RequiredInstances"), new New(objects)),
             Set(Prop(new ThisReference(), "RequiredCollections"), new New(objects)),
             Set(Prop(new ThisReference(), "RequiredCounts"), new New(objects)),
@@ -434,9 +635,11 @@ internal static class ActionScopeSupport {
                 AutoProperty("NextScopeId", IntType, hasSetter: true, access: AccessModifier.Internal),
                 AutoProperty("OpenScopes", openScopes, access: AccessModifier.Internal),
                 AutoProperty("TouchedSet", objectSet, access: AccessModifier.Internal),
+                AutoProperty("VersionSet", objectSet, access: AccessModifier.Internal),
                 AutoProperty("Touched", objects, access: AccessModifier.Internal),
                 AutoProperty("Snapshots", objects, access: AccessModifier.Internal),
                 AutoProperty("Created", created, access: AccessModifier.Internal),
+                AutoProperty("Reservations", reservations, access: AccessModifier.Internal),
                 AutoProperty("RequiredInstances", objects, access: AccessModifier.Internal),
                 AutoProperty("RequiredCollections", objects, access: AccessModifier.Internal),
                 AutoProperty("RequiredCounts", objects, access: AccessModifier.Internal),

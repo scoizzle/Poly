@@ -1259,6 +1259,34 @@ public sealed record RemoveContractBindingChange(
     internal override string GetDescription() => $"Remove contract binding '{Name}'";
 }
 
+public sealed record AddContractEventDeclarationChange(
+    string Name,
+    string PayloadTypeName,
+    string EntityName,
+    string ObservableName
+) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        var declaration = new ContractEventDeclaration(Name, PayloadTypeName, EntityName, ObservableName);
+        context.ContractEvents.Add(declaration);
+        context.ModifiedNodes.Add(declaration);
+    }
+
+    internal override string GetDescription() =>
+        $"Add contract event '{Name}' (payload {PayloadTypeName}) observed on {EntityName}.{ObservableName}";
+}
+
+public sealed record RemoveContractEventDeclarationChange(
+    string Name
+) : DomainChange {
+    internal override void ApplyTo(DomainMutationContext context) {
+        RemoveAllWithGuard(context, context.ContractEvents,
+            declaration => string.Equals(declaration.Name, Name, StringComparison.Ordinal),
+            $"Contract event '{Name}' not found — nothing to remove");
+    }
+
+    internal override string GetDescription() => $"Remove contract event '{Name}'";
+}
+
 public sealed record AddContractFieldMapChange(
     string BindingName,
     ContractFieldMap FieldMap

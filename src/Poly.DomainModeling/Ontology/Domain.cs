@@ -25,6 +25,13 @@ public sealed record Domain(
     public IReadOnlyList<ContractBinding> ContractBindings { get; init; } = [];
 
     /// <summary>
+    /// #1518 v1.3: producer contract-surface event declarations. Each is projected by
+    /// <c>InternalDomainProducer</c> to one <see cref="ContractEndpoint"/> (Event, Outbound)
+    /// on the exported surface; it adds no effect to any action or stage body.
+    /// </summary>
+    public IReadOnlyList<ContractEventDeclaration> ContractEvents { get; init; } = [];
+
+    /// <summary>
     /// Extension ids this compilation unit depends on (e.g. <c>temporal</c>).
     /// Ordered, unique, ordinal. Resolve via <see cref="LibraryCatalog"/>.
     /// Another Poly domain is <see cref="ImportedContracts"/>, not this list.
@@ -40,5 +47,6 @@ public sealed record Domain(
     public Poly.DomainModeling.Compile.NotUnderstoodLedger NotUnderstood { get; init; } =
         Poly.DomainModeling.Compile.NotUnderstoodLedger.Empty;
 
-    public sealed override IEnumerable<Node> Children => [.. Types, .. ImportedContracts, .. ContractBindings, .. Functions];
+    public sealed override IEnumerable<Node> Children =>
+        [.. Types, .. ImportedContracts, .. ContractBindings, .. ContractEvents, .. Functions];
 }

@@ -42,6 +42,8 @@ internal sealed class DomainMutationContext {
 
     public List<ContractBinding> ContractBindings { get; }
 
+    public List<ContractEventDeclaration> ContractEvents { get; }
+
     public List<string> Extensions { get; }
 
     public List<DomainFunction> Functions { get; }
@@ -91,6 +93,7 @@ internal sealed class DomainMutationContext {
         Types = new List<DomainType>(source.Types);
         ImportedContracts = new List<ImportedContract>(source.ImportedContracts);
         ContractBindings = new List<ContractBinding>(source.ContractBindings);
+        ContractEvents = new List<ContractEventDeclaration>(source.ContractEvents);
         Extensions = new List<string>(source.Extensions);
         Functions = new List<DomainFunction>(source.Functions);
         NotUnderstood = source.NotUnderstood;
@@ -100,6 +103,7 @@ internal sealed class DomainMutationContext {
     public Domain ToDomain() => new Domain(DomainName, Types) {
         ImportedContracts = ImportedContracts,
         ContractBindings = ContractBindings,
+        ContractEvents = ContractEvents,
         Extensions = Extensions,
         Functions = Functions,
         NotUnderstood = NotUnderstood,

@@ -5173,3 +5173,70 @@ Poly.DomainModeling.Ontology.Contract.ContractKeyField.ContractKeyField(string! 
 Poly.DomainModeling.Ontology.Contract.ContractEndpoint.IsReadOnlyQuery.get -> bool
 Poly.DomainModeling.Ontology.Contract.ContractEndpoint.IsReadOnlyQuery.init -> void
 Poly.DomainModeling.Ontology.Contract.ContractKeyField
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.Name.get -> string!
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.PayloadTypeName.get -> string!
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.EntityName.get -> string!
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.Name.init -> void
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.ObservableName.get -> string!
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.PayloadTypeName.init -> void
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.EntityName.init -> void
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.ObservableName.init -> void
+Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.Name.get -> string!
+Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.Name.init -> void
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange
+override Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.ToString() -> string!
+static Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.operator !=(Poly.DomainModeling.Evolution.AddContractEventDeclarationChange? left, Poly.DomainModeling.Evolution.AddContractEventDeclarationChange? right) -> bool
+Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange
+static Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.operator ==(Poly.DomainModeling.Evolution.AddContractEventDeclarationChange? left, Poly.DomainModeling.Evolution.AddContractEventDeclarationChange? right) -> bool
+override Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.ToString() -> string!
+override Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.Equals(object? obj) -> bool
+static Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.operator !=(Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange? left, Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange? right) -> bool
+override sealed Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+static Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.operator ==(Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange? left, Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange? right) -> bool
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.Equals(Poly.DomainModeling.Evolution.AddContractEventDeclarationChange? other) -> bool
+override Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.<Clone>$() -> Poly.DomainModeling.Evolution.AddContractEventDeclarationChange!
+override Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.GetHashCode() -> int
+override Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.Equals(object? obj) -> bool
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.Deconstruct(out string! Name, out string! PayloadTypeName, out string! EntityName, out string! ObservableName) -> void
+override sealed Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.Equals(Poly.DomainModeling.Evolution.DomainChange? other) -> bool
+Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.Equals(Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange? other) -> bool
+override Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.<Clone>$() -> Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange!
+Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.Deconstruct(out string! Name) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEventObservableKind
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.PayloadTypeName.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.EntityName.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.ObservableName.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.ObservableName.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.EntityName.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.PayloadTypeName.init -> void
+override Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.ToString() -> string!
+static Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.operator !=(Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration? left, Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration? right) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEventObservableKind.Action = 0 -> Poly.DomainModeling.Ontology.Contract.ContractEventObservableKind
+Poly.DomainModeling.Ontology.Contract.ContractEventObservableKind.Stage = 1 -> Poly.DomainModeling.Ontology.Contract.ContractEventObservableKind
+static Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.operator ==(Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration? left, Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration? right) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.Equals(object? obj) -> bool
+override sealed Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.Equals(Poly.DomainModeling.Ontology.DomainMember? other) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.Equals(Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration? other) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration!
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.Deconstruct(out string! Name, out string! PayloadTypeName, out string! EntityName, out string! ObservableName) -> void
+Poly.DomainModeling.Evolution.RemoveContractEventDeclarationChange.RemoveContractEventDeclarationChange(string! Name) -> void
+Poly.DomainModeling.Evolution.AddContractEventDeclarationChange.AddContractEventDeclarationChange(string! Name, string! PayloadTypeName, string! EntityName, string! ObservableName) -> void
+Poly.DomainModeling.Analysis.ContractBindingMetadata.EndpointKind.get -> Poly.DomainModeling.Ontology.Contract.ContractEndpointKind
+Poly.DomainModeling.Analysis.ContractBindingMetadata.EndpointKind.init -> void
+Poly.DomainModeling.Analysis.ContractBindingMetadata.EndpointDirection.get -> Poly.DomainModeling.Ontology.Contract.ContractEndpointDirection
+Poly.DomainModeling.Analysis.ContractBindingMetadata.EndpointDirection.init -> void
+Poly.DomainModeling.Ontology.Domain.ContractEvents.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration!>!
+Poly.DomainModeling.Ontology.Domain.ContractEvents.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.TargetEntity.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.TargetEntity.get -> string?
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ObservableEntity.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ObservableEntity.get -> string?
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ObservableName.get -> string?
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ObservableKind.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ObservableKind.get -> Poly.DomainModeling.Ontology.Contract.ContractEventObservableKind?
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ObservableName.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.ContractEventDeclaration(string! Name, string! PayloadTypeName, string! EntityName, string! ObservableName) -> void
+static Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.Resolve(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration! declaration) -> (Poly.DomainModeling.Ontology.Contract.ContractEventObservableKind Kind, Poly.DomainModeling.Ontology.Entity! Entity, Poly.DomainModeling.Ontology.Action? Action, Poly.DomainModeling.Ontology.Stage? Stage)?

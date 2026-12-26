@@ -31,7 +31,7 @@ public static class CSharpHostDependencies {
     /// own, and a version-less reference a parent <c>Directory.Build.props</c> leaves to central package
     /// management is dropped, because that management is off here.
     /// </summary>
-    internal static string ProjectFile(DomainSession session) {
+    internal static string ProjectFile(DomainSession session, IReadOnlyList<string>? projectReferences = null) {
         var text = new StringBuilder()
             .Append("<!-- Written by poly build and replaced on every build. Put your own code in a separate project that references this one. -->\n")
             .Append($"<Project Sdk=\"{Host(session)?.Sdk ?? "Microsoft.NET.Sdk"}\">\n\n")
@@ -45,9 +45,15 @@ public static class CSharpHostDependencies {
             .Append("    <PackageReference Remove=\"@(PackageReference->WithMetadataValue('Version', ''))\" />\n");
         foreach (var package in Packages(session))
             text.Append($"    <PackageReference Include=\"{package.Id}\" Version=\"{package.Version}\" />\n");
+        text.Append("  </ItemGroup>\n");
+        if (projectReferences is { Count: > 0 }) {
+            text.Append("\n  <ItemGroup>\n");
+            foreach (var reference in projectReferences)
+                text.Append($"    <ProjectReference Include=\"{reference}\" />\n");
+            text.Append("  </ItemGroup>\n");
+        }
         return text
-            .Append("  </ItemGroup>\n\n")
-            .Append("</Project>\n")
+            .Append("\n</Project>\n")
             .ToString();
     }
 

@@ -166,6 +166,7 @@ internal sealed record McpSessionState(
     /// the next create after a simulation reset.
     /// </summary>
     public void ResetInstances() {
+        WorkspaceSimulator?.Reset();
         lock (_executorGate) {
             _executor = null;
         }
@@ -175,6 +176,13 @@ internal sealed record McpSessionState(
     /// Instance ids (GUID strings) to the dictionary that is each instance, in creation
     /// order. A view over the executor, not a second store.
     /// </summary>
+    /// <summary>
+    /// #1518 v1.3: deterministic multi-domain workspace simulation when this session was opened
+    /// from a directory workspace (<c>poly_workspace path=...</c>). A single-document define
+    /// replaces the state without this, clearing the workspace simulation.
+    /// </summary>
+    public WorkspaceSimulator? WorkspaceSimulator { get; init; }
+
     public IReadOnlyDictionary<string, IDictionary<string, object?>> InstanceMap =>
         ExecutorIfCreated is { } executor
             ? executor.Instances.ToDictionary(i => i.Id, i => i.Bag, StringComparer.Ordinal)
@@ -240,6 +248,58 @@ internal sealed class McpSessionStore(
             DeleteExportedFiles(previous.ExportedFiles.Keys);
         logger.LogInformation("MCP session {SessionId} created ({Domain})", sessionId, domainName);
         return (sessionId, state);
+    }
+
+    /// <summary>
+    /// Creates a session over a directory workspace (#1518 v1.3): every <c>*.poly</c> document is
+    /// compiled through the workspace compiler and the session carries a deterministic
+    /// <see cref="WorkspaceSimulator"/>. The primary domain (first document) backs the ordinary
+    /// single-domain state fields; poly_simulate uses the multi-domain simulator when present.
+    /// </summary>
+    public (string SessionId, McpSessionState? State, IReadOnlyList<CompileDiagnostic> Diagnostics) CreateWorkspace(string path) {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        if (!Directory.Exists(path))
+            return ("", null, [new CompileDiagnostic(path, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused, $"Workspace directory '{path}' was not found.", "", Placed: false)]);
+        var documents = Directory.EnumerateFiles(path, "*.poly", SearchOption.TopDirectoryOnly)
+            .OrderBy(file => file, StringComparer.Ordinal)
+            .Select(file => new WorkspaceDocument(file, File.ReadAllText(file)))
+            .ToList();
+        if (documents.Count == 0)
+            return ("", null, [new CompileDiagnostic(path, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused, $"Workspace directory '{path}' contains no .poly files.", "", Placed: false)]);
+        var workspaceCatalog = catalog.GateCatalog ?? catalog.Catalog;
+        var compiler = HostCompilation.CreateWorkspaceCompiler(workspaceCatalog, catalog.ImplicitIds);
+        WorkspaceCompileResult compiled;
+        try {
+            compiled = compiler.Compile(documents);
+        }
+        catch (Exception ex) {
+            return ("", null, [new CompileDiagnostic(path, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused, ex.Message, "", Placed: false)]);
+        }
+        if (!compiled.Succeeded)
+            return ("", null, compiled.Diagnostics);
+        WorkspaceSimulator simulator;
+        try {
+            simulator = new WorkspaceSimulator(compiled);
+        }
+        catch (Exception ex) {
+            return ("", null, [new CompileDiagnostic(path, 1, 1, 1, 2, Severities.Error, DiagnosticCodes.Refused, ex.Message, "", Placed: false)]);
+        }
+        var primaryId = simulator.DomainIds[0];
+        var primary = compiled.Documents.First(document =>
+            string.Equals(document.Domain?.Name.ToLowerInvariant(), primaryId, StringComparison.Ordinal));
+        var sessionId = Guid.NewGuid().ToString("N");
+        var domain = primary.Domain!;
+        var analysis = primary.Analysis;
+        var modeling = primary.Session!;
+        var state = new McpSessionState(domain, analysis, Revision: 0, modeling, Catalog: catalog) {
+            WorkspaceSimulator = simulator,
+        };
+        var previous = _sessions.TryRemove(sessionId, out var old) ? old : null;
+        _sessions[sessionId] = new Entry(state, NowTicks);
+        if (previous is not null)
+            DeleteExportedFiles(previous.ExportedFiles.Keys);
+        logger.LogInformation("MCP workspace session {SessionId} created ({Path}, {Count} domains)", sessionId, path, simulator.DomainIds.Count);
+        return (sessionId, state, []);
     }
 
     /// <summary>

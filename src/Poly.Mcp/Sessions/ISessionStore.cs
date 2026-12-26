@@ -25,6 +25,9 @@ internal interface ISessionStore {
     /// <summary>Creates a session with a bootstrapped domain. Overwrites an existing id.</summary>
     (string SessionId, McpSessionState State) Create(string domainName, string? preferredSessionId = null);
 
+    /// <summary>Creates a workspace session over a directory of <c>*.poly</c> documents (#1518 v1.3).</summary>
+    (string SessionId, McpSessionState? State, IReadOnlyList<CompileDiagnostic> Diagnostics) CreateWorkspace(string path);
+
     /// <summary>Reads a session and marks it used. False when the id is unknown or blank.</summary>
     bool TryGet(string sessionId, out McpSessionState session);
 

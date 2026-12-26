@@ -25,6 +25,7 @@ internal static class PolyCommand {
     internal static IReadOnlyList<Command> HostCommands(PolyIo io) => [
         BuildCheck("build", build: true, io),
         BuildCheck("check", build: false, io),
+        SimulateCommand.Create(io),
         ConversionsCommand.Create(Conversions()),
         AnalyzeCommand.Create(Analyze()),
         DeadCommand.Create(io),

@@ -29,4 +29,23 @@ public sealed record ContractEndpoint(
     /// bind to it is refused. Hand-authored surfaces default true (their body is not in the AST).
     /// </summary>
     public bool IsReadOnlyQuery { get; init; } = true;
+
+    /// <summary>
+    /// The producer entity an exported operation acts on, when known (the public action's owning
+    /// entity). Host adapters and the multi-domain simulator use it to target the producer run;
+    /// it carries no sibling state or entity reference into the consumer.
+    /// </summary>
+    public string? TargetEntity { get; init; }
+
+    /// <summary>
+    /// #1518 v1.3: the observable kind for an <see cref="ContractEndpointKind.Event"/> endpoint.
+    /// Null for operations and hand-authored event endpoints.
+    /// </summary>
+    public ContractEventObservableKind? ObservableKind { get; init; }
+
+    /// <summary>The producer entity whose action or stage is observed for a surface event.</summary>
+    public string? ObservableEntity { get; init; }
+
+    /// <summary>The producer action or stage name observed for a surface event.</summary>
+    public string? ObservableName { get; init; }
 }

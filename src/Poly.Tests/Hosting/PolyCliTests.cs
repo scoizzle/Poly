@@ -913,4 +913,229 @@ public class PolyCliTests {
             await Assert.That(Directory.Exists(outDir)).IsFalse().Because(type);
         }
     }
+
+    private const string V13Authoring = """
+        domain Authoring
+
+        public value ProposalAcceptedPayload {
+          documentId: Text
+          revision: Number
+        }
+
+        public entity Proposal key(Id) {
+          Id: Text
+          Open: stage {
+            public action Accept (request: ProposalAcceptedPayload) {
+              transition to Accepted
+            }
+          }
+          Accepted: stage { }
+        }
+
+        ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
+        """;
+
+    private const string V13Realtime = """
+        domain Realtime
+        uses authoring
+
+        DocumentFeed: entity {
+          Id: Text
+          Revision: Number default(0)
+          Accepted: action (request: ProposalAcceptedPayload) {
+            assign Revision to 7
+          }
+        }
+
+        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+        """;
+
+    private const string V13Billing = """
+        domain Billing
+
+        public enum Meter { Documents, Writes }
+
+        public value UsageCharge {
+          Meter: Meter
+          Quantity: Number
+        }
+
+        public entity Entitlement key(Id) {
+          Id: Text
+          Limit: Number
+          public action View (request: UsageCharge) {
+          }
+        }
+        """;
+
+    private const string V13Mcp = """
+        domain Mcp
+        uses billing
+
+        Quota: entity {
+          Id: Text
+          LastLimit: Number default(0)
+          Check: action (request: UsageCharge) {
+            assign LastLimit to 5
+          }
+        }
+
+        View: bind Billing View to Check request
+        """;
+
+    [Test]
+    public async Task Build_DirectoryWorkspace_WritesContractsHostAndPerDomainReferences() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "authoring.poly", V13Authoring);
+        Write(dir, "realtime.poly", V13Realtime);
+        Write(dir, "billing.poly", V13Billing);
+        Write(dir, "mcp.poly", V13Mcp);
+        var outDir = Path.Combine(dir, "out");
+
+        var (exit, stdout, stderr) = Run(["build", dir, "--out", outDir]);
+
+        await Assert.That(exit).IsEqualTo(0).Because(stdout + stderr);
+        await Assert.That(File.Exists(Path.Combine(outDir, "Contracts", "Contracts.csproj"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(outDir, "Contracts", "Authoring.cs"))).IsTrue();
+        var authoringContract = File.ReadAllText(Path.Combine(outDir, "Contracts", "Authoring.cs"));
+        await Assert.That(authoringContract).Contains("ProposalAcceptedPayload");
+        await Assert.That(File.ReadAllText(Path.Combine(outDir, "Contracts", "Billing.cs")))
+            .Contains("public enum Meter");
+
+        await Assert.That(File.Exists(Path.Combine(outDir, "Host", "Host.csproj"))).IsTrue();
+        var host = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceHost.cs"));
+        await Assert.That(host).Contains("WorkspaceOutbox");
+        await Assert.That(host).Contains("ObserveProposalAcceptedEventHandler");
+        await Assert.That(host).Contains("McpBillingOperationAdapter");
+        await Assert.That(host).Contains("IAuthoringOperations");
+        await Assert.That(File.Exists(Path.Combine(outDir, "PolyWorkspace.slnx"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(outDir, "poly-workspace.manifest"))).IsTrue();
+
+        var realtimeProject = File.ReadAllText(Path.Combine(outDir, "Realtime", "Realtime.csproj"));
+        await Assert.That(realtimeProject).Contains("../Contracts/Contracts.csproj");
+        await Assert.That(realtimeProject).DoesNotContain("../Authoring/Authoring.csproj");
+        await Assert.That(realtimeProject).DoesNotContain("../Billing/Billing.csproj");
+        var billingProject = File.ReadAllText(Path.Combine(outDir, "Billing", "Billing.csproj"));
+        await Assert.That(billingProject).DoesNotContain("../Contracts/Contracts.csproj");
+        var mcpProject = File.ReadAllText(Path.Combine(outDir, "Mcp", "Mcp.csproj"));
+        await Assert.That(mcpProject).Contains("../Contracts/Contracts.csproj");
+        // Each domain keeps its own project and DbContext; no sibling project reference leaks state.
+        await Assert.That(File.Exists(Path.Combine(outDir, "Billing", "BillingDbContext.cs"))).IsTrue();
+        await Assert.That(File.ReadAllText(Path.Combine(outDir, "Billing", "BillingDbContext.cs")))
+            .DoesNotContain("DocumentFeed");
+        await Assert.That(File.Exists(Path.Combine(outDir, "Authoring", "AuthoringDbContext.cs"))).IsTrue();
+        await Assert.That(File.ReadAllText(Path.Combine(outDir, "Authoring", "AuthoringDbContext.cs")))
+            .DoesNotContain("Entitlement");
+        await Assert.That(File.Exists(Path.Combine(outDir, "Mcp", "Entitlement.cs"))).IsFalse();
+    }
+
+    [Test]
+    public async Task Simulate_DirectoryWorkspace_DeliversEventAndRunsReadQuery() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "authoring.poly", V13Authoring);
+        Write(dir, "realtime.poly", V13Realtime);
+        Write(dir, "billing.poly", V13Billing);
+        Write(dir, "mcp.poly", V13Mcp);
+        var steps = """
+            [
+              {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"f1"},"as":"f"},
+              {"op":"create","domain":"billing","entity":"Entitlement","properties":{"Id":"e1","Limit":10},"as":"e"},
+              {"op":"create","domain":"mcp","entity":"Quota","properties":{"Id":"q1"},"as":"q"},
+              {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
+              {"op":"invoke","domain":"mcp","instanceId":"q","action":"Check","args":{"request":{"Meter":"Documents","Quantity":3}}},
+              {"op":"get","domain":"realtime","instanceId":"f"}
+            ]
+            """;
+
+        var (exit, stdout, stderr) = Run(["simulate", dir, "--steps", steps, "--format", "json"]);
+
+        await Assert.That(exit).IsEqualTo(0).Because(stdout + stderr);
+        var report = JsonNode.Parse(stdout)!;
+        await Assert.That(report["ok"]!.GetValue<bool>()).IsTrue();
+        var trace = report["trace"]!.AsArray();
+        var invoke = trace.Single(entry => (string?)entry!["op"] == "invoke"
+            && (string?)entry!["domain"] == "authoring")!;
+        await Assert.That(invoke["events"]!.AsArray().Count).IsEqualTo(1);
+        await Assert.That((string?)invoke["events"]![0]!["eventName"]).IsEqualTo("ProposalAccepted");
+        await Assert.That((string?)invoke["events"]![0]!["payload"]!["documentId"]).IsEqualTo("doc_1");
+        await Assert.That((string?)invoke["deliveries"]![0]!["consumerDomain"]).IsEqualTo("realtime");
+        await Assert.That((bool)invoke["deliveries"]![0]!["ok"]!).IsTrue();
+        var get = trace.Single(entry => (string?)entry!["op"] == "get")!;
+        await Assert.That((string?)get["message"]!).Contains("Revision=7");
+    }
+
+    [Test]
+    public async Task Simulate_DeferredOutbox_RequiresDrainStep() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "authoring.poly", V13Authoring);
+        Write(dir, "realtime.poly", V13Realtime);
+        var steps = """
+            [
+              {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"f1"},"as":"f"},
+              {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
+              {"op":"get","domain":"realtime","instanceId":"f"},
+              {"op":"drain"},
+              {"op":"get","domain":"realtime","instanceId":"f"}
+            ]
+            """;
+
+        var (exit, stdout, stderr) = Run(["simulate", dir, "--steps", steps, "--defer", "--format", "json"]);
+
+        await Assert.That(exit).IsEqualTo(0).Because(stdout + stderr);
+        var trace = JsonNode.Parse(stdout)!["trace"]!.AsArray();
+        var gets = trace.Where(entry => (string?)entry!["op"] == "get").Select(entry => (string)entry!["message"]!).ToList();
+        await Assert.That(gets[0]).Contains("Revision=0");
+        await Assert.That(gets[1]).Contains("Revision=7");
+        var drain = trace.Single(entry => (string?)entry!["op"] == "drain")!;
+        await Assert.That((bool)drain["ok"]!).IsTrue();
+    }
+
+    [Test]
+    public async Task Build_DirectoryWorkspace_LowercaseOwnerAndDecimalPayload_MapsContractTypes() {
+        const string billing = """
+            domain billing
+            public enum Unit { Day, Month }
+            public value Money {
+              Amount: Decimal
+              At: Date
+              Ref: Uuid
+              Unit: Unit
+            }
+            public entity Ledger key(Id) {
+              Id: Text
+              public action Charge (request: Money) { }
+            }
+            """;
+        const string mcp = """
+            domain mcp
+            uses billing
+            Wallet: entity {
+              Id: Text
+              Last: Text default("")
+              Check: action (request: Money) {
+                assign Last to "ok"
+              }
+            }
+            Charge: bind Billing Charge to Check request
+            """;
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", billing);
+        Write(dir, "mcp.poly", mcp);
+        var outDir = Path.Combine(dir, "out");
+
+        var (exit, stdout, stderr) = Run(["build", dir, "--out", outDir]);
+
+        await Assert.That(exit).IsEqualTo(0).Because(stdout + stderr);
+        var contracts = File.ReadAllText(Path.Combine(outDir, "Contracts", "Billing.cs"));
+        await Assert.That(contracts).Contains("namespace Poly.Generated.Billing;");
+        await Assert.That(contracts).Contains("public decimal Amount");
+        await Assert.That(contracts).Contains("public global::System.DateOnly At");
+        await Assert.That(contracts).Contains("public global::System.Guid Ref");
+        var host = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceHost.cs"));
+        await Assert.That(host).Contains("global::Poly.Generated.Billing.Money");
+        await Assert.That(host).DoesNotContain("global::Poly.Generated.billing.");
+        await Assert.That(host).DoesNotContain("global::Poly.Generated.mcp.");
+    }
 }

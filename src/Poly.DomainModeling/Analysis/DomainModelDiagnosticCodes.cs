@@ -283,6 +283,26 @@ internal static class DomainModelDiagnosticCodes {
     public const string ContractOperationNotReadOnly = "DMCON021";
 
     /// <summary>
+    /// #1518 v1.3: a contract event declaration names an observable that does not exist on its
+    /// entity, is ambiguous between a stage and an action, or is not public/reachable. Fail closed:
+    /// the producer exports no event endpoint.
+    /// </summary>
+    public const string ContractEventObservable = "DMCON022";
+
+    /// <summary>
+    /// #1518 v1.3: a contract event declaration's payload is not a public closed value type on
+    /// the producer surface (it names no local value type, the type is internal, or a field carries
+    /// an entity/imported/non-public type). Event payloads are producer-owned value types.
+    /// </summary>
+    public const string ContractEventPayload = "DMCON023";
+
+    /// <summary>
+    /// #1518 v1.3: a contract event declaration's name duplicates another declared event or a
+    /// public action's exported operation endpoint name on the producer surface.
+    /// </summary>
+    public const string ContractEventDuplicate = "DMCON024";
+
+    /// <summary>
     /// #684 C-05: a constraint no loaded library compiles. <c>unique</c> is the one
     /// shipped record: its guard is the storage port, so a document that lists
     /// <c>uses</c> without <c>persistence</c> or a vendor library would have it

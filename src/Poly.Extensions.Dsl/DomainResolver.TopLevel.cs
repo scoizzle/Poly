@@ -96,9 +96,29 @@ public sealed partial class DomainResolver {
             case "bind":
                 ParseBind(changes);
                 return true;
+            case "event":
+                ParseContractEvent(changes);
+                return true;
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// #1518 v1.3: <c>Name: event PayloadType on Entity.Stage|Action</c>. A producer
+    /// contract-surface declaration observed from a public action completion or stage entry;
+    /// no effect is added to any action body.
+    /// </summary>
+    private void ParseContractEvent(List<DomainChange> changes) {
+        var name = ExpectIdentifier(TokenKind.Identifier, "event name");
+        Expect(TokenKind.Colon);
+        ExpectWord("event");
+        var payloadType = ParseTypeName();
+        ExpectWord("on");
+        var entityName = ExpectIdentifier(TokenKind.Identifier, "observable entity");
+        Expect(TokenKind.Dot);
+        var observableName = ExpectIdentifier(TokenKind.Identifier, "observable stage or action");
+        changes.Add(new AddContractEventDeclarationChange(name, payloadType, entityName, observableName));
     }
 
     /// <summary>

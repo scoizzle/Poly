@@ -61,7 +61,13 @@ public sealed record ContractBindingMetadata(
     string? Endpoint,
     string Action,
     string Parameter,
-    ContractBindingStatus Status) : IAnalysisMetadata;
+    ContractBindingStatus Status) : IAnalysisMetadata {
+    /// <summary>#1518 v1.3: the resolved endpoint's kind (Operation or Event), recorded by the same bind pass.</summary>
+    public ContractEndpointKind EndpointKind { get; init; } = ContractEndpointKind.Operation;
+
+    /// <summary>#1518 v1.3: the resolved endpoint's direction, recorded by the same bind pass.</summary>
+    public ContractEndpointDirection EndpointDirection { get; init; } = ContractEndpointDirection.Outbound;
+}
 
 /// <summary>
 /// #426: one expression call's recorded fact, on the <see cref="FunctionCall"/> node. The same

@@ -114,12 +114,14 @@ public sealed partial class DomainModuleLowering {
                 .ToHashSet(StringComparer.Ordinal);
         }
 
+        var contractEventHooks = ContractEventHooks(domain, entity);
+
         // ── Actions as void methods ───────────────────────────────
         // Same action name on multiple stages is one C# method that dispatches on
         // CurrentStage. Emitting one method per stage produced illegal duplicate members
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
-            previousStageNotifyStages, domain, metadata, splice, provenance);
+            previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks);
 
         // ── Policies as bool methods ──────────────────────────────
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance);
@@ -133,7 +135,7 @@ public sealed partial class DomainModuleLowering {
             subscriptionBodies, methods, provenance);
 
         // ── Stage enum + CurrentStage property ────────────────────
-        AddStageMembers(entity, esm, stageEnumTypeName, typeDefs, props);
+        AddStageMembers(domain, entity, esm, stageEnumTypeName, typeDefs, props);
 
         // ── Private constructor + public static Create factory ─────
         var ctors = AddCreateFactory(entity, domain, metadata, esm, stageEnumTypeName,
@@ -154,6 +156,7 @@ public sealed partial class DomainModuleLowering {
             AddNotifyCascadeDepthGuard(entity, fields, methods);
 
         AddActionScopeMembers(props, fields, methods);
+        AddContractEventHookProperties(props, contractEventHooks);
 
         typeDefs.Add(new TypeDefinitionNode(
             entity.Name,
@@ -162,7 +165,7 @@ public sealed partial class DomainModuleLowering {
             Methods: methods.Count > 0 ? methods : null,
             Fields: fields.Count > 0 ? fields : null,
             Interfaces: [new NamedTypeReference("Poly.Runtime.IActionScoped")],
-            AccessModifier: DomainAccess.ForEntity(entity),
+            AccessModifier: DomainAccess.ForEntity(domain, entity),
             Semantics: Syntactic.TypeDefinitionSemantics.MutableReference
         ));
 

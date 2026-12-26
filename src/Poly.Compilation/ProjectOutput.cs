@@ -2,6 +2,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 
 using Poly.DomainModeling.Compile;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Compilation;
 
@@ -10,6 +11,16 @@ public sealed record OutputFile(string ArtifactType, string Name, string Text);
 
 /// <summary>Why a compiled document cannot be written to its directory. Nothing was touched.</summary>
 public sealed record ProjectOutputRefusal(string Message);
+
+/// <summary>
+/// Workspace-only projection applied to one domain project: shared runtime and Contracts
+/// references, the contract-owned type names replaced by <c>GlobalUsings.cs</c> aliases,
+/// and the runtime source emitted once at the workspace level instead of per domain.
+/// </summary>
+public sealed record WorkspaceDomainProjection(
+    IReadOnlyList<string> ProjectReferences,
+    IReadOnlySet<string> ContractOwnedTypeNames,
+    IReadOnlyDictionary<string, string> ContractAliases);
 
 /// <summary>A write planned in full, or the reason there is none.</summary>
 public union ProjectOutputPlan(ProjectOutput, ProjectOutputRefusal);
@@ -83,7 +94,8 @@ public sealed class ProjectOutput {
     /// </summary>
     public static ProjectOutputPlan Plan(
         CompileResult unit, string outDirectory, IReadOnlyList<OutputFile>? files = null,
-        IReadOnlyList<string>? projectReferences = null) {
+        IReadOnlyList<string>? projectReferences = null,
+        WorkspaceDomainProjection? workspace = null) {
         ArgumentNullException.ThrowIfNull(unit);
         ArgumentException.ThrowIfNullOrWhiteSpace(outDirectory);
         if (!unit.Succeeded || unit.Session is not { } session)
@@ -103,6 +115,27 @@ public sealed class ProjectOutput {
         }
 
         var outputs = (files ?? [.. unit.Files.Select(file => new OutputFile(ContributedFile.Type, file.FileName, file.Source))]).ToList();
+        if (workspace is not null) {
+            outputs.RemoveAll(output => string.Equals(output.Name, "Poly.Runtime.cs", StringComparison.Ordinal));
+            if (workspace.ContractOwnedTypeNames.Count > 0) {
+                var typesIndex = outputs.FindIndex(output =>
+                    string.Equals(output.Name, "Poly.Types.cs", StringComparison.Ordinal));
+                if (typesIndex >= 0 && unit.Domain is { } domain
+                    && unit.Analysis is { } analysis && unit.Session is { } domainSession
+                    && unit.Catalog is { } catalog) {
+                    outputs[typesIndex] = outputs[typesIndex] with {
+                        Text = domainSession.PrintScaffoldingWithout(
+                            domain, analysis, catalog, workspace.ContractOwnedTypeNames),
+                    };
+                }
+                if (workspace.ContractAliases.Count > 0) {
+                    outputs.Add(new OutputFile(
+                        ContributedFile.Type, "GlobalUsings.cs",
+                        WorkspaceCSharpGenerator.ContractAliasSource(workspace.ContractAliases)));
+                }
+            }
+            projectReferences = workspace.ProjectReferences;
+        }
         if (outputs.Find(output => !IsPlainFileName(output.Name)) is { } misplaced)
             throw new ArgumentException($"'{misplaced.Name}' is not a plain file name.", nameof(files));
         string? projectFile = null;

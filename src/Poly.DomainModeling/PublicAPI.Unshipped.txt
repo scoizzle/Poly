@@ -5240,3 +5240,6 @@ Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ObservableKind.get -> Pol
 Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ObservableName.init -> void
 Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.ContractEventDeclaration(string! Name, string! PayloadTypeName, string! EntityName, string! ObservableName) -> void
 static Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration.Resolve(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Contract.ContractEventDeclaration! declaration) -> (Poly.DomainModeling.Ontology.Contract.ContractEventObservableKind Kind, Poly.DomainModeling.Ontology.Entity! Entity, Poly.DomainModeling.Ontology.Action? Action, Poly.DomainModeling.Ontology.Stage? Stage)?
+Poly.DomainModeling.Compile.SessionOptions.WorkspaceDomainApi.get -> bool
+Poly.DomainModeling.Compile.SessionOptions.WorkspaceDomainApi.init -> void
+static Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(Poly.DomainModeling.Ontology.Domain! domain) -> bool

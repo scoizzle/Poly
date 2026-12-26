@@ -196,3 +196,5 @@ override Poly.Extensions.CSharp.CSharpScript.EvaluationResult.ToString() -> stri
 static Poly.Extensions.CSharp.CSharpScript.Evaluate(string! snippet, long maxLoopIterations = 1000000) -> Poly.Extensions.CSharp.CSharpScript.EvaluationResult!
 static Poly.Extensions.CSharp.CSharpScript.EvaluationResult.operator !=(Poly.Extensions.CSharp.CSharpScript.EvaluationResult? left, Poly.Extensions.CSharp.CSharpScript.EvaluationResult? right) -> bool
 static Poly.Extensions.CSharp.CSharpScript.EvaluationResult.operator ==(Poly.Extensions.CSharp.CSharpScript.EvaluationResult? left, Poly.Extensions.CSharp.CSharpScript.EvaluationResult? right) -> bool
+static Poly.Extensions.CSharp.CSharpEmit.RuntimeSource() -> string!
+static Poly.Extensions.CSharp.DomainSessionEmitExtensions.PrintScaffoldingWithout(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog, System.Collections.Generic.IReadOnlySet<string!>! excludedTypeNames) -> string!

@@ -168,7 +168,7 @@ internal static class PolyApp {
             output.Write();
         workspaceOutput?.Write();
         if (workspaceOutput is not null && options.Format != "json")
-            stdout.WriteLine($"poly: wrote {workspaceOutput.WrittenFiles.Count()} workspace file(s) to {workspaceOutput.Directory}: Contracts, Host and PolyWorkspace.slnx.");
+            stdout.WriteLine($"poly: wrote {workspaceOutput.WrittenFiles.Count()} workspace file(s) to {workspaceOutput.Directory}: Poly.Runtime, Contracts, Host and PolyWorkspace.slnx.");
         return Finish(options, units, extra, outputs, stdout, stderr);
     }
 
@@ -223,6 +223,9 @@ internal static class PolyApp {
         ref WorkspaceOutput? workspaceOutput) {
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
         var workspaceSet = workspaceUnits.ToHashSet();
+        var contractAliases = workspaceUnits.Count > 0
+            ? WorkspaceCSharpGenerator.ContractAliasesByDomain(workspaceUnits)
+            : new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
         foreach (var unit in units) {
             IReadOnlyList<OutputFile>? files = null;
             if (options.Artifacts.Count > 0) {
@@ -235,11 +238,18 @@ internal static class PolyApp {
                     ? planned.Files
                     : throw new UnreachableException("Unreachable files outcome.");
             }
-            IReadOnlyList<string>? projectReferences = workspaceSet.Contains(unit)
-                && unit.Domain is { ImportedContracts.Count: > 0 }
-                ? ["../Contracts/Contracts.csproj"]
-                : null;
-            switch (ProjectOutput.Plan(unit, options.Out, files, projectReferences)) {
+            WorkspaceDomainProjection? workspaceProjection = null;
+            if (workspaceSet.Contains(unit)) {
+                IReadOnlyDictionary<string, string> aliases = unit.DomainName is { } domainName
+                    && contractAliases.TryGetValue(domainName, out var found)
+                    ? found
+                    : new Dictionary<string, string>(StringComparer.Ordinal);
+                workspaceProjection = new WorkspaceDomainProjection(
+                    ["../Poly.Runtime/Poly.Runtime.csproj", "../Contracts/Contracts.csproj"],
+                    aliases.Keys.ToHashSet(StringComparer.Ordinal),
+                    aliases);
+            }
+            switch (ProjectOutput.Plan(unit, options.Out, files, projectReferences: null, workspaceProjection)) {
                 case ProjectOutputRefusal refusal:
                     extra.Add(Refused(unit.File, refusal.Message));
                     return;

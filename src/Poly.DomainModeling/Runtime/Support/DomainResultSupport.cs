@@ -97,6 +97,7 @@ internal static class DomainResultSupport {
                 guard))), isStatic: true);
     }
 
+
     private static MethodDefinitionNode AtMethod() {
         var elementPath = new Parameter("elementPath", StrType);
         var path = new Variable("path");

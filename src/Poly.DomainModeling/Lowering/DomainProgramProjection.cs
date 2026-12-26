@@ -112,7 +112,7 @@ public static class DomainProgramProjection {
         }
 
         foreach (var valueType in domain.Types.OfType<ValueType>()) {
-            result.Add(DomainModuleLowering.BuildValueTypeTypeDef(valueType, domain, metadata, DomainAccess.ForValue(valueType)));
+            result.Add(DomainModuleLowering.BuildValueTypeTypeDef(valueType, domain, metadata, DomainAccess.ForValue(domain, valueType)));
             provenance?.AddType(valueType.Name, LoweringSourceLocations.Path(domain, valueType), LoweringSourceLocations.Own(valueType));
         }
         foreach (var contract in domain.ImportedContracts) {
@@ -128,6 +128,14 @@ public static class DomainProgramProjection {
                     continue;
                 result.Add(DomainModuleLowering.BuildValueTypeTypeDef(reference, domain, metadata, AccessModifier.Public));
                 provenance?.AddType(reference.Name, LoweringSourceLocations.Path(domain, contract), LoweringSourceLocations.Own(contract));
+            }
+        }
+
+        // ── Build contract event handler interfaces ───────────────
+        if (DomainAccess.WorkspaceDomainApi(domain)) {
+            foreach (var declaration in domain.ContractEvents
+                .OrderBy(eventDeclaration => eventDeclaration.Name, StringComparer.Ordinal)) {
+                result.Add(DomainModuleLowering.BuildContractEventHandlerInterface(domain, metadata, declaration));
             }
         }
 

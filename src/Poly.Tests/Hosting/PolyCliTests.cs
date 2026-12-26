@@ -481,7 +481,11 @@ public class PolyCliTests {
         await Assert.That(File.Exists(Path.Combine(outDir, "Billing", "Ledger.cs"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(outDir, "Mcp", "Meter.cs"))).IsTrue();
         var types = File.ReadAllText(Path.Combine(outDir, "Mcp", "Poly.Types.cs"));
-        await Assert.That(types).Contains("ChargeRequest");
+        await Assert.That(types).DoesNotContain("record ChargeRequest");
+        var aliases = File.ReadAllText(Path.Combine(outDir, "Mcp", "GlobalUsings.cs"));
+        await Assert.That(aliases).Contains("ChargeRequest = global::Poly.Generated.Billing.ChargeRequest");
+        var contract = File.ReadAllText(Path.Combine(outDir, "Contracts", "Billing.cs"));
+        await Assert.That(contract).Contains("public sealed record ChargeRequest");
     }
 
     [Test]
@@ -533,8 +537,14 @@ public class PolyCliTests {
         var build = Run(["build", dir, "--out", outDir]);
         await Assert.That(build.Exit).IsEqualTo(0).Because(build.Err + build.Out);
         var types = File.ReadAllText(Path.Combine(outDir, "Mcp", "Poly.Types.cs"));
-        await Assert.That(types).Contains("public enum Meter");
-        await Assert.That(types).Contains("public record EntitlementRef");
+        await Assert.That(types).DoesNotContain("public enum Meter");
+        await Assert.That(types).DoesNotContain("public record EntitlementRef");
+        var aliases = File.ReadAllText(Path.Combine(outDir, "Mcp", "GlobalUsings.cs"));
+        await Assert.That(aliases).Contains("Meter = global::Poly.Generated.Billing.Meter");
+        await Assert.That(aliases).Contains("EntitlementRef = global::Poly.Generated.Billing.EntitlementRef");
+        var contract = File.ReadAllText(Path.Combine(outDir, "Contracts", "Billing.cs"));
+        await Assert.That(contract).Contains("public enum Meter");
+        await Assert.That(contract).Contains("public sealed record EntitlementRef");
     }
 
     [Test]
@@ -1026,7 +1036,9 @@ public class PolyCliTests {
         await Assert.That(realtimeProject).DoesNotContain("../Authoring/Authoring.csproj");
         await Assert.That(realtimeProject).DoesNotContain("../Billing/Billing.csproj");
         var billingProject = File.ReadAllText(Path.Combine(outDir, "Billing", "Billing.csproj"));
-        await Assert.That(billingProject).DoesNotContain("../Contracts/Contracts.csproj");
+        await Assert.That(billingProject).Contains("../Contracts/Contracts.csproj");
+        await Assert.That(billingProject).Contains("../Poly.Runtime/Poly.Runtime.csproj");
+        await Assert.That(billingProject).DoesNotContain("../Authoring/Authoring.csproj");
         var mcpProject = File.ReadAllText(Path.Combine(outDir, "Mcp", "Mcp.csproj"));
         await Assert.That(mcpProject).Contains("../Contracts/Contracts.csproj");
         // Each domain keeps its own project and DbContext; no sibling project reference leaks state.

@@ -677,7 +677,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         "properties and args are JSON objects of property and parameter values. An instanceId takes an instance id or an earlier step's as alias; a singular navigation in properties takes one too. " +
         "as on a create names the created instance; on an invoke it names the instance an action declared -> Entity returned, and any other action is a failed step that runs nothing. A failed step names nothing. " +
         "A guard-blocked step is a failed step, not a failed call; earlier steps stay committed. reset=true clears the instances first; a poly_define clears them too. " +
-        "For a workspace created with poly_workspace path, each step takes an optional domain (default the primary domain); create/invoke also enqueue and deliver contract events with trace entries for the event and each handler, drain {} delivers deferred outbox events, and autoDeliver=false defers delivery.")]
+        "For a workspace created with poly_workspace path, each step takes an optional domain (default the primary domain); create/invoke dispatch contract events synchronously in the caller's execution context with trace entries for the event and each handler; autoDeliver=false simulates an external/cross-service outbox relay that holds events until a drain {} step.")]
     public PolyResponse Simulate(
         [Description("Workspace handle from poly_workspace.")] string workspace,
         [Description("The steps: a JSON array, or that array as its JSON text - both run the same scenario. " +
@@ -687,7 +687,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             "An invoke's entity-typed args value takes an instance id or an earlier step's alias the same way.")] JsonElement steps,
         [Description("Clear existing instances before running (default false).")] bool reset = false,
         [Description("Stop at the first failed step (default true).")] bool stopOnError = true,
-        [Description("Deliver producer event outbox entries immediately after the producing step (default true). false defers them to a drain step.")] bool autoDeliver = true) {
+        [Description("Dispatch producer contract events synchronously in the caller's execution context after the producing step (default true); false simulates an external/cross-service outbox relay that defers them to a drain step.")] bool autoDeliver = true) {
         if (!TryWorkspace(workspace, out var state))
             return WorkspaceRequired();
 
@@ -823,7 +823,14 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         lock (state) {
             if (reset)
                 simulator.Reset();
-            simulator.AutoDeliver = autoDeliver;
+            try {
+                simulator.DeliveryMode = autoDeliver
+                    ? WorkspaceDeliveryMode.Synchronous
+                    : WorkspaceDeliveryMode.DeferredExternalRelay;
+            }
+            catch (InvalidOperationException ex) {
+                return new PolyResponse(false, ex.Message, [], null, ["poly_simulate"], StateOf(workspace));
+            }
             var primary = simulator.DomainIds[0];
             var trace = new List<object>();
             var aliases = new Dictionary<string, (string Domain, string InstanceId)>(StringComparer.Ordinal);
@@ -874,9 +881,9 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                             var properties = WorkspaceProperties(step, "properties");
                             var created = simulator.Create(domain, entity, properties);
                             stepOutcome = created;
-                            ok = created.Succeeded;
+                            ok = created.Succeeded && !created.HasDeliveryFailure;
                             returnedId = created.InstanceId;
-                            message = created.Message ?? "";
+                            message = created.HasDeliveryFailure ? $"{created.Message} Handler delivery failed." : created.Message ?? "";
                             if (ok && alias is not null && returnedId is not null)
                                 aliases[alias] = (domain, returnedId);
                             data = WorkspaceStepData(created);
@@ -888,9 +895,9 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                             var args = WorkspaceProperties(step, "args");
                             var invoked = simulator.Invoke(resolvedDomain, instanceId, action, args);
                             stepOutcome = invoked;
-                            ok = invoked.Succeeded;
+                            ok = invoked.Succeeded && !invoked.HasDeliveryFailure;
                             returnedId = invoked.InstanceId;
-                            message = invoked.Message ?? "";
+                            message = invoked.HasDeliveryFailure ? $"{invoked.Message} Handler delivery failed." : invoked.Message ?? "";
                             if (ok && alias is not null && returnedId is not null)
                                 aliases[alias] = (resolvedDomain, returnedId);
                             data = WorkspaceStepData(invoked);
@@ -902,7 +909,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                             var failed = deliveries.Count(delivery => !delivery.Succeeded);
                             ok = true;
                             message = deliveries.Count == 0
-                                ? "No pending outbox events."
+                                ? "No pending external relay events."
                                 : $"Delivered {deliveries.Count - failed} handler(s); {failed} failed.";
                             data = new { deliveries, failed };
                             break;
@@ -953,8 +960,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                         break;
                 }
                 if (stepOutcome is { } outcome) {
-                    foreach (var outboxEvent in outcome.Events)
-                        trace.Add(WorkspaceEventTraceEntry(trace.Count, outboxEvent));
+                    foreach (var observedEvent in outcome.Events)
+                        trace.Add(WorkspaceEventTraceEntry(trace.Count, observedEvent));
                 }
                 foreach (var delivery in deliveries)
                     trace.Add(WorkspaceDeliveryTraceEntry(trace.Count, delivery));
@@ -979,12 +986,12 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         failure = step.Failure,
     };
 
-    private static object WorkspaceEventTraceEntry(int index, WorkspaceOutboxEvent outboxEvent) => new {
+    private static object WorkspaceEventTraceEntry(int index, WorkspaceEvent observedEvent) => new {
         index,
         op = "event",
         ok = true,
-        summary = $"Event {outboxEvent.ProducerDomain}.{outboxEvent.EventName} enqueued (key {outboxEvent.IdempotencyKey}).",
-        data = outboxEvent,
+        summary = $"Event {observedEvent.ProducerDomain}.{observedEvent.EventName} observed (key {observedEvent.IdempotencyKey}).",
+        data = observedEvent,
     };
 
     private static object WorkspaceDeliveryTraceEntry(int index, WorkspaceDeliveryTrace delivery) => new {

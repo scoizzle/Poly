@@ -369,9 +369,19 @@ type whose fields are primitives, enums or public value types — never another 
 domain event bus. A consumer binds a local handler action with the existing `bind`
 (`ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request`); the handler's
 parameter type must accept the event payload, and the binding fact records endpoint kind `Event`.
-Delivery is host-mediated after commit: a producer completion enqueues an outbox intent (identity =
-producer domain + event + producer key + revision), and each bound handler runs in the consumer
-domain with its own guards/atomicity. A failed handler never rolls back the producer.
+Delivery is host-mediated synchronous in-context dispatch by default: a producer completion
+immediately dispatches the event (identity = producer domain + event + producer key + revision) to
+each bound handler in the consumer domain, inside the caller's execution context, with its own
+guards/atomicity; a generated Host uses a reentrant `WorkspaceExecutionContext` so domains that
+share storage can put the producer save and `Dispatch` inside one `Run` transaction boundary (nested
+`Run` calls execute inside the outer boundary instead of opening a second transaction). Every bound
+handler runs in order; a failed handler is surfaced cleanly and never rolls back the producer.
+Owned in-process domains do not use an in-memory outbox queue. An explicit `TransactionalOutbox`
+abstract contract + `TransactionalOutboxBoundary` exists only for external/async boundaries
+(third-party APIs or cross-service relays): its base constructor admits only those boundary kinds,
+`AppendInTransaction` is non-overridable and runs the active-storage-transaction guard before the
+derived `AppendCore` appends a `TransactionalOutboxRecord` to the producer's active storage
+transaction/unit of work, and an async relay delivers it after commit.
 
 A `bind` attaches the parent action to the endpoint. A library loaded by `uses` may
 contribute the endpoint's implementation AST; Lower **splices** it at the bind: the
@@ -2067,12 +2077,15 @@ file system refused; the directory may be incomplete).
 
 For a **directory workspace**, `poly build <dir> --out <out>` writes the per-domain projects above
 plus `<out>/Contracts/` (one namespace `Poly.Generated.<Owner>` per contract owner carrying exported
-enums, value/event payload records, `<Entity>Ref` records and operation ports),
-`<out>/Host/` (a composition library referencing every domain project with typed outbox,
-event-handler and operation adapter wiring) and `<out>/PolyWorkspace.slnx`. A consumer domain
-project references `../Contracts/Contracts.csproj`; a producer does not, and no project references
-another domain's project, entities or DbContext. `poly simulate <dir> --steps <json>` runs the
-deterministic multi-domain simulator from the CLI (see section 15).
+enums, value/event payload records, `<Entity>Ref` records and operation ports, plus the explicit
+`TransactionalOutbox` contract for external/async boundaries),
+`<out>/Host/` (a composition library referencing every domain project with synchronous in-context
+event dispatchers, event-handler adapters and operation adapter wiring, defaulting to the caller's
+execution context via `WorkspaceExecutionContext`; no in-memory outbox queue) and
+`<out>/PolyWorkspace.slnx`. A consumer domain project references `../Contracts/Contracts.csproj`;
+a producer does not, and no project references another domain's project, entities or DbContext.
+`poly simulate <dir> --steps <json>` runs the deterministic multi-domain simulator from the CLI
+(see section 15).
 
 The written project targets `net11.0`, is a web project when the domain has an HTTP host
 (`Program.cs`), and references the packages the loaded libraries declare — `Microsoft.EntityFrameworkCore.Sqlite` and
@@ -2731,22 +2744,28 @@ key and runs a different scenario.
 | `evaluate` | `entity`, `policy`, `instanceId` | — |
 | `get` | `instanceId` | — |
 | `list` | — | `entity` (filter to one entity) |
-| `drain` | — | `domain` (workspace) — delivers deferred outbox events |
+| `drain` | — | `domain` (workspace) — delivers deferred external-relay events |
 
 For a workspace opened from a directory (`poly_workspace(path: ...)` in MCP, or `poly simulate <dir>`
 in the CLI), every step also accepts an optional `domain` (defaults to the primary domain), and
 `create`/`invoke`/`get`/`list` target that domain's instance map. A successful producer action or
-stage entry observed by a declared contract event enqueues an outbox intent after the producer run
-commits; `poly_simulate`'s `autoDeliver` (default true) delivers it immediately in deterministic
-consumer/binding order and the trace shows the producing step, each `event` entry (name, payload,
-idempotency key) and each `deliver` handler step or failure. `autoDeliver: false` (CLI `--defer`)
-queues events until a `drain` step. A failed handler is a failed delivery trace and never rolls back
-the producer. Each event is delivered to every existing instance of the consumer entity that owns
-the bound handler action, in creation order; the handler action runs once per instance. Ordering,
-event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
-GUIDs). A bind to a read-only operation endpoint dispatches to the producer domain's lowered
-action on the same simulator, translating producer failure kind, path and guard without running the
-consumer local body; a successful producer call then runs the consumer body.
+stage entry observed by a declared contract event dispatches synchronously in the caller's execution
+context immediately after the producer run (the default for owned in-process domains): the trace
+shows the producing step, each `event` entry (name, payload, idempotency key) and each `deliver`
+handler step or failure, in deterministic depth-first consumer/binding order (a handler that raises a
+nested contract event delivers it before the next sibling handler). Every bound handler runs; a
+failed handler surfaces as a failed delivery trace that marks the step (and CLI/MCP scenario)
+unsuccessful while never rolling back the producer. `poly_simulate`'s `autoDeliver` (default true)
+selects this synchronous mode. `autoDeliver: false` (CLI `--defer`) explicitly simulates an
+external/cross-service outbox relay: it holds events until a `drain` step, calling `drain` without
+that explicit mode is refused, and switching back to synchronous mode while relay events are pending
+is refused until they are drained or the simulator is reset. Each event is delivered to every existing instance
+of the consumer entity that owns the bound handler action, in creation order; the handler action
+runs once per instance. Ordering, event ids and idempotency keys are deterministic (executor-created
+instance ids remain process-local GUIDs). A bind to a read-only operation endpoint dispatches to the
+producer domain's lowered action on the same simulator, translating producer failure kind, path and
+guard without running the consumer local body; a successful producer call then runs the consumer
+body.
 
 An `instanceId`, `sourceInstanceId` or `targetInstanceId` takes a 32-hex instance id from an earlier
 step, or the `as` alias an earlier `create` or `invoke` gave that instance:

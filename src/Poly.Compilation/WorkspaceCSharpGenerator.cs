@@ -19,9 +19,12 @@ public sealed record WorkspaceCSharpPlan(
 /// #1518 v1.3 workspace C# projection: a generated <c>Contracts</c> project (one namespace per
 /// contract owner carrying exported enums, value types, payload/event records, entity reference
 /// records and operation ports), and a <c>Host</c> composition project that references every
-/// domain project and wires typed outbox/event handler adapters and operation adapter hooks.
-/// No domain project merges another domain's entities or shares a DbContext; a consumer project
-/// references only the contracts project.
+/// domain project and wires typed synchronous in-context event/operation dispatch adapters.
+/// Owned-domain event propagation dispatches synchronously in the caller's execution context
+/// (default); the transactional outbox contract is an explicit storage-transaction port for
+/// external/async boundaries (third-party APIs or cross-service relays) and the Host never emits
+/// an in-memory outbox queue. No domain project merges another domain's entities or shares a
+/// DbContext; a consumer project references only the contracts project.
 /// </summary>
 public static class WorkspaceCSharpGenerator {
     private static readonly HashSet<string> Keywords = new(StringComparer.Ordinal) {
@@ -67,7 +70,31 @@ public static class WorkspaceCSharpGenerator {
         contracts.AppendLine("        new(false, message ?? throw new System.ArgumentNullException(nameof(message)), kind, elementPath, guard);");
         contracts.AppendLine("}");
         contracts.AppendLine();
-        contracts.AppendLine("public sealed record OutboxIntent(");
+        contracts.AppendLine("public enum OutboxBoundaryKind {");
+        contracts.AppendLine("    ThirdPartyApi = 1,");
+        contracts.AppendLine("    CrossServiceRelay = 2,");
+        contracts.AppendLine("}");
+        contracts.AppendLine();
+        contracts.AppendLine("public static class TransactionalOutboxBoundary {");
+        contracts.AppendLine("    public static void RequireExternal(OutboxBoundaryKind boundary) {");
+        contracts.AppendLine("        if (boundary != OutboxBoundaryKind.ThirdPartyApi && boundary != OutboxBoundaryKind.CrossServiceRelay)");
+        contracts.AppendLine("            throw new System.ArgumentOutOfRangeException(nameof(boundary), \"A transactional outbox is only valid at an external/async boundary.\");");
+        contracts.AppendLine("    }");
+        contracts.AppendLine();
+        contracts.AppendLine("    public static void RequireAppendInTransaction(IStorageUnitOfWork? unitOfWork, OutboxBoundaryKind boundary) {");
+        contracts.AppendLine("        RequireExternal(boundary);");
+        contracts.AppendLine("        if (unitOfWork is null)");
+        contracts.AppendLine("            throw new System.ArgumentNullException(nameof(unitOfWork));");
+        contracts.AppendLine("        if (!unitOfWork.IsActive)");
+        contracts.AppendLine("            throw new System.InvalidOperationException(\"A transactional outbox record must be appended in the producer's active storage transaction/unit of work.\");");
+        contracts.AppendLine("    }");
+        contracts.AppendLine("}");
+        contracts.AppendLine();
+        contracts.AppendLine("public interface IStorageUnitOfWork {");
+        contracts.AppendLine("    bool IsActive { get; }");
+        contracts.AppendLine("}");
+        contracts.AppendLine();
+        contracts.AppendLine("public sealed record TransactionalOutboxRecord(");
         contracts.AppendLine("    string EventId,");
         contracts.AppendLine("    string ProducerDomain,");
         contracts.AppendLine("    string EventName,");
@@ -75,8 +102,21 @@ public static class WorkspaceCSharpGenerator {
         contracts.AppendLine("    string PayloadType,");
         contracts.AppendLine("    string PayloadJson);");
         contracts.AppendLine();
-        contracts.AppendLine("public interface IOutbox {");
-        contracts.AppendLine("    void Enqueue(OutboxIntent intent);");
+        contracts.AppendLine("public abstract class TransactionalOutbox {");
+        contracts.AppendLine("    protected TransactionalOutbox(OutboxBoundaryKind boundary) {");
+        contracts.AppendLine("        TransactionalOutboxBoundary.RequireExternal(boundary);");
+        contracts.AppendLine("        Boundary = boundary;");
+        contracts.AppendLine("    }");
+        contracts.AppendLine();
+        contracts.AppendLine("    public OutboxBoundaryKind Boundary { get; }");
+        contracts.AppendLine();
+        contracts.AppendLine("    public void AppendInTransaction(IStorageUnitOfWork unitOfWork, TransactionalOutboxRecord record) {");
+        contracts.AppendLine("        TransactionalOutboxBoundary.RequireAppendInTransaction(unitOfWork, Boundary);");
+        contracts.AppendLine("        System.ArgumentNullException.ThrowIfNull(record);");
+        contracts.AppendLine("        AppendCore(unitOfWork, record);");
+        contracts.AppendLine("    }");
+        contracts.AppendLine();
+        contracts.AppendLine("    protected abstract void AppendCore(IStorageUnitOfWork unitOfWork, TransactionalOutboxRecord record);");
         contracts.AppendLine("}");
         contracts.AppendLine();
         contracts.AppendLine("public sealed record EventEnvelope<TPayload>(");
@@ -87,7 +127,33 @@ public static class WorkspaceCSharpGenerator {
         contracts.AppendLine("    TPayload Payload);");
         contracts.AppendLine();
         contracts.AppendLine("public interface IEventContractHandler<TPayload> {");
-        contracts.AppendLine("    System.Threading.Tasks.Task HandleAsync(EventEnvelope<TPayload> envelope, System.Threading.CancellationToken cancellationToken = default);");
+        contracts.AppendLine("    ContractCallResult Handle(EventEnvelope<TPayload> envelope);");
+        contracts.AppendLine("}");
+        contracts.AppendLine();
+        contracts.AppendLine("public sealed class WorkspaceExecutionContext {");
+        contracts.AppendLine("    private readonly System.Func<System.Func<ContractCallResult>, ContractCallResult> _run;");
+        contracts.AppendLine("    private readonly System.Threading.AsyncLocal<int> _depth = new();");
+        contracts.AppendLine();
+        contracts.AppendLine("    public WorkspaceExecutionContext() : this(static action => action()) { }");
+        contracts.AppendLine();
+        contracts.AppendLine("    public WorkspaceExecutionContext(System.Func<System.Func<ContractCallResult>, ContractCallResult> run) {");
+        contracts.AppendLine("        _run = run ?? throw new System.ArgumentNullException(nameof(run));");
+        contracts.AppendLine("    }");
+        contracts.AppendLine();
+        contracts.AppendLine("    public static WorkspaceExecutionContext InContext { get; } = new();");
+        contracts.AppendLine();
+        contracts.AppendLine("    public ContractCallResult Run(System.Func<ContractCallResult> action) {");
+        contracts.AppendLine("        System.ArgumentNullException.ThrowIfNull(action);");
+        contracts.AppendLine("        if (_depth.Value > 0)");
+        contracts.AppendLine("            return action();");
+        contracts.AppendLine("        _depth.Value = 1;");
+        contracts.AppendLine("        try {");
+        contracts.AppendLine("            return _run(action);");
+        contracts.AppendLine("        }");
+        contracts.AppendLine("        finally {");
+        contracts.AppendLine("            _depth.Value = 0;");
+        contracts.AppendLine("        }");
+        contracts.AppendLine("    }");
         contracts.AppendLine("}");
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.cs", contracts.ToString()));
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.csproj", ContractsProject()));
@@ -186,15 +252,22 @@ public static class WorkspaceCSharpGenerator {
         if (operations.Count > 0 || surface.Endpoints.Count > 0) {
             sb.Append("public interface I").Append(Escape(OwnerNamespace(surface.Name))).AppendLine("Operations {");
             foreach (var endpoint in operations) {
-                sb.Append("    System.Threading.Tasks.Task<global::Poly.Generated.Contracts.ContractCallResult> ")
-                    .Append(MethodName(endpoint.Name)).Append("Async(")
+                sb.Append("    global::Poly.Generated.Contracts.ContractCallResult ")
+                    .Append(MethodName(endpoint.Name)).Append('(')
                     .Append(MapType(endpoint.PayloadType.TypeName, surface.Name))
-                    .Append(" request, System.Threading.CancellationToken cancellationToken = default);").AppendLine();
+                    .Append(" request);").AppendLine();
             }
             sb.AppendLine("}");
         }
         return sb.ToString();
     }
+
+    private sealed record EventBindingEntry(
+        DomainEntry Consumer,
+        ContractBinding Binding,
+        string OwnerName,
+        ContractEndpoint Endpoint,
+        string PayloadType);
 
     private static void EmitHost(
         StringBuilder sb,
@@ -202,34 +275,10 @@ public static class WorkspaceCSharpGenerator {
         IReadOnlyDictionary<string, ImportedContract> surfaces) {
         sb.AppendLine("using System;");
         sb.AppendLine("using System.Collections.Generic;");
-        sb.AppendLine("using System.Threading;");
-        sb.AppendLine("using System.Threading.Tasks;");
         sb.AppendLine();
         sb.AppendLine("namespace Poly.Generated.Host;");
         sb.AppendLine();
-        sb.AppendLine("public sealed class WorkspaceOutbox : global::Poly.Generated.Contracts.IOutbox {");
-        sb.AppendLine("    private readonly Queue<global::Poly.Generated.Contracts.OutboxIntent> _queue = new();");
-        sb.AppendLine("    public int Count => _queue.Count;");
-        sb.AppendLine("    public void Enqueue(global::Poly.Generated.Contracts.OutboxIntent intent) {");
-        sb.AppendLine("        ArgumentNullException.ThrowIfNull(intent);");
-        sb.AppendLine("        _queue.Enqueue(intent);");
-        sb.AppendLine("    }");
-        sb.AppendLine("    public IReadOnlyList<global::Poly.Generated.Contracts.OutboxIntent> Pending => _queue.ToArray();");
-        sb.AppendLine("    public async Task<int> DrainAsync(Func<global::Poly.Generated.Contracts.OutboxIntent, CancellationToken, Task> deliver, CancellationToken cancellationToken = default) {");
-        sb.AppendLine("        ArgumentNullException.ThrowIfNull(deliver);");
-        sb.AppendLine("        var delivered = 0;");
-        sb.AppendLine("        while (_queue.Count > 0) {");
-        sb.AppendLine("            cancellationToken.ThrowIfCancellationRequested();");
-        sb.AppendLine("            var intent = _queue.Dequeue();");
-        sb.AppendLine("            await deliver(intent, cancellationToken).ConfigureAwait(false);");
-        sb.AppendLine("            delivered++;");
-        sb.AppendLine("        }");
-        sb.AppendLine("        return delivered;");
-        sb.AppendLine("    }");
-        sb.AppendLine("}");
-        sb.AppendLine();
         sb.AppendLine("public sealed class WorkspaceComposition {");
-        sb.AppendLine("    public WorkspaceOutbox Outbox { get; } = new();");
         sb.Append("    public static IReadOnlyList<string> Domains => new[] { ");
         sb.Append(string.Join(", ", domains.Select(entry => "\"" + entry.Domain.Name + "\"")));
         sb.AppendLine(" };");
@@ -250,58 +299,110 @@ public static class WorkspaceCSharpGenerator {
                 var className = $"{Escape(domain.Name)}{Escape(OwnerNamespace(contract.Name))}OperationAdapter";
                 var interfaceName = $"global::Poly.Generated.{OwnerNamespace(contract.Name)}.I{Escape(OwnerNamespace(contract.Name))}Operations";
                 sb.Append("public sealed class ").Append(className).Append(" : ").AppendLine(interfaceName).AppendLine(" {");
+                sb.AppendLine("    public global::Poly.Generated.Contracts.WorkspaceExecutionContext ExecutionContext { get; init; } = global::Poly.Generated.Contracts.WorkspaceExecutionContext.InContext;");
                 foreach (var endpoint in operations) {
                     var payload = MapType(endpoint.PayloadType.TypeName, contract.Name);
-                    sb.Append("    public Func<").Append(payload)
-                        .Append(", System.Threading.CancellationToken, System.Threading.Tasks.Task<global::Poly.Generated.Contracts.ContractCallResult>>? ")
+                    sb.Append("    public System.Func<").Append(payload)
+                        .Append(", global::Poly.Generated.Contracts.ContractCallResult>? ")
                         .Append(MethodName(endpoint.Name)).Append("Handler { get; init; }").AppendLine();
-                    sb.Append("    public System.Threading.Tasks.Task<global::Poly.Generated.Contracts.ContractCallResult> ")
-                        .Append(MethodName(endpoint.Name)).Append("Async(").Append(payload)
-                        .Append(" request, System.Threading.CancellationToken cancellationToken = default) => (")
-                        .Append(MethodName(endpoint.Name)).Append("Handler ?? throw new InvalidOperationException(\"No handler registered for ")
-                        .Append(contract.Name).Append('.').Append(endpoint.Name)
-                        .Append("\")).Invoke(request, cancellationToken);").AppendLine();
+                    sb.Append("    public global::Poly.Generated.Contracts.ContractCallResult ")
+                        .Append(MethodName(endpoint.Name)).Append('(').Append(payload)
+                        .AppendLine(" request) {");
+                    sb.Append("        return ExecutionContext.Run(() => ")
+                        .Append(MethodName(endpoint.Name)).Append("Handler is { } handler").AppendLine();
+                    sb.Append("            ? handler(request)").AppendLine();
+                    sb.Append("            : global::Poly.Generated.Contracts.ContractCallResult.Failure(\"No handler registered for ")
+                        .Append(contract.Name).Append('.').Append(endpoint.Name).AppendLine("\", \"MissingHandler\"));");
+                    sb.AppendLine("    }");
                 }
                 sb.AppendLine("}");
                 sb.AppendLine();
             }
-
         }
 
-        // Event handler adapters are derived from bound consumer contracts where the producer
-        // surface exports an event endpoint. Analysis facts are not carried on CompileResult's
-        // Domain here; binding names/resolved endpoint metadata are reproduced by matching the
-        // imported contract endpoint names.
+        // Event adapters and dispatchers are derived from bound consumer contracts whose producer
+        // surface exports a matching event endpoint. Each dispatcher runs every bound handler
+        // synchronously in the caller's execution context (or a supplied shared storage/transaction
+        // boundary) in deterministic consumer/binding order and returns the first failure.
+        var eventBindings = new List<EventBindingEntry>();
         foreach (var entry in domains) {
             var domain = entry.Domain;
             foreach (var binding in domain.ContractBindings) {
                 var contract = domain.ImportedContracts.FirstOrDefault(candidate =>
                     string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
-                if (contract is null || !surfaces.ContainsKey(contract.Name))
+                if (contract is null || !surfaces.TryGetValue(contract.Name, out var ownerSurface))
                     continue;
-                var endpoint = contract.Endpoints.FirstOrDefault(candidate =>
+                var endpoint = ownerSurface.Endpoints.FirstOrDefault(candidate =>
                     string.Equals(candidate.Name, binding.EndpointName, StringComparison.Ordinal)
                     || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal));
                 if (endpoint is null || endpoint.Kind != ContractEndpointKind.Event)
                     continue;
                 var payload = MapType(endpoint.PayloadType.TypeName, contract.Name);
-                var className = $"{Escape(domain.Name)}{Escape(binding.Name)}EventHandler";
-                sb.Append("public sealed class ").Append(className)
-                    .Append(" : global::Poly.Generated.Contracts.IEventContractHandler<").Append(payload).AppendLine("> {");
-                sb.Append("    private readonly Func<").Append(payload).Append(", System.Threading.CancellationToken, System.Threading.Tasks.Task> _handle;").AppendLine();
-                sb.Append("    public ").Append(className).Append("(Func<").Append(payload)
-                    .Append(", System.Threading.CancellationToken, System.Threading.Tasks.Task> handle) {").AppendLine();
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(handle);");
-                sb.AppendLine("        _handle = handle;");
-                sb.AppendLine("    }");
-                sb.Append("    public System.Threading.Tasks.Task HandleAsync(global::Poly.Generated.Contracts.EventEnvelope<").Append(payload)
-                    .AppendLine("> envelope, System.Threading.CancellationToken cancellationToken = default) {");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
-                sb.AppendLine("        return _handle(envelope.Payload, cancellationToken);");
-                sb.AppendLine("    }");
-                sb.AppendLine("}");
-                sb.AppendLine();
+                eventBindings.Add(new EventBindingEntry(entry, binding, OwnerNamespace(contract.Name), endpoint, payload));
             }
+        }
+
+        foreach (var item in eventBindings) {
+            var payload = item.PayloadType;
+            var className = $"{Escape(item.Consumer.Domain.Name)}{Escape(item.Binding.Name)}EventHandler";
+            sb.Append("public sealed class ").Append(className)
+                .Append(" : global::Poly.Generated.Contracts.IEventContractHandler<").Append(payload).AppendLine("> {");
+            sb.Append("    private readonly System.Func<global::Poly.Generated.Contracts.EventEnvelope<").Append(payload)
+                .Append(">, global::Poly.Generated.Contracts.ContractCallResult> _handle;").AppendLine();
+            sb.Append("    public ").Append(className).Append("(System.Func<global::Poly.Generated.Contracts.EventEnvelope<").Append(payload)
+                .Append(">, global::Poly.Generated.Contracts.ContractCallResult> handle) {").AppendLine();
+            sb.AppendLine("        ArgumentNullException.ThrowIfNull(handle);");
+            sb.AppendLine("        _handle = handle;");
+            sb.AppendLine("    }");
+            sb.Append("    public global::Poly.Generated.Contracts.ContractCallResult Handle(global::Poly.Generated.Contracts.EventEnvelope<")
+                .Append(payload).AppendLine("> envelope) {");
+            sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
+            sb.AppendLine("        return _handle(envelope);");
+            sb.AppendLine("    }");
+            sb.AppendLine("}");
+            sb.AppendLine();
+        }
+
+        foreach (var group in eventBindings
+            .GroupBy(item => (item.OwnerName, item.Endpoint.Name, item.PayloadType))
+            .OrderBy(group => group.Key.OwnerName, StringComparer.Ordinal)
+            .ThenBy(group => group.Key.Name, StringComparer.Ordinal)) {
+            var payload = group.Key.PayloadType;
+            var dispatcherName = $"{Escape(group.Key.OwnerName)}{Escape(group.Key.Name)}EventDispatcher";
+            var handlers = group.ToList();
+            sb.Append("public sealed class ").Append(dispatcherName).AppendLine(" {");
+            foreach (var item in handlers) {
+                var handlerProperty = $"{Escape(item.Consumer.Domain.Name)}{Escape(item.Binding.Name)}Handler";
+                sb.Append("    public global::Poly.Generated.Contracts.IEventContractHandler<").Append(payload)
+                    .Append(">? ").Append(handlerProperty).AppendLine(" { get; init; }");
+            }
+            sb.AppendLine("    public global::Poly.Generated.Contracts.WorkspaceExecutionContext ExecutionContext { get; init; } = global::Poly.Generated.Contracts.WorkspaceExecutionContext.InContext;");
+            sb.AppendLine();
+            sb.Append("    public global::Poly.Generated.Contracts.ContractCallResult Dispatch(global::Poly.Generated.Contracts.EventEnvelope<")
+                .Append(payload).AppendLine("> envelope) {");
+            sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
+            sb.AppendLine("        return ExecutionContext.Run(() => {");
+            sb.AppendLine("            global::Poly.Generated.Contracts.ContractCallResult? firstFailure = null;");
+            for (var index = 0; index < handlers.Count; index++) {
+                var item = handlers[index];
+                var handlerProperty = $"{Escape(item.Consumer.Domain.Name)}{Escape(item.Binding.Name)}Handler";
+                sb.Append("            var handler").Append(index).Append(" = ").Append(handlerProperty).AppendLine(";");
+                sb.Append("            if (handler").Append(index).AppendLine(" is null) {");
+                sb.Append("                firstFailure ??= global::Poly.Generated.Contracts.ContractCallResult.Failure(\"No handler registered for ")
+                    .Append(group.Key.OwnerName).Append('.').Append(group.Key.Name).Append(" -> ")
+                    .Append(item.Consumer.Domain.Name).Append('.').Append(item.Binding.Name).AppendLine(".\", \"MissingHandler\");");
+                sb.AppendLine("            }");
+                sb.AppendLine("            else {");
+                sb.Append("                var result").Append(index).Append(" = handler").Append(index).AppendLine(".Handle(envelope);");
+                sb.Append("                if (!result").Append(index).AppendLine(".Succeeded)");
+                sb.Append("                    firstFailure ??= result").Append(index).AppendLine(";");
+                sb.AppendLine("            }");
+            }
+            sb.AppendLine("            return firstFailure ?? global::Poly.Generated.Contracts.ContractCallResult.Success();");
+            sb.AppendLine("        });");
+            sb.AppendLine("    }");
+            sb.AppendLine("}");
+            sb.AppendLine();
         }
     }
 

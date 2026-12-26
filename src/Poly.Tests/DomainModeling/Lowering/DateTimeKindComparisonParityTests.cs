@@ -1,6 +1,8 @@
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
+using Poly.Extensions.CSharp;
+using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -236,6 +238,81 @@ public class DateTimeKindComparisonParityTests {
         await Assert.That(outcomes[4].State["Matches"]).IsEqualTo("True");
         await Assert.That(outcomes[5].State["Matches"]).IsEqualTo("True");
         await Assert.That(outcomes[6].State["Matches"]).IsEqualTo("False");
+    }
+
+    const string QuantifiedNormalizationDsl = """
+        domain Billing1581
+        uses temporal
+        PlanChange: entity {
+          EffectiveFrom: DateTime
+        }
+        Tenant: entity {
+          changes: many PlanChange
+          ChangePlan: action (at: DateTime) require none changes where EffectiveFrom >= at {
+            create in changes { EffectiveFrom: at }
+          }
+        }
+        UsageEntry: entity {
+          At: DateTime
+        }
+        UsageLedger: entity {
+          entries: many UsageEntry
+          Replay: action (eventAt: DateTime) require none entries where At == eventAt {
+            create in entries { At: eventAt }
+          }
+        }
+        """;
+
+    /// <summary>#1581: a quantified predicate's parameter side must normalize through the same
+    /// <c>DateTimeInstant.ToUtc</c> helper as its element side, on both operands.</summary>
+    [Test]
+    public async Task QuantifiedDateTimes_NormalizeBothOperandsInLoweredCode() {
+        var (domain, analysis) = EvolvedDomain.FromDsl(QuantifiedNormalizationDsl);
+        var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
+        // The guard is lowered into the __BodyOf method, which carries the loop; the element and parameter
+        // operands of both quantified guards each call the one normalizer.
+        await Assert.That(System.Text.RegularExpressions.Regex.Matches(cs,
+            @"DateTimeInstant\.ToUtc\(").Count).IsGreaterThanOrEqualTo(4);
+        await Assert.That(cs).Contains("DateTimeInstant.ToUtc(at)");
+        await Assert.That(cs).Contains("DateTimeInstant.ToUtc(eventAt)");
+        await Assert.That(cs).Contains("Poly.Runtime.DateTimeInstant.ToUtc(__item");
+    }
+
+    /// <summary>#1581: an earlier instant expressed as Local is still earlier inside the none-where guard, so a
+    /// back-dated plan change is refused; a later instant is accepted.</summary>
+    [Test]
+    public async Task QuantifiedOrdering_AcceptsMixedKinds_AndRefusesBackdatedLocalInstant() {
+        var existing = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var earlierLocal = existing.AddHours(-3).ToLocalTime();
+        var laterLocal = existing.AddHours(1).ToLocalTime();
+        var outcomes = await ParityScenario.FromDsl(QuantifiedNormalizationDsl, "DateTimeKind1581Ordering")
+            .AssertAgree(side => {
+                side.Create("Tenant");
+                side.Invoke("ChangePlan", ("at", existing));
+                side.Invoke("ChangePlan", ("at", earlierLocal));
+                side.Invoke("ChangePlan", ("at", laterLocal));
+            });
+
+        await Assert.That(outcomes[1].Success).IsTrue().Because($"{outcomes[1].ExceptionType} {outcomes[1].Message}");
+        await Assert.That(outcomes[2].Success).IsFalse().Because("09:00Z is before the existing 12:00Z change");
+        await Assert.That(outcomes[3].Success).IsTrue().Because($"{outcomes[3].ExceptionType} {outcomes[3].Message}");
+    }
+
+    /// <summary>#1581: an idempotent replay with the same instant expressed as Local matches the stored Utc
+    /// entry inside the equality quantifier, so it is refused instead of counted twice.</summary>
+    [Test]
+    public async Task QuantifiedEquality_MatchesSameInstant_AcrossLocalAndUtc() {
+        var existing = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var sameLocal = existing.ToLocalTime();
+        var outcomes = await ParityScenario.FromDsl(QuantifiedNormalizationDsl, "DateTimeKind1581Replay")
+            .AssertAgree(side => {
+                side.Create("UsageLedger");
+                side.Invoke("Replay", ("eventAt", existing));
+                side.Invoke("Replay", ("eventAt", sameLocal));
+            });
+
+        await Assert.That(outcomes[1].Success).IsTrue().Because($"{outcomes[1].ExceptionType} {outcomes[1].Message}");
+        await Assert.That(outcomes[2].Success).IsFalse().Because("the same instant is already recorded");
     }
 
     static IEnumerable<Node> Nodes(Node node) {

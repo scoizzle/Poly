@@ -363,6 +363,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<bool> __ResultOfHasOverdueLoans()
     {
+        Poly.Runtime.ActionScope.RequireCollection(this, "Loans", this.Loans.Count);
         var __any1 = false;
         foreach (var __item0 in this.Loans)
         {

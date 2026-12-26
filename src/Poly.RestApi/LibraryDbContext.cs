@@ -72,6 +72,7 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
             b.Property(x => x.OutstandingFines).HasColumnName("outstandingFines").HasColumnType("INTEGER").HasDefaultValue(0L);
             b.HasIndex(x => x.Email).IsUnique();
             b.Metadata.FindNavigation("Loans")!.SetPropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(x => x.Loans).AutoInclude();
             b.Metadata.FindNavigation("Fines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<Loan>(b => {
@@ -120,21 +121,60 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
             {
                 continue;
             }
-            if (entry.State == EntityState.Modified || entry.Entity == entity && entry.State == EntityState.Unchanged)
+            var touched = Poly.Runtime.ActionScope.PeekTouched(entry.Entity);
+            var @required = Poly.Runtime.ActionScope.RequiredCollections(entry.Entity);
+            if (entry.State != EntityState.Added)
+            {
+                var requiredIndex = 0;
+                while (requiredIndex < @required.Count)
+                {
+                    var navigation = @required[requiredIndex];
+                    var recordedCount = (int)@required[requiredIndex + 1];
+                    var collection = this.Entry(entry.Entity).Collection((string)navigation);
+                    var persisted = 0;
+                    if (collection.CurrentValue is System.Collections.IEnumerable items)
+                    {
+                        foreach (var item in items)
+                        {
+                            if (this.Entry(item).State != EntityState.Added)
+                            {
+                                persisted = persisted + 1;
+                            }
+                        }
+                    }
+                    if (!collection.IsLoaded || persisted > recordedCount)
+                    {
+                        throw new System.InvalidOperationException("A collection guard read navigation '" + (string)navigation + "' while it was not loaded or its stored rows changed; load the collection before saving.");
+                    }
+                    requiredIndex = requiredIndex + 2;
+                }
+            }
+            if (entry.State == EntityState.Modified || entry.State == EntityState.Unchanged && (entry.Entity == entity || touched))
             {
                 entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
             }
         }
     }
+    private void ClearTouchedMarkers()
+    {
+        foreach (var entry in this.ChangeTracker.Entries())
+        {
+            Poly.Runtime.ActionScope.ConsumeTouched(entry.Entity);
+        }
+    }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         this.BumpVersions();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        var saved = base.SaveChanges(acceptAllChangesOnSuccess);
+        this.ClearTouchedMarkers();
+        return saved;
     }
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         this.BumpVersions();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        this.ClearTouchedMarkers();
+        return saved;
     }
     private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
     {

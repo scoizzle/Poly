@@ -87,9 +87,16 @@ public sealed partial class DbContextGenerator {
 
         // .HasDefaultValue(...) — a literal or enum-member default the database can hold, so a row inserted outside
         // the domain takes the value Create would have written (#563). A runtime default (now/today/guid) is the
-        // host's to compute and stays off the schema.
-        if (DefaultValueNode(col) is { } defaultValue)
+        // host's to compute and stays off the schema. EF omits a property from INSERT when its value equals the
+        // property's sentinel (the CLR default: 0 / false / null), so a declared default other than the CLR default
+        // made a real CLR-default value reload as the store default (#1577). The sentinel is the declared default
+        // itself: omitting that exact value is what the database default reproduces, while every other value is
+        // written explicitly.
+        if (DefaultValueNode(col) is { } defaultValue) {
             chain = new Invoke(new Member(chain, "HasDefaultValue"), defaultValue);
+            if (NeedsSentinel(col))
+                chain = new Invoke(new Member(chain, "HasSentinel"), DefaultValueNode(col)!);
+        }
 
         return chain;
     }
@@ -175,12 +182,34 @@ public sealed partial class DbContextGenerator {
         }
 
         if (expression is PropertyAccess access && col.IsEnum
-            && DomainEnums.ByName(_domain).Values.Any(e =>
-                string.Equals(e.Name, col.DomainType, StringComparison.Ordinal)
-                && e.MemberNames.Contains(access.Name, StringComparer.Ordinal)))
+            && DomainEnums.ByName(_domain).TryGetValue(col.DomainType, out var enumType)
+            && enumType.MemberNames.Contains(access.Name, StringComparer.Ordinal))
             return new Member(new NamedTypeReference(col.DomainType), access.Name);
 
         return null;
+    }
+
+    /// <summary>True when the column's declared default differs from the CLR default EF uses as its unset sentinel,
+    /// so the model needs <c>HasSentinel(declaredDefault)</c> to keep explicit CLR-default values (#1577).</summary>
+    private bool NeedsSentinel(StorageColumn col) {
+        if (col.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault()?.Expression is not { } expression)
+            return false;
+        // A nullable column's EF sentinel is null, so every non-null declared default needs a sentinel to keep an
+        // explicit null from being replaced by the database default.
+        if (!col.IsRequired)
+            return true;
+        return expression switch {
+            Literal { Value: bool value } => value,
+            // A string literal is never null, and EF's string sentinel is null.
+            Literal { Value: string } => true,
+            Literal { Value: long integral } => integral != 0,
+            Literal { Value: int narrow } => narrow != 0,
+            PropertyAccess access when col.IsEnum
+                && DomainEnums.ByName(_domain).TryGetValue(col.DomainType, out var enumType)
+                && enumType.MemberNames.Count > 0 =>
+                !string.Equals(enumType.MemberNames[0], access.Name, StringComparison.Ordinal),
+            _ => false,
+        };
     }
 
     /// <summary>An integral default in the column's CLR type: <c>decimal</c> for a decimal column, <c>int</c> for an

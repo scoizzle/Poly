@@ -86,7 +86,9 @@ public sealed partial class DomainExpressionLoweringPass {
     private Poly.DomainModeling.Ontology.Action? CurrentAction() {
         if (_context.ActionName is not { } actionName)
             return null;
-        var entity = SourceEntity();
+        var entity = _context.ActionEntityName is { } owner
+            ? EntityOf(owner)
+            : SourceEntity();
         return entity?.Actions.Concat(entity.Stages.SelectMany(s => s.Actions))
             .FirstOrDefault(a => string.Equals(a.Name, actionName, StringComparison.Ordinal));
     }

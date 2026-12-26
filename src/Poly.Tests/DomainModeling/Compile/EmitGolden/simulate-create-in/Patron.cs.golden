@@ -103,13 +103,21 @@ internal class Patron : Poly.Runtime.IActionScoped
         var result = this.__ResultOfHasFines();
         return result.IsSuccess && result.Value;
     }
-    internal DomainResult<bool> __ResultOfHasFineCount() => DomainResult<bool>.Success(this.Fines.Count > 0);
+    internal DomainResult<bool> __ResultOfHasFineCount()
+    {
+        Poly.Runtime.ActionScope.RequireCollection(this, "Fines", this.Fines.Count);
+        return DomainResult<bool>.Success(this.Fines.Count > 0);
+    }
     public bool HasFineCount()
     {
         var result = this.__ResultOfHasFineCount();
         return result.IsSuccess && result.Value;
     }
-    internal DomainResult<bool> __ResultOfNoFines() => DomainResult<bool>.Success(this.Fines.Count == 0);
+    internal DomainResult<bool> __ResultOfNoFines()
+    {
+        Poly.Runtime.ActionScope.RequireCollection(this, "Fines", this.Fines.Count);
+        return DomainResult<bool>.Success(this.Fines.Count == 0);
+    }
     public bool NoFines()
     {
         var result = this.__ResultOfNoFines();

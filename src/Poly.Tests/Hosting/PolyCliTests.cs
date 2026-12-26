@@ -1004,8 +1004,18 @@ public class PolyCliTests {
 
         await Assert.That(File.Exists(Path.Combine(outDir, "Host", "Host.csproj"))).IsTrue();
         var host = File.ReadAllText(Path.Combine(outDir, "Host", "WorkspaceHost.cs"));
-        await Assert.That(host).Contains("WorkspaceOutbox");
+        await Assert.That(host).Contains("WorkspaceExecutionContext");
+        await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
         await Assert.That(host).Contains("ObserveProposalAcceptedEventHandler");
+        await Assert.That(host).DoesNotContain("WorkspaceOutbox");
+        await Assert.That(host).DoesNotContain("IOutbox");
+        var contracts = File.ReadAllText(Path.Combine(outDir, "Contracts", "Contracts.cs"));
+        await Assert.That(contracts).Contains("TransactionalOutbox");
+        await Assert.That(contracts).Contains("TransactionalOutboxBoundary");
+        await Assert.That(contracts).Contains("ThirdPartyApi");
+        await Assert.That(contracts).Contains("CrossServiceRelay");
+        await Assert.That(contracts).DoesNotContain("OwnedInProcess");
+        await Assert.That(contracts).DoesNotContain("OutboxIntent");
         await Assert.That(host).Contains("McpBillingOperationAdapter");
         await Assert.That(host).Contains("IAuthoringOperations");
         await Assert.That(File.Exists(Path.Combine(outDir, "PolyWorkspace.slnx"))).IsTrue();
@@ -1066,7 +1076,74 @@ public class PolyCliTests {
     }
 
     [Test]
-    public async Task Simulate_DeferredOutbox_RequiresDrainStep() {
+    public async Task Simulate_DirectoryWorkspace_DefaultSynchronousDispatch_DrainRefusesOwnedInProcess() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "authoring.poly", V13Authoring);
+        Write(dir, "realtime.poly", V13Realtime);
+        var steps = """
+            [
+              {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"f1"},"as":"f"},
+              {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
+              {"op":"get","domain":"realtime","instanceId":"f"},
+              {"op":"drain"}
+            ]
+            """;
+
+        var (exit, stdout, stderr) = Run(["simulate", dir, "--steps", steps, "--format", "json"]);
+
+        await Assert.That(exit).IsEqualTo(1).Because(stdout + stderr);
+        var trace = JsonNode.Parse(stdout)!["trace"]!.AsArray();
+        var invoke = trace.Single(entry => (string?)entry!["op"] == "invoke")!;
+        await Assert.That((bool)invoke["ok"]!).IsTrue();
+        await Assert.That(invoke["deliveries"]!.AsArray().Count).IsEqualTo(1);
+        await Assert.That((bool)invoke["deliveries"]![0]!["ok"]!).IsTrue();
+        var get = trace.Single(entry => (string?)entry!["op"] == "get")!;
+        await Assert.That((string?)get["message"]!).Contains("Revision=7");
+        var drain = trace.Single(entry => (string?)entry!["op"] == "drain")!;
+        await Assert.That((bool)drain["ok"]!).IsFalse();
+    }
+
+    [Test]
+    public async Task Simulate_SynchronousHandlerFailure_MarksStepFailedAndExitsNonZero() {
+        const string failing = """
+            domain Zeta
+            uses authoring
+
+            AuditLog: entity {
+              Id: Text
+              Revision: Number default(0)
+              Accepted: action (request: ProposalAcceptedPayload) require Never {
+                assign Revision to 3
+              }
+              Never: policy { Revision < 0 }
+            }
+
+            ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+            """;
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "authoring.poly", V13Authoring);
+        Write(dir, "zeta.poly", failing);
+        var steps = """
+            [
+              {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
+              {"op":"create","domain":"zeta","entity":"AuditLog","properties":{"Id":"f1"},"as":"f"},
+              {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}}
+            ]
+            """;
+
+        var (exit, stdout, stderr) = Run(["simulate", dir, "--steps", steps, "--format", "json"]);
+
+        await Assert.That(exit).IsEqualTo(1).Because(stdout + stderr);
+        var trace = JsonNode.Parse(stdout)!["trace"]!.AsArray();
+        var invoke = trace.Single(entry => (string?)entry!["op"] == "invoke")!;
+        await Assert.That((bool)invoke["ok"]!).IsFalse();
+        await Assert.That(invoke["deliveries"]!.AsArray().Count).IsEqualTo(1);
+        await Assert.That((bool)invoke["deliveries"]![0]!["ok"]!).IsFalse();
+    }
+
+    [Test]
+    public async Task Simulate_ExplicitDeferredExternalRelay_RequiresDrainStep() {
         var dir = HostingTestSupport.TempDir();
         Write(dir, "authoring.poly", V13Authoring);
         Write(dir, "realtime.poly", V13Realtime);

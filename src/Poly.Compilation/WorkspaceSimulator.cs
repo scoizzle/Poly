@@ -12,8 +12,16 @@ using ValueType = Poly.DomainModeling.Ontology.ValueType;
 
 namespace Poly.Compilation;
 
-/// <summary>One producer event observable recorded at the host commit boundary.</summary>
-public sealed record WorkspaceOutboxEvent(
+/// <summary>How a workspace simulator delivers observed contract events.</summary>
+public enum WorkspaceDeliveryMode {
+    /// <summary>Default: owned domains dispatch synchronously in the caller's execution context.</summary>
+    Synchronous,
+    /// <summary>Explicit external/cross-service relay simulation: hold events until an explicit drain.</summary>
+    DeferredExternalRelay,
+}
+
+/// <summary>One producer event observable recorded at the producer mutation boundary.</summary>
+public sealed record WorkspaceEvent(
     string EventId,
     string ProducerDomain,
     string EventName,
@@ -53,39 +61,66 @@ public sealed record WorkspaceSimStep(
     string? InstanceId,
     ModuleFailure? Failure,
     string? Message,
-    IReadOnlyList<WorkspaceOutboxEvent> Events,
+    IReadOnlyList<WorkspaceEvent> Events,
     IReadOnlyList<WorkspaceDeliveryTrace> Deliveries,
-    object? Value = null);
+    object? Value = null) {
+    /// <summary>True when a synchronous in-context handler delivery failed (surface this on the step).</summary>
+    public bool HasDeliveryFailure => Deliveries.Any(delivery => !delivery.Succeeded);
+}
 
 /// <summary>
 /// Deterministic multi-domain workspace simulator over per-domain lowered modules. Each domain
 /// keeps its own <see cref="ModuleInstanceExecutor"/> and instance dictionary (no shared entity
-/// graph). A successful producer action or stage entry observed by a contract-surface event
-/// enqueues an outbox intent after the producer run commits; <see cref="Drain"/> (or
-/// <see cref="AutoDeliver"/>) delivers it in deterministic consumer/binding order to bound local
-/// handler actions. A failed consumer handler is a failed delivery trace and never rolls back the
-/// producer. A bind targeting a read-only operation endpoint dispatches to the producer domain's
-/// executor on the same simulator before the consumer local body runs; a producer failure is
-/// returned with its original kind, path and guard.
+/// graph). Owned-domain delivery is synchronous in the caller's execution context by default: a
+/// successful producer action or stage entry observed by a contract-surface event is delivered
+/// immediately to bound local handler actions in deterministic consumer/binding order (each
+/// handler its own domain run; a failed handler is surfaced as a failed delivery trace and never
+/// rolls back the producer). <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/> is the
+/// explicit external/cross-service relay simulation: events wait in the deferred relay queue
+/// until <see cref="Drain"/>. A bind targeting a read-only operation endpoint dispatches to the
+/// producer domain's executor on the same simulator before the consumer local body runs; a
+/// producer failure is returned with its original kind, path and guard.
 /// </summary>
 public sealed class WorkspaceSimulator {
     private readonly IReadOnlyList<DomainState> _domains;
     private readonly Dictionary<string, DomainState> _byId;
-    private readonly Queue<WorkspaceOutboxEvent> _outbox = new();
+    private readonly Queue<WorkspaceEvent> _externalRelayQueue = new();
+    private Queue<WorkspaceEvent>? _dispatchQueue;
     private long _sequence;
-    private bool _delivering;
     private long _eventSequence;
 
-    /// <summary>When true (default), a step immediately drains events it enqueued.</summary>
-    public bool AutoDeliver { get; set; } = true;
+    private WorkspaceDeliveryMode _deliveryMode = WorkspaceDeliveryMode.Synchronous;
 
-    /// <summary>Events currently waiting to be delivered.</summary>
-    public int PendingEventCount => _outbox.Count;
+    /// <summary>
+    /// Owned-domain delivery mode. <see cref="WorkspaceDeliveryMode.Synchronous"/> (default)
+    /// delivers events in the caller's execution context immediately after the producer run;
+    /// <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/> simulates an external/cross-service
+    /// relay that holds events until <see cref="Drain"/>. Changing modes mid-flight is refused so
+    /// a pending external relay queue can never be mistaken for synchronous owned-domain state.
+    /// </summary>
+    public WorkspaceDeliveryMode DeliveryMode {
+        get => _deliveryMode;
+        set {
+            if (!Enum.IsDefined(value))
+                throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown workspace delivery mode.");
+            if (_dispatchQueue is not null)
+                throw new InvalidOperationException("Cannot change workspace delivery mode during an active dispatch.");
+            if (value == _deliveryMode)
+                return;
+            if (_externalRelayQueue.Count > 0)
+                throw new InvalidOperationException(
+                    "Cannot change workspace delivery mode while external relay events are pending; drain or reset first.");
+            _deliveryMode = value;
+        }
+    }
 
-    /// <summary>Every outbox event recorded so far, in enqueue order.</summary>
-    public IReadOnlyList<WorkspaceOutboxEvent> RecordedEvents { get; }
+    /// <summary>Events waiting in the explicit deferred external-relay queue (zero in synchronous mode).</summary>
+    public int PendingEventCount => _externalRelayQueue.Count;
 
-    private readonly List<WorkspaceOutboxEvent> _recorded = [];
+    /// <summary>Every event observed so far, in observation order.</summary>
+    public IReadOnlyList<WorkspaceEvent> RecordedEvents { get; }
+
+    private readonly List<WorkspaceEvent> _recorded = [];
     private readonly List<WorkspaceDeliveryTrace> _deliveries = [];
 
     /// <summary>Every delivery attempted so far, in delivery order.</summary>
@@ -142,8 +177,10 @@ public sealed class WorkspaceSimulator {
         if (!outcome.Succeeded || outcome.Instance is not { } instance)
             return StepFailure("create", state.Id, null, outcome.Failure, $"Failed to create '{entityName}'.");
         state.CreatedInstances[instance.Id] = ++state.CreatedCount;
-        var events = EnqueueEvents(ObserveEvents(state, instance, "Create", new Dictionary<string, object?>(), stageBefore: null));
-        var deliveries = AutoDeliver && events.Count > 0 ? Drain() : [];
+        var events = RecordEvents(ObserveEvents(state, instance, "Create", new Dictionary<string, object?>(), stageBefore: null));
+        var deliveries = DeliveryMode == WorkspaceDeliveryMode.Synchronous && events.Count > 0
+            ? DispatchSynchronously(events)
+            : [];
         return new WorkspaceSimStep("create", true, state.Id, instance.Id, null,
             $"Instance '{instance.Id}' of '{entityName}' created.", events, deliveries, null);
     }
@@ -152,8 +189,8 @@ public sealed class WorkspaceSimulator {
     /// Invokes one action on one domain instance. A bound read-only operation endpoint is
     /// dispatched to the producer domain first (with field maps applied), then the local body
     /// runs; a producer failure returns without running the local body. Observed event contracts
-    /// enqueue outbox intents after the producer run succeeds. With <see cref="AutoDeliver"/>
-    /// the enqueued events drain before the step returns.
+    /// are delivered in the caller's execution context before the step returns in the default
+    /// synchronous mode; explicit deferred external-relay mode holds them for <see cref="Drain"/>.
     /// </summary>
     public WorkspaceSimStep Invoke(
         string domain, string instanceId, string actionName, IReadOnlyDictionary<string, object?>? args = null) {
@@ -162,35 +199,75 @@ public sealed class WorkspaceSimulator {
                 new ModuleFailure(FailureKind.Argument, $"Domain '{domain}' is not in the workspace.", null, null),
                 $"Domain '{domain}' is not in the workspace.");
         var step = InvokeCore(state, instanceId, actionName, args, triggerEvents: true);
-        if (!step.Succeeded || !AutoDeliver || step.Events.Count == 0)
+        if (!step.Succeeded || DeliveryMode != WorkspaceDeliveryMode.Synchronous || step.Events.Count == 0)
             return step;
-        var deliveries = Drain();
+        var deliveries = DispatchSynchronously(step.Events);
         return step with { Deliveries = [.. step.Deliveries, .. deliveries] };
     }
 
-    /// <summary>
-    /// Delivers every queued outbox event in FIFO order to matching consumer bindings in
-    /// deterministic domain topological order then binding declaration order. Events a handler
-    /// enqueues join the same queue and drain in the same call.
-    /// </summary>
-    public IReadOnlyList<WorkspaceDeliveryTrace> Drain() {
-        if (_delivering)
-            return [];
-        _delivering = true;
+    private IReadOnlyList<WorkspaceDeliveryTrace> DispatchSynchronously(IEnumerable<WorkspaceEvent> events) {
+        if (_dispatchQueue is not null)
+            throw new InvalidOperationException(
+                "Workspace dispatch is already active; nested synchronous delivery must flow through the active dispatch queue.");
+        _dispatchQueue = new Queue<WorkspaceEvent>();
         var attempts = new List<WorkspaceDeliveryTrace>();
         try {
-            while (_outbox.Count > 0) {
-                var outboxEvent = _outbox.Dequeue();
-                foreach (var trace in Deliver(outboxEvent)) {
+            foreach (var workspaceEvent in events)
+                DispatchDepthFirst(workspaceEvent, attempts);
+        }
+        finally {
+            _dispatchQueue = null;
+        }
+        return attempts;
+    }
+
+    private void DispatchDepthFirst(WorkspaceEvent workspaceEvent, List<WorkspaceDeliveryTrace> attempts) {
+        foreach (var (trace, nestedEvents) in Deliver(workspaceEvent)) {
+            _deliveries.Add(trace);
+            attempts.Add(trace);
+            foreach (var nestedEvent in nestedEvents)
+                DispatchDepthFirst(nestedEvent, attempts);
+        }
+    }
+
+    private IReadOnlyList<WorkspaceDeliveryTrace> DispatchQueue(Queue<WorkspaceEvent> queue) {
+        _dispatchQueue = queue;
+        var attempts = new List<WorkspaceDeliveryTrace>();
+        try {
+            while (queue.Count > 0) {
+                var workspaceEvent = queue.Dequeue();
+                foreach (var (trace, nestedEvents) in Deliver(workspaceEvent)) {
                     _deliveries.Add(trace);
                     attempts.Add(trace);
+                    foreach (var nestedEvent in nestedEvents)
+                        queue.Enqueue(nestedEvent);
                 }
             }
         }
         finally {
-            _delivering = false;
+            _dispatchQueue = null;
         }
         return attempts;
+    }
+
+    /// <summary>
+    /// Delivers every event in the explicit deferred external-relay queue in FIFO order to
+    /// matching consumer bindings in deterministic domain topological order then binding
+    /// declaration order. Events a handler produces join the same dispatch and drain in the same
+    /// call. Only valid in <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/>; owned-domain
+    /// synchronous mode has no relay queue and refuses this call.
+    /// </summary>
+    public IReadOnlyList<WorkspaceDeliveryTrace> Drain() {
+        if (DeliveryMode != WorkspaceDeliveryMode.DeferredExternalRelay)
+            throw new InvalidOperationException(
+                "Synchronous workspace delivery has no external relay queue; owned domains dispatch in context. " +
+                "Set DeliveryMode to DeferredExternalRelay to simulate an external/cross-service outbox relay.");
+        if (_dispatchQueue is not null)
+            return [];
+        var queue = new Queue<WorkspaceEvent>();
+        while (_externalRelayQueue.Count > 0)
+            queue.Enqueue(_externalRelayQueue.Dequeue());
+        return DispatchQueue(queue);
     }
 
     /// <summary>Every instance currently held by one domain, in creation order.</summary>
@@ -212,12 +289,14 @@ public sealed class WorkspaceSimulator {
             new Dictionary<string, object?>(instance.Bag, StringComparer.Ordinal));
     }
 
-    /// <summary>Clears all instances, outbox state and recorded traces, keeping the domains.</summary>
+    /// <summary>Clears all instances, deferred relay state and recorded traces, keeping the domains.</summary>
     public void Reset() {
+        if (_dispatchQueue is not null)
+            throw new InvalidOperationException("Cannot reset a workspace simulator during an active dispatch.");
         foreach (var state in _domains) {
             state.Reset();
         }
-        _outbox.Clear();
+        _externalRelayQueue.Clear();
         _recorded.Clear();
         _deliveries.Clear();
         _sequence = 0;
@@ -229,7 +308,8 @@ public sealed class WorkspaceSimulator {
         string instanceId,
         string actionName,
         IReadOnlyDictionary<string, object?>? args,
-        bool triggerEvents) {
+        bool triggerEvents,
+        bool queueEvents = true) {
         if (!state.HasExecutor || !state.Executor.TryGet(instanceId, out var target) || target is null)
             return StepFailure("invoke", state.Id, instanceId,
                 new ModuleFailure(FailureKind.Argument,
@@ -252,7 +332,7 @@ public sealed class WorkspaceSimulator {
                 return StepFailure("invoke", state.Id, instanceId, local.Failure, local.Error ?? "Action failed.");
             state.Revision++;
             var events = triggerEvents
-                ? EnqueueEvents(producerEvents.Concat(ObserveEvents(state, target, actionName, declaredArgs, stageBefore)))
+                ? RecordEvents(producerEvents.Concat(ObserveEvents(state, target, actionName, declaredArgs, stageBefore)), queueEvents)
                 : [];
             return new WorkspaceSimStep("invoke", true, state.Id, target.Id, null,
                 $"Action '{actionName}' succeeded on '{target.EntityName}'.",
@@ -264,7 +344,7 @@ public sealed class WorkspaceSimulator {
             return StepFailure("invoke", state.Id, instanceId, outcome.Failure, outcome.Error ?? "Action failed.");
         state.Revision++;
         var observed = triggerEvents
-            ? EnqueueEvents(ObserveEvents(state, target, actionName, declaredArgs, stageBefore))
+            ? RecordEvents(ObserveEvents(state, target, actionName, declaredArgs, stageBefore), queueEvents)
             : [];
         return new WorkspaceSimStep("invoke", true, state.Id, target.Id, null,
             $"Action '{actionName}' succeeded on '{target.EntityName}'.",
@@ -341,7 +421,7 @@ public sealed class WorkspaceSimulator {
         DomainState consumer,
         OperationBindingInfo info,
         IReadOnlyDictionary<string, object?> localArgs,
-        out IReadOnlyList<WorkspaceOutboxEvent> producerEvents) {
+        out IReadOnlyList<WorkspaceEvent> producerEvents) {
         producerEvents = [];
         var producer = info.Producer;
         var localParameter = info.Binding.LocalParameterName;
@@ -426,7 +506,7 @@ public sealed class WorkspaceSimulator {
         return mapped;
     }
 
-    private IReadOnlyList<WorkspaceOutboxEvent> ObserveEvents(
+    private IReadOnlyList<WorkspaceEvent> ObserveEvents(
         DomainState producer,
         ModuleInstance target,
         string actionName,
@@ -434,7 +514,7 @@ public sealed class WorkspaceSimulator {
         string? stageBefore) {
         if (producer.Domain.ContractEvents.Count == 0)
             return [];
-        var events = new List<WorkspaceOutboxEvent>();
+        var events = new List<WorkspaceEvent>();
         var stageAfter = StageOf(producer.Domain, target);
         foreach (var declaration in producer.Domain.ContractEvents) {
             var observed = ContractEventDeclaration.Resolve(producer.Domain, declaration);
@@ -457,7 +537,7 @@ public sealed class WorkspaceSimulator {
             var revision = producer.Revision;
             var idempotencyKey =
                 $"{producer.Id}:{declaration.Name}:{target.EntityName}:{key}:{revision.ToString(CultureInfo.InvariantCulture)}";
-            events.Add(new WorkspaceOutboxEvent(
+            events.Add(new WorkspaceEvent(
                 "",
                 producer.Id,
                 declaration.Name,
@@ -471,18 +551,23 @@ public sealed class WorkspaceSimulator {
         return events;
     }
 
-    private IReadOnlyList<WorkspaceOutboxEvent> EnqueueEvents(IEnumerable<WorkspaceOutboxEvent> events) {
-        var enqueued = new List<WorkspaceOutboxEvent>();
+    private IReadOnlyList<WorkspaceEvent> RecordEvents(IEnumerable<WorkspaceEvent> events, bool queue = true) {
+        var recorded = new List<WorkspaceEvent>();
         foreach (var candidate in events) {
             var eventRecord = candidate with {
                 EventId = $"{candidate.IdempotencyKey}#{++_eventSequence}",
                 Sequence = ++_sequence,
             };
-            _outbox.Enqueue(eventRecord);
+            if (queue) {
+                if (_dispatchQueue is not null)
+                    _dispatchQueue.Enqueue(eventRecord);
+                else if (DeliveryMode == WorkspaceDeliveryMode.DeferredExternalRelay)
+                    _externalRelayQueue.Enqueue(eventRecord);
+            }
             _recorded.Add(eventRecord);
-            enqueued.Add(eventRecord);
+            recorded.Add(eventRecord);
         }
-        return enqueued;
+        return recorded;
     }
 
     private static string ProducerKey(Domain domain, ModuleInstance target, DomainState state) {
@@ -568,9 +653,9 @@ public sealed class WorkspaceSimulator {
         return false;
     }
 
-    private IEnumerable<WorkspaceDeliveryTrace> Deliver(WorkspaceOutboxEvent outboxEvent) {
+    private IEnumerable<(WorkspaceDeliveryTrace Trace, IReadOnlyList<WorkspaceEvent> NestedEvents)> Deliver(WorkspaceEvent workspaceEvent) {
         foreach (var consumer in _domains) {
-            if (string.Equals(consumer.Id, outboxEvent.ProducerDomain, StringComparison.Ordinal))
+            if (string.Equals(consumer.Id, workspaceEvent.ProducerDomain, StringComparison.Ordinal))
                 continue;
             foreach (var binding in consumer.Domain.ContractBindings) {
                 var fact = consumer.Analysis.GetMetadata<ContractBindingMetadata>(binding);
@@ -584,56 +669,59 @@ public sealed class WorkspaceSimulator {
                 if (contract is null || endpoint is null)
                     continue;
                 var sourceId = (contract.UsesId ?? contract.SourceIdentifier).ToLowerInvariant();
-                if (!string.Equals(sourceId, outboxEvent.ProducerDomain, StringComparison.Ordinal)
-                    && !string.Equals(contract.SourceIdentifier, outboxEvent.ProducerDomain, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(sourceId, workspaceEvent.ProducerDomain, StringComparison.Ordinal)
+                    && !string.Equals(contract.SourceIdentifier, workspaceEvent.ProducerDomain, StringComparison.OrdinalIgnoreCase))
                     continue;
-                if (!string.Equals(endpoint.Name, outboxEvent.EventName, StringComparison.Ordinal))
+                if (!string.Equals(endpoint.Name, workspaceEvent.EventName, StringComparison.Ordinal))
                     continue;
                 var owner = FindActionOwner(consumer.Domain, binding.ActionName);
                 if (owner is null) {
-                    yield return DeliveryFailure(outboxEvent, consumer, binding, ownerName: null, instanceId: null,
+                    yield return (DeliveryFailure(workspaceEvent, consumer, binding, ownerName: null, instanceId: null,
                         new ModuleFailure(FailureKind.Argument,
                             $"Consumer action '{binding.ActionName}' was not found in domain '{consumer.Domain.Name}'.",
-                            $"{consumer.Domain.Name}.{binding.ActionName}", null));
+                            $"{consumer.Domain.Name}.{binding.ActionName}", null)), []);
                     continue;
                 }
                 if (!consumer.HasExecutor) {
-                    yield return DeliveryFailure(outboxEvent, consumer, binding, owner.Name, instanceId: null,
+                    yield return (DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
                         new ModuleFailure(FailureKind.Argument,
-                            $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{outboxEvent.EventName}'.",
-                            $"{owner.Name}.{binding.ActionName}", null));
+                            $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'.",
+                            $"{owner.Name}.{binding.ActionName}", null)), []);
                     continue;
                 }
                 var targets = consumer.Executor.Instances
                     .Where(instance => string.Equals(instance.EntityName, owner.Name, StringComparison.Ordinal))
                     .ToList();
                 if (targets.Count == 0) {
-                    yield return DeliveryFailure(outboxEvent, consumer, binding, owner.Name, instanceId: null,
+                    yield return (DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
                         new ModuleFailure(FailureKind.Argument,
-                            $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{outboxEvent.EventName}'.",
-                            $"{owner.Name}.{binding.ActionName}", null));
+                            $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'.",
+                            $"{owner.Name}.{binding.ActionName}", null)), []);
                     continue;
                 }
                 var eventFieldMap = new Dictionary<string, string>(StringComparer.Ordinal);
                 foreach (var map in binding.FieldMaps)
                     eventFieldMap[map.RemoteFieldName] = map.LocalFieldName;
                 var deliveredPayload = eventFieldMap.Count == 0
-                    ? new Dictionary<string, object?>(outboxEvent.Payload, StringComparer.Ordinal)
-                    : MapPayload(outboxEvent.Payload, eventFieldMap) as IReadOnlyDictionary<string, object?>
-                        ?? new Dictionary<string, object?>(outboxEvent.Payload, StringComparer.Ordinal);
+                    ? new Dictionary<string, object?>(workspaceEvent.Payload, StringComparer.Ordinal)
+                    : MapPayload(workspaceEvent.Payload, eventFieldMap) as IReadOnlyDictionary<string, object?>
+                        ?? new Dictionary<string, object?>(workspaceEvent.Payload, StringComparer.Ordinal);
                 foreach (var target in targets) {
                     var handlerArgs = new Dictionary<string, object?>(StringComparer.Ordinal) {
                         [binding.LocalParameterName] = new Dictionary<string, object?>(deliveredPayload, StringComparer.Ordinal),
                     };
-                    var step = InvokeCore(consumer, target.Id, binding.ActionName, handlerArgs, triggerEvents: true);
+                    var step = InvokeCore(consumer, target.Id, binding.ActionName, handlerArgs,
+                        triggerEvents: true, queueEvents: false);
                     if (step.Succeeded) {
-                        yield return new WorkspaceDeliveryTrace(
-                            outboxEvent.EventId, outboxEvent.ProducerDomain, outboxEvent.EventName,
-                            consumer.Id, binding.Name, binding.ActionName, target.Id, true, null, step.Message);
+                        yield return (new WorkspaceDeliveryTrace(
+                            workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
+                            consumer.Id, binding.Name, binding.ActionName, target.Id, true, null, step.Message),
+                            step.Events);
                     }
                     else {
-                        yield return DeliveryFailure(outboxEvent, consumer, binding, target.EntityName, target.Id,
-                            step.Failure ?? new ModuleFailure(FailureKind.Constraint, step.Message ?? "Handler failed.", null, null));
+                        yield return (DeliveryFailure(workspaceEvent, consumer, binding, target.EntityName, target.Id,
+                            step.Failure ?? new ModuleFailure(FailureKind.Constraint, step.Message ?? "Handler failed.", null, null)),
+                            step.Events);
                     }
                 }
             }
@@ -641,13 +729,13 @@ public sealed class WorkspaceSimulator {
     }
 
     private static WorkspaceDeliveryTrace DeliveryFailure(
-        WorkspaceOutboxEvent outboxEvent,
+        WorkspaceEvent workspaceEvent,
         DomainState consumer,
         ContractBinding binding,
         string? ownerName,
         string? instanceId,
         ModuleFailure failure) =>
-        new(outboxEvent.EventId, outboxEvent.ProducerDomain, outboxEvent.EventName,
+        new(workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
             consumer.Id, binding.Name, binding.ActionName, instanceId, false, failure, failure.Message);
 
     private static Entity? FindActionOwner(Domain domain, string actionName) {

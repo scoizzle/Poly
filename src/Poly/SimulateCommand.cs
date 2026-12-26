@@ -16,9 +16,9 @@ namespace Poly.Hosting;
 /// simulation. Steps are a JSON array of objects with <c>op</c> plus that op's keys:
 /// create {domain?, entity, properties?, as?}; invoke {domain?, instanceId, action, args?, as?};
 /// drain {}; get {domain?, instanceId}; list {domain?, entity?}; reset {}. Domains default to
-/// the primary (first topological) domain. A producer event observable enqueues an outbox event
-/// after the producer run; with default auto-delivery it is delivered before the next step; pass
-/// --defer to queue until an explicit drain step.
+/// the primary (first topological) domain. A producer event observable dispatches synchronously
+/// in the caller's execution context by default; pass --defer to simulate an external/cross-service
+/// outbox relay that holds events until an explicit drain step.
 /// </summary>
 internal static class SimulateCommand {
     public static Command Create(PolyIo io) {
@@ -37,7 +37,7 @@ internal static class SimulateCommand {
         var target = PolyCommand.ValueOption("--target", "Host target; an unknown id is DSL0005.");
         command.Options.Add(target);
         var defer = new Option<bool>("--defer") {
-            Description = "Queue outbox events instead of delivering them after each producing step; use a drain step.",
+            Description = "Simulate an external/cross-service outbox relay: hold events until a drain step instead of synchronous in-context delivery.",
         };
         command.Options.Add(defer);
         var format = PolyCommand.FormatOption("Output format: text or json (default text).");
@@ -115,7 +115,11 @@ internal static class SimulateCommand {
 
             WorkspaceSimulator simulator;
             try {
-                simulator = new WorkspaceSimulator(compiled) { AutoDeliver = !parseResult.GetValue(defer) };
+                simulator = new WorkspaceSimulator(compiled) {
+                    DeliveryMode = parseResult.GetValue(defer)
+                        ? WorkspaceDeliveryMode.DeferredExternalRelay
+                        : WorkspaceDeliveryMode.Synchronous,
+                };
             }
             catch (InvalidOperationException ex) {
                 stderr.WriteLine($"poly: {ex.Message}");
@@ -136,13 +140,13 @@ internal static class SimulateCommand {
                         instanceId = step.InstanceId,
                         message = step.Message,
                         failure = step.Failure,
-                        events = step.Events.Select(outbox => new {
-                            eventId = outbox.EventId,
-                            producerDomain = outbox.ProducerDomain,
-                            eventName = outbox.EventName,
-                            payloadType = outbox.PayloadType,
-                            idempotencyKey = outbox.IdempotencyKey,
-                            payload = outbox.Payload,
+                        events = step.Events.Select(observed => new {
+                            eventId = observed.EventId,
+                            producerDomain = observed.ProducerDomain,
+                            eventName = observed.EventName,
+                            payloadType = observed.PayloadType,
+                            idempotencyKey = observed.IdempotencyKey,
+                            payload = observed.Payload,
                         }),
                         deliveries = step.Deliveries.Select(delivery => new {
                             eventId = delivery.EventId,
@@ -184,7 +188,7 @@ internal static class SimulateCommand {
         string? InstanceId,
         string Message,
         ModuleFailure? Failure,
-        IReadOnlyList<WorkspaceOutboxEvent> Events,
+        IReadOnlyList<WorkspaceEvent> Events,
         IReadOnlyList<WorkspaceDeliveryTrace> Deliveries);
 
     private static List<StepView> Run(WorkspaceSimulator simulator, JsonElement steps) {
@@ -248,7 +252,7 @@ internal static class SimulateCommand {
         var failed = deliveries.Count(delivery => !delivery.Succeeded);
         return new StepView(index, "drain", true, domain, null,
             deliveries.Count == 0
-                ? "No pending outbox events."
+                ? "No pending external relay events."
                 : $"Delivered {deliveries.Count - failed} handler(s); {failed} failed.",
             null, [], deliveries);
     }
@@ -297,8 +301,9 @@ internal static class SimulateCommand {
     }
 
     private static StepView FromStep(int index, string op, WorkspaceSimStep step) =>
-        new(index, op, step.Succeeded, step.Domain, step.InstanceId, step.Message ?? "", step.Failure,
-            step.Events, step.Deliveries);
+        new(index, op, step.Succeeded && !step.HasDeliveryFailure, step.Domain, step.InstanceId,
+            step.HasDeliveryFailure ? $"{step.Message} Handler delivery failed." : step.Message ?? "",
+            step.Failure, step.Events, step.Deliveries);
 
     private static StepView Failure(int index, string op, string domain, string? instanceId, string message) =>
         new(index, op, false, domain, instanceId, message, null, [], []);
@@ -339,9 +344,9 @@ internal static class SimulateCommand {
             lines.Add($"{step.Index}: {step.Op} [{step.Domain}] {(step.Ok ? "ok" : "failed")}: {step.Message}");
             if (step.Failure is { } failure)
                 lines.Add($"   failure {failure.Kind} at {failure.ElementPath ?? "-"}: {failure.Message}");
-            foreach (var outbox in step.Events) {
-                lines.Add($"   event {outbox.ProducerDomain}.{outbox.EventName} id={outbox.EventId} " +
-                    $"key={outbox.IdempotencyKey}");
+            foreach (var observed in step.Events) {
+                lines.Add($"   event {observed.ProducerDomain}.{observed.EventName} id={observed.EventId} " +
+                    $"key={observed.IdempotencyKey}");
             }
             foreach (var delivery in step.Deliveries) {
                 lines.Add($"   delivery {delivery.ProducerDomain}.{delivery.EventName} -> " +

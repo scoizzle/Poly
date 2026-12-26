@@ -16,7 +16,9 @@ public enum ContractEventObservableKind {
 /// <see cref="ContractEndpointKind.Event"/> and
 /// <see cref="ContractEndpointDirection.Outbound"/> on the producer's existing
 /// <see cref="ImportedContract"/> surface. The action/stage body gains no publish effect;
-/// delivery happens post-commit through the host outbox.
+/// delivery is host-mediated synchronous in-context dispatch by default. A storage-transactional
+/// outbox contract is reserved for explicit external/async boundaries (third-party APIs or
+/// cross-service relays), never for owned in-process domains.
 /// </summary>
 public sealed record ContractEventDeclaration(
     string Name,

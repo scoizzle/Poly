@@ -207,10 +207,170 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(File.Exists(Path.Combine(output, "Contracts", "Contracts.csproj"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(output, "Host", "Host.csproj"))).IsTrue();
         var host = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceHost.cs"));
+        await Assert.That(host).Contains("WorkspaceExecutionContext");
+        await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
         await Assert.That(host).Contains("ObserveProposalAcceptedEventHandler");
         await Assert.That(host).Contains("McpBillingOperationAdapter");
+        await Assert.That(host).DoesNotContain("WorkspaceOutbox");
+        await Assert.That(host).DoesNotContain("IOutbox");
+        var contracts = await File.ReadAllTextAsync(Path.Combine(output, "Contracts", "Contracts.cs"));
+        await Assert.That(contracts).Contains("TransactionalOutbox");
+        await Assert.That(contracts).Contains("TransactionalOutboxBoundary");
+        await Assert.That(contracts).Contains("ThirdPartyApi");
+        await Assert.That(contracts).Contains("CrossServiceRelay");
+        await Assert.That(contracts).DoesNotContain("OwnedInProcess");
+        await Assert.That(contracts).DoesNotContain("OutboxIntent");
 
         await EmittedProjectTests.SdkBuild(output);
+    }
+
+    [Test]
+    public async Task Build_DirectoryWorkspace_GeneratedHost_RunsSynchronousDispatchAndTransactionalOutboxBoundaries() {
+        var directory = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(directory, "authoring.poly"), V13Authoring);
+        await File.WriteAllTextAsync(Path.Combine(directory, "realtime.poly"), V13Realtime);
+        await File.WriteAllTextAsync(Path.Combine(directory, "billing.poly"), V13Billing);
+        await File.WriteAllTextAsync(Path.Combine(directory, "mcp.poly"), V13Mcp);
+        var output = Path.Combine(directory, "out");
+        var build = await Poly("build", directory, "--out", output);
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+
+        var harness = Path.Combine(directory, "Harness");
+        Directory.CreateDirectory(harness);
+        await File.WriteAllTextAsync(Path.Combine(harness, "Harness.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>disable</ImplicitUsings>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../out/Host/Host.csproj" />
+                <ProjectReference Include="../out/Contracts/Contracts.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), """
+            using System;
+            using Poly.Generated.Authoring;
+            using Poly.Generated.Billing;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+
+            internal static class Program {
+                private static int Main() {
+                    var boundaryCalls = 0;
+                    var rollbackSeen = false;
+                    var context = new WorkspaceExecutionContext(action => {
+                        boundaryCalls++;
+                        var result = action();
+                        if (!result.Succeeded)
+                            rollbackSeen = true;
+                        return result;
+                    });
+                    var seenKey = "";
+                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
+                        ExecutionContext = context,
+                        RealtimeObserveProposalAcceptedHandler = new RealtimeObserveProposalAcceptedEventHandler(envelope => {
+                            seenKey = envelope.IdempotencyKey;
+                            return context.Run(() => ContractCallResult.Success());
+                        }),
+                    };
+                    var payload = new ProposalAcceptedPayload { documentId = "doc_1", revision = 42 };
+                    var ok = dispatcher.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e1", "authoring", "ProposalAccepted", "key1", payload));
+                    if (!ok.Succeeded || seenKey != "key1" || boundaryCalls != 1) {
+                        Console.Error.WriteLine("synchronous dispatch failed");
+                        return 1;
+                    }
+                    var failureContext = new WorkspaceExecutionContext(action => {
+                        var result = action();
+                        if (!result.Succeeded)
+                            rollbackSeen = true;
+                        return result;
+                    });
+                    var failed = new AuthoringProposalAcceptedEventDispatcher {
+                        ExecutionContext = failureContext,
+                        RealtimeObserveProposalAcceptedHandler = new RealtimeObserveProposalAcceptedEventHandler(
+                            _ => ContractCallResult.Failure("boom", "Constraint")),
+                    };
+                    var failure = failed.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e2", "authoring", "ProposalAccepted", "key2", payload));
+                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != "Constraint" || !rollbackSeen) {
+                        Console.Error.WriteLine("failure propagation failed");
+                        return 2;
+                    }
+                    var missing = new AuthoringProposalAcceptedEventDispatcher()
+                        .Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e3", "authoring", "ProposalAccepted", "key3", payload));
+                    if (missing.Succeeded || missing.ErrorKind != "MissingHandler") {
+                        Console.Error.WriteLine("missing handler did not fail closed");
+                        return 3;
+                    }
+                    var operation = new McpBillingOperationAdapter {
+                        ExecutionContext = context,
+                        ViewHandler = request => request.Quantity > 0
+                            ? ContractCallResult.Success()
+                            : ContractCallResult.Failure("bad"),
+                    };
+                    var opOk = operation.View(new UsageCharge { Meter = Meter.Documents, Quantity = 3 });
+                    if (!opOk.Succeeded || boundaryCalls != 2) {
+                        Console.Error.WriteLine("operation dispatch failed");
+                        return 4;
+                    }
+                    try {
+                        TransactionalOutboxBoundary.RequireExternal((OutboxBoundaryKind)0);
+                        Console.Error.WriteLine("invalid boundary accepted");
+                        return 5;
+                    }
+                    catch (ArgumentOutOfRangeException) { }
+                    try {
+                        _ = new TestOutbox((OutboxBoundaryKind)0);
+                        Console.Error.WriteLine("invalid outbox boundary accepted");
+                        return 6;
+                    }
+                    catch (ArgumentOutOfRangeException) { }
+                    var outbox = new TestOutbox(OutboxBoundaryKind.ThirdPartyApi);
+                    try {
+                        outbox.AppendInTransaction(new UnitOfWork { IsActive = false },
+                            new TransactionalOutboxRecord("e", "authoring", "ProposalAccepted", "key", "Payload", "{}"));
+                        Console.Error.WriteLine("inactive unit of work accepted");
+                        return 7;
+                    }
+                    catch (InvalidOperationException) { }
+                    if (outbox.Appends != 0) {
+                        Console.Error.WriteLine("inactive append reached store");
+                        return 8;
+                    }
+                    outbox.AppendInTransaction(new UnitOfWork { IsActive = true },
+                        new TransactionalOutboxRecord("e2", "authoring", "ProposalAccepted", "key2", "Payload", "{}"));
+                    if (outbox.Appends != 1) {
+                        Console.Error.WriteLine("active append did not reach store");
+                        return 9;
+                    }
+                    Console.WriteLine("ok");
+                    return 0;
+                }
+
+                private sealed class UnitOfWork : IStorageUnitOfWork {
+                    public bool IsActive { get; init; }
+                }
+
+                private sealed class TestOutbox : TransactionalOutbox {
+                    public TestOutbox(OutboxBoundaryKind boundary) : base(boundary) { }
+                    public int Appends { get; private set; }
+                    protected override void AppendCore(IStorageUnitOfWork unitOfWork, TransactionalOutboxRecord record) {
+                        Appends++;
+                    }
+                }
+            }
+            """);
+
+        var run = await PolyProcess.RunAsync(new ChildSpec("run",
+            ["--project", Path.Combine(harness, "Harness.csproj"), "-nodeReuse:false", "--property:UseSharedCompilation=false"]) {
+            Env = PolyProcess.Children.Env(null),
+            Timeout = TimeSpan.FromMinutes(4),
+        });
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
+        await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
     }
 
     [Test]

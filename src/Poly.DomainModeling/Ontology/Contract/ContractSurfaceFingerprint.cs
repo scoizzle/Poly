@@ -21,6 +21,12 @@ internal static class ContractSurfaceFingerprint {
         foreach (var entity in contract.Entities.OrderBy(e => e, StringComparer.Ordinal))
             lines.Add($"entity|{entity}");
 
+        foreach (var entityKey in contract.EntityKeys.OrderBy(e => e.Entity, StringComparer.Ordinal)) {
+            var fields = string.Join(",", entityKey.KeyFields
+                .Select(field => $"{field.Name}:{field.TypeName}"));
+            lines.Add($"entitykey|{entityKey.Entity}|{fields}");
+        }
+
         foreach (var valueType in contract.Types.OrderBy(t => t.Name, StringComparer.Ordinal)) {
             lines.Add($"value|{valueType.Name}");
             foreach (var constraint in Constraints(valueType.Constraints))

@@ -31,7 +31,7 @@ public static class JsonLdExporter {
     public static string Export(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
 
-        var byName = domain.Types.ToDictionary(t => t.Name, StringComparer.Ordinal);
+        var byName = DomainExportOrder.ByName(domain);
         var typeIris = DomainIris.Types(domain);
         var types = DomainExportOrder.Types(domain);
 

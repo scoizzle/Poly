@@ -42,7 +42,7 @@ public sealed class HttpFileGenerator {
         _analysis = analysis;
         _storageLookup = storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _behaviorLookup = behaviorModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        _enumLookup = domain.Types.OfType<EnumType>().ToDictionary(e => e.Name, StringComparer.Ordinal);
+        _enumLookup = new Dictionary<string, EnumType>(DomainEnums.ByName(domain), StringComparer.Ordinal);
         _routes = routes ?? new MinimalApiGenerator(domain, analysis, storageModel, behaviorModel, aggregateModel).Routes;
     }
 

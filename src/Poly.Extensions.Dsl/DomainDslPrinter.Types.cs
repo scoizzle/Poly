@@ -7,7 +7,10 @@ namespace Poly.Extensions.Dsl;
 // DomainDslPrinter partial: enum, value-type and facet printing (G-00b mechanical split).
 public sealed partial class DomainDslPrinter {
     private void PrintEnumType(EnumType enumType) {
-        _sb.Append($"{enumType.Name}: enum");
+        if (enumType.Visibility == Visibility.Public)
+            _sb.Append($"public enum {enumType.Name}");
+        else
+            _sb.Append($"{enumType.Name}: enum");
         foreach (var facet in enumType.Facets) {
             _sb.Append(' ');
             _sb.Append(PrintFacet(facet));

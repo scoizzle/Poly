@@ -48,8 +48,7 @@ public sealed partial class MinimalApiGenerator {
             foreach (var column in store.Columns.Where(static c => c.IsEnum)) {
                 if (!emittedEnums.Add(column.DomainType))
                     continue;
-                var enumType = _domain.Types.OfType<EnumType>().FirstOrDefault(e =>
-                    string.Equals(e.Name, column.DomainType, StringComparison.Ordinal));
+                DomainEnums.ByName(_domain).TryGetValue(column.DomainType, out var enumType);
                 if (enumType is not null)
                     input.Append($"enum {enumType.Name}: {Ordinals(enumType.MemberNames)}\n");
             }

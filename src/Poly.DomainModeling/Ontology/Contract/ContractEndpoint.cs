@@ -22,4 +22,11 @@ public sealed record ContractEndpoint(
     /// must not walk the source domain's expressions.
     /// </summary>
     public IReadOnlyList<Policy> Preconditions { get; init; } = [];
+
+    /// <summary>
+    /// True when the exported producer action has no mutating effects: a read-only query operation.
+    /// v1.2 binds only read-only query operations; a mutating producer action is marked false and a
+    /// bind to it is refused. Hand-authored surfaces default true (their body is not in the AST).
+    /// </summary>
+    public bool IsReadOnlyQuery { get; init; } = true;
 }

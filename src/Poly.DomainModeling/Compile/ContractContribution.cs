@@ -45,6 +45,7 @@ public sealed record ContractContribution(
                 Pin = pin,
                 Enums = Surface.Enums,
                 Entities = Surface.Entities,
+                EntityKeys = Surface.EntityKeys,
             },
         };
         foreach (var valueType in Surface.Types)

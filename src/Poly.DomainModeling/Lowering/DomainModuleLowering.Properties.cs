@@ -28,7 +28,7 @@ public sealed partial class DomainModuleLowering {
                 prop.Name, propRef,
                 Getter: new PropertyGetterDefinitionNode(),
                 Initializer: new Syntactic.PropertyInitializerDefinitionNode(
-                    IsNonNullableReferenceScalar(propRef)
+                    IsNonNullableReferenceScalar(propRef, prop, domain, metadata)
                         ? new Syntactic.NullForgiving(new Syntactic.Default())
                         : null)
             ));
@@ -43,12 +43,21 @@ public sealed partial class DomainModuleLowering {
 
     /// <summary>
     /// True when the mapped CLR type is a non-nullable reference type (<c>Text → string</c> and
-    /// <c>Binary → byte[]</c>), which the parameterless EF-materialization ctor leaves unset
-    /// and would otherwise raise CS8618.
+    /// <c>Binary → byte[]</c>, or a value-type record member), which the parameterless
+    /// EF-materialization ctor leaves unset and would otherwise raise CS8618.
     /// </summary>
-    private static bool IsNonNullableReferenceScalar(Node propRef) =>
-        propRef is TypeDefinitionReference stated
-        && Poly.DomainModeling.Meaning.DomainTypeSystem.WordOf(stated.TypeDefinition) is "Text" or "Binary";
+    private static bool IsNonNullableReferenceScalar(
+        Node propRef, Property property, Domain domain, INodeMetadataProvider metadata) {
+        if (propRef is TypeDefinitionReference stated
+            && Poly.DomainModeling.Meaning.DomainTypeSystem.WordOf(stated.TypeDefinition) is "Text" or "Binary")
+            return true;
+        if (propRef is OptionalTypeReference)
+            return false;
+        if (metadata.GetTypeLookup(domain)?.Types.TryGetValue(property.Type.TypeName, out var resolved) == true
+            && resolved is ValueType)
+            return true;
+        return false;
+    }
 
     private static bool IsDomainValueType(Domain domain, string typeName) =>
         domain.Types.OfType<ValueType>().Any(v =>
@@ -119,7 +128,7 @@ public sealed partial class DomainModuleLowering {
             // reference properties. Text uses `default!`. A required domain value record
             // is default-constructed so a missing initializer is still non-null.
             Syntactic.PropertyInitializerDefinitionNode? initializer = null;
-            if (IsNonNullableReferenceScalar(propertyType))
+            if (IsNonNullableReferenceScalar(propertyType, prop, domain, metadata))
                 initializer = new Syntactic.PropertyInitializerDefinitionNode(
                     new Syntactic.NullForgiving(new Syntactic.Default()));
             else if (isDomainValue && isRequired)

@@ -117,7 +117,7 @@ internal static class ResolverErrorBaseline {
         ("Stages:ParseSubscription#6", "LoopExit", "the effect loop exits only on `}`"),
         ("Stages:ParseEntitySubscription#6", "LoopExit", "the effect loop exits only on `}`"),
         ("TopLevel:VisibilityOf#1", "DefaultArm", "the visibility rule has one pattern, `public`"),
-        ("TopLevel:FoldMarkedTop#1", "DefaultArm", "the marked-top rule has two patterns, `entity` and `value`, and each has an arm"),
+        ("TopLevel:FoldMarkedTop#1", "DefaultArm", "the marked-top rule has three patterns, `entity`, `value` and `enum`, and each has an arm"),
         ("TopLevel:ParseEnumType#1", "RowGuard", "top/enum matched `Identifier Colon Enum`"),
         ("TopLevel:ParseEnumType#2", "RowGuard", "top/enum matched `Identifier Colon Enum`"),
         ("TopLevel:ParseEnumType#3", "RowGuard", "top/enum matched `Identifier Colon Enum`"),
@@ -563,7 +563,7 @@ internal static class ResolverErrorBaseline {
     public static readonly (string Rule, int Depth, string? NotApplicable)[] DispatchDepths = [
         ("top", 1, null), ("top", 2, null), ("top", 3, null),
         ("marked-top", 1, null), ("marked-top", 2, null),
-        ("marked-top", 3, "both marked-top rows are three tokens long: a failure after the third token is the entity or value body's"),
+        ("marked-top", 3, "all marked-top rows are three tokens long: a failure after the third token is the entity, value or enum body's"),
         ("entity-body", 1, null), ("entity-body", 2, null), ("entity-body", 3, null),
         ("annotation", 1, null), ("annotation", 2, null), ("annotation", 3, null),
         ("stage-body", 1, null), ("stage-body", 2, null), ("stage-body", 3, null),

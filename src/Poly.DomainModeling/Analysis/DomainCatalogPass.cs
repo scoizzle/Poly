@@ -1,6 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Ontology.Effects;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -53,6 +54,12 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
         foreach (var contract in domain.ImportedContracts) {
             foreach (var vt in contract.Types)
                 types[vt.Name] = vt;
+            foreach (var enumType in contract.Enums)
+                types.TryAdd(enumType.Name, enumType);
+            foreach (var entityKey in contract.EntityKeys) {
+                var reference = entityKey.ToReferenceValueType();
+                types.TryAdd(reference.Name, reference);
+            }
         }
 
         var typeLookup = new DomainTypeLookupMetadata(
@@ -218,6 +225,17 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
             return;
 
         if (!lookup.Types.TryGetValue(typeReference.TypeName, out var type)) {
+            if (FindImportedEntity(lookup.Domain, typeReference.TypeName) is { } imported) {
+                var hint = imported.Key is { KeyFields.Count: > 0 } key
+                    ? $"use '{key.ReferenceTypeName}' in a payload or action parameter, store the underlying key scalar, and query through a bound operation"
+                    : "it has no key schema, so no reference payload type is exported; store its key scalar and query through a bound operation";
+                context.ReportError(
+                    reportNode,
+                    $"{usage} names imported entity '{typeReference.TypeName}' from contract '{imported.Contract}' " +
+                    $"as a type. Cross-domain entities are read-only references: {hint}.",
+                    DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
+                return;
+            }
             context.ReportError(
                 reportNode,
                 $"{usage} references unknown type '{typeReference.TypeName}'.",
@@ -226,6 +244,18 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
         }
 
         context.SetMetadata(typeReference, new ResolvedTypeReferenceMetadata(type));
+    }
+
+    private static (string Contract, ContractEntityKey? Key)? FindImportedEntity(Domain domain, string typeName) {
+        foreach (var contract in domain.ImportedContracts) {
+            var key = contract.EntityKeys.FirstOrDefault(candidate =>
+                string.Equals(candidate.Entity, typeName, StringComparison.Ordinal));
+            if (key is not null)
+                return (contract.Name, key);
+            if (contract.Entities.Contains(typeName, StringComparer.Ordinal))
+                return (contract.Name, null);
+        }
+        return null;
     }
 
     private static void ValidateRelationship(AnalysisContext context, Relationship relationship) {

@@ -35,6 +35,9 @@ public sealed partial class DomainResolver {
             case "value":
                 FinishValueType(changes, name, visibility);
                 break;
+            case "enum":
+                ParseEnumType(changes, name, visibility);
+                break;
             default:
                 throw Error($"Unknown marked top-level row '{match.PatternName}'.");
         }
@@ -99,13 +102,20 @@ public sealed partial class DomainResolver {
     }
 
     /// <summary>
-    /// Parses a top-level enum type declaration: <c>Name: enum { Member1, Member2 }</c>.
+    /// Parses a top-level enum type declaration: <c>Name: enum { Member1, Member2 }</c> or
+    /// <c>public enum Name { Member1, Member2 }</c>. The marked form's grammar row already
+    /// consumed its head and passes <paramref name="declaredName"/>.
     /// </summary>
-    private void ParseEnumType(List<DomainChange> changes) {
-        var name = ExpectIdentifier(TokenKind.Identifier, "enum type name");
-        Expect(TokenKind.Colon);
-        Expect(TokenKind.Enum);
-
+    private void ParseEnumType(List<DomainChange> changes, string? declaredName = null, Visibility visibility = Visibility.Internal) {
+        string name;
+        if (declaredName is null) {
+            name = ExpectIdentifier(TokenKind.Identifier, "enum type name");
+            Expect(TokenKind.Colon);
+            Expect(TokenKind.Enum);
+        }
+        else {
+            name = declaredName;
+        }
         var typeFacets = new List<Facet>();
         var typeTermKeywords = new HashSet<string>(StringComparer.Ordinal);
         while (TryParseRegisteredAnnotation(FacetTargets.DomainType, out var headerFacet)) {
@@ -169,7 +179,9 @@ public sealed partial class DomainResolver {
             name,
             members,
             memberFacets.Count > 0 ? memberFacets : null,
-            typeFacets.Count > 0 ? typeFacets : null));
+            typeFacets.Count > 0 ? typeFacets : null) {
+            Visibility = visibility,
+        });
     }
 
     /// <summary>

@@ -40,9 +40,13 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         foreach (var entity in domain.Types.OfType<Entity>()) {
             foreach (var prop in entity.Properties) {
                 if (FindContractOwningType(domain, prop.Type.TypeName) is { } owner) {
+                    var isReference = owner.EntityKeys.Any(key =>
+                        string.Equals(key.ReferenceTypeName, prop.Type.TypeName, StringComparison.Ordinal));
                     context.ReportError(
                         prop,
-                        $"Entity '{entity.Name}' property '{prop.Name}' is typed as contract value type '{prop.Type.TypeName}' from '{owner.Name}'. Stored state must use parent-domain types; use the contract type only on a bound action parameter.",
+                        isReference
+                            ? $"Entity '{entity.Name}' property '{prop.Name}' is typed as contract reference type '{prop.Type.TypeName}' from '{owner.Name}'. Store the underlying key scalar instead; a reference type is payload-only."
+                            : $"Entity '{entity.Name}' property '{prop.Name}' is typed as contract value type '{prop.Type.TypeName}' from '{owner.Name}'. Stored state must use parent-domain types; use the contract type only on a bound action parameter.",
                         DomainModelDiagnosticCodes.ContractIntegration);
                 }
             }
@@ -236,6 +240,17 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                     seen[vt.Name] = $"contract '{contract.Name}' value type '{vt.Name}'";
                 }
             }
+            foreach (var importedEntity in contract.Entities) {
+                if (seen.TryGetValue(importedEntity, out var prior)) {
+                    context.ReportError(
+                        contract,
+                        $"Entity '{importedEntity}' on contract '{contract.Name}' clashes with {prior}.",
+                        DomainModelDiagnosticCodes.ContractIntegration);
+                }
+                else {
+                    seen[importedEntity] = $"contract '{contract.Name}' entity '{importedEntity}'";
+                }
+            }
             foreach (var importedEnum in contract.Enums) {
                 if (seen.TryGetValue(importedEnum.Name, out var prior)) {
                     context.ReportError(
@@ -247,12 +262,26 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                     seen[importedEnum.Name] = $"contract '{contract.Name}' enum '{importedEnum.Name}'";
                 }
             }
+            foreach (var entityKey in contract.EntityKeys) {
+                var reference = entityKey.ReferenceTypeName;
+                if (seen.TryGetValue(reference, out var prior)) {
+                    context.ReportError(
+                        contract,
+                        $"Reference type '{reference}' for entity '{entityKey.Entity}' on contract '{contract.Name}' clashes with {prior}.",
+                        DomainModelDiagnosticCodes.ContractIntegration);
+                }
+                else {
+                    seen[reference] = $"contract '{contract.Name}' reference type '{reference}'";
+                }
+            }
         }
     }
 
     private static ImportedContract? FindContractOwningType(Domain domain, string typeName) {
         foreach (var contract in domain.ImportedContracts) {
-            if (contract.Types.Any(t => string.Equals(t.Name, typeName, StringComparison.Ordinal)))
+            if (contract.Types.Any(t => string.Equals(t.Name, typeName, StringComparison.Ordinal))
+                || contract.EntityKeys.Any(key =>
+                    string.Equals(key.ReferenceTypeName, typeName, StringComparison.Ordinal)))
                 return contract;
         }
         return null;
@@ -264,6 +293,8 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         if (contract.Types.Any(t => string.Equals(t.Name, typeName, StringComparison.Ordinal)))
             return true;
         if (contract.Enums.Any(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)))
+            return true;
+        if (contract.EntityKeys.Any(key => string.Equals(key.ReferenceTypeName, typeName, StringComparison.Ordinal)))
             return true;
         return domain.Types.Any(t => string.Equals(t.Name, typeName, StringComparison.Ordinal));
     }
@@ -486,6 +517,13 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 payloadOwner,
                 $"Contract '{contract.Name}' endpoint '{payloadOwner.Name}' payload type '{payloadOwner.PayloadType.TypeName}' is not a primitive or a value type on that contract (or the parent domain).",
                 DomainModelDiagnosticCodes.ContractIntegration);
+        }
+
+        if (classified.Endpoint is { Kind: ContractEndpointKind.Operation, IsReadOnlyQuery: false } mutating) {
+            context.ReportError(
+                binding,
+                $"Contract binding '{binding.Name}' targets operation '{mutating.Name}' on contract '{contract.Name}', which mutates producer state. The v1.2 cross-domain surface is read-only: bind a read-only query operation (one with no mutating effects); mutating sync commands are not supported yet.",
+                DomainModelDiagnosticCodes.ContractOperationNotReadOnly);
         }
 
         foreach (var map in binding.FieldMaps) {

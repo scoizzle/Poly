@@ -234,6 +234,14 @@ public sealed partial class DomainResolver : DslCursor {
     private void IndexDeclaredTypeNames(List<DomainChange> changes) {
         foreach (var contributed in changes.OfType<AddContractValueTypeChange>())
             _valueTypeNames.Add(contributed.ValueType.Name);
+        foreach (var contract in changes.OfType<AddImportedContractChange>()) {
+            foreach (var importedEnum in contract.Enums)
+                _enumTypeNames.Add(importedEnum.Name);
+            foreach (var entity in contract.Entities) {
+                _valueTypeNames.Add(entity + "Ref");
+                _valueTypeNames.Add(entity);
+            }
+        }
 
         var tokens = _tree.Tokens;
         for (var i = _tree.HeaderEnd; i + 2 < tokens.Count; i++) {
@@ -241,6 +249,8 @@ public sealed partial class DomainResolver : DslCursor {
             if (head.Kind == TokenKind.Public && third.Kind == TokenKind.Identifier) {
                 if (second.Kind == TokenKind.Entity)
                     _entityNames.Add(third.Name());
+                else if (second.Kind == TokenKind.Enum)
+                    _enumTypeNames.Add(third.Name());
                 else if (second.Kind == TokenKind.Identifier && second.TextEquals("value"))
                     _valueTypeNames.Add(third.Name());
             }

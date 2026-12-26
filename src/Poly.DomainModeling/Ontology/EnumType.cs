@@ -21,6 +21,12 @@ public sealed record EnumType(
     public IReadOnlyDictionary<string, IReadOnlyList<Facet>> MemberFacets { get; init; } =
         new Dictionary<string, IReadOnlyList<Facet>>(StringComparer.Ordinal);
 
+    /// <summary>
+    /// Export visibility. <see cref="Visibility.Internal"/> unless marked <c>public</c>; an unmarked
+    /// enum is still exported when a public signature reaches it.
+    /// </summary>
+    public Visibility Visibility { get; init; } = Visibility.Internal;
+
     public override IEnumerable<Node> Children =>
         [.. base.Children, .. MemberFacets.Values.SelectMany(facets => facets)];
 }

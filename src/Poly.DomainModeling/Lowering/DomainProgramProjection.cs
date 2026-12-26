@@ -95,9 +95,20 @@ public static class DomainProgramProjection {
         }
 
         // ── Build enum type definitions ────────────────────────
+        var emittedEnums = new HashSet<string>(StringComparer.Ordinal);
         foreach (var enumType in domain.Types.OfType<EnumType>()) {
+            if (!emittedEnums.Add(enumType.Name))
+                continue;
             result.Add(DomainModuleLowering.BuildEnumTypeDef(enumType.Name, enumType.MemberNames, AccessModifier.Public));
             provenance?.AddType(enumType.Name, LoweringSourceLocations.Path(domain, enumType), LoweringSourceLocations.Own(enumType));
+        }
+        foreach (var contract in domain.ImportedContracts) {
+            foreach (var enumType in contract.Enums) {
+                if (!emittedEnums.Add(enumType.Name))
+                    continue;
+                result.Add(DomainModuleLowering.BuildEnumTypeDef(enumType.Name, enumType.MemberNames, AccessModifier.Public));
+                provenance?.AddType(enumType.Name, LoweringSourceLocations.Path(domain, contract), LoweringSourceLocations.Own(enumType));
+            }
         }
 
         foreach (var valueType in domain.Types.OfType<ValueType>()) {
@@ -106,8 +117,17 @@ public static class DomainProgramProjection {
         }
         foreach (var contract in domain.ImportedContracts) {
             foreach (var valueType in contract.Types) {
+                if (!emittedEnums.Add(valueType.Name))
+                    continue;
                 result.Add(DomainModuleLowering.BuildValueTypeTypeDef(valueType, domain, metadata, AccessModifier.Public));
                 provenance?.AddType(valueType.Name, LoweringSourceLocations.Path(domain, valueType), LoweringSourceLocations.Own(valueType));
+            }
+            foreach (var entityKey in contract.EntityKeys) {
+                var reference = entityKey.ToReferenceValueType();
+                if (!emittedEnums.Add(reference.Name))
+                    continue;
+                result.Add(DomainModuleLowering.BuildValueTypeTypeDef(reference, domain, metadata, AccessModifier.Public));
+                provenance?.AddType(reference.Name, LoweringSourceLocations.Path(domain, contract), LoweringSourceLocations.Own(contract));
             }
         }
 

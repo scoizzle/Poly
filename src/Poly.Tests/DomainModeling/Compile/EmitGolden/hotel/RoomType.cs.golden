@@ -86,19 +86,14 @@ internal class RoomType : IActionScoped
         ActionScope.Create(__created, "RoomType");
         return DomainResult<RoomType>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __RoomTypeSnapshotState(this.Name, this.NightlyRate, this.MaxOccupancy);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[3];
-        __state[0] = this.Name;
-        __state[1] = this.NightlyRate;
-        __state[2] = this.MaxOccupancy;
-        return __state;
+        __RoomTypeSnapshotState __state = (__RoomTypeSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.NightlyRate = __state.Slot1;
+        this.MaxOccupancy = __state.Slot2;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.NightlyRate = (decimal)__saved[1]!;
-        this.MaxOccupancy = (long)__saved[2]!;
-    }
+    private sealed record __RoomTypeSnapshotState(string Slot0, decimal Slot1, long Slot2);
+
 }

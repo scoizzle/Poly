@@ -75,19 +75,14 @@ internal class Fine : IActionScoped
         patron.AttachFines(__created);
         return DomainResult<Fine>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __FineSnapshotState(this.Amount, this.Reason, this.Patron);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[3];
-        __state[0] = this.Amount;
-        __state[1] = this.Reason;
-        __state[2] = this.Patron;
-        return __state;
+        __FineSnapshotState __state = (__FineSnapshotState)state;
+        this.Amount = __state.Slot0;
+        this.Reason = __state.Slot1;
+        this.Patron = __state.Slot2;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Amount = (long)__saved[0]!;
-        this.Reason = (string)__saved[1]!;
-        this.Patron = (SimulateCreateIn.Patron)__saved[2]!;
-    }
+    private sealed record __FineSnapshotState(long Slot0, string Slot1, SimulateCreateIn.Patron Slot2);
+
 }

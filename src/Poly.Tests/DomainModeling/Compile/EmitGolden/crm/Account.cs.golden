@@ -644,38 +644,25 @@ internal class Account : IActionScoped
             target.RegisterAccountTicketsClosedSubscriber(this);
         }
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __AccountSnapshotState(this.Name, this.Industry, this.WonCount, this.OpenPipeline, this.ClosedTickets, this.Parent, this.Hq, this.CurrentStage, new List<Contact>(this._contacts), new List<Opportunity>(this._opportunities), new List<Ticket>(this._tickets));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[11];
-        __state[0] = this.Name;
-        __state[1] = this.Industry;
-        __state[2] = this.WonCount;
-        __state[3] = this.OpenPipeline;
-        __state[4] = this.ClosedTickets;
-        __state[5] = this.Parent;
-        __state[6] = this.Hq;
-        __state[7] = this.CurrentStage;
-        __state[8] = new List<Contact>(this._contacts);
-        __state[9] = new List<Opportunity>(this._opportunities);
-        __state[10] = new List<Ticket>(this._tickets);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Industry = (Crm.Industry)__saved[1]!;
-        this.WonCount = (long)__saved[2]!;
-        this.OpenPipeline = (decimal)__saved[3]!;
-        this.ClosedTickets = (long)__saved[4]!;
-        this.Parent = (Account?)__saved[5];
-        this.Hq = (Site?)__saved[6];
-        this.CurrentStage = (AccountStage)__saved[7]!;
+        __AccountSnapshotState __state = (__AccountSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Industry = __state.Slot1;
+        this.WonCount = __state.Slot2;
+        this.OpenPipeline = __state.Slot3;
+        this.ClosedTickets = __state.Slot4;
+        this.Parent = __state.Slot5;
+        this.Hq = __state.Slot6;
+        this.CurrentStage = __state.Slot7;
         this._contacts.Clear();
-        this._contacts.AddRange((List<Contact>)__saved[8]!);
+        this._contacts.AddRange(__state.Slot8);
         this._opportunities.Clear();
-        this._opportunities.AddRange((List<Opportunity>)__saved[9]!);
+        this._opportunities.AddRange(__state.Slot9);
         this._tickets.Clear();
-        this._tickets.AddRange((List<Ticket>)__saved[10]!);
+        this._tickets.AddRange(__state.Slot10);
     }
+    private sealed record __AccountSnapshotState(string Slot0, Crm.Industry Slot1, long Slot2, decimal Slot3, long Slot4, Account? Slot5, Site? Slot6, AccountStage Slot7, List<Contact> Slot8, List<Opportunity> Slot9, List<Ticket> Slot10);
+
 }

@@ -215,29 +215,20 @@ internal class Truck : IActionScoped
         ActionScope.Record(db, "Fleet.Truck", "Vin", __vin);
         return DomainResult<Truck>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __TruckSnapshotState(this.Vin, this.MaxLoad, this.CurrentLoad, this.Status, this.Warehouse, this.CurrentStage, new List<Delivery>(this._deliveries));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[7];
-        __state[0] = this.Vin;
-        __state[1] = this.MaxLoad;
-        __state[2] = this.CurrentLoad;
-        __state[3] = this.Status;
-        __state[4] = this.Warehouse;
-        __state[5] = this.CurrentStage;
-        __state[6] = new List<Delivery>(this._deliveries);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Vin = (string)__saved[0]!;
-        this.MaxLoad = (long)__saved[1]!;
-        this.CurrentLoad = (long)__saved[2]!;
-        this.Status = (TruckStatus)__saved[3]!;
-        this.Warehouse = (Fleet.Warehouse)__saved[4]!;
-        this.CurrentStage = (TruckStage)__saved[5]!;
+        __TruckSnapshotState __state = (__TruckSnapshotState)state;
+        this.Vin = __state.Slot0;
+        this.MaxLoad = __state.Slot1;
+        this.CurrentLoad = __state.Slot2;
+        this.Status = __state.Slot3;
+        this.Warehouse = __state.Slot4;
+        this.CurrentStage = __state.Slot5;
         this._deliveries.Clear();
-        this._deliveries.AddRange((List<Delivery>)__saved[6]!);
+        this._deliveries.AddRange(__state.Slot6);
     }
     public static bool ExistsWithVin(IStoragePort db, string vin) => ActionScope.Exists(db, "Fleet.Truck", "Vin", vin);
+    private sealed record __TruckSnapshotState(string Slot0, long Slot1, long Slot2, TruckStatus Slot3, Fleet.Warehouse Slot4, TruckStage Slot5, List<Delivery> Slot6);
+
 }

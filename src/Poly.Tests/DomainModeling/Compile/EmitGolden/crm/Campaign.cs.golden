@@ -182,20 +182,15 @@ internal class Campaign : IActionScoped
         ActionScope.Create(__created, "Campaign");
         return DomainResult<Campaign>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __CampaignSnapshotState(this.Name, this.CurrentStage, new List<CampaignMember>(this._members));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[3];
-        __state[0] = this.Name;
-        __state[1] = this.CurrentStage;
-        __state[2] = new List<CampaignMember>(this._members);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.CurrentStage = (CampaignStage)__saved[1]!;
+        __CampaignSnapshotState __state = (__CampaignSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.CurrentStage = __state.Slot1;
         this._members.Clear();
-        this._members.AddRange((List<CampaignMember>)__saved[2]!);
+        this._members.AddRange(__state.Slot2);
     }
+    private sealed record __CampaignSnapshotState(string Slot0, CampaignStage Slot1, List<CampaignMember> Slot2);
+
 }

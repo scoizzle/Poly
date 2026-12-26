@@ -518,7 +518,12 @@ public sealed class WorkspaceCodegenWave4Tests {
 
                 public static string Run()
                 {
-                    var full = Must(Contract.Create(limit: 1, paid: 1));
+                    var invalid = Contract.Create(limit: 1, paid: 1);
+                    if (invalid.IsSuccess || invalid.Error?.Kind != DomainFailureKind.Policy
+                        || invalid.Error?.Guard != "HasRoom")
+                        return "full Contract.Create was not refused by HasRoom";
+                    var full = Must(Contract.Create(limit: 1, paid: 0));
+                    typeof(Contract).GetProperty("Paid")!.GetSetMethod(true)!.Invoke(full, new object[] { 1L });
                     if (full.FileClaim(5).IsSuccess)
                         return "FileClaim succeeded on a full contract";
                     if (full.Claims.Count != 0)

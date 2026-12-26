@@ -256,19 +256,14 @@ internal class Folio : IActionScoped
         reservation.AttachFolio(__created);
         return DomainResult<Folio>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __FolioSnapshotState(this.Balance, this.Reservation, this.CurrentStage);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[3];
-        __state[0] = this.Balance;
-        __state[1] = this.Reservation;
-        __state[2] = this.CurrentStage;
-        return __state;
+        __FolioSnapshotState __state = (__FolioSnapshotState)state;
+        this.Balance = __state.Slot0;
+        this.Reservation = __state.Slot1;
+        this.CurrentStage = __state.Slot2;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Balance = (decimal)__saved[0]!;
-        this.Reservation = (Hotel.Reservation)__saved[1]!;
-        this.CurrentStage = (FolioStage)__saved[2]!;
-    }
+    private sealed record __FolioSnapshotState(decimal Slot0, Hotel.Reservation Slot1, FolioStage Slot2);
+
 }

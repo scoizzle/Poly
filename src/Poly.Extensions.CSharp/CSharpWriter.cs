@@ -1059,14 +1059,14 @@ public sealed class CSharpWriter {
 
     // ── type definitions ─────────────────────────────────────────────────────
 
-    private void WriteTypeDefinition(StringBuilder sb, TypeDefinitionNode typeDef, int indent) {
+    private void WriteTypeDefinition(StringBuilder sb, TypeDefinitionNode typeDef, int indent, bool nested = false) {
         var previousNamespace = _currentNamespace;
         if (!string.IsNullOrEmpty(typeDef.Namespace))
             _currentNamespace = typeDef.Namespace;
         _typeMemberScopes.Push(CollectTypeMemberNames(typeDef));
         _emittedTypeNames.Add(typeDef.Name);
         try {
-            WriteTypeDefinitionCore(sb, typeDef, indent);
+            WriteTypeDefinitionCore(sb, typeDef, indent, nested);
         }
         finally {
             _typeMemberScopes.Pop();
@@ -1087,14 +1087,10 @@ public sealed class CSharpWriter {
             names.Add(method.Name);
         foreach (var parameter in typeDef.PrimaryConstructorParameters ?? [])
             names.Add(parameter.Name);
-        if (typeDef.DeclarationOrder is { Count: > 0 } order)
-            foreach (var member in order)
-                if (member is TypeDefinitionNode nested)
-                    names.Add(nested.Name);
         return names;
     }
 
-    private void WriteTypeDefinitionCore(StringBuilder sb, TypeDefinitionNode typeDef, int indent) {
+    private void WriteTypeDefinitionCore(StringBuilder sb, TypeDefinitionNode typeDef, int indent, bool nested = false) {
         var form = typeDef.Form;
         if (form is not (TypeDeclarationForm.Enum or TypeDeclarationForm.Interface or TypeDeclarationForm.Class or TypeDeclarationForm.Record))
             throw new InvalidOperationException($"Cannot print type '{typeDef.Name}' declared as {form}.");
@@ -1146,16 +1142,21 @@ public sealed class CSharpWriter {
         var isRecord = form is TypeDeclarationForm.Record || typeDef.EffectiveSemantics.HasValueEquality;
         if (isRecord && !TypeDefinitionHasBody(typeDef)) {
             sb.Append(Pad(indent));
-            sb.AppendLine(Render("type-decl", "record-semi", TypeNameFill(typeDef.Name), null, mods,
+            sb.AppendLine(Render(nested ? "member" : "type-decl",
+                nested ? "nested-record" : "record-semi", TypeNameFill(typeDef.Name), null, mods,
                 GenericParamsText(typeDef.GenericParameters), PrimaryParamsText(typeDef.PrimaryConstructorParameters),
                 LineageText(typeDef)));
             return;
         }
 
         var bodyMembers = new List<(Node Member, string? CtorName)>();
-        if (typeDef.DeclarationOrder is { Count: > 0 } declarationOrder)
+        if (typeDef.DeclarationOrder is { Count: > 0 } declarationOrder) {
             foreach (var member in declarationOrder)
                 bodyMembers.Add(member is ConstructorDefinitionNode ? (member, typeDef.Name) : (member, null));
+            foreach (var nestedType in typeDef.NestedTypes ?? [])
+                if (!declarationOrder.Any(member => ReferenceEquals(member, nestedType)))
+                    bodyMembers.Add((nestedType, null));
+        }
         else {
             foreach (var field in typeDef.Fields ?? [])
                 bodyMembers.Add((field, null));
@@ -1165,6 +1166,8 @@ public sealed class CSharpWriter {
                 bodyMembers.Add((prop, null));
             foreach (var method in typeDef.Methods ?? [])
                 bodyMembers.Add((method, null));
+            foreach (var nestedType in typeDef.NestedTypes ?? [])
+                bodyMembers.Add((nestedType, null));
         }
         var bodyText = TypeBodyText(bodyMembers, indent);
 
@@ -1202,7 +1205,8 @@ public sealed class CSharpWriter {
         (typeDef.Fields?.Count ?? 0) > 0
         || (typeDef.Constructors?.Count ?? 0) > 0
         || GetBodyProperties(typeDef).Count > 0
-        || (typeDef.Methods?.Count ?? 0) > 0;
+        || (typeDef.Methods?.Count ?? 0) > 0
+        || (typeDef.NestedTypes?.Count ?? 0) > 0;
 
     private static IReadOnlyList<PropertyDefinitionNode> GetBodyProperties(TypeDefinitionNode typeDef) {
         if (typeDef.Properties is null || !(typeDef.Form == TypeDeclarationForm.Record || typeDef.EffectiveSemantics.HasValueEquality) || typeDef.PrimaryConstructorParameters is not { Count: > 0 })
@@ -1232,6 +1236,9 @@ public sealed class CSharpWriter {
                 return PropertyText(prop, indent);
             case FieldDefinitionNode field:
                 return FieldText(field, indent);
+            case TypeDefinitionNode nestedType:
+                WriteTypeDefinition(sb, nestedType, indent, nested: true);
+                return sb.ToString();
             default:
                 WriteStatement(sb, member, indent);
                 return sb.ToString().TrimEnd('\n', '\r');
@@ -1253,11 +1260,21 @@ public sealed class CSharpWriter {
 
     private string MethodText(MethodDefinitionNode method, int indent) {
         var attrs = AttributesText(method.Attributes, indent);
-        var mods = AccessModifierText(method.AccessModifier)
-            + (method.IsSealed ? "sealed " : "")
-            + (method.IsOverride ? "override " : "")
-            + (method.IsStatic ? "static " : "")
-            + (method.IsAsync ? "async " : "");
+        var mods = method.ExplicitInterface is not null
+            ? ""
+            : AccessModifierText(method.AccessModifier)
+                + (method.IsSealed ? "sealed " : "")
+                + (method.IsOverride ? "override " : "")
+                + (method.IsStatic ? "static " : "")
+                + (method.IsAsync ? "async " : "");
+        var interfaceName = method.ExplicitInterface is null
+            ? null
+            : IsShortenedTypeShadowed(method.ExplicitInterface)
+                ? "Poly.Runtime." + method.ExplicitInterface
+                : method.ExplicitInterface;
+        var methodName = interfaceName is null
+            ? method.Name
+            : $"{interfaceName}.{method.Name}";
         return WithParameters(method.Parameters, () => {
             var body = method.Body switch {
                 Block block when _simplifyGenerated && TrySimplifiedLock(block, out var gate, out var lockedBody) =>
@@ -1269,7 +1286,31 @@ public sealed class CSharpWriter {
                 null => Render("method-body", "semi"),
                 _ => "\n" + BodyText(method.Body!, indent),
             };
-            return attrs + Pad(indent) + Render("member", "method", Fills.Of(("name", EscapeIdent(method.Name))),
+            if (interfaceName is not null) {
+                var parts = interfaceName.Split('.');
+                if (parts.Length == 1) {
+                    return attrs + Pad(indent) + Render("member", "method-explicit", Fills.Of(
+                            ("name", EscapeIdent(method.Name)), ("interface", EscapeIdent(parts[0]))),
+                        null, string.Empty,
+                        TypeText(method.ReturnType),
+                        GenericParamsText(method.GenericParameters),
+                        ParamsText(method.Parameters),
+                        body);
+                }
+                if (parts.Length == 3) {
+                    return attrs + Pad(indent) + Render("member", "method-explicit-qualified", Fills.Of(
+                            ("name", EscapeIdent(method.Name)), ("interface", EscapeIdent(parts[2])),
+                            ("namespaceRoot", EscapeIdent(parts[0])), ("namespaceTail", EscapeIdent(parts[1]))),
+                        null, string.Empty,
+                        TypeText(method.ReturnType),
+                        GenericParamsText(method.GenericParameters),
+                        ParamsText(method.Parameters),
+                        body);
+                }
+                throw new InvalidOperationException(
+                    $"Explicit interface name '{interfaceName}' has an unsupported qualified shape.");
+            }
+            return attrs + Pad(indent) + Render("member", "method", Fills.Of(("name", EscapeIdent(methodName))),
                 null, mods.Trim(),
                 TypeText(method.ReturnType),
                 GenericParamsText(method.GenericParameters),

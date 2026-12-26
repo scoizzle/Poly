@@ -106,18 +106,14 @@ internal class Patron : IActionScoped
         ActionScope.Create(__created, "Patron");
         return DomainResult<Patron>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, new List<Fine>(this._fines));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[2];
-        __state[0] = this.Name;
-        __state[1] = new List<Fine>(this._fines);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
+        __PatronSnapshotState __state = (__PatronSnapshotState)state;
+        this.Name = __state.Slot0;
         this._fines.Clear();
-        this._fines.AddRange((List<Fine>)__saved[1]!);
+        this._fines.AddRange(__state.Slot1);
     }
+    private sealed record __PatronSnapshotState(string Slot0, List<Fine> Slot1);
+
 }

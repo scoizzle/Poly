@@ -204,21 +204,15 @@ public class Customer : IActionScoped
         }
         return DomainResult<Customer>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __CustomerSnapshotState(this.Code, this.CreditLimit, this.Owed, this.CurrentStage);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[4];
-        __state[0] = this.Code;
-        __state[1] = this.CreditLimit;
-        __state[2] = this.Owed;
-        __state[3] = this.CurrentStage;
-        return __state;
+        __CustomerSnapshotState __state = (__CustomerSnapshotState)state;
+        this.Code = __state.Slot0;
+        this.CreditLimit = __state.Slot1;
+        this.Owed = __state.Slot2;
+        this.CurrentStage = __state.Slot3;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Code = (string)__saved[0]!;
-        this.CreditLimit = (decimal)__saved[1]!;
-        this.Owed = (decimal)__saved[2]!;
-        this.CurrentStage = (CustomerStage)__saved[3]!;
-    }
+    private sealed record __CustomerSnapshotState(string Slot0, decimal Slot1, decimal Slot2, CustomerStage Slot3);
+
 }

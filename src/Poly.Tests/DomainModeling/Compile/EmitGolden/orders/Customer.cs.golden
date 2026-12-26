@@ -173,23 +173,17 @@ internal class Customer : IActionScoped
         ActionScope.Record(db, "Logistics.Customer", "Email", __email);
         return DomainResult<Customer>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __CustomerSnapshotState(this.Email, this.Name, this.Tier, new List<Order>(this._orders));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[4];
-        __state[0] = this.Email;
-        __state[1] = this.Name;
-        __state[2] = this.Tier;
-        __state[3] = new List<Order>(this._orders);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Email = (string)__saved[0]!;
-        this.Name = (string)__saved[1]!;
-        this.Tier = (string)__saved[2]!;
+        __CustomerSnapshotState __state = (__CustomerSnapshotState)state;
+        this.Email = __state.Slot0;
+        this.Name = __state.Slot1;
+        this.Tier = __state.Slot2;
         this._orders.Clear();
-        this._orders.AddRange((List<Order>)__saved[3]!);
+        this._orders.AddRange(__state.Slot3);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Logistics.Customer", "Email", email);
+    private sealed record __CustomerSnapshotState(string Slot0, string Slot1, string Slot2, List<Order> Slot3);
+
 }

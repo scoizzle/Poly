@@ -220,8 +220,9 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(page).DoesNotContain("System.Collections.IList");
         await Assert.That(page).DoesNotContain("!(");
         await Assert.That(page).Contains("this._entries.Clear();");
-        await Assert.That(page).DoesNotContain("(string?)__saved[2]!");
-        await Assert.That(page).Contains("(string?)__saved[2];");
+        await Assert.That(page).Contains("object IActionScoped.__Snapshot() => new __PageSnapshotState(");
+        await Assert.That(page).Contains("private sealed record __PageSnapshotState(");
+        await Assert.That(page).DoesNotContain("__saved");
         var readStart = page.IndexOf("public DomainResult Read(", StringComparison.Ordinal);
         var renameStart = page.IndexOf("public DomainResult Rename(", StringComparison.Ordinal);
         var read = page[readStart..renameStart];

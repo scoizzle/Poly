@@ -153,22 +153,16 @@ internal class Contact : IActionScoped
         ActionScope.Record(db, "Crm.Contact", "Email", __email);
         return DomainResult<Contact>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __ContactSnapshotState(this.Name, this.Email, this.Account, this.CurrentStage);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[4];
-        __state[0] = this.Name;
-        __state[1] = this.Email;
-        __state[2] = this.Account;
-        __state[3] = this.CurrentStage;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Email = (string)__saved[1]!;
-        this.Account = (Crm.Account)__saved[2]!;
-        this.CurrentStage = (ContactStage)__saved[3]!;
+        __ContactSnapshotState __state = (__ContactSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Email = __state.Slot1;
+        this.Account = __state.Slot2;
+        this.CurrentStage = __state.Slot3;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Crm.Contact", "Email", email);
+    private sealed record __ContactSnapshotState(string Slot0, string Slot1, Crm.Account Slot2, ContactStage Slot3);
+
 }

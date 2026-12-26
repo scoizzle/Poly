@@ -475,32 +475,17 @@ internal class Enrollment : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __EnrollmentSnapshotState(this.EnrolledOn, this.DueDate, this.Grade, this.Section, this.Student, this.CurrentStage, (this._studentEnrollmentsDroppedSubscribers == null ? null : new List<University.Student>(this._studentEnrollmentsDroppedSubscribers)), (this._studentEnrollmentsCompletedSubscribers == null ? null : new List<University.Student>(this._studentEnrollmentsCompletedSubscribers)), (this._sectionEnrollmentsRegisteredSubscribers == null ? null : new List<University.Section>(this._sectionEnrollmentsRegisteredSubscribers)), (this._sectionEnrollmentsDroppedSubscribers == null ? null : new List<University.Section>(this._sectionEnrollmentsDroppedSubscribers)), this._notifyDepth);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[11];
-        __state[0] = this.EnrolledOn;
-        __state[1] = this.DueDate;
-        __state[2] = this.Grade;
-        __state[3] = this.Section;
-        __state[4] = this.Student;
-        __state[5] = this.CurrentStage;
-        __state[6] = (this._studentEnrollmentsDroppedSubscribers == null ? null : new List<University.Student>(this._studentEnrollmentsDroppedSubscribers));
-        __state[7] = (this._studentEnrollmentsCompletedSubscribers == null ? null : new List<University.Student>(this._studentEnrollmentsCompletedSubscribers));
-        __state[8] = (this._sectionEnrollmentsRegisteredSubscribers == null ? null : new List<University.Section>(this._sectionEnrollmentsRegisteredSubscribers));
-        __state[9] = (this._sectionEnrollmentsDroppedSubscribers == null ? null : new List<University.Section>(this._sectionEnrollmentsDroppedSubscribers));
-        __state[10] = this._notifyDepth;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.EnrolledOn = (DateOnly)__saved[0]!;
-        this.DueDate = (DateOnly)__saved[1]!;
-        this.Grade = (long)__saved[2]!;
-        this.Section = (University.Section)__saved[3]!;
-        this.Student = (University.Student)__saved[4]!;
-        this.CurrentStage = (EnrollmentStage)__saved[5]!;
-        if (__saved[6] == null)
+        __EnrollmentSnapshotState __state = (__EnrollmentSnapshotState)state;
+        this.EnrolledOn = __state.Slot0;
+        this.DueDate = __state.Slot1;
+        this.Grade = __state.Slot2;
+        this.Section = __state.Slot3;
+        this.Student = __state.Slot4;
+        this.CurrentStage = __state.Slot5;
+        if (__state.Slot6 == null)
         {
             this._studentEnrollmentsDroppedSubscribers = null;
         }
@@ -511,12 +496,9 @@ internal class Enrollment : IActionScoped
                 this._studentEnrollmentsDroppedSubscribers = new List<University.Student>();
             }
             this._studentEnrollmentsDroppedSubscribers.Clear();
-            foreach (var __item6 in (List<University.Student>)__saved[6]!)
-            {
-                this._studentEnrollmentsDroppedSubscribers.Add(__item6);
-            }
+            this._studentEnrollmentsDroppedSubscribers.AddRange(__state.Slot6!);
         }
-        if (__saved[7] == null)
+        if (__state.Slot7 == null)
         {
             this._studentEnrollmentsCompletedSubscribers = null;
         }
@@ -527,12 +509,9 @@ internal class Enrollment : IActionScoped
                 this._studentEnrollmentsCompletedSubscribers = new List<University.Student>();
             }
             this._studentEnrollmentsCompletedSubscribers.Clear();
-            foreach (var __item7 in (List<University.Student>)__saved[7]!)
-            {
-                this._studentEnrollmentsCompletedSubscribers.Add(__item7);
-            }
+            this._studentEnrollmentsCompletedSubscribers.AddRange(__state.Slot7!);
         }
-        if (__saved[8] == null)
+        if (__state.Slot8 == null)
         {
             this._sectionEnrollmentsRegisteredSubscribers = null;
         }
@@ -543,12 +522,9 @@ internal class Enrollment : IActionScoped
                 this._sectionEnrollmentsRegisteredSubscribers = new List<University.Section>();
             }
             this._sectionEnrollmentsRegisteredSubscribers.Clear();
-            foreach (var __item8 in (List<University.Section>)__saved[8]!)
-            {
-                this._sectionEnrollmentsRegisteredSubscribers.Add(__item8);
-            }
+            this._sectionEnrollmentsRegisteredSubscribers.AddRange(__state.Slot8!);
         }
-        if (__saved[9] == null)
+        if (__state.Slot9 == null)
         {
             this._sectionEnrollmentsDroppedSubscribers = null;
         }
@@ -559,11 +535,10 @@ internal class Enrollment : IActionScoped
                 this._sectionEnrollmentsDroppedSubscribers = new List<University.Section>();
             }
             this._sectionEnrollmentsDroppedSubscribers.Clear();
-            foreach (var __item9 in (List<University.Section>)__saved[9]!)
-            {
-                this._sectionEnrollmentsDroppedSubscribers.Add(__item9);
-            }
+            this._sectionEnrollmentsDroppedSubscribers.AddRange(__state.Slot9!);
         }
-        this._notifyDepth = (int)__saved[10]!;
+        this._notifyDepth = __state.Slot10;
     }
+    private sealed record __EnrollmentSnapshotState(DateOnly Slot0, DateOnly Slot1, long Slot2, University.Section Slot3, University.Student Slot4, EnrollmentStage Slot5, List<University.Student>? Slot6, List<University.Student>? Slot7, List<University.Section>? Slot8, List<University.Section>? Slot9, int Slot10);
+
 }

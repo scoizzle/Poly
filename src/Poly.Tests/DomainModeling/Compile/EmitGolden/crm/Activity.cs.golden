@@ -141,21 +141,15 @@ internal class Activity : IActionScoped
         opportunity.AttachActivities(__created);
         return DomainResult<Activity>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __ActivitySnapshotState(this.Subject, this.DueOn, this.Opportunity, this.CurrentStage);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[4];
-        __state[0] = this.Subject;
-        __state[1] = this.DueOn;
-        __state[2] = this.Opportunity;
-        __state[3] = this.CurrentStage;
-        return __state;
+        __ActivitySnapshotState __state = (__ActivitySnapshotState)state;
+        this.Subject = __state.Slot0;
+        this.DueOn = __state.Slot1;
+        this.Opportunity = __state.Slot2;
+        this.CurrentStage = __state.Slot3;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Subject = (string)__saved[0]!;
-        this.DueOn = (DateOnly)__saved[1]!;
-        this.Opportunity = (Crm.Opportunity)__saved[2]!;
-        this.CurrentStage = (ActivityStage)__saved[3]!;
-    }
+    private sealed record __ActivitySnapshotState(string Slot0, DateOnly Slot1, Crm.Opportunity Slot2, ActivityStage Slot3);
+
 }

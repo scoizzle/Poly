@@ -385,32 +385,21 @@ internal class Hall : IActionScoped
         property.AttachHalls(__created);
         return DomainResult<Hall>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __HallSnapshotState(this.Name, this.Capacity, this.DayRate, this.Occupied, this.Offline, this.BusySections, this.Property, this.CurrentStage, new List<Section>(this._sections));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[9];
-        __state[0] = this.Name;
-        __state[1] = this.Capacity;
-        __state[2] = this.DayRate;
-        __state[3] = this.Occupied;
-        __state[4] = this.Offline;
-        __state[5] = this.BusySections;
-        __state[6] = this.Property;
-        __state[7] = this.CurrentStage;
-        __state[8] = new List<Section>(this._sections);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Capacity = (long)__saved[1]!;
-        this.DayRate = (decimal)__saved[2]!;
-        this.Occupied = (bool)__saved[3]!;
-        this.Offline = (bool)__saved[4]!;
-        this.BusySections = (long)__saved[5]!;
-        this.Property = (Hotel.Property)__saved[6]!;
-        this.CurrentStage = (HallStage)__saved[7]!;
+        __HallSnapshotState __state = (__HallSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Capacity = __state.Slot1;
+        this.DayRate = __state.Slot2;
+        this.Occupied = __state.Slot3;
+        this.Offline = __state.Slot4;
+        this.BusySections = __state.Slot5;
+        this.Property = __state.Slot6;
+        this.CurrentStage = __state.Slot7;
         this._sections.Clear();
-        this._sections.AddRange((List<Section>)__saved[8]!);
+        this._sections.AddRange(__state.Slot8);
     }
+    private sealed record __HallSnapshotState(string Slot0, long Slot1, decimal Slot2, bool Slot3, bool Slot4, long Slot5, Hotel.Property Slot6, HallStage Slot7, List<Section> Slot8);
+
 }

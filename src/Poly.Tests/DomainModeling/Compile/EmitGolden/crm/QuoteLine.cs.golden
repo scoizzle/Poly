@@ -96,21 +96,15 @@ internal class QuoteLine : IActionScoped
         quote.AttachLines(__created);
         return DomainResult<QuoteLine>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __QuoteLineSnapshotState(this.Qty, this.UnitPrice, this.Product, this.Quote);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[4];
-        __state[0] = this.Qty;
-        __state[1] = this.UnitPrice;
-        __state[2] = this.Product;
-        __state[3] = this.Quote;
-        return __state;
+        __QuoteLineSnapshotState __state = (__QuoteLineSnapshotState)state;
+        this.Qty = __state.Slot0;
+        this.UnitPrice = __state.Slot1;
+        this.Product = __state.Slot2;
+        this.Quote = __state.Slot3;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Qty = (long)__saved[0]!;
-        this.UnitPrice = (decimal)__saved[1]!;
-        this.Product = (Crm.Product)__saved[2]!;
-        this.Quote = (Crm.Quote)__saved[3]!;
-    }
+    private sealed record __QuoteLineSnapshotState(long Slot0, decimal Slot1, Crm.Product Slot2, Crm.Quote Slot3);
+
 }

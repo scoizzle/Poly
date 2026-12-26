@@ -334,37 +334,24 @@ internal class Room : IActionScoped
             target.RegisterRoomStaysNoShowSubscriber(this);
         }
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __RoomSnapshotState(this.Number, this.Floor, this.NightlyRate, this.MaxOccupancy, this.Occupied, this.Dirty, this.Offline, this.Property, this.RoomType, this.CurrentStage, new List<Reservation>(this._stays));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[11];
-        __state[0] = this.Number;
-        __state[1] = this.Floor;
-        __state[2] = this.NightlyRate;
-        __state[3] = this.MaxOccupancy;
-        __state[4] = this.Occupied;
-        __state[5] = this.Dirty;
-        __state[6] = this.Offline;
-        __state[7] = this.Property;
-        __state[8] = this.RoomType;
-        __state[9] = this.CurrentStage;
-        __state[10] = new List<Reservation>(this._stays);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Number = (string)__saved[0]!;
-        this.Floor = (long)__saved[1]!;
-        this.NightlyRate = (decimal)__saved[2]!;
-        this.MaxOccupancy = (long)__saved[3]!;
-        this.Occupied = (bool)__saved[4]!;
-        this.Dirty = (bool)__saved[5]!;
-        this.Offline = (bool)__saved[6]!;
-        this.Property = (Hotel.Property)__saved[7]!;
-        this.RoomType = (Hotel.RoomType)__saved[8]!;
-        this.CurrentStage = (RoomStage)__saved[9]!;
+        __RoomSnapshotState __state = (__RoomSnapshotState)state;
+        this.Number = __state.Slot0;
+        this.Floor = __state.Slot1;
+        this.NightlyRate = __state.Slot2;
+        this.MaxOccupancy = __state.Slot3;
+        this.Occupied = __state.Slot4;
+        this.Dirty = __state.Slot5;
+        this.Offline = __state.Slot6;
+        this.Property = __state.Slot7;
+        this.RoomType = __state.Slot8;
+        this.CurrentStage = __state.Slot9;
         this._stays.Clear();
-        this._stays.AddRange((List<Reservation>)__saved[10]!);
+        this._stays.AddRange(__state.Slot10);
     }
     public static bool ExistsWithNumber(IStoragePort db, string number) => ActionScope.Exists(db, "Hotel.Room", "Number", number);
+    private sealed record __RoomSnapshotState(string Slot0, long Slot1, decimal Slot2, long Slot3, bool Slot4, bool Slot5, bool Slot6, Hotel.Property Slot7, Hotel.RoomType Slot8, RoomStage Slot9, List<Reservation> Slot10);
+
 }

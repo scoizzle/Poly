@@ -2232,3 +2232,7 @@ Poly.AbstractSyntax.Analysis.AstTypeDefinition.FindDeclaredMethod(Poly.AbstractS
 Poly.AbstractSyntax.IOptionalEvaluationNode
 Poly.AbstractSyntax.IOptionalEvaluationNode.Optional.get -> Poly.AbstractSyntax.Node!
 Poly.AbstractSyntax.IOptionalEvaluationNode.Required.get -> Poly.AbstractSyntax.Node!
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.NestedTypes.get -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Nodes.TypeDefinitionNode!>?
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.NestedTypes.init -> void
+Poly.AbstractSyntax.Nodes.MethodDefinitionNode.ExplicitInterface.get -> string?
+Poly.AbstractSyntax.Nodes.MethodDefinitionNode.ExplicitInterface.init -> void

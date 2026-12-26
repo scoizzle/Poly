@@ -183,7 +183,9 @@ public class CSharpLanguageTests {
         var tree = CSharpSyntaxTree.ParseText(text);
         var root = tree.GetRoot();
 
-        await Assert.That(unit.Types.Count(t => t.Form != TypeDeclarationForm.Enum))
+        static IEnumerable<TypeDefinitionNode> Flatten(IEnumerable<TypeDefinitionNode> types) =>
+            types.SelectMany(type => new[] { type }.Concat(Flatten(type.NestedTypes ?? [])));
+        await Assert.That(Flatten(unit.Types).Count(t => t.Form != TypeDeclarationForm.Enum))
             .IsEqualTo(root.DescendantNodes().OfType<TypeDeclarationSyntax>().Count())
             .Because($"{Path.GetFileName(path)} type declarations");
         await Assert.That(unit.Types.Count(t => t.Form == TypeDeclarationForm.Enum))

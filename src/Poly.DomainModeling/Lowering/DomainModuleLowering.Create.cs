@@ -65,6 +65,9 @@ public sealed partial class DomainModuleLowering {
             return;
 
         var methodName = $"Create{pascalName}";
+        var targetHasActionState = CreateSlotsOf(targetEntity, metadata)
+            .Any(slot => slot.Kind == CreateSlotKind.ActionInitialized);
+        var targetFactory = targetHasActionState ? ActionStateCreateMethodName : "Create";
 
         // One argument per target Create slot, in the target's slot order (the
         // published CreateSlots). Every slot the caller supplies is a `T? x = default`
@@ -126,7 +129,7 @@ public sealed partial class DomainModuleLowering {
 
         bodyNodes.Add(new Assignment(localResult,
             new Invoke(
-                new Member(targetType, "Create"),
+                new Member(targetType, targetFactory),
                 [.. createArgs])));
 
         var createResultType = new NamedTypeReference("DomainResult", TypeArguments: [targetType]);
@@ -507,6 +510,37 @@ public sealed partial class DomainModuleLowering {
                 new Constant("N")));
 
     /// <summary>
+    /// An action-initialized slot (#1596): the property is not a caller parameter; the factory evaluates its
+    /// authored <c>default(...)</c> as the constructed initial value and checks the property's own constraints
+    /// on it, exactly as a defaulted caller slot does.
+    /// </summary>
+    private static Node AppendActionInitializedSlot(
+        Entity entity, Domain domain, INodeMetadataProvider analysis,
+        CreateSlot slot, List<Node> checks, List<Node> locals) {
+        var prop = entity.Properties.First(p =>
+            string.Equals(p.Name, slot.Name, StringComparison.Ordinal));
+        var local = new Variable(EffectiveLocalName(slot.Name));
+        locals.Add(local);
+        checks.Add(new Assignment(local, LoweredDefault(slot, prop, domain, analysis)));
+
+        var resultType = new NamedTypeReference("DomainResult",
+            TypeArguments: [new NamedTypeReference(entity.Name)]);
+        Node Guard(ConstraintCheckWriter.Check check) =>
+            BuiltinConstraintCompiler.Claims(check.Kind)
+                ? BuiltinConstraintCompiler.CreateGuard(entity.Name, slot.Name, check)
+                : new IfStatement(
+                    check.GuardedCondition,
+                    new Block([FailureLowering.Return(
+                        resultType, ConstraintCheckWriter.FailureSpec(check, entity.Name, slot.Name))]));
+        foreach (var check in BuiltinConstraintCompiler.Checks(
+                     entity, prop, domain, analysis,
+                     ConstraintCheckWriter.ConstraintCheckStyle.Create,
+                     local, nullableValue: false, includeRequired: false))
+            checks.Add(Guard(check));
+        return local;
+    }
+
+    /// <summary>
     /// A <c>many</c> create argument's elements (#564): a null element is refused as <c>Required</c> on the collection, so a
     /// policy that counts the collection cannot be satisfied by a null and no null reaches the stored list, where the next
     /// read of an element would throw. It runs in the lowered <c>Create</c>, so the printed class and the interpreter refuse
@@ -563,6 +597,10 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     internal const string EnterInitialStageMethodName = "__EnterInitialStage";
 
+    /// <summary>The internal factory a declared action's <c>create</c>/<c>create in</c> calls when the target has
+    /// action-initialized state (#1596); the public <c>Create</c> never accepts those slots.</summary>
+    internal const string ActionStateCreateMethodName = "__CreateWithState";
+
     /// <summary>
     /// Emits the private constructor (assignments and the initial stage only) and the public static <c>Create</c>
     /// factory: constraint guards, <c>new</c>, the initial entry (<see cref="EnterInitialStageMethodName"/>),
@@ -575,7 +613,8 @@ public sealed partial class DomainModuleLowering {
         IReadOnlySet<string>? previousStageNotifyStages,
         List<SubscriptionInfo>? subscriberSubs,
         List<MethodDefinitionNode> methods,
-        LoweringProvenance? provenance = null) {
+        LoweringProvenance? provenance = null,
+        bool actionStateFactory = false) {
         var entityPath = LoweringSourceLocations.Path(domain, entity);
         var entityLocation = LoweringSourceLocations.Own(entity);
         // ── Private constructor + public static Create factory ─────
@@ -612,6 +651,22 @@ public sealed partial class DomainModuleLowering {
                 ctorParams.Add(generatedParam);
                 bodyNodes.Add(ConstructorAssignment(slot, generatedParam));
                 ctorArgs.Add(AppendGeneratedSlot(entity, domain, metadata, slot, constraintChecks, slotLocals));
+                continue;
+            }
+            if (slot.Kind == CreateSlotKind.ActionInitialized) {
+                var initializedParam = ConstructorParameter(slot, domain, metadata);
+                ctorParams.Add(initializedParam);
+                bodyNodes.Add(ConstructorAssignment(slot, initializedParam));
+                if (actionStateFactory) {
+                    var actionParameter = CreateSlotParameter(slot, domain, metadata);
+                    createParams.Add(actionParameter);
+                    var effectiveSlot = slot with { Kind = CreateSlotKind.Defaulted };
+                    ctorArgs.Add(AppendCreateSlot(entity, domain, metadata, effectiveSlot,
+                        actionParameter, constraintChecks, slotLocals));
+                }
+                else {
+                    ctorArgs.Add(AppendActionInitializedSlot(entity, domain, metadata, slot, constraintChecks, slotLocals));
+                }
                 continue;
             }
             var parameter = CreateSlotParameter(slot, domain, metadata);
@@ -668,11 +723,13 @@ public sealed partial class DomainModuleLowering {
                         new NamedTypeReference("DomainResult"),
                         Body: WithSuccessTail(new Block(entryBody)),
                         AccessModifier: AccessModifier.Private);
-                    methods.Add(entryMethod);
-                    var entryPath = LoweringSourceLocations.Path(domain, initialStage);
-                    var entryLocation = LoweringSourceLocations.FirstEffect(initialStage.OnEntryEffects);
-                    provenance?.AddMethod(entity.Name, EnterInitialStageMethodName, entryPath, entryLocation);
-                    provenance?.AnchorSubtree(entryMethod.Body, entryPath, entryLocation);
+                    if (!actionStateFactory) {
+                        methods.Add(entryMethod);
+                        var entryPath = LoweringSourceLocations.Path(domain, initialStage);
+                        var entryLocation = LoweringSourceLocations.FirstEffect(initialStage.OnEntryEffects);
+                        provenance?.AddMethod(entity.Name, EnterInitialStageMethodName, entryPath, entryLocation);
+                        provenance?.AnchorSubtree(entryMethod.Body, entryPath, entryLocation);
+                    }
                 }
             }
         }
@@ -743,6 +800,20 @@ public sealed partial class DomainModuleLowering {
                 resultType: createResultType,
                 failureReturn: spec => FailureLowering.Return(createResultType, spec),
                 domain, metadata));
+        }
+
+        // #1596: entity construction invariants hold on every new instance, after the initial values and the
+        // initial stage's entry (which may have supplied action-derived state) and before any subscription or
+        // parent link is written. Classification/predicate policies and collection aggregates stay predicates.
+        foreach (var policy in entity.Policies.Where(policy =>
+                     DomainAccess.WorkspaceDomainApi(domain) && IsConstructionInvariant(entity, policy))) {
+            createSuccessNodes.Add(PolicyGuardBlock(
+                createdLocal, policy.Name, negated: false,
+                $"{entity.Name}.Create",
+                $"'{entity.Name}.Create' blocked by policy '{policy.Name}'.",
+                createResultType,
+                spec => FailureLowering.Return(createResultType, spec),
+                IsInfalliblePolicy(entity, policy, domain, metadata)));
         }
 
         // InitializeSubscriptions registers the new instance in its peers' registries, so it runs after the entry
@@ -879,18 +950,132 @@ public sealed partial class DomainModuleLowering {
                 new Member(createResultType, "Success"),
                 [createdLocal])));
 
+        // #1596: a child whose factory attaches the new row into an owning parent's collection is reachable
+        // only through the parent's internal Create{Nav} (called from declared actions), never from a public
+        // caller that would skip the owning aggregate's guards and bookkeeping.
+        var createsIntoParentCollection = CreatesIntoParentCollection(entity, domain, metadata);
+        var factoryName = actionStateFactory ? ActionStateCreateMethodName : "Create";
+        var createAccess = actionStateFactory
+            ? AccessModifier.Internal
+            : createsIntoParentCollection
+                ? AccessModifier.Internal
+                : DomainAccess.Demote(
+                    AccessModifier.Public, domain,
+                    [.. createParams.Select(p => p.TypeReference), createResultType]);
         // A bare `Create` (no action running) opens a root scope, so a failure after another entity changed rolls
         // everything back (L-04b); inside an action it joins that action's scope.
-        AddScopedActionMethods(methods, "Create", createResultType, createParams,
+        AddScopedActionMethods(methods, factoryName, createResultType, createParams,
             new Block(createSuccessNodes, createLocals),
-            DomainAccess.Demote(
-                AccessModifier.Public, domain,
-                [.. createParams.Select(p => p.TypeReference), createResultType]),
+            createAccess,
             staticReceiver: new NamedTypeReference(entity.Name));
-        provenance?.AddMethod(entity.Name, "Create", entityPath, entityLocation);
-        provenance?.AddMethod(entity.Name, ActionBodyPrefix + "Create", entityPath, entityLocation);
+        provenance?.AddMethod(entity.Name, factoryName, entityPath, entityLocation);
+        provenance?.AddMethod(entity.Name, ActionBodyPrefix + factoryName, entityPath, entityLocation);
         provenance?.AnchorNodes(createSuccessNodes, entityPath, entityLocation);
+
+        if (!actionStateFactory
+            && DomainAccess.WorkspaceDomainApi(domain)
+            && esm.CreateSlots.Any(slot => slot.Kind == CreateSlotKind.ActionInitialized)) {
+            _ = AddCreateFactory(entity, domain, metadata, esm, stageEnumTypeName,
+                postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods,
+                provenance, actionStateFactory: true);
+        }
 
         return ctors;
     }
+    internal static bool CreatesIntoParentCollection(Entity entity, Domain domain, INodeMetadataProvider metadata) =>
+        EntityStructureFacts.CreatesIntoParentCollection(entity, domain, metadata);
+
+    /// <summary>
+    /// A workspace construction invariant (#1596) is an entity policy that constrains the instance's own
+    /// state as a relation: a comparison between two distinct non-optional state members, or a null-presence
+    /// implication (a null comparison joined with another comparison, e.g. <c>status is not Done or owner is
+    /// not null</c>). Classification predicates (a bare Boolean or enum flag), policies that read
+    /// action-assigned state (a legitimate new instance starts at the declared default and the action changes
+    /// it), composite policies naming other policies, bare null-presence checks, optional-operand relations
+    /// and collection/aggregate predicates stay predicates — they can be false on a valid new instance and
+    /// gate actions only where an action <c>require</c>s them.
+    /// </summary>
+    internal static bool IsConstructionInvariant(Entity entity, Policy policy) {
+        if (policy.IsInlineGuard)
+            return false;
+        var policyNames = entity.Policies
+            .Where(static p => !p.IsInlineGuard)
+            .Select(static p => p.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var boolProperties = entity.Properties
+            .Where(static p => string.Equals(p.Type.TypeName, "Boolean", StringComparison.Ordinal))
+            .Select(static p => p.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var memberNames = entity.Properties.Select(static p => p.Name)
+            .Concat(entity.Navigations.Select(static n => n.Name))
+            .ToHashSet(StringComparer.Ordinal);
+        var optionalMembers = entity.Properties
+            .Where(static p => !EntityStructureAnalyzer.IsRequired(p))
+            .Select(static p => p.Name)
+            .Concat(entity.Navigations
+                .Where(static n => n.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne
+                    && !n.IsRequiredToOne())
+                .Select(static n => n.Name))
+            .ToHashSet(StringComparer.Ordinal);
+        var actionAssigned = EntityStructureAnalyzer.ComputeActionAssignedPropertyNames(entity);
+        var hasRelation = false;
+        var nullPresence = false;
+        var comparisonCount = 0;
+        var excluded = false;
+        void Walk(DomainExpression expression) {
+            switch (expression) {
+                case AnyExpr or AllExpr or NoneExpr or CountExpr or SumExpr or Exists or NotExists:
+                    excluded = true;
+                    return;
+                case PropertyAccess property:
+                    if (policyNames.Contains(property.Name)
+                        || boolProperties.Contains(property.Name)
+                        || actionAssigned.Contains(property.Name))
+                        excluded = true;
+                    return;
+                case RelationshipNavigation navigation:
+                    if (actionAssigned.Contains(navigation.RelationshipName))
+                        excluded = true;
+                    Walk(navigation.TargetProperty);
+                    return;
+                case Comparison comparison: {
+                        comparisonCount++;
+                        var leftMembers = MemberReferences(comparison.Left, memberNames);
+                        var rightMembers = MemberReferences(comparison.Right, memberNames);
+                        var all = leftMembers.Concat(rightMembers).Distinct(StringComparer.Ordinal).ToList();
+                        var nullSide = IsNullLiteral(comparison.Left) || IsNullLiteral(comparison.Right);
+                        // An ordering/relation over an optional member is a predicate because absence
+                        // legitimately answers false at construction; a null-presence check alone is a
+                        // predicate too and only counts as part of an implication (with another comparison).
+                        if (all.Count >= 2 && !all.Any(optionalMembers.Contains))
+                            hasRelation = true;
+                        if (all.Count >= 1 && nullSide)
+                            nullPresence = true;
+                        Walk(comparison.Left);
+                        Walk(comparison.Right);
+                        return;
+                    }
+                default:
+                    foreach (var child in expression.Children.OfType<DomainExpression>())
+                        Walk(child);
+                    return;
+            }
+        }
+        Walk(policy.Expression);
+        return !excluded && (hasRelation || (nullPresence && comparisonCount >= 2));
+
+        static bool IsNullLiteral(DomainExpression expression) =>
+            expression is Literal { Value: null };
+
+        static IEnumerable<string> MemberReferences(DomainExpression expression, IReadOnlySet<string> members) {
+            if (expression is PropertyAccess property)
+                return members.Contains(property.Name) ? [property.Name] : [];
+            if (expression is RelationshipNavigation navigation)
+                return MemberReferences(navigation.TargetProperty, members);
+            if (expression is Literal or AnyExpr or AllExpr or NoneExpr or CountExpr or SumExpr or Exists or NotExists)
+                return [];
+            return expression.Children.OfType<DomainExpression>().SelectMany(child => MemberReferences(child, members));
+        }
+    }
+
 }

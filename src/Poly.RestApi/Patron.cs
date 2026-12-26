@@ -476,36 +476,24 @@ internal class Patron : IActionScoped
             target.RegisterPatronFinesResolvedSubscriber(this);
         }
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, this.Email, this.MemberSince, this.Status, this.MaxItems, this.CurrentBorrowCount, this.OutstandingFines, this.CurrentStage, new List<Loan>(this._loans), new List<Fine>(this._fines));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[10];
-        __state[0] = this.Name;
-        __state[1] = this.Email;
-        __state[2] = this.MemberSince;
-        __state[3] = this.Status;
-        __state[4] = this.MaxItems;
-        __state[5] = this.CurrentBorrowCount;
-        __state[6] = this.OutstandingFines;
-        __state[7] = this.CurrentStage;
-        __state[8] = new List<Loan>(this._loans);
-        __state[9] = new List<Fine>(this._fines);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Email = (string)__saved[1]!;
-        this.MemberSince = (DateOnly)__saved[2]!;
-        this.Status = (PatronStatus)__saved[3]!;
-        this.MaxItems = (long)__saved[4]!;
-        this.CurrentBorrowCount = (long)__saved[5]!;
-        this.OutstandingFines = (long)__saved[6]!;
-        this.CurrentStage = (PatronStage)__saved[7]!;
+        __PatronSnapshotState __state = (__PatronSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Email = __state.Slot1;
+        this.MemberSince = __state.Slot2;
+        this.Status = __state.Slot3;
+        this.MaxItems = __state.Slot4;
+        this.CurrentBorrowCount = __state.Slot5;
+        this.OutstandingFines = __state.Slot6;
+        this.CurrentStage = __state.Slot7;
         this._loans.Clear();
-        this._loans.AddRange((List<Loan>)__saved[8]!);
+        this._loans.AddRange(__state.Slot8);
         this._fines.Clear();
-        this._fines.AddRange((List<Fine>)__saved[9]!);
+        this._fines.AddRange(__state.Slot9);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Library.Patron", "Email", email);
+    private sealed record __PatronSnapshotState(string Slot0, string Slot1, DateOnly Slot2, PatronStatus Slot3, long Slot4, long Slot5, long Slot6, PatronStage Slot7, List<Loan> Slot8, List<Fine> Slot9);
+
 }

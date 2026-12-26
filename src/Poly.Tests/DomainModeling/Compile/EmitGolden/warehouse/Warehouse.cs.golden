@@ -292,29 +292,20 @@ internal class Warehouse : IActionScoped
         ActionScope.Record(db, "Fleet.Warehouse", "Code", __code);
         return DomainResult<Warehouse>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __WarehouseSnapshotState(this.Code, this.Name, this.Zip, this.Capacity, this.SafetyStock, this.Status, new List<Truck>(this._trucks));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[7];
-        __state[0] = this.Code;
-        __state[1] = this.Name;
-        __state[2] = this.Zip;
-        __state[3] = this.Capacity;
-        __state[4] = this.SafetyStock;
-        __state[5] = this.Status;
-        __state[6] = new List<Truck>(this._trucks);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Code = (string)__saved[0]!;
-        this.Name = (string)__saved[1]!;
-        this.Zip = (string)__saved[2]!;
-        this.Capacity = (long)__saved[3]!;
-        this.SafetyStock = (long)__saved[4]!;
-        this.Status = (TruckStatus)__saved[5]!;
+        __WarehouseSnapshotState __state = (__WarehouseSnapshotState)state;
+        this.Code = __state.Slot0;
+        this.Name = __state.Slot1;
+        this.Zip = __state.Slot2;
+        this.Capacity = __state.Slot3;
+        this.SafetyStock = __state.Slot4;
+        this.Status = __state.Slot5;
         this._trucks.Clear();
-        this._trucks.AddRange((List<Truck>)__saved[6]!);
+        this._trucks.AddRange(__state.Slot6);
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => ActionScope.Exists(db, "Fleet.Warehouse", "Code", code);
+    private sealed record __WarehouseSnapshotState(string Slot0, string Slot1, string Slot2, long Slot3, long Slot4, TruckStatus Slot5, List<Truck> Slot6);
+
 }

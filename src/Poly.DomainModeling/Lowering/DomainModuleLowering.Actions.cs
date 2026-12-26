@@ -94,7 +94,7 @@ public sealed partial class DomainModuleLowering {
             : HooksForAction(contractEventHooks, action);
         var dispatch = BuildContractEventDispatch(
             domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
-            stageEnumTypeName, $"{entity.Name}.{action.Name}");
+            stageEnumTypeName, $"{entity.Name}.{action.Name}", methods);
         AddScopedActionMethods(methods, action.Name, returnType,
             mappedParameters,
             body,
@@ -427,7 +427,7 @@ public sealed partial class DomainModuleLowering {
             : HooksForAction(contractEventHooks, representative.Name, [.. variants.Select(variant => variant.Action)]);
         var dispatch = BuildContractEventDispatch(
             domain, entity, representative, hooks, mappedParameters, new ThisReference(), returnType,
-            stageEnumTypeName, $"{entity.Name}.{representative.Name}");
+            stageEnumTypeName, $"{entity.Name}.{representative.Name}", methods);
         AddScopedActionMethods(methods, representative.Name, returnType,
             mappedParameters,
             new Block(nodes, locals),

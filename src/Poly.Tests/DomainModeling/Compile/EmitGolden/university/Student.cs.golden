@@ -513,33 +513,22 @@ internal class Student : IActionScoped
             target.RegisterStudentEnrollmentsCompletedSubscriber(this);
         }
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __StudentSnapshotState(this.Name, this.Email, this.MaxCredits, this.OpenCredits, this.Holds, this.Completions, this.LastGrade, this.CurrentStage, new List<Enrollment>(this._enrollments));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[9];
-        __state[0] = this.Name;
-        __state[1] = this.Email;
-        __state[2] = this.MaxCredits;
-        __state[3] = this.OpenCredits;
-        __state[4] = this.Holds;
-        __state[5] = this.Completions;
-        __state[6] = this.LastGrade;
-        __state[7] = this.CurrentStage;
-        __state[8] = new List<Enrollment>(this._enrollments);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Email = (string)__saved[1]!;
-        this.MaxCredits = (long)__saved[2]!;
-        this.OpenCredits = (long)__saved[3]!;
-        this.Holds = (long)__saved[4]!;
-        this.Completions = (long)__saved[5]!;
-        this.LastGrade = (long)__saved[6]!;
-        this.CurrentStage = (StudentStage)__saved[7]!;
+        __StudentSnapshotState __state = (__StudentSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Email = __state.Slot1;
+        this.MaxCredits = __state.Slot2;
+        this.OpenCredits = __state.Slot3;
+        this.Holds = __state.Slot4;
+        this.Completions = __state.Slot5;
+        this.LastGrade = __state.Slot6;
+        this.CurrentStage = __state.Slot7;
         this._enrollments.Clear();
-        this._enrollments.AddRange((List<Enrollment>)__saved[8]!);
+        this._enrollments.AddRange(__state.Slot8);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "University.Student", "Email", email);
+    private sealed record __StudentSnapshotState(string Slot0, string Slot1, long Slot2, long Slot3, long Slot4, long Slot5, long Slot6, StudentStage Slot7, List<Enrollment> Slot8);
+
 }

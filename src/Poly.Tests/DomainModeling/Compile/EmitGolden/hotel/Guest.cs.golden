@@ -446,34 +446,23 @@ internal class Guest : IActionScoped
             target.RegisterGuestEventsReleasedSubscriber(this);
         }
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __GuestSnapshotState(this.Name, this.Email, this.Phone, this.StayCount, this.NightCount, this.EventCount, this.CurrentStage, new List<EventHold>(this._events), new List<Reservation>(this._reservations));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[9];
-        __state[0] = this.Name;
-        __state[1] = this.Email;
-        __state[2] = this.Phone;
-        __state[3] = this.StayCount;
-        __state[4] = this.NightCount;
-        __state[5] = this.EventCount;
-        __state[6] = this.CurrentStage;
-        __state[7] = new List<EventHold>(this._events);
-        __state[8] = new List<Reservation>(this._reservations);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Email = (string)__saved[1]!;
-        this.Phone = (string)__saved[2]!;
-        this.StayCount = (long)__saved[3]!;
-        this.NightCount = (long)__saved[4]!;
-        this.EventCount = (long)__saved[5]!;
-        this.CurrentStage = (GuestStage)__saved[6]!;
+        __GuestSnapshotState __state = (__GuestSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Email = __state.Slot1;
+        this.Phone = __state.Slot2;
+        this.StayCount = __state.Slot3;
+        this.NightCount = __state.Slot4;
+        this.EventCount = __state.Slot5;
+        this.CurrentStage = __state.Slot6;
         this._events.Clear();
-        this._events.AddRange((List<EventHold>)__saved[7]!);
+        this._events.AddRange(__state.Slot7);
         this._reservations.Clear();
-        this._reservations.AddRange((List<Reservation>)__saved[8]!);
+        this._reservations.AddRange(__state.Slot8);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Hotel.Guest", "Email", email);
+    private sealed record __GuestSnapshotState(string Slot0, string Slot1, string Slot2, long Slot3, long Slot4, long Slot5, GuestStage Slot6, List<EventHold> Slot7, List<Reservation> Slot8);
+
 }

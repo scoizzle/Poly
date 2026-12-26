@@ -66,17 +66,13 @@ internal class CampaignMember : IActionScoped
         campaign.AttachMembers(__created);
         return DomainResult<CampaignMember>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __CampaignMemberSnapshotState(this.Contact, this.Campaign);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[2];
-        __state[0] = this.Contact;
-        __state[1] = this.Campaign;
-        return __state;
+        __CampaignMemberSnapshotState __state = (__CampaignMemberSnapshotState)state;
+        this.Contact = __state.Slot0;
+        this.Campaign = __state.Slot1;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Contact = (Crm.Contact?)__saved[0];
-        this.Campaign = (Crm.Campaign?)__saved[1];
-    }
+    private sealed record __CampaignMemberSnapshotState(Crm.Contact? Slot0, Crm.Campaign? Slot1);
+
 }

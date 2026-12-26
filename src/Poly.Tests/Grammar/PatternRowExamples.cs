@@ -126,6 +126,7 @@ internal static class PatternRowExamples {
         new(CSharp, "param", "param-scoped", "scoped long a"),
         new(CSharp, "param", "param-this", "this long a"),
         new(CSharp, "property-body", "arrow", "=> 1;"),
+        new(CSharp, "member", "method-explicit-qualified", "object Poly.Runtime.IActionScoped.__Snapshot() => new X();"),
         new(CSharp, "type-decl", "record-struct", "public record struct P(long X) { }"),
         new(CSharp, "type-decl", "record-struct-semi", "public record struct P(long X);"),
         new(CSharp, "with-list", "list", "A = 1, B = 2"),

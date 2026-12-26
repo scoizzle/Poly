@@ -94,13 +94,23 @@ public static class PrintedSupport {
     }
 
 
-    /// <summary>Invokes a printed entity's public <c>__Snapshot</c> method.</summary>
-    public static object? SnapshotEntity(object entity) =>
-        entity.GetType().GetMethod("__Snapshot", BindingFlags.Public | BindingFlags.Instance)!.Invoke(entity, null);
+    private static System.Reflection.MethodInfo ScopedMethod(Type entityType, string name) {
+        var scoped = entityType.GetInterfaces().SingleOrDefault(static i => i.FullName == "Poly.Runtime.IActionScoped")
+            ?? throw new InvalidOperationException($"'{entityType.FullName}' does not implement Poly.Runtime.IActionScoped.");
+        var map = entityType.GetInterfaceMap(scoped);
+        for (var i = 0; i < map.InterfaceMethods.Length; i++)
+            if (string.Equals(map.InterfaceMethods[i].Name, name, StringComparison.Ordinal))
+                return map.TargetMethods[i];
+        throw new InvalidOperationException($"Poly.Runtime.IActionScoped has no '{name}'.");
+    }
 
-    /// <summary>Invokes a printed entity's public <c>__Restore</c> method.</summary>
+    /// <summary>Invokes a printed entity's explicit <c>IActionScoped.__Snapshot</c> method.</summary>
+    public static object? SnapshotEntity(object entity) =>
+        ScopedMethod(entity.GetType(), "__Snapshot").Invoke(entity, null);
+
+    /// <summary>Invokes a printed entity's explicit <c>IActionScoped.__Restore</c> method.</summary>
     public static void RestoreEntity(object entity, object? state) =>
-        entity.GetType().GetMethod("__Restore", BindingFlags.Public | BindingFlags.Instance)!.Invoke(entity, [state]);
+        ScopedMethod(entity.GetType(), "__Restore").Invoke(entity, [state]);
 
     /// <summary>Calls the printed assembly's static <c>Poly.Runtime.ActionScope.&lt;method&gt;</c>.</summary>
     public static object? ActionScopeCall(Assembly assembly, string method, params object?[] arguments) {

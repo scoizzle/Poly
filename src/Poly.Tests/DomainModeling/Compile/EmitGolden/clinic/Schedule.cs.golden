@@ -84,17 +84,13 @@ internal class Schedule : IActionScoped
         ActionScope.Create(__created, "Schedule");
         return DomainResult<Schedule>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __ScheduleSnapshotState(this.Day, this.State);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[2];
-        __state[0] = this.Day;
-        __state[1] = this.State;
-        return __state;
+        __ScheduleSnapshotState __state = (__ScheduleSnapshotState)state;
+        this.Day = __state.Slot0;
+        this.State = __state.Slot1;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Day = (string)__saved[0]!;
-        this.State = (string)__saved[1]!;
-    }
+    private sealed record __ScheduleSnapshotState(string Slot0, string Slot1);
+
 }

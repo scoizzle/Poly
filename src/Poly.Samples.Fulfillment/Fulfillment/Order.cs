@@ -18,7 +18,7 @@ public enum OrderStage
 
 public class Order : IActionScoped
 {
-    private List<OrderLine> _lines = new List<OrderLine>();
+    private readonly List<OrderLine> _lines = new List<OrderLine>();
     private readonly IReadOnlyList<OrderLine> _linesView;
     private Order(string reference, ServiceLevel level, Fulfillment.Customer? customer)
     {
@@ -763,37 +763,25 @@ public class Order : IActionScoped
         }
         return DomainResult<Order>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __OrderSnapshotState(this.Reference, this.Level, this.Subtotal, this.Discount, this.Shipping, this.Total, this.Tracking, this.Customer, this.CurrentStage, new List<OrderLine>(this._lines));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[10];
-        __state[0] = this.Reference;
-        __state[1] = this.Level;
-        __state[2] = this.Subtotal;
-        __state[3] = this.Discount;
-        __state[4] = this.Shipping;
-        __state[5] = this.Total;
-        __state[6] = this.Tracking;
-        __state[7] = this.Customer;
-        __state[8] = this.CurrentStage;
-        __state[9] = new List<OrderLine>(this._lines);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Reference = (string)__saved[0]!;
-        this.Level = (ServiceLevel)__saved[1]!;
-        this.Subtotal = (decimal)__saved[2]!;
-        this.Discount = (decimal)__saved[3]!;
-        this.Shipping = (decimal)__saved[4]!;
-        this.Total = (decimal)__saved[5]!;
-        this.Tracking = (string?)__saved[6];
-        this.Customer = (Fulfillment.Customer?)__saved[7];
-        this.CurrentStage = (OrderStage)__saved[8]!;
+        __OrderSnapshotState __state = (__OrderSnapshotState)state;
+        this.Reference = __state.Slot0;
+        this.Level = __state.Slot1;
+        this.Subtotal = __state.Slot2;
+        this.Discount = __state.Slot3;
+        this.Shipping = __state.Slot4;
+        this.Total = __state.Slot5;
+        this.Tracking = __state.Slot6;
+        this.Customer = __state.Slot7;
+        this.CurrentStage = __state.Slot8;
         this._lines.Clear();
-        foreach (var __item9 in (List<OrderLine>)__saved[9]!)
+        foreach (var __item in __state.Slot9)
         {
-            this._lines.Add(__item9);
+            this._lines.Add(__item);
         }
     }
+    private sealed record __OrderSnapshotState(string Slot0, ServiceLevel Slot1, decimal Slot2, decimal Slot3, decimal Slot4, decimal Slot5, string? Slot6, Fulfillment.Customer? Slot7, OrderStage Slot8, List<OrderLine> Slot9);
+
 }

@@ -99,13 +99,17 @@ public sealed partial class EffectLoweringPass {
         string? linkRelationshipName) {
         var loweredInitializers = new List<LoweredExpression>();
         var args = BuildFullCreateArgs(targetEntity, initializers, loweredInitializers);
+        var factory = DomainModuleLowering.CreateSlotsOf(targetEntity, _analysis)
+            .Any(slot => slot.Kind == CreateSlotKind.ActionInitialized)
+            ? DomainModuleLowering.ActionStateCreateMethodName
+            : "Create";
 
         var resultVar = _names.Next("create");
         var resultType = CallerResultType;
         var locals = new List<Node> { resultVar };
         var nodes = new List<Node> {
             new Assignment(resultVar, new Invoke(
-                new Member(new NamedTypeReference(targetEntity.Name), "Create"), [.. args])),
+                new Member(new NamedTypeReference(targetEntity.Name), factory), [.. args])),
             new IfStatement(
                 new Syntactic.Not(new Member(resultVar, "IsSuccess")),
                 new Block([FailCreate(resultVar)]))

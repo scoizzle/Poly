@@ -5255,3 +5255,5 @@ Poly.DomainModeling.Runtime.ModuleInstanceExecutor.RestoreSnapshot(Poly.DomainMo
 Poly.DomainModeling.Lowering.WorkspaceOperationPorts
 static Poly.DomainModeling.Lowering.WorkspaceOperationPorts.PortNames(Poly.DomainModeling.Ontology.Domain! domain) -> System.Collections.Generic.IReadOnlyDictionary<(string! Entity, string! Contract), string!>!
 static Poly.DomainModeling.Lowering.WorkspaceOperationPorts.ForEntity(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Analysis.CreateSlotKind.ActionInitialized = 4 -> Poly.DomainModeling.Analysis.CreateSlotKind
+static Poly.DomainModeling.Analysis.EntityStructureFacts.CreatesIntoParentCollection(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! metadata) -> bool

@@ -9,8 +9,8 @@ namespace Library;
 
 internal class Patron : IActionScoped
 {
-    private List<Loan> _loans = new List<Loan>();
-    private List<Fine> _fines = new List<Fine>();
+    private readonly List<Loan> _loans = new List<Loan>();
+    private readonly List<Fine> _fines = new List<Fine>();
     private readonly IReadOnlyList<Loan> _loansView;
     private readonly IReadOnlyList<Fine> _finesView;
     private Patron()
@@ -215,29 +215,23 @@ internal class Patron : IActionScoped
             target.RegisterPatronLoansOverdueSubscriber(this);
         }
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, this.Status, new List<Loan>(this._loans), new List<Fine>(this._fines));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[4];
-        __state[0] = this.Name;
-        __state[1] = this.Status;
-        __state[2] = new List<Loan>(this._loans);
-        __state[3] = new List<Fine>(this._fines);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Status = (string)__saved[1]!;
+        __PatronSnapshotState __state = (__PatronSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Status = __state.Slot1;
         this._loans.Clear();
-        foreach (var __item2 in (List<Loan>)__saved[2]!)
+        foreach (var __item in __state.Slot2)
         {
-            this._loans.Add(__item2);
+            this._loans.Add(__item);
         }
         this._fines.Clear();
-        foreach (var __item3 in (List<Fine>)__saved[3]!)
+        foreach (var __item in __state.Slot3)
         {
-            this._fines.Add(__item3);
+            this._fines.Add(__item);
         }
     }
+    private sealed record __PatronSnapshotState(string Slot0, string Slot1, List<Loan> Slot2, List<Fine> Slot3);
+
 }

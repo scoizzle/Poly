@@ -19,7 +19,7 @@ internal enum OrderStage
 
 internal class Order : IActionScoped
 {
-    private List<OrderItem> _items = new List<OrderItem>();
+    private readonly List<OrderItem> _items = new List<OrderItem>();
     private readonly IReadOnlyList<OrderItem> _itemsView;
     private Order()
     {
@@ -282,31 +282,22 @@ internal class Order : IActionScoped
         customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __OrderSnapshotState(this.Total, this.Discount, this.State, this.CancelReason, this.Customer, this.CurrentStage, new List<OrderItem>(this._items));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[7];
-        __state[0] = this.Total;
-        __state[1] = this.Discount;
-        __state[2] = this.State;
-        __state[3] = this.CancelReason;
-        __state[4] = this.Customer;
-        __state[5] = this.CurrentStage;
-        __state[6] = new List<OrderItem>(this._items);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Total = (decimal)__saved[0]!;
-        this.Discount = (decimal)__saved[1]!;
-        this.State = (OrderState)__saved[2]!;
-        this.CancelReason = (string)__saved[3]!;
-        this.Customer = (Logistics.Customer?)__saved[4];
-        this.CurrentStage = (OrderStage)__saved[5]!;
+        __OrderSnapshotState __state = (__OrderSnapshotState)state;
+        this.Total = __state.Slot0;
+        this.Discount = __state.Slot1;
+        this.State = __state.Slot2;
+        this.CancelReason = __state.Slot3;
+        this.Customer = __state.Slot4;
+        this.CurrentStage = __state.Slot5;
         this._items.Clear();
-        foreach (var __item6 in (List<OrderItem>)__saved[6]!)
+        foreach (var __item in __state.Slot6)
         {
-            this._items.Add(__item6);
+            this._items.Add(__item);
         }
     }
+    private sealed record __OrderSnapshotState(decimal Slot0, decimal Slot1, OrderState Slot2, string Slot3, Logistics.Customer? Slot4, OrderStage Slot5, List<OrderItem> Slot6);
+
 }

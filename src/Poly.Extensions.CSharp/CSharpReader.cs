@@ -317,6 +317,7 @@ public static class CSharpReader {
             var constructors = new List<ConstructorDefinitionNode>();
             var properties = new List<PropertyDefinitionNode>();
             var methods = new List<MethodDefinitionNode>();
+            var nestedTypes = new List<TypeDefinitionNode>();
             var order = new List<Node>();
             if (body is not null) {
                 foreach (var member in Children(body, "member")) {
@@ -339,7 +340,7 @@ public static class CSharpReader {
                                 order.Add(folded);
                                 break;
                             }
-                        case "method": {
+                        case "method" or "method-explicit" or "method-explicit-qualified": {
                                 var folded = FoldMethod(member);
                                 if (form == TypeDeclarationForm.Record
                                     && !modifiers.Sealed
@@ -353,6 +354,31 @@ public static class CSharpReader {
                                 }
                                 methods.Add(folded);
                                 order.Add(folded);
+                                break;
+                            }
+                        case "nested-record": {
+                                var nestedModifiers = FoldModifiers(MaybeChild(member, "modifiers"));
+                                ValidateModifiers(nestedModifiers, "nested record", [.. AccessModifierKinds, "sealed", "static"]);
+                                var nested = new TypeDefinitionNode(
+                                    Capture(member, "name"),
+                                    Constructors: [],
+                                    Properties: [],
+                                    Methods: [],
+                                    Fields: [],
+                                    BaseType: MaybeChild(member, "lineage") is { } nestedLineage ? FoldLineage(nestedLineage).BaseType : null,
+                                    Interfaces: MaybeChild(member, "lineage") is { } nestedInterfaces ? FoldLineage(nestedInterfaces).Interfaces : null,
+                                    GenericParameters: MaybeChild(member, "generic-params") is { } nestedGenerics ? FoldGenericParams(nestedGenerics) : null,
+                                    PrimaryConstructorParameters: MaybeChild(member, "params") is { } nestedParams ? FoldParams(nestedParams) : null,
+                                    Form: TypeDeclarationForm.Record,
+                                    Semantics: TypeDefinitionSemantics.ImmutableValue,
+                                    AccessModifier: nestedModifiers.Access ?? AccessModifier.Private) {
+                                    IsSealed = nestedModifiers.Sealed,
+                                    IsStatic = nestedModifiers.Static,
+                                };
+                                if (MaybeChild(member, "attributes") is { } nestedAttrs)
+                                    nested = nested with { Attributes = FoldAttributes(nestedAttrs) };
+                                nestedTypes.Add(nested);
+                                order.Add(nested);
                                 break;
                             }
                     }
@@ -372,6 +398,7 @@ public static class CSharpReader {
                 AccessModifier: modifiers.Access ?? AccessModifier.Internal) {
                 IsSealed = modifiers.Sealed,
                 IsStatic = modifiers.Static,
+                NestedTypes = nestedTypes.Count > 0 ? nestedTypes : null,
                 DeclarationOrder = order.Count > 0 ? order : null,
             };
         }
@@ -571,6 +598,11 @@ public static class CSharpReader {
                 "semi" => null,
                 _ => throw new InvalidOperationException($"Cannot fold method body '{body?.PatternName}'."),
             };
+            var explicitInterface = match.PatternName switch {
+                "method-explicit" => Capture(match, "interface"),
+                "method-explicit-qualified" => $"{Capture(match, "namespaceRoot")}.{Capture(match, "namespaceTail")}.{Capture(match, "interface")}",
+                _ => null,
+            };
             var method = new MethodDefinitionNode(
                 Capture(match, "name"),
                 FoldType(Child(match, "type")),
@@ -580,9 +612,12 @@ public static class CSharpReader {
                 IsAsync: modifiers.Async,
                 IsOverride: modifiers.Override,
                 GenericParameters: MaybeChild(match, "generic-params") is { } generics ? FoldGenericParams(generics) : null,
-                AccessModifier: isLocalFunction
-                    ? modifiers.Access ?? AccessModifier.Public
-                    : modifiers.Access ?? (isInterface ? AccessModifier.Public : AccessModifier.Private)) {
+                AccessModifier: explicitInterface is not null
+                    ? AccessModifier.Private
+                    : isLocalFunction
+                        ? modifiers.Access ?? AccessModifier.Public
+                        : modifiers.Access ?? (isInterface ? AccessModifier.Public : AccessModifier.Private)) {
+                ExplicitInterface = explicitInterface,
                 // The C# surface has no operator declaration form yet; a static op_* member is how C# encodes one.
                 Operator = modifiers.Static ? ClrSpecialNames.OperatorKindOf(Capture(match, "name")) : null,
                 // Likewise a conversion: a static op_Implicit/op_Explicit member until the surface reads `implicit operator`.

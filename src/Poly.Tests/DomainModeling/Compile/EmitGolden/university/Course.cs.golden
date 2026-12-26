@@ -68,18 +68,14 @@ internal class Course : IActionScoped
         ActionScope.Record(db, "University.Course", "Code", __code);
         return DomainResult<Course>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __CourseSnapshotState(this.Code, this.Title);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[2];
-        __state[0] = this.Code;
-        __state[1] = this.Title;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Code = (string)__saved[0]!;
-        this.Title = (string)__saved[1]!;
+        __CourseSnapshotState __state = (__CourseSnapshotState)state;
+        this.Code = __state.Slot0;
+        this.Title = __state.Slot1;
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => ActionScope.Exists(db, "University.Course", "Code", code);
+    private sealed record __CourseSnapshotState(string Slot0, string Slot1);
+
 }

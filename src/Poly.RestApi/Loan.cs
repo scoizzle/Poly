@@ -367,36 +367,19 @@ internal class Loan : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Status, this.CheckedOutAt, this.DueDate, this.ReturnedAt, this.TimesRenewed, this.Book, this.Borrower, this.CurrentStage, (this._patronLoansOverdueSubscribers == null ? null : new List<Patron>(this._patronLoansOverdueSubscribers)), (this._patronLoansReturnedSubscribers == null ? null : new List<Patron>(this._patronLoansReturnedSubscribers)), (this.__pendingStageNotifications == null ? null : new List<string>(this.__pendingStageNotifications)), this.__deferringStageNotifications, this._notifyDepth);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[13];
-        __state[0] = this.Status;
-        __state[1] = this.CheckedOutAt;
-        __state[2] = this.DueDate;
-        __state[3] = this.ReturnedAt;
-        __state[4] = this.TimesRenewed;
-        __state[5] = this.Book;
-        __state[6] = this.Borrower;
-        __state[7] = this.CurrentStage;
-        __state[8] = (this._patronLoansOverdueSubscribers == null ? null : new List<Patron>(this._patronLoansOverdueSubscribers));
-        __state[9] = (this._patronLoansReturnedSubscribers == null ? null : new List<Patron>(this._patronLoansReturnedSubscribers));
-        __state[10] = (this.__pendingStageNotifications == null ? null : new List<string>(this.__pendingStageNotifications));
-        __state[11] = this.__deferringStageNotifications;
-        __state[12] = this._notifyDepth;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Status = (string?)__saved[0];
-        this.CheckedOutAt = (DateTime)__saved[1]!;
-        this.DueDate = (DateTime)__saved[2]!;
-        this.ReturnedAt = (DateTime?)__saved[3];
-        this.TimesRenewed = (long)__saved[4]!;
-        this.Book = (Library.Book?)__saved[5];
-        this.Borrower = (Patron?)__saved[6];
-        this.CurrentStage = (LoanStage)__saved[7]!;
-        if (__saved[8] == null)
+        __LoanSnapshotState __state = (__LoanSnapshotState)state;
+        this.Status = __state.Slot0;
+        this.CheckedOutAt = __state.Slot1;
+        this.DueDate = __state.Slot2;
+        this.ReturnedAt = __state.Slot3;
+        this.TimesRenewed = __state.Slot4;
+        this.Book = __state.Slot5;
+        this.Borrower = __state.Slot6;
+        this.CurrentStage = __state.Slot7;
+        if (__state.Slot8 == null)
         {
             this._patronLoansOverdueSubscribers = null;
         }
@@ -407,12 +390,12 @@ internal class Loan : IActionScoped
                 this._patronLoansOverdueSubscribers = new List<Patron>();
             }
             this._patronLoansOverdueSubscribers.Clear();
-            foreach (var __item8 in (List<Patron>)__saved[8]!)
+            foreach (var __item in __state.Slot8!)
             {
-                this._patronLoansOverdueSubscribers.Add(__item8);
+                this._patronLoansOverdueSubscribers.Add(__item);
             }
         }
-        if (__saved[9] == null)
+        if (__state.Slot9 == null)
         {
             this._patronLoansReturnedSubscribers = null;
         }
@@ -423,12 +406,12 @@ internal class Loan : IActionScoped
                 this._patronLoansReturnedSubscribers = new List<Patron>();
             }
             this._patronLoansReturnedSubscribers.Clear();
-            foreach (var __item9 in (List<Patron>)__saved[9]!)
+            foreach (var __item in __state.Slot9!)
             {
-                this._patronLoansReturnedSubscribers.Add(__item9);
+                this._patronLoansReturnedSubscribers.Add(__item);
             }
         }
-        if (__saved[10] == null)
+        if (__state.Slot10 == null)
         {
             this.__pendingStageNotifications = null;
         }
@@ -439,12 +422,14 @@ internal class Loan : IActionScoped
                 this.__pendingStageNotifications = new List<string>();
             }
             this.__pendingStageNotifications.Clear();
-            foreach (var __item10 in (List<string>)__saved[10]!)
+            foreach (var __item in __state.Slot10!)
             {
-                this.__pendingStageNotifications.Add(__item10);
+                this.__pendingStageNotifications.Add(__item);
             }
         }
-        this.__deferringStageNotifications = (bool)__saved[11]!;
-        this._notifyDepth = (int)__saved[12]!;
+        this.__deferringStageNotifications = __state.Slot11;
+        this._notifyDepth = __state.Slot12;
     }
+    private sealed record __LoanSnapshotState(string? Slot0, DateTime Slot1, DateTime Slot2, DateTime? Slot3, long Slot4, Library.Book? Slot5, Patron? Slot6, LoanStage Slot7, List<Patron>? Slot8, List<Patron>? Slot9, List<string>? Slot10, bool Slot11, int Slot12);
+
 }

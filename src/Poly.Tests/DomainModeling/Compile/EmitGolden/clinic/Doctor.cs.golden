@@ -121,20 +121,15 @@ internal class Doctor : IActionScoped
         ActionScope.Record(db, "Clinic.Doctor", "LicenseNo", __licenseNo);
         return DomainResult<Doctor>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __DoctorSnapshotState(this.Name, this.LicenseNo, this.Schedule);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[3];
-        __state[0] = this.Name;
-        __state[1] = this.LicenseNo;
-        __state[2] = this.Schedule;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.LicenseNo = (string)__saved[1]!;
-        this.Schedule = (Clinic.Schedule?)__saved[2];
+        __DoctorSnapshotState __state = (__DoctorSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.LicenseNo = __state.Slot1;
+        this.Schedule = __state.Slot2;
     }
     public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => ActionScope.Exists(db, "Clinic.Doctor", "LicenseNo", licenseNo);
+    private sealed record __DoctorSnapshotState(string Slot0, string Slot1, Clinic.Schedule? Slot2);
+
 }

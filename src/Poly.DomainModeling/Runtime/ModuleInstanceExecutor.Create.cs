@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Runtime.Support;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
@@ -21,6 +22,12 @@ public sealed partial class ModuleInstanceExecutor {
                 SyncSubscriptionBodies();
                 _born.Clear();
                 var entity = RequireEntity(entityName);
+                if (DomainAccess.WorkspaceDomainApi(_domain)
+                    && DomainModuleLowering.CreatesIntoParentCollection(entity, _domain, _analysis))
+                    throw HostArgument(
+                        $"Entity '{entityName}' is owned by a parent collection and can only be created through "
+                        + "its owning aggregate's declared action.",
+                        $"{entityName}.Create");
                 var create = FindMethod(entityName, "Create", isStatic: true)
                     ?? throw HostArgument($"Entity '{entityName}' has no Create factory.", entityName);
                 var parameters = create.Parameters ?? [];
@@ -72,6 +79,13 @@ public sealed partial class ModuleInstanceExecutor {
                         throw HostArgument(
                             $"Property '{declared.Name}' for entity '{entityName}' is minted at create by "
                             + "'prefixed(...)', so it cannot be supplied at create; omit it.",
+                            $"{entityName}.{declared.Name}");
+                    if (declared is not null
+                        && DomainAccess.WorkspaceDomainApi(_domain)
+                        && EntityStructureAnalyzer.IsActionDerived(entity, declared, _domain))
+                        throw HostArgument(
+                            $"Property '{declared.Name}' for entity '{entityName}' is assigned by actions, "
+                            + "so it cannot be supplied at create; omit it.",
                             $"{entityName}.{declared.Name}");
                     // Collection navigations are linked after creation (the public factory starts them empty).
                     var nav = entity.Navigations.FirstOrDefault(n =>

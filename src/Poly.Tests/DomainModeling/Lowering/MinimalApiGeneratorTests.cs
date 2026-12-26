@@ -1015,7 +1015,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered).Contains("OtherDto");
         await Assert.That(rendered).Contains("MapGet(\"/api/items\"");
         await Assert.That(rendered).DoesNotContain("MapPost(\"/api/items\"");
-        await Assert.That(rendered).DoesNotContain("ItemDto");
+        await Assert.That(rendered).DoesNotContain("record ItemDto");
     }
 
     /// <summary>L-15a (#683): an entity with a required link and no parent is an aggregate root, but its
@@ -1038,6 +1038,30 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered).DoesNotContain("OrderDto");
         await Assert.That(rendered).Contains("Shop.Customer.Create(\"Sample\")");
         await Assert.That(rendered).DoesNotContain("Shop.Order.Create(");
+    }
+
+    /// <summary>#1596: a child whose Create attaches into its owning parent's collection is internal and created
+    /// only through the parent's declared action, so it gets no direct POST route or create DTO.</summary>
+    [Test]
+    public async Task ChildCreatedInParentCollection_HasNoPostRouteOrDto() {
+        var rendered = Render(ParseDomain("""
+            domain Shop
+            Cart: entity key(Id) {
+              Id: Text unique
+              items: many Item
+              AddItem: action (code: Text) { create in items { Code: code } }
+            }
+            Item: entity key(Id) {
+              Id: Text unique prefixed("item_")
+              Code: Text
+              cart: Cart
+            }
+            """));
+
+        await Assert.That(rendered).Contains("MapPost(\"/api/carts\"");
+        await Assert.That(rendered).Contains("CartDto");
+        await Assert.That(rendered).DoesNotContain("MapPost(\"/api/items\"");
+        await Assert.That(rendered).DoesNotContain("record ItemDto");
     }
 
     [Test]

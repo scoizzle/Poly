@@ -58,8 +58,8 @@ internal static class ApiRouteTable {
                 new Dictionary<string, Entity>(StringComparer.Ordinal) { [key.Name] = entity },
                 null, entity, ApiRouteKind.Detail));
             var slots = Slots(entity);
-            if (MinimalApiGenerator.CreatesDirectly(entities, entity, slots, storageLookup)) {
-                var hasDto = slots.Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })
+            if (MinimalApiGenerator.CreatesDirectly(entities, entity, slots, storageLookup, domain, analysis)) {
+                var hasDto = slots.Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not (CreateSlotKind.Generated or CreateSlotKind.ActionInitialized) })
                     || slots.Any(MinimalApiGenerator.IsRequiredLink);
                 routes.Add(new ApiRoute(
                     "POST", route, [], new Dictionary<string, Entity>(StringComparer.Ordinal),

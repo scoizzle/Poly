@@ -119,6 +119,9 @@ public enum CreateSlotKind {
 
     /// <summary>Not a caller parameter: the factory mints a prefixed identity at create.</summary>
     Generated,
+
+    /// <summary>Not a caller parameter: the factory initializes the property to its authored <c>default(...)</c>; actions assign it afterwards.</summary>
+    ActionInitialized,
 }
 
 /// <summary>The member a create slot stands for.</summary>

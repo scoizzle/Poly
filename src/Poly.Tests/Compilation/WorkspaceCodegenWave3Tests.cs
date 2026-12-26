@@ -219,8 +219,13 @@ public sealed class WorkspaceCodegenWave3Tests {
                     if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired quota did not fail MissingHandler";
 
+                    var invalid = Entitlement.Create(id: "e_bad", limit: 5, used: 8);
+                    if (invalid.IsSuccess || invalid.Error?.Kind != DomainFailureKind.Policy
+                        || invalid.Error?.Guard != "WithinLimit")
+                        return "invalid Entitlement.Create was not refused by WithinLimit";
                     var deniedQuota = Must(QuotaMeter.Create(id: "q2"));
-                    var deniedEntitlement = Must(Entitlement.Create(id: "e1", limit: 5, used: 8));
+                    var deniedEntitlement = Must(Entitlement.Create(id: "e1", limit: 5, used: 5));
+                    typeof(Entitlement).GetProperty("Used")!.GetSetMethod(true)!.Invoke(deniedEntitlement, new object[] { 8L });
                     deniedQuota.BillingOperations = new BillingOperationsAdapter(context, deniedEntitlement);
                     var denied = deniedQuota.DelegateUsage(1);
                     if (denied.IsSuccess || denied.Error?.Kind != DomainFailureKind.Policy

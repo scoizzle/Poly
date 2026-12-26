@@ -9,7 +9,7 @@ namespace Clinic;
 
 internal class Patient : IActionScoped
 {
-    private List<Visit> _visits = new List<Visit>();
+    private readonly List<Visit> _visits = new List<Visit>();
     private readonly IReadOnlyList<Visit> _visitsView;
     private Patient()
     {
@@ -108,21 +108,17 @@ internal class Patient : IActionScoped
         ActionScope.Create(__created, "Patient");
         return DomainResult<Patient>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __PatientSnapshotState(this.Name, new List<Visit>(this._visits));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[2];
-        __state[0] = this.Name;
-        __state[1] = new List<Visit>(this._visits);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
+        __PatientSnapshotState __state = (__PatientSnapshotState)state;
+        this.Name = __state.Slot0;
         this._visits.Clear();
-        foreach (var __item1 in (List<Visit>)__saved[1]!)
+        foreach (var __item in __state.Slot1)
         {
-            this._visits.Add(__item1);
+            this._visits.Add(__item);
         }
     }
+    private sealed record __PatientSnapshotState(string Slot0, List<Visit> Slot1);
+
 }

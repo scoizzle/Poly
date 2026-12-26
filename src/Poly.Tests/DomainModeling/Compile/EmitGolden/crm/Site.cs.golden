@@ -55,17 +55,13 @@ internal class Site : IActionScoped
         ActionScope.Create(__created, "Site");
         return DomainResult<Site>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __SiteSnapshotState(this.City, this.Region);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[2];
-        __state[0] = this.City;
-        __state[1] = this.Region;
-        return __state;
+        __SiteSnapshotState __state = (__SiteSnapshotState)state;
+        this.City = __state.Slot0;
+        this.Region = __state.Slot1;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.City = (string)__saved[0]!;
-        this.Region = (string)__saved[1]!;
-    }
+    private sealed record __SiteSnapshotState(string Slot0, string Slot1);
+
 }

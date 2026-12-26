@@ -347,25 +347,17 @@ public class StockItem : IActionScoped
         }
         return DomainResult<StockItem>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __StockItemSnapshotState(this.Sku, this.UnitPrice, this.Available, this.Reserved, this.ReorderPoint, this.CurrentStage);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[6];
-        __state[0] = this.Sku;
-        __state[1] = this.UnitPrice;
-        __state[2] = this.Available;
-        __state[3] = this.Reserved;
-        __state[4] = this.ReorderPoint;
-        __state[5] = this.CurrentStage;
-        return __state;
+        __StockItemSnapshotState __state = (__StockItemSnapshotState)state;
+        this.Sku = __state.Slot0;
+        this.UnitPrice = __state.Slot1;
+        this.Available = __state.Slot2;
+        this.Reserved = __state.Slot3;
+        this.ReorderPoint = __state.Slot4;
+        this.CurrentStage = __state.Slot5;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Sku = (string)__saved[0]!;
-        this.UnitPrice = (decimal)__saved[1]!;
-        this.Available = (long)__saved[2]!;
-        this.Reserved = (long)__saved[3]!;
-        this.ReorderPoint = (long)__saved[4]!;
-        this.CurrentStage = (StockItemStage)__saved[5]!;
-    }
+    private sealed record __StockItemSnapshotState(string Slot0, decimal Slot1, long Slot2, long Slot3, long Slot4, StockItemStage Slot5);
+
 }

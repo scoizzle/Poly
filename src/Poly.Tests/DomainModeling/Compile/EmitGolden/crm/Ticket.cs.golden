@@ -196,23 +196,14 @@ internal class Ticket : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __TicketSnapshotState(this.Subject, this.Account, this.CurrentStage, (this._accountTicketsClosedSubscribers == null ? null : new List<Crm.Account>(this._accountTicketsClosedSubscribers)), this._notifyDepth);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[5];
-        __state[0] = this.Subject;
-        __state[1] = this.Account;
-        __state[2] = this.CurrentStage;
-        __state[3] = (this._accountTicketsClosedSubscribers == null ? null : new List<Crm.Account>(this._accountTicketsClosedSubscribers));
-        __state[4] = this._notifyDepth;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Subject = (string)__saved[0]!;
-        this.Account = (Crm.Account?)__saved[1];
-        this.CurrentStage = (TicketStage)__saved[2]!;
-        if (__saved[3] == null)
+        __TicketSnapshotState __state = (__TicketSnapshotState)state;
+        this.Subject = __state.Slot0;
+        this.Account = __state.Slot1;
+        this.CurrentStage = __state.Slot2;
+        if (__state.Slot3 == null)
         {
             this._accountTicketsClosedSubscribers = null;
         }
@@ -223,11 +214,13 @@ internal class Ticket : IActionScoped
                 this._accountTicketsClosedSubscribers = new List<Crm.Account>();
             }
             this._accountTicketsClosedSubscribers.Clear();
-            foreach (var __item3 in (List<Crm.Account>)__saved[3]!)
+            foreach (var __item in __state.Slot3!)
             {
-                this._accountTicketsClosedSubscribers.Add(__item3);
+                this._accountTicketsClosedSubscribers.Add(__item);
             }
         }
-        this._notifyDepth = (int)__saved[4]!;
+        this._notifyDepth = __state.Slot4;
     }
+    private sealed record __TicketSnapshotState(string Slot0, Crm.Account? Slot1, TicketStage Slot2, List<Crm.Account>? Slot3, int Slot4);
+
 }

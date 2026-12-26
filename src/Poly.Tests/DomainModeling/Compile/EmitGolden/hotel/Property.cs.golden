@@ -15,8 +15,8 @@ internal enum PropertyStage
 
 internal class Property : IActionScoped
 {
-    private List<Hall> _halls = new List<Hall>();
-    private List<Room> _rooms = new List<Room>();
+    private readonly List<Hall> _halls = new List<Hall>();
+    private readonly List<Room> _rooms = new List<Room>();
     private readonly IReadOnlyList<Hall> _hallsView;
     private readonly IReadOnlyList<Room> _roomsView;
     private Property()
@@ -261,31 +261,24 @@ internal class Property : IActionScoped
         ActionScope.Create(__created, "Property");
         return DomainResult<Property>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __PropertySnapshotState(this.Name, this.City, this.CurrentStage, new List<Hall>(this._halls), new List<Room>(this._rooms));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[5];
-        __state[0] = this.Name;
-        __state[1] = this.City;
-        __state[2] = this.CurrentStage;
-        __state[3] = new List<Hall>(this._halls);
-        __state[4] = new List<Room>(this._rooms);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.City = (string)__saved[1]!;
-        this.CurrentStage = (PropertyStage)__saved[2]!;
+        __PropertySnapshotState __state = (__PropertySnapshotState)state;
+        this.Name = __state.Slot0;
+        this.City = __state.Slot1;
+        this.CurrentStage = __state.Slot2;
         this._halls.Clear();
-        foreach (var __item3 in (List<Hall>)__saved[3]!)
+        foreach (var __item in __state.Slot3)
         {
-            this._halls.Add(__item3);
+            this._halls.Add(__item);
         }
         this._rooms.Clear();
-        foreach (var __item4 in (List<Room>)__saved[4]!)
+        foreach (var __item in __state.Slot4)
         {
-            this._rooms.Add(__item4);
+            this._rooms.Add(__item);
         }
     }
+    private sealed record __PropertySnapshotState(string Slot0, string Slot1, PropertyStage Slot2, List<Hall> Slot3, List<Room> Slot4);
+
 }

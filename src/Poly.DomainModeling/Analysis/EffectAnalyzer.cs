@@ -617,7 +617,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
 
                 if (ValidateNotEntryAssigned(context, targetEntity, entryAssigned, initializer)) continue;
 
-                if (ValidateNotActionDerived(context, targetEntity, targetProp, initializer)) continue;
+                if (ValidateNotActionDerived(context, domain, targetEntity, targetProp, initializer)) continue;
 
                 // Every initializer write gets exactly one verdict, recorded once (A3): a literal
                 // through the constraint evaluator, every other value through the flow channel.
@@ -814,13 +814,18 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
     /// Silently dropping the value would report success while losing the write.
     /// </summary>
     private static bool ValidateNotActionDerived(
-        AnalysisContext context, Entity targetEntity, Property targetProp, PropertyBinding initializer) {
-        if (!EntityStructureAnalyzer.IsActionDerived(targetEntity, targetProp))
+        AnalysisContext context, Domain domain, Entity targetEntity, Property targetProp, PropertyBinding initializer) {
+        if (!EntityStructureAnalyzer.IsActionDerived(targetEntity, targetProp, domain))
+            return false;
+        // A defaulted action-assigned property is initialized by the public factory to its default and by a
+        // declared action's create-in through the internal action-state factory (#1596); the action may
+        // therefore supply an initial value. A non-defaulted action-derived property stays refused.
+        if (targetProp.Constraints.OfType<DefaultValueConstraint>().Any())
             return false;
         context.ReportError(
             initializer,
             $"Create initializer cannot supply action-derived property '{targetProp.Name}' on entity '{targetEntity.Name}': "
-            + "it is assigned only by effects and has no declared default, so it is not a create slot.",
+            + "it is assigned by actions, so it is not a public create slot; the declared default is its initial value.",
             DomainModelDiagnosticCodes.EffectBinding);
         return true;
     }
@@ -897,7 +902,7 @@ internal sealed partial class EffectAnalyzer : INodeAnalyzer {
 
             if (ValidateNotEntryAssigned(context, targetEntity, entryAssigned, initializer)) continue;
 
-            if (ValidateNotActionDerived(context, targetEntity, targetProp, initializer)) continue;
+            if (ValidateNotActionDerived(context, domain, targetEntity, targetProp, initializer)) continue;
 
             // Same channel, same creator scope: `create in` runs inside the source entity's action.
             ValidateInitializerValue(context, domain, initializer, entity, action, targetEntity, targetProp);

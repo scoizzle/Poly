@@ -89,24 +89,17 @@ internal class PremiumPatron : IActionScoped
         ActionScope.Record(db, "Library.PremiumPatron", "Email", __email);
         return DomainResult<PremiumPatron>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __PremiumPatronSnapshotState(this.Name, this.Email, this.RewardPoints, this.Tier, this.PriorityAccess);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[5];
-        __state[0] = this.Name;
-        __state[1] = this.Email;
-        __state[2] = this.RewardPoints;
-        __state[3] = this.Tier;
-        __state[4] = this.PriorityAccess;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Email = (string)__saved[1]!;
-        this.RewardPoints = (long)__saved[2]!;
-        this.Tier = (PremiumTier)__saved[3]!;
-        this.PriorityAccess = (bool)__saved[4]!;
+        __PremiumPatronSnapshotState __state = (__PremiumPatronSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Email = __state.Slot1;
+        this.RewardPoints = __state.Slot2;
+        this.Tier = __state.Slot3;
+        this.PriorityAccess = __state.Slot4;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Library.PremiumPatron", "Email", email);
+    private sealed record __PremiumPatronSnapshotState(string Slot0, string Slot1, long Slot2, PremiumTier Slot3, bool Slot4);
+
 }

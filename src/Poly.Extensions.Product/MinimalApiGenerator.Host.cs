@@ -87,7 +87,7 @@ public sealed partial class MinimalApiGenerator {
         // A root whose Create needs a link is not seeded, whether or not it has a POST route: the seed passes no link, so
         // its create would always fail and be skipped.
         var seedableEntities = _entities
-            .Where(e => GetStorageEntity(e).IsRoot && CreatesDirectly(_entities, e, GetCreateSlots(e), _storageLookup)
+            .Where(e => GetStorageEntity(e).IsRoot && CreatesDirectly(_entities, e, GetCreateSlots(e), _storageLookup, _domain, _analysis)
                 && GetRequiredLinkSlots(e).Count == 0).ToList();
         var bodyNodes = new List<Node>();
 

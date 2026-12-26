@@ -70,7 +70,8 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
 
         var assignOnlyPropertyNames = ComputeAssignOnlyPropertyNames(entity);
         var entryAssignedPropertyNames = ComputeEntryAssignedPropertyNames(entity);
-        var createSlots = ComputeCreateSlots(entity, entryAssignedPropertyNames);
+        var createSlots = ComputeCreateSlots(entity, entryAssignedPropertyNames,
+            RuntimeAnalysisCache.BoundSession(domain)?.Options.WorkspaceDomainApi == true);
         var requiredPropertyNames = ComputeRequiredPropertyNames(entity);
 
         // ── Lifecycle detection ────────────────────────────────
@@ -286,13 +287,24 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
     /// public factory starts them empty instead of accepting unvalidated children.
     /// </summary>
     private static IReadOnlyList<CreateSlot> ComputeCreateSlots(
-        Entity entity, IReadOnlySet<string> entryAssigned) {
+        Entity entity, IReadOnlySet<string> entryAssigned, bool workspaceApi) {
         var actionAssigned = ComputeActionAssignedPropertyNames(entity);
         var slots = new List<CreateSlot>();
         foreach (var member in EntityDeclarationOrder.Members(entity)) {
             switch (member.Node) {
+                case Property prop when workspaceApi
+                    && !entryAssigned.Contains(prop.Name)
+                    && !IsPrefixed(prop)
+                    && actionAssigned.Contains(prop.Name)
+                    && prop.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault() is { } actionDefault:
+                    // Workspace action-derived state is never a public create input (#1596). The declared
+                    // default is the constructed initial value, applied without a caller parameter.
+                    slots.Add(new CreateSlot(
+                        prop.Name, CreateSlotKind.ActionInitialized, prop.Type, CreateSlotShape.Scalar,
+                        actionDefault));
+                    break;
                 case Property prop when !entryAssigned.Contains(prop.Name)
-                    && !IsActionDerived(prop, actionAssigned):
+                    && !IsActionDerived(prop, actionAssigned, workspaceApi):
                     slots.Add(new CreateSlot(
                         prop.Name, SlotKindFor(prop), prop.Type, CreateSlotShape.Scalar,
                         prop.Constraints.OfType<DefaultValueConstraint>().FirstOrDefault()));
@@ -313,18 +325,28 @@ internal sealed class EntityStructureAnalyzer : INodeAnalyzer {
         return slots;
     }
 
-    /// <summary>An optional property with no declared default that actions assign: action-derived state,
-    /// not a public create input (#526). Shared by slot selection and initializer fail-closed validation.</summary>
-    internal static bool IsActionDerived(Entity entity, Property property) =>
-        IsActionDerived(property, ComputeActionAssignedPropertyNames(entity));
+    /// <summary>Any property assigned by the entity's own actions is action-derived state: it is never
+    /// a public create input (#526, #1596), whether or not it declares a <c>default(...)</c>. Shared by
+    /// slot selection, simulator create validation, and initializer fail-closed validation.</summary>
+    internal static bool IsActionDerived(Entity entity, Property property, Domain domain) =>
+        IsActionDerived(property, ComputeActionAssignedPropertyNames(entity),
+            RuntimeAnalysisCache.BoundSession(domain)?.Options.WorkspaceDomainApi == true);
 
-    private static bool IsActionDerived(Property property, IReadOnlySet<string> actionAssigned) =>
-        !IsRequired(property)
-        && !property.Constraints.Any(static c => c is DefaultValueConstraint)
-        && actionAssigned.Contains(property.Name);
+    private static bool IsActionDerived(Property property, IReadOnlySet<string> actionAssigned, bool workspaceApi) =>
+        !IsPrefixed(property)
+        && actionAssigned.Contains(property.Name)
+        && (workspaceApi
+            ? property.Constraints.Any(static c => c is DefaultValueConstraint) || !IsRequired(property)
+            : !IsRequired(property) && !property.Constraints.Any(static c => c is DefaultValueConstraint));
+
+    internal static bool IsActionAssigned(Entity entity, string propertyName) =>
+        ComputeActionAssignedPropertyNames(entity).Contains(propertyName);
+
+    private static bool IsPrefixed(Property property) =>
+        property.Constraints.Any(static c => c is PrefixedConstraint);
 
     /// <summary>Properties assigned by entity or stage action effects (not subscriptions or entry/exit blocks).</summary>
-    private static IReadOnlySet<string> ComputeActionAssignedPropertyNames(Entity entity) {
+    internal static IReadOnlySet<string> ComputeActionAssignedPropertyNames(Entity entity) {
         var names = new HashSet<string>(StringComparer.Ordinal);
         void Walk(IEnumerable<Effect> effects) {
             foreach (var effect in effects) {

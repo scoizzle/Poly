@@ -118,10 +118,10 @@ public sealed partial class MinimalApiGenerator {
     /// (#588) — a Defaulted member's null takes the authored default, an Optional member's null is stored. A Generated
     /// slot is minted by Create and never travels on the transport contract.</summary>
     private IReadOnlyList<CreateSlot> GetScalarSlots(Entity entity) =>
-        [.. GetCreateSlots(entity).Where(s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })];
+        [.. GetCreateSlots(entity).Where(s => s is { Shape: CreateSlotShape.Scalar, Kind: not (CreateSlotKind.Generated or CreateSlotKind.ActionInitialized) })];
 
     private bool HasCreateDto(Entity entity) =>
-        GetCreateSlots(entity).Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not CreateSlotKind.Generated })
+        GetCreateSlots(entity).Any(static s => s is { Shape: CreateSlotShape.Scalar, Kind: not (CreateSlotKind.Generated or CreateSlotKind.ActionInitialized) })
         || GetRequiredLinkSlots(entity).Count > 0;
 
     /// <summary>A Required link: a Required singular-navigation create slot, which the POST body carries as the target's key.</summary>
@@ -145,7 +145,7 @@ public sealed partial class MinimalApiGenerator {
         bool passAllScalars = false) {
         var args = new Dictionary<string, Node>(StringComparer.Ordinal);
         foreach (var slot in GetCreateSlots(entity)) {
-            if (slot.Kind == CreateSlotKind.Generated)
+            if (slot.Kind is CreateSlotKind.Generated or CreateSlotKind.ActionInitialized)
                 continue;
             if (link is not null && IsRequiredLink(slot)) {
                 args[DomainTypeMapping.ToCamelCase(slot.Name)] = link(slot);

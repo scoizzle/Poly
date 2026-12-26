@@ -280,7 +280,34 @@ public static class DomainSessionEmitExtensions {
         types.Select(PrintType).ToList();
 
     internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) =>
-        PruneDeadPrivateMethods(PrintTypeCore(type));
+        PruneDeadPrivateMethods(RewriteUnwiredContractEventHandlers(PrintTypeCore(ActionScopePrinting.Transform(type))));
+
+    /// <summary>#1599: the lowered placeholder for an unwired workspace contract event handler returns success
+    /// so the simulator host can dispatch the event itself; the printed C# replaces it with the fail-closed
+    /// <c>DomainFailure.MissingHandler</c> return (the action wrapper's <c>finally</c> rolls the scope back).</summary>
+    private static TypeDefinitionNode RewriteUnwiredContractEventHandlers(TypeDefinitionNode type) {
+        if (type.Methods is not { Count: > 0 } methods)
+            return type;
+        const string prefix = "__UnwiredContractEventHandler_";
+        var changed = false;
+        var rewritten = new List<MethodDefinitionNode>(methods.Count);
+        foreach (var method in methods) {
+            if (!method.Name.StartsWith(prefix, StringComparison.Ordinal)) {
+                rewritten.Add(method);
+                continue;
+            }
+            changed = true;
+            var actionName = method.Name[prefix.Length..];
+            var path = $"{type.Name}.{actionName}";
+            var missing = new Invoke(
+                new Member(new TypeReference("Poly.Runtime.DomainFailure"), "MissingHandler"),
+                new Constant($"No contract event handler is wired for {path}."),
+                new Constant(path));
+            var failure = new Invoke(new Member(method.ReturnType, "Failure"), missing);
+            rewritten.Add(method with { Body = new Block([new Return(failure)]) });
+        }
+        return changed ? type with { Methods = rewritten } : type;
+    }
 
     /// <summary>Drops the unreferenced private <c>EnsureUnique</c> fail-closed body (#524/#1591: the
     /// storage compiler rewrites every unique assign onto the port, so printing it would be dead

@@ -340,7 +340,7 @@ public class OrderLine : IActionScoped
         }
         return DomainResult.Success();
     }
-    public static DomainResult<OrderLine> Create(long? quantity = default, decimal? unitPrice = default, StockItem? item = default, Fulfillment.Order? order = default)
+    internal static DomainResult<OrderLine> Create(long? quantity = default, decimal? unitPrice = default, StockItem? item = default, Fulfillment.Order? order = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -422,25 +422,17 @@ public class OrderLine : IActionScoped
         }
         return DomainResult<OrderLine>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __OrderLineSnapshotState(this.Quantity, this.UnitPrice, this.Amount, this.Item, this.Order, this.CurrentStage);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[6];
-        __state[0] = this.Quantity;
-        __state[1] = this.UnitPrice;
-        __state[2] = this.Amount;
-        __state[3] = this.Item;
-        __state[4] = this.Order;
-        __state[5] = this.CurrentStage;
-        return __state;
+        __OrderLineSnapshotState __state = (__OrderLineSnapshotState)state;
+        this.Quantity = __state.Slot0;
+        this.UnitPrice = __state.Slot1;
+        this.Amount = __state.Slot2;
+        this.Item = __state.Slot3;
+        this.Order = __state.Slot4;
+        this.CurrentStage = __state.Slot5;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Quantity = (long)__saved[0]!;
-        this.UnitPrice = (decimal)__saved[1]!;
-        this.Amount = (decimal)__saved[2]!;
-        this.Item = (StockItem?)__saved[3];
-        this.Order = (Fulfillment.Order?)__saved[4];
-        this.CurrentStage = (OrderLineStage)__saved[5]!;
-    }
+    private sealed record __OrderLineSnapshotState(long Slot0, decimal Slot1, decimal Slot2, StockItem? Slot3, Fulfillment.Order? Slot4, OrderLineStage Slot5);
+
 }

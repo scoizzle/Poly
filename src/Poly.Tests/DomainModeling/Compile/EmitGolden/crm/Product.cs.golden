@@ -83,20 +83,15 @@ internal class Product : IActionScoped
         ActionScope.Record(db, "Crm.Product", "Sku", __sku);
         return DomainResult<Product>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __ProductSnapshotState(this.Sku, this.Name, this.ListPrice);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[3];
-        __state[0] = this.Sku;
-        __state[1] = this.Name;
-        __state[2] = this.ListPrice;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Sku = (string)__saved[0]!;
-        this.Name = (string)__saved[1]!;
-        this.ListPrice = (decimal)__saved[2]!;
+        __ProductSnapshotState __state = (__ProductSnapshotState)state;
+        this.Sku = __state.Slot0;
+        this.Name = __state.Slot1;
+        this.ListPrice = __state.Slot2;
     }
     public static bool ExistsWithSku(IStoragePort db, string sku) => ActionScope.Exists(db, "Crm.Product", "Sku", sku);
+    private sealed record __ProductSnapshotState(string Slot0, string Slot1, decimal Slot2);
+
 }

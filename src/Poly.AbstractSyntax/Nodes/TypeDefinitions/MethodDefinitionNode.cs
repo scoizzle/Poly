@@ -26,6 +26,9 @@ public sealed record MethodDefinitionNode(
     /// </summary>
     public IReadOnlyList<AttributeNode> Attributes { get; init; } = [];
 
+    /// <summary>When set, the method is an explicit interface implementation written <c>Interface.Name</c> with no access modifier.</summary>
+    public string? ExplicitInterface { get; init; }
+
     /// <summary>
     /// The operator this static method defines on its declaring type, or null for an ordinary method. The name does
     /// not make a method an operator: a reader sets this from its language's own operator form.

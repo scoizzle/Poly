@@ -203,23 +203,16 @@ internal class Section : IActionScoped
         hall.AttachSections(__created);
         return DomainResult<Section>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __SectionSnapshotState(this.Name, this.Capacity, this.DayRate, this.Occupied, this.Hall);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[5];
-        __state[0] = this.Name;
-        __state[1] = this.Capacity;
-        __state[2] = this.DayRate;
-        __state[3] = this.Occupied;
-        __state[4] = this.Hall;
-        return __state;
+        __SectionSnapshotState __state = (__SectionSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Capacity = __state.Slot1;
+        this.DayRate = __state.Slot2;
+        this.Occupied = __state.Slot3;
+        this.Hall = __state.Slot4;
     }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Capacity = (long)__saved[1]!;
-        this.DayRate = (decimal)__saved[2]!;
-        this.Occupied = (bool)__saved[3]!;
-        this.Hall = (Hotel.Hall?)__saved[4];
-    }
+    private sealed record __SectionSnapshotState(string Slot0, long Slot1, decimal Slot2, bool Slot3, Hotel.Hall? Slot4);
+
 }

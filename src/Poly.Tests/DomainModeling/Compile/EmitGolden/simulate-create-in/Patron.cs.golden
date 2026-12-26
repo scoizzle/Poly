@@ -9,7 +9,7 @@ namespace SimulateCreateIn;
 
 internal class Patron : IActionScoped
 {
-    private List<Fine> _fines = new List<Fine>();
+    private readonly List<Fine> _fines = new List<Fine>();
     private readonly IReadOnlyList<Fine> _finesView;
     private Patron(string name)
     {
@@ -139,21 +139,17 @@ internal class Patron : IActionScoped
         ActionScope.Create(__created, "Patron");
         return DomainResult<Patron>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, new List<Fine>(this._fines));
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[2];
-        __state[0] = this.Name;
-        __state[1] = new List<Fine>(this._fines);
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
+        __PatronSnapshotState __state = (__PatronSnapshotState)state;
+        this.Name = __state.Slot0;
         this._fines.Clear();
-        foreach (var __item1 in (List<Fine>)__saved[1]!)
+        foreach (var __item in __state.Slot1)
         {
-            this._fines.Add(__item1);
+            this._fines.Add(__item);
         }
     }
+    private sealed record __PatronSnapshotState(string Slot0, List<Fine> Slot1);
+
 }

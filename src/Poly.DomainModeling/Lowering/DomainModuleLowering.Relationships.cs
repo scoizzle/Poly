@@ -229,6 +229,7 @@ public sealed partial class DomainModuleLowering {
                     fieldName,
                     listType,
                     DefaultValue: new New(listType),
+                    IsReadOnly: true,
                     AccessModifier: AccessModifier.Private
                 ));
 

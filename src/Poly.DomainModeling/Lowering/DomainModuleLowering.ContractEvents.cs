@@ -163,6 +163,9 @@ public sealed partial class DomainModuleLowering {
         return false;
     }
 
+    internal static string UnwiredContractEventHandlerMethodName(string actionName) =>
+        $"__UnwiredContractEventHandler_{actionName}";
+
     private static (List<Node> Prologue, List<Node> Success, List<Node> Locals) BuildContractEventDispatch(
         Domain domain,
         Entity entity,
@@ -172,12 +175,27 @@ public sealed partial class DomainModuleLowering {
         Node subject,
         Node returnType,
         string? stageEnumTypeName,
-        string callerPath) {
+        string callerPath,
+        List<MethodDefinitionNode> methods) {
         var prologue = new List<Node>();
         var success = new List<Node>();
         var locals = new List<Node>();
         if (hooks.Count == 0)
             return (prologue, success, locals);
+        // The lowered module's host (the workspace simulator) observes contract events itself, so an
+        // unwired handler is a success placeholder here; the C# printer replaces this private body with
+        // DomainFailure.MissingHandler (#1599), the same seam operation ports use (#1576).
+        var unwiredHandlerMethod = UnwiredContractEventHandlerMethodName(action.Name);
+        if (!methods.Any(m => string.Equals(m.Name, unwiredHandlerMethod, StringComparison.Ordinal))) {
+            Node successValue = returnType is NamedTypeReference { TypeArguments: { Count: 1 } typeArguments }
+                ? new Invoke(new Member(returnType, "Success"), new NullForgiving(new Default(typeArguments[0])))
+                : new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success"));
+            methods.Add(new MethodDefinitionNode(
+                unwiredHandlerMethod,
+                returnType,
+                Body: new Block([new Return(successValue)]),
+                AccessModifier: AccessModifier.Private));
+        }
         var stageHooks = hooks.Where(hook => hook.Kind == ContractEventObservableKind.Stage).ToList();
         Variable? stageBefore = null;
         if (stageHooks.Count > 0 && stageEnumTypeName is not null) {
@@ -217,9 +235,16 @@ public sealed partial class DomainModuleLowering {
                     new Poly.AbstractSyntax.Nodes.Not(new Member(eventResult, "IsSuccess")),
                     new Block([FailureLowering.Propagate(returnType, eventResult, callerPath)])),
             };
+            var unwiredResult = new Variable($"__unwired{index}") { DeclaredType = returnType };
             dispatch.Add(new IfStatement(
                 new NotEqual(handler, new Constant(null)),
-                new Block(guarded, [eventResult])));
+                new Block(guarded, [eventResult]),
+                new Block([
+                    new Assignment(unwiredResult, new Invoke(new Member(new ThisReference(), unwiredHandlerMethod))),
+                    new IfStatement(
+                        new Poly.AbstractSyntax.Nodes.Not(new Member(unwiredResult, "IsSuccess")),
+                        new Block([new Return(unwiredResult)])),
+                ], [unwiredResult])));
             // Handler variable is declared in the enclosing wrapper/body locals so its default is
             // assigned before the condition; the result is scoped to the guarded block.
             locals.Add(handler);

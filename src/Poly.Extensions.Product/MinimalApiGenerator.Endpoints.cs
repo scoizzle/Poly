@@ -1,4 +1,5 @@
 using Poly.AbstractSyntax;
+using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Compile;
@@ -98,7 +99,7 @@ public sealed partial class MinimalApiGenerator {
         }
 
         // POST endpoint for root entities (S3: proper Entity.Create + result handling)
-        if (store.IsRoot && CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup)) {
+        if (store.IsRoot && CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup, _domain, _analysis)) {
             // No member means no body: binding an undeclared record is a compile error (#641).
             var dtoParam = HasCreateDto(entity) ? new Parameter("dto", new TypeReference($"{entity.Name}Dto")) : null;
             AppendCreateCallStatements(statements, entity, dtoParam, dbParam, route, key);
@@ -130,8 +131,12 @@ public sealed partial class MinimalApiGenerator {
     /// scalar member refuses the route too (two DTO members of one name).
     /// </summary>
     internal static bool CreatesDirectly(IEnumerable<Entity> entities, Entity entity, IReadOnlyList<CreateSlot> slots,
-        IReadOnlyDictionary<string, StorageEntity> storage) {
+        IReadOnlyDictionary<string, StorageEntity> storage, Domain domain, AnalysisResult analysis) {
         if (entity.Properties.Any(p => entities.Any(e => string.Equals(e.Name, p.Type.TypeName, StringComparison.Ordinal))))
+            return false;
+        // #1596: a child whose factory attaches into an owning parent collection is internal and created only
+        // through the owning aggregate's declared action; it gets no direct POST route.
+        if (EntityStructureFacts.CreatesIntoParentCollection(entity, domain, analysis))
             return false;
         var scalarNames = slots.Where(s => s is { Shape: CreateSlotShape.Scalar, Kind: CreateSlotKind.Required })
             .Select(s => s.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);

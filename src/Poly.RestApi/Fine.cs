@@ -223,29 +223,17 @@ internal class Fine : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __FineSnapshotState(this.Amount, this.Reason, this.DateIssued, this.Paid, this.Patron, this.CurrentStage, (this._patronFinesResolvedSubscribers == null ? null : new List<Library.Patron>(this._patronFinesResolvedSubscribers)), this._notifyDepth);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[8];
-        __state[0] = this.Amount;
-        __state[1] = this.Reason;
-        __state[2] = this.DateIssued;
-        __state[3] = this.Paid;
-        __state[4] = this.Patron;
-        __state[5] = this.CurrentStage;
-        __state[6] = (this._patronFinesResolvedSubscribers == null ? null : new List<Library.Patron>(this._patronFinesResolvedSubscribers));
-        __state[7] = this._notifyDepth;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Amount = (long)__saved[0]!;
-        this.Reason = (string)__saved[1]!;
-        this.DateIssued = (DateTime)__saved[2]!;
-        this.Paid = (bool?)__saved[3];
-        this.Patron = (Library.Patron?)__saved[4];
-        this.CurrentStage = (FineStage)__saved[5]!;
-        if (__saved[6] == null)
+        __FineSnapshotState __state = (__FineSnapshotState)state;
+        this.Amount = __state.Slot0;
+        this.Reason = __state.Slot1;
+        this.DateIssued = __state.Slot2;
+        this.Paid = __state.Slot3;
+        this.Patron = __state.Slot4;
+        this.CurrentStage = __state.Slot5;
+        if (__state.Slot6 == null)
         {
             this._patronFinesResolvedSubscribers = null;
         }
@@ -256,11 +244,13 @@ internal class Fine : IActionScoped
                 this._patronFinesResolvedSubscribers = new List<Library.Patron>();
             }
             this._patronFinesResolvedSubscribers.Clear();
-            foreach (var __item6 in (List<Library.Patron>)__saved[6]!)
+            foreach (var __item in __state.Slot6!)
             {
-                this._patronFinesResolvedSubscribers.Add(__item6);
+                this._patronFinesResolvedSubscribers.Add(__item);
             }
         }
-        this._notifyDepth = (int)__saved[7]!;
+        this._notifyDepth = __state.Slot7;
     }
+    private sealed record __FineSnapshotState(long Slot0, string Slot1, DateTime Slot2, bool? Slot3, Library.Patron? Slot4, FineStage Slot5, List<Library.Patron>? Slot6, int Slot7);
+
 }

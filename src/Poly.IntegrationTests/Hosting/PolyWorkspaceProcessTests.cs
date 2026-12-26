@@ -458,7 +458,7 @@ public class PolyWorkspaceProcessTests {
                     }
                     var proposal = Proposal.Create("p1");
                     if (!proposal.IsSuccess) return 3;
-                    var feed = DocumentFeed.Create("f1", 0);
+                    var feed = DocumentFeed.Create("f1");
                     if (!feed.IsSuccess) return 4;
 
                     // #1545: producer event -> generated dispatcher -> bound consumer handler action.
@@ -492,7 +492,7 @@ public class PolyWorkspaceProcessTests {
                     // action calls it through the injected IBillingOperations port.
                     var entitlement = Entitlement.Create("e1", 10);
                     if (!entitlement.IsSuccess) return 7;
-                    var quota = Quota.Create("q1", 0);
+                    var quota = Quota.Create("q1");
                     if (!quota.IsSuccess) return 8;
                     var request = new UsageCharge { Meter = Meter.Documents, Quantity = 3 };
                     var provider = new BillingOperationsAdapter(new WorkspaceExecutionContext(), entitlement.Value!);
@@ -505,7 +505,7 @@ public class PolyWorkspaceProcessTests {
                     quota.Value!.BillingOperations = provider;
                     if (!quota.Value.Check(request).IsSuccess) return 10;
                     if (quota.Value.LastLimit != 5) return 11;
-                    var unwired = Quota.Create("q2", 0);
+                    var unwired = Quota.Create("q2");
                     if (!unwired.IsSuccess) return 18;
                     var missingHandler = unwired.Value!.Check(request);
                     if (missingHandler.IsSuccess || missingHandler.Error?.Kind != DomainFailureKind.MissingHandler) return 19;

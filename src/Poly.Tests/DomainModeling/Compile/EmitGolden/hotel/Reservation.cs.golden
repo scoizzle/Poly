@@ -681,41 +681,21 @@ internal class Reservation : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __ReservationSnapshotState(this.PartySize, this.Nights, this.NightlyRate, this.MaxOccupancy, this.CheckInDate, this.CheckOutDate, this.Folio, this.Guest, this.Room, this.CurrentStage, (this._roomStaysInHouseSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysInHouseSubscribers)), (this._roomStaysDepartedSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysDepartedSubscribers)), (this._roomStaysCancelledSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysCancelledSubscribers)), (this._roomStaysNoShowSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysNoShowSubscribers)), (this._guestReservationsDepartedSubscribers == null ? null : new List<Hotel.Guest>(this._guestReservationsDepartedSubscribers)), this._notifyDepth);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[16];
-        __state[0] = this.PartySize;
-        __state[1] = this.Nights;
-        __state[2] = this.NightlyRate;
-        __state[3] = this.MaxOccupancy;
-        __state[4] = this.CheckInDate;
-        __state[5] = this.CheckOutDate;
-        __state[6] = this.Folio;
-        __state[7] = this.Guest;
-        __state[8] = this.Room;
-        __state[9] = this.CurrentStage;
-        __state[10] = (this._roomStaysInHouseSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysInHouseSubscribers));
-        __state[11] = (this._roomStaysDepartedSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysDepartedSubscribers));
-        __state[12] = (this._roomStaysCancelledSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysCancelledSubscribers));
-        __state[13] = (this._roomStaysNoShowSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysNoShowSubscribers));
-        __state[14] = (this._guestReservationsDepartedSubscribers == null ? null : new List<Hotel.Guest>(this._guestReservationsDepartedSubscribers));
-        __state[15] = this._notifyDepth;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.PartySize = (long)__saved[0]!;
-        this.Nights = (long)__saved[1]!;
-        this.NightlyRate = (decimal)__saved[2]!;
-        this.MaxOccupancy = (long)__saved[3]!;
-        this.CheckInDate = (DateOnly)__saved[4]!;
-        this.CheckOutDate = (DateOnly)__saved[5]!;
-        this.Folio = (Hotel.Folio?)__saved[6];
-        this.Guest = (Hotel.Guest?)__saved[7];
-        this.Room = (Hotel.Room?)__saved[8];
-        this.CurrentStage = (ReservationStage)__saved[9]!;
-        if (__saved[10] == null)
+        __ReservationSnapshotState __state = (__ReservationSnapshotState)state;
+        this.PartySize = __state.Slot0;
+        this.Nights = __state.Slot1;
+        this.NightlyRate = __state.Slot2;
+        this.MaxOccupancy = __state.Slot3;
+        this.CheckInDate = __state.Slot4;
+        this.CheckOutDate = __state.Slot5;
+        this.Folio = __state.Slot6;
+        this.Guest = __state.Slot7;
+        this.Room = __state.Slot8;
+        this.CurrentStage = __state.Slot9;
+        if (__state.Slot10 == null)
         {
             this._roomStaysInHouseSubscribers = null;
         }
@@ -726,12 +706,12 @@ internal class Reservation : IActionScoped
                 this._roomStaysInHouseSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysInHouseSubscribers.Clear();
-            foreach (var __item10 in (List<Hotel.Room>)__saved[10]!)
+            foreach (var __item in __state.Slot10!)
             {
-                this._roomStaysInHouseSubscribers.Add(__item10);
+                this._roomStaysInHouseSubscribers.Add(__item);
             }
         }
-        if (__saved[11] == null)
+        if (__state.Slot11 == null)
         {
             this._roomStaysDepartedSubscribers = null;
         }
@@ -742,12 +722,12 @@ internal class Reservation : IActionScoped
                 this._roomStaysDepartedSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysDepartedSubscribers.Clear();
-            foreach (var __item11 in (List<Hotel.Room>)__saved[11]!)
+            foreach (var __item in __state.Slot11!)
             {
-                this._roomStaysDepartedSubscribers.Add(__item11);
+                this._roomStaysDepartedSubscribers.Add(__item);
             }
         }
-        if (__saved[12] == null)
+        if (__state.Slot12 == null)
         {
             this._roomStaysCancelledSubscribers = null;
         }
@@ -758,12 +738,12 @@ internal class Reservation : IActionScoped
                 this._roomStaysCancelledSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysCancelledSubscribers.Clear();
-            foreach (var __item12 in (List<Hotel.Room>)__saved[12]!)
+            foreach (var __item in __state.Slot12!)
             {
-                this._roomStaysCancelledSubscribers.Add(__item12);
+                this._roomStaysCancelledSubscribers.Add(__item);
             }
         }
-        if (__saved[13] == null)
+        if (__state.Slot13 == null)
         {
             this._roomStaysNoShowSubscribers = null;
         }
@@ -774,12 +754,12 @@ internal class Reservation : IActionScoped
                 this._roomStaysNoShowSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysNoShowSubscribers.Clear();
-            foreach (var __item13 in (List<Hotel.Room>)__saved[13]!)
+            foreach (var __item in __state.Slot13!)
             {
-                this._roomStaysNoShowSubscribers.Add(__item13);
+                this._roomStaysNoShowSubscribers.Add(__item);
             }
         }
-        if (__saved[14] == null)
+        if (__state.Slot14 == null)
         {
             this._guestReservationsDepartedSubscribers = null;
         }
@@ -790,11 +770,13 @@ internal class Reservation : IActionScoped
                 this._guestReservationsDepartedSubscribers = new List<Hotel.Guest>();
             }
             this._guestReservationsDepartedSubscribers.Clear();
-            foreach (var __item14 in (List<Hotel.Guest>)__saved[14]!)
+            foreach (var __item in __state.Slot14!)
             {
-                this._guestReservationsDepartedSubscribers.Add(__item14);
+                this._guestReservationsDepartedSubscribers.Add(__item);
             }
         }
-        this._notifyDepth = (int)__saved[15]!;
+        this._notifyDepth = __state.Slot15;
     }
+    private sealed record __ReservationSnapshotState(long Slot0, long Slot1, decimal Slot2, long Slot3, DateOnly Slot4, DateOnly Slot5, Hotel.Folio? Slot6, Hotel.Guest? Slot7, Hotel.Room? Slot8, ReservationStage Slot9, List<Hotel.Room>? Slot10, List<Hotel.Room>? Slot11, List<Hotel.Room>? Slot12, List<Hotel.Room>? Slot13, List<Hotel.Guest>? Slot14, int Slot15);
+
 }

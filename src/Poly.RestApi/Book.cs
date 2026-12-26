@@ -102,24 +102,17 @@ internal class Book : IActionScoped
         ActionScope.Record(db, "Library.Book", "ISBN", __isbn);
         return DomainResult<Book>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __BookSnapshotState(this.Title, this.Author, this.ISBN, this.Pages, this.Genre);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[5];
-        __state[0] = this.Title;
-        __state[1] = this.Author;
-        __state[2] = this.ISBN;
-        __state[3] = this.Pages;
-        __state[4] = this.Genre;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Title = (string)__saved[0]!;
-        this.Author = (string)__saved[1]!;
-        this.ISBN = (string)__saved[2]!;
-        this.Pages = (long)__saved[3]!;
-        this.Genre = (Library.Genre)__saved[4]!;
+        __BookSnapshotState __state = (__BookSnapshotState)state;
+        this.Title = __state.Slot0;
+        this.Author = __state.Slot1;
+        this.ISBN = __state.Slot2;
+        this.Pages = __state.Slot3;
+        this.Genre = __state.Slot4;
     }
     public static bool ExistsWithISBN(IStoragePort db, string isbn) => ActionScope.Exists(db, "Library.Book", "ISBN", isbn);
+    private sealed record __BookSnapshotState(string Slot0, string Slot1, string Slot2, long Slot3, Library.Genre Slot4);
+
 }

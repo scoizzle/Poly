@@ -18,7 +18,7 @@ public sealed partial class MinimalApiGenerator {
     private HashSet<string> ComputeActionDtoCollisions() {
         var reserved = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entity in _entities) {
-            if (!GetStorageEntity(entity).IsRoot || !CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup)) continue;
+            if (!GetStorageEntity(entity).IsRoot || !CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup, _domain, _analysis)) continue;
             if (!HasCreateDto(entity)) continue;
             reserved.Add($"{entity.Name}Dto");
         }
@@ -184,7 +184,7 @@ public sealed partial class MinimalApiGenerator {
         var linkSlots = GetRequiredLinkSlots(entity);
 
         if (!HasCreateDto(entity)) return;
-        if (!GetStorageEntity(entity).IsRoot || !CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup)) return;
+        if (!GetStorageEntity(entity).IsRoot || !CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup, _domain, _analysis)) return;
 
         // Emit as a record with get/init properties so transport validation attributes
         // attach to properties and the contract stays immutable. Every member is

@@ -163,24 +163,17 @@ internal class Lead : IActionScoped
         ActionScope.Record(db, "Crm.Lead", "Email", __email);
         return DomainResult<Lead>.Success(__created);
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __LeadSnapshotState(this.Name, this.Email, this.Company, this.Account, this.CurrentStage);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[5];
-        __state[0] = this.Name;
-        __state[1] = this.Email;
-        __state[2] = this.Company;
-        __state[3] = this.Account;
-        __state[4] = this.CurrentStage;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Name = (string)__saved[0]!;
-        this.Email = (string)__saved[1]!;
-        this.Company = (string)__saved[2]!;
-        this.Account = (Crm.Account?)__saved[3];
-        this.CurrentStage = (LeadStage)__saved[4]!;
+        __LeadSnapshotState __state = (__LeadSnapshotState)state;
+        this.Name = __state.Slot0;
+        this.Email = __state.Slot1;
+        this.Company = __state.Slot2;
+        this.Account = __state.Slot3;
+        this.CurrentStage = __state.Slot4;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Crm.Lead", "Email", email);
+    private sealed record __LeadSnapshotState(string Slot0, string Slot1, string Slot2, Crm.Account? Slot3, LeadStage Slot4);
+
 }

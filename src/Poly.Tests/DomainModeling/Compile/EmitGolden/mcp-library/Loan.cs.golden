@@ -213,25 +213,15 @@ internal class Loan : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    public object __Snapshot()
+    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Amount, this.Book, this.Patron, this.CurrentStage, (this._patronLoansOverdueSubscribers == null ? null : new List<Library.Patron>(this._patronLoansOverdueSubscribers)), this._notifyDepth);
+    void IActionScoped.__Restore(object state)
     {
-        var __state = new object?[6];
-        __state[0] = this.Amount;
-        __state[1] = this.Book;
-        __state[2] = this.Patron;
-        __state[3] = this.CurrentStage;
-        __state[4] = (this._patronLoansOverdueSubscribers == null ? null : new List<Library.Patron>(this._patronLoansOverdueSubscribers));
-        __state[5] = this._notifyDepth;
-        return __state;
-    }
-    public void __Restore(object state)
-    {
-        var __saved = (object?[])state;
-        this.Amount = (long)__saved[0]!;
-        this.Book = (Library.Book?)__saved[1];
-        this.Patron = (Library.Patron?)__saved[2];
-        this.CurrentStage = (LoanStage)__saved[3]!;
-        if (__saved[4] == null)
+        __LoanSnapshotState __state = (__LoanSnapshotState)state;
+        this.Amount = __state.Slot0;
+        this.Book = __state.Slot1;
+        this.Patron = __state.Slot2;
+        this.CurrentStage = __state.Slot3;
+        if (__state.Slot4 == null)
         {
             this._patronLoansOverdueSubscribers = null;
         }
@@ -242,11 +232,13 @@ internal class Loan : IActionScoped
                 this._patronLoansOverdueSubscribers = new List<Library.Patron>();
             }
             this._patronLoansOverdueSubscribers.Clear();
-            foreach (var __item4 in (List<Library.Patron>)__saved[4]!)
+            foreach (var __item in __state.Slot4!)
             {
-                this._patronLoansOverdueSubscribers.Add(__item4);
+                this._patronLoansOverdueSubscribers.Add(__item);
             }
         }
-        this._notifyDepth = (int)__saved[5]!;
+        this._notifyDepth = __state.Slot5;
     }
+    private sealed record __LoanSnapshotState(long Slot0, Library.Book? Slot1, Library.Patron? Slot2, LoanStage Slot3, List<Library.Patron>? Slot4, int Slot5);
+
 }

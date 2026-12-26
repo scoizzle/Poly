@@ -144,9 +144,16 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Section'.", "Section.Close", "Open"));
         }
-        if (!this.HasInstructor())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Close' blocked by policy 'HasInstructor'.", "Section.Close", "HasInstructor"));
+            var policyResult = this.__ResultOfHasInstructor();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Section.Close", "HasInstructor"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Close' blocked by policy 'HasInstructor'.", "Section.Close", "HasInstructor"));
+            }
         }
         this.CurrentStage = SectionStage.Closed;
         return DomainResult.Success();
@@ -219,9 +226,16 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'StaffLeave' requires stage 'Open' on entity 'Section'.", "Section.StaffLeave", "Open"));
         }
-        if (!this.HasInstructor())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor"));
+            var policyResult = this.__ResultOfHasInstructor();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Section.StaffLeave", "HasInstructor"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor"));
+            }
         }
         if (this.Instructor == null)
         {
@@ -267,9 +281,24 @@ internal class Section : Poly.Runtime.IActionScoped
         this.CurrentStage = SectionStage.Open;
         return DomainResult.Success();
     }
-    public bool AtCap() => this.SeatsTaken >= this.Cap;
-    public bool HasInstructor() => this.Instructor != null;
-    public bool HasWaiters() => this.Waitlist.Count > 0;
+    internal DomainResult<bool> __ResultOfAtCap() => DomainResult<bool>.Success(this.SeatsTaken >= this.Cap);
+    public bool AtCap()
+    {
+        var result = this.__ResultOfAtCap();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasInstructor() => DomainResult<bool>.Success(this.Instructor != null);
+    public bool HasInstructor()
+    {
+        var result = this.__ResultOfHasInstructor();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasWaiters() => DomainResult<bool>.Success(this.Waitlist.Count > 0);
+    public bool HasWaiters()
+    {
+        var result = this.__ResultOfHasWaiters();
+        return result.IsSuccess && result.Value;
+    }
     internal DomainResult WhenEachEnrollmentRegistered()
     {
         Poly.Runtime.ActionScope.Touch(this);

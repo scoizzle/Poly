@@ -558,6 +558,32 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(loan.Bag["Reviewer"]).IsNull();
     }
 
+    private const string RequiredInverse = """
+        domain RequiredInverse
+        Parent: entity {
+          Name: Text
+          children: many Child
+        }
+        Child: entity {
+          Name: Text
+          parent: Parent via children
+        }
+        """;
+
+    [Test]
+    public async Task Unlink_CollectionWhosePairedInverseIsRequiredToOne_IsRefused() {
+        var executor = ExecutorFor(RequiredInverse);
+        var parent = executor.Create("Parent", Values(("Name", "p"))).Instance!;
+        var child = executor.Create("Child", Values(("Name", "c"), ("parent", parent))).Instance!;
+        await Assert.That(ReferenceEquals(child.Bag["Parent"], parent.Bag)).IsTrue();
+
+        var refused = executor.Unlink("children", parent, child);
+
+        await Assert.That(refused.Succeeded).IsFalse();
+        await Assert.That(refused.Error).IsEqualTo(Relationship.RequiredUnlinkViolationMessage("parent"));
+        await Assert.That(ReferenceEquals(child.Bag["Parent"], parent.Bag)).IsTrue();
+    }
+
     private const string Passports = """
         domain Travel
         Profile: entity { Bio: Text }

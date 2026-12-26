@@ -22,9 +22,24 @@ internal class PremiumPatron : Poly.Runtime.IActionScoped
     public long RewardPoints { get; private set; }
     public PremiumTier Tier { get; private set; }
     public bool PriorityAccess { get; private set; }
-    public bool IsLoyal() => this.RewardPoints >= 100L;
-    public bool HasPriority() => this.PriorityAccess;
-    public bool UnlimitedItems() => this.Tier == PremiumTier.Platinum || this.PriorityAccess;
+    internal DomainResult<bool> __ResultOfIsLoyal() => DomainResult<bool>.Success(this.RewardPoints >= 100L);
+    public bool IsLoyal()
+    {
+        var result = this.__ResultOfIsLoyal();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasPriority() => DomainResult<bool>.Success(this.PriorityAccess);
+    public bool HasPriority()
+    {
+        var result = this.__ResultOfHasPriority();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfUnlimitedItems() => DomainResult<bool>.Success(this.Tier == PremiumTier.Platinum || this.PriorityAccess);
+    public bool UnlimitedItems()
+    {
+        var result = this.__ResultOfUnlimitedItems();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<PremiumPatron> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, long? rewardPoints = default, PremiumTier? tier = default, bool? priorityAccess = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

@@ -129,9 +129,24 @@ internal class Patron : Poly.Runtime.IActionScoped
         var __created1 = __create0.Value;
         return DomainResult<Fine>.Success(__created1);
     }
-    public bool HasFines() => this.Fines.Count != 0;
-    public bool HasFineCount() => this.Fines.Count > 0;
-    public bool NoFines() => this.Fines.Count == 0;
+    internal DomainResult<bool> __ResultOfHasFines() => DomainResult<bool>.Success(this.Fines.Count != 0);
+    public bool HasFines()
+    {
+        var result = this.__ResultOfHasFines();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasFineCount() => DomainResult<bool>.Success(this.Fines.Count > 0);
+    public bool HasFineCount()
+    {
+        var result = this.__ResultOfHasFineCount();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfNoFines() => DomainResult<bool>.Success(this.Fines.Count == 0);
+    public bool NoFines()
+    {
+        var result = this.__ResultOfNoFines();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<Patron> Create(string? name = default, IEnumerable<Fine>? fines = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

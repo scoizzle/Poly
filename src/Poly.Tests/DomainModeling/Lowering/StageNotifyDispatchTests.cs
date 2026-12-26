@@ -76,6 +76,8 @@ public class StageNotifyDispatchTests {
         exec.Unlink("widgets", bin, dropped);
         var droppedBag = dropped.Bag;
         await Assert.That(droppedBag.TryGetValue("_binWidgetsActiveSubscribers", out var droppedRegistry) ? droppedRegistry : null).IsNull();
+        await Assert.That(droppedBag.TryGetValue("Bin", out var droppedInverse) ? droppedInverse : null).IsNull()
+            .Because("unlink clears the target's inverse navigation so notify-time resolution cannot resurrect it");
         var keptBag = kept.Bag;
         var keptRegistry = keptBag["_binWidgetsActiveSubscribers"] as System.Collections.IList;
         await Assert.That(keptRegistry).IsNotNull();

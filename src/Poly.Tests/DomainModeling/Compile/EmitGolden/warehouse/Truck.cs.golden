@@ -124,7 +124,12 @@ internal class Truck : Poly.Runtime.IActionScoped
         this.Status = TruckStatus.EnRoute;
         return DomainResult.Success();
     }
-    public bool IsOverloaded() => this.CurrentLoad > this.MaxLoad;
+    internal DomainResult<bool> __ResultOfIsOverloaded() => DomainResult<bool>.Success(this.CurrentLoad > this.MaxLoad);
+    public bool IsOverloaded()
+    {
+        var result = this.__ResultOfIsOverloaded();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<Truck> Create(Poly.Runtime.IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default, Warehouse? warehouse = default, IEnumerable<Delivery>? deliveries = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

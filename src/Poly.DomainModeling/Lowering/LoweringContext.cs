@@ -145,4 +145,12 @@ public sealed record LoweringContext(
     /// <summary>Analysis path-root metadata inherited by synthesized lowering nodes (a path comparison's
     /// normalized left path), keyed by the synthesized node. Shared across nested passes.</summary>
     internal Dictionary<Node, PathRootMetadata>? PathMetadataOverrides { get; init; }
+
+    /// <summary>The authored guard text when lowering an inline action guard. An arithmetic failure inside
+    /// the guard carries this as <c>DomainFailure.Guard</c>, the same field a policy refusal carries.</summary>
+    internal string? ActiveGuard { get; init; }
+
+    /// <summary>True for a <c>bool</c> policy predicate body, which has no result channel. An arithmetic
+    /// failure answers <c>false</c> (the predicate is not satisfied) instead of throwing out of the method.</summary>
+    internal bool BoolPredicateFailsClosed { get; init; }
 }

@@ -143,9 +143,16 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     private DomainResult<Loan> __BodyOfCheckOut(Book book)
     {
-        if (!this.GoodStanding())
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
+            var policyResult = this.__ResultOfGoodStanding();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Patron.CheckOut", "GoodStanding"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
+            }
         }
         var __create0 = this.CreateLoans(book);
         if (!__create0.IsSuccess)
@@ -155,7 +162,12 @@ internal class Patron : Poly.Runtime.IActionScoped
         var __created1 = __create0.Value;
         return DomainResult<Loan>.Success(__created1);
     }
-    public bool GoodStanding() => this.Status == "Active";
+    internal DomainResult<bool> __ResultOfGoodStanding() => DomainResult<bool>.Success(this.Status == "Active");
+    public bool GoodStanding()
+    {
+        var result = this.__ResultOfGoodStanding();
+        return result.IsSuccess && result.Value;
+    }
     internal DomainResult WhenEachLoanOverdue(Loan loan)
     {
         Poly.Runtime.ActionScope.Touch(this);

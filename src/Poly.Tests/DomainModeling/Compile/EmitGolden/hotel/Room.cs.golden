@@ -96,9 +96,16 @@ internal class Room : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'TakeOutOfService' requires stage 'InService' on entity 'Room'.", "Room.TakeOutOfService", "InService"));
         }
-        if (!this.IsVacant())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'TakeOutOfService' blocked by policy 'IsVacant'.", "Room.TakeOutOfService", "IsVacant"));
+            var policyResult = this.__ResultOfIsVacant();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Room.TakeOutOfService", "IsVacant"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'TakeOutOfService' blocked by policy 'IsVacant'.", "Room.TakeOutOfService", "IsVacant"));
+            }
         }
         this.Offline = true;
         this.CurrentStage = RoomStage.OutOfService;
@@ -171,8 +178,18 @@ internal class Room : Poly.Runtime.IActionScoped
         this.CurrentStage = RoomStage.InService;
         return DomainResult.Success();
     }
-    public bool IsVacant() => !this.Occupied;
-    public bool IsReady() => !this.Occupied && !this.Dirty && !this.Offline;
+    internal DomainResult<bool> __ResultOfIsVacant() => DomainResult<bool>.Success(!this.Occupied);
+    public bool IsVacant()
+    {
+        var result = this.__ResultOfIsVacant();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfIsReady() => DomainResult<bool>.Success(!this.Occupied && !this.Dirty && !this.Offline);
+    public bool IsReady()
+    {
+        var result = this.__ResultOfIsReady();
+        return result.IsSuccess && result.Value;
+    }
     internal DomainResult WhenEachReservationInHouse()
     {
         Poly.Runtime.ActionScope.Touch(this);

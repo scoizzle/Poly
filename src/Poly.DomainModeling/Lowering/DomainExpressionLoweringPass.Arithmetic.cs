@@ -116,13 +116,14 @@ public sealed partial class DomainExpressionLoweringPass {
     }
 
     /// <summary>
-    /// #624: domain Number (<c>long</c>) and Decimal <c>+ - *</c> fail closed on overflow instead of
+    /// #624/#1549: domain Number (<c>long</c>) and Decimal <c>+ - *</c> fail closed on overflow instead of
     /// wrapping (Number) or throwing a raw <see cref="OverflowException"/> (Decimal). A provably safe
     /// constant expression or an identity such as <c>x + 0</c>, <c>x * 1</c> or <c>x * 0</c> keeps the
     /// plain operation. Otherwise each operand is evaluated once into a fresh local, the shared
     /// <c>Poly.Runtime.ArithmeticOverflow</c> predicate guards the result before the consuming statement,
     /// and the guard returns <see cref="FailureKind.Arithmetic"/> through <see cref="FailureLowering"/>
-    /// (or throws <see cref="OverflowException"/> in a body with no result channel, as policy does).
+    /// (a <c>bool</c> policy predicate answers <c>false</c>; every other body fails closed by returning a
+    /// <c>DomainResult</c> failure).
     /// </summary>
     private LoweredExpression LowerCheckedArithmetic(
         DomainExpression node, LoweredExpression left, LoweredExpression right,
@@ -395,7 +396,9 @@ public sealed partial class DomainExpressionLoweringPass {
     private Node Failure(string message, string exceptionTypeName) {
         if (_context.ActionResultType is { } resultType)
             return FailureLowering.Return(resultType, new FailureLowering.Spec(
-                FailureKind.Arithmetic, new Constant(message), ElementPath));
+                FailureKind.Arithmetic, new Constant(message), ElementPath, _context.ActiveGuard));
+        if (_context.BoolPredicateFailsClosed)
+            return new Return(new Constant(false));
         var exceptionType = exceptionTypeName == nameof(OverflowException)
             ? TypeReference.To(typeof(OverflowException))
             : TypeReference.To(typeof(DivideByZeroException));

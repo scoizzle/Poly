@@ -37,15 +37,23 @@ public sealed partial class DbContextGenerator {
         // provider's unbounded type (nvarchar(max)) and stay on the column, so the unique index EF builds
         // for it is invalid (SQL Server error 1919); a length-bounded Text therefore leaves the type to EF,
         // which derives nvarchar(n) from the max length (#590). An unbounded Text keeps its mapped type.
+        // Provider-neutral persistence (#1551) leaves primitive column types to EF and the host provider;
+        // only an author-declared column("name", "TYPE") pins a SQL type there.
         var columnType = col.ColumnType;
+        var emitsColumnType = !_dialect.IsProviderNeutral || col.IsColumnTypeDeclared;
         var derivesTypeFromLength = !col.IsColumnTypeDeclared
             && col.MaxLength is not null
             && col.DomainType is "Text" or "String";
-        if (!derivesTypeFromLength) {
+        if (emitsColumnType && !derivesTypeFromLength) {
             chain = new Invoke(
                 new Member(chain, "HasColumnType"),
                 new Constant(columnType)
             );
+        }
+        if (_dialect.IsProviderNeutral && string.Equals(col.ClrTypeName, "decimal", StringComparison.Ordinal)) {
+            // #1551: EF's default SQL Server precision is decimal(18,2), which truncates domain
+            // Decimal values; pin the wide precision/settings EF's relational providers understand.
+            chain = new Invoke(new Member(chain, "HasPrecision"), new Constant(38), new Constant(28));
         }
         if (col.IsEnum) {
             chain = new Invoke(new Member(chain, "HasConversion")) {
@@ -56,7 +64,10 @@ public sealed partial class DbContextGenerator {
             chain = new Invoke(new Member(chain, "HasConversion"),
                 UtcToStore(col.IsRequired), UtcFromStore(col.IsRequired));
         }
-        else if (_dialect.UsesTicksForDuration(col)) {
+        else if (_dialect.UsesTicksForDuration(col)
+            || (_dialect.IsProviderNeutral && string.Equals(col.ClrTypeName, "TimeSpan", StringComparison.Ordinal))) {
+            // Provider-neutral Duration stores ticks as long so no provider maps TimeSpan to a
+            // 24-hour time column (#1551); vendor dialects select this through their type maps.
             chain = new Invoke(new Member(chain, "HasConversion"),
                 TicksToStore(col.IsRequired), TicksFromStore(col.IsRequired));
         }
@@ -92,21 +103,20 @@ public sealed partial class DbContextGenerator {
     private static Node UtcToStore(bool nonNullable) {
         var v = new Parameter("v");
         var value = nonNullable ? (Node)v : new Member(v, "Value");
-        Node asUtc = new Conditional(
-            new Equal(new Member(value, "Kind"), new Member(new TypeReference("DateTimeKind"), "Local")),
-            new Invoke(new Member(value, "ToUniversalTime")),
-            new Invoke(new Member(new TypeReference("DateTime"), "SpecifyKind"),
-                value, Utc()));
-        return new Lambda([v], nonNullable ? asUtc : WhenPresent(v, asUtc));
+        return new Lambda([v], nonNullable ? ToUtc(value) : WhenPresent(v, ToUtc(value)));
     }
 
     /// <summary>The other half of <see cref="UtcToStore"/>: the value a stored <c>DateTime</c> column reads as.</summary>
     private static Node UtcFromStore(bool nonNullable) {
         var v = new Parameter("v");
-        Node asUtc = new Invoke(new Member(new TypeReference("DateTime"), "SpecifyKind"),
-            nonNullable ? (Node)v : new Member(v, "Value"), Utc());
-        return new Lambda([v], nonNullable ? asUtc : WhenPresent(v, asUtc));
+        var value = nonNullable ? (Node)v : new Member(v, "Value");
+        return new Lambda([v], nonNullable ? ToUtc(value) : WhenPresent(v, ToUtc(value)));
     }
+
+    /// <summary>The one UTC normalizer (#1550/#937): Local becomes its UTC instant; Unspecified is the UTC
+    /// clock (Kind fixed without shifting ticks); Utc is unchanged.</summary>
+    private static Node ToUtc(Node value) =>
+        new Invoke(new Member(new TypeReference("Poly.Runtime.DateTimeInstant"), "ToUtc"), value);
 
     /// <summary><c>v == null ? (DateTime?)null : <paramref name="whenPresent"/></c> — an optional column's converter.
     /// The cast is what types the converter's provider side as <c>DateTime?</c>; an untyped <c>null</c> arm leaves the
@@ -115,8 +125,6 @@ public sealed partial class DbContextGenerator {
         new Conditional(new Equal(v, new Constant(null!)),
             new TypeCast(new Constant(null!), new OptionalTypeReference(new TypeReference("DateTime"))),
             whenPresent);
-
-    private static Node Utc() => new Member(new TypeReference("DateTimeKind"), "Utc");
 
     /// <summary>A <c>bigint</c> Duration column stores <see cref="TimeSpan"/> ticks: the full signed range,
     /// including values outside a 24-hour SQL <c>time</c>.</summary>

@@ -159,6 +159,19 @@ public sealed partial class DomainModuleLowering {
                     new Member(
                         new Member(new ThisReference(), fieldName), "Add"),
                     [local]));
+                // A collection create-in over a two-collection (many-to-many) pair wires the child's
+                // inverse collection too, so notify-time resolution and EF see the same graph (#1556/#560).
+                var inverseCollection = FindInverseCollectionInfo(targetEntity, entity.Name, rel).Unique;
+                if (inverseCollection is not null) {
+                    var attach = new Variable("__attach");
+                    locals.Add(attach);
+                    bodyNodes.Add(new Assignment(attach, new Invoke(
+                        new Member(local, $"Attach{ToPascalCase(inverseCollection.Name)}"),
+                        [new ThisReference()])));
+                    bodyNodes.Add(new IfStatement(
+                        new Syntactic.Not(new Member(attach, "IsSuccess")),
+                        new Block([FailureLowering.Propagate(createResultType, attach)])));
+                }
             }
             else {
                 bodyNodes.Add(new Assignment(

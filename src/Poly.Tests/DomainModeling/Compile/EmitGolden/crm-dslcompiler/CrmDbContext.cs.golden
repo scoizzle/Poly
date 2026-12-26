@@ -4,7 +4,10 @@
 
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
 
 namespace Crm;
 
@@ -214,11 +217,7 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
         modelBuilder.Entity<QuoteLine>().HasOne(e => e.Product).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<QuoteLine>().HasOne(e => e.Quote).WithMany(i => i.Lines).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }
-    public void BumpVersions(object entity)
-    {
-        this.BumpVersionsCore(entity);
-    }
-    private void BumpVersionsCore(object? entity)
+    public void BumpVersions(object? entity = null)
     {
         this.ChangeTracker.DetectChanges();
         foreach (var entry in this.ChangeTracker.Entries())
@@ -235,35 +234,41 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        this.BumpVersionsCore(null);
+        this.BumpVersions();
         return base.SaveChanges(acceptAllChangesOnSuccess);
     }
-    public override System.Threading.Tasks.Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, System.Threading.CancellationToken cancellationToken = default)
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        this.BumpVersionsCore(null);
+        this.BumpVersions();
         return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
     }
-    private void OnEntityTracked(object? sender, Microsoft.EntityFrameworkCore.ChangeTracking.EntityTrackedEventArgs e)
+    private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
     {
-        if (e.Entry.Entity is Account __tracked0)
+        switch (e.Entry.Entity)
         {
-            __tracked0.InitializeSubscriptions();
-        }
-        if (e.Entry.Entity is Opportunity __tracked1)
-        {
-            if (__tracked1.Account != null)
+            case Account account:
             {
-                __tracked1.RegisterAccountOpportunitiesWonSubscriber(__tracked1.Account);
-                __tracked1.RegisterAccountOpportunitiesProposeSubscriber(__tracked1.Account);
-                __tracked1.RegisterAccountOpportunitiesLostSubscriber(__tracked1.Account);
+                account.InitializeSubscriptions();
             }
-        }
-        if (e.Entry.Entity is Ticket __tracked2)
-        {
-            if (__tracked2.Account != null)
+            break;
+            case Opportunity opportunity:
             {
-                __tracked2.RegisterAccountTicketsClosedSubscriber(__tracked2.Account);
+                if (opportunity.Account != null)
+                {
+                    opportunity.RegisterAccountOpportunitiesWonSubscriber(opportunity.Account);
+                    opportunity.RegisterAccountOpportunitiesProposeSubscriber(opportunity.Account);
+                    opportunity.RegisterAccountOpportunitiesLostSubscriber(opportunity.Account);
+                }
             }
+            break;
+            case Ticket ticket:
+            {
+                if (ticket.Account != null)
+                {
+                    ticket.RegisterAccountTicketsClosedSubscriber(ticket.Account);
+                }
+            }
+            break;
         }
     }
     public bool Exists(string entity, string property, string value)

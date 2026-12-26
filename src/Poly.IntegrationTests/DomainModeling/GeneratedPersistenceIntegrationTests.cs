@@ -78,6 +78,17 @@ public sealed class GeneratedPersistenceIntegrationTests {
         }
         """;
 
+    private const string ProviderNeutralFixture = """
+        domain Limits
+        uses persistence
+        LimitDecision: entity key(Id) {
+          Id: Text unique prefixed("ldec_")
+          domainName: Text length(1, 1024)
+          allowed: Boolean default(false)
+          amount: Number range(0, 100)
+        }
+        """;
+
     private static long LongProperty(object entity, string name) =>
         Convert.ToInt64(GeneratedEntity.Property(entity, name), System.Globalization.CultureInfo.InvariantCulture);
 
@@ -151,6 +162,16 @@ public sealed class GeneratedPersistenceIntegrationTests {
             .Because(string.Join("\n", subscriptions.Take(10)));
         await Assert.That(oneWay.Count).IsEqualTo(0)
             .Because(string.Join("\n", oneWay.Take(10)));
+    }
+
+    [Test]
+    public async Task ProviderNeutralPersistence_EnsureCreatedUnderSqlite() {
+        using var model = EfModel.Create(ProviderNeutralFixture, "LimitsNeutral").EnsureSchema();
+        await Assert.That(model.BuildError).IsNull();
+        var decision = GeneratedEntity.Create(model, "LimitDecision", ("domainName", "tenant-a"), ("amount", 5L));
+        model.Db.Add(decision);
+        await model.Db.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM LimitDecisions")).IsEqualTo("1");
     }
 
     [Test]
@@ -230,6 +251,36 @@ public sealed class GeneratedPersistenceIntegrationTests {
         var persistedDocument = GeneratedEntity.Property(persisted, "Document")!;
         await Assert.That(LongProperty(persistedDocument, "revision")).IsEqualTo(2L);
         await Assert.That(GeneratedEntity.Property(persisted, "CurrentStage")!.ToString()).IsEqualTo("Accepted");
+    }
+
+    /// <summary>#1556: generated C# loaded with AsNoTracking has an empty registry and no tracked hook; the
+    /// inverse navigation resolves the subscriber at notify time and the reaction still fires.</summary>
+    [Test]
+    public async Task NoTrackingLoad_DocumentIncludeProposals_RunsReaction() {
+        using var model = SeedAuthoring(proposals: 1, "AuthoringNoTracking");
+        using var context = model.NewContext();
+        var document = GeneratedEntity.LoadWithIncludeNoTracking(model, context, "Document", "Proposals");
+        var proposal = SingleChild(document, "Proposals");
+        await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+
+        GeneratedEntity.Invoke(model, proposal, "Accept");
+
+        await Assert.That(LongProperty(document, "revision")).IsEqualTo(2L);
+        await Assert.That(TextProperty(document, "lastNote")).IsEqualTo("note-1");
+    }
+
+    [Test]
+    public async Task NoTrackingLoad_ProposalIncludeDocument_RunsReaction() {
+        using var model = SeedAuthoring(proposals: 1, "AuthoringNoTrackingReverse");
+        using var context = model.NewContext();
+        var proposal = GeneratedEntity.LoadWithIncludeNoTracking(model, context, "Proposal", "Document");
+        var document = GeneratedEntity.Property(proposal, "Document")!;
+        await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+
+        GeneratedEntity.Invoke(model, proposal, "Accept");
+
+        await Assert.That(LongProperty(document, "revision")).IsEqualTo(2L);
+        await Assert.That(TextProperty(document, "lastNote")).IsEqualTo("note-1");
     }
 
     [Test]

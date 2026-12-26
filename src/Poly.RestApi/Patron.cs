@@ -174,17 +174,38 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"));
         }
-        if (!this.GoodStanding())
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
+            var policyResult = this.__ResultOfGoodStanding();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Patron.CheckOut", "GoodStanding"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
+            }
         }
-        if (this.AtLimit())
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'AtLimit'.", "Patron.CheckOut", "AtLimit"));
+            var policyResult = this.__ResultOfAtLimit();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Patron.CheckOut", "AtLimit"));
+            }
+            if (policyResult.Value)
+            {
+                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'AtLimit'.", "Patron.CheckOut", "AtLimit"));
+            }
         }
-        if (this.HasFines())
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines"));
+            var policyResult = this.__ResultOfHasFines();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Patron.CheckOut", "HasFines"));
+            }
+            if (policyResult.Value)
+            {
+                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines"));
+            }
         }
         var __arithLeft0 = this.CurrentBorrowCount;
         var __arithRight1 = 1L;
@@ -302,9 +323,16 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
         }
-        if (this.HasOverdueLoans())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
+            var policyResult = this.__ResultOfHasOverdueLoans();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Patron.Reinstate", "HasOverdueLoans"));
+            }
+            if (policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
+            }
         }
         this.Status = PatronStatus.Active;
         this.MaxItems = 5L;
@@ -312,10 +340,25 @@ internal class Patron : Poly.Runtime.IActionScoped
         this.Status = PatronStatus.Active;
         return DomainResult.Success();
     }
-    public bool GoodStanding() => this.Status == PatronStatus.Active;
-    public bool AtLimit() => this.CurrentBorrowCount >= this.MaxItems;
-    public bool HasFines() => this.OutstandingFines > 0L;
-    public bool HasOverdueLoans()
+    internal DomainResult<bool> __ResultOfGoodStanding() => DomainResult<bool>.Success(this.Status == PatronStatus.Active);
+    public bool GoodStanding()
+    {
+        var result = this.__ResultOfGoodStanding();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfAtLimit() => DomainResult<bool>.Success(this.CurrentBorrowCount >= this.MaxItems);
+    public bool AtLimit()
+    {
+        var result = this.__ResultOfAtLimit();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasFines() => DomainResult<bool>.Success(this.OutstandingFines > 0L);
+    public bool HasFines()
+    {
+        var result = this.__ResultOfHasFines();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasOverdueLoans()
     {
         var __any1 = false;
         foreach (var __item0 in this.Loans)
@@ -326,9 +369,19 @@ internal class Patron : Poly.Runtime.IActionScoped
                 break;
             }
         }
-        return __any1;
+        return DomainResult<bool>.Success(__any1);
     }
-    public bool AccountInGoodStanding() => this.Status == PatronStatus.Active && this.OutstandingFines == 0L;
+    public bool HasOverdueLoans()
+    {
+        var result = this.__ResultOfHasOverdueLoans();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfAccountInGoodStanding() => DomainResult<bool>.Success(this.Status == PatronStatus.Active && this.OutstandingFines == 0L);
+    public bool AccountInGoodStanding()
+    {
+        var result = this.__ResultOfAccountInGoodStanding();
+        return result.IsSuccess && result.Value;
+    }
     internal DomainResult WhenEachLoanOverdue()
     {
         Poly.Runtime.ActionScope.Touch(this);

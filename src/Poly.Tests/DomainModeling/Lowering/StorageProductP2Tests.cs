@@ -41,6 +41,7 @@ public class StorageProductP2Tests {
     public async Task KeywordNamedLengthColumn_EmitsQuotedLengthCheck() {
         var result = Compile("""
             domain T
+            uses sqlite
             Item: entity {
               Group: Text length(3, 3)
             }

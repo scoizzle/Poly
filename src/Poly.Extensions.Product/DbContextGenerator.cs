@@ -66,9 +66,13 @@ public sealed partial class DbContextGenerator {
         foreach (var subscriber in _entities) {
             foreach (var subscription in SubscriptionsOf(subscriber)) {
                 var navigation = subscriber.Navigations.FirstOrDefault(n =>
-                    string.Equals(n.Name, subscription.RelationshipName, StringComparison.Ordinal));
-                if (navigation is null || !entitiesByName.TryGetValue(navigation.Target.TypeName, out var target))
-                    continue;
+                    string.Equals(n.Name, subscription.RelationshipName, StringComparison.Ordinal))
+                    ?? throw new InvalidOperationException(
+                        $"Subscription '{subscriber.Name}.{subscription.RelationshipName}' names a navigation the subscriber does not declare.");
+                if (!entitiesByName.TryGetValue(navigation.Target.TypeName, out var target))
+                    throw new InvalidOperationException(
+                        $"Subscription '{subscriber.Name}.{navigation.Name}' targets '{navigation.Target.TypeName}', "
+                        + $"which is not an entity in domain '{domain.Name}'; a cross-library subscription cannot be restored by this DbContext.");
                 var key = (subscriber.Name, navigation.Name, target.Name);
                 if (!groups.TryGetValue(key, out var group)) {
                     group = (subscriber, target, navigation, []);
@@ -178,7 +182,6 @@ public sealed partial class DbContextGenerator {
         var methods = new List<MethodDefinitionNode> {
             onModelCreatingMethod,
             BumpVersionsMethod(),
-            BumpVersionsCoreMethod(),
             SaveChangesMethod(),
             SaveChangesAsyncMethod(),
         };
@@ -187,7 +190,7 @@ public sealed partial class DbContextGenerator {
             methods.Add(trackedMethod);
         var fields = new List<FieldDefinitionNode>();
         foreach (var watcher in _watchers.Where(w => w.TrackedFieldName is not null)) {
-            var setType = new NamedTypeReference("System.Collections.Generic.HashSet",
+            var setType = new NamedTypeReference("HashSet",
                 TypeArguments: [new TypeReference(watcher.Subscriber.Name)]);
             fields.Add(new FieldDefinitionNode(
                 watcher.TrackedFieldName!,
@@ -197,11 +200,19 @@ public sealed partial class DbContextGenerator {
                 AccessModifier: AccessModifier.Private));
         }
         List<Node>? interfaces = null;
-        var usings = new List<string> { "Microsoft.EntityFrameworkCore" };
+        var usings = new List<string> {
+            "Microsoft.EntityFrameworkCore",
+            "System.Threading",
+            "System.Threading.Tasks",
+        };
         // A DateTime column's UTC converter names DateTimeKind, which no other emitted member needs (#937).
         if (_entities.Any(e => _storageLookup.TryGetValue(e.Name, out var store)
                 && store.Columns.Any(c => string.Equals(c.ClrTypeName, "DateTime", StringComparison.Ordinal))))
             usings.Add("System");
+        if (trackedMethod is not null) {
+            usings.Add("Microsoft.EntityFrameworkCore.ChangeTracking");
+            usings.Add("System.Collections.Generic");
+        }
         if (_implementsStoragePort) {
             usings.Add("System.Collections.Generic");
             usings.Add("System.Linq");
@@ -212,6 +223,7 @@ public sealed partial class DbContextGenerator {
             methods.Add(ReleaseMethod());
             interfaces = [new NamedTypeReference("IStoragePort", "Poly.Runtime")];
         }
+        usings = usings.Distinct(StringComparer.Ordinal).ToList();
 
         var contextType = new TypeDefinitionNode(
             _contextName,
@@ -219,7 +231,7 @@ public sealed partial class DbContextGenerator {
             Constructors: [
                 new ConstructorDefinitionNode(
                     Parameters: [optionsParam],
-                    Body: trackedMethod is null ? null : SubscribeTrackedMethod()
+                    Body: trackedMethod is null ? null : SubscribeTrackedHandler()
                 ) {
                     BaseConstructorInvocation = new BaseConstructorInvocationNode(
                         [new Parameter("options")]
@@ -247,35 +259,21 @@ public sealed partial class DbContextGenerator {
     // ── Helpers ────────────────────────────────────────────────
 
     /// <summary>
-    /// <c>BumpVersions(entity)</c>: the optimistic-concurrency step for the HTTP route's own entity, called before
-    /// <c>SaveChanges</c> so two actions on one aggregate serialise on that row even when the action changed none of
-    /// its columns. A modified row is bumped too, as the save override would; the value is always
-    /// <c>OriginalValue + 1</c>, so a second call or the save override that follows is idempotent. A row that lost the
-    /// race updates nothing and EF raises <c>DbUpdateConcurrencyException</c>, which the route answers as 409.
+    /// <c>BumpVersions(object? entity = null)</c>: the optimistic-concurrency step, called by the save overrides with
+    /// no argument and by the HTTP action route with its own entity. It detects changes first, because a
+    /// snapshot-tracked property the action wrote is still reported <c>Unchanged</c> until then. Every modified row's
+    /// token is set to <c>(long)OriginalValue + 1</c>, so calling it twice before a save leaves the same value and a
+    /// sequential save refreshes <c>OriginalValue</c>; a non-null <paramref name="entity"/> also bumps that route
+    /// entity while it is <c>Unchanged</c>, so two actions on one aggregate serialise on that row even when the
+    /// action changed none of its columns. Added rows keep their initial 0 and deleted rows are never bumped. A row
+    /// that lost the race updates nothing and EF raises <c>DbUpdateConcurrencyException</c>, which the route answers
+    /// as 409.
     /// </summary>
     private MethodDefinitionNode BumpVersionsMethod() {
-        var entityParam = new Parameter("entity", TypeReference.To(typeof(object)));
-        return new MethodDefinitionNode(
-            "BumpVersions",
-            new TypeReference("void"),
-            Parameters: [entityParam],
-            Body: new Block([
-                new Invoke(new Member(new ThisReference(), "BumpVersionsCore"), new Parameter("entity")),
-            ]),
-            AccessModifier: AccessModifier.Public);
-    }
-
-    /// <summary>
-    /// <c>BumpVersionsCore(entity)</c>: the shared version bump. It detects changes first, because a snapshot-tracked
-    /// property the action wrote is still reported <c>Unchanged</c> until then. Every modified row's token is set to
-    /// <c>(long)OriginalValue + 1</c>, so calling it twice before a save leaves the same value and a sequential save
-    /// refreshes <c>OriginalValue</c>. A non-null <paramref name="entity"/> also bumps that route entity while it is
-    /// <c>Unchanged</c>. Added rows keep their initial 0 and deleted rows are never bumped.
-    /// </summary>
-    private MethodDefinitionNode BumpVersionsCoreMethod() {
         var entryParam = new Parameter("entry");
         var entityParam = new Parameter("entity",
-            new OptionalTypeReference(TypeReference.To(typeof(object))));
+            new OptionalTypeReference(TypeReference.To(typeof(object))),
+            new Constant(null!));
 
         // entry.Property("Version") is the non-generic PropertyEntry (ChangeTracker.Entries() hands out the
         // non-generic EntityEntry), and its value is boxed: a read is an unboxing cast back to long. Built per use,
@@ -296,14 +294,14 @@ public sealed partial class DbContextGenerator {
             new Invoke(new Member(new Member(entryParam, "Metadata"), "FindProperty"), new Constant(_versionProperty)),
             new Constant(null!));
         var routeEntityUnchanged = new Poly.AbstractSyntax.Nodes.And(
-            new Equal(new Member(entryParam, "Entity"), new Parameter("entity")),
+            new Equal(new Member(entryParam, "Entity"), entityParam),
             new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")));
         var bumpThisRow = new Poly.AbstractSyntax.Nodes.Or(
             new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Modified")),
             routeEntityUnchanged);
 
         return new MethodDefinitionNode(
-            "BumpVersionsCore",
+            "BumpVersions",
             new TypeReference("void"),
             Parameters: [entityParam],
             Body: new Block([
@@ -316,7 +314,7 @@ public sealed partial class DbContextGenerator {
                         new IfStatement(bumpThisRow, new Block(bump)),
                     ])),
             ]),
-            AccessModifier: AccessModifier.Private);
+            AccessModifier: AccessModifier.Public);
     }
 
     /// <summary>
@@ -331,7 +329,7 @@ public sealed partial class DbContextGenerator {
             TypeReference.To(typeof(int)),
             Parameters: [acceptParam],
             Body: new Block([
-                new Invoke(new Member(new ThisReference(), "BumpVersionsCore"), new Constant(null!)),
+                new Invoke(new Member(new ThisReference(), "BumpVersions")),
                 new Return(new Invoke(
                     new Member(new BaseConstructorInvocationNode([]), "SaveChanges"),
                     new Parameter("acceptAllChangesOnSuccess"))),
@@ -347,15 +345,15 @@ public sealed partial class DbContextGenerator {
         var acceptParam = new Parameter("acceptAllChangesOnSuccess", TypeReference.To(typeof(bool)));
         var cancellationParam = new Parameter(
             "cancellationToken",
-            new NamedTypeReference("System.Threading.CancellationToken"),
+            new NamedTypeReference("CancellationToken"),
             new Default());
         return new MethodDefinitionNode(
             "SaveChangesAsync",
-            new NamedTypeReference("System.Threading.Tasks.Task",
+            new NamedTypeReference("Task",
                 TypeArguments: [TypeReference.To(typeof(int))]),
             Parameters: [acceptParam, cancellationParam],
             Body: new Block([
-                new Invoke(new Member(new ThisReference(), "BumpVersionsCore"), new Constant(null!)),
+                new Invoke(new Member(new ThisReference(), "BumpVersions")),
                 new Return(new Invoke(
                     new Member(new BaseConstructorInvocationNode([]), "SaveChangesAsync"),
                     new Parameter("acceptAllChangesOnSuccess"),
@@ -367,7 +365,7 @@ public sealed partial class DbContextGenerator {
     /// <summary>
     /// Subscribes the context to <c>ChangeTracker.Tracked</c> from its constructor.
     /// </summary>
-    private static Node SubscribeTrackedMethod() {
+    private static Node SubscribeTrackedHandler() {
         var tracked = new Member(new Variable("ChangeTracker"), "Tracked");
         return new Block([
             new Assignment(
@@ -389,16 +387,14 @@ public sealed partial class DbContextGenerator {
     private MethodDefinitionNode? TrackedSubscriptionsMethod() {
         if (_watchers.Count == 0)
             return null;
-        var statements = new List<Node>();
-        var e = new Variable("e");
-        var trackedIndex = 0;
-        var localIndex = 0;
+        var cases = new List<SwitchCase>();
+        var usedLocals = new HashSet<string>(["e", "sender", "entry"], StringComparer.Ordinal);
         foreach (var tracked in _entities) {
             var isSubscriber = _subscriberNames.Contains(tracked.Name);
             _watchersByTarget.TryGetValue(tracked.Name, out var targetWatchers);
             if (!isSubscriber && targetWatchers is null)
                 continue;
-            var trackedVariable = $"__tracked{trackedIndex++}";
+            var trackedVariable = TrackedLocalName(tracked.Name, usedLocals);
             var branch = new List<Node>();
             if (isSubscriber) {
                 branch.Add(new Invoke(new Member(new Variable(trackedVariable), "InitializeSubscriptions")));
@@ -412,32 +408,44 @@ public sealed partial class DbContextGenerator {
             }
             if (targetWatchers is not null) {
                 foreach (var watcher in targetWatchers)
-                    branch.AddRange(TargetRegistrationNodes(trackedVariable, watcher, ref localIndex));
+                    branch.AddRange(TargetRegistrationNodes(trackedVariable, watcher));
             }
-            var condition = new TypeIs(
-                new Member(new Member(e, "Entry"), "Entity"),
-                new TypeReference(tracked.Name)) {
-                VariableName = trackedVariable,
-            };
-            statements.Add(new IfStatement(condition, new Block(branch)));
+            cases.Add(new SwitchCase(
+                new TypePattern(new TypeReference(tracked.Name), trackedVariable),
+                new Block(branch)));
         }
+        var e = new Variable("e");
         return new MethodDefinitionNode(
             "OnEntityTracked",
             new TypeReference("void"),
             Parameters: [
                 new Parameter("sender", new OptionalTypeReference(TypeReference.To(typeof(object)))),
-                new Parameter("e", new NamedTypeReference("Microsoft.EntityFrameworkCore.ChangeTracking.EntityTrackedEventArgs")),
+                new Parameter("e", new NamedTypeReference("EntityTrackedEventArgs")),
             ],
-            Body: new Block(statements),
+            Body: new Block([
+                new SwitchStatement(
+                    new Member(new Member(e, "Entry"), "Entity"),
+                    cases),
+            ]),
             AccessModifier: AccessModifier.Private);
     }
 
+    private static string TrackedLocalName(string entityName, HashSet<string> used) {
+        var baseName = DomainTypeMapping.ToCamelCase(entityName);
+        if (baseName is "e" or "sender" or "entry" or "value")
+            baseName = "tracked" + entityName;
+        var name = baseName;
+        for (var suffix = 2; !used.Add(name); suffix++)
+            name = baseName + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return name;
+    }
+
     private static List<Node> TargetRegistrationNodes(
-        string trackedVariable, SubscriptionWatcher watcher, ref int localIndex) {
+        string trackedVariable, SubscriptionWatcher watcher) {
         var nodes = new List<Node>();
         if (watcher.InversePropertyName is { } inverseName) {
             if (watcher.InverseIsCollection) {
-                var subscriber = new Variable($"__subscriber{localIndex++}");
+                var subscriber = new Variable("subscriber");
                 var calls = watcher.RegisterMethods
                     .Select(name => (Node)new Invoke(
                         new Member(new Variable(trackedVariable), name),
@@ -462,8 +470,8 @@ public sealed partial class DbContextGenerator {
             }
             return nodes;
         }
-        var oneWaySubscriber = new Variable($"__subscriber{localIndex++}");
-        var linked = new Variable($"__linked{localIndex++}");
+        var oneWaySubscriber = new Variable("subscriber");
+        var linked = new Variable("linked");
         var navigation = DomainTypeMapping.ToPascalCase(watcher.Relationship.Name);
         var registerCalls = watcher.RegisterMethods
             .Select(name => (Node)new Invoke(

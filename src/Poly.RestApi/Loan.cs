@@ -211,15 +211,12 @@ internal class Loan : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Overdue");
                 return DomainResult.Success();
             }
-            if (this._patronLoansOverdueSubscribers != null)
+            if (this.Borrower is { } __subscriber0)
             {
-                foreach (var __sub in this._patronLoansOverdueSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachLoanOverdue();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachLoanOverdue();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -239,15 +236,12 @@ internal class Loan : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Returned");
                 return DomainResult.Success();
             }
-            if (this._patronLoansReturnedSubscribers != null)
+            if (this.Borrower is { } __subscriber0)
             {
-                foreach (var __sub in this._patronLoansReturnedSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachLoanReturned();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachLoanReturned();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }

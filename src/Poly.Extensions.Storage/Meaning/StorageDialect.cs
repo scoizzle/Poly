@@ -56,8 +56,13 @@ public sealed class StorageDialect {
         static column => string.Equals(column.ClrTypeName, "TimeSpan", StringComparison.Ordinal)
             && string.Equals(column.ColumnType, "bigint", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>The default SQLite-compatible dialect for generic persistence and tests.</summary>
-    public static StorageDialect Generic { get; } = new("generic");
+    /// <summary>True for provider-neutral persistence (<c>uses persistence</c> without a vendor library):
+    /// the DbContext omits dialect-specific column types and CHECK constraints, leaving the schema to the
+    /// host's EF provider. A vendor library supplies the concrete dialect.</summary>
+    public bool IsProviderNeutral { get; init; }
+
+    /// <summary>The provider-neutral dialect for generic persistence and tests.</summary>
+    public static StorageDialect Generic { get; } = new("generic") { IsProviderNeutral = true };
 
     /// <summary>Quotes <paramref name="identifier"/> for this dialect.</summary>
     public string QuoteIdentifier(string identifier) {

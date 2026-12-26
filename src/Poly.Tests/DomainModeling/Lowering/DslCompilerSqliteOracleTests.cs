@@ -131,16 +131,16 @@ public class DslCompilerSqliteOracleTests {
     }
 
     [Test]
-    public async Task DslCompiler_GenericPack_EmitsGenericColumnTypesInDbContext() {
+    public async Task DslCompiler_GenericPack_EmitsProviderNeutralDbContext() {
         var compiler = new Compiler(ProductCatalog.Create, ProductCatalog.ImplicitIds);
         var result = compiler.Compile(SampleDomain, CompileMode.Db, DbmsPack.Generic);
         await Assert.That(result.Success).IsTrue();
 
         var db = result.Files!.Single(f => f.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
-        await Assert.That(db).Contains(".HasColumnType(\"varchar\")");
-        await Assert.That(db).Contains(".HasColumnType(\"bigint\")");
-        await Assert.That(db).Contains(".HasColumnType(\"boolean\")");
-        await Assert.That(db).Contains(".HasColumnType(\"timestamp\")");
+        await Assert.That(db).DoesNotContain(".HasColumnType(");
+        await Assert.That(db).DoesNotContain(".HasColumnType(\"varchar\")");
+        await Assert.That(db).DoesNotContain(".HasColumnType(\"boolean\")");
+        await Assert.That(db).Contains(".HasColumnName(\"name\").IsRequired()");
     }
 
     [Test]
@@ -415,7 +415,7 @@ public class DslCompilerSqliteOracleTests {
         var result = compiler.Compile("""
             domain Demo
             Item: entity { Qty: Number range(0, ) }
-            """, CompileMode.All, DbmsPack.Generic);
+            """, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue();
 
         var db = result.Files!.Single(f => f.FileName == "DemoDbContext.cs").Source;

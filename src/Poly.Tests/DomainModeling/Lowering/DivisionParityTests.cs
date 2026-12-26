@@ -138,8 +138,10 @@ public class DivisionParityTests {
         await Assert.That(outcome.State["Before"]).IsEqualTo("99");
     }
 
+    /// <summary>#1549: a bool policy predicate has no result channel, so a guarded arithmetic failure
+    /// (here division by zero) answers <c>false</c> on both hosts instead of throwing out of the method.</summary>
     [Test]
-    public async Task PolicyWithNoResultChannel_ThrowsInsteadOfProducingAValueOnBothHosts() {
+    public async Task PolicyPredicate_DivisionByZeroAnswersFalseOnBothHosts() {
         const string policyDsl = """
             domain DivPolicy
             Acct: entity {
@@ -147,14 +149,14 @@ public class DivisionParityTests {
               Positive: policy { 100 / Q > 0 }
             }
             """;
-        var outcomes = await ParityScenario.FromDsl(policyDsl, "ParityDivPolicyZero",
-                recordedExceptions: ["DivideByZeroException"])
+        var outcomes = await ParityScenario.FromDsl(policyDsl, "ParityDivPolicyZero")
             .AssertAgree(side => {
                 side.Create("Acct", ("Q", 0L));
                 side.EvaluatePolicy("Positive");
             });
-        await Assert.That(outcomes[^1].Success).IsFalse();
-        await Assert.That(outcomes[^1].ExceptionType).IsEqualTo("DivideByZeroException");
+        await Assert.That(outcomes[^1].Success).IsTrue();
+        await Assert.That(outcomes[^1].ExceptionType).IsNull();
+        await Assert.That(outcomes[^1].State["Positive"]).IsEqualTo("False");
     }
 
     [Test]

@@ -73,6 +73,27 @@ public class DbContextSubscriptionRestoreTests {
         }
         """;
 
+    private const string InverseCollectionFixture = """
+        domain Watching
+        uses sqlite
+
+        Document: entity {
+          Revision: Number default(1)
+          proposals: many Proposal
+          Add: action (note: Text) -> Proposal { create in proposals { Note: note } }
+          Open: stage {
+            Close: action { transition to Closed }
+          }
+          Closed: stage { }
+        }
+
+        Proposal: entity {
+          Note: Text optional
+          document: Document via proposals
+          when document Closed { assign Note to "closed" }
+        }
+        """;
+
     private static long LongProperty(object entity, string name) =>
         Convert.ToInt64(GeneratedEntity.Property(entity, name), System.Globalization.CultureInfo.InvariantCulture);
 
@@ -212,6 +233,61 @@ public class DbContextSubscriptionRestoreTests {
         await Assert.That(TextProperty(docB, "lastNote")).IsEqualTo("noteB");
         await Assert.That(LongProperty(docA, "revision")).IsEqualTo(1L);
         await Assert.That(TextProperty(docA, "lastNote")).IsEqualTo("docA");
+    }
+
+    /// <summary>#1556: dispatch over the target's inverse collection resolves the singular subscriber end:
+    /// a no-tracking Document load finds its Proposals through the target collection at notify time.</summary>
+    [Test]
+    public async Task NoTrackingLoad_InverseCollectionSubscribers_NotifyResolvesThroughCollection() {
+        using var model = EfModel.Create(InverseCollectionFixture, "Watching").EnsureSchema();
+        var document = GeneratedEntity.Create(model, "Document");
+        GeneratedEntity.Invoke(model, document, "Add", ("note", "open"));
+        model.Db.Add(document);
+        model.Db.SaveChanges();
+        model.Db.ChangeTracker.Clear();
+
+        using var context = model.NewContext();
+        var loaded = GeneratedEntity.LoadWithIncludeNoTracking(model, context, "Document", "Proposals");
+        var proposal = SingleChild(loaded, "Proposals");
+        await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+
+        GeneratedEntity.Invoke(model, loaded, "Close");
+
+        await Assert.That(TextProperty(proposal, "Note")).IsEqualTo("closed");
+        await Assert.That(GeneratedEntity.Property(loaded, "CurrentStage")!.ToString()).IsEqualTo("Closed");
+    }
+
+    /// <summary>#1556: a no-tracking load never fires <c>ChangeTracker.Tracked</c>, so the registry stays empty;
+    /// the target resolves its subscriber through the inverse navigation at notify time and the reaction fires.</summary>
+    [Test]
+    public async Task NoTrackingForwardLoad_DocumentIncludeProposals_AcceptRunsReaction() {
+        using var model = SeedAuthoring(proposals: 1, "AuthoringNoTrackingForward");
+        using var context = model.NewContext();
+        var document = GeneratedEntity.LoadWithIncludeNoTracking(model, context, "Document", "Proposals");
+        var proposal = SingleChild(document, "Proposals");
+        await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse()
+            .Because("AsNoTracking must not track the loaded graph");
+
+        GeneratedEntity.Invoke(model, proposal, "Accept");
+
+        await Assert.That(LongProperty(document, "revision")).IsEqualTo(2L);
+        await Assert.That(TextProperty(document, "lastNote")).IsEqualTo("note-1");
+    }
+
+    /// <summary>#1556: the reverse no-tracking load resolves subscribers through the target's inverse collection
+    /// when it is the subscriber end that was not tracked.</summary>
+    [Test]
+    public async Task NoTrackingReverseLoad_ProposalIncludeDocument_AcceptRunsReaction() {
+        using var model = SeedAuthoring(proposals: 1, "AuthoringNoTrackingReverse");
+        using var context = model.NewContext();
+        var proposal = GeneratedEntity.LoadWithIncludeNoTracking(model, context, "Proposal", "Document");
+        var document = GeneratedEntity.Property(proposal, "Document")!;
+        await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+
+        GeneratedEntity.Invoke(model, proposal, "Accept");
+
+        await Assert.That(LongProperty(document, "revision")).IsEqualTo(2L);
+        await Assert.That(TextProperty(document, "lastNote")).IsEqualTo("note-1");
     }
 
     [Test]

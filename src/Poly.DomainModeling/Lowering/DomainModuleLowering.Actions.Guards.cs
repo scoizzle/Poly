@@ -49,13 +49,11 @@ public sealed partial class DomainModuleLowering {
             var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
             if (!negated)
                 realName = policy.Name;
-            Node call = new Invoke(new Member(subject, realName));
-            into.Add(new IfStatement(
-                negated ? call : new Syntactic.Not(call),
-                new Block([failureReturn(new FailureLowering.Spec(
-                    FailureKind.Policy,
-                    new Constant($"'{name}' blocked by policy '{realName}'." + (messageSuffix?.Invoke(stage) ?? "")),
-                    $"{entity.Name}.{name}", realName))])));
+            into.Add(PolicyGuardBlock(
+                subject, realName, negated,
+                $"{entity.Name}.{name}",
+                $"'{name}' blocked by policy '{realName}'." + (messageSuffix?.Invoke(stage) ?? ""),
+                failureReturn));
         }
 
         if (policyStageName is not null) {
@@ -85,6 +83,29 @@ public sealed partial class DomainModuleLowering {
                 new Block(stageChecks)));
         }
         return checks;
+    }
+
+    /// <summary>
+    /// One named-policy guard (#1549): evaluate the result-typed policy method, stop with
+    /// <c>FailureKind.Arithmetic</c> and the policy name as Guard when the predicate cannot be evaluated
+    /// (so <c>require not P</c> fails closed too), then refuse with <c>FailureKind.Policy</c> when the
+    /// predicate is false (or true for a negated guard). The local is scoped to this block.
+    /// </summary>
+    private static Node PolicyGuardBlock(
+        Node subject, string policyName, bool negated, string elementPath, string refusalMessage,
+        Func<FailureLowering.Spec, Node> failureReturn) {
+        var result = new Variable("policyResult");
+        var errorMessage = new Member(new NullForgiving(new Member(result, "Error")), "Message");
+        var arithmeticFailure = failureReturn(new FailureLowering.Spec(
+            FailureKind.Arithmetic, errorMessage, elementPath, policyName));
+        var policyFailure = failureReturn(new FailureLowering.Spec(
+            FailureKind.Policy, new Constant(refusalMessage), elementPath, policyName));
+        Node violation = negated ? new Member(result, "Value") : new Syntactic.Not(new Member(result, "Value"));
+        return new Block([
+            new Assignment(result, new Invoke(new Member(subject, PolicyResultMethodName(policyName)))),
+            new IfStatement(new Syntactic.Not(new Member(result, "IsSuccess")), new Block([arithmeticFailure])),
+            new IfStatement(violation, new Block([policyFailure])),
+        ], [result]);
     }
 
     /// <summary>
@@ -172,8 +193,9 @@ public sealed partial class DomainModuleLowering {
         // for a read that has a documented absent value.
         foreach (var policy in action.Policies) {
             if (policy.IsInlineGuard) {
-                var lowered = LowerInlineGuard(policy.Expression, action, entity, domain, analysis, methodNames);
                 var guardText = StructuralExpressionPrinter.PrintExpression(policy.Expression);
+                var lowered = LowerInlineGuard(
+                    policy.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardText);
                 nodes.AddRange(lowered.Statements);
                 locals.AddRange(lowered.Variables);
                 nodes.Add(new IfStatement(
@@ -184,26 +206,14 @@ public sealed partial class DomainModuleLowering {
                         $"{entity.Name}.{action.Name}", guardText))])));
                 continue;
             }
-            if (PolicyNegation.TryGetNegated(policy.Name, out var realName)) {
-                var guardCall = new Invoke(
-                    new Member(new ThisReference(), realName));
-                nodes.Add(new IfStatement(
-                    guardCall,
-                    new Block([FailureReturn(new FailureLowering.Spec(
-                        FailureKind.Policy,
-                        new Constant($"'{action.Name}' blocked by policy '{realName}'."),
-                        $"{entity.Name}.{action.Name}", realName))])));
-            }
-            else {
-                var guardCall = new Invoke(
-                    new Member(new ThisReference(), policy.Name));
-                nodes.Add(new IfStatement(
-                    new Syntactic.Not(guardCall),
-                    new Block([FailureReturn(new FailureLowering.Spec(
-                        FailureKind.Policy,
-                        new Constant($"'{action.Name}' blocked by policy '{policy.Name}'."),
-                        $"{entity.Name}.{action.Name}", policy.Name))])));
-            }
+            var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
+            if (!negated)
+                realName = policy.Name;
+            nodes.Add(PolicyGuardBlock(
+                new ThisReference(), realName, negated,
+                $"{entity.Name}.{action.Name}",
+                $"'{action.Name}' blocked by policy '{realName}'.",
+                FailureReturn));
         }
 
         EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, nodes, FailureReturn);
@@ -364,7 +374,7 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static LoweredExpression LowerInlineGuard(
         DomainExpression expression, Action action, Entity entity, Domain domain, INodeMetadataProvider analysis,
-        LocalNames names) {
+        LocalNames names, Node actionResultType, string guardText) {
         var enumProps = GetEnumPropertyNames(entity, domain, analysis);
         IReadOnlyDictionary<string, Node>? parameterNodes = action.Parameters.Count > 0
             ? action.Parameters.ToDictionary(
@@ -378,13 +388,16 @@ public sealed partial class DomainModuleLowering {
             ActionParameterNames: new HashSet<string>(
                 action.Parameters.Select(p => p.Name), StringComparer.Ordinal),
             EnumPropertyNames: enumProps,
+            ActionName: action.Name,
             NavigationNameResolver: EffectLoweringPass.BuildNavigationNameResolver(entity, domain, analysis),
             IsCollectionNavigation: EffectLoweringPass.BuildIsCollectionNavigation(entity, domain, analysis),
             PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
+            ActionResultType: actionResultType,
             SourceEntityName: entity.Name,
             Names: names) {
             ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis),
-            ParameterEntityTypes = ActionParameterEntityTypes(action, domain)
+            ParameterEntityTypes = ActionParameterEntityTypes(action, domain),
+            ActiveGuard = guardText
         };
         return new DomainExpressionLoweringPass(context).LowerCondition(expression, new ThisReference());
     }

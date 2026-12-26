@@ -194,6 +194,10 @@ public static class ActionScope
         try
         {
             var ambient = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            if (ambient != null && ambient.State == Poly.Runtime.Frame.StateRolledBack)
+            {
+                throw new System.InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
+            }
             if (ambient == null || ambient.State != Poly.Runtime.Frame.StateOpen)
             {
                 var frame = (Poly.Runtime.Frame)new Poly.Runtime.Frame();
@@ -320,6 +324,10 @@ public static class ActionScope
             var frame = (Poly.Runtime.Frame)Poly.Runtime.ActionScope.Resolve(token);
             if (frame.State == Poly.Runtime.Frame.StateRolledBack)
             {
+                if (token.ScopeId == 0)
+                {
+                    Poly.Runtime.ActionScope.Close(frame);
+                }
                 return;
             }
             if (frame.State == Poly.Runtime.Frame.StateCommitted)
@@ -345,7 +353,10 @@ public static class ActionScope
             frame.Snapshots.Clear();
             frame.TouchedSet.Clear();
             frame.Created.Clear();
-            Poly.Runtime.ActionScope.Close(frame);
+            if (token.ScopeId == 0)
+            {
+                Poly.Runtime.ActionScope.Close(frame);
+            }
             if (errors.Count > 0)
             {
                 throw new System.AggregateException("ActionScope.Rollback could not restore every touched object.", errors);

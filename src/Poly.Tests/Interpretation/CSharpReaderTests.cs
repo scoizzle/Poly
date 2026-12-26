@@ -230,7 +230,7 @@ public class CSharpReaderTests {
     [Test]
     public async Task Read_CompoundShift_RoundTrips() {
         var printed = CSharpLanguage.Write(CSharpLanguage.Read("class C { void M() { x <<= 1; } }"));
-        await Assert.That(printed).Contains("x = x << 1;");
+        await Assert.That(printed).Contains("x <<= 1;");
         var reprinted = CSharpLanguage.Write(CSharpLanguage.Read(printed));
         await Assert.That(reprinted).IsEqualTo(printed);
     }
@@ -286,7 +286,7 @@ public class CSharpReaderTests {
         await Assert.That(assignment.IsCompound).IsTrue();
 
         var again = CSharpLanguage.Write(unit);
-        await Assert.That(again).Contains("o.P = o.P + 1;");
+        await Assert.That(again).Contains("o.P += 1;");
     }
 
     [Test]

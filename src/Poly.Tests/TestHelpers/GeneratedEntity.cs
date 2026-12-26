@@ -1,0 +1,99 @@
+using System.Collections;
+using System.Reflection;
+
+using Microsoft.EntityFrameworkCore;
+
+namespace Poly.Tests.TestHelpers;
+
+/// <summary>Reflection over the generated internal entities and public/internal methods in an <see cref="EfModel"/>.</summary>
+public static class GeneratedEntity {
+    private const BindingFlags AnyStatic = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+    private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+    public static Type Type(EfModel model, string entityName) =>
+        model.Assembly.GetTypes().Single(type => type.Name == entityName);
+
+    public static object Create(EfModel model, string entityName, params (string Name, object? Value)[] arguments) {
+        var type = Type(model, entityName);
+        var create = type.GetMethods(AnyStatic)
+            .Where(method => method.Name == "Create")
+            .OrderByDescending(method => method.GetParameters().Length)
+            .First();
+        var result = create.Invoke(null, Bind(create.GetParameters(), model.Db, arguments))!;
+        RequireSuccess(result, $"{entityName}.Create");
+        return result.GetType().GetProperty("Value")!.GetValue(result)!;
+    }
+
+    public static object Invoke(EfModel model, object entity, string actionName,
+        params (string Name, object? Value)[] arguments) {
+        var action = entity.GetType().GetMethods(AnyInstance)
+            .Where(method => method.Name == actionName)
+            .OrderByDescending(method => method.GetParameters().Length)
+            .First();
+        var result = action.Invoke(entity, Bind(action.GetParameters(), model.Db, arguments))!;
+        RequireSuccess(result, $"{entity.GetType().Name}.{actionName}");
+        return result;
+    }
+
+    public static object? Property(object entity, string name) =>
+        entity.GetType().GetProperty(name, AnyInstance)!.GetValue(entity);
+
+    public static void InitializeSubscriptions(object entity) =>
+        entity.GetType().GetMethod("InitializeSubscriptions", AnyInstance)!.Invoke(entity, null);
+
+    public static object LoadSingle(EfModel model, DbContext db, string entityName) =>
+        ((IEnumerable)Set(model, db, Type(model, entityName))).Cast<object>().Single();
+
+    public static object LoadWithInclude(EfModel model, DbContext db, string entityName, string navigation) =>
+        LoadAllWithInclude(model, db, entityName, navigation).Single();
+
+    public static IReadOnlyList<object> LoadAllWithInclude(EfModel model, DbContext db, string entityName, string navigation) {
+        var entityType = Type(model, entityName);
+        var set = Set(model, db, entityType);
+        var include = typeof(EntityFrameworkQueryableExtensions).GetMethods(BindingFlags.Static | BindingFlags.Public)
+            .Single(method => method.Name == "Include" && method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 2
+                && method.GetParameters()[1].ParameterType == typeof(string))
+            .MakeGenericMethod(entityType);
+        var query = include.Invoke(null, [set, navigation])!;
+        return ((IEnumerable)query).Cast<object>().ToList();
+    }
+
+    private static object Set(EfModel model, DbContext db, Type entityType) =>
+        typeof(DbContext).GetMethods(BindingFlags.Instance | BindingFlags.Public)
+            .Single(method => method.Name == "Set" && method.IsGenericMethodDefinition
+                && method.GetGenericArguments().Length == 1 && method.GetParameters().Length == 0)
+            .MakeGenericMethod(entityType)
+            .Invoke(db, null)!;
+
+    private static object?[] Bind(ParameterInfo[] parameters, object? db,
+        (string Name, object? Value)[] arguments) {
+        var values = new object?[parameters.Length];
+        for (var i = 0; i < parameters.Length; i++) {
+            var parameter = parameters[i];
+            var argument = arguments.FirstOrDefault(a =>
+                string.Equals(a.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
+            if (argument.Name is not null) {
+                values[i] = argument.Value;
+                continue;
+            }
+            if (db is not null && parameter.ParameterType.IsInstanceOfType(db)) {
+                values[i] = db;
+                continue;
+            }
+            if (parameter.HasDefaultValue) {
+                values[i] = parameter.DefaultValue;
+                continue;
+            }
+            values[i] = null;
+        }
+        return values;
+    }
+
+    private static void RequireSuccess(object result, string call) {
+        if (result.GetType().GetProperty("IsSuccess")?.GetValue(result) is true)
+            return;
+        var message = result.GetType().GetProperty("ErrorMessage")?.GetValue(result) as string;
+        throw new InvalidOperationException($"{call} failed: {message}");
+    }
+}

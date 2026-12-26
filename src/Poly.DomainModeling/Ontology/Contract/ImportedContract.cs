@@ -33,6 +33,13 @@ public sealed record ImportedContract(
     public IReadOnlyList<string> Entities { get; init; } = [];
 
     /// <summary>
+    /// Key-based read-only reference metadata for the public entities on this surface: each
+    /// entry carries the producer's <c>key(...)</c> names and types only. Not nodes, so not in
+    /// <see cref="Children"/>.
+    /// </summary>
+    public IReadOnlyList<ContractEntityKey> EntityKeys { get; init; } = [];
+
+    /// <summary>
     /// Enums named by the public surface. Enums carry no visibility mark; they are exported
     /// when a public signature (or an exported value type) reaches them, so a consumer can
     /// resolve the payload. Not a node, so not in <see cref="Children"/>.

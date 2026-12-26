@@ -346,7 +346,7 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static bool HoldsClrValueType(CreateSlot slot, Domain domain) =>
         slot.Shape == CreateSlotShape.Scalar
-        && (domain.Types.OfType<EnumType>().Any(e => string.Equals(e.Name, slot.Type.TypeName, StringComparison.Ordinal))
+        && (DomainEnums.ByName(domain).ContainsKey(slot.Type.TypeName)
             || RuntimeAnalysisCache.IsNonNullableValueType(domain, slot.Type.TypeName));
 
     /// <summary>

@@ -22,6 +22,7 @@ internal static class PatternRowExamples {
         new(Dsl, "top", "entity", "Order: entity"),
         new(Dsl, "marked-top", "entity", "public entity Order"),
         new(Dsl, "marked-top", "value", "public value Money"),
+        new(Dsl, "marked-top", "enum", "public enum Color"),
 
         new(Dsl, "entity-body", "entity-subscription", "when Created"),
         new(Dsl, "entity-body", "stage", "Draft: stage"),

@@ -229,7 +229,7 @@ Every valid `.poly` document starts with a domain name. Optional `uses` lines li
 `[storage, persistence]` when none are listed; a non-empty list replaces it, so a `unique`
 property needs `persistence` or a vendor library there — nothing adds it for you, and any other list is
 `DMLIB001` at define time (`poly`, `poly_define`, `apply_dsl`). Temporal stays implicit; unknown or duplicate ids fail closed.
-`uses <id>` loads the library's export package, never a sibling `.poly`. `sqlite` and `sqlserver` are the vendor libraries the catalog resolves; `uses mysql` is `DSL0002` with the reason, not an unknown id (`Poly.Extensions.Storage.MySql` ships, but no host provider arm loads it). A package boundary
+`uses <id>` resolves a sibling `.poly` domain first in a directory workspace (the lower-case domain name is the sibling id), else the library export package; a directory workspace's sibling domains compile in dependency order. `sqlite` and `sqlserver` are the vendor libraries the catalog resolves; `uses mysql` is `DSL0002` with the reason, not an unknown id (`Poly.Extensions.Storage.MySql` ships, but no host provider arm loads it). A package boundary
 pins the surface with `uses billing 2024-11-20`; a `contract` block covers what no library contributes.
 
 A package may declare the host targets it is for (target ids such as `posix`); the host passes
@@ -246,7 +246,12 @@ uses storage
 ## 2. Enum Types
 
 Enum types are declared at the top level. Declaration order does not matter: an entity may use an enum
-that the file declares after it.
+that the file declares after it. An enum accepts an optional leading `public` (`public enum Meter { … }`);
+`public` exports it on the domain's sibling contract surface even when no public signature reaches it.
+An unmarked enum is exported only when a public signature (or public value type) reaches it.
+Imported enums resolve by bare name in a consumer domain — stored properties, action parameters,
+guards/comparisons and payload fields — without copying them. A local enum, value type or entity with
+the same name, or the same enum imported from two sibling contracts, is `DMCON001`.
 Members are bare identifiers separated by optional commas (trailing comma allowed).
 
 <!-- poly-verify: fragment:top wrapper:top-default -->
@@ -340,9 +345,16 @@ action, so an action takes one bind: a second bind to the same action is `DMCON0
 on the second declaration, naming both; the other body would never run. Both are
 errors, and both fail closed.
 
-The `InternalDomain` producer fills a `contract internal`'s value types and endpoints
-from another loaded domain; it contributes no implementation body. A surface-only
-in-solution bind therefore compiles away.
+The `InternalDomain` producer fills a `contract internal`'s value types, enums, entity surface
+and endpoints from another loaded domain; it contributes no implementation body. A surface-only
+in-solution bind therefore compiles away. A sibling contract carries **public enums** and each public
+entity's `key(...)` schema (names and types) as key-based `<Entity>Ref` payload types; consumers may
+use an `<Entity>Ref` in a value-type payload or action parameter, and store the underlying key scalar
+when persistence needs it. Naming the sibling entity itself as a type, stored property, navigation,
+ownership or quantifier is `DMCON020`; a stored contract value type or reference type stays `DMCON001`.
+A public action with no mutating effects exports as a read-only query operation: the endpoint records
+the action's declared result type, when any, and the read-only flag. Sibling entities are never merged
+into the consumer's `Domain.Types` or generated `DbContext`.
 
 A `bind` attaches the parent action to the endpoint. A library loaded by `uses` may
 contribute the endpoint's implementation AST; Lower **splices** it at the bind: the
@@ -376,7 +388,7 @@ key-clause = "key" "(" member ("," member)* ")"
 
 An exported signature must be closed. A `public` action's parameter and result types, and a `public` value type's field types, must themselves be `public`; primitives and enum payloads are always available, and a used contract's value types are already on that contract's surface. Analysis reports **`DMCON002`** and names the internal type. The fix is to mark the type `public`, not to add an exception.
 
-**Visibility in generated C#.** Only a `public` entity, value type or action prints `public`; every unmarked one prints `internal`, so a domain with no `public` mark has no public surface and a consumer in another assembly needs the mark. Enums carry no mark and stay public, and a stage enum follows its entity. A public entity's properties and policies stay public, and a member that would name an internal type is `internal`; so is its `Create` when the entity has a navigation to an internal entity (a later slice, L-22c, adds a public factory). An internal entity's `Create` is `internal` too. `Create{Nav}` is always `internal`, on a public entity as well: a caller in another assembly creates a child by calling the declaring action, never `Create{Nav}` directly; a to-many with no action that creates into it is populated from another assembly by passing already-built children to the static `Create`, which takes the collection. A stage-dispatched action is one method that is `public` if any stage variant is public; a public stage group is rejected (`DMCON002`, on the offending copy) when any of its copies returns an internal entity. The generated DbContext is `internal` when any entity is internal, and a generated DTO is `internal` when its entity or any domain type it names is. A public entity may navigate to an internal entity: the navigation prints `internal` (the public surface stays closed) and the pack maps it explicitly, so the entity's JSON omits it. A nested route reads it only when the target is an aggregate child (owned, or one with a required back-reference); otherwise the target is a root, listed at its own route. Such an entity is built by its host, EF and actions, not by a caller in another assembly. A two-way one-to-one (owned or not) to an internal entity builds and boots (#791, row P-18). A many-to-many navigation to an internal entity is mapped as an EF skip navigation over a join table (`HasMany(...).WithMany(...)`, #807, row L-22d), so it boots and round-trips both sides. **`DMCON019`** covers the one shape still open: a public entity with an entity-typed property of an internal entity (persistence ignores it).
+**Visibility in generated C#.** Only a `public` entity, value type or action prints `public`; every unmarked one prints `internal`, so a domain with no `public` mark has no public surface and a consumer in another assembly needs the mark. Enums accept `public` for contract-surface export (§2); generated C# enums stay public, and a stage enum follows its entity. A public entity's properties and policies stay public, and a member that would name an internal type is `internal`; so is its `Create` when the entity has a navigation to an internal entity (a later slice, L-22c, adds a public factory). An internal entity's `Create` is `internal` too. `Create{Nav}` is always `internal`, on a public entity as well: a caller in another assembly creates a child by calling the declaring action, never `Create{Nav}` directly; a to-many with no action that creates into it is populated from another assembly by passing already-built children to the static `Create`, which takes the collection. A stage-dispatched action is one method that is `public` if any stage variant is public; a public stage group is rejected (`DMCON002`, on the offending copy) when any of its copies returns an internal entity. The generated DbContext is `internal` when any entity is internal, and a generated DTO is `internal` when its entity or any domain type it names is. A public entity may navigate to an internal entity: the navigation prints `internal` (the public surface stays closed) and the pack maps it explicitly, so the entity's JSON omits it. A nested route reads it only when the target is an aggregate child (owned, or one with a required back-reference); otherwise the target is a root, listed at its own route. Such an entity is built by its host, EF and actions, not by a caller in another assembly. A two-way one-to-one (owned or not) to an internal entity builds and boots (#791, row P-18). A many-to-many navigation to an internal entity is mapped as an EF skip navigation over a join table (`HasMany(...).WithMany(...)`, #807, row L-22d), so it boots and round-trips both sides. **`DMCON019`** covers the one shape still open: a public entity with an entity-typed property of an internal entity (persistence ignores it).
 
 <!-- poly-verify: valid -->
 ```poly

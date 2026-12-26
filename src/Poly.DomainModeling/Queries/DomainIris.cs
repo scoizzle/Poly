@@ -16,9 +16,7 @@ internal static class DomainIris {
     /// <summary>One IRI per named domain type (entity, value type, enum), ordinal-keyed.</summary>
     public static Dictionary<string, string> Types(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
-        return domain.Types
-            .OfType<DomainType>()
-            .Where(t => t is Entity or ValueType or EnumType)
+        return DomainExportOrder.Types(domain)
             .ToDictionary(
                 t => t.Name,
                 t => TermFacets.Read(t.Facets)?.Iri ?? $"urn:poly:{domain.Name}/{t.Name}",

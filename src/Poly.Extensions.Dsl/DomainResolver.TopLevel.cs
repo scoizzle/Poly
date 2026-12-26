@@ -35,6 +35,9 @@ public sealed partial class DomainResolver {
             case "value":
                 FinishValueType(changes, name, visibility);
                 break;
+            case "enum":
+                ParseEnumTypeAfterKind(changes, name, visibility);
+                break;
             default:
                 throw Error($"Unknown marked top-level row '{match.PatternName}'.");
         }
@@ -105,7 +108,11 @@ public sealed partial class DomainResolver {
         var name = ExpectIdentifier(TokenKind.Identifier, "enum type name");
         Expect(TokenKind.Colon);
         Expect(TokenKind.Enum);
+        ParseEnumTypeAfterKind(changes, name, Visibility.Internal);
+    }
 
+    /// <summary>Parses an enum body after its head (<c>Name: enum</c> or <c>public enum Name</c>).</summary>
+    private void ParseEnumTypeAfterKind(List<DomainChange> changes, string name, Visibility visibility) {
         var typeFacets = new List<Facet>();
         var typeTermKeywords = new HashSet<string>(StringComparer.Ordinal);
         while (TryParseRegisteredAnnotation(FacetTargets.DomainType, out var headerFacet)) {
@@ -169,7 +176,9 @@ public sealed partial class DomainResolver {
             name,
             members,
             memberFacets.Count > 0 ? memberFacets : null,
-            typeFacets.Count > 0 ? typeFacets : null));
+            typeFacets.Count > 0 ? typeFacets : null) {
+            Visibility = visibility,
+        });
     }
 
     /// <summary>

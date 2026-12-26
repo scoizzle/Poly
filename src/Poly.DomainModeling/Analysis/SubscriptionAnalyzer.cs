@@ -421,8 +421,7 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
     /// A name two enums declare and nothing hints is left unresolved.
     /// </summary>
     private sealed class EnumValues(DomainTypeLookupMetadata lookup) {
-        private readonly Dictionary<string, EnumType> _enums = lookup.Domain.Types
-            .OfType<EnumType>().ToDictionary(e => e.Name, StringComparer.Ordinal);
+        private readonly IReadOnlyDictionary<string, EnumType> _enums = DomainEnums.ByName(lookup.Domain);
 
         public static EnumValues? Of(AnalysisContext context) =>
             context.GetTypeLookup() is { } lookup ? new EnumValues(lookup) : null;

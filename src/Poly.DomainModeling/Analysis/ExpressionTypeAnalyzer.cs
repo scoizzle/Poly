@@ -278,9 +278,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
 
     private static Dictionary<string, EnumType> ResolveEnums(AnalysisContext context) {
         var lookup = context.GetTypeLookup();
-        if (lookup?.Domain is not { } domain) return new(StringComparer.Ordinal);
-        return domain.Types.OfType<EnumType>()
-            .ToDictionary(e => e.Name, StringComparer.Ordinal);
+        if (lookup is null) return new(StringComparer.Ordinal);
+        return new Dictionary<string, EnumType>(DomainEnums.ByName(lookup.Domain), StringComparer.Ordinal);
     }
 
     // ── Effects ─────────────────────────────────────────────────

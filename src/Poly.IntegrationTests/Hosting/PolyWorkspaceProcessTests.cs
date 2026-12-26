@@ -53,6 +53,55 @@ public class PolyWorkspaceProcessTests {
     }
 
     [Test]
+    public async Task Build_DirectoryWorkspace_ImportedPublicEnumAndReference_BuildsCleanly() {
+        const string billing = """
+            domain Billing
+
+            public enum Meter { Documents, Writes }
+
+            public value UsageCharge {
+              Meter: Meter
+              Quantity: Number
+            }
+
+            public entity Entitlement key(Id) {
+              Id: Text
+              Limit: Number
+              public action View (request: UsageCharge) {
+              }
+            }
+            """;
+        const string mcp = """
+            domain Mcp
+            uses billing
+
+            EntitlementQuery: value {
+              Entitlement: EntitlementRef
+            }
+            Quota: entity {
+              Id: Text
+              Meter: Meter
+              Last: Meter default(Documents)
+              View: action (request: UsageCharge) { }
+              Ask: action (query: EntitlementQuery) { }
+            }
+            View: bind Billing View to View request
+            """;
+        var directory = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(directory, "billing.poly"), billing);
+        await File.WriteAllTextAsync(Path.Combine(directory, "mcp.poly"), mcp);
+        var output = Path.Combine(directory, "out");
+
+        var build = await Poly("build", directory, "--out", output);
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+
+        await EmittedProjectTests.SdkBuild(Path.Combine(output, "Mcp"));
+        var types = await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "Poly.Types.cs"));
+        await Assert.That(types).Contains("public enum Meter");
+        await Assert.That(types).Contains("public record EntitlementRef");
+    }
+
+    [Test]
     public async Task Check_DirectoryWorkspace_CycleAndUnknownUses_FailClosed() {
         var cycle = HostingTestSupport.TempDir();
         await File.WriteAllTextAsync(Path.Combine(cycle, "a.poly"), "domain Alpha\nuses beta\n\nThing: entity { Name: Text }\n");

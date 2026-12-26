@@ -39,7 +39,7 @@ public static class JsonSchemaExporter {
     public static string Export(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
 
-        var byName = domain.Types.ToDictionary(t => t.Name, StringComparer.Ordinal);
+        var byName = DomainExportOrder.ByName(domain);
         var defs = new JsonObject();
 
         foreach (var type in DomainExportOrder.Types(domain)) {

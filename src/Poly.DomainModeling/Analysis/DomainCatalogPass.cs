@@ -1,6 +1,7 @@
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Ontology.Effects;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -53,6 +54,12 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
         foreach (var contract in domain.ImportedContracts) {
             foreach (var vt in contract.Types)
                 types[vt.Name] = vt;
+            foreach (var enumType in contract.Enums)
+                types.TryAdd(enumType.Name, enumType);
+            foreach (var entityKey in contract.EntityKeys) {
+                var reference = entityKey.ToReferenceValueType();
+                types.TryAdd(reference.Name, reference);
+            }
         }
 
         var typeLookup = new DomainTypeLookupMetadata(
@@ -218,6 +225,15 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
             return;
 
         if (!lookup.Types.TryGetValue(typeReference.TypeName, out var type)) {
+            if (FindImportedEntity(lookup.Domain, typeReference.TypeName) is { } imported) {
+                context.ReportError(
+                    reportNode,
+                    $"{usage} names imported entity '{typeReference.TypeName}' from contract '{imported.Contract}' " +
+                    $"as a type. Cross-domain entities are read-only references: use '{imported.Key.ReferenceTypeName}' " +
+                    $"in a payload or action parameter, store the underlying key scalar, and query through a bound operation.",
+                    DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
+                return;
+            }
             context.ReportError(
                 reportNode,
                 $"{usage} references unknown type '{typeReference.TypeName}'.",
@@ -226,6 +242,16 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
         }
 
         context.SetMetadata(typeReference, new ResolvedTypeReferenceMetadata(type));
+    }
+
+    private static (string Contract, ContractEntityKey Key)? FindImportedEntity(Domain domain, string typeName) {
+        foreach (var contract in domain.ImportedContracts) {
+            foreach (var key in contract.EntityKeys) {
+                if (string.Equals(key.Entity, typeName, StringComparison.Ordinal))
+                    return (contract.Name, key);
+            }
+        }
+        return null;
     }
 
     private static void ValidateRelationship(AnalysisContext context, Relationship relationship) {

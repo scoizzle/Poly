@@ -21,6 +21,12 @@ internal static class ContractSurfaceFingerprint {
         foreach (var entity in contract.Entities.OrderBy(e => e, StringComparer.Ordinal))
             lines.Add($"entity|{entity}");
 
+        foreach (var entityKey in contract.EntityKeys.OrderBy(e => e.Entity, StringComparer.Ordinal)) {
+            var fields = string.Join(",", entityKey.KeyFields
+                .Select(field => $"{field.Name}:{field.TypeName}"));
+            lines.Add($"entitykey|{entityKey.Entity}|{fields}");
+        }
+
         foreach (var valueType in contract.Types.OrderBy(t => t.Name, StringComparer.Ordinal)) {
             lines.Add($"value|{valueType.Name}");
             foreach (var constraint in Constraints(valueType.Constraints))
@@ -47,6 +53,8 @@ internal static class ContractSurfaceFingerprint {
             var sourceName = endpoint.SourceName ?? endpoint.Name;
             lines.Add(
                 $"endpoint|{sourceName}|{endpoint.Direction}|{endpoint.Kind}|{endpoint.PayloadType.TypeName}");
+            if (endpoint.ResultType is { } resultType)
+                lines.Add($"endpointresult|{sourceName}|{resultType.TypeName}");
             foreach (var precondition in endpoint.Preconditions
                          .Select(p => $"{p.Name}|{StructuralExpressionPrinter.PrintExpression(p.Expression)}")
                          .OrderBy(p => p, StringComparer.Ordinal)) {

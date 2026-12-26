@@ -31,7 +31,7 @@ public static class ShaclExporter {
         ArgumentNullException.ThrowIfNull(domain);
 
         var types = DomainExportOrder.Types(domain);
-        var byName = domain.Types.ToDictionary(t => t.Name, StringComparer.Ordinal);
+        var byName = DomainExportOrder.ByName(domain);
         var typeIris = DomainIris.Types(domain);
 
         var context = new JsonObject {

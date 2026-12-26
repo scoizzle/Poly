@@ -485,6 +485,59 @@ public class PolyCliTests {
     }
 
     [Test]
+    public async Task CheckAndBuild_DirectoryWorkspace_PublicEnumAndReadOnlyReference() {
+        const string billing = """
+            domain Billing
+
+            public enum Meter { Documents, Writes }
+
+            public value UsageCharge {
+              Meter: Meter
+              Quantity: Number
+            }
+
+            public entity Entitlement key(Id) {
+              Id: Text
+              Limit: Number
+              public action View (request: UsageCharge) {
+              }
+              public action Update (request: UsageCharge) {
+                assign Limit to Limit
+              }
+            }
+            """;
+        const string mcp = """
+            domain Mcp
+            uses billing
+
+            EntitlementQuery: value {
+              Entitlement: EntitlementRef
+            }
+            Quota: entity {
+              Id: Text
+              Meter: Meter
+              Last: Meter default(Documents)
+              View: action (request: UsageCharge) { }
+              Ask: action (query: EntitlementQuery) { }
+            }
+            View: bind Billing View to View request
+            """;
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", billing);
+        Write(dir, "mcp.poly", mcp);
+        var outDir = Path.Combine(dir, "out");
+
+        var check = Run(["check", dir, "--warn-as-error"]);
+        await Assert.That(check.Exit).IsEqualTo(0).Because(check.Err + check.Out);
+
+        var build = Run(["build", dir, "--out", outDir]);
+        await Assert.That(build.Exit).IsEqualTo(0).Because(build.Err + build.Out);
+        var types = File.ReadAllText(Path.Combine(outDir, "Mcp", "Poly.Types.cs"));
+        await Assert.That(types).Contains("public enum Meter");
+        await Assert.That(types).Contains("public record EntitlementRef");
+    }
+
+    [Test]
     public async Task Build_DirectoryWorkspace_Cycle_ExitsOneAndWritesNothing() {
         var dir = HostingTestSupport.TempDir();
         Write(dir, "a.poly", "domain Alpha\nuses beta\n\nThing: entity { Name: Text }\n");

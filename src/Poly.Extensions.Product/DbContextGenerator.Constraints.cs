@@ -167,7 +167,7 @@ public sealed partial class DbContextGenerator {
         }
 
         if (expression is PropertyAccess access && col.IsEnum
-            && _domain.Types.OfType<EnumType>().Any(e =>
+            && DomainEnums.ByName(_domain).Values.Any(e =>
                 string.Equals(e.Name, col.DomainType, StringComparison.Ordinal)
                 && e.MemberNames.Contains(access.Name, StringComparer.Ordinal)))
             return new Member(new NamedTypeReference(col.DomainType), access.Name);

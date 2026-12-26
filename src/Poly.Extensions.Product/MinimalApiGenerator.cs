@@ -67,7 +67,7 @@ public sealed partial class MinimalApiGenerator {
         _storageLookup = storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _behaviorLookup = behaviorModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _aggregateLookup = aggregateModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
-        _enumLookup = domain.Types.OfType<EnumType>().ToDictionary(e => e.Name, StringComparer.Ordinal);
+        _enumLookup = new Dictionary<string, EnumType>(DomainEnums.ByName(domain), StringComparer.Ordinal);
         _entityStructureLookup = _entities
             .Select(entity => new { entity.Name, Metadata = analysis.GetStructure(entity) })
             .Where(x => x.Metadata is not null)

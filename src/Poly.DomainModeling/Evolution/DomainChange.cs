@@ -987,6 +987,9 @@ public sealed record AddEnumTypeChange(
     IReadOnlyDictionary<string, IReadOnlyList<Facet>>? MemberFacets = null,
     IReadOnlyList<Facet>? Facets = null
 ) : DomainChange {
+    /// <summary>Export visibility carried onto the declared <see cref="EnumType"/>.</summary>
+    public Visibility Visibility { get; init; } = Visibility.Internal;
+
     internal override void ApplyTo(DomainMutationContext context) {
         TermFacetGuard.ValidateFacets(Facets);
         TermFacetGuard.ValidateMembers(Name, MemberNames, MemberFacets);
@@ -994,6 +997,7 @@ public sealed record AddEnumTypeChange(
             Facets = Facets ?? [],
             MemberFacets = MemberFacets
                 ?? new Dictionary<string, IReadOnlyList<Facet>>(StringComparer.Ordinal),
+            Visibility = Visibility,
         });
         context.ModifiedNodes.Add(context.Types[^1]);
     }
@@ -1117,6 +1121,9 @@ public sealed record AddImportedContractChange(
     /// <summary>Enums on the seeded surface. Carried so the seeded contract fingerprints the same surface the package exported.</summary>
     public IReadOnlyList<EnumType> Enums { get; init; } = [];
 
+    /// <summary>Key-based reference schema for the public entities on the imported surface.</summary>
+    public IReadOnlyList<ContractEntityKey> EntityKeys { get; init; } = [];
+
     /// <summary>Public entity names on the seeded surface. Surface metadata only; never merged into the caller.</summary>
     public IReadOnlyList<string> Entities { get; init; } = [];
 
@@ -1126,6 +1133,7 @@ public sealed record AddImportedContractChange(
             Pin = Pin,
             Enums = Enums,
             Entities = Entities,
+            EntityKeys = EntityKeys,
         };
         context.ImportedContracts.Add(contract);
         context.ModifiedNodes.Add(contract);

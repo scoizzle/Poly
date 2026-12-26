@@ -96,9 +96,10 @@ internal static class StageEntryFacts {
         if (entity.Stages.Count == 0 || EntityStructureAnalyzer.IsImplicitStage(entity, domain))
             return null;
         var stageNames = entity.Stages.Select(stage => stage.Name).ToHashSet(StringComparer.Ordinal);
+        var enums = DomainEnums.ByName(domain);
         string? found = null;
         foreach (var property in entity.Properties) {
-            if (domain.Types.OfType<EnumType>().FirstOrDefault(e => string.Equals(e.Name, property.Type.TypeName, StringComparison.Ordinal)) is not { } enumType
+            if (!enums.TryGetValue(property.Type.TypeName, out var enumType)
                 || enumType.MemberNames.Count != stageNames.Count
                 || !enumType.MemberNames.All(stageNames.Contains))
                 continue;

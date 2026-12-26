@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 
@@ -76,12 +77,9 @@ public sealed class InternalDomainProducer {
         ArgumentNullException.ThrowIfNull(source);
 
         var endpoints = ProjectEndpoints(source);
-        var (types, enums) = CollectSurfaceTypes(source, endpoints);
-        var entities = source.Types.OfType<Entity>()
-            .Where(e => e.Visibility == Visibility.Public)
-            .Select(e => e.Name)
-            .OrderBy(n => n, StringComparer.Ordinal)
-            .ToList();
+        var entityKeys = CollectEntityKeys(source);
+        var (types, enums) = CollectSurfaceTypes(source, endpoints, entityKeys);
+        var entities = entityKeys.Select(entityKey => entityKey.Entity).ToList();
 
         return new ImportedContract(
             ContractNameFrom(source.Name),
@@ -91,7 +89,8 @@ public sealed class InternalDomainProducer {
             endpoints) {
             Types = types,
             Enums = enums,
-            Entities = entities
+            Entities = entities,
+            EntityKeys = entityKeys
         };
     }
 
@@ -147,7 +146,11 @@ public sealed class InternalDomainProducer {
                     ContractEndpointDirection.Outbound,
                     new DomainTypeReference(payloadType)) {
                     SourceName = representative.Name,
-                    Preconditions = preconditions
+                    Preconditions = preconditions,
+                    ResultType = representative.Result.Members.Count > 0
+                        ? new DomainTypeReference(representative.Result.Members[0].Type.TypeName)
+                        : null,
+                    IsReadOnlyQuery = IsReadOnly(representative.Effects),
                 });
             }
         }
@@ -207,9 +210,38 @@ public sealed class InternalDomainProducer {
     /// is exported whenever the surface reaches it. Primitives and contract ACL types stay
     /// name-only references (the ACL type belongs to its contract).
     /// </summary>
+    private static IReadOnlyList<ContractEntityKey> CollectEntityKeys(Domain source) {
+        var keys = new List<ContractEntityKey>();
+        foreach (var entity in source.Types.OfType<Entity>()
+            .Where(e => e.Visibility == Visibility.Public)
+            .OrderBy(e => e.Name, StringComparer.Ordinal)) {
+            var fields = new List<ContractKeyField>();
+            foreach (var key in entity.KeyProperties) {
+                var property = entity.Properties.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, key, StringComparison.Ordinal))
+                    ?? throw new InvalidOperationException(
+                        $"Cannot project public entity '{entity.Name}': key member '{key}' is not a property.");
+                fields.Add(new ContractKeyField(key, property.Type.TypeName));
+            }
+            keys.Add(new ContractEntityKey(entity.Name, fields));
+        }
+        return keys;
+    }
+
+    /// <summary>True when an action has no effect that writes state (a read-only query candidate).</summary>
+    private static bool IsReadOnly(IReadOnlyList<Effect> effects) =>
+        effects.All(effect => effect switch {
+            ConditionalEffect conditional => IsReadOnly(conditional.ThenEffects)
+                && IsReadOnly(conditional.ElseEffects ?? []),
+            CompositeEffect composite => IsReadOnly(composite.Effects),
+            ForEachEffect loop => IsReadOnly(loop.Body),
+            _ => false,
+        });
+
     private static (IReadOnlyList<ValueType> Types, IReadOnlyList<EnumType> Enums) CollectSurfaceTypes(
         Domain source,
-        IReadOnlyList<ContractEndpoint> endpoints) {
+        IReadOnlyList<ContractEndpoint> endpoints,
+        IReadOnlyList<ContractEntityKey> entityKeys) {
         var publicValueTypes = source.Types.OfType<ValueType>()
             .Where(t => t.Visibility == Visibility.Public)
             .ToDictionary(t => t.Name, StringComparer.Ordinal);
@@ -218,7 +250,14 @@ public sealed class InternalDomainProducer {
 
         var types = new Dictionary<string, ValueType>(StringComparer.Ordinal);
         var enums = new Dictionary<string, EnumType>(StringComparer.Ordinal);
-        var pending = new Queue<string>(endpoints.Select(e => e.PayloadType.TypeName));
+        // A public enum is exported even when no public signature reaches it. An unmarked
+        // enum stays internal unless a public signature reaches it (walked below).
+        foreach (var (name, enumType) in enumTypes) {
+            if (enumType.Visibility == Visibility.Public)
+                enums[name] = enumType;
+        }
+        var pending = new Queue<string>(endpoints.Select(e => e.PayloadType.TypeName)
+            .Concat(entityKeys.SelectMany(entityKey => entityKey.KeyFields.Select(field => field.TypeName))));
         var seen = new HashSet<string>(StringComparer.Ordinal);
 
         while (pending.Count > 0) {

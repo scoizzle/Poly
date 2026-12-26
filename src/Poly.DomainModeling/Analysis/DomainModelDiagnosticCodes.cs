@@ -270,6 +270,13 @@ internal static class DomainModelDiagnosticCodes {
     public const string PublicEntityPropertyTypedInternalEntity = "DMCON019";
 
     /// <summary>
+    /// #1518 v1.2: a type reference names another domain's entity directly. Cross-domain entities
+    /// are key-based read-only references: use the exported <c>&lt;Entity&gt;Ref</c> payload type or
+    /// the underlying key scalar, never a sibling entity type, navigation, or mutation.
+    /// </summary>
+    public const string ImportedEntityReadOnlyReference = "DMCON020";
+
+    /// <summary>
     /// #684 C-05: a constraint no loaded library compiles. <c>unique</c> is the one
     /// shipped record: its guard is the storage port, so a document that lists
     /// <c>uses</c> without <c>persistence</c> or a vendor library would have it

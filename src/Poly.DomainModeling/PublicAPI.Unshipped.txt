@@ -5130,3 +5130,48 @@ Poly.DomainModeling.Evolution.AddImportedContractChange.Enums.get -> System.Coll
 Poly.DomainModeling.Evolution.AddImportedContractChange.Enums.init -> void
 Poly.DomainModeling.Evolution.AddImportedContractChange.Entities.get -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.DomainModeling.Evolution.AddImportedContractChange.Entities.init -> void
+Poly.DomainModeling.Ontology.EnumType.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
+Poly.DomainModeling.Ontology.EnumType.Visibility.init -> void
+Poly.DomainModeling.Ontology.DomainEnums
+static Poly.DomainModeling.Ontology.DomainEnums.All(Poly.DomainModeling.Ontology.Domain! domain) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.EnumType!>!
+static Poly.DomainModeling.Ontology.DomainEnums.ByName(Poly.DomainModeling.Ontology.Domain! domain) -> System.Collections.Generic.IReadOnlyDictionary<string!, Poly.DomainModeling.Ontology.EnumType!>!
+Poly.DomainModeling.Evolution.AddEnumTypeChange.Visibility.get -> Poly.DomainModeling.Ontology.Visibility
+Poly.DomainModeling.Evolution.AddEnumTypeChange.Visibility.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractKeyField.Name.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractKeyField.Name.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractKeyField.TypeName.get -> string!
+override Poly.DomainModeling.Ontology.Contract.ContractKeyField.ToString() -> string!
+Poly.DomainModeling.Ontology.Contract.ContractKeyField.TypeName.init -> void
+static Poly.DomainModeling.Ontology.Contract.ContractKeyField.operator !=(Poly.DomainModeling.Ontology.Contract.ContractKeyField? left, Poly.DomainModeling.Ontology.Contract.ContractKeyField? right) -> bool
+static Poly.DomainModeling.Ontology.Contract.ContractKeyField.operator ==(Poly.DomainModeling.Ontology.Contract.ContractKeyField? left, Poly.DomainModeling.Ontology.Contract.ContractKeyField? right) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractKeyField.GetHashCode() -> int
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey
+override Poly.DomainModeling.Ontology.Contract.ContractKeyField.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractEntityKey.ToString() -> string!
+static Poly.DomainModeling.Ontology.Contract.ContractEntityKey.operator !=(Poly.DomainModeling.Ontology.Contract.ContractEntityKey? left, Poly.DomainModeling.Ontology.Contract.ContractEntityKey? right) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractKeyField.Equals(Poly.DomainModeling.Ontology.Contract.ContractKeyField? other) -> bool
+static Poly.DomainModeling.Ontology.Contract.ContractEntityKey.operator ==(Poly.DomainModeling.Ontology.Contract.ContractEntityKey? left, Poly.DomainModeling.Ontology.Contract.ContractEntityKey? right) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractEntityKey.GetHashCode() -> int
+Poly.DomainModeling.Ontology.Contract.ContractKeyField.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractKeyField!
+override Poly.DomainModeling.Ontology.Contract.ContractEntityKey.Equals(object? obj) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractKeyField.Deconstruct(out string! Name, out string! TypeName) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.Equals(Poly.DomainModeling.Ontology.Contract.ContractEntityKey? other) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractEntityKey!
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.Entity.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.Deconstruct(out string! Entity, out System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractKeyField!>! KeyFields) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.KeyFields.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractKeyField!>!
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.Entity.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.KeyFields.init -> void
+Poly.DomainModeling.Evolution.AddImportedContractChange.EntityKeys.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntityKey!>!
+Poly.DomainModeling.Evolution.AddImportedContractChange.EntityKeys.init -> void
+Poly.DomainModeling.Ontology.Contract.ImportedContract.EntityKeys.init -> void
+Poly.DomainModeling.Ontology.Contract.ImportedContract.EntityKeys.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractEntityKey!>!
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.ContractEntityKey(string! Entity, System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractKeyField!>! KeyFields) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.ReferenceTypeName.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractEntityKey.ToReferenceValueType() -> Poly.DomainModeling.Ontology.ValueType!
+Poly.DomainModeling.Ontology.Contract.ContractKeyField.ContractKeyField(string! Name, string! TypeName) -> void
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ResultType.get -> Poly.DomainModeling.Ontology.DomainTypeReference?
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ResultType.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.IsReadOnlyQuery.get -> bool
+Poly.DomainModeling.Ontology.Contract.ContractEndpoint.IsReadOnlyQuery.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractKeyField

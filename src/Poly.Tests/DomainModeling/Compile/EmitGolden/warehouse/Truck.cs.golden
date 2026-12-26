@@ -22,7 +22,7 @@ internal class Truck : Poly.Runtime.IActionScoped
     {
         this._deliveriesView = this._deliveries.AsReadOnly();
     }
-    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Warehouse? warehouse, IEnumerable<Delivery>? deliveries)
+    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse? warehouse, IEnumerable<Delivery>? deliveries)
     {
         this.Vin = vin;
         this.MaxLoad = maxLoad;
@@ -37,13 +37,13 @@ internal class Truck : Poly.Runtime.IActionScoped
     public long MaxLoad { get; private set; }
     public long CurrentLoad { get; private set; }
     public TruckStatus Status { get; private set; }
-    public Warehouse? Warehouse { get; private set; }
+    public Fleet.Warehouse? Warehouse { get; private set; }
     public IReadOnlyList<Delivery> Deliveries
     {
         get => this._deliveriesView;
     }
     public TruckStage CurrentStage { get; private set; }
-    internal void AttachWarehouse(Warehouse child)
+    internal void AttachWarehouse(Fleet.Warehouse child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Warehouse = child;
@@ -135,7 +135,7 @@ internal class Truck : Poly.Runtime.IActionScoped
         var result = this.__ResultOfIsOverloaded();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Truck> Create(Poly.Runtime.IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default, Warehouse? warehouse = default, IEnumerable<Delivery>? deliveries = default)
+    internal static DomainResult<Truck> Create(Poly.Runtime.IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default, Fleet.Warehouse? warehouse = default, IEnumerable<Delivery>? deliveries = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -158,7 +158,7 @@ internal class Truck : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Truck> __BodyOfCreate(string? vin, long? maxLoad, long? currentLoad, TruckStatus? status, Warehouse? warehouse, IEnumerable<Delivery>? deliveries, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Truck> __BodyOfCreate(string? vin, long? maxLoad, long? currentLoad, TruckStatus? status, Fleet.Warehouse? warehouse, IEnumerable<Delivery>? deliveries, Poly.Runtime.IStoragePort db)
     {
         if (vin == null)
         {
@@ -278,7 +278,7 @@ internal class Truck : Poly.Runtime.IActionScoped
         this.MaxLoad = (long)__saved[1]!;
         this.CurrentLoad = (long)__saved[2]!;
         this.Status = (TruckStatus)__saved[3]!;
-        this.Warehouse = (Warehouse?)__saved[4];
+        this.Warehouse = (Fleet.Warehouse?)__saved[4];
         this.CurrentStage = (TruckStage)__saved[5]!;
         this._deliveries.Clear();
         foreach (var __item6 in (List<Delivery>)__saved[6]!)

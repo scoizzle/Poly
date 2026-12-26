@@ -30,7 +30,9 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
         var unit = new DbContextGenerator(domain, storageModel, implementsStoragePort: implementsStoragePort)
             .GenerateCompilationUnit();
         var tree = GeneratedTree.Create(domain, fileName, unit, nameof(DbContextArtifactContributor));
-        var source = new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(domain)).Write(unit);
+        var source = new CSharpWriter(
+                DomainSessionEmitExtensions.MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain), CSharpEmit.DomainTypeNames(domain))
+            .Write(unit);
         return ArtifactContribution.From([
             tree,
             ContributedFile.Create(

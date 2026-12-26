@@ -18,13 +18,13 @@ internal enum EnrollmentStage
 
 internal class Enrollment : Poly.Runtime.IActionScoped
 {
-    private List<Student>? _studentEnrollmentsDroppedSubscribers;
-    private List<Student>? _studentEnrollmentsCompletedSubscribers;
-    private List<Section>? _sectionEnrollmentsRegisteredSubscribers;
-    private List<Section>? _sectionEnrollmentsDroppedSubscribers;
+    private List<University.Student>? _studentEnrollmentsDroppedSubscribers;
+    private List<University.Student>? _studentEnrollmentsCompletedSubscribers;
+    private List<University.Section>? _sectionEnrollmentsRegisteredSubscribers;
+    private List<University.Section>? _sectionEnrollmentsDroppedSubscribers;
     private int _notifyDepth;
     private Enrollment() { }
-    private Enrollment(DateOnly enrolledOn, DateOnly dueDate, long grade, Section? section, Student? student)
+    private Enrollment(DateOnly enrolledOn, DateOnly dueDate, long grade, University.Section? section, University.Student? student)
     {
         this.EnrolledOn = enrolledOn;
         this.DueDate = dueDate;
@@ -36,15 +36,15 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     public DateOnly EnrolledOn { get; private set; }
     public DateOnly DueDate { get; private set; }
     public long Grade { get; private set; }
-    public Section? Section { get; private set; }
-    public Student? Student { get; private set; }
+    public University.Section? Section { get; private set; }
+    public University.Student? Student { get; private set; }
     public EnrollmentStage CurrentStage { get; private set; }
-    internal void AttachSection(Section child)
+    internal void AttachSection(University.Section child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Section = child;
     }
-    internal void AttachStudent(Student child)
+    internal void AttachStudent(University.Student child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Student = child;
@@ -274,12 +274,12 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         var result = this.__ResultOfIsPassing();
         return result.IsSuccess && result.Value;
     }
-    internal void RegisterStudentEnrollmentsDroppedSubscriber(Student subscriber)
+    internal void RegisterStudentEnrollmentsDroppedSubscriber(University.Student subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._studentEnrollmentsDroppedSubscribers == null)
         {
-            this._studentEnrollmentsDroppedSubscribers = new List<Student>();
+            this._studentEnrollmentsDroppedSubscribers = new List<University.Student>();
         }
         foreach (var __existing in this._studentEnrollmentsDroppedSubscribers)
         {
@@ -290,12 +290,12 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         }
         this._studentEnrollmentsDroppedSubscribers.Add(subscriber);
     }
-    internal void RegisterStudentEnrollmentsCompletedSubscriber(Student subscriber)
+    internal void RegisterStudentEnrollmentsCompletedSubscriber(University.Student subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._studentEnrollmentsCompletedSubscribers == null)
         {
-            this._studentEnrollmentsCompletedSubscribers = new List<Student>();
+            this._studentEnrollmentsCompletedSubscribers = new List<University.Student>();
         }
         foreach (var __existing in this._studentEnrollmentsCompletedSubscribers)
         {
@@ -306,12 +306,12 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         }
         this._studentEnrollmentsCompletedSubscribers.Add(subscriber);
     }
-    internal void RegisterSectionEnrollmentsRegisteredSubscriber(Section subscriber)
+    internal void RegisterSectionEnrollmentsRegisteredSubscriber(University.Section subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._sectionEnrollmentsRegisteredSubscribers == null)
         {
-            this._sectionEnrollmentsRegisteredSubscribers = new List<Section>();
+            this._sectionEnrollmentsRegisteredSubscribers = new List<University.Section>();
         }
         foreach (var __existing in this._sectionEnrollmentsRegisteredSubscribers)
         {
@@ -322,12 +322,12 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         }
         this._sectionEnrollmentsRegisteredSubscribers.Add(subscriber);
     }
-    internal void RegisterSectionEnrollmentsDroppedSubscriber(Section subscriber)
+    internal void RegisterSectionEnrollmentsDroppedSubscriber(University.Section subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._sectionEnrollmentsDroppedSubscribers == null)
         {
-            this._sectionEnrollmentsDroppedSubscribers = new List<Section>();
+            this._sectionEnrollmentsDroppedSubscribers = new List<University.Section>();
         }
         foreach (var __existing in this._sectionEnrollmentsDroppedSubscribers)
         {
@@ -411,7 +411,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Enrollment> Create(DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default, Section? section = default, Student? student = default)
+    internal static DomainResult<Enrollment> Create(DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default, University.Section? section = default, University.Student? student = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -434,7 +434,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Enrollment> __BodyOfCreate(DateOnly? enrolledOn, DateOnly? dueDate, long? grade, Section? section, Student? student)
+    private static DomainResult<Enrollment> __BodyOfCreate(DateOnly? enrolledOn, DateOnly? dueDate, long? grade, University.Section? section, University.Student? student)
     {
         var __enrolledOn = (enrolledOn == null ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly)enrolledOn);
         var __dueDate = (dueDate == null ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly)dueDate);
@@ -499,10 +499,10 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         __state[3] = this.Section;
         __state[4] = this.Student;
         __state[5] = this.CurrentStage;
-        __state[6] = (this._studentEnrollmentsDroppedSubscribers == null ? null : new List<Student>(this._studentEnrollmentsDroppedSubscribers));
-        __state[7] = (this._studentEnrollmentsCompletedSubscribers == null ? null : new List<Student>(this._studentEnrollmentsCompletedSubscribers));
-        __state[8] = (this._sectionEnrollmentsRegisteredSubscribers == null ? null : new List<Section>(this._sectionEnrollmentsRegisteredSubscribers));
-        __state[9] = (this._sectionEnrollmentsDroppedSubscribers == null ? null : new List<Section>(this._sectionEnrollmentsDroppedSubscribers));
+        __state[6] = (this._studentEnrollmentsDroppedSubscribers == null ? null : new List<University.Student>(this._studentEnrollmentsDroppedSubscribers));
+        __state[7] = (this._studentEnrollmentsCompletedSubscribers == null ? null : new List<University.Student>(this._studentEnrollmentsCompletedSubscribers));
+        __state[8] = (this._sectionEnrollmentsRegisteredSubscribers == null ? null : new List<University.Section>(this._sectionEnrollmentsRegisteredSubscribers));
+        __state[9] = (this._sectionEnrollmentsDroppedSubscribers == null ? null : new List<University.Section>(this._sectionEnrollmentsDroppedSubscribers));
         __state[10] = this._notifyDepth;
         return __state;
     }
@@ -512,8 +512,8 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         this.EnrolledOn = (DateOnly)__saved[0]!;
         this.DueDate = (DateOnly)__saved[1]!;
         this.Grade = (long)__saved[2]!;
-        this.Section = (Section?)__saved[3];
-        this.Student = (Student?)__saved[4];
+        this.Section = (University.Section?)__saved[3];
+        this.Student = (University.Student?)__saved[4];
         this.CurrentStage = (EnrollmentStage)__saved[5]!;
         if (__saved[6] == null)
         {
@@ -523,10 +523,10 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (this._studentEnrollmentsDroppedSubscribers == null)
             {
-                this._studentEnrollmentsDroppedSubscribers = new List<Student>();
+                this._studentEnrollmentsDroppedSubscribers = new List<University.Student>();
             }
             this._studentEnrollmentsDroppedSubscribers.Clear();
-            foreach (var __item6 in (List<Student>)__saved[6]!)
+            foreach (var __item6 in (List<University.Student>)__saved[6]!)
             {
                 this._studentEnrollmentsDroppedSubscribers.Add(__item6);
             }
@@ -539,10 +539,10 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (this._studentEnrollmentsCompletedSubscribers == null)
             {
-                this._studentEnrollmentsCompletedSubscribers = new List<Student>();
+                this._studentEnrollmentsCompletedSubscribers = new List<University.Student>();
             }
             this._studentEnrollmentsCompletedSubscribers.Clear();
-            foreach (var __item7 in (List<Student>)__saved[7]!)
+            foreach (var __item7 in (List<University.Student>)__saved[7]!)
             {
                 this._studentEnrollmentsCompletedSubscribers.Add(__item7);
             }
@@ -555,10 +555,10 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (this._sectionEnrollmentsRegisteredSubscribers == null)
             {
-                this._sectionEnrollmentsRegisteredSubscribers = new List<Section>();
+                this._sectionEnrollmentsRegisteredSubscribers = new List<University.Section>();
             }
             this._sectionEnrollmentsRegisteredSubscribers.Clear();
-            foreach (var __item8 in (List<Section>)__saved[8]!)
+            foreach (var __item8 in (List<University.Section>)__saved[8]!)
             {
                 this._sectionEnrollmentsRegisteredSubscribers.Add(__item8);
             }
@@ -571,10 +571,10 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (this._sectionEnrollmentsDroppedSubscribers == null)
             {
-                this._sectionEnrollmentsDroppedSubscribers = new List<Section>();
+                this._sectionEnrollmentsDroppedSubscribers = new List<University.Section>();
             }
             this._sectionEnrollmentsDroppedSubscribers.Clear();
-            foreach (var __item9 in (List<Section>)__saved[9]!)
+            foreach (var __item9 in (List<University.Section>)__saved[9]!)
             {
                 this._sectionEnrollmentsDroppedSubscribers.Add(__item9);
             }

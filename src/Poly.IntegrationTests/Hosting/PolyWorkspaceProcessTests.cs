@@ -524,6 +524,52 @@ public class PolyWorkspaceProcessTests {
     }
 
     [Test]
+    public async Task Build_DirectoryWorkspace_PropertyNamesShadowingTypes_BuildsCleanly() {
+        const string authoring = """
+            domain Authoring
+
+            public enum ActorKind { Human, Agent, Service }
+
+            public entity ReferenceTransition key(Id) {
+              Id: Text
+              actorKind: ActorKind default(Human)
+              IsHuman: policy { actorKind is Human }
+              Assign: action { assign actorKind to Agent }
+            }
+
+            public entity Document key(Id) {
+              Id: Text
+              revision: Number default(0)
+              revisions: many Revision
+              AddRevision: action -> Revision {
+                create in revisions { Number: 1 }
+              }
+            }
+
+            public entity Revision {
+              Number: Number
+              owner: Document
+            }
+            """;
+        var directory = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(directory, "authoring.poly"), authoring);
+        var output = Path.Combine(directory, "out");
+
+        var check = await Poly("check", directory, "--warn-as-error");
+        await Assert.That(check.ExitCode).IsEqualTo(0).Because(check.Stdout + check.Stderr);
+        var build = await Poly("build", directory, "--out", output);
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+
+        var transition = await File.ReadAllTextAsync(Path.Combine(output, "Authoring", "ReferenceTransition.cs"));
+        await Assert.That(transition).Contains("Authoring.ActorKind.Human");
+        await Assert.That(transition).Contains("Authoring.ActorKind.Agent");
+        var document = await File.ReadAllTextAsync(Path.Combine(output, "Authoring", "Document.cs"));
+        await Assert.That(document).Contains("Authoring.Revision.Create(");
+
+        await EmittedProjectTests.SdkBuild(output);
+    }
+
+    [Test]
     public async Task Build_DirectoryWorkspace_LowercaseOwnerDecimalTypes_BuildsCleanly() {
         const string billing = """
             domain billing

@@ -15,7 +15,7 @@ internal enum ContactStage
 internal class Contact : Poly.Runtime.IActionScoped
 {
     private Contact() { }
-    private Contact(string name, string email, Account? account)
+    private Contact(string name, string email, Crm.Account? account)
     {
         this.Name = name;
         this.Email = email;
@@ -24,9 +24,9 @@ internal class Contact : Poly.Runtime.IActionScoped
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
-    public Account? Account { get; private set; }
+    public Crm.Account? Account { get; private set; }
     public ContactStage CurrentStage { get; private set; }
-    internal void AttachAccount(Account child)
+    internal void AttachAccount(Crm.Account child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Account = child;
@@ -97,7 +97,7 @@ internal class Contact : Poly.Runtime.IActionScoped
         this.CurrentStage = ContactStage.Active;
         return DomainResult.Success();
     }
-    internal static DomainResult<Contact> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, Account? account = default)
+    internal static DomainResult<Contact> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, Crm.Account? account = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -120,7 +120,7 @@ internal class Contact : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Contact> __BodyOfCreate(string? name, string? email, Account? account, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Contact> __BodyOfCreate(string? name, string? email, Crm.Account? account, Poly.Runtime.IStoragePort db)
     {
         if (name == null)
         {
@@ -184,7 +184,7 @@ internal class Contact : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
         this.Email = (string)__saved[1]!;
-        this.Account = (Account?)__saved[2];
+        this.Account = (Crm.Account?)__saved[2];
         this.CurrentStage = (ContactStage)__saved[3]!;
     }
     public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Contact", "Email", email);

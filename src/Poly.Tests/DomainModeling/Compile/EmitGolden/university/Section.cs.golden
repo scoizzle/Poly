@@ -24,7 +24,7 @@ internal class Section : Poly.Runtime.IActionScoped
         this._enrollmentsView = this._enrollments.AsReadOnly();
         this._waitlistView = this._waitlist.AsReadOnly();
     }
-    private Section(long cap, long seatsTaken, Term offeringTerm, Course? course, Instructor? instructor, IEnumerable<Enrollment>? enrollments, IEnumerable<WaitOffer>? waitlist, long offeredSeats, long waitCleared)
+    private Section(long cap, long seatsTaken, Term offeringTerm, University.Course? course, University.Instructor? instructor, IEnumerable<Enrollment>? enrollments, IEnumerable<WaitOffer>? waitlist, long offeredSeats, long waitCleared)
     {
         this.Cap = cap;
         this.SeatsTaken = seatsTaken;
@@ -44,8 +44,8 @@ internal class Section : Poly.Runtime.IActionScoped
     public Term OfferingTerm { get; private set; }
     public long OfferedSeats { get; private set; }
     public long WaitCleared { get; private set; }
-    public Course? Course { get; private set; }
-    public Instructor? Instructor { get; private set; }
+    public University.Course? Course { get; private set; }
+    public University.Instructor? Instructor { get; private set; }
     public IReadOnlyList<Enrollment> Enrollments
     {
         get => this._enrollmentsView;
@@ -55,12 +55,12 @@ internal class Section : Poly.Runtime.IActionScoped
         get => this._waitlistView;
     }
     public SectionStage CurrentStage { get; private set; }
-    internal void AttachCourse(Course child)
+    internal void AttachCourse(University.Course child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Course = child;
     }
-    internal void AttachInstructor(Instructor child)
+    internal void AttachInstructor(University.Instructor child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Instructor = child;
@@ -373,7 +373,7 @@ internal class Section : Poly.Runtime.IActionScoped
         this.WaitCleared = 1L;
         return DomainResult.Success();
     }
-    internal static DomainResult<Section> Create(long? cap = default, long? seatsTaken = default, Term? offeringTerm = default, Course? course = default, Instructor? instructor = default, IEnumerable<Enrollment>? enrollments = default, IEnumerable<WaitOffer>? waitlist = default, long? offeredSeats = default, long? waitCleared = default)
+    internal static DomainResult<Section> Create(long? cap = default, long? seatsTaken = default, Term? offeringTerm = default, University.Course? course = default, University.Instructor? instructor = default, IEnumerable<Enrollment>? enrollments = default, IEnumerable<WaitOffer>? waitlist = default, long? offeredSeats = default, long? waitCleared = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -396,7 +396,7 @@ internal class Section : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Section> __BodyOfCreate(long? cap, long? seatsTaken, Term? offeringTerm, Course? course, Instructor? instructor, IEnumerable<Enrollment>? enrollments, IEnumerable<WaitOffer>? waitlist, long? offeredSeats, long? waitCleared)
+    private static DomainResult<Section> __BodyOfCreate(long? cap, long? seatsTaken, Term? offeringTerm, University.Course? course, University.Instructor? instructor, IEnumerable<Enrollment>? enrollments, IEnumerable<WaitOffer>? waitlist, long? offeredSeats, long? waitCleared)
     {
         if (cap == null)
         {
@@ -517,8 +517,8 @@ internal class Section : Poly.Runtime.IActionScoped
         this.OfferingTerm = (Term)__saved[2]!;
         this.OfferedSeats = (long)__saved[3]!;
         this.WaitCleared = (long)__saved[4]!;
-        this.Course = (Course?)__saved[5];
-        this.Instructor = (Instructor?)__saved[6];
+        this.Course = (University.Course?)__saved[5];
+        this.Instructor = (University.Instructor?)__saved[6];
         this.CurrentStage = (SectionStage)__saved[7]!;
         this._enrollments.Clear();
         foreach (var __item8 in (List<Enrollment>)__saved[8]!)

@@ -129,8 +129,11 @@ public sealed partial class DbContextGenerator {
         entity.Subscriptions.Concat(entity.Stages.SelectMany(stage => stage.Subscriptions));
 
     /// <summary>Generates the complete DbContext C# source via IR.</summary>
-    public string Generate(string? @namespace = null) =>
-        new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(_domain)).Write(GenerateCompilationUnit(@namespace));
+    public string Generate(string? @namespace = null) {
+        @namespace ??= CSharpEmit.CSharpNamespace(_domain);
+        return new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(_domain), @namespace, CSharpEmit.DomainTypeNames(_domain))
+            .Write(GenerateCompilationUnit(@namespace));
+    }
 
     /// <summary>Generates the DbContext as a Syntax IR compilation unit.</summary>
     public CompilationUnitNode GenerateCompilationUnit(string? @namespace = null) {

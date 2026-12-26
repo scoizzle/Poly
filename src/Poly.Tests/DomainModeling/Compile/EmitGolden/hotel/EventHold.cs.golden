@@ -19,10 +19,10 @@ internal enum EventHoldStage
 
 internal class EventHold : Poly.Runtime.IActionScoped
 {
-    private List<Guest>? _guestEventsReleasedSubscribers;
+    private List<Hotel.Guest>? _guestEventsReleasedSubscribers;
     private int _notifyDepth;
     private EventHold() { }
-    private EventHold(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Guest? guest, Hall? hall, Section? section)
+    private EventHold(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest? guest, Hotel.Hall? hall, Hotel.Section? section)
     {
         this.Headcount = headcount;
         this.Capacity = capacity;
@@ -39,21 +39,21 @@ internal class EventHold : Poly.Runtime.IActionScoped
     public decimal DayRate { get; private set; }
     public DateOnly StartDate { get; private set; }
     public DateOnly EndDate { get; private set; }
-    public Guest? Guest { get; private set; }
-    public Hall? Hall { get; private set; }
-    public Section? Section { get; private set; }
+    public Hotel.Guest? Guest { get; private set; }
+    public Hotel.Hall? Hall { get; private set; }
+    public Hotel.Section? Section { get; private set; }
     public EventHoldStage CurrentStage { get; private set; }
-    internal void AttachGuest(Guest child)
+    internal void AttachGuest(Hotel.Guest child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Guest = child;
     }
-    internal void AttachHall(Hall child)
+    internal void AttachHall(Hotel.Hall child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Hall = child;
     }
-    internal void AttachSection(Section child)
+    internal void AttachSection(Hotel.Section child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Section = child;
@@ -386,12 +386,12 @@ internal class EventHold : Poly.Runtime.IActionScoped
         var result = this.__ResultOfHasSection();
         return result.IsSuccess && result.Value;
     }
-    internal void RegisterGuestEventsReleasedSubscriber(Guest subscriber)
+    internal void RegisterGuestEventsReleasedSubscriber(Hotel.Guest subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._guestEventsReleasedSubscribers == null)
         {
-            this._guestEventsReleasedSubscribers = new List<Guest>();
+            this._guestEventsReleasedSubscribers = new List<Hotel.Guest>();
         }
         foreach (var __existing in this._guestEventsReleasedSubscribers)
         {
@@ -422,7 +422,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<EventHold> Create(long? headcount = default, long? capacity = default, decimal? dayRate = default, DateOnly? startDate = default, DateOnly? endDate = default, Guest? guest = default, Hall? hall = default, Section? section = default)
+    internal static DomainResult<EventHold> Create(long? headcount = default, long? capacity = default, decimal? dayRate = default, DateOnly? startDate = default, DateOnly? endDate = default, Hotel.Guest? guest = default, Hotel.Hall? hall = default, Hotel.Section? section = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -445,7 +445,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<EventHold> __BodyOfCreate(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Guest? guest, Hall? hall, Section? section)
+    private static DomainResult<EventHold> __BodyOfCreate(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Hotel.Guest? guest, Hotel.Hall? hall, Hotel.Section? section)
     {
         if (headcount == null)
         {
@@ -543,7 +543,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
         __state[6] = this.Hall;
         __state[7] = this.Section;
         __state[8] = this.CurrentStage;
-        __state[9] = (this._guestEventsReleasedSubscribers == null ? null : new List<Guest>(this._guestEventsReleasedSubscribers));
+        __state[9] = (this._guestEventsReleasedSubscribers == null ? null : new List<Hotel.Guest>(this._guestEventsReleasedSubscribers));
         __state[10] = this._notifyDepth;
         return __state;
     }
@@ -555,9 +555,9 @@ internal class EventHold : Poly.Runtime.IActionScoped
         this.DayRate = (decimal)__saved[2]!;
         this.StartDate = (DateOnly)__saved[3]!;
         this.EndDate = (DateOnly)__saved[4]!;
-        this.Guest = (Guest?)__saved[5];
-        this.Hall = (Hall?)__saved[6];
-        this.Section = (Section?)__saved[7];
+        this.Guest = (Hotel.Guest?)__saved[5];
+        this.Hall = (Hotel.Hall?)__saved[6];
+        this.Section = (Hotel.Section?)__saved[7];
         this.CurrentStage = (EventHoldStage)__saved[8]!;
         if (__saved[9] == null)
         {
@@ -567,10 +567,10 @@ internal class EventHold : Poly.Runtime.IActionScoped
         {
             if (this._guestEventsReleasedSubscribers == null)
             {
-                this._guestEventsReleasedSubscribers = new List<Guest>();
+                this._guestEventsReleasedSubscribers = new List<Hotel.Guest>();
             }
             this._guestEventsReleasedSubscribers.Clear();
-            foreach (var __item9 in (List<Guest>)__saved[9]!)
+            foreach (var __item9 in (List<Hotel.Guest>)__saved[9]!)
             {
                 this._guestEventsReleasedSubscribers.Add(__item9);
             }

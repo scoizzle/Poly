@@ -16,10 +16,10 @@ internal enum LoanStage
 
 internal class Loan : Poly.Runtime.IActionScoped
 {
-    private List<Patron>? _patronLoansOverdueSubscribers;
+    private List<Library.Patron>? _patronLoansOverdueSubscribers;
     private int _notifyDepth;
     private Loan() { }
-    private Loan(Book? book, Patron? patron, long amount)
+    private Loan(Library.Book? book, Library.Patron? patron, long amount)
     {
         this.Book = book;
         this.Patron = patron;
@@ -27,15 +27,15 @@ internal class Loan : Poly.Runtime.IActionScoped
         this.CurrentStage = LoanStage.Active;
     }
     public long Amount { get; private set; }
-    public Book? Book { get; private set; }
-    public Patron? Patron { get; private set; }
+    public Library.Book? Book { get; private set; }
+    public Library.Patron? Patron { get; private set; }
     public LoanStage CurrentStage { get; private set; }
-    internal void AttachBook(Book child)
+    internal void AttachBook(Library.Book child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Book = child;
     }
-    internal void AttachPatron(Patron child)
+    internal void AttachPatron(Library.Patron child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Patron = child;
@@ -112,12 +112,12 @@ internal class Loan : Poly.Runtime.IActionScoped
         this.CurrentStage = LoanStage.Returned;
         return DomainResult.Success();
     }
-    internal void RegisterPatronLoansOverdueSubscriber(Patron subscriber)
+    internal void RegisterPatronLoansOverdueSubscriber(Library.Patron subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._patronLoansOverdueSubscribers == null)
         {
-            this._patronLoansOverdueSubscribers = new List<Patron>();
+            this._patronLoansOverdueSubscribers = new List<Library.Patron>();
         }
         foreach (var __existing in this._patronLoansOverdueSubscribers)
         {
@@ -148,7 +148,7 @@ internal class Loan : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Loan> Create(Book? book = default, Patron? patron = default, long? amount = default)
+    internal static DomainResult<Loan> Create(Library.Book? book = default, Library.Patron? patron = default, long? amount = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -171,7 +171,7 @@ internal class Loan : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Loan> __BodyOfCreate(Book? book, Patron? patron, long? amount)
+    private static DomainResult<Loan> __BodyOfCreate(Library.Book? book, Library.Patron? patron, long? amount)
     {
         if (book == null)
         {
@@ -224,7 +224,7 @@ internal class Loan : Poly.Runtime.IActionScoped
         __state[1] = this.Book;
         __state[2] = this.Patron;
         __state[3] = this.CurrentStage;
-        __state[4] = (this._patronLoansOverdueSubscribers == null ? null : new List<Patron>(this._patronLoansOverdueSubscribers));
+        __state[4] = (this._patronLoansOverdueSubscribers == null ? null : new List<Library.Patron>(this._patronLoansOverdueSubscribers));
         __state[5] = this._notifyDepth;
         return __state;
     }
@@ -232,8 +232,8 @@ internal class Loan : Poly.Runtime.IActionScoped
     {
         var __saved = (object?[])state;
         this.Amount = (long)__saved[0]!;
-        this.Book = (Book?)__saved[1];
-        this.Patron = (Patron?)__saved[2];
+        this.Book = (Library.Book?)__saved[1];
+        this.Patron = (Library.Patron?)__saved[2];
         this.CurrentStage = (LoanStage)__saved[3]!;
         if (__saved[4] == null)
         {
@@ -243,10 +243,10 @@ internal class Loan : Poly.Runtime.IActionScoped
         {
             if (this._patronLoansOverdueSubscribers == null)
             {
-                this._patronLoansOverdueSubscribers = new List<Patron>();
+                this._patronLoansOverdueSubscribers = new List<Library.Patron>();
             }
             this._patronLoansOverdueSubscribers.Clear();
-            foreach (var __item4 in (List<Patron>)__saved[4]!)
+            foreach (var __item4 in (List<Library.Patron>)__saved[4]!)
             {
                 this._patronLoansOverdueSubscribers.Add(__item4);
             }

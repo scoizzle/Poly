@@ -8,7 +8,7 @@ namespace SimulateCreateType;
 
 internal class Fine : Poly.Runtime.IActionScoped
 {
-    private Fine(long amount, string reason, Patron? patron)
+    private Fine(long amount, string reason, SimulateCreateType.Patron? patron)
     {
         this.Amount = amount;
         this.Reason = reason;
@@ -16,13 +16,13 @@ internal class Fine : Poly.Runtime.IActionScoped
     }
     public long Amount { get; private set; }
     public string Reason { get; private set; } = default!;
-    public Patron? Patron { get; private set; }
-    internal void AttachPatron(Patron child)
+    public SimulateCreateType.Patron? Patron { get; private set; }
+    internal void AttachPatron(SimulateCreateType.Patron child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Patron = child;
     }
-    internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, Patron? patron = default)
+    internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, SimulateCreateType.Patron? patron = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -45,7 +45,7 @@ internal class Fine : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Fine> __BodyOfCreate(long? amount, string? reason, Patron? patron)
+    private static DomainResult<Fine> __BodyOfCreate(long? amount, string? reason, SimulateCreateType.Patron? patron)
     {
         if (amount == null)
         {
@@ -90,6 +90,6 @@ internal class Fine : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Amount = (long)__saved[0]!;
         this.Reason = (string)__saved[1]!;
-        this.Patron = (Patron?)__saved[2];
+        this.Patron = (SimulateCreateType.Patron?)__saved[2];
     }
 }

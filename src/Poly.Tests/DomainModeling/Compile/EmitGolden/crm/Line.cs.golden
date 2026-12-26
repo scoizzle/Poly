@@ -9,7 +9,7 @@ namespace Crm;
 internal class Line : Poly.Runtime.IActionScoped
 {
     private Line() { }
-    private Line(long qty, decimal unitPrice, Product? product, Opportunity? opportunity)
+    private Line(long qty, decimal unitPrice, Crm.Product? product, Crm.Opportunity? opportunity)
     {
         this.Qty = qty;
         this.UnitPrice = unitPrice;
@@ -18,19 +18,19 @@ internal class Line : Poly.Runtime.IActionScoped
     }
     public long Qty { get; private set; }
     public decimal UnitPrice { get; private set; }
-    public Product? Product { get; private set; }
-    public Opportunity? Opportunity { get; private set; }
-    internal void AttachProduct(Product child)
+    public Crm.Product? Product { get; private set; }
+    public Crm.Opportunity? Opportunity { get; private set; }
+    internal void AttachProduct(Crm.Product child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Product = child;
     }
-    internal void AttachOpportunity(Opportunity child)
+    internal void AttachOpportunity(Crm.Opportunity child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Opportunity = child;
     }
-    internal static DomainResult<Line> Create(long? qty = default, decimal? unitPrice = default, Product? product = default, Opportunity? opportunity = default)
+    internal static DomainResult<Line> Create(long? qty = default, decimal? unitPrice = default, Crm.Product? product = default, Crm.Opportunity? opportunity = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -53,7 +53,7 @@ internal class Line : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Line> __BodyOfCreate(long? qty, decimal? unitPrice, Product? product, Opportunity? opportunity)
+    private static DomainResult<Line> __BodyOfCreate(long? qty, decimal? unitPrice, Crm.Product? product, Crm.Opportunity? opportunity)
     {
         if (qty == null)
         {
@@ -117,7 +117,7 @@ internal class Line : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Qty = (long)__saved[0]!;
         this.UnitPrice = (decimal)__saved[1]!;
-        this.Product = (Product?)__saved[2];
-        this.Opportunity = (Opportunity?)__saved[3];
+        this.Product = (Crm.Product?)__saved[2];
+        this.Opportunity = (Crm.Opportunity?)__saved[3];
     }
 }

@@ -28,7 +28,7 @@ internal class Account : Poly.Runtime.IActionScoped
         this._opportunitiesView = this._opportunities.AsReadOnly();
         this._ticketsView = this._tickets.AsReadOnly();
     }
-    private Account(string name, Industry industry, Account? parent, long wonCount, decimal openPipeline, Site? hq, IEnumerable<Contact>? contacts, IEnumerable<Opportunity>? opportunities, IEnumerable<Ticket>? tickets, long closedTickets)
+    private Account(string name, Crm.Industry industry, Account? parent, long wonCount, decimal openPipeline, Site? hq, IEnumerable<Contact>? contacts, IEnumerable<Opportunity>? opportunities, IEnumerable<Ticket>? tickets, long closedTickets)
     {
         this.Name = name;
         this.Industry = industry;
@@ -46,7 +46,7 @@ internal class Account : Poly.Runtime.IActionScoped
         this._ticketsView = this._tickets.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
-    public Industry Industry { get; private set; }
+    public Crm.Industry Industry { get; private set; }
     public long WonCount { get; private set; }
     public decimal OpenPipeline { get; private set; }
     public long ClosedTickets { get; private set; }
@@ -574,7 +574,7 @@ internal class Account : Poly.Runtime.IActionScoped
         this.ClosedTickets = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Account> Create(string? name = default, Industry? industry = default, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, IEnumerable<Contact>? contacts = default, IEnumerable<Opportunity>? opportunities = default, IEnumerable<Ticket>? tickets = default, long? closedTickets = default)
+    internal static DomainResult<Account> Create(string? name = default, Crm.Industry? industry = default, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, IEnumerable<Contact>? contacts = default, IEnumerable<Opportunity>? opportunities = default, IEnumerable<Ticket>? tickets = default, long? closedTickets = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -597,7 +597,7 @@ internal class Account : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Account> __BodyOfCreate(string? name, Industry? industry, Account? parent, long? wonCount, decimal? openPipeline, Site? hq, IEnumerable<Contact>? contacts, IEnumerable<Opportunity>? opportunities, IEnumerable<Ticket>? tickets, long? closedTickets)
+    private static DomainResult<Account> __BodyOfCreate(string? name, Crm.Industry? industry, Account? parent, long? wonCount, decimal? openPipeline, Site? hq, IEnumerable<Contact>? contacts, IEnumerable<Opportunity>? opportunities, IEnumerable<Ticket>? tickets, long? closedTickets)
     {
         if (name == null)
         {
@@ -608,8 +608,8 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Required("'Industry' is required.", "Account.Industry"));
         }
-        var __industry = (Industry)industry;
-        if (__industry != Industry.Technology && __industry != Industry.Healthcare && __industry != Industry.Finance && __industry != Industry.Other)
+        var __industry = (Crm.Industry)industry;
+        if (__industry != Crm.Industry.Technology && __industry != Crm.Industry.Healthcare && __industry != Crm.Industry.Finance && __industry != Crm.Industry.Other)
         {
             return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __industry, "' is not a valid member of Industry for property 'Industry'."), "Account.Industry"));
         }
@@ -723,7 +723,7 @@ internal class Account : Poly.Runtime.IActionScoped
     {
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
-        this.Industry = (Industry)__saved[1]!;
+        this.Industry = (Crm.Industry)__saved[1]!;
         this.WonCount = (long)__saved[2]!;
         this.OpenPipeline = (decimal)__saved[3]!;
         this.ClosedTickets = (long)__saved[4]!;

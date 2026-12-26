@@ -9,7 +9,7 @@ namespace Fleet;
 internal class Delivery : Poly.Runtime.IActionScoped
 {
     private Delivery() { }
-    private Delivery(string reference, long weight, Truck? truck, string notes)
+    private Delivery(string reference, long weight, Fleet.Truck? truck, string notes)
     {
         this.Reference = reference;
         this.Weight = weight;
@@ -19,8 +19,8 @@ internal class Delivery : Poly.Runtime.IActionScoped
     public string Reference { get; private set; } = default!;
     public long Weight { get; private set; }
     public string Notes { get; private set; } = default!;
-    public Truck? Truck { get; private set; }
-    internal void AttachTruck(Truck child)
+    public Fleet.Truck? Truck { get; private set; }
+    internal void AttachTruck(Fleet.Truck child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Truck = child;
@@ -59,7 +59,7 @@ internal class Delivery : Poly.Runtime.IActionScoped
         this.Notes = __assignValue0;
         return DomainResult.Success();
     }
-    internal static DomainResult<Delivery> Create(string? reference = default, long? weight = default, Truck? truck = default, string? notes = default)
+    internal static DomainResult<Delivery> Create(string? reference = default, long? weight = default, Fleet.Truck? truck = default, string? notes = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -82,7 +82,7 @@ internal class Delivery : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Delivery> __BodyOfCreate(string? reference, long? weight, Truck? truck, string? notes)
+    private static DomainResult<Delivery> __BodyOfCreate(string? reference, long? weight, Fleet.Truck? truck, string? notes)
     {
         if (reference == null)
         {
@@ -147,6 +147,6 @@ internal class Delivery : Poly.Runtime.IActionScoped
         this.Reference = (string)__saved[0]!;
         this.Weight = (long)__saved[1]!;
         this.Notes = (string)__saved[2]!;
-        this.Truck = (Truck?)__saved[3];
+        this.Truck = (Fleet.Truck?)__saved[3];
     }
 }

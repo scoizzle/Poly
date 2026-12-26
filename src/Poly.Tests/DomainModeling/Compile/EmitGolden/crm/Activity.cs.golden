@@ -16,7 +16,7 @@ internal enum ActivityStage
 internal class Activity : Poly.Runtime.IActionScoped
 {
     private Activity() { }
-    private Activity(string subject, DateOnly dueOn, Opportunity? opportunity)
+    private Activity(string subject, DateOnly dueOn, Crm.Opportunity? opportunity)
     {
         this.Subject = subject;
         this.DueOn = dueOn;
@@ -25,9 +25,9 @@ internal class Activity : Poly.Runtime.IActionScoped
     }
     public string Subject { get; private set; } = default!;
     public DateOnly DueOn { get; private set; }
-    public Opportunity? Opportunity { get; private set; }
+    public Crm.Opportunity? Opportunity { get; private set; }
     public ActivityStage CurrentStage { get; private set; }
-    internal void AttachOpportunity(Opportunity child)
+    internal void AttachOpportunity(Crm.Opportunity child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Opportunity = child;
@@ -98,7 +98,7 @@ internal class Activity : Poly.Runtime.IActionScoped
         this.CurrentStage = ActivityStage.Done;
         return DomainResult.Success();
     }
-    internal static DomainResult<Activity> Create(string? subject = default, DateOnly? dueOn = default, Opportunity? opportunity = default)
+    internal static DomainResult<Activity> Create(string? subject = default, DateOnly? dueOn = default, Crm.Opportunity? opportunity = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -121,7 +121,7 @@ internal class Activity : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Activity> __BodyOfCreate(string? subject, DateOnly? dueOn, Opportunity? opportunity)
+    private static DomainResult<Activity> __BodyOfCreate(string? subject, DateOnly? dueOn, Crm.Opportunity? opportunity)
     {
         if (subject == null)
         {
@@ -160,7 +160,7 @@ internal class Activity : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Subject = (string)__saved[0]!;
         this.DueOn = (DateOnly)__saved[1]!;
-        this.Opportunity = (Opportunity?)__saved[2];
+        this.Opportunity = (Crm.Opportunity?)__saved[2];
         this.CurrentStage = (ActivityStage)__saved[3]!;
     }
 }

@@ -13,7 +13,7 @@ public enum OrderLineStage
 
 public class OrderLine : Poly.Runtime.IActionScoped
 {
-    private OrderLine(long quantity, decimal unitPrice, StockItem? item, Order? order)
+    private OrderLine(long quantity, decimal unitPrice, StockItem? item, Fulfillment.Order? order)
     {
         this.Quantity = quantity;
         this.UnitPrice = unitPrice;
@@ -25,14 +25,14 @@ public class OrderLine : Poly.Runtime.IActionScoped
     public decimal UnitPrice { get; private set; }
     public decimal Amount { get; private set; }
     public StockItem? Item { get; private set; }
-    public Order? Order { get; private set; }
+    public Fulfillment.Order? Order { get; private set; }
     public OrderLineStage CurrentStage { get; private set; }
     internal void AttachItem(StockItem child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Item = child;
     }
-    internal void AttachOrder(Order child)
+    internal void AttachOrder(Fulfillment.Order child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Order = child;
@@ -446,7 +446,7 @@ public class OrderLine : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    public static DomainResult<OrderLine> Create(long? quantity = default, decimal? unitPrice = default, StockItem? item = default, Order? order = default)
+    public static DomainResult<OrderLine> Create(long? quantity = default, decimal? unitPrice = default, StockItem? item = default, Fulfillment.Order? order = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -469,7 +469,7 @@ public class OrderLine : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<OrderLine> __BodyOfCreate(long? quantity, decimal? unitPrice, StockItem? item, Order? order)
+    private static DomainResult<OrderLine> __BodyOfCreate(long? quantity, decimal? unitPrice, StockItem? item, Fulfillment.Order? order)
     {
         if (quantity == null)
         {
@@ -562,7 +562,7 @@ public class OrderLine : Poly.Runtime.IActionScoped
         this.UnitPrice = (decimal)__saved[1]!;
         this.Amount = (decimal)__saved[2]!;
         this.Item = (StockItem?)__saved[3];
-        this.Order = (Order?)__saved[4];
+        this.Order = (Fulfillment.Order?)__saved[4];
         this.CurrentStage = (OrderLineStage)__saved[5]!;
     }
 }

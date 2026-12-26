@@ -9,7 +9,7 @@ namespace Logistics;
 internal class OrderItem : Poly.Runtime.IActionScoped
 {
     private OrderItem() { }
-    private OrderItem(string sku, long qty, Order? order)
+    private OrderItem(string sku, long qty, Logistics.Order? order)
     {
         this.Sku = sku;
         this.Qty = qty;
@@ -17,13 +17,13 @@ internal class OrderItem : Poly.Runtime.IActionScoped
     }
     public string Sku { get; private set; } = default!;
     public long Qty { get; private set; }
-    public Order? Order { get; private set; }
-    internal void AttachOrder(Order child)
+    public Logistics.Order? Order { get; private set; }
+    internal void AttachOrder(Logistics.Order child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Order = child;
     }
-    internal static DomainResult<OrderItem> Create(string? sku = default, long? qty = default, Order? order = default)
+    internal static DomainResult<OrderItem> Create(string? sku = default, long? qty = default, Logistics.Order? order = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -46,7 +46,7 @@ internal class OrderItem : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<OrderItem> __BodyOfCreate(string? sku, long? qty, Order? order)
+    private static DomainResult<OrderItem> __BodyOfCreate(string? sku, long? qty, Logistics.Order? order)
     {
         if (sku == null)
         {
@@ -100,6 +100,6 @@ internal class OrderItem : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Sku = (string)__saved[0]!;
         this.Qty = (long)__saved[1]!;
-        this.Order = (Order?)__saved[2];
+        this.Order = (Logistics.Order?)__saved[2];
     }
 }

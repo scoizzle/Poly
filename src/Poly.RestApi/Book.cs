@@ -9,7 +9,7 @@ namespace Library;
 internal class Book : Poly.Runtime.IActionScoped
 {
     private Book() { }
-    private Book(string title, string author, string isbn, long pages, Genre genre)
+    private Book(string title, string author, string isbn, long pages, Library.Genre genre)
     {
         this.Title = title;
         this.Author = author;
@@ -21,8 +21,8 @@ internal class Book : Poly.Runtime.IActionScoped
     public string Author { get; private set; } = default!;
     public string ISBN { get; private set; } = default!;
     public long Pages { get; private set; }
-    public Genre Genre { get; private set; }
-    internal static DomainResult<Book> Create(Poly.Runtime.IStoragePort db, string? title = default, string? author = default, string? isbn = default, long? pages = default, Genre? genre = default)
+    public Library.Genre Genre { get; private set; }
+    internal static DomainResult<Book> Create(Poly.Runtime.IStoragePort db, string? title = default, string? author = default, string? isbn = default, long? pages = default, Library.Genre? genre = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -45,7 +45,7 @@ internal class Book : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Book> __BodyOfCreate(string? title, string? author, string? isbn, long? pages, Genre? genre, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Book> __BodyOfCreate(string? title, string? author, string? isbn, long? pages, Library.Genre? genre, Poly.Runtime.IStoragePort db)
     {
         if (title == null)
         {
@@ -87,8 +87,8 @@ internal class Book : Poly.Runtime.IActionScoped
         {
             return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Required("'Genre' is required.", "Book.Genre"));
         }
-        var __genre = (Genre)genre;
-        if (__genre != Genre.Fiction && __genre != Genre.NonFiction && __genre != Genre.Reference)
+        var __genre = (Library.Genre)genre;
+        if (__genre != Library.Genre.Fiction && __genre != Library.Genre.NonFiction && __genre != Library.Genre.Reference)
         {
             return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre"));
         }
@@ -130,7 +130,7 @@ internal class Book : Poly.Runtime.IActionScoped
         this.Author = (string)__saved[1]!;
         this.ISBN = (string)__saved[2]!;
         this.Pages = (long)__saved[3]!;
-        this.Genre = (Genre)__saved[4]!;
+        this.Genre = (Library.Genre)__saved[4]!;
     }
     public static bool ExistsWithISBN(Poly.Runtime.IStoragePort db, string isbn) => db.Exists("Book", "ISBN", isbn);
 }

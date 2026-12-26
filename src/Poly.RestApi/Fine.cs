@@ -16,10 +16,10 @@ internal enum FineStage
 
 internal class Fine : Poly.Runtime.IActionScoped
 {
-    private List<Patron>? _patronFinesResolvedSubscribers;
+    private List<Library.Patron>? _patronFinesResolvedSubscribers;
     private int _notifyDepth;
     private Fine() { }
-    private Fine(long amount, string reason, DateTime dateIssued, bool? paid, Patron? patron)
+    private Fine(long amount, string reason, DateTime dateIssued, bool? paid, Library.Patron? patron)
     {
         this.Amount = amount;
         this.Reason = reason;
@@ -32,9 +32,9 @@ internal class Fine : Poly.Runtime.IActionScoped
     public string Reason { get; private set; } = default!;
     public DateTime DateIssued { get; private set; }
     public bool? Paid { get; private set; }
-    public Patron? Patron { get; private set; }
+    public Library.Patron? Patron { get; private set; }
     public FineStage CurrentStage { get; private set; }
-    internal void AttachPatron(Patron child)
+    internal void AttachPatron(Library.Patron child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Patron = child;
@@ -127,12 +127,12 @@ internal class Fine : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal void RegisterPatronFinesResolvedSubscriber(Patron subscriber)
+    internal void RegisterPatronFinesResolvedSubscriber(Library.Patron subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._patronFinesResolvedSubscribers == null)
         {
-            this._patronFinesResolvedSubscribers = new List<Patron>();
+            this._patronFinesResolvedSubscribers = new List<Library.Patron>();
         }
         foreach (var __existing in this._patronFinesResolvedSubscribers)
         {
@@ -163,7 +163,7 @@ internal class Fine : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, DateTime? dateIssued = default, bool? paid = default, Patron? patron = default)
+    internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, DateTime? dateIssued = default, bool? paid = default, Library.Patron? patron = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -186,7 +186,7 @@ internal class Fine : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Fine> __BodyOfCreate(long? amount, string? reason, DateTime? dateIssued, bool? paid, Patron? patron)
+    private static DomainResult<Fine> __BodyOfCreate(long? amount, string? reason, DateTime? dateIssued, bool? paid, Library.Patron? patron)
     {
         if (amount == null)
         {
@@ -238,7 +238,7 @@ internal class Fine : Poly.Runtime.IActionScoped
         __state[3] = this.Paid;
         __state[4] = this.Patron;
         __state[5] = this.CurrentStage;
-        __state[6] = (this._patronFinesResolvedSubscribers == null ? null : new List<Patron>(this._patronFinesResolvedSubscribers));
+        __state[6] = (this._patronFinesResolvedSubscribers == null ? null : new List<Library.Patron>(this._patronFinesResolvedSubscribers));
         __state[7] = this._notifyDepth;
         return __state;
     }
@@ -249,7 +249,7 @@ internal class Fine : Poly.Runtime.IActionScoped
         this.Reason = (string)__saved[1]!;
         this.DateIssued = (DateTime)__saved[2]!;
         this.Paid = (bool?)__saved[3];
-        this.Patron = (Patron?)__saved[4];
+        this.Patron = (Library.Patron?)__saved[4];
         this.CurrentStage = (FineStage)__saved[5]!;
         if (__saved[6] == null)
         {
@@ -259,10 +259,10 @@ internal class Fine : Poly.Runtime.IActionScoped
         {
             if (this._patronFinesResolvedSubscribers == null)
             {
-                this._patronFinesResolvedSubscribers = new List<Patron>();
+                this._patronFinesResolvedSubscribers = new List<Library.Patron>();
             }
             this._patronFinesResolvedSubscribers.Clear();
-            foreach (var __item6 in (List<Patron>)__saved[6]!)
+            foreach (var __item6 in (List<Library.Patron>)__saved[6]!)
             {
                 this._patronFinesResolvedSubscribers.Add(__item6);
             }

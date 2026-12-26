@@ -14,7 +14,7 @@ internal enum FineStage
     Resolved = 1
 }
 
-internal class Fine : Poly.Runtime.IActionScoped
+internal class Fine : IActionScoped
 {
     private List<Library.Patron>? _patronFinesResolvedSubscribers;
     private int _notifyDepth;
@@ -36,22 +36,22 @@ internal class Fine : Poly.Runtime.IActionScoped
     public FineStage CurrentStage { get; private set; }
     internal void AttachPatron(Library.Patron child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Patron = child;
     }
     internal DomainResult Pay()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfPay();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -59,7 +59,7 @@ internal class Fine : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -67,7 +67,7 @@ internal class Fine : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != FineStage.Unpaid)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid"));
+            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid"));
         }
         if (this.Amount <= 0L)
         {
@@ -88,17 +88,17 @@ internal class Fine : Poly.Runtime.IActionScoped
     }
     internal DomainResult Waive()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfWaive();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -106,7 +106,7 @@ internal class Fine : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -114,7 +114,7 @@ internal class Fine : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != FineStage.Unpaid)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Waive' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Waive", "Unpaid"));
+            return DomainResult.Failure(DomainFailure.Stage("'Waive' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Waive", "Unpaid"));
         }
         this.Amount = 0L;
         this.Paid = true;
@@ -129,7 +129,7 @@ internal class Fine : Poly.Runtime.IActionScoped
     }
     internal void RegisterPatronFinesResolvedSubscriber(Library.Patron subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._patronFinesResolvedSubscribers == null)
         {
             this._patronFinesResolvedSubscribers = new List<Library.Patron>();
@@ -165,7 +165,7 @@ internal class Fine : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, DateTime? dateIssued = default, bool? paid = default, Library.Patron? patron = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -174,7 +174,7 @@ internal class Fine : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -182,7 +182,7 @@ internal class Fine : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -190,22 +190,22 @@ internal class Fine : Poly.Runtime.IActionScoped
     {
         if (amount == null)
         {
-            return DomainResult<Fine>.Failure(Poly.Runtime.DomainFailure.Required("'Amount' is required.", "Fine.Amount"));
+            return DomainResult<Fine>.Failure(DomainFailure.Required("'Amount' is required.", "Fine.Amount"));
         }
         var __amount = (long)amount;
         if (reason == null)
         {
-            return DomainResult<Fine>.Failure(Poly.Runtime.DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
+            return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
         }
         var __reason = reason;
         var __dateIssued = (dateIssued == null ? DateTime.UtcNow : (DateTime)dateIssued);
         if (patron == null)
         {
-            return DomainResult<Fine>.Failure(Poly.Runtime.DomainFailure.Required("'patron' is required.", "Fine.patron"));
+            return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron"));
         }
         var __patron = patron;
         var __created = new Fine(__amount, __reason, __dateIssued, paid, __patron);
-        Poly.Runtime.ActionScope.Create(__created, "Fine");
+        ActionScope.Create(__created, "Fine");
         if (patron != null)
         {
             var __attach = patron.AttachFines(__created);

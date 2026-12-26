@@ -14,7 +14,7 @@ internal enum WaitOfferStage
     Cancelled = 2
 }
 
-internal class WaitOffer : Poly.Runtime.IActionScoped
+internal class WaitOffer : IActionScoped
 {
     private List<University.Section>? _sectionWaitlistOfferedSubscribers;
     private List<University.Section>? _sectionWaitlistCancelledSubscribers;
@@ -31,27 +31,27 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     public WaitOfferStage CurrentStage { get; private set; }
     internal void AttachStudent(University.Student child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Student = child;
     }
     internal void AttachSection(University.Section child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Section = child;
     }
     internal DomainResult Seat()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfSeat();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -59,7 +59,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -67,7 +67,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != WaitOfferStage.Queued)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Seat' requires stage 'Queued' on entity 'WaitOffer'.", "WaitOffer.Seat", "Queued"));
+            return DomainResult.Failure(DomainFailure.Stage("'Seat' requires stage 'Queued' on entity 'WaitOffer'.", "WaitOffer.Seat", "Queued"));
         }
         this.CurrentStage = WaitOfferStage.Offered;
         var __notify0 = this.NotifyOfferedSubscribers();
@@ -79,17 +79,17 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCancel();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -97,7 +97,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -114,11 +114,11 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
             }
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'WaitOffer'.", "WaitOffer.Cancel"));
+        return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'WaitOffer'.", "WaitOffer.Cancel"));
     }
     internal void RegisterSectionWaitlistOfferedSubscriber(University.Section subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._sectionWaitlistOfferedSubscribers == null)
         {
             this._sectionWaitlistOfferedSubscribers = new List<University.Section>();
@@ -134,7 +134,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     }
     internal void RegisterSectionWaitlistCancelledSubscriber(University.Section subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._sectionWaitlistCancelledSubscribers == null)
         {
             this._sectionWaitlistCancelledSubscribers = new List<University.Section>();
@@ -190,7 +190,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<WaitOffer> Create(University.Student? student = default, University.Section? section = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -199,7 +199,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -207,7 +207,7 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -215,16 +215,16 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
     {
         if (student == null)
         {
-            return DomainResult<WaitOffer>.Failure(Poly.Runtime.DomainFailure.Required("'student' is required.", "WaitOffer.student"));
+            return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'student' is required.", "WaitOffer.student"));
         }
         var __student = student;
         if (section == null)
         {
-            return DomainResult<WaitOffer>.Failure(Poly.Runtime.DomainFailure.Required("'section' is required.", "WaitOffer.section"));
+            return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'section' is required.", "WaitOffer.section"));
         }
         var __section = section;
         var __created = new WaitOffer(__student, __section);
-        Poly.Runtime.ActionScope.Create(__created, "WaitOffer");
+        ActionScope.Create(__created, "WaitOffer");
         if (section != null)
         {
             var __attach = section.AttachWaitlist(__created);

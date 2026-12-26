@@ -720,6 +720,7 @@ public sealed partial class DomainModuleLowering {
                 action: null, entity, policyStageName: null, stageEnumTypeName,
                 subject: createdLocal,
                 messageSuffix: stage => $" It would leave stage '{stage.Name}' invalid.",
+                resultType: createResultType,
                 failureReturn: spec => FailureLowering.Return(createResultType, spec)));
         }
 

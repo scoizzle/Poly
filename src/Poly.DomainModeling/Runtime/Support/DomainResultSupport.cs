@@ -78,6 +78,7 @@ internal static class DomainResultSupport {
             Methods: [
                 .. factories,
                 AtMethod(),
+                WithPathMethod(),
                 RenderMethod(),
             ],
             Form: TypeDeclarationForm.Record,
@@ -115,6 +116,20 @@ internal static class DomainResultSupport {
                 path,
                 ThisMember("Guard")))
         ], [path]));
+    }
+
+    private static MethodDefinitionNode WithPathMethod() {
+        var elementPath = new Parameter("elementPath", StrType);
+        return Method("WithPath", N("DomainFailure"), [elementPath], new Block([
+            If(StrIsNullOrEmpty(elementPath),
+                ThrowNew(typeof(ArgumentException),
+                    new Constant("An element path segment is required."), new Constant("elementPath"))),
+            Ret(new New(N("DomainFailure"),
+                ThisMember("Kind"),
+                ThisMember("Message"),
+                elementPath,
+                ThisMember("Guard")))
+        ]));
     }
 
     private static MethodDefinitionNode RenderMethod() =>

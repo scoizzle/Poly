@@ -74,8 +74,8 @@ public sealed record WorkspaceSimStep(
 /// graph). Owned-domain delivery is synchronous in the caller's execution context by default: a
 /// successful producer action or stage entry observed by a contract-surface event is delivered
 /// immediately to bound local handler actions in deterministic consumer/binding order (each
-/// handler its own domain run; dispatch stops at the first failed handler, which is surfaced as a
-/// failed delivery trace and never rolls back the producer). <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/> is the
+/// handler its own domain run; dispatch stops at the first failed handler and rolls the whole step
+/// back atomically (producer and handler mutations alike). <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/> is the
 /// explicit external/cross-service relay simulation: events wait in the deferred relay queue
 /// until <see cref="Drain"/>. A bind targeting a read-only operation endpoint dispatches to the
 /// producer domain's executor on the same simulator before the consumer local body runs; a
@@ -166,6 +166,9 @@ public sealed class WorkspaceSimulator {
             return StepFailure("create", domain, null,
                 new ModuleFailure(FailureKind.Argument, $"Domain '{domain}' is not in the workspace.", null, null),
                 $"Domain '{domain}' is not in the workspace.");
+        // Snapshot before the executor registers the new instance, so a failing synchronous
+        // handler rolls the create back to "nothing happened" (#1578).
+        var snapshot = DeliveryMode == WorkspaceDeliveryMode.Synchronous ? CaptureWorkspace() : null;
         ModuleOutcome outcome;
         try {
             outcome = state.Executor.Create(entityName, properties ?? new Dictionary<string, object?>());
@@ -181,8 +184,20 @@ public sealed class WorkspaceSimulator {
         var deliveries = DeliveryMode == WorkspaceDeliveryMode.Synchronous && events.Count > 0
             ? DispatchSynchronously(events)
             : [];
-        return new WorkspaceSimStep("create", true, state.Id, instance.Id, null,
+        var step = new WorkspaceSimStep("create", true, state.Id, instance.Id, null,
             $"Instance '{instance.Id}' of '{entityName}' created.", events, deliveries, null);
+        if (deliveries.Any(delivery => !delivery.Succeeded)) {
+            RestoreWorkspace(snapshot!);
+            var failed = deliveries.First(delivery => !delivery.Succeeded);
+            return step with {
+                Succeeded = false,
+                InstanceId = null,
+                Failure = failed.Failure,
+                Message = failed.Message ?? "Event handler failed.",
+                Events = [],
+            };
+        }
+        return step;
     }
 
     /// <summary>
@@ -198,11 +213,58 @@ public sealed class WorkspaceSimulator {
             return StepFailure("invoke", domain, instanceId,
                 new ModuleFailure(FailureKind.Argument, $"Domain '{domain}' is not in the workspace.", null, null),
                 $"Domain '{domain}' is not in the workspace.");
+        if (DeliveryMode != WorkspaceDeliveryMode.Synchronous || _dispatchQueue is not null)
+            return InvokeCore(state, instanceId, actionName, args, triggerEvents: true);
+        var snapshot = CaptureWorkspace();
         var step = InvokeCore(state, instanceId, actionName, args, triggerEvents: true);
-        if (!step.Succeeded || DeliveryMode != WorkspaceDeliveryMode.Synchronous || step.Events.Count == 0)
+        if (!step.Succeeded)
+            return step;
+        if (step.Events.Count == 0)
             return step;
         var deliveries = DispatchSynchronously(step.Events);
-        return step with { Deliveries = [.. step.Deliveries, .. deliveries] };
+        if (!deliveries.Any(delivery => !delivery.Succeeded))
+            return step with { Deliveries = [.. step.Deliveries, .. deliveries] };
+        RestoreWorkspace(snapshot);
+        var failed = deliveries.First(delivery => !delivery.Succeeded);
+        return step with {
+            Succeeded = false,
+            Failure = failed.Failure ?? new ModuleFailure(
+                FailureKind.Constraint, failed.Message ?? "Event handler failed.", null, null),
+            Message = failed.Message ?? "Event handler failed.",
+            Events = [],
+            Deliveries = [.. step.Deliveries, .. deliveries],
+        };
+    }
+
+    private sealed record DomainSnapshot(
+        Poly.DomainModeling.Runtime.ModuleExecutorSnapshot? Executor,
+        long Revision,
+        Dictionary<string, long> CreatedInstances,
+        long CreatedCount);
+
+    private sealed record WorkspaceSnapshot(
+        DomainSnapshot[] Domains,
+        int RecordedCount,
+        int DeliveryCount,
+        long Sequence,
+        long EventSequence);
+
+    private WorkspaceSnapshot CaptureWorkspace() => new(
+        [.. _domains.Select(state => state.Capture())],
+        _recorded.Count,
+        _deliveries.Count,
+        _sequence,
+        _eventSequence);
+
+    private void RestoreWorkspace(WorkspaceSnapshot snapshot) {
+        for (var index = 0; index < _domains.Count; index++)
+            _domains[index].Restore(snapshot.Domains[index]);
+        if (_recorded.Count > snapshot.RecordedCount)
+            _recorded.RemoveRange(snapshot.RecordedCount, _recorded.Count - snapshot.RecordedCount);
+        if (_deliveries.Count > snapshot.DeliveryCount)
+            _deliveries.RemoveRange(snapshot.DeliveryCount, _deliveries.Count - snapshot.DeliveryCount);
+        _sequence = snapshot.Sequence;
+        _eventSequence = snapshot.EventSequence;
     }
 
     private IReadOnlyList<WorkspaceDeliveryTrace> DispatchSynchronously(IEnumerable<WorkspaceEvent> events) {
@@ -836,6 +898,26 @@ public sealed class WorkspaceSimulator {
             CreatedInstances.Clear();
             CreatedCount = 0;
             _executor = null;
+        }
+
+        public DomainSnapshot Capture() => new(
+            _executor?.CaptureSnapshot(),
+            Revision,
+            new Dictionary<string, long>(CreatedInstances, StringComparer.Ordinal),
+            CreatedCount);
+
+        public void Restore(DomainSnapshot snapshot) {
+            if (snapshot.Executor is null) {
+                _executor = null;
+            }
+            else {
+                _executor?.RestoreSnapshot(snapshot.Executor);
+            }
+            Revision = snapshot.Revision;
+            CreatedInstances.Clear();
+            foreach (var (id, ordinal) in snapshot.CreatedInstances)
+                CreatedInstances[id] = ordinal;
+            CreatedCount = snapshot.CreatedCount;
         }
     }
 }

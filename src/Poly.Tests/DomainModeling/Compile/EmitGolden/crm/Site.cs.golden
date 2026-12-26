@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class Site : Poly.Runtime.IActionScoped
+internal class Site : IActionScoped
 {
     private Site() { }
     private Site(string city, string region)
@@ -18,7 +18,7 @@ internal class Site : Poly.Runtime.IActionScoped
     public string Region { get; private set; } = default!;
     internal static DomainResult<Site> Create(string? city = default, string? region = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -27,7 +27,7 @@ internal class Site : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -35,7 +35,7 @@ internal class Site : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -43,16 +43,16 @@ internal class Site : Poly.Runtime.IActionScoped
     {
         if (city == null)
         {
-            return DomainResult<Site>.Failure(Poly.Runtime.DomainFailure.Required("'City' is required.", "Site.City"));
+            return DomainResult<Site>.Failure(DomainFailure.Required("'City' is required.", "Site.City"));
         }
         var __city = city;
         if (region == null)
         {
-            return DomainResult<Site>.Failure(Poly.Runtime.DomainFailure.Required("'Region' is required.", "Site.Region"));
+            return DomainResult<Site>.Failure(DomainFailure.Required("'Region' is required.", "Site.Region"));
         }
         var __region = region;
         var __created = new Site(__city, __region);
-        Poly.Runtime.ActionScope.Create(__created, "Site");
+        ActionScope.Create(__created, "Site");
         return DomainResult<Site>.Success(__created);
     }
     public object __Snapshot()

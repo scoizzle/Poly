@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class Book : Poly.Runtime.IActionScoped
+internal class Book : IActionScoped
 {
     private Book() { }
     private Book(string title, string isbn, long copies)
@@ -18,9 +18,9 @@ internal class Book : Poly.Runtime.IActionScoped
     public string Title { get; private set; } = default!;
     public string Isbn { get; private set; } = default!;
     public long Copies { get; private set; }
-    internal static DomainResult<Book> Create(Poly.Runtime.IStoragePort db, string? title = default, string? isbn = default, long? copies = default)
+    internal static DomainResult<Book> Create(IStoragePort db, string? title = default, string? isbn = default, long? copies = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -29,7 +29,7 @@ internal class Book : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -37,37 +37,37 @@ internal class Book : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Book> __BodyOfCreate(string? title, string? isbn, long? copies, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Book> __BodyOfCreate(string? title, string? isbn, long? copies, IStoragePort db)
     {
         if (title == null)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Required("'Title' is required.", "Book.Title"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Title' is required.", "Book.Title"));
         }
         var __title = title;
         if (isbn == null)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Required("'Isbn' is required.", "Book.Isbn"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Isbn' is required.", "Book.Isbn"));
         }
         var __isbn = isbn;
         var __copies = (copies == null ? 1L : (long)copies);
         if (__copies < 0L)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Range("'Copies' must be >= 0.", "Book.Copies"));
+            return DomainResult<Book>.Failure(DomainFailure.Range("'Copies' must be >= 0.", "Book.Copies"));
         }
         if (__copies > 1000L)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Range("'Copies' must be <= 1000.", "Book.Copies"));
+            return DomainResult<Book>.Failure(DomainFailure.Range("'Copies' must be <= 1000.", "Book.Copies"));
         }
         if (Book.ExistsWithIsbn(db, __isbn))
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Isbn' value is already used on another 'Book'.", "Book.Isbn"));
+            return DomainResult<Book>.Failure(DomainFailure.Unique("Unique constraint violated: 'Isbn' value is already used on another 'Book'.", "Book.Isbn"));
         }
         var __created = new Book(__title, __isbn, __copies);
-        Poly.Runtime.ActionScope.Create(__created, "Book");
+        ActionScope.Create(__created, "Book");
         db.Record("Book", "Isbn", __isbn);
         return DomainResult<Book>.Success(__created);
     }
@@ -81,7 +81,7 @@ internal class Book : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Book"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Book"));
     }
     public object __Snapshot()
     {
@@ -98,5 +98,5 @@ internal class Book : Poly.Runtime.IActionScoped
         this.Isbn = (string)__saved[1]!;
         this.Copies = (long)__saved[2]!;
     }
-    public static bool ExistsWithIsbn(Poly.Runtime.IStoragePort db, string isbn) => db.Exists("Book", "Isbn", isbn);
+    public static bool ExistsWithIsbn(IStoragePort db, string isbn) => db.Exists("Book", "Isbn", isbn);
 }

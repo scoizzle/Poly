@@ -14,7 +14,7 @@ internal enum GuestStage
     Blocked = 1
 }
 
-internal class Guest : Poly.Runtime.IActionScoped
+internal class Guest : IActionScoped
 {
     private List<EventHold> _events = new List<EventHold>();
     private List<Reservation> _reservations = new List<Reservation>();
@@ -56,17 +56,17 @@ internal class Guest : Poly.Runtime.IActionScoped
     public GuestStage CurrentStage { get; private set; }
     internal DomainResult<EventHold> CreateEvents(long? headcount = default, long? capacity = default, decimal? dayRate = default, DateOnly? startDate = default, DateOnly? endDate = default, Hall? hall = default, Section? section = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateEvents(headcount, capacity, dayRate, startDate, endDate, hall, section);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -74,7 +74,7 @@ internal class Guest : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -90,7 +90,7 @@ internal class Guest : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachEvents(EventHold child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._events.Add(child);
         child.AttachGuest(this);
         child.RegisterGuestEventsReleasedSubscriber(this);
@@ -98,17 +98,17 @@ internal class Guest : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Reservation> CreateReservations(long? partySize = default, long? nights = default, decimal? nightlyRate = default, long? maxOccupancy = default, DateOnly? checkInDate = default, DateOnly? checkOutDate = default, Folio? folio = default, Room? room = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateReservations(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, folio, room);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -116,7 +116,7 @@ internal class Guest : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -132,7 +132,7 @@ internal class Guest : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachReservations(Reservation child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._reservations.Add(child);
         child.AttachGuest(this);
         child.RegisterGuestReservationsDepartedSubscriber(this);
@@ -140,17 +140,17 @@ internal class Guest : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfBookStay(room, party, nights, arrive, depart);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -158,7 +158,7 @@ internal class Guest : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -166,7 +166,7 @@ internal class Guest : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != GuestStage.Active)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Stage("'BookStay' requires stage 'Active' on entity 'Guest'.", "Guest.BookStay", "Active"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Stage("'BookStay' requires stage 'Active' on entity 'Guest'.", "Guest.BookStay", "Active"));
         }
         var __create0 = this.CreateReservations(party, nights, room.NightlyRate, room.MaxOccupancy, arrive, depart, (Folio?)null, room);
         if (!__create0.IsSuccess)
@@ -178,17 +178,17 @@ internal class Guest : Poly.Runtime.IActionScoped
     }
     internal DomainResult<EventHold> BookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfBookHall(hall, party, arrive, depart);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -196,7 +196,7 @@ internal class Guest : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -204,7 +204,7 @@ internal class Guest : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != GuestStage.Active)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Stage("'BookHall' requires stage 'Active' on entity 'Guest'.", "Guest.BookHall", "Active"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookHall' requires stage 'Active' on entity 'Guest'.", "Guest.BookHall", "Active"));
         }
         var __create0 = this.CreateEvents(party, hall.Capacity, hall.DayRate, arrive, depart, hall);
         if (!__create0.IsSuccess)
@@ -216,17 +216,17 @@ internal class Guest : Poly.Runtime.IActionScoped
     }
     internal DomainResult<EventHold> BookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfBookSection(section, hall, party, arrive, depart);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -234,7 +234,7 @@ internal class Guest : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -242,7 +242,7 @@ internal class Guest : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != GuestStage.Active)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Stage("'BookSection' requires stage 'Active' on entity 'Guest'.", "Guest.BookSection", "Active"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookSection' requires stage 'Active' on entity 'Guest'.", "Guest.BookSection", "Active"));
         }
         var __create0 = this.CreateEvents(party, section.Capacity, section.DayRate, arrive, depart, hall, section);
         if (!__create0.IsSuccess)
@@ -254,17 +254,17 @@ internal class Guest : Poly.Runtime.IActionScoped
     }
     internal DomainResult Block()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfBlock();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -272,7 +272,7 @@ internal class Guest : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -280,24 +280,24 @@ internal class Guest : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != GuestStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Block' requires stage 'Active' on entity 'Guest'.", "Guest.Block", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Block' requires stage 'Active' on entity 'Guest'.", "Guest.Block", "Active"));
         }
         this.CurrentStage = GuestStage.Blocked;
         return DomainResult.Success();
     }
     internal DomainResult Reinstate()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReinstate();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -305,7 +305,7 @@ internal class Guest : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -313,7 +313,7 @@ internal class Guest : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != GuestStage.Blocked)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reinstate' requires stage 'Blocked' on entity 'Guest'.", "Guest.Reinstate", "Blocked"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Blocked' on entity 'Guest'.", "Guest.Reinstate", "Blocked"));
         }
         this.CurrentStage = GuestStage.Active;
         return DomainResult.Success();
@@ -332,38 +332,38 @@ internal class Guest : Poly.Runtime.IActionScoped
     }
     internal DomainResult WhenEachReservationDeparted(Reservation stay)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.StayCount;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
         }
         this.StayCount = __arithLeft0 + __arithRight1;
         var __arithLeft2 = this.NightCount;
         var __arithRight3 = stay.Nights;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
         }
         this.NightCount = __arithLeft2 + __arithRight3;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachEventHoldReleased()
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.EventCount;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Guest"));
         }
         this.EventCount = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Guest> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, string? phone = default, long? stayCount = default, long? nightCount = default, long? eventCount = default, IEnumerable<EventHold>? events = default, IEnumerable<Reservation>? reservations = default)
+    internal static DomainResult<Guest> Create(IStoragePort db, string? name = default, string? email = default, string? phone = default, long? stayCount = default, long? nightCount = default, long? eventCount = default, IEnumerable<EventHold>? events = default, IEnumerable<Reservation>? reservations = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -372,7 +372,7 @@ internal class Guest : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -380,38 +380,38 @@ internal class Guest : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Guest> __BodyOfCreate(string? name, string? email, string? phone, long? stayCount, long? nightCount, long? eventCount, IEnumerable<EventHold>? events, IEnumerable<Reservation>? reservations, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Guest> __BodyOfCreate(string? name, string? email, string? phone, long? stayCount, long? nightCount, long? eventCount, IEnumerable<EventHold>? events, IEnumerable<Reservation>? reservations, IStoragePort db)
     {
         if (name == null)
         {
-            return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Guest.Name"));
+            return DomainResult<Guest>.Failure(DomainFailure.Required("'Name' is required.", "Guest.Name"));
         }
         var __name = name;
         if (email == null)
         {
-            return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Required("'Email' is required.", "Guest.Email"));
+            return DomainResult<Guest>.Failure(DomainFailure.Required("'Email' is required.", "Guest.Email"));
         }
         var __email = email;
         if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Pattern("'Email' does not match the required pattern.", "Guest.Email"));
+            return DomainResult<Guest>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Guest.Email"));
         }
         if (phone == null)
         {
-            return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Required("'Phone' is required.", "Guest.Phone"));
+            return DomainResult<Guest>.Failure(DomainFailure.Required("'Phone' is required.", "Guest.Phone"));
         }
         var __phone = phone;
-        if (__phone.Length < 7L)
+        if (__phone.Length < 7)
         {
-            return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Length("'Phone' must be at least 7 characters.", "Guest.Phone"));
+            return DomainResult<Guest>.Failure(DomainFailure.Length("'Phone' must be at least 7 characters.", "Guest.Phone"));
         }
-        if (__phone.Length > 20L)
+        if (__phone.Length > 20)
         {
-            return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Length("'Phone' must be at most 20 characters.", "Guest.Phone"));
+            return DomainResult<Guest>.Failure(DomainFailure.Length("'Phone' must be at most 20 characters.", "Guest.Phone"));
         }
         var __stayCount = (stayCount == null ? 0L : (long)stayCount);
         var __nightCount = (nightCount == null ? 0L : (long)nightCount);
@@ -422,7 +422,7 @@ internal class Guest : Poly.Runtime.IActionScoped
             {
                 if (__eventsElement == null)
                 {
-                    return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Required("'events' contains a null element.", "Guest.events"));
+                    return DomainResult<Guest>.Failure(DomainFailure.Required("'events' contains a null element.", "Guest.events"));
                 }
             }
         }
@@ -432,16 +432,16 @@ internal class Guest : Poly.Runtime.IActionScoped
             {
                 if (__reservationsElement == null)
                 {
-                    return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Required("'reservations' contains a null element.", "Guest.reservations"));
+                    return DomainResult<Guest>.Failure(DomainFailure.Required("'reservations' contains a null element.", "Guest.reservations"));
                 }
             }
         }
         if (Guest.ExistsWithEmail(db, __email))
         {
-            return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Guest'.", "Guest.Email"));
+            return DomainResult<Guest>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Guest'.", "Guest.Email"));
         }
         var __created = new Guest(__name, __email, __phone, __stayCount, __nightCount, __eventCount, events, reservations);
-        Poly.Runtime.ActionScope.Create(__created, "Guest");
+        ActionScope.Create(__created, "Guest");
         __created.InitializeSubscriptions();
         if (events != null)
         {
@@ -449,7 +449,7 @@ internal class Guest : Poly.Runtime.IActionScoped
             {
                 if (__child.Guest != null && __child.Guest != __created)
                 {
-                    return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'events': the child's 'guest' is already set to another owner.", "Guest.events"));
+                    return DomainResult<Guest>.Failure(DomainFailure.Link("Cannot add a link on 'events': the child's 'guest' is already set to another owner.", "Guest.events"));
                 }
                 __child.AttachGuest(__created);
             }
@@ -460,7 +460,7 @@ internal class Guest : Poly.Runtime.IActionScoped
             {
                 if (__child.Guest != null && __child.Guest != __created)
                 {
-                    return DomainResult<Guest>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'reservations': the child's 'guest' is already set to another owner.", "Guest.reservations"));
+                    return DomainResult<Guest>.Failure(DomainFailure.Link("Cannot add a link on 'reservations': the child's 'guest' is already set to another owner.", "Guest.reservations"));
                 }
                 __child.AttachGuest(__created);
             }
@@ -489,7 +489,7 @@ internal class Guest : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Guest"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Guest"));
     }
     public object __Snapshot()
     {
@@ -526,5 +526,5 @@ internal class Guest : Poly.Runtime.IActionScoped
             this._reservations.Add(__item8);
         }
     }
-    public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Guest", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Guest", "Email", email);
 }

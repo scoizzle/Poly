@@ -43,4 +43,16 @@ internal static class FailureLowering {
             error = new Invoke(new Member(error, "At"), new Constant(callerPath));
         return new(new Invoke(new Member(resultType, "Failure"), error));
     }
+
+    /// <summary>
+    /// <c>return resultType.Failure(child.Error!.WithPath(path))</c>: preserve kind, message and guard,
+    /// and replace the element path with the caller action's location (a policy evaluated in its own
+    /// scope reports the guarded action, not a doubled entity/policy path).
+    /// </summary>
+    internal static Return PropagateWithPath(Node resultType, Node resultVar, string elementPath) {
+        var error = new Invoke(
+            new Member(new NullForgiving(new Member(resultVar, "Error")), "WithPath"),
+            new Constant(elementPath));
+        return new(new Invoke(new Member(resultType, "Failure"), error));
+    }
 }

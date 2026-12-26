@@ -15,7 +15,7 @@ internal enum PatronStage
     Closed = 2
 }
 
-internal class Patron : Poly.Runtime.IActionScoped
+internal class Patron : IActionScoped
 {
     private List<Loan> _loans = new List<Loan>();
     private List<Fine> _fines = new List<Fine>();
@@ -59,17 +59,17 @@ internal class Patron : Poly.Runtime.IActionScoped
     public PatronStage CurrentStage { get; private set; }
     internal DomainResult<Loan> CreateLoans(DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Book? book = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateLoans(dueDate, returnedAt, timesRenewed, book);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -77,7 +77,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -98,7 +98,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachLoans(Loan child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._loans.Add(child);
         child.AttachBorrower(this);
         child.RegisterPatronLoansOverdueSubscriber(this);
@@ -107,17 +107,17 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Fine> CreateFines(long? amount = default, string? reason = default, DateTime? dateIssued = default, bool? paid = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateFines(amount, reason, dateIssued, paid);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -125,7 +125,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -141,7 +141,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachFines(Fine child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._fines.Add(child);
         child.AttachPatron(this);
         child.RegisterPatronFinesResolvedSubscriber(this);
@@ -149,17 +149,17 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Loan> CheckOut(Book book)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCheckOut(book);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -167,7 +167,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -175,46 +175,46 @@ internal class Patron : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != PatronStage.Active)
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"));
+            return DomainResult<Loan>.Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"));
         }
         {
             var policyResult = this.__ResultOfGoodStanding();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Patron.CheckOut", "GoodStanding"));
+                return DomainResult<Loan>.Failure(policyResult.Error!.WithPath("Patron.CheckOut"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
+                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
             }
         }
         {
             var policyResult = this.__ResultOfAtLimit();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Patron.CheckOut", "AtLimit"));
+                return DomainResult<Loan>.Failure(policyResult.Error!.WithPath("Patron.CheckOut"));
             }
             if (policyResult.Value)
             {
-                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'AtLimit'.", "Patron.CheckOut", "AtLimit"));
+                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'AtLimit'.", "Patron.CheckOut", "AtLimit"));
             }
         }
         {
             var policyResult = this.__ResultOfHasFines();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Patron.CheckOut", "HasFines"));
+                return DomainResult<Loan>.Failure(policyResult.Error!.WithPath("Patron.CheckOut"));
             }
             if (policyResult.Value)
             {
-                return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines"));
+                return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines"));
             }
         }
         var __arithLeft0 = this.CurrentBorrowCount;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Patron.CheckOut"));
+            return DomainResult<Loan>.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Patron.CheckOut"));
         }
         this.CurrentBorrowCount = __arithLeft0 + __arithRight1;
         var __create2 = this.CreateLoans((DateTime?)null, (DateTime?)null, (long?)null, book);
@@ -227,17 +227,17 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult Suspend()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfSuspend();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -245,7 +245,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -253,28 +253,27 @@ internal class Patron : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != PatronStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Patron'.", "Patron.Suspend", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Patron'.", "Patron.Suspend", "Active"));
         }
         this.Status = PatronStatus.Suspended;
         this.CurrentBorrowCount = 0L;
         this.CurrentStage = PatronStage.Suspended;
-        this.Status = PatronStatus.Suspended;
         this.MaxItems = 0L;
         return DomainResult.Success();
     }
     internal DomainResult CloseAccount()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCloseAccount();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -282,7 +281,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -290,7 +289,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != PatronStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CloseAccount' requires stage 'Active' on entity 'Patron'.", "Patron.CloseAccount", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'CloseAccount' requires stage 'Active' on entity 'Patron'.", "Patron.CloseAccount", "Active"));
         }
         this.CurrentStage = PatronStage.Closed;
         this.Status = PatronStatus.Closed;
@@ -298,17 +297,17 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult Reinstate()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReinstate();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -316,7 +315,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -324,23 +323,22 @@ internal class Patron : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != PatronStage.Suspended)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
         }
         {
             var policyResult = this.__ResultOfHasOverdueLoans();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Patron.Reinstate", "HasOverdueLoans"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Patron.Reinstate"));
             }
             if (policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
+                return DomainResult.Failure(DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
             }
         }
         this.Status = PatronStatus.Active;
         this.MaxItems = 5L;
         this.CurrentStage = PatronStage.Active;
-        this.Status = PatronStatus.Active;
         return DomainResult.Success();
     }
     internal DomainResult<bool> __ResultOfGoodStanding() => DomainResult<bool>.Success(this.Status == PatronStatus.Active);
@@ -361,19 +359,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         var result = this.__ResultOfHasFines();
         return result.IsSuccess && result.Value;
     }
-    internal DomainResult<bool> __ResultOfHasOverdueLoans()
-    {
-        var __any1 = false;
-        foreach (var __item0 in this.Loans)
-        {
-            if (__item0.Status == "Overdue")
-            {
-                __any1 = true;
-                break;
-            }
-        }
-        return DomainResult<bool>.Success(__any1);
-    }
+    internal DomainResult<bool> __ResultOfHasOverdueLoans() => DomainResult<bool>.Success(this.__AnyLoans0());
     public bool HasOverdueLoans()
     {
         var result = this.__ResultOfHasOverdueLoans();
@@ -385,9 +371,22 @@ internal class Patron : Poly.Runtime.IActionScoped
         var result = this.__ResultOfAccountInGoodStanding();
         return result.IsSuccess && result.Value;
     }
+    private bool __AnyLoans0()
+    {
+        var __any1 = false;
+        foreach (var __item0 in this.Loans)
+        {
+            if (__item0.Status == "Overdue")
+            {
+                __any1 = true;
+                break;
+            }
+        }
+        return __any1;
+    }
     internal DomainResult WhenEachLoanOverdue()
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __create0 = this.CreateFines(5L, "Overdue item");
         if (!__create0.IsSuccess)
         {
@@ -395,40 +394,40 @@ internal class Patron : Poly.Runtime.IActionScoped
         }
         var __arithLeft1 = this.OutstandingFines;
         var __arithRight2 = 5L;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft1, __arithRight2))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft1, __arithRight2))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Patron"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Patron"));
         }
         this.OutstandingFines = __arithLeft1 + __arithRight2;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachLoanReturned()
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.CurrentBorrowCount;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Patron"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Patron"));
         }
         this.CurrentBorrowCount = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachFineResolved()
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.OutstandingFines;
         var __arithRight1 = 5L;
-        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Patron"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Patron"));
         }
         this.OutstandingFines = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Patron> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, DateOnly? memberSince = default, PatronStatus? status = default, long? maxItems = default, long? currentBorrowCount = default, long? outstandingFines = default, IEnumerable<Loan>? loans = default, IEnumerable<Fine>? fines = default)
+    internal static DomainResult<Patron> Create(IStoragePort db, string? name = default, string? email = default, DateOnly? memberSince = default, PatronStatus? status = default, long? maxItems = default, long? currentBorrowCount = default, long? outstandingFines = default, IEnumerable<Loan>? loans = default, IEnumerable<Fine>? fines = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -437,7 +436,7 @@ internal class Patron : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -445,44 +444,44 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Patron> __BodyOfCreate(string? name, string? email, DateOnly? memberSince, PatronStatus? status, long? maxItems, long? currentBorrowCount, long? outstandingFines, IEnumerable<Loan>? loans, IEnumerable<Fine>? fines, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Patron> __BodyOfCreate(string? name, string? email, DateOnly? memberSince, PatronStatus? status, long? maxItems, long? currentBorrowCount, long? outstandingFines, IEnumerable<Loan>? loans, IEnumerable<Fine>? fines, IStoragePort db)
     {
         if (name == null)
         {
-            return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Patron.Name"));
+            return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name"));
         }
         var __name = name;
         if (email == null)
         {
-            return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Required("'Email' is required.", "Patron.Email"));
+            return DomainResult<Patron>.Failure(DomainFailure.Required("'Email' is required.", "Patron.Email"));
         }
         var __email = email;
         if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Pattern("'Email' does not match the required pattern.", "Patron.Email"));
+            return DomainResult<Patron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Patron.Email"));
         }
         var __memberSince = (memberSince == null ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly)memberSince);
         var __status = (status == null ? PatronStatus.Active : (PatronStatus)status);
         if (__status != PatronStatus.Active && __status != PatronStatus.Suspended && __status != PatronStatus.Closed)
         {
-            return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of PatronStatus for property 'Status'."), "Patron.Status"));
+            return DomainResult<Patron>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of PatronStatus for property 'Status'."), "Patron.Status"));
         }
         if (maxItems == null)
         {
-            return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Required("'MaxItems' is required.", "Patron.MaxItems"));
+            return DomainResult<Patron>.Failure(DomainFailure.Required("'MaxItems' is required.", "Patron.MaxItems"));
         }
         var __maxItems = (long)maxItems;
         if (__maxItems < 0L)
         {
-            return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Range("'MaxItems' must be >= 0.", "Patron.MaxItems"));
+            return DomainResult<Patron>.Failure(DomainFailure.Range("'MaxItems' must be >= 0.", "Patron.MaxItems"));
         }
         if (__maxItems > 20L)
         {
-            return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Range("'MaxItems' must be <= 20.", "Patron.MaxItems"));
+            return DomainResult<Patron>.Failure(DomainFailure.Range("'MaxItems' must be <= 20.", "Patron.MaxItems"));
         }
         var __currentBorrowCount = (currentBorrowCount == null ? 0L : (long)currentBorrowCount);
         var __outstandingFines = (outstandingFines == null ? 0L : (long)outstandingFines);
@@ -492,7 +491,7 @@ internal class Patron : Poly.Runtime.IActionScoped
             {
                 if (__loansElement == null)
                 {
-                    return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Required("'loans' contains a null element.", "Patron.loans"));
+                    return DomainResult<Patron>.Failure(DomainFailure.Required("'loans' contains a null element.", "Patron.loans"));
                 }
             }
         }
@@ -502,16 +501,16 @@ internal class Patron : Poly.Runtime.IActionScoped
             {
                 if (__finesElement == null)
                 {
-                    return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Required("'fines' contains a null element.", "Patron.fines"));
+                    return DomainResult<Patron>.Failure(DomainFailure.Required("'fines' contains a null element.", "Patron.fines"));
                 }
             }
         }
         if (Patron.ExistsWithEmail(db, __email))
         {
-            return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
+            return DomainResult<Patron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
         }
         var __created = new Patron(__name, __email, __memberSince, __status, __maxItems, __currentBorrowCount, __outstandingFines, loans, fines);
-        Poly.Runtime.ActionScope.Create(__created, "Patron");
+        ActionScope.Create(__created, "Patron");
         __created.InitializeSubscriptions();
         if (loans != null)
         {
@@ -519,7 +518,7 @@ internal class Patron : Poly.Runtime.IActionScoped
             {
                 if (__child.Borrower != null && __child.Borrower != __created)
                 {
-                    return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'loans': the child's 'borrower' is already set to another owner.", "Patron.loans"));
+                    return DomainResult<Patron>.Failure(DomainFailure.Link("Cannot add a link on 'loans': the child's 'borrower' is already set to another owner.", "Patron.loans"));
                 }
                 __child.AttachBorrower(__created);
             }
@@ -530,7 +529,7 @@ internal class Patron : Poly.Runtime.IActionScoped
             {
                 if (__child.Patron != null && __child.Patron != __created)
                 {
-                    return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'fines': the child's 'patron' is already set to another owner.", "Patron.fines"));
+                    return DomainResult<Patron>.Failure(DomainFailure.Link("Cannot add a link on 'fines': the child's 'patron' is already set to another owner.", "Patron.fines"));
                 }
                 __child.AttachPatron(__created);
             }
@@ -563,7 +562,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Patron"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Patron"));
     }
     public object __Snapshot()
     {
@@ -602,5 +601,5 @@ internal class Patron : Poly.Runtime.IActionScoped
             this._fines.Add(__item9);
         }
     }
-    public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Patron", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Patron", "Email", email);
 }

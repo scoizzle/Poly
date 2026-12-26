@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Poly.Runtime;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -25,11 +26,11 @@ builder.Services.ConfigureHttpJsonOptions(options => {
 
 builder.Services.AddDbContext<LibraryDbContext>(options => options.UseSqlite("Data Source=library.db"));
 
-builder.Services.AddScoped<Poly.Runtime.IStoragePort, LibraryDbContext>();
+builder.Services.AddScoped<IStoragePort, LibraryDbContext>();
 
 var app = builder.Build();
 
-var schemaId = 339850401;
+var schemaId = 888541120;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -37,7 +38,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 339850401");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 888541120");
     }
     else
     {
@@ -83,7 +84,7 @@ app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db) => {
     {
         if (await db.Books.AnyAsync(row => row.ISBN == bookResult.Value.ISBN))
         {
-            return Problem(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN"));
+            return Problem(DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN"));
         }
         return StatusProblem(500, "Internal Server Error");
     }
@@ -130,7 +131,7 @@ app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db) => {
     {
         if (await db.Patrons.AnyAsync(row => row.Email == patronResult.Value.Email))
         {
-            return Problem(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
+            return Problem(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
         }
         return StatusProblem(500, "Internal Server Error");
     }
@@ -160,7 +161,7 @@ app.MapPost("/api/premiumpatrons", async (PremiumPatronDto dto, LibraryDbContext
     {
         if (await db.PremiumPatrons.AnyAsync(row => row.Email == premiumPatronResult.Value.Email))
         {
-            return Problem(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));
+            return Problem(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));
         }
         return StatusProblem(500, "Internal Server Error");
     }
@@ -251,14 +252,13 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -284,14 +284,13 @@ app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContex
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -317,14 +316,13 @@ app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbC
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -350,14 +348,13 @@ app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbCont
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -393,14 +390,13 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -437,14 +433,13 @@ app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, 
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -481,14 +476,13 @@ app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int i
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -524,14 +518,13 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Fine' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Fine' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -567,14 +560,13 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Fine' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Fine' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -583,7 +575,7 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
     }
 });
 
-static IResult Problem(Poly.Runtime.DomainFailure failure)
+static IResult Problem(DomainFailure failure)
 {
     var extensions = new Dictionary<string, object?>();
     if (failure.ElementPath != null)
@@ -594,7 +586,7 @@ static IResult Problem(Poly.Runtime.DomainFailure failure)
     {
         extensions["guard"] = failure.Guard;
     }
-    return Results.Problem(failure.Message, null, Poly.Runtime.DomainFailureStatus.Http(failure.Kind), failure.Kind.ToString(), null, extensions);
+    return Results.Problem(failure.Message, null, DomainFailureStatus.Http(failure.Kind), failure.Kind.ToString(), null, extensions);
 }
 
 

@@ -125,6 +125,7 @@ public sealed partial class DomainModuleLowering {
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
             previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks);
+        AddOperationBindMethods(entity, domain, metadata, methods);
 
         // ── Policies as bool methods ──────────────────────────────
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance);
@@ -291,6 +292,50 @@ public sealed partial class DomainModuleLowering {
         }
         setType = null!;
         return false;
+    }
+
+    /// <summary>
+    /// True when a named policy's boolean expression cannot fail (no arithmetic overflow or
+    /// divide-by-zero, and no reference to a fallible policy). Such a policy is safe to call
+    /// through its boolean method inside another expression, which lets composite policies lower
+    /// to one readable expression instead of a temp-variable guard chain (#1582).
+    /// </summary>
+    internal static bool IsInfalliblePolicy(
+        Entity owner, Policy policy, Domain domain, INodeMetadataProvider analysis,
+        HashSet<Policy>? visiting = null) {
+        visiting ??= new HashSet<Policy>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
+        if (!visiting.Add(policy))
+            return false;
+        try {
+            return IsInfallibleExpression(policy.Expression, domain, analysis, visiting);
+        }
+        finally {
+            visiting.Remove(policy);
+        }
+    }
+
+    private static bool IsInfallibleExpression(
+        DomainExpression expression, Domain domain, INodeMetadataProvider analysis, HashSet<Policy> visiting) {
+        if (expression is Poly.DomainModeling.Ontology.Add
+            or Poly.DomainModeling.Ontology.Subtract
+            or Poly.DomainModeling.Ontology.Multiply
+            or Poly.DomainModeling.Ontology.Divide
+            or Poly.DomainModeling.Ontology.Modulo
+            or Poly.DomainModeling.Ontology.Negate)
+            return false;
+        if (expression is PropertyAccess reference
+            && analysis.GetMetadata<PolicyReferenceMetadata>(reference) is { } policyReference)
+            return IsInfalliblePolicy(policyReference.Owner, policyReference.Policy, domain, analysis, visiting);
+        if (expression is FunctionCall call) {
+            if (BuiltinFunctions.Find(domain, call.Name) is null)
+                return false;
+        }
+        foreach (var child in expression.Children) {
+            if (child is DomainExpression nested
+                && !IsInfallibleExpression(nested, domain, analysis, visiting))
+                return false;
+        }
+        return true;
     }
 
     // ── Type mapping ────────────────────────────────────────────

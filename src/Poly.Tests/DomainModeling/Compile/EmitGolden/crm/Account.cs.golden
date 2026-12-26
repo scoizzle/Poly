@@ -14,7 +14,7 @@ internal enum AccountStage
     Archived = 1
 }
 
-internal class Account : Poly.Runtime.IActionScoped
+internal class Account : IActionScoped
 {
     private List<Contact> _contacts = new List<Contact>();
     private List<Opportunity> _opportunities = new List<Opportunity>();
@@ -67,22 +67,22 @@ internal class Account : Poly.Runtime.IActionScoped
     public AccountStage CurrentStage { get; private set; }
     internal void AttachParent(Account child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Parent = child;
     }
     internal DomainResult<Site> CreateHq(string? city = default, string? region = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateHq(city, region);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -90,7 +90,7 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -107,22 +107,22 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal void AttachHq(Site child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Hq = child;
     }
-    internal DomainResult<Contact> CreateContacts(Poly.Runtime.IStoragePort db, string? name = default, string? email = default)
+    internal DomainResult<Contact> CreateContacts(IStoragePort db, string? name = default, string? email = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateContacts(name, email, db);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -130,11 +130,11 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private DomainResult<Contact> __BodyOfCreateContacts(string? name, string? email, Poly.Runtime.IStoragePort db)
+    private DomainResult<Contact> __BodyOfCreateContacts(string? name, string? email, IStoragePort db)
     {
         var __contactResult = Contact.Create(db, name, email, this);
         if (!__contactResult.IsSuccess)
@@ -146,24 +146,24 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachContacts(Contact child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._contacts.Add(child);
         child.AttachAccount(this);
         return DomainResult.Success();
     }
     internal DomainResult<Opportunity> CreateOpportunities(string? title = default, decimal? amount = default, DateOnly? closeBy = default, Contact? contact = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateOpportunities(title, amount, closeBy, contact);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -171,7 +171,7 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -192,7 +192,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachOpportunities(Opportunity child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._opportunities.Add(child);
         child.AttachAccount(this);
         child.RegisterAccountOpportunitiesWonSubscriber(this);
@@ -202,17 +202,17 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Ticket> CreateTickets(string? subject = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateTickets(subject);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -220,7 +220,7 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -236,7 +236,7 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachTickets(Ticket child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._tickets.Add(child);
         child.AttachAccount(this);
         child.RegisterAccountTicketsClosedSubscriber(this);
@@ -244,17 +244,17 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Site> PlaceHq(string city, string region)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfPlaceHq(city, region);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -262,7 +262,7 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -270,11 +270,11 @@ internal class Account : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Site>.Failure(Poly.Runtime.DomainFailure.Stage("'PlaceHq' requires stage 'Open' on entity 'Account'.", "Account.PlaceHq", "Open"));
+            return DomainResult<Site>.Failure(DomainFailure.Stage("'PlaceHq' requires stage 'Open' on entity 'Account'.", "Account.PlaceHq", "Open"));
         }
         if (this.Hq != null)
         {
-            return DomainResult<Site>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a second link on 'hq': the source already has a target.", "Account.hq"));
+            return DomainResult<Site>.Failure(DomainFailure.Link("Cannot add a second link on 'hq': the source already has a target.", "Account.hq"));
         }
         var __create0 = this.CreateHq(city, region);
         if (!__create0.IsSuccess)
@@ -284,19 +284,19 @@ internal class Account : Poly.Runtime.IActionScoped
         var __created1 = __create0.Value;
         return DomainResult<Site>.Success(__created1);
     }
-    internal DomainResult<Contact> AddContact(string name, string email, Poly.Runtime.IStoragePort db)
+    internal DomainResult<Contact> AddContact(string name, string email, IStoragePort db)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfAddContact(name, email, db);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -304,15 +304,15 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private DomainResult<Contact> __BodyOfAddContact(string name, string email, Poly.Runtime.IStoragePort db)
+    private DomainResult<Contact> __BodyOfAddContact(string name, string email, IStoragePort db)
     {
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Contact>.Failure(Poly.Runtime.DomainFailure.Stage("'AddContact' requires stage 'Open' on entity 'Account'.", "Account.AddContact", "Open"));
+            return DomainResult<Contact>.Failure(DomainFailure.Stage("'AddContact' requires stage 'Open' on entity 'Account'.", "Account.AddContact", "Open"));
         }
         var __create0 = this.CreateContacts(db, name, email);
         if (!__create0.IsSuccess)
@@ -322,19 +322,19 @@ internal class Account : Poly.Runtime.IActionScoped
         var __created1 = __create0.Value;
         return DomainResult<Contact>.Success(__created1);
     }
-    internal DomainResult<Contact> ConvertLead(Lead lead, Poly.Runtime.IStoragePort db)
+    internal DomainResult<Contact> ConvertLead(Lead lead, IStoragePort db)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfConvertLead(lead, db);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -342,15 +342,15 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private DomainResult<Contact> __BodyOfConvertLead(Lead lead, Poly.Runtime.IStoragePort db)
+    private DomainResult<Contact> __BodyOfConvertLead(Lead lead, IStoragePort db)
     {
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Contact>.Failure(Poly.Runtime.DomainFailure.Stage("'ConvertLead' requires stage 'Open' on entity 'Account'.", "Account.ConvertLead", "Open"));
+            return DomainResult<Contact>.Failure(DomainFailure.Stage("'ConvertLead' requires stage 'Open' on entity 'Account'.", "Account.ConvertLead", "Open"));
         }
         var __create0 = this.CreateContacts(db, lead.Name, lead.Email);
         if (!__create0.IsSuccess)
@@ -362,17 +362,17 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Opportunity> OpenDeal(string title, long amount)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfOpenDeal(title, amount);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -380,7 +380,7 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -388,7 +388,7 @@ internal class Account : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Opportunity>.Failure(Poly.Runtime.DomainFailure.Stage("'OpenDeal' requires stage 'Open' on entity 'Account'.", "Account.OpenDeal", "Open"));
+            return DomainResult<Opportunity>.Failure(DomainFailure.Stage("'OpenDeal' requires stage 'Open' on entity 'Account'.", "Account.OpenDeal", "Open"));
         }
         var __create0 = this.CreateOpportunities(title, amount);
         if (!__create0.IsSuccess)
@@ -400,17 +400,17 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult Archive()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfArchive();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -418,7 +418,7 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -426,24 +426,24 @@ internal class Account : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Archive' requires stage 'Open' on entity 'Account'.", "Account.Archive", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Archive' requires stage 'Open' on entity 'Account'.", "Account.Archive", "Open"));
         }
         this.CurrentStage = AccountStage.Archived;
         return DomainResult.Success();
     }
     internal DomainResult<Ticket> OpenTicket(string subject)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfOpenTicket(subject);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -451,7 +451,7 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -459,7 +459,7 @@ internal class Account : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != AccountStage.Open)
         {
-            return DomainResult<Ticket>.Failure(Poly.Runtime.DomainFailure.Stage("'OpenTicket' requires stage 'Open' on entity 'Account'.", "Account.OpenTicket", "Open"));
+            return DomainResult<Ticket>.Failure(DomainFailure.Stage("'OpenTicket' requires stage 'Open' on entity 'Account'.", "Account.OpenTicket", "Open"));
         }
         var __create0 = this.CreateTickets(subject);
         if (!__create0.IsSuccess)
@@ -471,17 +471,17 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult Restore()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfRestore();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -489,7 +489,7 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -497,7 +497,7 @@ internal class Account : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != AccountStage.Archived)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Restore' requires stage 'Archived' on entity 'Account'.", "Account.Restore", "Archived"));
+            return DomainResult.Failure(DomainFailure.Stage("'Restore' requires stage 'Archived' on entity 'Account'.", "Account.Restore", "Archived"));
         }
         this.CurrentStage = AccountStage.Open;
         return DomainResult.Success();
@@ -516,67 +516,67 @@ internal class Account : Poly.Runtime.IActionScoped
     }
     internal DomainResult WhenEachOpportunityWon()
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.WonCount;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Account"));
         }
         this.WonCount = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachOpportunityPropose(Opportunity deal)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.OpenPipeline;
         var __arithRight1 = deal.Amount;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Account"));
         }
         this.OpenPipeline = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachOpportunityWon(Opportunity deal)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.OpenPipeline;
         var __arithRight1 = deal.Amount;
-        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in subtraction", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in subtraction", "Account"));
         }
         this.OpenPipeline = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachOpportunityLost(Opportunity deal)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.OpenPipeline;
         var __arithRight1 = deal.Amount;
-        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in subtraction", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in subtraction", "Account"));
         }
         this.OpenPipeline = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachTicketClosed()
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.ClosedTickets;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Account"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Account"));
         }
         this.ClosedTickets = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal static DomainResult<Account> Create(string? name = default, Crm.Industry? industry = default, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, IEnumerable<Contact>? contacts = default, IEnumerable<Opportunity>? opportunities = default, IEnumerable<Ticket>? tickets = default, long? closedTickets = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -585,7 +585,7 @@ internal class Account : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -593,7 +593,7 @@ internal class Account : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -601,17 +601,17 @@ internal class Account : Poly.Runtime.IActionScoped
     {
         if (name == null)
         {
-            return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Account.Name"));
+            return DomainResult<Account>.Failure(DomainFailure.Required("'Name' is required.", "Account.Name"));
         }
         var __name = name;
         if (industry == null)
         {
-            return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Required("'Industry' is required.", "Account.Industry"));
+            return DomainResult<Account>.Failure(DomainFailure.Required("'Industry' is required.", "Account.Industry"));
         }
         var __industry = (Crm.Industry)industry;
         if (__industry != Crm.Industry.Technology && __industry != Crm.Industry.Healthcare && __industry != Crm.Industry.Finance && __industry != Crm.Industry.Other)
         {
-            return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __industry, "' is not a valid member of Industry for property 'Industry'."), "Account.Industry"));
+            return DomainResult<Account>.Failure(DomainFailure.Enum(string.Concat("'", __industry, "' is not a valid member of Industry for property 'Industry'."), "Account.Industry"));
         }
         var __wonCount = (wonCount == null ? 0L : (long)wonCount);
         var __openPipeline = (openPipeline == null ? 0m : (decimal)openPipeline);
@@ -621,7 +621,7 @@ internal class Account : Poly.Runtime.IActionScoped
             {
                 if (__contactsElement == null)
                 {
-                    return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Required("'contacts' contains a null element.", "Account.contacts"));
+                    return DomainResult<Account>.Failure(DomainFailure.Required("'contacts' contains a null element.", "Account.contacts"));
                 }
             }
         }
@@ -631,7 +631,7 @@ internal class Account : Poly.Runtime.IActionScoped
             {
                 if (__opportunitiesElement == null)
                 {
-                    return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Required("'opportunities' contains a null element.", "Account.opportunities"));
+                    return DomainResult<Account>.Failure(DomainFailure.Required("'opportunities' contains a null element.", "Account.opportunities"));
                 }
             }
         }
@@ -641,13 +641,13 @@ internal class Account : Poly.Runtime.IActionScoped
             {
                 if (__ticketsElement == null)
                 {
-                    return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Required("'tickets' contains a null element.", "Account.tickets"));
+                    return DomainResult<Account>.Failure(DomainFailure.Required("'tickets' contains a null element.", "Account.tickets"));
                 }
             }
         }
         var __closedTickets = (closedTickets == null ? 0L : (long)closedTickets);
         var __created = new Account(__name, __industry, parent, __wonCount, __openPipeline, hq, contacts, opportunities, tickets, __closedTickets);
-        Poly.Runtime.ActionScope.Create(__created, "Account");
+        ActionScope.Create(__created, "Account");
         __created.InitializeSubscriptions();
         if (contacts != null)
         {
@@ -655,7 +655,7 @@ internal class Account : Poly.Runtime.IActionScoped
             {
                 if (__child.Account != null && __child.Account != __created)
                 {
-                    return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'contacts': the child's 'account' is already set to another owner.", "Account.contacts"));
+                    return DomainResult<Account>.Failure(DomainFailure.Link("Cannot add a link on 'contacts': the child's 'account' is already set to another owner.", "Account.contacts"));
                 }
                 __child.AttachAccount(__created);
             }
@@ -666,7 +666,7 @@ internal class Account : Poly.Runtime.IActionScoped
             {
                 if (__child.Account != null && __child.Account != __created)
                 {
-                    return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'opportunities': the child's 'account' is already set to another owner.", "Account.opportunities"));
+                    return DomainResult<Account>.Failure(DomainFailure.Link("Cannot add a link on 'opportunities': the child's 'account' is already set to another owner.", "Account.opportunities"));
                 }
                 __child.AttachAccount(__created);
             }
@@ -677,7 +677,7 @@ internal class Account : Poly.Runtime.IActionScoped
             {
                 if (__child.Account != null && __child.Account != __created)
                 {
-                    return DomainResult<Account>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'tickets': the child's 'account' is already set to another owner.", "Account.tickets"));
+                    return DomainResult<Account>.Failure(DomainFailure.Link("Cannot add a link on 'tickets': the child's 'account' is already set to another owner.", "Account.tickets"));
                 }
                 __child.AttachAccount(__created);
             }

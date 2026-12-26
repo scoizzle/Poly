@@ -15,7 +15,7 @@ internal enum VisitStage
     NoShow = 4
 }
 
-internal class Visit : Poly.Runtime.IActionScoped
+internal class Visit : IActionScoped
 {
     private Visit() { }
     private Visit(string reason, VisitState state, Clinic.Patient? patient, Doctor? primaryDoctor)
@@ -33,27 +33,27 @@ internal class Visit : Poly.Runtime.IActionScoped
     public VisitStage CurrentStage { get; private set; }
     internal void AttachPatient(Clinic.Patient child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Patient = child;
     }
     internal void AttachPrimaryDoctor(Doctor child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.PrimaryDoctor = child;
     }
     internal DomainResult AssignDoctor(Doctor doctor)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfAssignDoctor(doctor);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -61,7 +61,7 @@ internal class Visit : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -72,17 +72,17 @@ internal class Visit : Poly.Runtime.IActionScoped
     }
     internal DomainResult CheckIn()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCheckIn();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -90,7 +90,7 @@ internal class Visit : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -98,7 +98,7 @@ internal class Visit : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != VisitStage.Scheduled)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CheckIn' requires stage 'Scheduled' on entity 'Visit'.", "Visit.CheckIn", "Scheduled"));
+            return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Scheduled' on entity 'Visit'.", "Visit.CheckIn", "Scheduled"));
         }
         this.CurrentStage = VisitStage.CheckedIn;
         this.State = VisitState.CheckedIn;
@@ -106,7 +106,7 @@ internal class Visit : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Visit> Create(string? reason = default, VisitState? state = default, Clinic.Patient? patient = default, Doctor? primaryDoctor = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -115,7 +115,7 @@ internal class Visit : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -123,7 +123,7 @@ internal class Visit : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -131,34 +131,34 @@ internal class Visit : Poly.Runtime.IActionScoped
     {
         if (reason == null)
         {
-            return DomainResult<Visit>.Failure(Poly.Runtime.DomainFailure.Required("'Reason' is required.", "Visit.Reason"));
+            return DomainResult<Visit>.Failure(DomainFailure.Required("'Reason' is required.", "Visit.Reason"));
         }
         var __reason = reason;
-        if (__reason.Length < 2L)
+        if (__reason.Length < 2)
         {
-            return DomainResult<Visit>.Failure(Poly.Runtime.DomainFailure.Length("'Reason' must be at least 2 characters.", "Visit.Reason"));
+            return DomainResult<Visit>.Failure(DomainFailure.Length("'Reason' must be at least 2 characters.", "Visit.Reason"));
         }
-        if (__reason.Length > 200L)
+        if (__reason.Length > 200)
         {
-            return DomainResult<Visit>.Failure(Poly.Runtime.DomainFailure.Length("'Reason' must be at most 200 characters.", "Visit.Reason"));
+            return DomainResult<Visit>.Failure(DomainFailure.Length("'Reason' must be at most 200 characters.", "Visit.Reason"));
         }
         var __state = (state == null ? VisitState.Scheduled : (VisitState)state);
         if (__state != VisitState.Scheduled && __state != VisitState.CheckedIn && __state != VisitState.InTreatment && __state != VisitState.Completed && __state != VisitState.NoShow)
         {
-            return DomainResult<Visit>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of VisitState for property 'State'."), "Visit.State"));
+            return DomainResult<Visit>.Failure(DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of VisitState for property 'State'."), "Visit.State"));
         }
         if (patient == null)
         {
-            return DomainResult<Visit>.Failure(Poly.Runtime.DomainFailure.Required("'patient' is required.", "Visit.patient"));
+            return DomainResult<Visit>.Failure(DomainFailure.Required("'patient' is required.", "Visit.patient"));
         }
         var __patient = patient;
         if (primaryDoctor == null)
         {
-            return DomainResult<Visit>.Failure(Poly.Runtime.DomainFailure.Required("'primaryDoctor' is required.", "Visit.primaryDoctor"));
+            return DomainResult<Visit>.Failure(DomainFailure.Required("'primaryDoctor' is required.", "Visit.primaryDoctor"));
         }
         var __primaryDoctor = primaryDoctor;
         var __created = new Visit(__reason, __state, __patient, __primaryDoctor);
-        Poly.Runtime.ActionScope.Create(__created, "Visit");
+        ActionScope.Create(__created, "Visit");
         if (patient != null)
         {
             var __attach = patient.AttachVisits(__created);

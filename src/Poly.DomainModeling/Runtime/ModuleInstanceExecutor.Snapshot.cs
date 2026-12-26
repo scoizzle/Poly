@@ -50,3 +50,9 @@ public sealed partial class ModuleInstanceExecutor {
         return items;
     }
 }
+/// <summary>A captured executor state held by the workspace simulator for atomic rollback.</summary>
+public sealed class ModuleExecutorSnapshot {
+    internal ModuleExecutorSnapshot(object state) => State = state;
+
+    internal object State { get; }
+}

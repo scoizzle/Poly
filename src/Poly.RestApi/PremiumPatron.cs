@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class PremiumPatron : Poly.Runtime.IActionScoped
+internal class PremiumPatron : IActionScoped
 {
     private PremiumPatron() { }
     private PremiumPatron(string name, string email, long rewardPoints, PremiumTier tier, bool priorityAccess)
@@ -40,9 +40,9 @@ internal class PremiumPatron : Poly.Runtime.IActionScoped
         var result = this.__ResultOfUnlimitedItems();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<PremiumPatron> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, long? rewardPoints = default, PremiumTier? tier = default, bool? priorityAccess = default)
+    internal static DomainResult<PremiumPatron> Create(IStoragePort db, string? name = default, string? email = default, long? rewardPoints = default, PremiumTier? tier = default, bool? priorityAccess = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -51,7 +51,7 @@ internal class PremiumPatron : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -59,47 +59,47 @@ internal class PremiumPatron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<PremiumPatron> __BodyOfCreate(string? name, string? email, long? rewardPoints, PremiumTier? tier, bool? priorityAccess, Poly.Runtime.IStoragePort db)
+    private static DomainResult<PremiumPatron> __BodyOfCreate(string? name, string? email, long? rewardPoints, PremiumTier? tier, bool? priorityAccess, IStoragePort db)
     {
         if (name == null)
         {
-            return DomainResult<PremiumPatron>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "PremiumPatron.Name"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'Name' is required.", "PremiumPatron.Name"));
         }
         var __name = name;
         if (email == null)
         {
-            return DomainResult<PremiumPatron>.Failure(Poly.Runtime.DomainFailure.Required("'Email' is required.", "PremiumPatron.Email"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'Email' is required.", "PremiumPatron.Email"));
         }
         var __email = email;
         if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<PremiumPatron>.Failure(Poly.Runtime.DomainFailure.Pattern("'Email' does not match the required pattern.", "PremiumPatron.Email"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "PremiumPatron.Email"));
         }
         if (rewardPoints == null)
         {
-            return DomainResult<PremiumPatron>.Failure(Poly.Runtime.DomainFailure.Required("'RewardPoints' is required.", "PremiumPatron.RewardPoints"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'RewardPoints' is required.", "PremiumPatron.RewardPoints"));
         }
         var __rewardPoints = (long)rewardPoints;
         var __tier = (tier == null ? PremiumTier.Silver : (PremiumTier)tier);
         if (__tier != PremiumTier.Silver && __tier != PremiumTier.Gold && __tier != PremiumTier.Platinum)
         {
-            return DomainResult<PremiumPatron>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __tier, "' is not a valid member of PremiumTier for property 'Tier'."), "PremiumPatron.Tier"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Enum(string.Concat("'", __tier, "' is not a valid member of PremiumTier for property 'Tier'."), "PremiumPatron.Tier"));
         }
         if (priorityAccess == null)
         {
-            return DomainResult<PremiumPatron>.Failure(Poly.Runtime.DomainFailure.Required("'PriorityAccess' is required.", "PremiumPatron.PriorityAccess"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'PriorityAccess' is required.", "PremiumPatron.PriorityAccess"));
         }
         var __priorityAccess = (bool)priorityAccess;
         if (PremiumPatron.ExistsWithEmail(db, __email))
         {
-            return DomainResult<PremiumPatron>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));
+            return DomainResult<PremiumPatron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));
         }
         var __created = new PremiumPatron(__name, __email, __rewardPoints, __tier, __priorityAccess);
-        Poly.Runtime.ActionScope.Create(__created, "PremiumPatron");
+        ActionScope.Create(__created, "PremiumPatron");
         db.Record("PremiumPatron", "Email", __email);
         return DomainResult<PremiumPatron>.Success(__created);
     }
@@ -113,7 +113,7 @@ internal class PremiumPatron : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "PremiumPatron"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "PremiumPatron"));
     }
     public object __Snapshot()
     {
@@ -134,5 +134,5 @@ internal class PremiumPatron : Poly.Runtime.IActionScoped
         this.Tier = (PremiumTier)__saved[3]!;
         this.PriorityAccess = (bool)__saved[4]!;
     }
-    public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("PremiumPatron", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("PremiumPatron", "Email", email);
 }

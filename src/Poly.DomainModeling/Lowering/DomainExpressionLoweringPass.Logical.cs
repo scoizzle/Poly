@@ -57,13 +57,30 @@ public sealed partial class DomainExpressionLoweringPass {
 
         // Count is an int; compare it to an int literal so the printed form is
         // `Count > 0`, not `Count > 0L` (G18). Sum accumulators stay long.
-        if (IsCount(loweredLeft)
+        if ((IsCount(loweredLeft) || IsLinqCount(loweredLeft))
             && loweredRight is Constant { Value: long leftCount }) {
             loweredRight = CountConstant(leftCount);
         }
-        else if (IsCount(loweredRight)
+        else if ((IsCount(loweredRight) || IsLinqCount(loweredRight))
             && loweredLeft is Constant { Value: long rightCount }) {
             loweredLeft = CountConstant(rightCount);
+        }
+
+        // string.Length is int; lower the Length builtin's long cast to int when compared
+        // with an int-range constant, so guards print `x.Length > 0`, not `(long)x.Length > 0L`.
+        if (loweredLeft is SN.TypeCast {
+                Operand: SN.Member { MemberName: "Length" } lengthMember,
+                TargetTypeReference: var leftCastType
+            } && IsLongType(leftCastType) && TryIntRange(loweredRight, out var rightInt)) {
+            loweredLeft = lengthMember;
+            loweredRight = new Constant(rightInt);
+        }
+        else if (loweredRight is SN.TypeCast {
+                     Operand: SN.Member { MemberName: "Length" } rightLengthMember,
+                     TargetTypeReference: var rightCastType
+                 } && IsLongType(rightCastType) && TryIntRange(loweredLeft, out var leftInt)) {
+            loweredRight = rightLengthMember;
+            loweredLeft = new Constant(leftInt);
         }
 
         // Simplify boolean comparisons: boolProp == true  → boolProp
@@ -119,10 +136,30 @@ public sealed partial class DomainExpressionLoweringPass {
     protected override LoweredExpression Or(Or o) {
         var left = RouteCondition(o.Left);
         var right = RouteCondition(o.Right);
-        if (right.Statements.Count == 0)
-            return LoweredExpression.Combine([left, right], new SN.Or(left.Value, right.Value));
+        if (right.Statements.Count == 0) {
+            // `x == null || x != null && p` is `x == null || p`: the right operand only
+            // runs after the left proved x non-null, so the repeated guard is dead.
+            var value = left.Value is Equal { RightHandValue: Constant { Value: null }, LeftHandValue: var tested }
+                && right.Value is SN.And {
+                    LeftHandValue: NotEqual { RightHandValue: Constant { Value: null }, LeftHandValue: var again },
+                    RightHandValue: var rest
+                }
+                && SameExpressionKey(tested) == SameExpressionKey(again)
+                ? new SN.Or(left.Value, rest)
+                : new SN.Or(left.Value, right.Value);
+            return LoweredExpression.Combine([left, right], value);
+        }
         return ShortCircuit(left, right, whenTrue: false);
     }
+
+    private static string SameExpressionKey(Node node) => node switch {
+        ThisReference => "this",
+        Parameter parameter => "param:" + parameter.Name,
+        Variable variable => "var:" + variable.Name,
+        Member member => SameExpressionKey(member.Value) + "." + member.MemberName,
+        NullForgiving forgiving => SameExpressionKey(forgiving.Operand),
+        _ => node.Id.ToString(),
+    };
 
     protected override LoweredExpression Not(Not n) {
         var operand = RouteCondition(n.Operand);
@@ -181,8 +218,33 @@ public sealed partial class DomainExpressionLoweringPass {
         return new LoweredExpression(statements, [.. left.Variables, t], t);
     }
 
+    private static bool IsLongType(Node type) => type switch {
+        TypeReference { TypeName: "long" or "Int64" or "System.Int64" } => true,
+        TypeDefinitionReference { TypeDefinition.Name: "Int64" or "long" or "System.Int64" } => true,
+        _ => false,
+    };
+
+    private static bool TryIntRange(Node node, out int value) {
+        switch (node) {
+            case Constant { Value: int i }:
+                value = i;
+                return true;
+            case Constant { Value: long l } when l is >= int.MinValue and <= int.MaxValue:
+                value = (int)l;
+                return true;
+            default:
+                value = 0;
+                return false;
+        }
+    }
+
     private static bool IsCount(Node node) =>
         node is Member { MemberName: "Count" };
+
+    private static bool IsLinqCount(Node node) =>
+        node is Invoke {
+            Delegate: Member { MemberName: "Count", Value: NamedTypeReference { FullName: "System.Linq.Enumerable" } }
+        };
 
     private static Node CountConstant(long value) =>
         value is >= int.MinValue and <= int.MaxValue

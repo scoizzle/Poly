@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Logistics;
 
-internal class OrderItem : Poly.Runtime.IActionScoped
+internal class OrderItem : IActionScoped
 {
     private OrderItem() { }
     private OrderItem(string sku, long qty, Logistics.Order? order)
@@ -20,12 +20,12 @@ internal class OrderItem : Poly.Runtime.IActionScoped
     public Logistics.Order? Order { get; private set; }
     internal void AttachOrder(Logistics.Order child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Order = child;
     }
     internal static DomainResult<OrderItem> Create(string? sku = default, long? qty = default, Logistics.Order? order = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -34,7 +34,7 @@ internal class OrderItem : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -42,7 +42,7 @@ internal class OrderItem : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -50,33 +50,33 @@ internal class OrderItem : Poly.Runtime.IActionScoped
     {
         if (sku == null)
         {
-            return DomainResult<OrderItem>.Failure(Poly.Runtime.DomainFailure.Required("'Sku' is required.", "OrderItem.Sku"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Required("'Sku' is required.", "OrderItem.Sku"));
         }
         var __sku = sku;
         if (!System.Text.RegularExpressions.Regex.IsMatch(__sku, "^[A-Z]{3}-[0-9]{4}\\z"))
         {
-            return DomainResult<OrderItem>.Failure(Poly.Runtime.DomainFailure.Pattern("'Sku' does not match the required pattern.", "OrderItem.Sku"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Pattern("'Sku' does not match the required pattern.", "OrderItem.Sku"));
         }
         if (qty == null)
         {
-            return DomainResult<OrderItem>.Failure(Poly.Runtime.DomainFailure.Required("'Qty' is required.", "OrderItem.Qty"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Required("'Qty' is required.", "OrderItem.Qty"));
         }
         var __qty = (long)qty;
         if (__qty < 1L)
         {
-            return DomainResult<OrderItem>.Failure(Poly.Runtime.DomainFailure.Range("'Qty' must be >= 1.", "OrderItem.Qty"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "OrderItem.Qty"));
         }
         if (__qty > 1000L)
         {
-            return DomainResult<OrderItem>.Failure(Poly.Runtime.DomainFailure.Range("'Qty' must be <= 1000.", "OrderItem.Qty"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Range("'Qty' must be <= 1000.", "OrderItem.Qty"));
         }
         if (order == null)
         {
-            return DomainResult<OrderItem>.Failure(Poly.Runtime.DomainFailure.Required("'order' is required.", "OrderItem.order"));
+            return DomainResult<OrderItem>.Failure(DomainFailure.Required("'order' is required.", "OrderItem.order"));
         }
         var __order = order;
         var __created = new OrderItem(__sku, __qty, __order);
-        Poly.Runtime.ActionScope.Create(__created, "OrderItem");
+        ActionScope.Create(__created, "OrderItem");
         if (order != null)
         {
             var __attach = order.AttachItems(__created);

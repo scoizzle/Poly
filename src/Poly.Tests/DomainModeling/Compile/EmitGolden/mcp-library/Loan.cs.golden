@@ -14,7 +14,7 @@ internal enum LoanStage
     Returned = 2
 }
 
-internal class Loan : Poly.Runtime.IActionScoped
+internal class Loan : IActionScoped
 {
     private List<Library.Patron>? _patronLoansOverdueSubscribers;
     private int _notifyDepth;
@@ -32,27 +32,27 @@ internal class Loan : Poly.Runtime.IActionScoped
     public LoanStage CurrentStage { get; private set; }
     internal void AttachBook(Library.Book child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Book = child;
     }
     internal void AttachPatron(Library.Patron child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Patron = child;
     }
     internal DomainResult MarkOverdue()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfMarkOverdue();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -60,7 +60,7 @@ internal class Loan : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -68,7 +68,7 @@ internal class Loan : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != LoanStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
         }
         this.CurrentStage = LoanStage.Overdue;
         var __notify0 = this.NotifyOverdueSubscribers();
@@ -80,17 +80,17 @@ internal class Loan : Poly.Runtime.IActionScoped
     }
     internal DomainResult Return()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReturn();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -98,7 +98,7 @@ internal class Loan : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -106,7 +106,7 @@ internal class Loan : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != LoanStage.Overdue)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Return' requires stage 'Overdue' on entity 'Loan'.", "Loan.Return", "Overdue"));
+            return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Overdue' on entity 'Loan'.", "Loan.Return", "Overdue"));
         }
         this.Amount = 0L;
         this.CurrentStage = LoanStage.Returned;
@@ -114,7 +114,7 @@ internal class Loan : Poly.Runtime.IActionScoped
     }
     internal void RegisterPatronLoansOverdueSubscriber(Library.Patron subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._patronLoansOverdueSubscribers == null)
         {
             this._patronLoansOverdueSubscribers = new List<Library.Patron>();
@@ -150,7 +150,7 @@ internal class Loan : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Loan> Create(Library.Book? book = default, Library.Patron? patron = default, long? amount = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -159,7 +159,7 @@ internal class Loan : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -167,7 +167,7 @@ internal class Loan : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -175,25 +175,25 @@ internal class Loan : Poly.Runtime.IActionScoped
     {
         if (book == null)
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Required("'book' is required.", "Loan.book"));
+            return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Loan.book"));
         }
         var __book = book;
         if (patron == null)
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Required("'patron' is required.", "Loan.patron"));
+            return DomainResult<Loan>.Failure(DomainFailure.Required("'patron' is required.", "Loan.patron"));
         }
         var __patron = patron;
         var __amount = (amount == null ? 0L : (long)amount);
         if (__amount < 0L)
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be >= 0.", "Loan.Amount"));
+            return DomainResult<Loan>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Loan.Amount"));
         }
         if (__amount > 500L)
         {
-            return DomainResult<Loan>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be <= 500.", "Loan.Amount"));
+            return DomainResult<Loan>.Failure(DomainFailure.Range("'Amount' must be <= 500.", "Loan.Amount"));
         }
         var __created = new Loan(__book, __patron, __amount);
-        Poly.Runtime.ActionScope.Create(__created, "Loan");
+        ActionScope.Create(__created, "Loan");
         if (patron != null)
         {
             var __attach = patron.AttachLoans(__created);

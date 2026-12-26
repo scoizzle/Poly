@@ -274,6 +274,7 @@ public sealed partial class DbContextGenerator {
     /// </summary>
     private MethodDefinitionNode BumpVersionsMethod() {
         var entryParam = new Parameter("entry");
+        var workspace = Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(_domain);
         var entityParam = new Parameter("entity",
             new OptionalTypeReference(TypeReference.To(typeof(object))),
             new Constant(null!));
@@ -296,17 +297,19 @@ public sealed partial class DbContextGenerator {
         var noToken = new Equal(
             new Invoke(new Member(new Member(entryParam, "Metadata"), "FindProperty"), new Constant(_versionProperty)),
             new Constant(null!));
-        var routeEntityUnchanged = new Poly.AbstractSyntax.Nodes.And(
-            new Equal(new Member(entryParam, "Entity"), entityParam),
-            new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")));
-        var bumpThisRow = new Poly.AbstractSyntax.Nodes.Or(
-            new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Modified")),
-            routeEntityUnchanged);
+        Node bumpThisRow = new Equal(
+            new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Modified"));
+        if (!workspace) {
+            var routeEntityUnchanged = new Poly.AbstractSyntax.Nodes.And(
+                new Equal(new Member(entryParam, "Entity"), entityParam),
+                new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")));
+            bumpThisRow = new Poly.AbstractSyntax.Nodes.Or(bumpThisRow, routeEntityUnchanged);
+        }
 
         return new MethodDefinitionNode(
             "BumpVersions",
             new TypeReference("void"),
-            Parameters: [entityParam],
+            Parameters: workspace ? null : [entityParam],
             Body: new Block([
                 new Invoke(new Member(new Member(new ThisReference(), "ChangeTracker"), "DetectChanges")),
                 new ForEachLoop(

@@ -32,6 +32,8 @@ public class DomainFailureStatusTests {
         ("Cascade", 500),
         ("Conflict", 409),
         ("Constraint", 400),
+        ("MissingHandler", 500),
+        ("MissingTarget", 500),
     ];
 
     private static object? InvokeHttp(Type statusType, Type kindType, object kind) {
@@ -56,7 +58,7 @@ public class DomainFailureStatusTests {
         var kinds = Enum.GetValues(kindType).Cast<object>().ToArray();
 
         // 14 is pinned: an appended kind has to force a decision at the table, not inherit one.
-        await Assert.That(kinds.Length).IsEqualTo(14);
+        await Assert.That(kinds.Length).IsEqualTo(16);
         await Assert.That(string.Join(",", Enum.GetNames(kindType)))
             .IsEqualTo(string.Join(",", Expected.Select(static row => row.Kind)));
 
@@ -76,7 +78,7 @@ public class DomainFailureStatusTests {
         await Assert.That(string.Join(",", byStatus[409])).IsEqualTo("Conflict,Link,Stage,Unique");
         await Assert.That(byStatus[400].Length).IsEqualTo(8);
         await Assert.That(string.Join(",", byStatus[422])).IsEqualTo("Policy");
-        await Assert.That(string.Join(",", byStatus[500])).IsEqualTo("Cascade");
+        await Assert.That(string.Join(",", byStatus[500])).IsEqualTo("Cascade,MissingHandler,MissingTarget");
         await Assert.That(byStatus.Count).IsEqualTo(4);
     }
 

@@ -53,7 +53,7 @@ public sealed class GeneratedCSharpQualityTests {
         // The reported "dead" pair: a null-or-empty required guard would make `Length < 1L` impossible.
         await Assert.That(issue).DoesNotContain("IsNullOrEmpty");
         await Assert.That(issue).Contains("if (title == null)");
-        await Assert.That(issue).Contains("if (__title.Length < 1L)");
+        await Assert.That(issue).Contains("if (__title.Length < 1)");
     }
 
     [Test]

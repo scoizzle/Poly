@@ -13,7 +13,7 @@ internal enum LeadStage
     Dead = 2
 }
 
-internal class Lead : Poly.Runtime.IActionScoped
+internal class Lead : IActionScoped
 {
     private Lead() { }
     private Lead(string name, string email, string company, Crm.Account? account)
@@ -31,22 +31,22 @@ internal class Lead : Poly.Runtime.IActionScoped
     public LeadStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Account = child;
     }
     internal DomainResult Convert()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfConvert();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -54,7 +54,7 @@ internal class Lead : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -62,17 +62,17 @@ internal class Lead : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != LeadStage.New)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New"));
+            return DomainResult.Failure(DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New"));
         }
         {
             var policyResult = this.__ResultOfHasAccount();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Lead.Convert", "HasAccount"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Lead.Convert"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));
+                return DomainResult.Failure(DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));
             }
         }
         this.CurrentStage = LeadStage.Converted;
@@ -80,17 +80,17 @@ internal class Lead : Poly.Runtime.IActionScoped
     }
     internal DomainResult Disqualify()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfDisqualify();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -98,7 +98,7 @@ internal class Lead : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -106,7 +106,7 @@ internal class Lead : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != LeadStage.New)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New"));
+            return DomainResult.Failure(DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New"));
         }
         this.CurrentStage = LeadStage.Dead;
         return DomainResult.Success();
@@ -117,9 +117,9 @@ internal class Lead : Poly.Runtime.IActionScoped
         var result = this.__ResultOfHasAccount();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Lead> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, string? company = default, Crm.Account? account = default)
+    internal static DomainResult<Lead> Create(IStoragePort db, string? name = default, string? email = default, string? company = default, Crm.Account? account = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -128,7 +128,7 @@ internal class Lead : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -136,37 +136,37 @@ internal class Lead : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Lead> __BodyOfCreate(string? name, string? email, string? company, Crm.Account? account, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Lead> __BodyOfCreate(string? name, string? email, string? company, Crm.Account? account, IStoragePort db)
     {
         if (name == null)
         {
-            return DomainResult<Lead>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Lead.Name"));
+            return DomainResult<Lead>.Failure(DomainFailure.Required("'Name' is required.", "Lead.Name"));
         }
         var __name = name;
         if (email == null)
         {
-            return DomainResult<Lead>.Failure(Poly.Runtime.DomainFailure.Required("'Email' is required.", "Lead.Email"));
+            return DomainResult<Lead>.Failure(DomainFailure.Required("'Email' is required.", "Lead.Email"));
         }
         var __email = email;
         if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Lead>.Failure(Poly.Runtime.DomainFailure.Pattern("'Email' does not match the required pattern.", "Lead.Email"));
+            return DomainResult<Lead>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Lead.Email"));
         }
         if (company == null)
         {
-            return DomainResult<Lead>.Failure(Poly.Runtime.DomainFailure.Required("'Company' is required.", "Lead.Company"));
+            return DomainResult<Lead>.Failure(DomainFailure.Required("'Company' is required.", "Lead.Company"));
         }
         var __company = company;
         if (Lead.ExistsWithEmail(db, __email))
         {
-            return DomainResult<Lead>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Lead.Email"));
+            return DomainResult<Lead>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Lead.Email"));
         }
         var __created = new Lead(__name, __email, __company, account);
-        Poly.Runtime.ActionScope.Create(__created, "Lead");
+        ActionScope.Create(__created, "Lead");
         db.Record("Lead", "Email", __email);
         return DomainResult<Lead>.Success(__created);
     }
@@ -180,7 +180,7 @@ internal class Lead : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Lead"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Lead"));
     }
     public object __Snapshot()
     {
@@ -201,5 +201,5 @@ internal class Lead : Poly.Runtime.IActionScoped
         this.Account = (Crm.Account?)__saved[3];
         this.CurrentStage = (LeadStage)__saved[4]!;
     }
-    public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Lead", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Lead", "Email", email);
 }

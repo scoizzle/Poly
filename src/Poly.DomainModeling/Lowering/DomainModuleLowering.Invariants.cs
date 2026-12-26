@@ -81,6 +81,7 @@ public sealed partial class DomainModuleLowering {
         // second method, whether the require sits on a stage or an action. Any other
         // name clash throws (analysis reports it first).
         var definedPolicies = new Dictionary<string, Policy>(StringComparer.Ordinal);
+        var helperSink = new QuantifierHelperSink();
         void AddPolicyMethod(Policy policy) {
             if (policy.IsInlineGuard)
                 throw new InvalidOperationException(
@@ -97,7 +98,8 @@ public sealed partial class DomainModuleLowering {
             // call it and propagate FailureKind.Arithmetic; the public bool method keeps the documented
             // predicate answer (false when the predicate cannot be evaluated) without throwing.
             var resultMethodName = PolicyResultMethodName(policy.Name);
-            var resultBody = LowerPolicyResultToMethodBody(policy.Expression, entity, domain, metadata, policy.Name);
+            var resultBody = LowerPolicyResultToMethodBody(
+                policy.Expression, entity, domain, metadata, policy.Name, helperSink);
             methods.Add(new MethodDefinitionNode(
                 resultMethodName,
                 BoolResultType(),
@@ -140,5 +142,6 @@ public sealed partial class DomainModuleLowering {
             foreach (var policy in action.Policies)
                 if (!IsRequireUse(policy))
                     AddPolicyMethod(policy);
+        methods.AddRange(helperSink.Methods);
     }
 }

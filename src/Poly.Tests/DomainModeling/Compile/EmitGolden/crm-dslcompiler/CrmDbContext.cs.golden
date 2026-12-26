@@ -8,10 +8,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Poly.Runtime;
 
 namespace Crm;
 
-internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
+internal class CrmDbContext : DbContext, IStoragePort
 {
     private readonly HashSet<string> _pendingKeys = new HashSet<string>();
     public CrmDbContext(DbContextOptions<CrmDbContext> options) : base(options)
@@ -273,7 +274,7 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
     }
     public bool Exists(string entity, string property, string value)
     {
-        if (this._pendingKeys.Contains(Poly.Runtime.KeyCodec.Canonical(entity, property, value)))
+        if (this._pendingKeys.Contains(KeyCodec.Canonical(entity, property, value)))
         {
             return true;
         }
@@ -303,13 +304,13 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
         }
         return false;
     }
-    public bool TryReserve(string entity, string property, string value) => this._pendingKeys.Add(Poly.Runtime.KeyCodec.Canonical(entity, property, value));
+    public bool TryReserve(string entity, string property, string value) => this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     public void Record(string entity, string property, string value)
     {
-        this._pendingKeys.Add(Poly.Runtime.KeyCodec.Canonical(entity, property, value));
+        this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     }
     public void Release(string entity, string property, string value)
     {
-        this._pendingKeys.Remove(Poly.Runtime.KeyCodec.Canonical(entity, property, value));
+        this._pendingKeys.Remove(KeyCodec.Canonical(entity, property, value));
     }
 }

@@ -48,8 +48,8 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
         await Assert.That(File.Exists(Path.Combine(output, "Billing", "Ledger.cs"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(output, "Mcp", "Meter.cs"))).IsTrue();
-        await Assert.That(await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "Poly.Types.cs")))
-            .DoesNotContain("record ChargeRequest");
+        // Mcp has no local scaffolding types, so the empty Poly.Types.cs is not emitted (#1582).
+        await Assert.That(File.Exists(Path.Combine(output, "Mcp", "Poly.Types.cs"))).IsFalse();
         await Assert.That(await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "GlobalUsings.cs")))
             .Contains("ChargeRequest = global::Poly.Generated.Billing.ChargeRequest");
         await Assert.That(await File.ReadAllTextAsync(Path.Combine(output, "Contracts", "Billing.cs")))
@@ -474,7 +474,7 @@ public class PolyWorkspaceProcessTests {
                     if (!accepted.IsSuccess) return 5;
                     if (feed.Value!.Revision != 7) return 6;
 
-                    // #1548: a failed handler returns the failure after commit and does not roll back the producer.
+                    // #1578: a failed synchronous handler rolls the producer back atomically.
                     var failedProposal = Proposal.Create("p2");
                     if (!failedProposal.IsSuccess) return 15;
                     var failingDispatcher = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
@@ -486,29 +486,29 @@ public class PolyWorkspaceProcessTests {
                         Revision = 1,
                     });
                     if (failedAccept.IsSuccess) return 16;
-                    if (failedProposal.Value!.CurrentStage.ToString() != "Accepted") return 17;
+                    if (failedProposal.Value!.CurrentStage.ToString() != "Open") return 17;
 
-                    // #1545: typed provider operation through Contracts and bound consumer action via Host.
+                    // #1576: the provider adapter targets the producer entity, and a bound consumer
+                    // action calls it through the injected IBillingOperations port.
                     var entitlement = Entitlement.Create("e1", 10);
                     if (!entitlement.IsSuccess) return 7;
                     var quota = Quota.Create("q1", 0);
                     if (!quota.IsSuccess) return 8;
                     var request = new UsageCharge { Meter = Meter.Documents, Quantity = 3 };
-                    var provider = new BillingContractOperations { ViewTargetResolver = _ => entitlement.Value };
+                    var provider = new BillingOperationsAdapter(new WorkspaceExecutionContext(), entitlement.Value!);
                     if (!provider.View(request).Succeeded) return 9;
-                    var missingProvider = new BillingContractOperations {
-                        ViewTarget = entitlement.Value!,
-                        ViewTargetResolver = _ => null,
-                    };
+                    var missingProvider = new BillingOperationsAdapter(
+                        new WorkspaceExecutionContext(),
+                        (Func<UsageCharge, Billing.Entitlement?>)(_ => null));
                     var missingTarget = missingProvider.View(request);
                     if (missingTarget.Succeeded || missingTarget.ErrorKind != ContractErrorKind.MissingTarget) return 14;
-                    var consumer = new BillingOperationsAdapter(new WorkspaceExecutionContext(), quota.Value!);
-                    if (!consumer.View(request).Succeeded) return 10;
-                    if (quota.Value!.LastLimit != 5) return 11;
-
-                    // Required enum field is nullable on the contract type too, so omission fails closed.
-                    var missingMeter = consumer.View(new UsageCharge { Meter = null, Quantity = 1 });
-                    if (missingMeter.Succeeded) return 12;
+                    quota.Value!.BillingOperations = provider;
+                    if (!quota.Value.Check(request).IsSuccess) return 10;
+                    if (quota.Value.LastLimit != 5) return 11;
+                    var unwired = Quota.Create("q2", 0);
+                    if (!unwired.IsSuccess) return 18;
+                    var missingHandler = unwired.Value!.Check(request);
+                    if (missingHandler.IsSuccess || missingHandler.Error?.Kind != DomainFailureKind.MissingHandler) return 19;
                     Console.WriteLine("ok");
                     return 0;
                 }

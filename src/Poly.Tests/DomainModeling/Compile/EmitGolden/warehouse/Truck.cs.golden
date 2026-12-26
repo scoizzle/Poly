@@ -14,7 +14,7 @@ internal enum TruckStage
     OutOfService = 2
 }
 
-internal class Truck : Poly.Runtime.IActionScoped
+internal class Truck : IActionScoped
 {
     private List<Delivery> _deliveries = new List<Delivery>();
     private readonly IReadOnlyList<Delivery> _deliveriesView;
@@ -45,29 +45,29 @@ internal class Truck : Poly.Runtime.IActionScoped
     public TruckStage CurrentStage { get; private set; }
     internal void AttachWarehouse(Fleet.Warehouse child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Warehouse = child;
     }
     internal DomainResult AttachDeliveries(Delivery child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._deliveries.Add(child);
         child.AttachTruck(this);
         return DomainResult.Success();
     }
     internal DomainResult Load(long weight)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfLoad(weight);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -75,7 +75,7 @@ internal class Truck : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -83,35 +83,35 @@ internal class Truck : Poly.Runtime.IActionScoped
     {
         var __arithLeft0 = this.CurrentLoad;
         var __arithRight1 = weight;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Truck.Load"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Truck.Load"));
         }
         var __assignValue2 = __arithLeft0 + __arithRight1;
         if (__assignValue2 < 0L)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad"));
+            return DomainResult.Failure(DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad"));
         }
         if (__assignValue2 > 40000L)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad"));
+            return DomainResult.Failure(DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad"));
         }
         this.CurrentLoad = __assignValue2;
         return DomainResult.Success();
     }
     internal DomainResult Dispatch()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfDispatch();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -119,7 +119,7 @@ internal class Truck : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -135,9 +135,9 @@ internal class Truck : Poly.Runtime.IActionScoped
         var result = this.__ResultOfIsOverloaded();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Truck> Create(Poly.Runtime.IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default, Fleet.Warehouse? warehouse = default, IEnumerable<Delivery>? deliveries = default)
+    internal static DomainResult<Truck> Create(IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default, Fleet.Warehouse? warehouse = default, IEnumerable<Delivery>? deliveries = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -146,7 +146,7 @@ internal class Truck : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -154,59 +154,59 @@ internal class Truck : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Truck> __BodyOfCreate(string? vin, long? maxLoad, long? currentLoad, TruckStatus? status, Fleet.Warehouse? warehouse, IEnumerable<Delivery>? deliveries, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Truck> __BodyOfCreate(string? vin, long? maxLoad, long? currentLoad, TruckStatus? status, Fleet.Warehouse? warehouse, IEnumerable<Delivery>? deliveries, IStoragePort db)
     {
         if (vin == null)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Required("'Vin' is required.", "Truck.Vin"));
+            return DomainResult<Truck>.Failure(DomainFailure.Required("'Vin' is required.", "Truck.Vin"));
         }
         var __vin = vin;
-        if (__vin.Length < 17L)
+        if (__vin.Length < 17)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Length("'Vin' must be at least 17 characters.", "Truck.Vin"));
+            return DomainResult<Truck>.Failure(DomainFailure.Length("'Vin' must be at least 17 characters.", "Truck.Vin"));
         }
-        if (__vin.Length > 17L)
+        if (__vin.Length > 17)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Length("'Vin' must be at most 17 characters.", "Truck.Vin"));
+            return DomainResult<Truck>.Failure(DomainFailure.Length("'Vin' must be at most 17 characters.", "Truck.Vin"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(__vin, "^[A-HJ-NPR-Z0-9]{17}\\z"))
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Pattern("'Vin' does not match the required pattern.", "Truck.Vin"));
+            return DomainResult<Truck>.Failure(DomainFailure.Pattern("'Vin' does not match the required pattern.", "Truck.Vin"));
         }
         if (maxLoad == null)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Required("'MaxLoad' is required.", "Truck.MaxLoad"));
+            return DomainResult<Truck>.Failure(DomainFailure.Required("'MaxLoad' is required.", "Truck.MaxLoad"));
         }
         var __maxLoad = (long)maxLoad;
         if (__maxLoad < 1L)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Range("'MaxLoad' must be >= 1.", "Truck.MaxLoad"));
+            return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be >= 1.", "Truck.MaxLoad"));
         }
         if (__maxLoad > 40000L)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Range("'MaxLoad' must be <= 40000.", "Truck.MaxLoad"));
+            return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be <= 40000.", "Truck.MaxLoad"));
         }
         var __currentLoad = (currentLoad == null ? 0L : (long)currentLoad);
         if (__currentLoad < 0L)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad"));
+            return DomainResult<Truck>.Failure(DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad"));
         }
         if (__currentLoad > 40000L)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad"));
+            return DomainResult<Truck>.Failure(DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad"));
         }
         var __status = (status == null ? TruckStatus.Idle : (TruckStatus)status);
         if (__status != TruckStatus.Idle && __status != TruckStatus.EnRoute && __status != TruckStatus.Maintenance && __status != TruckStatus.OutOfService)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Truck.Status"));
+            return DomainResult<Truck>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Truck.Status"));
         }
         if (warehouse == null)
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Required("'warehouse' is required.", "Truck.warehouse"));
+            return DomainResult<Truck>.Failure(DomainFailure.Required("'warehouse' is required.", "Truck.warehouse"));
         }
         var __warehouse = warehouse;
         if (deliveries != null)
@@ -215,16 +215,16 @@ internal class Truck : Poly.Runtime.IActionScoped
             {
                 if (__deliveriesElement == null)
                 {
-                    return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Required("'deliveries' contains a null element.", "Truck.deliveries"));
+                    return DomainResult<Truck>.Failure(DomainFailure.Required("'deliveries' contains a null element.", "Truck.deliveries"));
                 }
             }
         }
         if (Truck.ExistsWithVin(db, __vin))
         {
-            return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Vin' value is already used on another 'Truck'.", "Truck.Vin"));
+            return DomainResult<Truck>.Failure(DomainFailure.Unique("Unique constraint violated: 'Vin' value is already used on another 'Truck'.", "Truck.Vin"));
         }
         var __created = new Truck(__vin, __maxLoad, __currentLoad, __status, __warehouse, deliveries);
-        Poly.Runtime.ActionScope.Create(__created, "Truck");
+        ActionScope.Create(__created, "Truck");
         if (warehouse != null)
         {
             var __attach = warehouse.AttachTrucks(__created);
@@ -239,7 +239,7 @@ internal class Truck : Poly.Runtime.IActionScoped
             {
                 if (__child.Truck != null && __child.Truck != __created)
                 {
-                    return DomainResult<Truck>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'deliveries': the child's 'truck' is already set to another owner.", "Truck.deliveries"));
+                    return DomainResult<Truck>.Failure(DomainFailure.Link("Cannot add a link on 'deliveries': the child's 'truck' is already set to another owner.", "Truck.deliveries"));
                 }
                 __child.AttachTruck(__created);
             }
@@ -257,7 +257,7 @@ internal class Truck : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Truck"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Truck"));
     }
     public object __Snapshot()
     {
@@ -286,5 +286,5 @@ internal class Truck : Poly.Runtime.IActionScoped
             this._deliveries.Add(__item6);
         }
     }
-    public static bool ExistsWithVin(Poly.Runtime.IStoragePort db, string vin) => db.Exists("Truck", "Vin", vin);
+    public static bool ExistsWithVin(IStoragePort db, string vin) => db.Exists("Truck", "Vin", vin);
 }

@@ -16,7 +16,7 @@ internal enum EnrollmentStage
     Dropped = 3
 }
 
-internal class Enrollment : Poly.Runtime.IActionScoped
+internal class Enrollment : IActionScoped
 {
     private List<University.Student>? _studentEnrollmentsDroppedSubscribers;
     private List<University.Student>? _studentEnrollmentsCompletedSubscribers;
@@ -41,27 +41,27 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     public EnrollmentStage CurrentStage { get; private set; }
     internal void AttachSection(University.Section child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Section = child;
     }
     internal void AttachStudent(University.Student child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Student = child;
     }
     internal DomainResult Confirm()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfConfirm();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -69,7 +69,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -77,17 +77,17 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EnrollmentStage.Pending)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Confirm' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Confirm", "Pending"));
+            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Confirm", "Pending"));
         }
         {
             var policyResult = this.__ResultOfSectionFull();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Enrollment.Confirm", "SectionFull"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Enrollment.Confirm"));
             }
             if (policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'SectionFull'.", "Enrollment.Confirm", "SectionFull"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'SectionFull'.", "Enrollment.Confirm", "SectionFull"));
             }
         }
         this.DueDate = this.EnrolledOn.AddDays((int)14L);
@@ -101,17 +101,17 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal DomainResult Withdraw()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfWithdraw();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -119,7 +119,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -127,7 +127,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EnrollmentStage.Pending)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Withdraw' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Withdraw", "Pending"));
+            return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Withdraw", "Pending"));
         }
         this.CurrentStage = EnrollmentStage.Dropped;
         var __notify0 = this.NotifyDroppedSubscribers();
@@ -139,17 +139,17 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal DomainResult RecordGrade(long score)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfRecordGrade(score);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -157,7 +157,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -165,18 +165,18 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'RecordGrade' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.RecordGrade", "Registered"));
+            return DomainResult.Failure(DomainFailure.Stage("'RecordGrade' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.RecordGrade", "Registered"));
         }
         if (score >= 70L)
         {
             var __assignValue0 = score;
             if (__assignValue0 < 0L)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade"));
+                return DomainResult.Failure(DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade"));
             }
             if (__assignValue0 > 100L)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade"));
+                return DomainResult.Failure(DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade"));
             }
             this.Grade = __assignValue0;
         }
@@ -188,17 +188,17 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal DomainResult Complete()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfComplete();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -206,7 +206,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -214,7 +214,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Complete' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Complete", "Registered"));
+            return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Complete", "Registered"));
         }
         this.CurrentStage = EnrollmentStage.Completed;
         var __notify0 = this.NotifyCompletedSubscribers();
@@ -226,17 +226,17 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal DomainResult Drop()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfDrop();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -244,7 +244,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -252,7 +252,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EnrollmentStage.Registered)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Drop' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Drop", "Registered"));
+            return DomainResult.Failure(DomainFailure.Stage("'Drop' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.Drop", "Registered"));
         }
         this.CurrentStage = EnrollmentStage.Dropped;
         var __notify0 = this.NotifyDroppedSubscribers();
@@ -276,7 +276,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal void RegisterStudentEnrollmentsDroppedSubscriber(University.Student subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._studentEnrollmentsDroppedSubscribers == null)
         {
             this._studentEnrollmentsDroppedSubscribers = new List<University.Student>();
@@ -292,7 +292,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal void RegisterStudentEnrollmentsCompletedSubscriber(University.Student subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._studentEnrollmentsCompletedSubscribers == null)
         {
             this._studentEnrollmentsCompletedSubscribers = new List<University.Student>();
@@ -308,7 +308,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal void RegisterSectionEnrollmentsRegisteredSubscriber(University.Section subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._sectionEnrollmentsRegisteredSubscribers == null)
         {
             this._sectionEnrollmentsRegisteredSubscribers = new List<University.Section>();
@@ -324,7 +324,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal void RegisterSectionEnrollmentsDroppedSubscriber(University.Section subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._sectionEnrollmentsDroppedSubscribers == null)
         {
             this._sectionEnrollmentsDroppedSubscribers = new List<University.Section>();
@@ -413,7 +413,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Enrollment> Create(DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default, University.Section? section = default, University.Student? student = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -422,7 +422,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -430,7 +430,7 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -441,24 +441,24 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         var __grade = (grade == null ? 0L : (long)grade);
         if (__grade < 0L)
         {
-            return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade"));
         }
         if (__grade > 100L)
         {
-            return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade"));
         }
         if (section == null)
         {
-            return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Required("'section' is required.", "Enrollment.section"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Required("'section' is required.", "Enrollment.section"));
         }
         var __section = section;
         if (student == null)
         {
-            return DomainResult<Enrollment>.Failure(Poly.Runtime.DomainFailure.Required("'student' is required.", "Enrollment.student"));
+            return DomainResult<Enrollment>.Failure(DomainFailure.Required("'student' is required.", "Enrollment.student"));
         }
         var __student = student;
         var __created = new Enrollment(__enrolledOn, __dueDate, __grade, __section, __student);
-        Poly.Runtime.ActionScope.Create(__created, "Enrollment");
+        ActionScope.Create(__created, "Enrollment");
         if (section != null)
         {
             var __attach = section.AttachEnrollments(__created);

@@ -68,6 +68,6 @@ public class FailureLoweringTests {
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        await Assert.That(string.Join(",", members)).IsEqualTo("Call,Propagate,Return");
+        await Assert.That(string.Join(",", members)).IsEqualTo("Call,Propagate,PropagateWithPath,Return");
     }
 }

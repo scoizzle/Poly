@@ -14,7 +14,7 @@ internal enum TicketStage
     Closed = 2
 }
 
-internal class Ticket : Poly.Runtime.IActionScoped
+internal class Ticket : IActionScoped
 {
     private List<Crm.Account>? _accountTicketsClosedSubscribers;
     private int _notifyDepth;
@@ -30,22 +30,22 @@ internal class Ticket : Poly.Runtime.IActionScoped
     public TicketStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Account = child;
     }
     internal DomainResult Work()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfWork();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -53,7 +53,7 @@ internal class Ticket : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -61,24 +61,24 @@ internal class Ticket : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != TicketStage.New)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New"));
+            return DomainResult.Failure(DomainFailure.Stage("'Work' requires stage 'New' on entity 'Ticket'.", "Ticket.Work", "New"));
         }
         this.CurrentStage = TicketStage.Working;
         return DomainResult.Success();
     }
     internal DomainResult Close()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfClose();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -86,7 +86,7 @@ internal class Ticket : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -102,11 +102,11 @@ internal class Ticket : Poly.Runtime.IActionScoped
             }
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Close' is not valid for the current stage on entity 'Ticket'.", "Ticket.Close"));
+        return DomainResult.Failure(DomainFailure.Stage("'Close' is not valid for the current stage on entity 'Ticket'.", "Ticket.Close"));
     }
     internal void RegisterAccountTicketsClosedSubscriber(Crm.Account subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._accountTicketsClosedSubscribers == null)
         {
             this._accountTicketsClosedSubscribers = new List<Crm.Account>();
@@ -142,7 +142,7 @@ internal class Ticket : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Ticket> Create(string? subject = default, Crm.Account? account = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -151,7 +151,7 @@ internal class Ticket : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -159,7 +159,7 @@ internal class Ticket : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -167,16 +167,16 @@ internal class Ticket : Poly.Runtime.IActionScoped
     {
         if (subject == null)
         {
-            return DomainResult<Ticket>.Failure(Poly.Runtime.DomainFailure.Required("'Subject' is required.", "Ticket.Subject"));
+            return DomainResult<Ticket>.Failure(DomainFailure.Required("'Subject' is required.", "Ticket.Subject"));
         }
         var __subject = subject;
         if (account == null)
         {
-            return DomainResult<Ticket>.Failure(Poly.Runtime.DomainFailure.Required("'account' is required.", "Ticket.account"));
+            return DomainResult<Ticket>.Failure(DomainFailure.Required("'account' is required.", "Ticket.account"));
         }
         var __account = account;
         var __created = new Ticket(__subject, __account);
-        Poly.Runtime.ActionScope.Create(__created, "Ticket");
+        ActionScope.Create(__created, "Ticket");
         if (account != null)
         {
             var __attach = account.AttachTickets(__created);

@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class CampaignMember : Poly.Runtime.IActionScoped
+internal class CampaignMember : IActionScoped
 {
     private CampaignMember() { }
     private CampaignMember(Crm.Contact? contact, Crm.Campaign? campaign)
@@ -18,17 +18,17 @@ internal class CampaignMember : Poly.Runtime.IActionScoped
     public Crm.Campaign? Campaign { get; private set; }
     internal void AttachContact(Crm.Contact child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Contact = child;
     }
     internal void AttachCampaign(Crm.Campaign child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Campaign = child;
     }
     internal static DomainResult<CampaignMember> Create(Crm.Contact? contact = default, Crm.Campaign? campaign = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -37,7 +37,7 @@ internal class CampaignMember : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -45,7 +45,7 @@ internal class CampaignMember : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -53,16 +53,16 @@ internal class CampaignMember : Poly.Runtime.IActionScoped
     {
         if (contact == null)
         {
-            return DomainResult<CampaignMember>.Failure(Poly.Runtime.DomainFailure.Required("'contact' is required.", "CampaignMember.contact"));
+            return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'contact' is required.", "CampaignMember.contact"));
         }
         var __contact = contact;
         if (campaign == null)
         {
-            return DomainResult<CampaignMember>.Failure(Poly.Runtime.DomainFailure.Required("'campaign' is required.", "CampaignMember.campaign"));
+            return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'campaign' is required.", "CampaignMember.campaign"));
         }
         var __campaign = campaign;
         var __created = new CampaignMember(__contact, __campaign);
-        Poly.Runtime.ActionScope.Create(__created, "CampaignMember");
+        ActionScope.Create(__created, "CampaignMember");
         if (campaign != null)
         {
             var __attach = campaign.AttachMembers(__created);

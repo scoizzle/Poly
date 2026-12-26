@@ -160,11 +160,10 @@ public sealed class WorkspaceCodegenIntegrationTests {
         await Assert.That(host).Contains("public sealed partial class BillingOperationsAdapter");
         await Assert.That(host).Contains("public sealed partial class AuthoringProposalAcceptedEventDispatcher");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
-        await Assert.That(integration).Contains("public sealed class BillingContractOperations");
-        await Assert.That(integration).Contains("public global::Billing.Entitlement? ViewTarget { get; init; }");
-        await Assert.That(integration).Contains("public Func<UsageCharge, global::Billing.Entitlement?>? ViewTargetResolver { get; init; }");
+        await Assert.That(integration).DoesNotContain("BillingContractOperations");
         await Assert.That(integration).Contains("public BillingOperationsAdapter(");
-        await Assert.That(integration).Contains("global::Mcp.Quota target)");
+        await Assert.That(integration).Contains("global::Billing.Entitlement target)");
+        await Assert.That(integration).DoesNotContain("global::Mcp.Quota target)");
         await Assert.That(integration).Contains("public RealtimeObserveProposalAcceptedEventHandler(global::Realtime.DocumentFeed target)");
         await Assert.That(integration).Contains("public void AttachTo(global::Authoring.Proposal target)");
         await Assert.That(integration).Contains("global::Authoring.IProposalAcceptedHandler");
@@ -289,9 +288,8 @@ public sealed class WorkspaceCodegenIntegrationTests {
 
         var domainDirectory = Path.Combine(directory, "Mcp");
         await Assert.That(File.Exists(Path.Combine(domainDirectory, "Poly.Runtime.cs"))).IsFalse();
-        var types = File.ReadAllText(Path.Combine(domainDirectory, "Poly.Types.cs"));
-        await Assert.That(types).DoesNotContain("public enum Meter");
-        await Assert.That(types).DoesNotContain("public record UsageCharge");
+        // Every scaffolding type was contract-owned, so no empty Poly.Types.cs is emitted (#1582).
+        await Assert.That(File.Exists(Path.Combine(domainDirectory, "Poly.Types.cs"))).IsFalse();
         var aliasesFile = File.ReadAllText(Path.Combine(domainDirectory, "GlobalUsings.cs"));
         await Assert.That(aliasesFile).Contains("global using Meter = global::Poly.Generated.Billing.Meter;");
         await Assert.That(aliasesFile).Contains("global using UsageCharge = global::Poly.Generated.Billing.UsageCharge;");

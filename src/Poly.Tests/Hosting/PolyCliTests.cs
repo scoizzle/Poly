@@ -480,8 +480,8 @@ public class PolyCliTests {
         await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err + run.Out);
         await Assert.That(File.Exists(Path.Combine(outDir, "Billing", "Ledger.cs"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(outDir, "Mcp", "Meter.cs"))).IsTrue();
-        var types = File.ReadAllText(Path.Combine(outDir, "Mcp", "Poly.Types.cs"));
-        await Assert.That(types).DoesNotContain("record ChargeRequest");
+        // Every scaffolding type was contract-owned: no empty Poly.Types.cs is emitted (#1582).
+        await Assert.That(File.Exists(Path.Combine(outDir, "Mcp", "Poly.Types.cs"))).IsFalse();
         var aliases = File.ReadAllText(Path.Combine(outDir, "Mcp", "GlobalUsings.cs"));
         await Assert.That(aliases).Contains("ChargeRequest = global::Poly.Generated.Billing.ChargeRequest");
         var contract = File.ReadAllText(Path.Combine(outDir, "Contracts", "Billing.cs"));
@@ -1028,7 +1028,7 @@ public class PolyCliTests {
         await Assert.That(contracts).DoesNotContain("OwnedInProcess");
         await Assert.That(contracts).DoesNotContain("OutboxIntent");
         await Assert.That(host).Contains("BillingOperationsAdapter");
-        await Assert.That(integration).Contains("AuthoringContractOperations : IAuthoringOperations");
+        await Assert.That(integration).DoesNotContain("ContractOperations");
         await Assert.That(File.Exists(Path.Combine(outDir, "PolyWorkspace.slnx"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(outDir, "poly-workspace.manifest"))).IsTrue();
 

@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Poly.Runtime;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -25,7 +26,7 @@ builder.Services.ConfigureHttpJsonOptions(options => {
 
 builder.Services.AddDbContext<CrmDbContext>(options => options.UseSqlite("Data Source=crm.db"));
 
-builder.Services.AddScoped<Poly.Runtime.IStoragePort, CrmDbContext>();
+builder.Services.AddScoped<IStoragePort, CrmDbContext>();
 
 var app = builder.Build();
 
@@ -83,7 +84,7 @@ app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db) => {
     {
         if (await db.Products.AnyAsync(row => row.Sku == productResult.Value.Sku))
         {
-            return Problem(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Product.Sku"));
+            return Problem(DomainFailure.Unique("Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Product.Sku"));
         }
         return StatusProblem(500, "Internal Server Error");
     }
@@ -128,7 +129,7 @@ app.MapPost("/api/leads", async (LeadDto dto, CrmDbContext db) => {
     {
         if (await db.Leads.AnyAsync(row => row.Email == leadResult.Value.Email))
         {
-            return Problem(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Lead.Email"));
+            return Problem(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Lead.Email"));
         }
         return StatusProblem(500, "Internal Server Error");
     }
@@ -487,14 +488,13 @@ app.MapPost("/api/leads/{email}/convert", async (string email, CrmDbContext db) 
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Lead' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Lead' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -519,14 +519,13 @@ app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext d
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Lead' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Lead' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -561,14 +560,13 @@ app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbCo
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -603,14 +601,13 @@ app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, C
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -650,14 +647,13 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -692,14 +688,13 @@ app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDb
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -734,14 +729,13 @@ app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db) => {
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -776,14 +770,13 @@ app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, C
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -818,14 +811,13 @@ app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db) => {
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -862,14 +854,13 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string 
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Contact' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Contact' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -906,14 +897,13 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, str
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Contact' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Contact' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -958,14 +948,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1011,14 +1000,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1064,14 +1052,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1116,14 +1103,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1173,14 +1159,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1225,14 +1210,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1277,14 +1261,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1330,14 +1313,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1382,14 +1364,13 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1426,14 +1407,13 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Activity' '{activityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Activity' '{activityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1470,14 +1450,13 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Activity' '{activityId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Activity' '{activityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1520,14 +1499,13 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1565,14 +1543,13 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, i
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1610,14 +1587,13 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, in
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1655,14 +1631,13 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1692,14 +1667,13 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
             await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Campaign' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Campaign' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1724,14 +1698,13 @@ app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db) => {
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Campaign' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Campaign' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1768,14 +1741,13 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int tic
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Ticket' '{ticketId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Ticket' '{ticketId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1813,14 +1785,13 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
             await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
-        else
         {
             return Problem(result.Error!);
         }
     }
     catch (DbUpdateConcurrencyException)
     {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Ticket' '{ticketId}': the row changed after this request read it, so the request was not applied; retry it."));
+        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Ticket' '{ticketId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1829,7 +1800,7 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
     }
 });
 
-static IResult Problem(Poly.Runtime.DomainFailure failure)
+static IResult Problem(DomainFailure failure)
 {
     var extensions = new Dictionary<string, object?>();
     if (failure.ElementPath != null)
@@ -1840,7 +1811,7 @@ static IResult Problem(Poly.Runtime.DomainFailure failure)
     {
         extensions["guard"] = failure.Guard;
     }
-    return Results.Problem(failure.Message, null, Poly.Runtime.DomainFailureStatus.Http(failure.Kind), failure.Kind.ToString(), null, extensions);
+    return Results.Problem(failure.Message, null, DomainFailureStatus.Http(failure.Kind), failure.Kind.ToString(), null, extensions);
 }
 
 

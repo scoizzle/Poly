@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace SimulateCreateCreateIn;
 
-internal class Patron : Poly.Runtime.IActionScoped
+internal class Patron : IActionScoped
 {
     private List<Fine> _fines = new List<Fine>();
     private readonly IReadOnlyList<Fine> _finesView;
@@ -24,17 +24,17 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Fine> CreateFines(long? amount = default, string? reason = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateFines(amount, reason);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -42,7 +42,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -58,24 +58,24 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachFines(Fine child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._fines.Add(child);
         child.AttachPatron(this);
         return DomainResult.Success();
     }
     internal DomainResult<Fine> AssessByType()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfAssessByType();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -83,7 +83,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -99,17 +99,17 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal DomainResult<Fine> AssessByRel()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfAssessByRel();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -117,7 +117,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -151,7 +151,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Patron> Create(string? name = default, IEnumerable<Fine>? fines = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -160,7 +160,7 @@ internal class Patron : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -168,7 +168,7 @@ internal class Patron : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -176,7 +176,7 @@ internal class Patron : Poly.Runtime.IActionScoped
     {
         if (name == null)
         {
-            return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Patron.Name"));
+            return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name"));
         }
         var __name = name;
         if (fines != null)
@@ -185,19 +185,19 @@ internal class Patron : Poly.Runtime.IActionScoped
             {
                 if (__finesElement == null)
                 {
-                    return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Required("'fines' contains a null element.", "Patron.fines"));
+                    return DomainResult<Patron>.Failure(DomainFailure.Required("'fines' contains a null element.", "Patron.fines"));
                 }
             }
         }
         var __created = new Patron(__name, fines);
-        Poly.Runtime.ActionScope.Create(__created, "Patron");
+        ActionScope.Create(__created, "Patron");
         if (fines != null)
         {
             foreach (var __child in fines)
             {
                 if (__child.Patron != null && __child.Patron != __created)
                 {
-                    return DomainResult<Patron>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'fines': the child's 'patron' is already set to another owner.", "Patron.fines"));
+                    return DomainResult<Patron>.Failure(DomainFailure.Link("Cannot add a link on 'fines': the child's 'patron' is already set to another owner.", "Patron.fines"));
                 }
                 __child.AttachPatron(__created);
             }

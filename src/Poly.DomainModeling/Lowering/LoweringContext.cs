@@ -1,6 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.AbstractSyntax.Analysis;
+using Poly.AbstractSyntax.Nodes;
 using Poly.AbstractSyntax;
 using Poly.DomainModeling.Meaning;
 
@@ -150,7 +151,28 @@ public sealed record LoweringContext(
     /// the guard carries this as <c>DomainFailure.Guard</c>, the same field a policy refusal carries.</summary>
     internal string? ActiveGuard { get; init; }
 
+    /// <summary>The calling action's <c>Entity.Action</c> element path. Nested target-entity passes keep it,
+    /// so a failure location names the action that failed, never the related entity it read through.</summary>
+    internal string? ActionPath { get; init; }
+
+    /// <summary>Lifecycle stage values this action already assigns unconditionally at top level, so a
+    /// transition to the same stage does not repeat the identical assignment.</summary>
+    internal IReadOnlySet<string>? LifecycleAssignedStages { get; init; }
+
+    /// <summary>When set on an entity policy body, filtered quantifiers are emitted as private helper
+    /// methods and referenced by a single call, keeping the policy itself one readable expression (#1582).</summary>
+    internal QuantifierHelperSink? QuantifierHelpers { get; init; }
+
     /// <summary>True for a <c>bool</c> policy predicate body, which has no result channel. An arithmetic
     /// failure answers <c>false</c> (the predicate is not satisfied) instead of throwing out of the method.</summary>
     internal bool BoolPredicateFailsClosed { get; init; }
+}
+
+/// <summary>Collects private helper methods extracted for policy quantifiers.</summary>
+internal sealed class QuantifierHelperSink {
+    private int _next;
+    public List<MethodDefinitionNode> Methods { get; } = [];
+
+    public string NextName(string kind, string relationshipName) =>
+        $"__{kind}{DomainTypeMapping.ToPascalCase(relationshipName)}{_next++}";
 }

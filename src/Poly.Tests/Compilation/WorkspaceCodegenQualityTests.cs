@@ -144,7 +144,7 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(host).DoesNotContain("ExecutionContext { get; init; } =");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
         await Assert.That(integration).Contains("public static ContractCallResult<T> FromDomainResult<T>");
-        await Assert.That(integration).Contains("public static global::Poly.Runtime.DomainResult<T> ToDomainResult<T>");
+        await Assert.That(integration).Contains("public static DomainResult<T> ToDomainResult<T>");
         await Assert.That(integration).Contains("ContractErrorKind.MissingTarget");
 
         // Event-only imports do not generate operation adapters; the dispatcher requires its context and handlers.
@@ -171,8 +171,9 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(host).Contains("public BillingOperationsAdapter(");
         await Assert.That(host).Contains("Func<UsageCharge, ContractCallResult> viewHandler");
         var integration = plan.Files.Single(file => file.RelativePath == "Host/WorkspaceIntegration.cs").Text;
-        await Assert.That(integration).Contains("global::Mcp.Quota target");
-        await Assert.That(integration).Contains("global::Reporting.Quota target");
+        await Assert.That(integration).Contains("global::Billing.Entitlement target");
+        await Assert.That(integration).DoesNotContain("global::Mcp.Quota target");
+        await Assert.That(integration).DoesNotContain("global::Reporting.Quota target");
     }
 
     [Test]
@@ -235,7 +236,7 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(runtime).Contains("ArgumentNullException.ThrowIfNull(message, nameof(message));");
         await Assert.That(runtime).DoesNotContain("throw new System.ArgumentNullException(\"");
         await Assert.That(runtime).DoesNotContain("System.Threading.Monitor.Enter");
-        await Assert.That(runtime).Contains("lock (Poly.Runtime.ActionScope.Gate)");
+        await Assert.That(runtime).Contains("lock (ActionScope.Gate)");
         await Assert.That(runtime).DoesNotContain("System.Collections.Generic.List<");
         await Assert.That(runtime).Contains("internal const int StateOpen = 0;");
         await Assert.That(runtime).DoesNotContain("static readonly int StateOpen");
@@ -244,7 +245,7 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(dbContext).Contains("modelBuilder.Entity<Page>(b => {");
         await Assert.That(dbContext).DoesNotContain("=>        {");
         await Assert.That(dbContext).DoesNotContain("public void BumpVersions(");
-        await Assert.That(dbContext).Contains("private void BumpVersions(object? entity = null)");
+        await Assert.That(dbContext).Contains("private void BumpVersions()");
     }
 
     [Test]

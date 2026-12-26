@@ -131,6 +131,7 @@ public static class DomainSessionEmitExtensions {
             return new EmitResult([], attempt.Catalog, attempt.Errors);
         var writer = attempt.Writer;
         var catalog = attempt.Catalog;
+        var operationBinds = OperationBindPrinting.Create(domain);
         // Files come in registration order: entities in domain order, then the scaffolding.
         // Snapshot first: registering a file appends to the catalog being enumerated.
         var entityTrees = catalog.Artifacts.Where(a => a.Descriptor.Id.Type == EntityType).ToList();
@@ -138,14 +139,17 @@ public static class DomainSessionEmitExtensions {
             var entityName = tree.Descriptor.Id.Segments[^1];
             // Host top-level statements are global Program, so an entity of that name keeps its
             // class name but lands in Program.Entity.cs: the file name is deduped against the host Program.cs.
+            var printed = PrintTypes(TypesOf(tree)).Select(operationBinds.Transform).ToList();
             AddPrintedFile(
                 catalog,
                 domain,
                 files,
                 entityName == "Program" ? "Program.Entity.cs" : $"{entityName}.cs",
-                writer.Write(Unit(ns, PrintTypes(TypesOf(tree)))),
+                writer.Write(Unit(ns, printed)),
                 tree);
         }
+        if (operationBinds.HasBindings)
+            files.Add(("OperationContractResults.cs", operationBinds.HelperSource(ns)));
         var scaffolding = catalog.Find(ArtifactId.Create([domain.Name], ScaffoldingType))!;
         var scaffoldingTypes = TypesOf(scaffolding);
         // An empty types file is the nullable header alone (R-03 / O-R2(a)): no banner, no namespace.

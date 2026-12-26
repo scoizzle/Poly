@@ -228,6 +228,17 @@ public sealed partial class ModuleInstanceExecutor {
     /// <summary>The session's port: the one every module call receives.</summary>
     internal ModuleStoragePort Port => _port;
 
+    /// <summary>Opaque snapshot of this executor's registered instances, bags and storage-port journal.</summary>
+    public ModuleExecutorSnapshot CaptureSnapshot() {
+        lock (_gate) return new ModuleExecutorSnapshot(Capture());
+    }
+
+    /// <summary>Restores the state captured by <see cref="CaptureSnapshot"/>: registrations, bag entries, lists and port keys.</summary>
+    public void RestoreSnapshot(ModuleExecutorSnapshot snapshot) {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        lock (_gate) Restore((ExecutorState)snapshot.State);
+    }
+
     /// <summary>Registered instances in creation order.</summary>
     public IReadOnlyList<ModuleInstance> Instances {
         get { lock (_gate) return [.. _order]; }

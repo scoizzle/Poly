@@ -68,6 +68,16 @@ public static class CSharpEmit {
             ? CSharpNamespace(domain) + "." + (CSharpWriter.IsKeyword(typeName) ? "@" + typeName : typeName)
             : typeName;
 
+    /// <summary>The generated type names of <paramref name="domain"/>: the non-primitive types whose
+    /// emitted references resolve in the domain's own namespace ahead of a same-named BCL or runtime type.</summary>
+    public static IReadOnlySet<string> DomainTypeNames(Domain domain) {
+        ArgumentNullException.ThrowIfNull(domain);
+        return domain.Types
+            .Where(static type => type is not Poly.DomainModeling.Ontology.PrimitiveType)
+            .Select(static type => type.Name)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <summary>The one shared <c>Poly.Runtime.cs</c> source a workspace emits once.</summary>
     public static string RuntimeSource() {
         var unit = new CompilationUnitNode(
@@ -250,8 +260,8 @@ public static class DomainSessionEmitExtensions {
             .SelectMany(TypesOf)
             .Select(PrintType)
             .ToList();
-        var source = new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain)).WriteBlockUnit(
-            [(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
+        var source = new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), ns, CSharpEmit.DomainTypeNames(domain))
+            .WriteBlockUnit([(ns, types), ("Poly.Runtime", RuntimeSupport.Types)], SupportUsings);
         return new GeneratedSource(source) { Catalog = catalog };
     }
 
@@ -368,7 +378,9 @@ public static class DomainSessionEmitExtensions {
             DomainSession.RegisterCatalogReferenceReport(catalog, domain, EmitProducer);
             return new LowerAttempt(null, catalog, errors);
         }
-        return new LowerAttempt(new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain)), catalog, []);
+        return new LowerAttempt(
+            new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), CSharpEmit.CSharpNamespace(domain),
+                CSharpEmit.DomainTypeNames(domain)), catalog, []);
     }
 
     /// <summary>
@@ -396,9 +408,10 @@ public static class DomainSessionEmitExtensions {
         var types = TypesOf(scaffolding)
             .Where(type => !excludedTypeNames.Contains(type.Name))
             .ToList();
+        var typeNames = CSharpEmit.DomainTypeNames(domain);
         if (types.Count == 0)
-            return new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain)).Write(types);
-        return new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain)).Write(Unit(ns, types));
+            return new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), ns, typeNames).Write(types);
+        return new CSharpWriter(compiled.VmAnalysis, MemberNameMap(domain), ns, typeNames).Write(Unit(ns, types));
     }
 
     /// <summary>

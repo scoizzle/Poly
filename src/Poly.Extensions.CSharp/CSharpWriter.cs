@@ -1,5 +1,7 @@
+using System.Collections.Frozen;
 using System.Globalization;
 
+using Poly.DomainModeling.Runtime.Support;
 using Poly.Grammar;
 using Poly.Interpretation.Analysis.Semantics;
 using Poly.Introspection.CommonLanguageRuntime;
@@ -25,8 +27,13 @@ public sealed class CSharpWriter {
     private readonly Func<string, string>? _memberNameMap;
     private readonly bool _applyReplacements;
     private readonly bool _simplifyGenerated;
+    private readonly string? _defaultTypeNamespace;
+    private readonly IReadOnlySet<string>? _domainTypeNames;
     private bool _shortenCollections;
     private readonly Stack<LocalScope> _declScopes = new();
+    private readonly Stack<HashSet<string>> _typeMemberScopes = new();
+    private readonly HashSet<string> _emittedTypeNames = new(StringComparer.Ordinal);
+    private string? _currentNamespace;
     private bool _fuseUndeclaredName;
     private bool _insideUnchecked;
     private int _statementIndent;
@@ -43,14 +50,32 @@ public sealed class CSharpWriter {
         _analysisResult = analysisResult;
     }
 
-    public CSharpWriter(Func<string, string> memberNameMap) {
+    public CSharpWriter(Func<string, string> memberNameMap) : this(memberNameMap, typeNamespace: null) {
+    }
+
+    /// <summary>Creates a writer that knows the namespace of generated domain types, so a type
+    /// reference shadowed by a member or local can be qualified with that namespace.</summary>
+    public CSharpWriter(Func<string, string> memberNameMap, string? typeNamespace)
+        : this(memberNameMap, typeNamespace, domainTypeNames: null) {
+    }
+
+    /// <summary>Creates a writer with the generated domain's type names; an unqualified reference
+    /// to one of those resolves to the domain namespace even when a BCL/runtime type shares its name.</summary>
+    public CSharpWriter(
+        Func<string, string> memberNameMap, string? typeNamespace, IReadOnlySet<string>? domainTypeNames) {
         ArgumentNullException.ThrowIfNull(memberNameMap);
         _memberNameMap = memberNameMap;
+        _defaultTypeNamespace = typeNamespace;
+        _domainTypeNames = domainTypeNames;
         _simplifyGenerated = true;
     }
 
-    internal CSharpWriter(AnalysisResult analysisResult, Func<string, string>? memberNameMap) : this(analysisResult) {
+    internal CSharpWriter(
+        AnalysisResult analysisResult, Func<string, string>? memberNameMap, string? typeNamespace = null,
+        IReadOnlySet<string>? domainTypeNames = null) : this(analysisResult) {
         _memberNameMap = memberNameMap;
+        _defaultTypeNamespace = typeNamespace;
+        _domainTypeNames = domainTypeNames;
         _simplifyGenerated = true;
     }
 
@@ -71,9 +96,16 @@ public sealed class CSharpWriter {
         ArgumentNullException.ThrowIfNull(node);
         _shortenCollections = false;
         return WithDeclScope(() => {
+            var previousNamespace = _currentNamespace;
+            _currentNamespace = _defaultTypeNamespace;
             var sb = new StringBuilder();
-            WriteStatement(sb, node, 0);
-            return sb.ToString().TrimEnd();
+            try {
+                WriteStatement(sb, node, 0);
+                return sb.ToString().TrimEnd();
+            }
+            finally {
+                _currentNamespace = previousNamespace;
+            }
         });
     }
 
@@ -86,39 +118,52 @@ public sealed class CSharpWriter {
         ArgumentNullException.ThrowIfNull(unit);
         _shortenCollections = _simplifyGenerated;
         return WithDeclScope(() => {
+            var previousNamespace = _currentNamespace;
+            _currentNamespace = unit.Namespace ?? _defaultTypeNamespace;
             var body = new StringBuilder();
-            if (unit.TopLevelStatements != null) {
-                _fuseUndeclaredName = true;
-                foreach (var stmt in unit.TopLevelStatements) {
-                    WriteStatement(body, stmt, 0);
-                    body.AppendLine();
-                }
-                _fuseUndeclaredName = false;
-                body.AppendLine();
+            try {
+                return WriteUnitBody(unit, body);
             }
-            foreach (var typeDef in unit.Types) {
-                WriteTypeDefinition(body, typeDef, 0);
-                body.AppendLine();
+            finally {
+                _currentNamespace = previousNamespace;
             }
-            var text = body.ToString().TrimEnd();
-
-            var header = new StringBuilder();
-            header.AppendLine(GeneratedFileBanner);
-            header.AppendLine();
-            header.AppendLine("#nullable enable");
-            header.AppendLine();
-            var usings = UnitUsings(unit.Usings, text);
-            foreach (var usingNs in usings)
-                header.AppendLine(Render("using", "directive", usingNs));
-            if (usings.Count > 0)
-                header.AppendLine();
-            if (unit.Namespace != null) {
-                ValidateDottedName(unit.Namespace, "namespace");
-                header.AppendLine(Render("namespace", "file-scoped", unit.Namespace));
-                header.AppendLine();
-            }
-            return header.Append(text).ToString().TrimEnd();
         });
+    }
+
+    private string WriteUnitBody(CompilationUnitNode unit, StringBuilder body) {
+        if (unit.TopLevelStatements != null) {
+            _fuseUndeclaredName = true;
+            foreach (var stmt in unit.TopLevelStatements) {
+                WriteStatement(body, stmt, 0);
+                body.AppendLine();
+            }
+            _fuseUndeclaredName = false;
+            body.AppendLine();
+        }
+        foreach (var typeDef in unit.Types)
+            _emittedTypeNames.Add(typeDef.Name);
+        foreach (var typeDef in unit.Types) {
+            WriteTypeDefinition(body, typeDef, 0);
+            body.AppendLine();
+        }
+        var text = body.ToString().TrimEnd();
+
+        var header = new StringBuilder();
+        header.AppendLine(GeneratedFileBanner);
+        header.AppendLine();
+        header.AppendLine("#nullable enable");
+        header.AppendLine();
+        var usings = UnitUsings(unit.Usings, text);
+        foreach (var usingNs in usings)
+            header.AppendLine(Render("using", "directive", usingNs));
+        if (usings.Count > 0)
+            header.AppendLine();
+        if (unit.Namespace != null) {
+            ValidateDottedName(unit.Namespace, "namespace");
+            header.AppendLine(Render("namespace", "file-scoped", unit.Namespace));
+            header.AppendLine();
+        }
+        return header.Append(text).ToString().TrimEnd();
     }
 
     /// <summary>
@@ -134,18 +179,23 @@ public sealed class CSharpWriter {
         ArgumentNullException.ThrowIfNull(usings);
         _shortenCollections = _simplifyGenerated;
         return WithDeclScope(() => {
+            var previousNamespace = _currentNamespace;
             var body = new StringBuilder();
             foreach (var (ns, types) in blocks) {
                 if (types.Count == 0)
                     continue;
                 ValidateDottedName(ns, "namespace");
+                _currentNamespace = ns;
                 body.Append("namespace ").Append(ns).Append('\n').Append("{\n");
+                foreach (var typeDef in types)
+                    _emittedTypeNames.Add(typeDef.Name);
                 foreach (var typeDef in types) {
                     WriteTypeDefinition(body, typeDef, 1);
                     body.AppendLine();
                 }
                 body.Append("}\n\n");
             }
+            _currentNamespace = previousNamespace;
             var text = body.ToString().TrimEnd();
             var header = new StringBuilder();
             header.AppendLine(GeneratedFileBanner);
@@ -235,7 +285,10 @@ public sealed class CSharpWriter {
         ArgumentNullException.ThrowIfNull(typeDefs);
         _shortenCollections = _simplifyGenerated;
         return WithDeclScope(() => {
+            var previousNamespace = _currentNamespace;
+            _currentNamespace = _defaultTypeNamespace;
             var body = new StringBuilder();
+            try {
             if (testStatements is not null) {
                 _fuseUndeclaredName = true;
                 foreach (var stmt in testStatements) {
@@ -245,6 +298,8 @@ public sealed class CSharpWriter {
                 _fuseUndeclaredName = false;
                 body.AppendLine();
             }
+            foreach (var typeDef in typeDefs)
+                _emittedTypeNames.Add(typeDef.Name);
             foreach (var typeDef in typeDefs) {
                 WriteTypeDefinition(body, typeDef, 0);
                 body.AppendLine();
@@ -252,6 +307,10 @@ public sealed class CSharpWriter {
 
             var text = body.ToString().TrimEnd();
             return text.Length == 0 ? "#nullable enable" : Header(text) + text;
+            }
+            finally {
+                _currentNamespace = previousNamespace;
+            }
         });
     }
 
@@ -283,6 +342,8 @@ public sealed class CSharpWriter {
 
     private string WithDeclScope(Func<string> write) {
         _declScopes.Clear();
+        _typeMemberScopes.Clear();
+        _emittedTypeNames.Clear();
         _fuseUndeclaredName = false;
         _insideUnchecked = false;
         _declScopes.Push(new LocalScope());
@@ -291,6 +352,8 @@ public sealed class CSharpWriter {
         }
         finally {
             _declScopes.Clear();
+            _typeMemberScopes.Clear();
+            _emittedTypeNames.Clear();
             _fuseUndeclaredName = false;
             _insideUnchecked = false;
         }
@@ -301,6 +364,7 @@ public sealed class CSharpWriter {
     /// enclosing scope already uses prints a deterministic suffix instead.</summary>
     private sealed class LocalScope {
         public Dictionary<string, string> Names { get; } = new(StringComparer.Ordinal);
+        public HashSet<string> ShadowNames { get; } = new(StringComparer.Ordinal);
     }
 
     private bool DeclaredHere(string name) =>
@@ -326,7 +390,14 @@ public sealed class CSharpWriter {
             printed = name + "_" + ordinal;
         }
         MarkDeclared(name, printed);
+        MarkShadowedValue(printed);
         return printed;
+    }
+
+    private void MarkShadowedValue(string name) {
+        if (_declScopes.Count == 0)
+            _declScopes.Push(new LocalScope());
+        _declScopes.Peek().ShadowNames.Add(name);
     }
 
     private bool Visible(string name) {
@@ -612,9 +683,13 @@ public sealed class CSharpWriter {
         if (td is not null) {
             var runtime = td.GetRuntimeType();
             if (runtime is not null)
-                return ToCSharpTypeName(runtime);
-            if (!string.IsNullOrEmpty(td.Name))
-                return td.Name.Replace('`', '_');
+                return RuntimeTypeText(runtime);
+            if (!string.IsNullOrEmpty(td.Name)) {
+                var definitionName = td.Name.Replace('`', '_');
+                return IsShadowed(SimpleTypeName(definitionName))
+                    ? QualifyShadowed(StripGenericArity(td.FullName), SimpleTypeName(definitionName), null)
+                    : definitionName;
+            }
         }
         var inferred = InferTypeNameFromFirstAssignment(block, variable);
         if (inferred is not null)
@@ -636,7 +711,7 @@ public sealed class CSharpWriter {
         return node.AnyChild(child => ReadsVariable(child, variable));
     }
 
-    private static string? InferTypeNameFromFirstAssignment(Node node, Variable variable) {
+    private string? InferTypeNameFromFirstAssignment(Node node, Variable variable) {
         if (node is Assignment a && ReferenceEquals(a.Destination, variable))
             return InferTypeNameFromValue(a.Value);
         foreach (var child in node.Children) {
@@ -647,8 +722,8 @@ public sealed class CSharpWriter {
         return null;
     }
 
-    private static string? InferTypeNameFromValue(Node value) => value switch {
-        Constant { Value: not null } c => ToCSharpTypeName(c.Value.GetType()),
+    private string? InferTypeNameFromValue(Node value) => value switch {
+        Constant { Value: not null } c => RuntimeTypeText(c.Value.GetType()),
         New n => TypeRefName(n.Type),
         NewArray arr => (TypeRefName(arr.ElementType) ?? "object") + "[]",
         TypeCast tc => TypeRefName(tc.TargetTypeReference),
@@ -656,20 +731,43 @@ public sealed class CSharpWriter {
         _ => null,
     };
 
-    private static string? TypeRefName(Node? type) => type switch {
-        TypeDefinitionReference t when CSharpTypeNames.SpellingOf(t.TypeDefinition) is { } spelled => spelled,
-        NamedTypeReference n when n.TypeArguments is { Count: > 0 } args =>
-            n.TypeName + "<" + string.Join(", ", args.Select(a => TypeRefName(a) ?? "object")) + ">",
-        NamedTypeReference n => n.TypeName,
-        TypeReference t => t.TypeName,
+    private string? TypeRefName(Node? type) => type switch {
+        TypeDefinitionReference t when CSharpTypeNames.SpellingOf(t.TypeDefinition) is { } spelled => GroundTypeText(t, spelled),
+        NamedTypeReference n => NamedTypeText(n, asArgument: false),
+        TypeReference t => TypeReferenceTypeText(t),
         OptionalTypeReference o => (TypeRefName(o.InnerType) ?? "object") + "?",
         CollectionTypeReference { Kind: CollectionKind.Array } c =>
             (TypeRefName(c.ElementType) ?? "object") + "[]",
-        CollectionTypeReference c =>
-            (c.Kind == CollectionKind.Set ? "ISet<" : "List<")
-            + (TypeRefName(c.ElementType) ?? "object") + ">",
+        CollectionTypeReference c => CollectionTypeText(
+            c.Kind == CollectionKind.Set ? "ISet" : "List",
+            c.Kind == CollectionKind.Set ? "System.Collections.Generic.ISet" : "System.Collections.Generic.List",
+            c.ElementType),
         _ => null,
     };
+
+    /// <summary>A runtime CLR type rendered with a shadowed simple name qualified.</summary>
+    private string RuntimeTypeText(Type type) {
+        if (type.IsArray) {
+            var element = type.GetElementType();
+            return element is null ? "object[]" : RuntimeTypeText(element) + "[]";
+        }
+        var nullable = Nullable.GetUnderlyingType(type);
+        if (nullable is not null)
+            return RuntimeTypeText(nullable) + "?";
+        if (type.IsGenericType) {
+            var raw = type.Name;
+            var tick = raw.IndexOf('`');
+            var head = tick >= 0 ? raw[..tick] : raw;
+            var headText = IsShadowed(head)
+                ? MakeAbsolute(StripGenericArity(ClrTypeName(type.GetGenericTypeDefinition())))
+                : head;
+            return headText + "<" + string.Join(", ", type.GetGenericArguments().Select(RuntimeTypeText)) + ">";
+        }
+        var text = ToCSharpTypeName(type);
+        if (CSharpKeywords.Contains(text))
+            return text;
+        return IsShadowed(SimpleTypeName(text)) ? MakeAbsolute(ClrTypeName(type)) : text;
+    }
 
     private static string ToCSharpTypeName(Type type) {
         if (type.IsArray) {
@@ -854,25 +952,34 @@ public sealed class CSharpWriter {
                 else {
                     types.Add(clause.ExceptionType);
                 }
-                foreach (var exceptionType in types) {
-                    catches.Append('\n');
-                    catches.Append(Pad(indent));
-                    var blockText = "\n" + BlockOrWrappedText(clause.Body, indent);
-                    var filterText = clause.Filter is null
-                        ? null
-                        : " " + Render("catch-filter", "when", Fills.Of(("open", " ("), ("close", ")")), Expr(clause.Filter));
-                    if (exceptionType is null && clause.VariableName is null) {
-                        catches.Append(filterText is null
-                            ? Render("catch", "bare", blockText)
-                            : Render("catch", "when", filterText, blockText));
-                        continue;
+                _declScopes.Push(new LocalScope());
+                try {
+                    if (clause.VariableName is not null)
+                        MarkShadowedValue(clause.VariableName);
+                    foreach (var exceptionType in types) {
+                        catches.Append('\n');
+                        catches.Append(Pad(indent));
+                        var blockText = "\n" + BlockOrWrappedText(clause.Body, indent);
+                        var filterText = clause.Filter is null
+                            ? null
+                            : " " + Render("catch-filter", "when", Fills.Of(("open", " ("), ("close", ")")), Expr(clause.Filter));
+                        if (exceptionType is null && clause.VariableName is null) {
+                            catches.Append(filterText is null
+                                ? Render("catch", "bare", blockText)
+                                : Render("catch", "when", filterText, blockText));
+                            continue;
+                        }
+                        var decl = exceptionType != null
+                            ? clause.VariableName != null
+                                ? Render("catch-decl", "typed", Fills.Of(("name", EscapeIdent(clause.VariableName))), TypeText(exceptionType))
+                                : Render("catch-decl", "typed-bare", TypeText(exceptionType))
+                            : Render("catch-decl", "typed", Fills.Of(("name", EscapeIdent(clause.VariableName!))),
+                                LocatedTypeName("Exception", "System"));
+                        catches.Append(Render("catch", "catch", decl, filterText, blockText));
                     }
-                    var decl = exceptionType != null
-                        ? clause.VariableName != null
-                            ? Render("catch-decl", "typed", Fills.Of(("name", EscapeIdent(clause.VariableName))), TypeText(exceptionType))
-                            : Render("catch-decl", "typed-bare", TypeText(exceptionType))
-                        : Render("catch-decl", "typed", Fills.Of(("name", EscapeIdent(clause.VariableName!))), "Exception");
-                    catches.Append(Render("catch", "catch", decl, filterText, blockText));
+                }
+                finally {
+                    _declScopes.Pop();
                 }
             }
         }
@@ -891,8 +998,15 @@ public sealed class CSharpWriter {
 
     private string UsingText(UsingStatement usingStmt, int indent) {
         if (usingStmt.Resource is Assignment { Destination: Variable v } a) {
-            var resource = Render("using-resource", "declare", Fills.Of(("name", EscapeIdent(v.Name))), Expr(a.Value));
-            return Render("statement", "using", resource, BodyText(usingStmt.Body, indent));
+            _declScopes.Push(new LocalScope());
+            try {
+                MarkShadowedValue(v.Name);
+                var resource = Render("using-resource", "declare", Fills.Of(("name", EscapeIdent(v.Name))), Expr(a.Value));
+                return Render("statement", "using", resource, BodyText(usingStmt.Body, indent));
+            }
+            finally {
+                _declScopes.Pop();
+            }
         }
         return Render("statement", "using", Expr(usingStmt.Resource), BodyText(usingStmt.Body, indent));
     }
@@ -900,6 +1014,41 @@ public sealed class CSharpWriter {
     // ── type definitions ─────────────────────────────────────────────────────
 
     private void WriteTypeDefinition(StringBuilder sb, TypeDefinitionNode typeDef, int indent) {
+        var previousNamespace = _currentNamespace;
+        if (!string.IsNullOrEmpty(typeDef.Namespace))
+            _currentNamespace = typeDef.Namespace;
+        _typeMemberScopes.Push(CollectTypeMemberNames(typeDef));
+        _emittedTypeNames.Add(typeDef.Name);
+        try {
+            WriteTypeDefinitionCore(sb, typeDef, indent);
+        }
+        finally {
+            _typeMemberScopes.Pop();
+            _currentNamespace = previousNamespace;
+        }
+    }
+
+    /// <summary>The simple names a member of <paramref name="typeDef"/> gives to its enclosing C# scope:
+    /// properties (through the member-name map), fields, methods, nested types and primary-constructor
+    /// parameters. A type name matching any of these binds to the member inside the class body.</summary>
+    private HashSet<string> CollectTypeMemberNames(TypeDefinitionNode typeDef) {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var field in typeDef.Fields ?? [])
+            names.Add(field.Name);
+        foreach (var property in typeDef.Properties ?? [])
+            names.Add(MemberName(property.Name));
+        foreach (var method in typeDef.Methods ?? [])
+            names.Add(method.Name);
+        foreach (var parameter in typeDef.PrimaryConstructorParameters ?? [])
+            names.Add(parameter.Name);
+        if (typeDef.DeclarationOrder is { Count: > 0 } order)
+            foreach (var member in order)
+                if (member is TypeDefinitionNode nested)
+                    names.Add(nested.Name);
+        return names;
+    }
+
+    private void WriteTypeDefinitionCore(StringBuilder sb, TypeDefinitionNode typeDef, int indent) {
         var form = typeDef.Form;
         if (form is not (TypeDeclarationForm.Enum or TypeDeclarationForm.Interface or TypeDeclarationForm.Class or TypeDeclarationForm.Record))
             throw new InvalidOperationException($"Cannot print type '{typeDef.Name}' declared as {form}.");
@@ -1063,37 +1212,55 @@ public sealed class CSharpWriter {
             + (method.IsOverride ? "override " : "")
             + (method.IsStatic ? "static " : "")
             + (method.IsAsync ? "async " : "");
-        var body = method.Body switch {
-            Block block when _simplifyGenerated && TrySimplifiedLock(block, out var gate, out var lockedBody) =>
-                "\n" + Pad(indent) + "{\n" + Pad(indent + 1) + $"lock ({Expr(gate)})\n"
-                + BlockText(lockedBody, indent + 1) + "\n" + Pad(indent) + "}",
-            Block { Nodes: [Return r] } when r.Value is null => " { return; }",
-            Block { Nodes: [Return r] } => " " + Render("method-body", "arrow", Expr(r.Value!)),
-            Block block => "\n" + BlockText(block, indent),
-            null => Render("method-body", "semi"),
-            _ => "\n" + BodyText(method.Body!, indent),
-        };
-        return attrs + Pad(indent) + Render("member", "method", Fills.Of(("name", EscapeIdent(method.Name))),
-            null, mods.Trim(),
-            TypeText(method.ReturnType),
-            GenericParamsText(method.GenericParameters),
-            ParamsText(method.Parameters),
-            body);
+        return WithParameters(method.Parameters, () => {
+            var body = method.Body switch {
+                Block block when _simplifyGenerated && TrySimplifiedLock(block, out var gate, out var lockedBody) =>
+                    "\n" + Pad(indent) + "{\n" + Pad(indent + 1) + $"lock ({Expr(gate)})\n"
+                    + BlockText(lockedBody, indent + 1) + "\n" + Pad(indent) + "}",
+                Block { Nodes: [Return r] } when r.Value is null => " { return; }",
+                Block { Nodes: [Return r] } => " " + Render("method-body", "arrow", Expr(r.Value!)),
+                Block block => "\n" + BlockText(block, indent),
+                null => Render("method-body", "semi"),
+                _ => "\n" + BodyText(method.Body!, indent),
+            };
+            return attrs + Pad(indent) + Render("member", "method", Fills.Of(("name", EscapeIdent(method.Name))),
+                null, mods.Trim(),
+                TypeText(method.ReturnType),
+                GenericParamsText(method.GenericParameters),
+                ParamsText(method.Parameters),
+                body);
+        });
+    }
+
+    private string WithParameters(IReadOnlyList<Parameter>? parameters, Func<string> write) {
+        _declScopes.Push(new LocalScope());
+        try {
+            if (parameters is not null)
+                foreach (var parameter in parameters)
+                    MarkShadowedValue(parameter.Name);
+            return write();
+        }
+        finally {
+            _declScopes.Pop();
+        }
     }
 
     private void WriteLocalFunction(StringBuilder sb, MethodDefinitionNode method, int indent) {
         var attrs = AttributesText(method.Attributes, indent);
         var mods = ((method.IsStatic ? "static " : "") + (method.IsAsync ? "async " : "")).Trim();
-        var body = method.Body switch {
-            Block block => "\n" + BlockText(block, indent),
-            null => Render("method-body", "semi"),
-            _ => "\n" + BodyText(method.Body, indent),
-        };
+        var text = WithParameters(method.Parameters, () => {
+            var body = method.Body switch {
+                Block block => "\n" + BlockText(block, indent),
+                null => Render("method-body", "semi"),
+                _ => "\n" + BodyText(method.Body, indent),
+            };
+            return Render("member", "method", Fills.Of(("name", EscapeIdent(method.Name))),
+                null, mods, TypeText(method.ReturnType), GenericParamsText(method.GenericParameters),
+                ParamsText(method.Parameters), body);
+        });
         sb.Append(attrs);
         sb.Append(Pad(indent));
-        sb.Append(Render("member", "method", Fills.Of(("name", EscapeIdent(method.Name))),
-            null, mods, TypeText(method.ReturnType), GenericParamsText(method.GenericParameters),
-            ParamsText(method.Parameters), body));
+        sb.Append(text);
         sb.AppendLine();
         sb.AppendLine();
     }
@@ -1102,14 +1269,16 @@ public sealed class CSharpWriter {
         var baseText = ctor.BaseConstructorInvocation != null
             ? " " + Render("ctor-base", "base", ArgsText(ctor.BaseConstructorInvocation.Arguments))
             : ctor.BaseCall is { Count: > 0 } ? " " + Render("ctor-base", "base", ArgsText(ctor.BaseCall)) : null;
-        var body = ctor.Body switch {
-            Block block => "\n" + BlockText(block, indent),
-            null => " " + Render("ctor-body", "empty", Fills.Of(("open", "{ "), ("close", "}"))),
-            _ => "\n" + BodyText(ctor.Body, indent),
-        };
-        return Pad(indent) + Render("member", "ctor", Fills.Of(("name", EscapeIdent(className))),
-            null, AccessModifierText(ctor.AccessModifier).Trim(),
-            ParamsText(ctor.Parameters), baseText, body);
+        return WithParameters(ctor.Parameters, () => {
+            var body = ctor.Body switch {
+                Block block => "\n" + BlockText(block, indent),
+                null => " " + Render("ctor-body", "empty", Fills.Of(("open", "{ "), ("close", "}"))),
+                _ => "\n" + BodyText(ctor.Body, indent),
+            };
+            return Pad(indent) + Render("member", "ctor", Fills.Of(("name", EscapeIdent(className))),
+                null, AccessModifierText(ctor.AccessModifier).Trim(),
+                ParamsText(ctor.Parameters), baseText, body);
+        });
     }
 
     private string PropertyText(PropertyDefinitionNode prop, int indent) {
@@ -1212,13 +1381,13 @@ public sealed class CSharpWriter {
                 return Render("expr-primary", "typeof", TypeText(typeOf.Type));
             case TypeDefinitionReference { TypeDefinition: var ground } when CSharpTypeNames.SpellingOf(ground) is { } spelled:
                 // A ground type is written as C# spells it: `string.Concat`, `long.MaxValue`, `DateTime.UtcNow`.
-                return spelled;
+                return GroundTypeText((TypeDefinitionReference)node, spelled);
             case TypeDefinitionReference { TypeDefinition: IClrTypeDefinition { RuntimeType: var clr } }:
                 // The receiver of a static call: `object.Equals`, not `System.Object.Equals`.
-                return ClrTypeText(clr);
+                return ClrTypeTextForContext(node, clr, asArgument: false);
             case TypeReference typeRef:
-                // Callee position stays raw: nameof(...) and string.Concat.
-                return typeRef.TypeName;
+                // Callee position stays raw: nameof(...) and string.Concat, unless a member shadows the type.
+                return TypeReferenceReceiverText(typeRef);
             case NamedTypeReference named:
                 return NamedTypeText(named, asArgument: false);
             case OptionalTypeReference opt:
@@ -1226,9 +1395,12 @@ public sealed class CSharpWriter {
             case CollectionTypeReference coll:
                 return coll.Kind == CollectionKind.Array
                     ? TypeText(coll.ElementType) + "[]"
-                    : (coll.Kind == CollectionKind.Set ? "ISet<" : "List<") + TypeText(coll.ElementType) + ">";
+                    : CollectionTypeText(coll.Kind == CollectionKind.Set ? "ISet" : "List",
+                        coll.Kind == CollectionKind.Set ? "System.Collections.Generic.ISet" : "System.Collections.Generic.List",
+                        coll.ElementType);
             case MapTypeReference map:
-                return "Dictionary<" + TypeText(map.KeyType) + ", " + TypeText(map.ValueType) + ">";
+                return GenericTypeText("Dictionary", "System.Collections.Generic.Dictionary",
+                    TypeText(map.KeyType), TypeText(map.ValueType));
             case UnaryMinus minus:
                 return Render("expr-unary", "unary-minus", PrefixOperandText(minus.Operand));
             case Not { Value: Not inner } when _simplifyGenerated:
@@ -1341,6 +1513,8 @@ public sealed class CSharpWriter {
                     operand = "(" + operand + ")";
                 return "(" + type + ")" + operand;
             case TypeIs typeIs:
+                if (typeIs.VariableName is not null)
+                    MarkShadowedValue(typeIs.VariableName);
                 return Expr(typeIs.Operand) + " is " + TypeText(typeIs.TargetTypeReference)
                     + (typeIs.VariableName != null ? " " + EscapeIdent(typeIs.VariableName) : "");
             case IsPattern isPattern:
@@ -1519,8 +1693,21 @@ public sealed class CSharpWriter {
             return false;
         var expression = Expr(value);
         var name = value is Parameter or Variable ? $"nameof({expression})" : $"\"{parameterName}\"";
-        text = $"ArgumentNullException.ThrowIfNull({expression}, {name});";
+        text = $"{LocatedTypeName("ArgumentNullException", "System")}.ThrowIfNull({expression}, {name});";
         return true;
+    }
+
+    /// <summary>A type reference used in a hand-built spelling: short when nothing shadows its simple
+    /// name, else namespace-qualified (absolute when the namespace root itself is shadowed).</summary>
+    private string LocatedTypeName(string simpleName, string @namespace) =>
+        IsShadowed(simpleName) ? MakeAbsolute(@namespace + "." + simpleName) : simpleName;
+
+    /// <summary>A namespace prefix for a hand-built member access: <c>global::</c> only when a member
+    /// or local shadows the namespace's root segment.</summary>
+    private string NamespaceText(string @namespace) {
+        var dot = @namespace.IndexOf('.');
+        var root = dot >= 0 ? @namespace[..dot] : @namespace;
+        return IsNamespaceRootShadowed(root) ? "global::" + @namespace : @namespace;
     }
 
     private string MemberAccessText(Member member) {
@@ -1561,19 +1748,27 @@ public sealed class CSharpWriter {
             RelationalPatternOperator.GreaterThanOrEqual => "relational-ge",
             _ => throw new ArgumentOutOfRangeException(nameof(pattern), relational.Operator, "Unknown relational pattern operator."),
         }, " " + Expr(relational.Value)),
-        TypePattern typePattern when typePattern.VariableName is { Length: > 0 } name =>
-            Render("pattern-primary", "type-decl", Fills.Of(("name", EscapeIdent(name))), TypeText(typePattern.TargetTypeReference)),
+        TypePattern typePattern when typePattern.VariableName is { Length: > 0 } name => PatternValue(
+            Render("pattern-primary", "type-decl", Fills.Of(("name", EscapeIdent(name))), TypeText(typePattern.TargetTypeReference)), name),
         TypePattern typePattern => Render("pattern-primary", "type-only", TypeText(typePattern.TargetTypeReference)),
-        VarPattern varPattern => Render("pattern-primary", "var", Fills.Of(("name", EscapeIdent(varPattern.VariableName)))),
+        VarPattern varPattern => PatternValue(
+            Render("pattern-primary", "var", Fills.Of(("name", EscapeIdent(varPattern.VariableName)))), varPattern.VariableName),
         LogicalPattern logical => LogicalPatternText(logical),
         PropertyPattern property => PropertyPatternText(property),
         SlicePattern slice => slice.VariableName is { Length: > 0 } rest
-            ? Render("list-pattern-item", "slice-var", " " + Render("pattern-primary", "var", Fills.Of(("name", EscapeIdent(rest)))))
+            ? PatternValue(
+                Render("list-pattern-item", "slice-var", " " + Render("pattern-primary", "var", Fills.Of(("name", EscapeIdent(rest))))),
+                rest)
             : Render("list-pattern-item", "slice"),
         ListPattern list => Render("pattern-primary", "list",
             list.Elements.Count == 0 ? null : string.Join(", ", list.Elements.Select(PatternText))),
         _ => throw UnprintableError(pattern, "no C# pattern form"),
     };
+
+    private string PatternValue(string text, string variableName) {
+        MarkShadowedValue(variableName);
+        return text;
+    }
 
     private string LogicalPatternText(LogicalPattern logical) {
         if (logical.Kind == LogicalPatternKind.Not) {
@@ -1605,7 +1800,9 @@ public sealed class CSharpWriter {
                 ? " "
                 : " " + string.Join(", ", property.Properties.Select(p =>
                     p.Name + ": " + PatternText(p.Pattern))) + " ");
-        var name = property.VariableName is { Length: > 0 } binding ? EscapeIdent(binding) : null;
+        var name = property.VariableName is { Length: > 0 } binding
+            ? PatternValue(EscapeIdent(binding), binding)
+            : null;
         if (property.TargetTypeReference is not null) {
             var type = TypeText(property.TargetTypeReference);
             return name is not null
@@ -1692,19 +1889,21 @@ public sealed class CSharpWriter {
     /// compile time, while the VM divides at runtime and throws <see cref="DivideByZeroException"/>.
     /// A floating-point zero is left alone — it divides to ±∞ on both sides.
     /// </summary>
-    private static string? NonConstantZeroDivisor(Node divisor) =>
-        divisor switch {
-            Constant { Value: int i and 0 } => "System.Convert.ToInt32(0)",
-            Constant { Value: long l and 0 } => "System.Convert.ToInt64(0)",
-            Constant { Value: uint ui and 0 } => "System.Convert.ToUInt32(0)",
-            Constant { Value: ulong ul and 0 } => "System.Convert.ToUInt64(0)",
-            Constant { Value: short s and 0 } => "System.Convert.ToInt32(0)",
-            Constant { Value: ushort us and 0 } => "System.Convert.ToInt32(0)",
-            Constant { Value: byte b and 0 } => "System.Convert.ToInt32(0)",
-            Constant { Value: sbyte sb and 0 } => "System.Convert.ToInt32(0)",
-            Constant { Value: decimal m and 0 } => "System.Convert.ToDecimal(0)",
+    private string? NonConstantZeroDivisor(Node divisor) {
+        var convert = NamespaceText("System") + ".Convert.";
+        return divisor switch {
+            Constant { Value: int i and 0 } => convert + "ToInt32(0)",
+            Constant { Value: long l and 0 } => convert + "ToInt64(0)",
+            Constant { Value: uint ui and 0 } => convert + "ToUInt32(0)",
+            Constant { Value: ulong ul and 0 } => convert + "ToUInt64(0)",
+            Constant { Value: short s and 0 } => convert + "ToInt32(0)",
+            Constant { Value: ushort us and 0 } => convert + "ToInt32(0)",
+            Constant { Value: byte b and 0 } => convert + "ToInt32(0)",
+            Constant { Value: sbyte sb and 0 } => convert + "ToInt32(0)",
+            Constant { Value: decimal m and 0 } => convert + "ToDecimal(0)",
             _ => null,
         };
+    }
 
     /// <summary>True when the node is arithmetic over nothing but integral constants — the shape
     /// C# folds at compile time.</summary>
@@ -1752,9 +1951,16 @@ public sealed class CSharpWriter {
     /// <summary>A callee that is not a primary expression needs brackets, and a lambda needs more:
     /// a lambda has no type until something gives it one, so it prints as a cast to the delegate
     /// type its parameters and resolved result describe.</summary>
-    private string InvokeCalleeText(Invoke invoke) => invoke.Delegate is Lambda lambda
-        ? LambdaCalleeText(lambda, invoke)
-        : ReceiverText(invoke.Delegate);
+    private string InvokeCalleeText(Invoke invoke) => invoke.Delegate switch {
+        Lambda lambda => LambdaCalleeText(lambda, invoke),
+        // A direct TypeReference/NamedTypeReference callee is a method or local function
+        // invocation (`H<T>()`), never a type reference: a static call on a type is a Member
+        // whose Value is the type. Keep the callee's own head unqualified; its type arguments
+        // are still type references.
+        TypeReference reference => reference.TypeName,
+        NamedTypeReference named => NamedTypeText(named, asArgument: false, qualifyHead: false),
+        _ => ReceiverText(invoke.Delegate),
+    };
 
     private string LambdaCalleeText(Lambda lambda, Invoke invoke) {
         var arguments = new List<string>();
@@ -1769,8 +1975,8 @@ public sealed class CSharpWriter {
                 "a lambda used as a callee needs a delegate type to cast to, and its result type did not resolve");
         var @void = result == typeof(void);
         if (!@void)
-            arguments.Add(ToCSharpTypeName(result));
-        var name = @void ? "System.Action" : "System.Func";
+            arguments.Add(RuntimeTypeText(result));
+        var name = NamespaceText("System") + (@void ? ".Action" : ".Func");
         var delegateType = arguments.Count == 0 ? name : name + "<" + string.Join(", ", arguments) + ">";
         return "((" + delegateType + ")(" + Expr(lambda) + "))";
     }
@@ -1838,9 +2044,9 @@ public sealed class CSharpWriter {
 
     /// <summary>The nullable spelling of a non-nullable value type; null when the type already
     /// accepts <c>??</c> and <c>as</c> as it stands.</summary>
-    private static string? NullableTypeName(Type? type) =>
+    private string? NullableTypeName(Type? type) =>
         type is { IsValueType: true } && Nullable.GetUnderlyingType(type) is null
-            ? ToCSharpTypeName(type) + "?"
+            ? RuntimeTypeText(type) + "?"
             : null;
 
     private Type? RuntimeTypeOf(Node node) =>
@@ -1905,7 +2111,7 @@ public sealed class CSharpWriter {
     /// A constant's C# literal, or null when the value has no faithful one — the writer refuses
     /// rather than printing <c>ToString()</c>, which is source only by accident.
     /// </summary>
-    private static string? LiteralText(object value) => value switch {
+    private string? LiteralText(object value) => value switch {
         float f => FloatLiteral(f),
         double d => DoubleLiteral(d),
         decimal m => m.ToString(CultureInfo.InvariantCulture) + "m",
@@ -1945,24 +2151,26 @@ public sealed class CSharpWriter {
         return value.ToString("R", CultureInfo.InvariantCulture) + "f";
     }
 
-    private static string DateTimeLiteral(DateTime value) =>
-        $"new System.DateTime({value.Ticks.ToString(CultureInfo.InvariantCulture)}L, System.DateTimeKind.{value.Kind})";
+    private string DateTimeLiteral(DateTime value) {
+        var system = NamespaceText("System");
+        return $"new {system}.DateTime({value.Ticks.ToString(CultureInfo.InvariantCulture)}L, {system}.DateTimeKind.{value.Kind})";
+    }
 
-    private static string? ArrayLiteral(Array array) {
+    private string? ArrayLiteral(Array array) {
         if (array.Rank != 1 || array.GetType().GetElementType() is not { } element)
             return null;
         return Elements(array) is { } items
-            ? $"new {ToCSharpTypeName(element)}[] {{ {items} }}"
+            ? $"new {RuntimeTypeText(element)}[] {{ {items} }}"
             : null;
     }
 
-    private static string? CollectionLiteral(Type type, System.Collections.IList items) =>
+    private string? CollectionLiteral(Type type, System.Collections.IList items) =>
         type.IsGenericType && type.GetGenericTypeDefinition() == typeof(List<>)
         && Elements(items) is { } elements
-            ? $"new {ToCSharpTypeName(type)} {{ {elements} }}"
+            ? $"new {RuntimeTypeText(type)} {{ {elements} }}"
             : null;
 
-    private static string? Elements(System.Collections.IEnumerable items) {
+    private string? Elements(System.Collections.IEnumerable items) {
         var printed = new List<string>();
         foreach (var item in items) {
             if (item is null) {
@@ -2046,28 +2254,138 @@ public sealed class CSharpWriter {
     /// <summary>
     /// <paramref name="type"/> as C# text. <paramref name="asArgument"/> is the spelling a type gets inside a nullable,
     /// a collection or a generic's arguments: a keyword or short name there, the full name at the top level. Both are
-    /// what a CLR reference prints as, so a stated definition prints the same.
+    /// what a CLR reference prints as, so a stated definition prints the same. Inside a type whose member or a local
+    /// in scope has the type's simple name, the reference is qualified with its namespace so the member cannot shadow it.
     /// </summary>
     private string TypeText(Node type, bool asArgument) => type switch {
         // A ground type is written as C# spells it in every position (`int`, `string`, `DateTime`); any other CLR type
         // follows the rule a named reference follows.
-        TypeDefinitionReference t when CSharpTypeNames.SpellingOf(t.TypeDefinition) is { } spelled => spelled,
+        TypeDefinitionReference t when CSharpTypeNames.SpellingOf(t.TypeDefinition) is { } spelled =>
+            GroundTypeText(t, spelled),
         TypeDefinitionReference t when t.TypeDefinition is IClrTypeDefinition { RuntimeType: var clr } =>
-            asArgument ? ArgumentSpelling(ClrTypeName(clr)) : ClrTypeText(clr),
-        TypeDefinitionReference t => EscapeTypeName(t.TypeName),
-        TypeReference t => EscapeTypeName(t.TypeName),
+            ClrTypeTextForContext(t, clr, asArgument),
+        TypeDefinitionReference t => DefinitionTypeText(t),
+        TypeReference t => TypeReferenceTypeText(t),
         NamedTypeReference n => NamedTypeText(n, asArgument),
         OptionalTypeReference o => TypeText(o.InnerType, asArgument: true) + "?",
         CollectionTypeReference { Kind: CollectionKind.Array } c => TypeText(c.ElementType, asArgument: true) + "[]",
-        CollectionTypeReference c => (c.Kind == CollectionKind.Set ? "ISet<" : "List<") + TypeText(c.ElementType, asArgument: true) + ">",
-        MapTypeReference m => "Dictionary<" + TypeText(m.KeyType, asArgument: true) + ", " + TypeText(m.ValueType, asArgument: true) + ">",
-        ResolvedTypeReference r => EscapeTypeName(r.TypeDefinition.FullName),
+        CollectionTypeReference c => CollectionTypeText(c.Kind == CollectionKind.Set ? "ISet" : "List",
+            c.Kind == CollectionKind.Set ? "System.Collections.Generic.ISet" : "System.Collections.Generic.List",
+            c.ElementType),
+        MapTypeReference m => GenericTypeText("Dictionary", "System.Collections.Generic.Dictionary",
+            TypeText(m.KeyType, asArgument: true), TypeText(m.ValueType, asArgument: true)),
+        ResolvedTypeReference r => ResolvedDefinitionTypeText(r.TypeDefinition),
         _ => type.ToString() ?? "object",
     };
 
+    /// <summary>A generic type's text, qualifying its head only when the enclosing class shadows the simple name.</summary>
+    private string GenericTypeText(string shortHead, string fullName, params string[] arguments) {
+        var head = IsShadowed(shortHead) ? QualifyShadowed(fullName, shortHead, null) : shortHead;
+        return head + "<" + string.Join(", ", arguments) + ">";
+    }
+
+    private string CollectionTypeText(string shortHead, string fullName, Node elementType) =>
+        GenericTypeText(shortHead, fullName, TypeText(elementType, asArgument: true));
+
+    private string GroundTypeText(TypeDefinitionReference reference, string spelled) {
+        if (spelled.Contains("[]", StringComparison.Ordinal) || CSharpKeywords.Contains(spelled))
+            return spelled;
+        var simple = SimpleTypeName(spelled);
+        if (!IsShadowed(simple))
+            return spelled;
+        var full = TypeDefinitionFullName(reference.TypeDefinition);
+        return QualifyShadowed(full.Contains('.') ? full : spelled, simple, reference);
+    }
+
+    private string DefinitionTypeText(TypeDefinitionReference reference) {
+        if (CSharpKeywords.Contains(reference.TypeName))
+            return EscapeTypeName(reference.TypeName);
+        var simple = SimpleTypeName(reference.TypeName);
+        if (!IsShadowed(simple))
+            return EscapeTypeName(reference.TypeName);
+        return QualifyShadowed(TypeDefinitionFullName(reference.TypeDefinition), simple, reference);
+    }
+
+    /// <summary>A <see cref="TypeReference"/> in receiver position. Product generators also use
+    /// <c>TypeReference</c> for local variables (<c>modelBuilder</c>, <c>db</c>); only a name that
+    /// denotes a type is qualified when a local of that name shadows it.</summary>
+    private string TypeReferenceReceiverText(TypeReference reference) {
+        var name = reference.TypeName;
+        if (CSharpKeywords.Contains(name) || !LooksLikeTypeName(name))
+            return name;
+        var simple = SimpleTypeName(name);
+        if (!IsShadowed(simple))
+            return name;
+        return QualifyShadowed(name, simple, reference);
+    }
+
+    private bool LooksLikeTypeName(string name) {
+        var simple = SimpleTypeName(name);
+        if (_domainTypeNames?.Contains(simple) == true)
+            return true;
+        if (KnownTypeNamespaces.ContainsKey(simple))
+            return true;
+        if (name.Contains('.', StringComparison.Ordinal))
+            return true;
+        return name.Length > 0 && char.IsUpper(name[0]);
+    }
+
+    private string TypeReferenceTypeText(TypeReference reference) {
+        if (CSharpKeywords.Contains(reference.TypeName))
+            return EscapeTypeName(reference.TypeName);
+        var simple = SimpleTypeName(reference.TypeName);
+        if (!IsShadowed(simple))
+            return EscapeTypeName(reference.TypeName);
+        return QualifyShadowed(reference.TypeName, simple, reference);
+    }
+
+    private string ResolvedDefinitionTypeText(ITypeDefinition definition) {
+        var full = TypeDefinitionFullName(definition);
+        var simple = SimpleTypeName(full);
+        return IsShadowed(simple) ? QualifyShadowed(full, simple, null) : EscapeTypeName(full);
+    }
+
+    private string ClrTypeTextForContext(Node node, Type clr, bool asArgument) {
+        if (clr.IsArray) {
+            var element = clr.GetElementType();
+            if (element is null || !IsShadowed(SimpleClrTypeName(element)))
+                return asArgument ? ArgumentSpelling(ClrTypeName(clr)) : ClrTypeText(clr);
+            return ClrTypeTextForContext(node, element, asArgument: true) + "[]";
+        }
+        var nullable = Nullable.GetUnderlyingType(clr);
+        if (nullable is not null) {
+            if (!IsShadowed(SimpleClrTypeName(nullable)))
+                return asArgument ? ArgumentSpelling(ClrTypeName(clr)) : ClrTypeText(clr);
+            return ClrTypeTextForContext(node, nullable, asArgument: true) + "?";
+        }
+        var simple = SimpleClrTypeName(clr);
+        if (!IsShadowed(simple))
+            return asArgument ? ArgumentSpelling(ClrTypeName(clr)) : ClrTypeText(clr);
+        if (clr.IsGenericType) {
+            var definition = clr.GetGenericTypeDefinition();
+            var head = MakeAbsolute(StripGenericArity(ClrTypeName(definition)));
+            var arguments = clr.GetGenericArguments().Select(argument => ClrTypeTextForContext(node, argument, asArgument: true));
+            return head + "<" + string.Join(", ", arguments) + ">";
+        }
+        return MakeAbsolute(StripGenericArity(ClrTypeName(clr)));
+    }
+
+    /// <summary>The simple name a CLR type is written as (its generic head, nullable/array element unwrapped).</summary>
+    private static string SimpleClrTypeName(Type type) {
+        if (type.IsArray)
+            return SimpleClrTypeName(type.GetElementType() ?? type);
+        var nullable = Nullable.GetUnderlyingType(type);
+        if (nullable is not null)
+            return SimpleClrTypeName(nullable);
+        var name = type.IsGenericType ? type.Name : (type.FullName ?? type.Name);
+        return SimpleTypeName(name);
+    }
+
     /// <summary>A named reference: a generic prints its short head and its arguments, a plain type its full name at the
-    /// top level and its C# spelling as an argument.</summary>
-    private string NamedTypeText(NamedTypeReference reference, bool asArgument) {
+    /// top level and its C# spelling as an argument. A shadowed name is qualified with its namespace.</summary>
+    private string NamedTypeText(NamedTypeReference reference, bool asArgument, bool qualifyHead = true) {
+        var simple = SimpleTypeName(reference.FullName);
+        var shadowed = qualifyHead && IsShadowed(simple);
         if (reference.TypeArguments is { Count: > 0 } arguments) {
             // A CLR-erased generic name carries a backtick ("Func`2"); its head is the short name. A name already
             // written as C# ("System.Func") keeps its qualification, except the collection family whose using is
@@ -2077,13 +2395,132 @@ public sealed class CSharpWriter {
                 : _shortenCollections && reference.FullName.StartsWith("System.Collections.Generic.", StringComparison.Ordinal)
                     ? ShortTypeHead(reference.FullName)
                     : string.Concat(ArgumentSpelling(reference.FullName));
+            if (shadowed)
+                head = QualifyShadowed(StripGenericArity(reference.FullName), simple, reference);
             return head + "<"
                 + string.Join(", ", arguments.Select(argument => TypeText(argument, asArgument: true))) + ">";
         }
         if (_shortenCollections && reference.FullName.StartsWith("System.Collections.Generic.", StringComparison.Ordinal))
-            return EscapeTypeName(ShortTypeHead(reference.FullName));
-        return asArgument ? ArgumentSpelling(reference.FullName) : EscapeTypeName(reference.FullName.Replace('+', '.'));
+            return shadowed
+                ? QualifyShadowed(StripGenericArity(reference.FullName), simple, reference)
+                : EscapeTypeName(ShortTypeHead(reference.FullName));
+        var text = asArgument ? ArgumentSpelling(reference.FullName) : EscapeTypeName(reference.FullName.Replace('+', '.'));
+        if (!shadowed || CSharpKeywords.Contains(text))
+            return text;
+        return QualifyShadowed(StripGenericArity(reference.FullName), simple, reference);
     }
+
+    /// <summary>True when a member of the enclosing type or a parameter/local in scope is spelled
+    /// <paramref name="simpleName"/>, so a bare type name would bind to that value or member instead of the type.</summary>
+    private bool IsShadowed(string simpleName) {
+        if (simpleName.Length == 0)
+            return false;
+        foreach (var scope in _declScopes)
+            if (scope.ShadowNames.Contains(simpleName))
+                return true;
+        foreach (var scope in _typeMemberScopes)
+            if (scope.Contains(simpleName))
+                return true;
+        return false;
+    }
+
+    private static string SimpleTypeName(string fullName) {
+        var normalized = StripGenericArity(fullName.Replace('+', '.'));
+        var dot = normalized.LastIndexOf('.');
+        return dot >= 0 ? normalized[(dot + 1)..] : normalized;
+    }
+
+    /// <summary>A generic type's full name without its arity tick: <c>List`1</c> is <c>List</c>.</summary>
+    private static string StripGenericArity(string fullName) {
+        if (!fullName.Contains('`', StringComparison.Ordinal))
+            return fullName;
+        var sb = new StringBuilder(fullName.Length);
+        for (var index = 0; index < fullName.Length; index++) {
+            if (fullName[index] != '`') {
+                sb.Append(fullName[index]);
+                continue;
+            }
+            index++;
+            while (index < fullName.Length && char.IsAsciiDigit(fullName[index]))
+                index++;
+            index--;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>A fully qualified reference with the namespace root made absolute when a member or local
+    /// shadows that root; otherwise <paramref name="name"/> itself, escaped for C# keywords.</summary>
+    private string MakeAbsolute(string name) {
+        var normalized = name.Replace('+', '.').Replace("global::", "");
+        var escaped = EscapeTypeName(normalized);
+        var dot = normalized.IndexOf('.');
+        var root = dot >= 0 ? normalized[..dot] : normalized;
+        return IsNamespaceRootShadowed(root) ? "global::" + escaped : escaped;
+    }
+
+    /// <summary>True when the first segment of a qualified name would bind to a member, local or
+    /// generated type instead of the namespace: a domain type named like its own namespace is the
+    /// common case (inside <c>namespace Authoring</c>, <c>Authoring.Fine</c> binds type
+    /// <c>Authoring.Authoring</c>).</summary>
+    private bool IsNamespaceRootShadowed(string root) =>
+        IsShadowed(root)
+        || _domainTypeNames?.Contains(root) == true
+        || _emittedTypeNames.Contains(root);
+
+    /// <summary>The namespace-qualified spelling of a shadowed type reference. <paramref name="fullName"/>
+    /// is the reference's own name when it already carries one; an unqualified name resolves through the
+    /// referencing node's namespace, the known BCL/runtime namespaces, then the current generated namespace.</summary>
+    private string QualifyShadowed(string fullName, string simpleName, Node? node) {
+        var normalized = StripGenericArity(fullName.Replace('+', '.'));
+        string qualified;
+        if (normalized.Contains('.', StringComparison.Ordinal)) {
+            qualified = normalized;
+        }
+        else {
+            var ns = ResolveTypeNamespace(node, simpleName);
+            // A bare reader/writer unit with no namespace context leaves an unknown type name
+            // alone: inventing `global::Name` would point at the global namespace, not its using.
+            if (string.IsNullOrEmpty(ns))
+                return EscapeTypeName(normalized);
+            qualified = ns + "." + normalized;
+        }
+        return MakeAbsolute(qualified);
+    }
+
+    private string? ResolveTypeNamespace(Node? node, string simpleName) {
+        if (node is NamedTypeReference { Namespace: { Length: > 0 } ns })
+            return ns;
+        if (node is TypeDefinitionReference { TypeDefinition: var definition }) {
+            if (definition.Namespace is { Length: > 0 } namespaceName)
+                return namespaceName;
+            var full = TypeDefinitionFullName(definition);
+            var dot = full.LastIndexOf('.');
+            if (dot > 0)
+                return full[..dot];
+        }
+        if (node is ResolvedTypeReference { TypeDefinition: var resolved }) {
+            if (resolved.Namespace is { Length: > 0 } namespaceName)
+                return namespaceName;
+            var full = TypeDefinitionFullName(resolved);
+            var dot = full.LastIndexOf('.');
+            if (dot > 0)
+                return full[..dot];
+        }
+        var simple = RemoveArraySuffix(simpleName);
+        if (_domainTypeNames?.Contains(simple) == true)
+            return _currentNamespace ?? _defaultTypeNamespace;
+        if (KnownTypeNamespaces.TryGetValue(simple, out var known))
+            return known;
+        return _currentNamespace ?? _defaultTypeNamespace;
+    }
+
+    private static string RemoveArraySuffix(string name) =>
+        name.EndsWith("[]", StringComparison.Ordinal) ? name[..^2] : name;
+
+    private static string TypeDefinitionFullName(ITypeDefinition definition) =>
+        string.IsNullOrEmpty(definition.FullName) || string.Equals(definition.FullName, definition.Name, StringComparison.Ordinal)
+            ? definition.Name
+            : definition.FullName;
 
     /// <summary>The unqualified, tick-stripped head of a generic type's full name: <c>List`1</c> is <c>List</c>.</summary>
     private static string ShortTypeHead(string fullName) {
@@ -2238,6 +2675,50 @@ public sealed class CSharpWriter {
         "IEnumerable", "IEnumerator", "IEqualityComparer", "IList", "IReadOnlyCollection",
         "IReadOnlyDictionary", "IReadOnlyList", "ISet",
     ];
+
+    /// <summary>Simple names the generated code references without a qualification, mapped to the
+    /// namespace they live in so a shadowed reference can be qualified without blanket-qualifying the rest.</summary>
+    private static readonly FrozenDictionary<string, string> KnownTypeNamespaces = BuildKnownTypeNamespaces();
+
+    private static FrozenDictionary<string, string> BuildKnownTypeNamespaces() {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var type in RuntimeSupport.Types)
+            if (type.Name is not ("Frame" or "CreatedInstance"))
+                map.TryAdd(type.Name, "Poly.Runtime");
+        foreach (var name in CollectionTypeNames)
+            map.TryAdd(name, "System.Collections.Generic");
+        foreach (var name in new[] {
+            "DateTime", "DateOnly", "TimeOnly", "TimeSpan", "Guid", "DateTimeOffset",
+            "Exception", "ArgumentException", "ArgumentNullException", "ArgumentOutOfRangeException",
+            "InvalidOperationException", "NotSupportedException", "OverflowException", "DivideByZeroException",
+            "FormatException", "TimeoutException", "Object", "String", "Math", "Convert", "StringComparer",
+            "IFormattable", "Action", "Func", "Nullable", "Array", "Enum", "Type", "Activator", "IDisposable",
+            "IAsyncDisposable",
+        })
+            map.TryAdd(name, "System");
+        map.TryAdd("Task", "System.Threading.Tasks");
+        map.TryAdd("CancellationToken", "System.Threading");
+        map.TryAdd("CancellationTokenSource", "System.Threading");
+        map.TryAdd("Monitor", "System.Threading");
+        map.TryAdd("BitOperations", "System.Numerics");
+        map.TryAdd("Regex", "System.Text.RegularExpressions");
+        foreach (var name in new[] {
+            "DbSet", "DbContext", "DbContextOptions", "EntityState", "ModelBuilder",
+            "DbUpdateException", "DbUpdateConcurrencyException", "PropertyAccessMode", "DeleteBehavior",
+        })
+            map.TryAdd(name, "Microsoft.EntityFrameworkCore");
+        foreach (var name in new[] { "EntityTrackedEventArgs", "EntityEntry" })
+            map.TryAdd(name, "Microsoft.EntityFrameworkCore.ChangeTracking");
+        foreach (var name in new[] { "Results", "IResult", "HttpContext", "IHttpContextAccessor" })
+            map.TryAdd(name, "Microsoft.AspNetCore.Http");
+        foreach (var name in new[] { "WebApplication", "WebApplicationBuilder" })
+            map.TryAdd(name, "Microsoft.AspNetCore.Builder");
+        foreach (var name in new[] { "ReferenceHandler", "JsonStringEnumConverter" })
+            map.TryAdd(name, "System.Text.Json.Serialization");
+        foreach (var name in new[] { "JsonSerializer", "JsonSerializerOptions" })
+            map.TryAdd(name, "System.Text.Json");
+        return map.ToFrozenDictionary(StringComparer.Ordinal);
+    }
 
     private static bool UsesCollections(string text) =>
         CollectionTypeNames.Any(name => ContainsIdentifier(text, name));

@@ -9,7 +9,7 @@ namespace Clinic;
 internal class Doctor : Poly.Runtime.IActionScoped
 {
     private Doctor() { }
-    private Doctor(string name, string licenseNo, Schedule? schedule)
+    private Doctor(string name, string licenseNo, Clinic.Schedule? schedule)
     {
         this.Name = name;
         this.LicenseNo = licenseNo;
@@ -17,8 +17,8 @@ internal class Doctor : Poly.Runtime.IActionScoped
     }
     public string Name { get; private set; } = default!;
     public string LicenseNo { get; private set; } = default!;
-    public Schedule? Schedule { get; private set; }
-    internal void AttachSchedule(Schedule child)
+    public Clinic.Schedule? Schedule { get; private set; }
+    internal void AttachSchedule(Clinic.Schedule child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Schedule = child;
@@ -60,7 +60,7 @@ internal class Doctor : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Doctor> Create(Poly.Runtime.IStoragePort db, string? name = default, string? licenseNo = default, Schedule? schedule = default)
+    internal static DomainResult<Doctor> Create(Poly.Runtime.IStoragePort db, string? name = default, string? licenseNo = default, Clinic.Schedule? schedule = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -83,7 +83,7 @@ internal class Doctor : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Doctor> __BodyOfCreate(string? name, string? licenseNo, Schedule? schedule, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Doctor> __BodyOfCreate(string? name, string? licenseNo, Clinic.Schedule? schedule, Poly.Runtime.IStoragePort db)
     {
         if (name == null)
         {
@@ -146,7 +146,7 @@ internal class Doctor : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
         this.LicenseNo = (string)__saved[1]!;
-        this.Schedule = (Schedule?)__saved[2];
+        this.Schedule = (Clinic.Schedule?)__saved[2];
     }
     public static bool ExistsWithLicenseNo(Poly.Runtime.IStoragePort db, string licenseNo) => db.Exists("Doctor", "LicenseNo", licenseNo);
 }

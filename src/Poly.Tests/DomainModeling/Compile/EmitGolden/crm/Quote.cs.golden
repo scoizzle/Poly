@@ -23,7 +23,7 @@ internal class Quote : Poly.Runtime.IActionScoped
     {
         this._linesView = this._lines.AsReadOnly();
     }
-    private Quote(string title, decimal amount, Opportunity? opportunity, IEnumerable<QuoteLine>? lines)
+    private Quote(string title, decimal amount, Crm.Opportunity? opportunity, IEnumerable<QuoteLine>? lines)
     {
         this.Title = title;
         this.Amount = amount;
@@ -34,13 +34,13 @@ internal class Quote : Poly.Runtime.IActionScoped
     }
     public string Title { get; private set; } = default!;
     public decimal Amount { get; private set; }
-    public Opportunity? Opportunity { get; private set; }
+    public Crm.Opportunity? Opportunity { get; private set; }
     public IReadOnlyList<QuoteLine> Lines
     {
         get => this._linesView;
     }
     public QuoteStage CurrentStage { get; private set; }
-    internal void AttachOpportunity(Opportunity child)
+    internal void AttachOpportunity(Crm.Opportunity child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Opportunity = child;
@@ -245,7 +245,7 @@ internal class Quote : Poly.Runtime.IActionScoped
         this.CurrentStage = QuoteStage.Rejected;
         return DomainResult.Success();
     }
-    internal static DomainResult<Quote> Create(string? title = default, decimal? amount = default, Opportunity? opportunity = default, IEnumerable<QuoteLine>? lines = default)
+    internal static DomainResult<Quote> Create(string? title = default, decimal? amount = default, Crm.Opportunity? opportunity = default, IEnumerable<QuoteLine>? lines = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -268,7 +268,7 @@ internal class Quote : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Quote> __BodyOfCreate(string? title, decimal? amount, Opportunity? opportunity, IEnumerable<QuoteLine>? lines)
+    private static DomainResult<Quote> __BodyOfCreate(string? title, decimal? amount, Crm.Opportunity? opportunity, IEnumerable<QuoteLine>? lines)
     {
         if (title == null)
         {
@@ -341,7 +341,7 @@ internal class Quote : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Title = (string)__saved[0]!;
         this.Amount = (decimal)__saved[1]!;
-        this.Opportunity = (Opportunity?)__saved[2];
+        this.Opportunity = (Crm.Opportunity?)__saved[2];
         this.CurrentStage = (QuoteStage)__saved[3]!;
         this._lines.Clear();
         foreach (var __item4 in (List<QuoteLine>)__saved[4]!)

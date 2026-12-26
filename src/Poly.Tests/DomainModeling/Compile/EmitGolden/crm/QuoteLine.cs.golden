@@ -9,7 +9,7 @@ namespace Crm;
 internal class QuoteLine : Poly.Runtime.IActionScoped
 {
     private QuoteLine() { }
-    private QuoteLine(long qty, decimal unitPrice, Product? product, Quote? quote)
+    private QuoteLine(long qty, decimal unitPrice, Crm.Product? product, Crm.Quote? quote)
     {
         this.Qty = qty;
         this.UnitPrice = unitPrice;
@@ -18,19 +18,19 @@ internal class QuoteLine : Poly.Runtime.IActionScoped
     }
     public long Qty { get; private set; }
     public decimal UnitPrice { get; private set; }
-    public Product? Product { get; private set; }
-    public Quote? Quote { get; private set; }
-    internal void AttachProduct(Product child)
+    public Crm.Product? Product { get; private set; }
+    public Crm.Quote? Quote { get; private set; }
+    internal void AttachProduct(Crm.Product child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Product = child;
     }
-    internal void AttachQuote(Quote child)
+    internal void AttachQuote(Crm.Quote child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Quote = child;
     }
-    internal static DomainResult<QuoteLine> Create(long? qty = default, decimal? unitPrice = default, Product? product = default, Quote? quote = default)
+    internal static DomainResult<QuoteLine> Create(long? qty = default, decimal? unitPrice = default, Crm.Product? product = default, Crm.Quote? quote = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -53,7 +53,7 @@ internal class QuoteLine : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<QuoteLine> __BodyOfCreate(long? qty, decimal? unitPrice, Product? product, Quote? quote)
+    private static DomainResult<QuoteLine> __BodyOfCreate(long? qty, decimal? unitPrice, Crm.Product? product, Crm.Quote? quote)
     {
         if (qty == null)
         {
@@ -117,7 +117,7 @@ internal class QuoteLine : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Qty = (long)__saved[0]!;
         this.UnitPrice = (decimal)__saved[1]!;
-        this.Product = (Product?)__saved[2];
-        this.Quote = (Quote?)__saved[3];
+        this.Product = (Crm.Product?)__saved[2];
+        this.Quote = (Crm.Quote?)__saved[3];
     }
 }

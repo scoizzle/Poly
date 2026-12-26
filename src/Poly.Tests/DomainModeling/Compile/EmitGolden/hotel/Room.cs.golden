@@ -21,7 +21,7 @@ internal class Room : Poly.Runtime.IActionScoped
     {
         this._staysView = this._stays.AsReadOnly();
     }
-    private Room(string number, long floor, decimal nightlyRate, long maxOccupancy, bool occupied, bool dirty, bool offline, Property? property, RoomType? roomType, IEnumerable<Reservation>? stays)
+    private Room(string number, long floor, decimal nightlyRate, long maxOccupancy, bool occupied, bool dirty, bool offline, Hotel.Property? property, Hotel.RoomType? roomType, IEnumerable<Reservation>? stays)
     {
         this.Number = number;
         this.Floor = floor;
@@ -43,19 +43,19 @@ internal class Room : Poly.Runtime.IActionScoped
     public bool Occupied { get; private set; }
     public bool Dirty { get; private set; }
     public bool Offline { get; private set; }
-    public Property? Property { get; private set; }
-    public RoomType? RoomType { get; private set; }
+    public Hotel.Property? Property { get; private set; }
+    public Hotel.RoomType? RoomType { get; private set; }
     public IReadOnlyList<Reservation> Stays
     {
         get => this._staysView;
     }
     public RoomStage CurrentStage { get; private set; }
-    internal void AttachProperty(Property child)
+    internal void AttachProperty(Hotel.Property child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Property = child;
     }
-    internal void AttachRoomType(RoomType child)
+    internal void AttachRoomType(Hotel.RoomType child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.RoomType = child;
@@ -225,7 +225,7 @@ internal class Room : Poly.Runtime.IActionScoped
         this.Dirty = true;
         return DomainResult.Success();
     }
-    internal static DomainResult<Room> Create(Poly.Runtime.IStoragePort db, string? number = default, long? floor = default, decimal? nightlyRate = default, long? maxOccupancy = default, bool? occupied = default, bool? dirty = default, bool? offline = default, Property? property = default, RoomType? roomType = default, IEnumerable<Reservation>? stays = default)
+    internal static DomainResult<Room> Create(Poly.Runtime.IStoragePort db, string? number = default, long? floor = default, decimal? nightlyRate = default, long? maxOccupancy = default, bool? occupied = default, bool? dirty = default, bool? offline = default, Hotel.Property? property = default, Hotel.RoomType? roomType = default, IEnumerable<Reservation>? stays = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -248,7 +248,7 @@ internal class Room : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Room> __BodyOfCreate(string? number, long? floor, decimal? nightlyRate, long? maxOccupancy, bool? occupied, bool? dirty, bool? offline, Property? property, RoomType? roomType, IEnumerable<Reservation>? stays, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Room> __BodyOfCreate(string? number, long? floor, decimal? nightlyRate, long? maxOccupancy, bool? occupied, bool? dirty, bool? offline, Hotel.Property? property, Hotel.RoomType? roomType, IEnumerable<Reservation>? stays, Poly.Runtime.IStoragePort db)
     {
         if (number == null)
         {
@@ -411,8 +411,8 @@ internal class Room : Poly.Runtime.IActionScoped
         this.Occupied = (bool)__saved[4]!;
         this.Dirty = (bool)__saved[5]!;
         this.Offline = (bool)__saved[6]!;
-        this.Property = (Property?)__saved[7];
-        this.RoomType = (RoomType?)__saved[8];
+        this.Property = (Hotel.Property?)__saved[7];
+        this.RoomType = (Hotel.RoomType?)__saved[8];
         this.CurrentStage = (RoomStage)__saved[9]!;
         this._stays.Clear();
         foreach (var __item10 in (List<Reservation>)__saved[10]!)

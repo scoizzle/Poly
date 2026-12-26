@@ -199,4 +199,7 @@ static Poly.Extensions.CSharp.CSharpScript.EvaluationResult.operator ==(Poly.Ext
 static Poly.Extensions.CSharp.CSharpEmit.RuntimeSource() -> string!
 static Poly.Extensions.CSharp.DomainSessionEmitExtensions.PrintScaffoldingWithout(this Poly.DomainModeling.Compile.DomainSession! session, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.AnalysisResult! analysis, Poly.DomainModeling.Compile.ArtifactCatalog! catalog, System.Collections.Generic.IReadOnlySet<string!>! excludedTypeNames) -> string!
 Poly.Extensions.CSharp.CSharpWriter.CSharpWriter(System.Func<string!, string!>! memberNameMap) -> void
+Poly.Extensions.CSharp.CSharpWriter.CSharpWriter(System.Func<string!, string!>! memberNameMap, string? typeNamespace) -> void
+Poly.Extensions.CSharp.CSharpWriter.CSharpWriter(System.Func<string!, string!>! memberNameMap, string? typeNamespace, System.Collections.Generic.IReadOnlySet<string!>? domainTypeNames) -> void
+static Poly.Extensions.CSharp.CSharpEmit.DomainTypeNames(Poly.DomainModeling.Ontology.Domain! domain) -> System.Collections.Generic.IReadOnlySet<string!>!
 static Poly.Extensions.CSharp.DomainSessionEmitExtensions.MemberNameMap(Poly.DomainModeling.Ontology.Domain! domain) -> System.Func<string!, string!>!

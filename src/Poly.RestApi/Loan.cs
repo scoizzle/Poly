@@ -23,7 +23,7 @@ internal class Loan : Poly.Runtime.IActionScoped
     private bool __deferringStageNotifications;
     private int _notifyDepth;
     private Loan() { }
-    private Loan(DateTime dueDate, DateTime? returnedAt, long timesRenewed, Book? book, Patron? borrower)
+    private Loan(DateTime dueDate, DateTime? returnedAt, long timesRenewed, Library.Book? book, Patron? borrower)
     {
         this.DueDate = dueDate;
         this.ReturnedAt = returnedAt;
@@ -37,10 +37,10 @@ internal class Loan : Poly.Runtime.IActionScoped
     public DateTime DueDate { get; private set; }
     public DateTime? ReturnedAt { get; private set; }
     public long TimesRenewed { get; private set; }
-    public Book? Book { get; private set; }
+    public Library.Book? Book { get; private set; }
     public Patron? Borrower { get; private set; }
     public LoanStage CurrentStage { get; private set; }
-    internal void AttachBook(Book child)
+    internal void AttachBook(Library.Book child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Book = child;
@@ -305,7 +305,7 @@ internal class Loan : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Loan> Create(DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Book? book = default, Patron? borrower = default)
+    internal static DomainResult<Loan> Create(DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Library.Book? book = default, Patron? borrower = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -328,7 +328,7 @@ internal class Loan : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Loan> __BodyOfCreate(DateTime? dueDate, DateTime? returnedAt, long? timesRenewed, Book? book, Patron? borrower)
+    private static DomainResult<Loan> __BodyOfCreate(DateTime? dueDate, DateTime? returnedAt, long? timesRenewed, Library.Book? book, Patron? borrower)
     {
         var __dueDate = (dueDate == null ? DateTime.UtcNow : (DateTime)dueDate);
         var __timesRenewed = (timesRenewed == null ? 0L : (long)timesRenewed);
@@ -398,7 +398,7 @@ internal class Loan : Poly.Runtime.IActionScoped
         this.DueDate = (DateTime)__saved[2]!;
         this.ReturnedAt = (DateTime?)__saved[3];
         this.TimesRenewed = (long)__saved[4]!;
-        this.Book = (Book?)__saved[5];
+        this.Book = (Library.Book?)__saved[5];
         this.Borrower = (Patron?)__saved[6];
         this.CurrentStage = (LoanStage)__saved[7]!;
         if (__saved[8] == null)

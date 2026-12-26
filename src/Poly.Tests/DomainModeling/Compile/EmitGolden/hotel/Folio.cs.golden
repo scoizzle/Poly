@@ -15,16 +15,16 @@ internal enum FolioStage
 internal class Folio : Poly.Runtime.IActionScoped
 {
     private Folio() { }
-    private Folio(decimal balance, Reservation? reservation)
+    private Folio(decimal balance, Hotel.Reservation? reservation)
     {
         this.Balance = balance;
         this.Reservation = reservation;
         this.CurrentStage = FolioStage.Open;
     }
     public decimal Balance { get; private set; }
-    public Reservation? Reservation { get; private set; }
+    public Hotel.Reservation? Reservation { get; private set; }
     public FolioStage CurrentStage { get; private set; }
-    internal void AttachReservation(Reservation child)
+    internal void AttachReservation(Hotel.Reservation child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Reservation = child;
@@ -226,7 +226,7 @@ internal class Folio : Poly.Runtime.IActionScoped
         var result = this.__ResultOfIsSettled();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Folio> Create(decimal? balance = default, Reservation? reservation = default)
+    internal static DomainResult<Folio> Create(decimal? balance = default, Hotel.Reservation? reservation = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -249,7 +249,7 @@ internal class Folio : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Folio> __BodyOfCreate(decimal? balance, Reservation? reservation)
+    private static DomainResult<Folio> __BodyOfCreate(decimal? balance, Hotel.Reservation? reservation)
     {
         var __balance = (balance == null ? 0m : (decimal)balance);
         if (__balance < 0m)
@@ -285,7 +285,7 @@ internal class Folio : Poly.Runtime.IActionScoped
     {
         var __saved = (object?[])state;
         this.Balance = (decimal)__saved[0]!;
-        this.Reservation = (Reservation?)__saved[1];
+        this.Reservation = (Hotel.Reservation?)__saved[1];
         this.CurrentStage = (FolioStage)__saved[2]!;
     }
 }

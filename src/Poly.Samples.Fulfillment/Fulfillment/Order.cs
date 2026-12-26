@@ -19,7 +19,7 @@ public class Order : Poly.Runtime.IActionScoped
 {
     private List<OrderLine> _lines = new List<OrderLine>();
     private readonly IReadOnlyList<OrderLine> _linesView;
-    private Order(string reference, ServiceLevel level, string? tracking, Customer? customer, IEnumerable<OrderLine>? lines)
+    private Order(string reference, ServiceLevel level, string? tracking, Fulfillment.Customer? customer, IEnumerable<OrderLine>? lines)
     {
         this.Reference = reference;
         this.Level = level;
@@ -36,13 +36,13 @@ public class Order : Poly.Runtime.IActionScoped
     public decimal Shipping { get; private set; }
     public decimal Total { get; private set; }
     public string? Tracking { get; private set; }
-    public Customer? Customer { get; private set; }
+    public Fulfillment.Customer? Customer { get; private set; }
     public IReadOnlyList<OrderLine> Lines
     {
         get => this._linesView;
     }
     public OrderStage CurrentStage { get; private set; }
-    internal void AttachCustomer(Customer child)
+    internal void AttachCustomer(Fulfillment.Customer child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Customer = child;
@@ -805,7 +805,7 @@ public class Order : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    public static DomainResult<Order> Create(string? reference = default, ServiceLevel? level = default, string? tracking = default, Customer? customer = default, IEnumerable<OrderLine>? lines = default)
+    public static DomainResult<Order> Create(string? reference = default, ServiceLevel? level = default, string? tracking = default, Fulfillment.Customer? customer = default, IEnumerable<OrderLine>? lines = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -828,7 +828,7 @@ public class Order : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Order> __BodyOfCreate(string? reference, ServiceLevel? level, string? tracking, Customer? customer, IEnumerable<OrderLine>? lines)
+    private static DomainResult<Order> __BodyOfCreate(string? reference, ServiceLevel? level, string? tracking, Fulfillment.Customer? customer, IEnumerable<OrderLine>? lines)
     {
         if (reference == null)
         {
@@ -958,7 +958,7 @@ public class Order : Poly.Runtime.IActionScoped
         this.Shipping = (decimal)__saved[4]!;
         this.Total = (decimal)__saved[5]!;
         this.Tracking = (string?)__saved[6];
-        this.Customer = (Customer?)__saved[7];
+        this.Customer = (Fulfillment.Customer?)__saved[7];
         this.CurrentStage = (OrderStage)__saved[8]!;
         this._lines.Clear();
         foreach (var __item9 in (List<OrderLine>)__saved[9]!)

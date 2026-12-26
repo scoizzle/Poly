@@ -18,7 +18,7 @@ internal enum VisitStage
 internal class Visit : Poly.Runtime.IActionScoped
 {
     private Visit() { }
-    private Visit(string reason, VisitState state, Patient? patient, Doctor? primaryDoctor)
+    private Visit(string reason, VisitState state, Clinic.Patient? patient, Doctor? primaryDoctor)
     {
         this.Reason = reason;
         this.State = state;
@@ -28,10 +28,10 @@ internal class Visit : Poly.Runtime.IActionScoped
     }
     public string Reason { get; private set; } = default!;
     public VisitState State { get; private set; }
-    public Patient? Patient { get; private set; }
+    public Clinic.Patient? Patient { get; private set; }
     public Doctor? PrimaryDoctor { get; private set; }
     public VisitStage CurrentStage { get; private set; }
-    internal void AttachPatient(Patient child)
+    internal void AttachPatient(Clinic.Patient child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Patient = child;
@@ -104,7 +104,7 @@ internal class Visit : Poly.Runtime.IActionScoped
         this.State = VisitState.CheckedIn;
         return DomainResult.Success();
     }
-    internal static DomainResult<Visit> Create(string? reason = default, VisitState? state = default, Patient? patient = default, Doctor? primaryDoctor = default)
+    internal static DomainResult<Visit> Create(string? reason = default, VisitState? state = default, Clinic.Patient? patient = default, Doctor? primaryDoctor = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -127,7 +127,7 @@ internal class Visit : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Visit> __BodyOfCreate(string? reason, VisitState? state, Patient? patient, Doctor? primaryDoctor)
+    private static DomainResult<Visit> __BodyOfCreate(string? reason, VisitState? state, Clinic.Patient? patient, Doctor? primaryDoctor)
     {
         if (reason == null)
         {
@@ -184,7 +184,7 @@ internal class Visit : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Reason = (string)__saved[0]!;
         this.State = (VisitState)__saved[1]!;
-        this.Patient = (Patient?)__saved[2];
+        this.Patient = (Clinic.Patient?)__saved[2];
         this.PrimaryDoctor = (Doctor?)__saved[3];
         this.CurrentStage = (VisitStage)__saved[4]!;
     }

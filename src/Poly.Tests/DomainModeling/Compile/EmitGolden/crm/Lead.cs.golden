@@ -16,7 +16,7 @@ internal enum LeadStage
 internal class Lead : Poly.Runtime.IActionScoped
 {
     private Lead() { }
-    private Lead(string name, string email, string company, Account? account)
+    private Lead(string name, string email, string company, Crm.Account? account)
     {
         this.Name = name;
         this.Email = email;
@@ -27,9 +27,9 @@ internal class Lead : Poly.Runtime.IActionScoped
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
     public string Company { get; private set; } = default!;
-    public Account? Account { get; private set; }
+    public Crm.Account? Account { get; private set; }
     public LeadStage CurrentStage { get; private set; }
-    internal void AttachAccount(Account child)
+    internal void AttachAccount(Crm.Account child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Account = child;
@@ -117,7 +117,7 @@ internal class Lead : Poly.Runtime.IActionScoped
         var result = this.__ResultOfHasAccount();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Lead> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, string? company = default, Account? account = default)
+    internal static DomainResult<Lead> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, string? company = default, Crm.Account? account = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -140,7 +140,7 @@ internal class Lead : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Lead> __BodyOfCreate(string? name, string? email, string? company, Account? account, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Lead> __BodyOfCreate(string? name, string? email, string? company, Crm.Account? account, Poly.Runtime.IStoragePort db)
     {
         if (name == null)
         {
@@ -198,7 +198,7 @@ internal class Lead : Poly.Runtime.IActionScoped
         this.Name = (string)__saved[0]!;
         this.Email = (string)__saved[1]!;
         this.Company = (string)__saved[2]!;
-        this.Account = (Account?)__saved[3];
+        this.Account = (Crm.Account?)__saved[3];
         this.CurrentStage = (LeadStage)__saved[4]!;
     }
     public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Lead", "Email", email);

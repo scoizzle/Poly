@@ -9,24 +9,24 @@ namespace Crm;
 internal class CampaignMember : Poly.Runtime.IActionScoped
 {
     private CampaignMember() { }
-    private CampaignMember(Contact? contact, Campaign? campaign)
+    private CampaignMember(Crm.Contact? contact, Crm.Campaign? campaign)
     {
         this.Contact = contact;
         this.Campaign = campaign;
     }
-    public Contact? Contact { get; private set; }
-    public Campaign? Campaign { get; private set; }
-    internal void AttachContact(Contact child)
+    public Crm.Contact? Contact { get; private set; }
+    public Crm.Campaign? Campaign { get; private set; }
+    internal void AttachContact(Crm.Contact child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Contact = child;
     }
-    internal void AttachCampaign(Campaign child)
+    internal void AttachCampaign(Crm.Campaign child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Campaign = child;
     }
-    internal static DomainResult<CampaignMember> Create(Contact? contact = default, Campaign? campaign = default)
+    internal static DomainResult<CampaignMember> Create(Crm.Contact? contact = default, Crm.Campaign? campaign = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -49,7 +49,7 @@ internal class CampaignMember : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<CampaignMember> __BodyOfCreate(Contact? contact, Campaign? campaign)
+    private static DomainResult<CampaignMember> __BodyOfCreate(Crm.Contact? contact, Crm.Campaign? campaign)
     {
         if (contact == null)
         {
@@ -83,7 +83,7 @@ internal class CampaignMember : Poly.Runtime.IActionScoped
     public void __Restore(object state)
     {
         var __saved = (object?[])state;
-        this.Contact = (Contact?)__saved[0];
-        this.Campaign = (Campaign?)__saved[1];
+        this.Contact = (Crm.Contact?)__saved[0];
+        this.Campaign = (Crm.Campaign?)__saved[1];
     }
 }

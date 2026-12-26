@@ -20,14 +20,14 @@ internal enum ReservationStage
 
 internal class Reservation : Poly.Runtime.IActionScoped
 {
-    private List<Room>? _roomStaysInHouseSubscribers;
-    private List<Room>? _roomStaysDepartedSubscribers;
-    private List<Room>? _roomStaysCancelledSubscribers;
-    private List<Room>? _roomStaysNoShowSubscribers;
-    private List<Guest>? _guestReservationsDepartedSubscribers;
+    private List<Hotel.Room>? _roomStaysInHouseSubscribers;
+    private List<Hotel.Room>? _roomStaysDepartedSubscribers;
+    private List<Hotel.Room>? _roomStaysCancelledSubscribers;
+    private List<Hotel.Room>? _roomStaysNoShowSubscribers;
+    private List<Hotel.Guest>? _guestReservationsDepartedSubscribers;
     private int _notifyDepth;
     private Reservation() { }
-    private Reservation(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Folio? folio, Guest? guest, Room? room)
+    private Reservation(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Folio? folio, Hotel.Guest? guest, Hotel.Room? room)
     {
         this.PartySize = partySize;
         this.Nights = nights;
@@ -46,11 +46,11 @@ internal class Reservation : Poly.Runtime.IActionScoped
     public long MaxOccupancy { get; private set; }
     public DateOnly CheckInDate { get; private set; }
     public DateOnly CheckOutDate { get; private set; }
-    public Folio? Folio { get; private set; }
-    public Guest? Guest { get; private set; }
-    public Room? Room { get; private set; }
+    public Hotel.Folio? Folio { get; private set; }
+    public Hotel.Guest? Guest { get; private set; }
+    public Hotel.Room? Room { get; private set; }
     public ReservationStage CurrentStage { get; private set; }
-    internal DomainResult<Folio> CreateFolio(decimal? balance = default)
+    internal DomainResult<Hotel.Folio> CreateFolio(decimal? balance = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -74,28 +74,28 @@ internal class Reservation : Poly.Runtime.IActionScoped
             }
         }
     }
-    private DomainResult<Folio> __BodyOfCreateFolio(decimal? balance)
+    private DomainResult<Hotel.Folio> __BodyOfCreateFolio(decimal? balance)
     {
-        var __folioResult = Folio.Create(balance, this);
+        var __folioResult = Hotel.Folio.Create(balance, this);
         if (!__folioResult.IsSuccess)
         {
-            return DomainResult<Folio>.Failure(__folioResult.Error!);
+            return DomainResult<Hotel.Folio>.Failure(__folioResult.Error!);
         }
         var __folio = __folioResult.Value;
         this.Folio = __folio;
-        return DomainResult<Folio>.Success(__folio);
+        return DomainResult<Hotel.Folio>.Success(__folio);
     }
-    internal void AttachFolio(Folio child)
+    internal void AttachFolio(Hotel.Folio child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Folio = child;
     }
-    internal void AttachGuest(Guest child)
+    internal void AttachGuest(Hotel.Guest child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Guest = child;
     }
-    internal void AttachRoom(Room child)
+    internal void AttachRoom(Hotel.Room child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Room = child;
@@ -431,12 +431,12 @@ internal class Reservation : Poly.Runtime.IActionScoped
         var result = this.__ResultOfHasFolio();
         return result.IsSuccess && result.Value;
     }
-    internal void RegisterRoomStaysInHouseSubscriber(Room subscriber)
+    internal void RegisterRoomStaysInHouseSubscriber(Hotel.Room subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._roomStaysInHouseSubscribers == null)
         {
-            this._roomStaysInHouseSubscribers = new List<Room>();
+            this._roomStaysInHouseSubscribers = new List<Hotel.Room>();
         }
         foreach (var __existing in this._roomStaysInHouseSubscribers)
         {
@@ -447,12 +447,12 @@ internal class Reservation : Poly.Runtime.IActionScoped
         }
         this._roomStaysInHouseSubscribers.Add(subscriber);
     }
-    internal void RegisterRoomStaysDepartedSubscriber(Room subscriber)
+    internal void RegisterRoomStaysDepartedSubscriber(Hotel.Room subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._roomStaysDepartedSubscribers == null)
         {
-            this._roomStaysDepartedSubscribers = new List<Room>();
+            this._roomStaysDepartedSubscribers = new List<Hotel.Room>();
         }
         foreach (var __existing in this._roomStaysDepartedSubscribers)
         {
@@ -463,12 +463,12 @@ internal class Reservation : Poly.Runtime.IActionScoped
         }
         this._roomStaysDepartedSubscribers.Add(subscriber);
     }
-    internal void RegisterRoomStaysCancelledSubscriber(Room subscriber)
+    internal void RegisterRoomStaysCancelledSubscriber(Hotel.Room subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._roomStaysCancelledSubscribers == null)
         {
-            this._roomStaysCancelledSubscribers = new List<Room>();
+            this._roomStaysCancelledSubscribers = new List<Hotel.Room>();
         }
         foreach (var __existing in this._roomStaysCancelledSubscribers)
         {
@@ -479,12 +479,12 @@ internal class Reservation : Poly.Runtime.IActionScoped
         }
         this._roomStaysCancelledSubscribers.Add(subscriber);
     }
-    internal void RegisterRoomStaysNoShowSubscriber(Room subscriber)
+    internal void RegisterRoomStaysNoShowSubscriber(Hotel.Room subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._roomStaysNoShowSubscribers == null)
         {
-            this._roomStaysNoShowSubscribers = new List<Room>();
+            this._roomStaysNoShowSubscribers = new List<Hotel.Room>();
         }
         foreach (var __existing in this._roomStaysNoShowSubscribers)
         {
@@ -495,12 +495,12 @@ internal class Reservation : Poly.Runtime.IActionScoped
         }
         this._roomStaysNoShowSubscribers.Add(subscriber);
     }
-    internal void RegisterGuestReservationsDepartedSubscriber(Guest subscriber)
+    internal void RegisterGuestReservationsDepartedSubscriber(Hotel.Guest subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
         if (this._guestReservationsDepartedSubscribers == null)
         {
-            this._guestReservationsDepartedSubscribers = new List<Guest>();
+            this._guestReservationsDepartedSubscribers = new List<Hotel.Guest>();
         }
         foreach (var __existing in this._guestReservationsDepartedSubscribers)
         {
@@ -604,7 +604,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Reservation> Create(long? partySize = default, long? nights = default, decimal? nightlyRate = default, long? maxOccupancy = default, DateOnly? checkInDate = default, DateOnly? checkOutDate = default, Folio? folio = default, Guest? guest = default, Room? room = default)
+    internal static DomainResult<Reservation> Create(long? partySize = default, long? nights = default, decimal? nightlyRate = default, long? maxOccupancy = default, DateOnly? checkInDate = default, DateOnly? checkOutDate = default, Hotel.Folio? folio = default, Hotel.Guest? guest = default, Hotel.Room? room = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -627,7 +627,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Reservation> __BodyOfCreate(long? partySize, long? nights, decimal? nightlyRate, long? maxOccupancy, DateOnly? checkInDate, DateOnly? checkOutDate, Folio? folio, Guest? guest, Room? room)
+    private static DomainResult<Reservation> __BodyOfCreate(long? partySize, long? nights, decimal? nightlyRate, long? maxOccupancy, DateOnly? checkInDate, DateOnly? checkOutDate, Hotel.Folio? folio, Hotel.Guest? guest, Hotel.Room? room)
     {
         if (partySize == null)
         {
@@ -751,11 +751,11 @@ internal class Reservation : Poly.Runtime.IActionScoped
         __state[7] = this.Guest;
         __state[8] = this.Room;
         __state[9] = this.CurrentStage;
-        __state[10] = (this._roomStaysInHouseSubscribers == null ? null : new List<Room>(this._roomStaysInHouseSubscribers));
-        __state[11] = (this._roomStaysDepartedSubscribers == null ? null : new List<Room>(this._roomStaysDepartedSubscribers));
-        __state[12] = (this._roomStaysCancelledSubscribers == null ? null : new List<Room>(this._roomStaysCancelledSubscribers));
-        __state[13] = (this._roomStaysNoShowSubscribers == null ? null : new List<Room>(this._roomStaysNoShowSubscribers));
-        __state[14] = (this._guestReservationsDepartedSubscribers == null ? null : new List<Guest>(this._guestReservationsDepartedSubscribers));
+        __state[10] = (this._roomStaysInHouseSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysInHouseSubscribers));
+        __state[11] = (this._roomStaysDepartedSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysDepartedSubscribers));
+        __state[12] = (this._roomStaysCancelledSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysCancelledSubscribers));
+        __state[13] = (this._roomStaysNoShowSubscribers == null ? null : new List<Hotel.Room>(this._roomStaysNoShowSubscribers));
+        __state[14] = (this._guestReservationsDepartedSubscribers == null ? null : new List<Hotel.Guest>(this._guestReservationsDepartedSubscribers));
         __state[15] = this._notifyDepth;
         return __state;
     }
@@ -768,9 +768,9 @@ internal class Reservation : Poly.Runtime.IActionScoped
         this.MaxOccupancy = (long)__saved[3]!;
         this.CheckInDate = (DateOnly)__saved[4]!;
         this.CheckOutDate = (DateOnly)__saved[5]!;
-        this.Folio = (Folio?)__saved[6];
-        this.Guest = (Guest?)__saved[7];
-        this.Room = (Room?)__saved[8];
+        this.Folio = (Hotel.Folio?)__saved[6];
+        this.Guest = (Hotel.Guest?)__saved[7];
+        this.Room = (Hotel.Room?)__saved[8];
         this.CurrentStage = (ReservationStage)__saved[9]!;
         if (__saved[10] == null)
         {
@@ -780,10 +780,10 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (this._roomStaysInHouseSubscribers == null)
             {
-                this._roomStaysInHouseSubscribers = new List<Room>();
+                this._roomStaysInHouseSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysInHouseSubscribers.Clear();
-            foreach (var __item10 in (List<Room>)__saved[10]!)
+            foreach (var __item10 in (List<Hotel.Room>)__saved[10]!)
             {
                 this._roomStaysInHouseSubscribers.Add(__item10);
             }
@@ -796,10 +796,10 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (this._roomStaysDepartedSubscribers == null)
             {
-                this._roomStaysDepartedSubscribers = new List<Room>();
+                this._roomStaysDepartedSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysDepartedSubscribers.Clear();
-            foreach (var __item11 in (List<Room>)__saved[11]!)
+            foreach (var __item11 in (List<Hotel.Room>)__saved[11]!)
             {
                 this._roomStaysDepartedSubscribers.Add(__item11);
             }
@@ -812,10 +812,10 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (this._roomStaysCancelledSubscribers == null)
             {
-                this._roomStaysCancelledSubscribers = new List<Room>();
+                this._roomStaysCancelledSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysCancelledSubscribers.Clear();
-            foreach (var __item12 in (List<Room>)__saved[12]!)
+            foreach (var __item12 in (List<Hotel.Room>)__saved[12]!)
             {
                 this._roomStaysCancelledSubscribers.Add(__item12);
             }
@@ -828,10 +828,10 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (this._roomStaysNoShowSubscribers == null)
             {
-                this._roomStaysNoShowSubscribers = new List<Room>();
+                this._roomStaysNoShowSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysNoShowSubscribers.Clear();
-            foreach (var __item13 in (List<Room>)__saved[13]!)
+            foreach (var __item13 in (List<Hotel.Room>)__saved[13]!)
             {
                 this._roomStaysNoShowSubscribers.Add(__item13);
             }
@@ -844,10 +844,10 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (this._guestReservationsDepartedSubscribers == null)
             {
-                this._guestReservationsDepartedSubscribers = new List<Guest>();
+                this._guestReservationsDepartedSubscribers = new List<Hotel.Guest>();
             }
             this._guestReservationsDepartedSubscribers.Clear();
-            foreach (var __item14 in (List<Guest>)__saved[14]!)
+            foreach (var __item14 in (List<Hotel.Guest>)__saved[14]!)
             {
                 this._guestReservationsDepartedSubscribers.Add(__item14);
             }

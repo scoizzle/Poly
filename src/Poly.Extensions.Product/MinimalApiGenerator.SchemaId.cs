@@ -29,7 +29,10 @@ public sealed partial class MinimalApiGenerator {
         var onModelCreating = context.Types.OfType<TypeDefinitionNode>().Single().Methods!
             .Single(m => string.Equals(m.Name, "OnModelCreating", StringComparison.Ordinal));
         var input = new StringBuilder("poly-schema-id/1\n")
-            .Append(new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(_domain)).Write(onModelCreating.Body!)).Append('\n');
+            .Append(new CSharpWriter(
+                    DomainSessionEmitExtensions.MemberNameMap(_domain), CSharpEmit.CSharpNamespace(_domain),
+                    CSharpEmit.DomainTypeNames(_domain))
+                .Write(onModelCreating.Body!)).Append('\n');
         foreach (var store in _storageModel.Entities) {
             foreach (var column in store.Columns)
                 input.Append($"column {store.Name}.{column.ColumnName} {column.ClrTypeName} required={column.IsRequired}\n");

@@ -21,7 +21,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     {
         this._sectionsView = this._sections.AsReadOnly();
     }
-    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Property? property, IEnumerable<Section>? sections)
+    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property? property, IEnumerable<Section>? sections)
     {
         this.Name = name;
         this.Capacity = capacity;
@@ -40,13 +40,13 @@ internal class Hall : Poly.Runtime.IActionScoped
     public bool Occupied { get; private set; }
     public bool Offline { get; private set; }
     public long BusySections { get; private set; }
-    public Property? Property { get; private set; }
+    public Hotel.Property? Property { get; private set; }
     public IReadOnlyList<Section> Sections
     {
         get => this._sectionsView;
     }
     public HallStage CurrentStage { get; private set; }
-    internal void AttachProperty(Property child)
+    internal void AttachProperty(Hotel.Property child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Property = child;
@@ -338,7 +338,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         var result = this.__ResultOfIsOccupied();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Hall> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default, Property? property = default, IEnumerable<Section>? sections = default)
+    internal static DomainResult<Hall> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default, Hotel.Property? property = default, IEnumerable<Section>? sections = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -361,7 +361,7 @@ internal class Hall : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Hall> __BodyOfCreate(string? name, long? capacity, decimal? dayRate, bool? occupied, bool? offline, long? busySections, Property? property, IEnumerable<Section>? sections)
+    private static DomainResult<Hall> __BodyOfCreate(string? name, long? capacity, decimal? dayRate, bool? occupied, bool? offline, long? busySections, Hotel.Property? property, IEnumerable<Section>? sections)
     {
         if (name == null)
         {
@@ -466,7 +466,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         this.Occupied = (bool)__saved[3]!;
         this.Offline = (bool)__saved[4]!;
         this.BusySections = (long)__saved[5]!;
-        this.Property = (Property?)__saved[6];
+        this.Property = (Hotel.Property?)__saved[6];
         this.CurrentStage = (HallStage)__saved[7]!;
         this._sections.Clear();
         foreach (var __item8 in (List<Section>)__saved[8]!)

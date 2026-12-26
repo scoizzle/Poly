@@ -24,7 +24,7 @@ internal class Order : Poly.Runtime.IActionScoped
     {
         this._itemsView = this._items.AsReadOnly();
     }
-    private Order(decimal total, decimal discount, OrderState state, Customer? customer, IEnumerable<OrderItem>? items, string cancelReason)
+    private Order(decimal total, decimal discount, OrderState state, Logistics.Customer? customer, IEnumerable<OrderItem>? items, string cancelReason)
     {
         this.Total = total;
         this.Discount = discount;
@@ -39,13 +39,13 @@ internal class Order : Poly.Runtime.IActionScoped
     public decimal Discount { get; private set; }
     public OrderState State { get; private set; }
     public string CancelReason { get; private set; } = default!;
-    public Customer? Customer { get; private set; }
+    public Logistics.Customer? Customer { get; private set; }
     public IReadOnlyList<OrderItem> Items
     {
         get => this._itemsView;
     }
     public OrderStage CurrentStage { get; private set; }
-    internal void AttachCustomer(Customer child)
+    internal void AttachCustomer(Logistics.Customer child)
     {
         Poly.Runtime.ActionScope.Touch(this);
         this.Customer = child;
@@ -209,7 +209,7 @@ internal class Order : Poly.Runtime.IActionScoped
         var result = this.__ResultOfIsPaid();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Order> Create(decimal? total = default, decimal? discount = default, OrderState? state = default, Customer? customer = default, IEnumerable<OrderItem>? items = default, string? cancelReason = default)
+    internal static DomainResult<Order> Create(decimal? total = default, decimal? discount = default, OrderState? state = default, Logistics.Customer? customer = default, IEnumerable<OrderItem>? items = default, string? cancelReason = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
         var __done = false;
@@ -232,7 +232,7 @@ internal class Order : Poly.Runtime.IActionScoped
             }
         }
     }
-    private static DomainResult<Order> __BodyOfCreate(decimal? total, decimal? discount, OrderState? state, Customer? customer, IEnumerable<OrderItem>? items, string? cancelReason)
+    private static DomainResult<Order> __BodyOfCreate(decimal? total, decimal? discount, OrderState? state, Logistics.Customer? customer, IEnumerable<OrderItem>? items, string? cancelReason)
     {
         if (total == null)
         {
@@ -331,7 +331,7 @@ internal class Order : Poly.Runtime.IActionScoped
         this.Discount = (decimal)__saved[1]!;
         this.State = (OrderState)__saved[2]!;
         this.CancelReason = (string)__saved[3]!;
-        this.Customer = (Customer?)__saved[4];
+        this.Customer = (Logistics.Customer?)__saved[4];
         this.CurrentStage = (OrderStage)__saved[5]!;
         this._items.Clear();
         foreach (var __item6 in (List<OrderItem>)__saved[6]!)

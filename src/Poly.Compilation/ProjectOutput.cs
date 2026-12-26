@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 
@@ -117,6 +118,16 @@ public sealed class ProjectOutput {
         var outputs = (files ?? [.. unit.Files.Select(file => new OutputFile(ContributedFile.Type, file.FileName, file.Source))]).ToList();
         if (workspace is not null) {
             outputs.RemoveAll(output => string.Equals(output.Name, "Poly.Runtime.cs", StringComparison.Ordinal));
+            if (workspace.ContractAliases.Count > 0 && unit.Domain is { } aliasDomain) {
+                var domainNamespace = CSharpEmit.CSharpNamespace(aliasDomain);
+                for (var index = 0; index < outputs.Count; index++) {
+                    if (!outputs[index].Name.EndsWith(".cs", StringComparison.Ordinal))
+                        continue;
+                    var rewritten = RewriteContractAliases(outputs[index].Text, domainNamespace, workspace.ContractAliases);
+                    if (!string.Equals(rewritten, outputs[index].Text, StringComparison.Ordinal))
+                        outputs[index] = outputs[index] with { Text = rewritten };
+                }
+            }
             if (workspace.ContractOwnedTypeNames.Count > 0) {
                 var typesIndex = outputs.FindIndex(output =>
                     string.Equals(output.Name, "Poly.Types.cs", StringComparison.Ordinal));
@@ -166,6 +177,93 @@ public sealed class ProjectOutput {
             return new ProjectOutputRefusal($"'{link}' is a link, and writing through it would change a file outside the build. Remove it and build again.");
         return new ProjectOutput(directory, projectFile, session, writes, removed);
     }
+
+    /// <summary>
+    /// Rewrites a shadow-qualified contract-owned type (<c>Domain.Namespace.Type</c>, or its
+    /// <c>global::</c> form) to the workspace alias target that declares it (<c>global::Poly.Generated.…</c>),
+    /// leaving string literals, character literals and comments untouched.
+    /// </summary>
+    private static string RewriteContractAliases(
+        string source, string domainNamespace, IReadOnlyDictionary<string, string> aliases) {
+        var qualified = aliases
+            .Select(pair => (Key: domainNamespace + "." + pair.Key, pair.Value))
+            .OrderByDescending(pair => pair.Key.Length)
+            .ToArray();
+        var sb = new StringBuilder(source.Length);
+        var index = 0;
+        while (index < source.Length) {
+            var c = source[index];
+            if (c == '/' && index + 1 < source.Length && source[index + 1] == '/') {
+                var end = source.IndexOf('\n', index);
+                end = end < 0 ? source.Length : end;
+                sb.Append(source, index, end - index);
+                index = end;
+                continue;
+            }
+            if (c == '/' && index + 1 < source.Length && source[index + 1] == '*') {
+                var end = source.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                end = end < 0 ? source.Length : end + 2;
+                sb.Append(source, index, end - index);
+                index = end;
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                var verbatim = c == '"' && index > 0 && source[index - 1] == '@';
+                sb.Append(c);
+                index++;
+                while (index < source.Length) {
+                    var current = source[index++];
+                    sb.Append(current);
+                    if (verbatim && current == '"') {
+                        if (index < source.Length && source[index] == '"') {
+                            sb.Append(source[index++]);
+                            continue;
+                        }
+                        break;
+                    }
+                    if (!verbatim && current == '\\' && index < source.Length) {
+                        sb.Append(source[index++]);
+                        continue;
+                    }
+                    if (!verbatim && current == c)
+                        break;
+                }
+                continue;
+            }
+            var isIdentifierStart = char.IsLetter(c) || c == '_';
+            var previous = index > 0 ? source[index - 1] : '\0';
+            if (isIdentifierStart && !(char.IsLetterOrDigit(previous) || previous == '_' || previous == '.')) {
+                var matched = false;
+                foreach (var (key, target) in qualified) {
+                    var globalKey = "global::" + key;
+                    if (StartsWithAt(source, index, globalKey) && IsBoundary(source, index + globalKey.Length)) {
+                        sb.Append(target);
+                        index += globalKey.Length;
+                        matched = true;
+                        break;
+                    }
+                    if (StartsWithAt(source, index, key) && IsBoundary(source, index + key.Length)) {
+                        sb.Append(target);
+                        index += key.Length;
+                        matched = true;
+                        break;
+                    }
+                }
+                if (matched)
+                    continue;
+            }
+            sb.Append(c);
+            index++;
+        }
+        return sb.ToString();
+    }
+
+    private static bool StartsWithAt(string text, int index, string value) =>
+        index + value.Length <= text.Length
+        && string.CompareOrdinal(text, index, value, 0, value.Length) == 0;
+
+    private static bool IsBoundary(string text, int index) =>
+        index >= text.Length || !(char.IsLetterOrDigit(text[index]) || text[index] == '_');
 
     /// <summary>
     /// Removes <see cref="RemovedFiles"/>, then writes every file. In that order, because on a

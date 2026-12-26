@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Effects;
 
@@ -23,21 +24,25 @@ internal sealed class ConcurrencyDependencyFacts {
 
     private readonly IReadOnlyDictionary<string, IReadOnlySet<string>> _guardedCollections;
     private readonly IReadOnlyDictionary<(string Child, string Property), IReadOnlyList<OwnerDependency>> _watchedChildProperties;
+    private readonly IReadOnlyDictionary<string, IReadOnlySet<string>> _mutableProperties;
     private Domain? _domain;
 
     internal sealed record OwnerDependency(string OwnerEntity, string OwnerNavigation, bool Required);
 
     private ConcurrencyDependencyFacts(
         IReadOnlyDictionary<string, IReadOnlySet<string>> guardedCollections,
-        IReadOnlyDictionary<(string Child, string Property), IReadOnlyList<OwnerDependency>> watchedChildProperties) {
+        IReadOnlyDictionary<(string Child, string Property), IReadOnlyList<OwnerDependency>> watchedChildProperties,
+        IReadOnlyDictionary<string, IReadOnlySet<string>> mutableProperties) {
         _guardedCollections = guardedCollections;
         _watchedChildProperties = watchedChildProperties;
+        _mutableProperties = mutableProperties;
     }
 
     private ConcurrencyDependencyFacts(Domain domain,
         IReadOnlyDictionary<string, IReadOnlySet<string>> guardedCollections,
-        IReadOnlyDictionary<(string Child, string Property), IReadOnlyList<OwnerDependency>> watchedChildProperties)
-        : this(guardedCollections, watchedChildProperties) {
+        IReadOnlyDictionary<(string Child, string Property), IReadOnlyList<OwnerDependency>> watchedChildProperties,
+        IReadOnlyDictionary<string, IReadOnlySet<string>> mutableProperties)
+        : this(guardedCollections, watchedChildProperties, mutableProperties) {
         _domain = domain;
     }
 
@@ -199,6 +204,123 @@ internal sealed class ConcurrencyDependencyFacts {
 
     private Entity? EntityFor(string name) => _domain!.Types.OfType<Entity>()
         .FirstOrDefault(entity => string.Equals(entity.Name, name, StringComparison.Ordinal));
+
+    /// <summary>True when <paramref name="expression"/> reads a property some effect of
+    /// <paramref name="entity"/> assigns, or a collection navigation (appendable state). Immutable
+    /// construction inputs and singular links do not make a guard depend on mutable state.</summary>
+    internal bool ExpressionReadsMutableState(
+        Entity entity, DomainExpression expression, HashSet<(string Entity, string Policy)>? visiting = null) {
+        switch (expression) {
+            case AnyExpr or AllExpr or NoneExpr or CountExpr or SumExpr or Exists or NotExists:
+                return true;
+            case RelationshipNavigation:
+                return false;
+            case PropertyAccess property:
+                if (_mutableProperties.TryGetValue(entity.Name, out var mutable)
+                    && mutable.Contains(property.Name))
+                    return true;
+                var navigation = entity.Navigations.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+                if (navigation is not null)
+                    return IsCollection(navigation);
+                var policy = entity.Policies.FirstOrDefault(candidate =>
+                    !candidate.IsInlineGuard
+                    && string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+                if (policy is not null) {
+                    visiting ??= [];
+                    return visiting.Add((entity.Name, policy.Name))
+                        && ExpressionReadsMutableState(entity, policy.Expression, visiting);
+                }
+                return false;
+            default:
+                foreach (var child in expression.Children.OfType<DomainExpression>())
+                    if (ExpressionReadsMutableState(entity, child, visiting))
+                        return true;
+                return false;
+        }
+    }
+
+    internal bool PoliciesReadMutableState(Entity entity, IEnumerable<Policy> policies) =>
+        policies.Any(policy => ExpressionReadsMutableState(entity, policy.Expression));
+
+    /// <summary>True when any policy guard or effect expression of <paramref name="action"/>
+    /// reads a mutable property or collection of <paramref name="entity"/>.</summary>
+    internal bool ActionReadsMutableState(Entity entity, Poly.DomainModeling.Ontology.Action action) {
+        if (PoliciesReadMutableState(entity, action.Policies))
+            return true;
+        return EffectsReadMutableState(entity, action.Effects);
+    }
+
+    private bool EffectsReadMutableState(Entity entity, IEnumerable<Effect> effects) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case AssignEffect assign:
+                    if (ExpressionReadsMutableState(entity, assign.Value))
+                        return true;
+                    break;
+                case CompositeEffect composite:
+                    if (EffectsReadMutableState(entity, composite.Effects))
+                        return true;
+                    break;
+                case ConditionalEffect conditional:
+                    if (ExpressionReadsMutableState(entity, conditional.Condition)
+                        || EffectsReadMutableState(entity, conditional.ThenEffects)
+                        || (conditional.ElseEffects is { Count: > 0 } otherwise
+                            && EffectsReadMutableState(entity, otherwise)))
+                        return true;
+                    break;
+                case ForEachEffect:
+                case ForEachInvokeEffect:
+                    // The lowering registers RequireCollection (and its version) for this loop.
+                    break;
+                case CreateEntityInstance create:
+                    if (create.Initializers.Any(binding =>
+                            ExpressionReadsMutableState(entity, binding.Expression)))
+                        return true;
+                    break;
+                case CreateEntityInRelationshipEffect createIn:
+                    if (createIn.Initializers.Any(binding =>
+                            ExpressionReadsMutableState(entity, binding.Expression)))
+                        return true;
+                    break;
+                case InvokeActionEffect invoke:
+                    if (invoke.ParameterBindings.Any(binding =>
+                            ExpressionReadsMutableState(entity, binding.Expression)))
+                        return true;
+                    break;
+                case StageTransitionEffect or LinkEffect or UnlinkEffect:
+                    break;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>Guard-like expressions of an action's effects (the conditions and loop filters),
+    /// for cross-entity read dependencies registered before the body runs.</summary>
+    internal IEnumerable<DomainExpression> ActionEffectConditions(Poly.DomainModeling.Ontology.Action action) {
+        foreach (var effect in action.Effects)
+            foreach (var expression in ConditionsOf(effect))
+                yield return expression;
+
+        static IEnumerable<DomainExpression> ConditionsOf(Effect effect) {
+            switch (effect) {
+                case ConditionalEffect conditional:
+                    yield return conditional.Condition;
+                    foreach (var nested in conditional.ThenEffects.Concat(conditional.ElseEffects ?? []))
+                        foreach (var expression in ConditionsOf(nested))
+                            yield return expression;
+                    break;
+                case CompositeEffect composite:
+                    foreach (var nested in composite.Effects)
+                        foreach (var expression in ConditionsOf(nested))
+                            yield return expression;
+                    break;
+                case ForEachEffect forEach when forEach.Where is not null:
+                    yield return forEach.Where;
+                    break;
+            }
+        }
+    }
     /// <summary>Version requirements on the owner(s) whose collection quantifier reads
     /// <paramref name="propertyName"/> on <paramref name="child"/>, emitted before a child mutation.</summary>
     internal IReadOnlyList<Node> ChildMutationVersionStatements(Entity child, string propertyName) =>
@@ -488,6 +610,10 @@ internal sealed class ConcurrencyDependencyFacts {
 
         return new ConcurrencyDependencyFacts(domain,
             guarded.ToDictionary(pair => pair.Key, pair => (IReadOnlySet<string>)pair.Value, StringComparer.Ordinal),
-            watched.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<OwnerDependency>)pair.Value));
+            watched.ToDictionary(pair => pair.Key, pair => (IReadOnlyList<OwnerDependency>)pair.Value),
+            entities.Values.ToDictionary(
+                entity => entity.Name,
+                entity => EntityStructureAnalyzer.ComputeAssignOnlyPropertyNames(entity),
+                StringComparer.Ordinal));
     }
 }

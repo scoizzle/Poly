@@ -90,14 +90,12 @@ internal class EventHold : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.DatesValid())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "EventHold.Confirm", "DatesValid"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.PartyFits())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "EventHold.Confirm", "PartyFits"));
@@ -172,7 +170,6 @@ internal class EventHold : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'StartHall' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartHall", "Confirmed"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (this.HasSection())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'StartHall' blocked by policy 'HasSection'.", "EventHold.StartHall", "HasSection"));
@@ -222,7 +219,6 @@ internal class EventHold : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasSection())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'StartSection' blocked by policy 'HasSection'.", "EventHold.StartSection", "HasSection"));
@@ -272,7 +268,6 @@ internal class EventHold : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'ReleaseHall' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseHall", "InUse"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (this.HasSection())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection"));
@@ -327,7 +322,6 @@ internal class EventHold : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'ReleaseSection' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseSection", "InUse"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasSection())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection"));

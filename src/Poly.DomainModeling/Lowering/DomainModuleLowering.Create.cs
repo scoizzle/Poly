@@ -804,9 +804,9 @@ public sealed partial class DomainModuleLowering {
 
         // #1596: entity construction invariants hold on every new instance, after the initial values and the
         // initial stage's entry (which may have supplied action-derived state) and before any subscription or
-        // parent link is written. Classification/predicate policies and collection aggregates stay predicates.
+        // parent link is written. Classification predicates and collection aggregates stay predicates.
         foreach (var policy in entity.Policies.Where(policy =>
-                     DomainAccess.WorkspaceDomainApi(domain) && IsConstructionInvariant(entity, policy))) {
+                     DomainAccess.WorkspaceDomainApi(domain) && IsConstructionInvariant(entity, esm, policy))) {
             createSuccessNodes.Add(PolicyGuardBlock(
                 createdLocal, policy.Name, negated: false,
                 $"{entity.Name}.Create",
@@ -986,16 +986,23 @@ public sealed partial class DomainModuleLowering {
         EntityStructureFacts.CreatesIntoParentCollection(entity, domain, metadata);
 
     /// <summary>
-    /// A workspace construction invariant (#1596) is an entity policy that constrains the instance's own
-    /// state as a relation: a comparison between two distinct non-optional state members, or a null-presence
-    /// implication (a null comparison joined with another comparison, e.g. <c>status is not Done or owner is
-    /// not null</c>). Classification predicates (a bare Boolean or enum flag), policies that read
-    /// action-assigned state (a legitimate new instance starts at the declared default and the action changes
-    /// it), composite policies naming other policies, bare null-presence checks, optional-operand relations
-    /// and collection/aggregate predicates stay predicates — they can be false on a valid new instance and
-    /// gate actions only where an action <c>require</c>s them.
+    /// A workspace construction invariant (#1596) is an entity policy over the instance's own scalar
+    /// fields and inputs, in one of the shapes that constrains construction rather than classifying
+    /// a runtime predicate:
+    /// <list type="bullet">
+    /// <item>a relation between two distinct own members (<c>startLine &lt;= endLine</c>);</item>
+    /// <item>a value-shape constraint through a pure function such as <c>Length</c>
+    /// (<c>Length(sha) == 40 or Length(sha) == 64</c>);</item>
+    /// <item>an implication guarded by a state flag (<c>not hasRun or run is not null</c>);</item>
+    /// <item>a conjunction of own-field predicates (<c>confidence is Inferred and coverage is Partial</c>).</item>
+    /// </list>
+    /// A policy that reads a collection/quantifier or another entity, references another policy, or is
+    /// just a classification over one member (<c>Available: policy { implemented }</c>,
+    /// <c>CanWrite: policy { role is Owner or role is Editor }</c>) stays a predicate, enforced only by
+    /// an action's <c>require</c>. A policy that reads action-initialized state is a construction
+    /// invariant only in implication shape (the default construction state satisfies the implication).
     /// </summary>
-    internal static bool IsConstructionInvariant(Entity entity, Policy policy) {
+    internal static bool IsConstructionInvariant(Entity entity, EntityStructureMetadata structure, Policy policy) {
         if (policy.IsInlineGuard)
             return false;
         var policyNames = entity.Policies
@@ -1009,52 +1016,40 @@ public sealed partial class DomainModuleLowering {
         var memberNames = entity.Properties.Select(static p => p.Name)
             .Concat(entity.Navigations.Select(static n => n.Name))
             .ToHashSet(StringComparer.Ordinal);
-        var optionalMembers = entity.Properties
-            .Where(static p => !EntityStructureAnalyzer.IsRequired(p))
-            .Select(static p => p.Name)
-            .Concat(entity.Navigations
-                .Where(static n => n.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne
-                    && !n.IsRequiredToOne())
-                .Select(static n => n.Name))
+        var createInputs = structure.CreateSlots
+            .Where(static slot => slot.Kind != CreateSlotKind.ActionInitialized)
+            .Select(static slot => slot.Name)
             .ToHashSet(StringComparer.Ordinal);
-        var actionAssigned = EntityStructureAnalyzer.ComputeActionAssignedPropertyNames(entity);
-        var hasRelation = false;
-        var nullPresence = false;
-        var comparisonCount = 0;
+
+        var members = new HashSet<string>(StringComparer.Ordinal);
+        var readsActionState = false;
+        var hasLengthCall = false;
         var excluded = false;
         void Walk(DomainExpression expression) {
             switch (expression) {
                 case AnyExpr or AllExpr or NoneExpr or CountExpr or SumExpr or Exists or NotExists:
+                case RelationshipNavigation:
+                case OwnedAccess:
+                case ParameterAccess:
                     excluded = true;
                     return;
                 case PropertyAccess property:
-                    if (policyNames.Contains(property.Name)
-                        || boolProperties.Contains(property.Name)
-                        || actionAssigned.Contains(property.Name))
+                    if (policyNames.Contains(property.Name)) {
                         excluded = true;
-                    return;
-                case RelationshipNavigation navigation:
-                    if (actionAssigned.Contains(navigation.RelationshipName))
-                        excluded = true;
-                    Walk(navigation.TargetProperty);
-                    return;
-                case Comparison comparison: {
-                        comparisonCount++;
-                        var leftMembers = MemberReferences(comparison.Left, memberNames);
-                        var rightMembers = MemberReferences(comparison.Right, memberNames);
-                        var all = leftMembers.Concat(rightMembers).Distinct(StringComparer.Ordinal).ToList();
-                        var nullSide = IsNullLiteral(comparison.Left) || IsNullLiteral(comparison.Right);
-                        // An ordering/relation over an optional member is a predicate because absence
-                        // legitimately answers false at construction; a null-presence check alone is a
-                        // predicate too and only counts as part of an implication (with another comparison).
-                        if (all.Count >= 2 && !all.Any(optionalMembers.Contains))
-                            hasRelation = true;
-                        if (all.Count >= 1 && nullSide)
-                            nullPresence = true;
-                        Walk(comparison.Left);
-                        Walk(comparison.Right);
                         return;
                     }
+                    if (memberNames.Contains(property.Name)) {
+                        members.Add(property.Name);
+                        if (!createInputs.Contains(property.Name))
+                            readsActionState = true;
+                    }
+                    return;
+                case FunctionCall call:
+                    if (string.Equals(call.Name, "Length", StringComparison.Ordinal))
+                        hasLengthCall = true;
+                    foreach (var child in call.Children.OfType<DomainExpression>())
+                        Walk(child);
+                    return;
                 default:
                     foreach (var child in expression.Children.OfType<DomainExpression>())
                         Walk(child);
@@ -1062,20 +1057,99 @@ public sealed partial class DomainModuleLowering {
             }
         }
         Walk(policy.Expression);
-        return !excluded && (hasRelation || (nullPresence && comparisonCount >= 2));
+        if (excluded || members.Count == 0)
+            return false;
 
-        static bool IsNullLiteral(DomainExpression expression) =>
-            expression is Literal { Value: null };
+        var shape = ClassifyShape(policy.Expression, memberNames, boolProperties);
+        if (shape == InvariantShape.None)
+            return false;
+        if (readsActionState && shape != InvariantShape.Implication)
+            return false;
+        if (members.Count == 1 && shape != InvariantShape.LengthConstraint)
+            return false;
+        return shape != InvariantShape.LengthConstraint || hasLengthCall;
 
-        static IEnumerable<string> MemberReferences(DomainExpression expression, IReadOnlySet<string> members) {
-            if (expression is PropertyAccess property)
-                return members.Contains(property.Name) ? [property.Name] : [];
-            if (expression is RelationshipNavigation navigation)
-                return MemberReferences(navigation.TargetProperty, members);
-            if (expression is Literal or AnyExpr or AllExpr or NoneExpr or CountExpr or SumExpr or Exists or NotExists)
-                return [];
-            return expression.Children.OfType<DomainExpression>().SelectMany(child => MemberReferences(child, members));
+        static InvariantShape ClassifyShape(
+            DomainExpression expression, IReadOnlySet<string> members, IReadOnlySet<string> bools) {
+            switch (expression) {
+                case Comparison comparison:
+                    return DistinctMembers(comparison, members) >= 2
+                        ? InvariantShape.Relation
+                        : IsLengthComparison(comparison, members) ? InvariantShape.LengthConstraint : InvariantShape.None;
+                case Poly.DomainModeling.Ontology.Or or:
+                    return IsImplicationSide(or.Left, bools) || IsImplicationSide(or.Right, bools)
+                        ? InvariantShape.Implication
+                        : IsLengthOnly(or, members) ? InvariantShape.LengthConstraint : InvariantShape.None;
+                case Poly.DomainModeling.Ontology.And and:
+                    return IsFieldConjunction(and, members, bools)
+                        ? InvariantShape.Conjunction
+                        : InvariantShape.None;
+                default:
+                    return InvariantShape.None;
+            }
         }
+
+        static bool IsImplicationSide(DomainExpression side, IReadOnlySet<string> bools) =>
+            side is Poly.DomainModeling.Ontology.Not
+            || side is PropertyAccess property && bools.Contains(property.Name);
+
+        static bool IsFieldConjunction(
+            DomainExpression expression, IReadOnlySet<string> members, IReadOnlySet<string> bools) {
+            switch (expression) {
+                case Poly.DomainModeling.Ontology.And and:
+                    return IsFieldConjunction(and.Left, members, bools)
+                        && IsFieldConjunction(and.Right, members, bools);
+                case Poly.DomainModeling.Ontology.Not not:
+                    return IsFieldConjunction(not.Operand, members, bools);
+                case PropertyAccess property:
+                    return bools.Contains(property.Name);
+                case Comparison comparison:
+                    return MentionsOwnMember(comparison, members)
+                        && !comparison.Children.OfType<DomainExpression>().Any(ContainsCrossEntityOrPolicy);
+                default:
+                    return false;
+            }
+        }
+
+        static bool IsLengthOnly(DomainExpression expression, IReadOnlySet<string> members) => expression switch {
+            Poly.DomainModeling.Ontology.Or or => IsLengthOnly(or.Left, members) && IsLengthOnly(or.Right, members),
+            Comparison comparison => IsLengthComparison(comparison, members),
+            _ => false,
+        };
+
+        static bool IsLengthComparison(Comparison comparison, IReadOnlySet<string> members) =>
+            (ContainsLength(comparison.Left) || ContainsLength(comparison.Right))
+            && MentionsOwnMember(comparison, members)
+            && !MembersOf(comparison).Any(member => !members.Contains(member));
+
+        static bool ContainsLength(DomainExpression expression) =>
+            expression is FunctionCall { Name: "Length" }
+            || expression.Children.OfType<DomainExpression>().Any(ContainsLength);
+
+        static bool ContainsCrossEntityOrPolicy(DomainExpression expression) =>
+            expression is RelationshipNavigation
+            || expression.Children.OfType<DomainExpression>().Any(ContainsCrossEntityOrPolicy);
+
+        static bool MentionsOwnMember(DomainExpression expression, IReadOnlySet<string> members) =>
+            MembersOf(expression).Any(members.Contains);
+
+        static IEnumerable<string> MembersOf(DomainExpression expression) {
+            if (expression is PropertyAccess property)
+                return [property.Name];
+            if (expression is RelationshipNavigation or FunctionCall { Name: "Length" })
+                return expression.Children.OfType<DomainExpression>().SelectMany(MembersOf);
+            if (expression is Literal or ParameterAccess)
+                return [];
+            return expression.Children.OfType<DomainExpression>().SelectMany(MembersOf);
+        }
+
+        static int DistinctMembers(Comparison comparison, IReadOnlySet<string> members) =>
+            MembersOf(comparison)
+                .Where(members.Contains)
+                .Distinct(StringComparer.Ordinal)
+                .Count();
     }
+
+    private enum InvariantShape { None, Relation, LengthConstraint, Implication, Conjunction }
 
 }

@@ -66,7 +66,6 @@ internal class Lead : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasAccount())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));

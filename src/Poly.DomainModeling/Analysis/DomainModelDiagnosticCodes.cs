@@ -83,6 +83,14 @@ internal static class DomainModelDiagnosticCodes {
     /// </summary>
     public const string SelfContainingValuePayload = "DMSTR011";
 
+    /// <summary>
+    /// A workspace non-root entity has no reachable public creation path: its only factory is the
+    /// internal child factory that attaches it into an owning parent collection, and no action
+    /// reachable from a root creates it. A warning positioned on the entity; add a creating action
+    /// on the owning aggregate or make the entity a root.
+    /// </summary>
+    public const string UncreatableEntity = "DMSTR012";
+
     public const string SemanticTypeCompatibility = "DMSEM003";
     public const string SemanticConstraintMismatch = "DMSEM004";
     public const string SemanticReferenceResolution = "DMSEM005";

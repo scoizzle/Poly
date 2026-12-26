@@ -46,14 +46,14 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         var minted = IsPolyMinted(request.Property);
         var propertyName = request.Property.Name;
         var parameterName = DomainTypeMapping.ToCamelCase(propertyName);
-        // The value Create has settled on: the effective-value local of a Required or
-        // Defaulted property (its default applied), the parameter of an Optional one.
+        // The value Create has settled on: the effective-value local of a Required, Defaulted,
+        // ActionInitialized or Generated property, the parameter of an Optional one. The local
+        // exists in both the public Create and the action-state factory; the slot kind is the
+        // entity structure's (an action-initialized defaulted slot is non-optional here).
         var created = request.ParameterOn("Create");
         var parameter = created ?? new Parameter(parameterName, text);
-        // A generated slot has no caller parameter: its effective-value local is minted in Create.
-        var value = EntityStructureFacts.SlotKindFor(request.Property) is CreateSlotKind.Generated
-            ? DomainModuleLowering.CreateValueOf(request.Property, parameter)
-            : created is null ? parameter : DomainModuleLowering.CreateValueOf(request.Property, created);
+        var slotKind = EntityStructureFacts.SlotKindFor(request.Property);
+        var value = DomainModuleLowering.CreateValueOf(request.Property, parameter);
         // The port value is the value itself for a Text and its string form otherwise. A slot's
         // parameter is `T?`; the presence guard below narrows it to `T`, so the argument is clean
         // and no nullable value is dereferenced (#634).
@@ -94,7 +94,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
         // Defaulted slot's value cannot be null here; its own check has already refused a missing one.
         if (guard is not null
             && created is not null
-            && EntityStructureFacts.SlotKindFor(request.Property) is CreateSlotKind.Optional) {
+            && slotKind == CreateSlotKind.Optional) {
             var present = new NotEqual(value, new Constant(null));
             guard = new IfStatement(present, new Block([guard]));
             record = new IfStatement(present, new Block([record]));

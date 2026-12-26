@@ -152,7 +152,6 @@ internal class Section : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Section'.", "Section.Close", "Open"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasInstructor())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Close' blocked by policy 'HasInstructor'.", "Section.Close", "HasInstructor"));
@@ -232,7 +231,6 @@ internal class Section : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'StaffLeave' requires stage 'Open' on entity 'Section'.", "Section.StaffLeave", "Open"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasInstructor())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor"));

@@ -181,21 +181,18 @@ internal class Patron : IActionScoped
             return DomainResult<Loan>.Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.GoodStanding())
             {
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (this.AtLimit())
             {
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'AtLimit'.", "Patron.CheckOut", "AtLimit"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (this.HasFines())
             {
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines"));
@@ -320,7 +317,6 @@ internal class Patron : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (this.HasOverdueLoans())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));

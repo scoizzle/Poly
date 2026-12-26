@@ -91,6 +91,15 @@ public sealed partial class DomainModuleLowering {
         return checks;
     }
 
+    private static IEnumerable<Policy> RelevantStagePolicies(Entity entity, string? stageName, string? stageEnumTypeName) {
+        if (stageName is not null) {
+            var stage = entity.Stages.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, stageName, StringComparison.Ordinal));
+            return stage?.Policies ?? [];
+        }
+        return stageEnumTypeName is null ? [] : entity.Stages.SelectMany(stage => stage.Policies);
+    }
+
     /// <summary>
     /// One named-policy guard (#1549): evaluate the result-typed policy method, stop with
     /// <c>FailureKind.Arithmetic</c> and the policy name as Guard when the predicate cannot be evaluated
@@ -103,9 +112,6 @@ public sealed partial class DomainModuleLowering {
         var policyFailure = failureReturn(new FailureLowering.Spec(
             FailureKind.Policy, new Constant(refusalMessage), elementPath, policyName));
         var body = new List<Node>();
-        // A guard over the entity's own state serialises concurrent writers on an untouched root (#1590).
-        if (subject is ThisReference)
-            body.Add(ActionScopeCall("RequireVersion", subject));
         if (infallible) {
             Node predicate = new Invoke(new Member(subject, policyName));
             Node violation = negated ? predicate : new Syntactic.Not(predicate);
@@ -119,19 +125,6 @@ public sealed partial class DomainModuleLowering {
             new Block([FailureLowering.PropagateWithPath(resultType, result, elementPath)])));
         body.Add(new IfStatement(failedViolation, new Block([policyFailure])));
         return new Block(body, [result]);
-    }
-
-    private static bool ReadsSubjectState(IEnumerable<Node> nodes) =>
-        nodes.Any(ReadsSubjectState);
-
-    private static bool ReadsSubjectState(Node node) {
-        if (node is Member { Value: ThisReference })
-            return true;
-        foreach (var child in node.Children) {
-            if (child is not null && ReadsSubjectState(child))
-                return true;
-        }
-        return false;
     }
 
     /// <summary>
@@ -158,7 +151,7 @@ public sealed partial class DomainModuleLowering {
         Domain domain, string? sourceStageName, string? stageEnumTypeName,
         bool isVoid, INodeMetadataProvider analysis, string? policyStageName = null,
         Node? methodResultType = null, LocalNames? names = null,
-        QuantifierHelperSink? quantifierHelpers = null) {
+        QuantifierHelperSink? quantifierHelpers = null, bool hasOuterVersion = false) {
         var methodNames = names ?? new LocalNames();
 
         // Build the DomainResult type reference for failure/success returns. A stage
@@ -195,6 +188,14 @@ public sealed partial class DomainModuleLowering {
         if (EffectHelpers.HasAutomaticTransitions(entity))
             nodes.Add(new Invoke(new Member(new ThisReference(), "ClearAutomaticStageChain")));
 
+        // #1597: a guard or effect condition that reads mutable state (a property some effect
+        // assigns, or a collection) registers the receiver's version. Pure append-only actions
+        // whose guards read only construction inputs keep no dependency and write no token.
+        var dependencyFacts = ConcurrencyDependencyFacts.For(domain);
+        var relevantStagePolicies = RelevantStagePolicies(entity, policyStageName ?? sourceStageName, stageEnumTypeName);
+        var readsMutable = dependencyFacts.ActionReadsMutableState(entity, action)
+            || dependencyFacts.PoliciesReadMutableState(entity, relevantStagePolicies);
+
         // Emit stage guard for stage-scoped actions.
         // Returns DomainResult[<T>].Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"))
         if (sourceStageName is not null && stageEnumTypeName is not null) {
@@ -213,6 +214,24 @@ public sealed partial class DomainModuleLowering {
                         $"{entity.Name}.{action.Name}", sourceStageName))
                 ])));
         }
+        else if (readsMutable && !hasOuterVersion) {
+            nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
+        }
+
+        var actionParameterNames = action.Parameters
+            .Select(parameter => parameter.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var actionParameterEntityTypes = action.Parameters
+            .Where(parameter => domain.Types.OfType<Entity>().Any(candidate =>
+                string.Equals(candidate.Name, parameter.Type.TypeName, StringComparison.Ordinal)))
+            .ToDictionary(
+                parameter => parameter.Name,
+                parameter => (EntityName: parameter.Type.TypeName,
+                    Required: Poly.DomainModeling.Analysis.EntityStructureAnalyzer.IsRequired(parameter)),
+                StringComparer.Ordinal);
+        foreach (var condition in dependencyFacts.ActionEffectConditions(action))
+            nodes.AddRange(dependencyFacts.CrossEntityVersionStatements(
+                entity, condition, actionParameterNames, actionParameterEntityTypes));
 
         // Emit require guard clauses. Named entity policies are predicates, not
         // always-on invariants — they gate an action only when the action `require`s
@@ -230,21 +249,10 @@ public sealed partial class DomainModuleLowering {
                 lowered = SimplifyEstablishedNullGuards(lowered, establishedNullGuards);
                 if (lowered.Value is Constant { Value: true })
                     continue;
-                if (lowered.Statements.Any(node => ReadsSubjectState(node))
-                    || ReadsSubjectState(lowered.Value))
-                    nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
-                var parameterEntityTypes = action.Parameters
-                    .Where(parameter => domain.Types.OfType<Entity>().Any(candidate =>
-                        string.Equals(candidate.Name, parameter.Type.TypeName, StringComparison.Ordinal)))
-                    .ToDictionary(
-                        parameter => parameter.Name,
-                        parameter => (EntityName: parameter.Type.TypeName,
-                            Required: Poly.DomainModeling.Analysis.EntityStructureAnalyzer.IsRequired(parameter)),
-                        StringComparer.Ordinal);
                 nodes.AddRange(ConcurrencyDependencyFacts.For(domain).CrossEntityVersionStatements(
                     entity, policy.Expression,
-                    action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal),
-                    parameterEntityTypes));
+                    actionParameterNames,
+                    actionParameterEntityTypes));
                 nodes.AddRange(lowered.Statements);
                 locals.AddRange(lowered.Variables);
                 var guardFailure = FailureReturn(new FailureLowering.Spec(

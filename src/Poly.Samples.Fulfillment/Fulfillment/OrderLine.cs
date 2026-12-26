@@ -69,28 +69,24 @@ public class OrderLine : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Reserve", "Priced"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.StockAvailable())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'StockAvailable'.", "OrderLine.Reserve", "StockAvailable"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.QuantityInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'QuantityInRange'.", "OrderLine.Reserve", "QuantityInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.UnitPriceInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'UnitPriceInRange'.", "OrderLine.Reserve", "UnitPriceInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.AmountInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AmountInRange'.", "OrderLine.Reserve", "AmountInRange"));
@@ -108,21 +104,18 @@ public class OrderLine : IActionScoped
         if (this.CurrentStage == OrderLineStage.Priced)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.QuantityInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Reserve", "QuantityInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.UnitPriceInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Reserve", "UnitPriceInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.AmountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Reserve", "AmountInRange"));
@@ -163,28 +156,24 @@ public class OrderLine : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Release", "Priced"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.StockReserved())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'StockReserved'.", "OrderLine.Release", "StockReserved"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.QuantityInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'QuantityInRange'.", "OrderLine.Release", "QuantityInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.UnitPriceInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'UnitPriceInRange'.", "OrderLine.Release", "UnitPriceInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.AmountInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AmountInRange'.", "OrderLine.Release", "AmountInRange"));
@@ -202,21 +191,18 @@ public class OrderLine : IActionScoped
         if (this.CurrentStage == OrderLineStage.Priced)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.QuantityInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Release", "QuantityInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.UnitPriceInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Release", "UnitPriceInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.AmountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Release", "AmountInRange"));
@@ -257,28 +243,24 @@ public class OrderLine : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Withdraw", "Priced"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.StockReserved())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'StockReserved'.", "OrderLine.Withdraw", "StockReserved"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.QuantityInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'QuantityInRange'.", "OrderLine.Withdraw", "QuantityInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.UnitPriceInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'UnitPriceInRange'.", "OrderLine.Withdraw", "UnitPriceInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.AmountInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AmountInRange'.", "OrderLine.Withdraw", "AmountInRange"));
@@ -296,21 +278,18 @@ public class OrderLine : IActionScoped
         if (this.CurrentStage == OrderLineStage.Priced)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.QuantityInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Withdraw", "QuantityInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.UnitPriceInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Withdraw", "UnitPriceInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.AmountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Withdraw", "AmountInRange"));

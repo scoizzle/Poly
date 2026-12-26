@@ -651,8 +651,6 @@ public static class ActionScope
     }
     public static bool Exists(Poly.Runtime.IStoragePort port, string entity, string property, string value)
     {
-        Poly.Runtime.Frame? scan = default(Poly.Runtime.Frame?);
-        int index = default(int);
         if (port == null)
         {
             throw new System.ArgumentNullException("port");
@@ -670,19 +668,17 @@ public static class ActionScope
             throw new System.ArgumentNullException("value");
         }
         Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
+        Poly.Runtime.Frame? scan = frame;
         if (frame != null && frame.State == Poly.Runtime.FrameState.Open)
         {
-            scan = (Poly.Runtime.Frame?)frame;
             while (scan != null)
             {
-                index = (int)(scan.Reservations.Count - 1);
-                while (index >= 0)
+                foreach (var reservation in scan.Reservations)
                 {
-                    if (object.ReferenceEquals(((Poly.Runtime.PendingReservation)scan.Reservations[index]).Port, port) && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Entity == entity && (((Poly.Runtime.PendingReservation)scan.Reservations[index]).Property == property && ((Poly.Runtime.PendingReservation)scan.Reservations[index]).Value == value)))
+                    if (object.ReferenceEquals(((Poly.Runtime.PendingReservation)reservation).Port, port) && (((Poly.Runtime.PendingReservation)reservation).Entity == entity && (((Poly.Runtime.PendingReservation)reservation).Property == property && ((Poly.Runtime.PendingReservation)reservation).Value == value)))
                     {
-                        return ((Poly.Runtime.PendingReservation)scan.Reservations[index]).Added;
+                        return ((Poly.Runtime.PendingReservation)reservation).Added;
                     }
-                    index = index - 1;
                 }
                 scan = scan.Parent;
             }

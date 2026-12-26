@@ -266,32 +266,24 @@ internal static class ActionScopeSupport {
         var value = new Parameter("value", StrType);
         var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
         var scan = new Variable("scan") { DeclaredType = Optional(N("Frame")) };
-        var index = new Variable("index") { DeclaredType = IntType };
+        var reservation = new Variable("reservation");
         Node Reservations(Node scope) => Prop(scope, "Reservations");
-        Node EntryAt(Node scope) => new IndexAccess(Reservations(scope), index);
-        Node TypedEntry(Node scope) => TypeOnlyCast(EntryAt(scope), N("PendingReservation"));
         return new Block([
             RequireNotNull(port, "port"),
             RequireNotNull(entity, "entity"),
             RequireNotNull(property, "property"),
             RequireNotNull(value, "value"),
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
+            SetLocal(scan, Optional(N("Frame")), frame),
             If(AndAlso(IsNotNull(frame), Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open"))),
-                B(
-                    SetLocal(scan, Optional(N("Frame")), frame),
-                    new WhileLoop(IsNotNull(scan),
-                        B(
-                            Set(index, TypeOnlyCast(new Poly.AbstractSyntax.Nodes.Subtract(
-                                Prop(Reservations(scan), "Count"), new Constant(1)), IntType)),
-                            new WhileLoop(
-                                new GreaterThanOrEqual(index, new Constant(0)),
-                                B(
-                                    If(ReservationMatches(EntryAt(scan), port, entity, property, value),
-                                        B(Ret(Prop(TypedEntry(scan), "Added")))),
-                                    Set(index, new Poly.AbstractSyntax.Nodes.Subtract(index, new Constant(1))))),
-                            Set(scan, Prop(scan, "Parent")))))),
+                B(new WhileLoop(IsNotNull(scan),
+                    B(
+                        new ForEachLoop(reservation, Reservations(scan),
+                            B(If(ReservationMatches(reservation, port, entity, property, value),
+                                B(Ret(Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Added")))))),
+                        Set(scan, Prop(scan, "Parent")))))),
             Ret(Call(port, "Exists", entity, property, value))
-        ], [frame, scan, index]);
+        ], [frame, scan]);
     }
 
     private static Node PortRecordBody() {

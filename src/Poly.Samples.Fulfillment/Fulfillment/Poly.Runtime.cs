@@ -553,26 +553,22 @@ public static class ActionScope
     }
     public static bool Exists(IStoragePort port, string entity, string property, string value)
     {
-        Frame? scan = default(Frame?);
-        int index = default(int);
         ArgumentNullException.ThrowIfNull(port, nameof(port));
         ArgumentNullException.ThrowIfNull(entity, nameof(entity));
         ArgumentNullException.ThrowIfNull(property, nameof(property));
         ArgumentNullException.ThrowIfNull(value, nameof(value));
         Frame? frame = ActionScope.Ambient.Value;
+        Frame? scan = frame;
         if (frame != null && frame.State == FrameState.Open)
         {
-            scan = frame;
             while (scan != null)
             {
-                index = scan.Reservations.Count - 1;
-                while (index >= 0)
+                foreach (var reservation in scan.Reservations)
                 {
-                    if (object.ReferenceEquals((scan.Reservations[index]).Port, port) && ((scan.Reservations[index]).Entity == entity && ((scan.Reservations[index]).Property == property && (scan.Reservations[index]).Value == value)))
+                    if (object.ReferenceEquals((reservation).Port, port) && ((reservation).Entity == entity && ((reservation).Property == property && (reservation).Value == value)))
                     {
-                        return (scan.Reservations[index]).Added;
+                        return (reservation).Added;
                     }
-                    index = index - 1;
                 }
                 scan = scan.Parent;
             }

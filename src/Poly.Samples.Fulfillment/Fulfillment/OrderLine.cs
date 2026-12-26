@@ -328,7 +328,7 @@ public class OrderLine : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<OrderLine> Create(long? quantity = default, decimal? unitPrice = default, StockItem? item = default, Fulfillment.Order? order = default)
+    internal static DomainResult<OrderLine> Create(long? quantity, decimal? unitPrice, StockItem item, Fulfillment.Order order)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -351,7 +351,7 @@ public class OrderLine : IActionScoped
             }
         }
     }
-    private static DomainResult<OrderLine> __BodyOfCreate(long? quantity, decimal? unitPrice, StockItem? item, Fulfillment.Order? order)
+    private static DomainResult<OrderLine> __BodyOfCreate(long? quantity, decimal? unitPrice, StockItem item, Fulfillment.Order order)
     {
         if (quantity == null)
         {

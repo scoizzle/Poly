@@ -190,11 +190,7 @@ public sealed partial class DomainModuleLowering {
         // returns a Required DomainFailure instead of dereferencing null in a guard or effect.
         var actionPath = $"{entity.Name}.{action.Name}";
         foreach (var parameter in action.Parameters) {
-            if (!EntityStructureAnalyzer.IsRequired(parameter)
-                || IsValuePayloadType(domain, parameter.Type.TypeName)
-                || TryResolveEnumType(domain, analysis, parameter.Type.TypeName, out _)
-                || RuntimeAnalysisCache.IsNonNullableValueType(domain, parameter.Type.TypeName)
-                || !RequiredReferenceParameterNeedsEntryGuard(action, parameter.Name))
+            if (!NeedsRequiredReferenceEntryGuard(action, parameter, domain, analysis))
                 continue;
             nodes.Add(new IfStatement(
                 new Equal(new Parameter(parameter.Name), new Constant(null)),
@@ -553,6 +549,14 @@ public sealed partial class DomainModuleLowering {
             string.Equals(type.Name, typeName, StringComparison.Ordinal))
         || domain.ImportedContracts.SelectMany(contract => contract.Types).Any(type =>
             string.Equals(type.Name, typeName, StringComparison.Ordinal));
+
+    internal static bool NeedsRequiredReferenceEntryGuard(
+        Action action, Property parameter, Domain domain, INodeMetadataProvider analysis) =>
+        EntityStructureAnalyzer.IsRequired(parameter)
+        && !IsValuePayloadType(domain, parameter.Type.TypeName)
+        && !TryResolveEnumType(domain, analysis, parameter.Type.TypeName, out _)
+        && !RuntimeAnalysisCache.IsNonNullableValueType(domain, parameter.Type.TypeName)
+        && RequiredReferenceParameterNeedsEntryGuard(action, parameter.Name);
 
     private static bool RequiredReferenceParameterNeedsEntryGuard(Action action, string name) {
         if (action.Policies.Any(policy => DomainExpressionReferences(policy.Expression, name)))

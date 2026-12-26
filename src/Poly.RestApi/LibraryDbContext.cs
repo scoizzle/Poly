@@ -158,7 +158,6 @@ internal class LibraryDbContext : DbContext, IStoragePort
     }
     private void UnbumpVersions()
     {
-        bool differs = default(bool);
         foreach (var entry in this.ChangeTracker.Entries())
         {
             if (entry.Metadata.FindProperty("Version") == null)
@@ -168,7 +167,7 @@ internal class LibraryDbContext : DbContext, IStoragePort
             entry.Property("Version").CurrentValue = entry.Property("Version").OriginalValue;
             if (entry.State == EntityState.Modified)
             {
-                differs = false;
+                bool differs = false;
                 foreach (var property in entry.Properties)
                 {
                     if (!object.Equals(property.CurrentValue, property.OriginalValue))

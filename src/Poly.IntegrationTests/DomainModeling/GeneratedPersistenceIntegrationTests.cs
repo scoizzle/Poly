@@ -167,6 +167,7 @@ public sealed class GeneratedPersistenceIntegrationTests {
           Closed: Boolean default(false)
           Gate: policy { Rev < 1 }
           Open: policy { not Closed }
+          Close: action { assign Closed to true }
           entries: many Entry
           Rename(next: Text): action {
             assign Name to next

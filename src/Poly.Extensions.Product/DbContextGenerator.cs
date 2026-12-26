@@ -464,10 +464,10 @@ public sealed partial class DbContextGenerator {
                                     new Assignment(
                                         new Member(entry, "State"),
                                         new Member(new TypeReference("EntityState"), "Unchanged"))),
-                            ])),
+                            ], [differs])),
                     ])),
                 new Invoke(new Member(new Member(new ThisReference(), "ChangeTracker"), "DetectChanges")),
-            ], [differs]),
+            ]),
             AccessModifier: AccessModifier.Private);
     }
 

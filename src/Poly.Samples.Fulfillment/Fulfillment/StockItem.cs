@@ -246,7 +246,7 @@ public class StockItem : IActionScoped
     public bool NeedsReorder() => this.Available <= this.ReorderPoint;
     public bool AvailableInRange() => this.Available >= 0L && this.Available <= 1000000L;
     public bool ReservedInRange() => this.Reserved >= 0L && this.Reserved <= 1000000L;
-    public static DomainResult<StockItem> Create(string? sku = default, decimal? unitPrice = default, long? available = default, long? reserved = default, long? reorderPoint = default)
+    public static DomainResult<StockItem> Create(string sku, decimal? unitPrice, long? available, long? reserved = default, long? reorderPoint = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -269,7 +269,7 @@ public class StockItem : IActionScoped
             }
         }
     }
-    private static DomainResult<StockItem> __BodyOfCreate(string? sku, decimal? unitPrice, long? available, long? reserved, long? reorderPoint)
+    private static DomainResult<StockItem> __BodyOfCreate(string sku, decimal? unitPrice, long? available, long? reserved, long? reorderPoint)
     {
         if (sku == null)
         {

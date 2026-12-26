@@ -236,6 +236,17 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                     seen[vt.Name] = $"contract '{contract.Name}' value type '{vt.Name}'";
                 }
             }
+            foreach (var importedEnum in contract.Enums) {
+                if (seen.TryGetValue(importedEnum.Name, out var prior)) {
+                    context.ReportError(
+                        contract,
+                        $"Enum '{importedEnum.Name}' on contract '{contract.Name}' clashes with {prior}.",
+                        DomainModelDiagnosticCodes.ContractIntegration);
+                }
+                else {
+                    seen[importedEnum.Name] = $"contract '{contract.Name}' enum '{importedEnum.Name}'";
+                }
+            }
         }
     }
 
@@ -251,6 +262,8 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         if (typeName is "Text" or "Number" or "Boolean")
             return true;
         if (contract.Types.Any(t => string.Equals(t.Name, typeName, StringComparison.Ordinal)))
+            return true;
+        if (contract.Enums.Any(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)))
             return true;
         return domain.Types.Any(t => string.Equals(t.Name, typeName, StringComparison.Ordinal));
     }

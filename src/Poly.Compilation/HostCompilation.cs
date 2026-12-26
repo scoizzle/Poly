@@ -69,13 +69,29 @@ public sealed class HostCompilation {
         string? defaultDomainName = null) {
         ArgumentNullException.ThrowIfNull(catalog);
         ArgumentNullException.ThrowIfNull(implicitIds);
-        var ids = seed is null || string.Equals(seed.Trim(), "authoring", StringComparison.OrdinalIgnoreCase)
-            ? implicitIds
-            : catalog.Seed(seed);
-        return new PolyCompiler(catalog, new SessionOptions(catalog, ids)) {
+        return new PolyCompiler(catalog, new SessionOptions(catalog, SeedIds(catalog, implicitIds, seed))) {
             DefaultDomainName = defaultDomainName,
         };
     }
+
+    /// <summary>
+    /// Builds the one <see cref="WorkspaceCompiler"/> recipe, mirroring
+    /// <see cref="CreateCompiler"/>: the same catalog and seed resolution, over directory workspaces.
+    /// </summary>
+    public static WorkspaceCompiler CreateWorkspaceCompiler(
+        LibraryCatalog catalog,
+        IReadOnlyList<string> implicitIds,
+        string? seed = null) {
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(implicitIds);
+        return new WorkspaceCompiler(catalog, new SessionOptions(catalog, SeedIds(catalog, implicitIds, seed)));
+    }
+
+    private static IReadOnlyList<string> SeedIds(
+        LibraryCatalog catalog, IReadOnlyList<string> implicitIds, string? seed) =>
+        seed is null || string.Equals(seed.Trim(), "authoring", StringComparison.OrdinalIgnoreCase)
+            ? implicitIds
+            : catalog.Seed(seed);
 
     /// <summary>
     /// Result of a compilation attempt. On success, <see cref="Catalog"/> is the catalog

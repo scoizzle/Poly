@@ -91,25 +91,35 @@ internal static class OutlineCommand {
     }
 
     private static IReadOnlyList<ReviewOutlineItem> OutlinePoly(string path, CancellationToken cancellationToken) {
-        var files = File.Exists(path)
-            ? [path]
-            : Directory.EnumerateFiles(path, "*.poly", SearchOption.TopDirectoryOnly)
-                .OrderBy(static file => file, StringComparer.Ordinal).ToArray();
-        if (files.Length == 0)
-            throw new PackageInputException($"no .poly files found: {path}");
-        var compiler = Options.CreateCompiler(seed: null);
         var items = new List<ReviewOutlineItem>();
-        foreach (var file in files) {
+        if (File.Exists(path)) {
+            var compiler = Options.CreateCompiler(seed: null);
+            var result = compiler.Analyze(File.ReadAllText(path), path, cancellationToken);
+            Add(result, path);
+            return items;
+        }
+
+        var documents = Directory.EnumerateFiles(path, "*.poly", SearchOption.TopDirectoryOnly)
+            .OrderBy(static file => file, StringComparer.Ordinal)
+            .Select(static file => new WorkspaceDocument(file, File.ReadAllText(file)))
+            .ToList();
+        if (documents.Count == 0)
+            throw new PackageInputException($"no .poly files found: {path}");
+        var workspace = Options.CreateWorkspaceCompiler(seed: null);
+        foreach (var result in workspace.Analyze(documents, cancel: cancellationToken).Documents) {
             cancellationToken.ThrowIfCancellationRequested();
-            var result = compiler.Analyze(File.ReadAllText(file), file, cancellationToken);
-            if (result.Domain is not { } domain) {
+            Add(result, result.File);
+        }
+        return items;
+
+        void Add(CompileResult result, string file) {
+            if (result.Domain is not { } domain || result.Diagnostics.Any(static diagnostic => diagnostic.IsError)) {
                 var errors = string.Join("; ", result.Diagnostics.Where(static diagnostic => diagnostic.IsError)
                     .Select(static diagnostic => $"{diagnostic.Code}: {diagnostic.Message}"));
                 throw new PackageInputException($"{file}: cannot outline: {errors}");
             }
             AddDomain(items, file, domain);
         }
-        return items;
     }
 
     private static bool MatchesSymbol(ReviewOutlineItem item, string symbol) {

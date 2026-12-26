@@ -5126,3 +5126,7 @@ override Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint.ToString() 
 override sealed Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint.Equals(Poly.DomainModeling.Ontology.Constraint? other) -> bool
 static Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint.operator !=(Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint? left, Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint? right) -> bool
 static Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint.operator ==(Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint? left, Poly.DomainModeling.Ontology.Constraints.PrefixedConstraint? right) -> bool
+Poly.DomainModeling.Evolution.AddImportedContractChange.Enums.get -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.EnumType!>!
+Poly.DomainModeling.Evolution.AddImportedContractChange.Enums.init -> void
+Poly.DomainModeling.Evolution.AddImportedContractChange.Entities.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.DomainModeling.Evolution.AddImportedContractChange.Entities.init -> void

@@ -122,6 +122,53 @@ public class ReviewCommandTests {
     }
 
     [Test]
+    public async Task Outline_DirectoryWorkspace_ResolvesSiblingUses() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", """
+            domain Billing
+
+            public entity Ledger {
+              Total: Number
+              public action Charge (request: Number) {
+              }
+            }
+            """);
+        Write(dir, "mcp.poly", """
+            domain Mcp
+            uses billing
+
+            Meter: entity { Id: Text }
+            """);
+
+        var run = Run(["outline", dir, "--format", "json"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        var items = JsonNode.Parse(run.Out)!.AsArray();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "domain" && (string)item["name"]! == "Billing")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "domain" && (string)item["name"]! == "Mcp"
+            && (string)item["signature"]! == "domain Mcp uses billing")).IsTrue();
+        await Assert.That(items.Any(item => (string)item!["kind"]! == "entity" && (string)item["name"]! == "Meter")).IsTrue();
+    }
+
+    [Test]
+    public async Task Dead_DirectoryWorkspace_ResolvesSiblingUses() {
+        var dir = HostingTestSupport.TempDir();
+        DeadSample(dir);
+        Write(dir, "mcp.poly", """
+            domain Mcp
+            uses sample
+
+            Meter: entity { Id: Text }
+            """);
+        // The sibling id is the lower-case domain name; the fixture domain is "Sample".
+
+        var run = Run(["dead", dir]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err);
+        await Assert.That(run.Out).Contains("summary:");
+    }
+
+    [Test]
     public async Task Outline_InvalidInput_ExitsOne() {
         var dir = HostingTestSupport.TempDir();
         var bad = Write(dir, "bad.poly", "not a domain @");

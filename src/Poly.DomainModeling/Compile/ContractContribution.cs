@@ -43,6 +43,8 @@ public sealed record ContractContribution(
                 Surface.Version) {
                 UsesId = LibraryId,
                 Pin = pin,
+                Enums = Surface.Enums,
+                Entities = Surface.Entities,
             },
         };
         foreach (var valueType in Surface.Types)

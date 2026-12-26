@@ -208,10 +208,14 @@ public class PolyCliTests {
     [Test]
     public async Task Build_PathCollision_FailsClosedWritingNothing() {
         var dir = HostingTestSupport.TempDir();
-        Write(dir, "a.poly", HostingTestSupport.Orders);
-        Write(dir, "b.poly", HostingTestSupport.Orders);
+        var first = Path.Combine(dir, "first");
+        var second = Path.Combine(dir, "second");
+        Directory.CreateDirectory(first);
+        Directory.CreateDirectory(second);
+        Write(first, "a.poly", HostingTestSupport.Orders);
+        Write(second, "b.poly", HostingTestSupport.Orders);
         var outDir = Path.Combine(dir, "out");
-        var (exit, stdout, _) = Run(["build", dir, "--out", outDir]);
+        var (exit, stdout, _) = Run(["build", first, second, "--out", outDir]);
         await Assert.That(exit).IsEqualTo(1);
         await Assert.That(stdout).Contains("both write");
         await Assert.That(Directory.Exists(outDir)).IsFalse();
@@ -424,6 +428,148 @@ public class PolyCliTests {
         var (languageExit, _, _) = Run(["build", path, "--out", languageOut, "--seed", "language"]);
         await Assert.That(languageExit).IsEqualTo(0);
         await Assert.That(File.Exists(Path.Combine(languageOut, "Orders", "OrdersDbContext.cs"))).IsFalse();
+    }
+
+    private const string WorkspaceBilling = """
+        domain Billing
+
+        public value ChargeRequest {
+          Amount: Number
+          Currency: Text
+        }
+
+        public entity Ledger {
+          public action Charge (request: ChargeRequest) {
+          }
+        }
+        """;
+
+    private const string WorkspaceMcp = """
+        domain Mcp
+        uses billing
+
+        Meter: entity {
+          Id: Text
+          Charge: action (request: ChargeRequest) { }
+        }
+
+        Record: bind Billing Charge to Charge request
+        """;
+
+    [Test]
+    public async Task Check_DirectoryWorkspace_ResolvesSiblingUses() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", WorkspaceBilling);
+        Write(dir, "mcp.poly", WorkspaceMcp);
+
+        var run = Run(["check", dir, "--warn-as-error"]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err + run.Out);
+        await Assert.That(run.Out).IsEmpty();
+    }
+
+    [Test]
+    public async Task Build_DirectoryWorkspace_WritesEachDomainAndTheSiblingContractTypes() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", WorkspaceBilling);
+        Write(dir, "mcp.poly", WorkspaceMcp);
+        var outDir = Path.Combine(dir, "out");
+
+        var run = Run(["build", dir, "--out", outDir]);
+
+        await Assert.That(run.Exit).IsEqualTo(0).Because(run.Err + run.Out);
+        await Assert.That(File.Exists(Path.Combine(outDir, "Billing", "Ledger.cs"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(outDir, "Mcp", "Meter.cs"))).IsTrue();
+        var types = File.ReadAllText(Path.Combine(outDir, "Mcp", "Poly.Types.cs"));
+        await Assert.That(types).Contains("ChargeRequest");
+    }
+
+    [Test]
+    public async Task Build_DirectoryWorkspace_Cycle_ExitsOneAndWritesNothing() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "a.poly", "domain Alpha\nuses beta\n\nThing: entity { Name: Text }\n");
+        Write(dir, "b.poly", "domain Beta\nuses alpha\n\nThing: entity { Name: Text }\n");
+        var outDir = Path.Combine(dir, "out");
+
+        var run = Run(["build", dir, "--out", outDir]);
+
+        await Assert.That(run.Exit).IsEqualTo(1);
+        await Assert.That(run.Out).Contains("DSL0004");
+        await Assert.That(run.Out).Contains("cycle");
+        await Assert.That(Directory.Exists(outDir)).IsFalse();
+    }
+
+    [Test]
+    public async Task Check_DirectoryWorkspace_UnknownUses_ListsSiblingAndLibraryIds() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", "domain Billing\n\nThing: entity { Name: Text }\n");
+        Write(dir, "mcp.poly", "domain Mcp\nuses nope\n\nThing: entity { Name: Text }\n");
+
+        var run = Run(["check", dir]);
+
+        await Assert.That(run.Exit).IsEqualTo(1);
+        await Assert.That(run.Out).Contains($"{Path.Combine(dir, "mcp.poly")}:2:6: error DSL0002: ");
+        await Assert.That(run.Out).Contains("billing");
+        await Assert.That(run.Out).Contains("http");
+        await Assert.That(run.Out).Contains("tests");
+    }
+
+    [Test]
+    public async Task Check_DirectoryWorkspace_DuplicateDomainNames_ExitsOne() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "one.poly", "domain Billing\n\nOne: entity { Name: Text }\n");
+        Write(dir, "two.poly", "domain billing\n\nTwo: entity { Name: Text }\n");
+
+        var run = Run(["check", dir]);
+
+        await Assert.That(run.Exit).IsEqualTo(1);
+        await Assert.That(run.Out).Contains("DSL0004");
+        await Assert.That(run.Out).Contains("more than one");
+    }
+
+    [Test]
+    public async Task Check_DirectoryWorkspace_LibraryIdCollision_ExitsOne() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "http.poly", "domain Http\n\nThing: entity { Name: Text }\n");
+
+        var run = Run(["check", dir]);
+
+        await Assert.That(run.Exit).IsEqualTo(1);
+        await Assert.That(run.Out).Contains("DSL0004");
+        await Assert.That(run.Out).Contains("collides");
+        await Assert.That(run.Out).Contains("'http'");
+    }
+
+    [Test]
+    public async Task Check_DirectoryWorkspace_StaleFingerprintPin_ReportsDmcon010() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", WorkspaceBilling);
+        var stale = new string('0', 64);
+        Write(dir, "mcp.poly", $$"""
+            domain Mcp
+            uses billing {{stale}}
+
+            Meter: entity { Id: Text }
+            """);
+
+        var run = Run(["check", dir]);
+
+        await Assert.That(run.Exit).IsEqualTo(1);
+        await Assert.That(run.Out).Contains("DMCON010");
+        await Assert.That(run.Out).Contains(stale);
+    }
+
+    [Test]
+    public async Task Check_SingleFileWithSiblingUses_StillReportsDsl0002() {
+        var dir = HostingTestSupport.TempDir();
+        Write(dir, "billing.poly", WorkspaceBilling);
+        var mcp = Write(dir, "mcp.poly", "domain Mcp\nuses billing\n\nMeter: entity { Id: Text }\n");
+
+        var run = Run(["check", mcp]);
+
+        await Assert.That(run.Exit).IsEqualTo(1);
+        await Assert.That(run.Out).Contains("DSL0002");
+        await Assert.That(run.Out).Contains("billing");
     }
 
     [Test]

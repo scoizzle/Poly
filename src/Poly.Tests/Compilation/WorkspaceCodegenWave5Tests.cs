@@ -357,7 +357,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                         ("tenant", tenant), ("db", port));
                     if (unordered.Success || unordered.Kind != "Policy" || unordered.Guard != "PeriodOrdered")
                         return $"unordered QuotaMeter was not refused by PeriodOrdered: {unordered.Kind}/{unordered.Guard}";
-                    var opened = Must(tenant.OpenQuotaMeter(Meter.Documents, 10L, start, end));
+                    var opened = Must(tenant.OpenQuotaMeter(Meter.Documents, 10L, start, end, port));
                     if (opened.Used != 0L || opened.Seeded)
                         return $"action-created QuotaMeter had forged state used={opened.Used} seeded={opened.Seeded}";
 

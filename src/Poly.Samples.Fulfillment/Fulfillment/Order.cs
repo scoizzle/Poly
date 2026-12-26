@@ -126,21 +126,18 @@ public class Order : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'AddLine' requires stage 'Draft' on entity 'Order'.", "Order.AddLine", "Draft"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.SubtotalInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'AddLine' blocked by policy 'SubtotalInRange'.", "Order.AddLine", "SubtotalInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.DiscountInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'AddLine' blocked by policy 'DiscountInRange'.", "Order.AddLine", "DiscountInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.TotalInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'AddLine' blocked by policy 'TotalInRange'.", "Order.AddLine", "TotalInRange"));
@@ -159,21 +156,18 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.SubtotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'AddLine' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.AddLine", "SubtotalInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.DiscountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'AddLine' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.AddLine", "DiscountInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'AddLine' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.AddLine", "TotalInRange"));
@@ -183,7 +177,6 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TrackingValid())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'AddLine' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.AddLine", "TrackingValid"));
@@ -225,21 +218,18 @@ public class Order : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Reprice' requires stage 'Draft' on entity 'Order'.", "Order.Reprice", "Draft"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.SubtotalInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'SubtotalInRange'.", "Order.Reprice", "SubtotalInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.DiscountInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'DiscountInRange'.", "Order.Reprice", "DiscountInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.TotalInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'TotalInRange'.", "Order.Reprice", "TotalInRange"));
@@ -312,21 +302,18 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.SubtotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.Reprice", "SubtotalInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.DiscountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.Reprice", "DiscountInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Reprice", "TotalInRange"));
@@ -336,7 +323,6 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TrackingValid())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Reprice", "TrackingValid"));
@@ -377,14 +363,12 @@ public class Order : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Submit' requires stage 'Draft' on entity 'Order'.", "Order.Submit", "Draft"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasLines())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'HasLines'.", "Order.Submit", "HasLines"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfWithinCredit();
             if (!policyResult.IsSuccess)
             {
@@ -396,21 +380,18 @@ public class Order : IActionScoped
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.SubtotalInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'SubtotalInRange'.", "Order.Submit", "SubtotalInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.DiscountInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'DiscountInRange'.", "Order.Submit", "DiscountInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.TotalInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'TotalInRange'.", "Order.Submit", "TotalInRange"));
@@ -438,21 +419,18 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.SubtotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.Submit", "SubtotalInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.DiscountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.Submit", "DiscountInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Submit", "TotalInRange"));
@@ -462,7 +440,6 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TrackingValid())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Submit' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Submit", "TrackingValid"));
@@ -516,21 +493,18 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.SubtotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Ship' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.Ship", "SubtotalInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.DiscountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Ship' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.Ship", "DiscountInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Ship' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Ship", "TotalInRange"));
@@ -540,7 +514,6 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TrackingValid())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Ship' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Ship", "TrackingValid"));
@@ -602,21 +575,18 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Draft)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.SubtotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Cancel' blocked by policy 'SubtotalInRange'. It would leave stage 'Draft' invalid.", "Order.Cancel", "SubtotalInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.DiscountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Cancel' blocked by policy 'DiscountInRange'. It would leave stage 'Draft' invalid.", "Order.Cancel", "DiscountInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TotalInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Cancel' blocked by policy 'TotalInRange'. It would leave stage 'Draft' invalid.", "Order.Cancel", "TotalInRange"));
@@ -626,7 +596,6 @@ public class Order : IActionScoped
         if (this.CurrentStage == OrderStage.Shipped)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.TrackingValid())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Cancel' blocked by policy 'TrackingValid'. It would leave stage 'Shipped' invalid.", "Order.Cancel", "TrackingValid"));

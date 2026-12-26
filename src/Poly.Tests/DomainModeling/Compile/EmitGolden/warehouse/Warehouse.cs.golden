@@ -104,6 +104,7 @@ internal class Warehouse : IActionScoped
     }
     private DomainResult __BodyOfAdjustCapacity(long delta)
     {
+        ActionScope.RequireVersion(this);
         var __arithLeft0 = this.Capacity;
         var __arithRight1 = delta;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))

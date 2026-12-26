@@ -90,7 +90,6 @@ internal class Hall : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Occupy' requires stage 'InService' on entity 'Hall'.", "Hall.Occupy", "InService"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.CanBook())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Hall.Occupy", "CanBook"));
@@ -131,7 +130,6 @@ internal class Hall : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Vacate' requires stage 'InService' on entity 'Hall'.", "Hall.Vacate", "InService"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.IsOccupied())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Hall.Vacate", "IsOccupied"));
@@ -252,14 +250,12 @@ internal class Hall : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'TakeOffline' requires stage 'InService' on entity 'Hall'.", "Hall.TakeOffline", "InService"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.IsVacant())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'IsVacant'.", "Hall.TakeOffline", "IsVacant"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.ChildrenFree())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree"));

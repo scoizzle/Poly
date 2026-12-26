@@ -124,7 +124,6 @@ internal class Student : IActionScoped
             return DomainResult<Enrollment>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Student'.", "Student.Enroll", "Active"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (this.AtLimit())
             {
                 return DomainResult<Enrollment>.Failure(DomainFailure.Policy("'Enroll' blocked by policy 'AtLimit'.", "Student.Enroll", "AtLimit"));

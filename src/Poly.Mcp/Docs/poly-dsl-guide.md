@@ -1218,15 +1218,19 @@ Require gates either reference **named policies** defined on the entity, or writ
 expression** inline. Named policies are predicates — they do **not** automatically gate every action.
 An action is blocked by a policy only when it lists `require PolicyName`. In a generated workspace C# domain
 project, a newly created instance is additionally checked against the entity's construction-invariant policies:
-a relation between two distinct non-optional state members (for example `periodStart < periodEnd` or
-`startLine <= endLine`), or a null-presence implication (`status is not Published or owner is not null`).
-Classification predicates, policies that read action-assigned state (which starts at its declared `default`),
-bare null-presence checks, optional-operand relations and collection/aggregate policies remain predicates and
-are enforced only by an action's `require`. Workspace action-assigned properties (including defaulted ones such
+a relation between two distinct own members (`startLine <= endLine`), a value-shape constraint through a
+pure function such as `Length` (`Length(sha) == 40 or Length(sha) == 64`), an implication guarded by a
+state flag (`not hasRun or run is not null`), or a conjunction of own-field predicates
+(`confidence is Inferred and coverage is Partial`). Classification predicates (`Available: policy { implemented }`),
+collection/aggregate policies and cross-entity predicates stay predicates and are enforced only by an action's
+`require`; a policy that reads action-initialized state is a construction invariant only in implication shape.
+The same checks run in both the public `Create` and the internal `__CreateWithState` factory. Workspace
+action-assigned properties (including defaulted ones such
 as `published` or `used`) are never public `Create` inputs; `Create` starts them at their declared default, a
 declared action's `create`/`create in` can supply them through the internal action-state factory, and a child
 whose `Create` attaches into an owning parent's collection has an internal `Create` reached only through the
-parent's create-in action. The simulator's create door matches that workspace boundary.
+parent's create-in action. Analysis warns (`DMSTR012`) on a workspace non-root entity whose only factory is that
+internal child factory when no action creates it; the simulator's create door matches that workspace boundary.
 `require not PolicyName` negates the policy; a `require not P` refusal reports the real policy name `P`
 (not `not_P`) as its guard.
 

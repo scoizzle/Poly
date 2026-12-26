@@ -30,7 +30,7 @@ builder.Services.AddScoped<IStoragePort, LibraryDbContext>();
 
 var app = builder.Build();
 
-var schemaId = 888541120;
+var schemaId = 1782054041;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -38,7 +38,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 888541120");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1782054041");
     }
     else
     {

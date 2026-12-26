@@ -373,6 +373,7 @@ internal class Patron : IActionScoped
     }
     private bool __AnyLoans0()
     {
+        ActionScope.RequireCollection(this, "Loans", this.Loans.Count);
         var __any1 = false;
         foreach (var __item0 in this.Loans)
         {

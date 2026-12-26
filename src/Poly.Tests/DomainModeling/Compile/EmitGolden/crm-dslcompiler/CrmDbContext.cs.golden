@@ -137,9 +137,11 @@ internal class CrmDbContext : DbContext, IStoragePort
             b.Property(x => x.Title).HasColumnName("title").HasColumnType("TEXT").IsRequired();
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("TEXT");
             b.Property(x => x.CloseBy).HasColumnName("closeBy").HasColumnType("TEXT");
-            b.Property(x => x.Probability).HasColumnName("probability").HasColumnType("INTEGER").HasDefaultValue(10L);
+            b.Property(x => x.Probability).HasColumnName("probability").HasColumnType("INTEGER").HasDefaultValue(10L).HasSentinel(10L);
             b.Metadata.FindNavigation("Activities")!.SetPropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(x => x.Activities).AutoInclude();
             b.Metadata.FindNavigation("Lines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(x => x.Lines).AutoInclude();
             b.Metadata.FindNavigation("Quotes")!.SetPropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<Activity>(b => {
@@ -158,6 +160,7 @@ internal class CrmDbContext : DbContext, IStoragePort
             b.Property(x => x.Title).HasColumnName("title").HasColumnType("TEXT").IsRequired();
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("TEXT");
             b.Metadata.FindNavigation("Lines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
+            b.Navigation(x => x.Lines).AutoInclude();
         });
         modelBuilder.Entity<Campaign>(b => {
             b.ToTable("Campaigns");
@@ -227,21 +230,60 @@ internal class CrmDbContext : DbContext, IStoragePort
             {
                 continue;
             }
-            if (entry.State == EntityState.Modified || entry.Entity == entity && entry.State == EntityState.Unchanged)
+            var touched = ActionScope.PeekTouched(entry.Entity);
+            var @required = ActionScope.RequiredCollections(entry.Entity);
+            if (entry.State != EntityState.Added)
+            {
+                var requiredIndex = 0;
+                while (requiredIndex < @required.Count)
+                {
+                    var navigation = @required[requiredIndex];
+                    var recordedCount = (int)@required[requiredIndex + 1];
+                    var collection = this.Entry(entry.Entity).Collection((string)navigation);
+                    var persisted = 0;
+                    if (collection.CurrentValue is System.Collections.IEnumerable items)
+                    {
+                        foreach (var item in items)
+                        {
+                            if (this.Entry(item).State != EntityState.Added)
+                            {
+                                persisted = persisted + 1;
+                            }
+                        }
+                    }
+                    if (!collection.IsLoaded || persisted > recordedCount)
+                    {
+                        throw new System.InvalidOperationException("A collection guard read navigation '" + (string)navigation + "' while it was not loaded or its stored rows changed; load the collection before saving.");
+                    }
+                    requiredIndex = requiredIndex + 2;
+                }
+            }
+            if (entry.State == EntityState.Modified || entry.State == EntityState.Unchanged && touched || entry.Entity == entity && entry.State == EntityState.Unchanged)
             {
                 entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
             }
         }
     }
+    private void ClearTouchedMarkers()
+    {
+        foreach (var entry in this.ChangeTracker.Entries())
+        {
+            ActionScope.ConsumeTouched(entry.Entity);
+        }
+    }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         this.BumpVersions();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        var saved = base.SaveChanges(acceptAllChangesOnSuccess);
+        this.ClearTouchedMarkers();
+        return saved;
     }
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         this.BumpVersions();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        this.ClearTouchedMarkers();
+        return saved;
     }
     private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
     {

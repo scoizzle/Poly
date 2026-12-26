@@ -281,6 +281,7 @@ public class Order : IActionScoped
                 return DomainResult.Failure(DomainFailure.Policy("'Reprice' blocked by policy 'TotalInRange'.", "Order.Reprice", "TotalInRange"));
             }
         }
+        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
         var __result1 = 0m;
         foreach (var __item0 in this.Lines)
         {
@@ -490,6 +491,7 @@ public class Order : IActionScoped
         {
             return DomainResult.Failure(__invoke0.Error!.At("Order.Submit"));
         }
+        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
         foreach (var __target1 in new List<OrderLine>(this.Lines))
         {
             var __invoke2 = __target1.Reserve();
@@ -582,6 +584,7 @@ public class Order : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Allocated' on entity 'Order'.", "Order.Ship", "Allocated"));
         }
         this.Tracking = tracking;
+        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
         foreach (var __target0 in new List<OrderLine>(this.Lines))
         {
             var __invoke1 = __target0.Withdraw();
@@ -682,6 +685,7 @@ public class Order : IActionScoped
         {
             return DomainResult.Failure(__invoke0.Error!.At("Order.Cancel"));
         }
+        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
         foreach (var __target1 in new List<OrderLine>(this.Lines))
         {
             var __invoke2 = __target1.Release();
@@ -743,7 +747,11 @@ public class Order : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfHasLines() => DomainResult<bool>.Success(this.Lines.Count > 0);
+    internal DomainResult<bool> __ResultOfHasLines()
+    {
+        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
+        return DomainResult<bool>.Success(this.Lines.Count > 0);
+    }
     public bool HasLines()
     {
         var result = this.__ResultOfHasLines();

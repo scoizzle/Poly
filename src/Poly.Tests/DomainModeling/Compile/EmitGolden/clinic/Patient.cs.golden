@@ -59,6 +59,7 @@ internal class Patient : IActionScoped
     }
     private DomainResult __BodyOfCheckInAll()
     {
+        ActionScope.RequireCollection(this, "Visits", this.Visits.Count);
         foreach (var __target0 in new List<Visit>(this.Visits))
         {
             if (__target0.CurrentStage != VisitStage.Scheduled)

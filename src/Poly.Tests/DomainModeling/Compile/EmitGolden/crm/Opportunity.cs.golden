@@ -230,6 +230,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult __BodyOfCompleteOpenWork()
     {
+        ActionScope.RequireCollection(this, "Activities", this.Activities.Count);
         foreach (var __target0 in new List<Activity>(this.Activities))
         {
             if (__target0.CurrentStage != ActivityStage.Open)
@@ -592,7 +593,11 @@ internal class Opportunity : IActionScoped
         this.Amount = __assignValue0;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfHasLines() => DomainResult<bool>.Success(this.Lines.Count > 0);
+    internal DomainResult<bool> __ResultOfHasLines()
+    {
+        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
+        return DomainResult<bool>.Success(this.Lines.Count > 0);
+    }
     public bool HasLines()
     {
         var result = this.__ResultOfHasLines();

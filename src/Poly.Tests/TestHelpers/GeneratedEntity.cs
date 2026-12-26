@@ -26,13 +26,18 @@ public static class GeneratedEntity {
 
     public static object Invoke(EfModel model, object entity, string actionName,
         params (string Name, object? Value)[] arguments) {
+        var result = InvokeResult(model, entity, actionName, arguments);
+        RequireSuccess(result, $"{entity.GetType().Name}.{actionName}");
+        return result;
+    }
+
+    public static object InvokeResult(EfModel model, object entity, string actionName,
+        params (string Name, object? Value)[] arguments) {
         var action = entity.GetType().GetMethods(AnyInstance)
             .Where(method => method.Name == actionName)
             .OrderByDescending(method => method.GetParameters().Length)
             .First();
-        var result = action.Invoke(entity, Bind(action.GetParameters(), model.Db, arguments))!;
-        RequireSuccess(result, $"{entity.GetType().Name}.{actionName}");
-        return result;
+        return action.Invoke(entity, Bind(action.GetParameters(), model.Db, arguments))!;
     }
 
     public static object? Property(object entity, string name) =>
@@ -48,6 +53,10 @@ public static class GeneratedEntity {
 
     public static object LoadSingle(EfModel model, DbContext db, string entityName) =>
         ((IEnumerable)Set(model, db, Type(model, entityName))).Cast<object>().Single();
+
+    public static object Find(EfModel model, DbContext db, string entityName, int id) =>
+        db.Find(Type(model, entityName), id)
+        ?? throw new InvalidOperationException($"No {entityName} row with shadow Id {id}.");
 
     public static object LoadWithInclude(EfModel model, DbContext db, string entityName, string navigation) =>
         LoadAllWithInclude(model, db, entityName, navigation).Single();

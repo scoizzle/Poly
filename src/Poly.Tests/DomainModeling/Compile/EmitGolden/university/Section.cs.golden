@@ -296,7 +296,11 @@ internal class Section : IActionScoped
         var result = this.__ResultOfHasInstructor();
         return result.IsSuccess && result.Value;
     }
-    internal DomainResult<bool> __ResultOfHasWaiters() => DomainResult<bool>.Success(this.Waitlist.Count > 0);
+    internal DomainResult<bool> __ResultOfHasWaiters()
+    {
+        ActionScope.RequireCollection(this, "Waitlist", this.Waitlist.Count);
+        return DomainResult<bool>.Success(this.Waitlist.Count > 0);
+    }
     public bool HasWaiters()
     {
         var result = this.__ResultOfHasWaiters();

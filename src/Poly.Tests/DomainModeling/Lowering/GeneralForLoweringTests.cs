@@ -1,3 +1,4 @@
+using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 
@@ -14,6 +15,9 @@ public class GeneralForLoweringTests {
 
         var node = Pass().TryLowerVmNode(effect);
 
-        await Assert.That(((Block)node).Nodes.Single()).IsTypeOf<ForEachLoop>();
+        var nodes = ((Block)node).Nodes;
+        await Assert.That(nodes.Count).IsEqualTo(2);
+        await Assert.That(nodes[0] is Invoke { Delegate: Member { MemberName: "RequireCollection" } }).IsTrue();
+        await Assert.That(nodes[1]).IsTypeOf<ForEachLoop>();
     }
 }

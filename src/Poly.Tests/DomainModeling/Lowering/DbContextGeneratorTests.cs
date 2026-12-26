@@ -608,65 +608,110 @@ public class DbContextGeneratorTests {
             .Where(i => i.Delegate is not Member { Value: Invoke { Delegate: Member { MemberName: "IsConcurrencyToken" } } })
             .Select(i => i.Arguments[0]).ToList();
 
-    /// <summary>#563: a literal default is mapped, so a row inserted without the column reads what Create would
-    /// have written.</summary>
+    private static List<Node> Sentinels(Domain domain) =>
+        OnModelCreating(domain).FindInvocations("HasSentinel").Select(i => i.Arguments[0]).ToList();
+
+    /// <summary>#563/#1577: both literals keep their store default; a default other than EF's CLR sentinel also sets
+    /// the sentinel to that declared default, so explicit CLR-default values are still inserted (#1577).</summary>
     [Test]
-    public async Task DefaultValue_BooleanLiteral_EmitsHasDefaultValue() {
+    public async Task DefaultValue_BooleanLiterals_EmitDefault_AndTrueAlsoSentinel() {
         var domain = ParseDomain("""
             domain Test
             Item: entity {
-              Active: Boolean default(true)
+              Active: Boolean default(false)
+              Enabled: Boolean default(true)
             }
             """);
 
         var values = DefaultValues(domain);
-        await Assert.That(values.Count).IsEqualTo(1);
-        await Assert.That(values[0] is Constant { Value: true }).IsTrue();
+        await Assert.That(values.Count).IsEqualTo(2);
+        await Assert.That(values.Any(v => v is Constant { Value: false })).IsTrue();
+        await Assert.That(values.Any(v => v is Constant { Value: true })).IsTrue();
+        var sentinels = Sentinels(domain);
+        await Assert.That(sentinels.Count).IsEqualTo(1);
+        await Assert.That(sentinels[0] is Constant { Value: true }).IsTrue();
     }
 
     [Test]
-    public async Task DefaultValue_NumberLiteral_EmitsHasDefaultValue() {
+    public async Task DefaultValue_NumberLiterals_EmitDefault_NonZeroAlsoSentinel() {
         var domain = ParseDomain("""
             domain Test
             Item: entity {
               Count: Number default(0)
+              Total: Number default(7)
             }
             """);
 
         var values = DefaultValues(domain);
-        await Assert.That(values.Count).IsEqualTo(1);
-        await Assert.That(((Constant)values[0]).Value).IsEqualTo(0L);
+        await Assert.That(values.Count).IsEqualTo(2);
+        await Assert.That(values.Any(v => v is Constant { Value: 0L })).IsTrue();
+        await Assert.That(values.Any(v => v is Constant { Value: 7L })).IsTrue();
+        var sentinels = Sentinels(domain);
+        await Assert.That(sentinels.Count).IsEqualTo(1);
+        await Assert.That(sentinels[0] is Constant { Value: 7L }).IsTrue();
     }
 
-    /// <summary>#563: an enum member default is qualified by its enum type, the same node the exporter's
-    /// <c>Create</c> slot carries.</summary>
+    /// <summary>#563/#1577: enum member defaults are qualified by their enum type, the same node the exporter's
+    /// <c>Create</c> slot carries; a non-zero member default also sets that member as the sentinel.</summary>
     [Test]
-    public async Task DefaultValue_EnumMember_EmitsQualifiedMember() {
+    public async Task DefaultValue_EnumMembers_EmitQualifiedMembers_NonZeroAlsoSentinel() {
         var domain = ParseDomain("""
             domain Test
             Tier: enum { Silver, Gold }
             Item: entity {
               Level: Tier default(Silver)
+              TierLevel: Tier default(Gold)
             }
             """);
 
         var values = DefaultValues(domain);
-        await Assert.That(values.Count).IsEqualTo(1);
-        await Assert.That(values[0] is Member { MemberName: "Silver", Value: NamedTypeReference { TypeName: "Tier" } }).IsTrue();
+        await Assert.That(values.Count).IsEqualTo(2);
+        await Assert.That(values.Any(v => v is Member { MemberName: "Silver", Value: NamedTypeReference { TypeName: "Tier" } })).IsTrue();
+        await Assert.That(values.Any(v => v is Member { MemberName: "Gold", Value: NamedTypeReference { TypeName: "Tier" } })).IsTrue();
+        var sentinels = Sentinels(domain);
+        await Assert.That(sentinels.Count).IsEqualTo(1);
+        await Assert.That(sentinels[0] is Member { MemberName: "Gold", Value: NamedTypeReference { TypeName: "Tier" } }).IsTrue();
     }
 
-    /// <summary>#563: an integral literal default on a decimal column becomes a decimal constant, so EF's
-    /// default holds the property's own type.</summary>
+    /// <summary>#563/#1577: integral literal defaults on decimal columns become decimal constants; a non-zero one
+    /// also sets the sentinel, so decimal zero is still written explicitly.</summary>
     [Test]
-    public async Task DefaultValue_IntegralLiteralOnDecimalColumn_IsDecimal() {
+    public async Task DefaultValue_IntegralLiteralOnDecimalColumn_IsDecimal_NonZeroAlsoSentinel() {
         var amount = new Property("Amount", new DomainTypeReference("Decimal"),
+            [new DefaultValueConstraint(new Literal(0L))]);
+        var nonZero = new Property("Fee", new DomainTypeReference("Decimal"),
             [new DefaultValueConstraint(new Literal(5L))]);
-        var domain = DomainTestFactory.Create("Test", [new Entity("Item", [amount], [], [], [])], [])
+        var domain = DomainTestFactory.Create("Test", [new Entity("Item", [amount, nonZero], [], [], [])], [])
             with { Extensions = ["persistence"] };
 
         var values = DefaultValues(domain);
-        await Assert.That(values.Count).IsEqualTo(1);
-        await Assert.That(((Constant)values[0]).Value).IsEqualTo(5m);
+        await Assert.That(values.Count).IsEqualTo(2);
+        await Assert.That(values.Any(v => v is Constant { Value: 0m })).IsTrue();
+        await Assert.That(values.Any(v => v is Constant { Value: 5m })).IsTrue();
+        var sentinels = Sentinels(domain);
+        await Assert.That(sentinels.Count).IsEqualTo(1);
+        await Assert.That(sentinels[0] is Constant { Value: 5m }).IsTrue();
+    }
+
+    /// <summary>#1577: an optional column's sentinel is null, so a CLR-default literal still needs HasSentinel to keep
+    /// an explicit null from being omitted and replaced by the database default.</summary>
+    [Test]
+    public async Task DefaultValue_OptionalColumn_SetsSentinelForClrDefaultLiteral() {
+        var domain = ParseDomain("""
+            domain Test
+            Tier: enum { Silver, Gold }
+            Item: entity {
+              Active: Boolean optional default(false)
+              Count: Number optional default(0)
+              Level: Tier optional default(Silver)
+            }
+            """);
+
+        var sentinels = Sentinels(domain);
+        await Assert.That(sentinels.Count).IsEqualTo(3);
+        await Assert.That(sentinels.Any(v => v is Constant { Value: false })).IsTrue();
+        await Assert.That(sentinels.Any(v => v is Constant { Value: 0L })).IsTrue();
+        await Assert.That(sentinels.Any(v => v is Member { MemberName: "Silver" })).IsTrue();
     }
 
     /// <summary>#563: a runtime default (now/today/guid) is computed by the host, so the database gets no default.</summary>
@@ -711,15 +756,18 @@ public class DbContextGeneratorTests {
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
 
         await Assert.That(rendered).Contains("public override int SaveChanges(bool acceptAllChangesOnSuccess)");
-        await Assert.That(rendered).Contains("public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)");
-        await Assert.That(rendered).Contains("return base.SaveChanges(acceptAllChangesOnSuccess);");
-        await Assert.That(rendered).Contains("return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);");
+        await Assert.That(rendered).Contains("public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)");
+        await Assert.That(rendered).Contains("var saved = base.SaveChanges(acceptAllChangesOnSuccess);");
+        await Assert.That(rendered).Contains("var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);");
         await Assert.That(rendered).Contains("public void BumpVersions(object? entity = null)");
         await Assert.That(rendered).DoesNotContain("BumpVersionsCore");
         await Assert.That(rendered).Contains("this.BumpVersions();");
         await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;""");
         await Assert.That(rendered.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
+        await Assert.That(rendered).Contains("Poly.Runtime.ActionScope.PeekTouched(entry.Entity)");
+        await Assert.That(rendered).Contains("this.ClearTouchedMarkers();");
+        await Assert.That(rendered).Contains("Poly.Runtime.ActionScope.RequiredCollections(entry.Entity)");
         await Assert.That(rendered).DoesNotContain("OnEntityTracked");
     }
 

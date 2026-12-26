@@ -4,6 +4,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
@@ -121,6 +122,10 @@ public sealed partial class DbContextGenerator {
         foreach (var nav in store.CollectionNavigations) {
             // b.Metadata.FindNavigation("NavProp")!.SetPropertyAccessMode(PropertyAccessMode.Field)
             bodyNodes.Add(BuildNavigationConfigNode(bParam, nav));
+            // A collection guard/invariant reads this navigation; EF leaves an unloaded collection empty, so a
+            // plain query would pass `none` / `count` guards vacuously (#1580). AutoInclude loads it with every query.
+            if (_autoIncludeCollections.Contains((entity.Name, nav.PropertyName)))
+                bodyNodes.Add(BuildAutoIncludeNode(bParam, nav));
         }
 
         // modelBuilder.Entity<EntityName>(b => { ... })
@@ -221,6 +226,106 @@ public sealed partial class DbContextGenerator {
         }
 
         return new Invoke(new Member(navigation, withMany ? "WithMany" : "WithOne"), [.. withArgs]);
+    }
+
+    private static Node BuildAutoIncludeNode(Parameter bParam, StorageNavigation nav) {
+        var xParam = new Parameter("x");
+        var navigation = new Invoke(
+            new Member(bParam, "Navigation"),
+            new Lambda([xParam], new Member(xParam, nav.PropertyName)));
+        return new Invoke(new Member(navigation, "AutoInclude"));
+    }
+
+    /// <summary>Every collection navigation a policy, guard or reading effect in the domain names, Pascal-cased to
+    /// the emitted CLR property name. Mutation-only names (create-in, link, unlink) and subscription wiring do not
+    /// read the stored collection and stay out, so a write-only child collection does not force an eager load. A
+    /// domain-wide scan is conservative: a same-named collection on another entity is also loaded, never a guard read
+    /// left unloaded.</summary>
+    private HashSet<string> CollectReferencedNavigationNames() {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        void Add(string? name) {
+            if (!string.IsNullOrEmpty(name))
+                names.Add(DomainTypeMapping.ToPascalCase(name));
+        }
+        void Walk(Node node) {
+            switch (node) {
+                case RelationshipNavigation navigation:
+                    Add(navigation.RelationshipName);
+                    break;
+                case OwnedAccess owned:
+                    Add(owned.OwnedName);
+                    break;
+                case AnyExpr any:
+                    Add(any.RelationshipName);
+                    break;
+                case AllExpr all:
+                    Add(all.RelationshipName);
+                    break;
+                case NoneExpr none:
+                    Add(none.RelationshipName);
+                    break;
+                case CountExpr count:
+                    Add(count.RelationshipName);
+                    break;
+                case SumExpr sum:
+                    Add(sum.RelationshipName);
+                    break;
+                case ForEachEffect forEach:
+                    Add(forEach.RelationshipName);
+                    break;
+                case ForEachInvokeEffect forEachInvoke:
+                    Add(forEachInvoke.RelationshipName);
+                    break;
+                case InvokeActionEffect invoke:
+                    Add(invoke.TargetRelationship);
+                    break;
+            }
+            foreach (var child in node.Children)
+                Walk(child);
+        }
+        Walk(_domain);
+        return names;
+    }
+
+    /// <summary>
+    /// The referenced collection navigations that can be auto-included without an EF auto-include cycle. EF rejects
+    /// a model whose auto-included navigations form a cycle, so a self- or mutually-referencing collection stays off
+    /// the chain instead of failing the whole model build and is recorded for the save-time fail-closed check.
+    /// </summary>
+    private HashSet<(string Entity, string Navigation)> SelectAutoIncludeCollections() {
+        var selected = new HashSet<(string, string)>();
+        var edges = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        bool Reaches(string from, string target) {
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var stack = new Stack<string>();
+            stack.Push(from);
+            while (stack.Count > 0) {
+                var current = stack.Pop();
+                if (string.Equals(current, target, StringComparison.Ordinal))
+                    return true;
+                if (!seen.Add(current))
+                    continue;
+                if (!edges.TryGetValue(current, out var next))
+                    continue;
+                foreach (var candidate in next)
+                    stack.Push(candidate);
+            }
+            return false;
+        }
+        foreach (var store in _storageModel.Entities) {
+            foreach (var nav in store.CollectionNavigations) {
+                if (!_referencedNavigationNames.Contains(nav.PropertyName))
+                    continue;
+                if (string.Equals(store.Name, nav.TargetEntityName, StringComparison.Ordinal)
+                    || Reaches(nav.TargetEntityName, store.Name))
+                    continue;
+                selected.Add((store.Name, nav.PropertyName));
+                if (!edges.TryGetValue(store.Name, out var next))
+                    edges[store.Name] = next = new HashSet<string>(StringComparer.Ordinal);
+                next.Add(nav.TargetEntityName);
+            }
+        }
+        return selected;
     }
 
     private static Node BuildNavigationConfigNode(Parameter bParam, StorageNavigation nav) {

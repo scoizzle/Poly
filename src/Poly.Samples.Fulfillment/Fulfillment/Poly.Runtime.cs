@@ -177,6 +177,10 @@ public static class ActionScope
 {
     private static readonly object Gate = new object();
     private static readonly System.Threading.AsyncLocal<Frame?> Ambient = new System.Threading.AsyncLocal<Frame?>();
+    private static readonly object TouchMarker = new object();
+    private static readonly object ConsumedMarker = new object();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingTouched = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, List<object>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, List<object>>();
     static public IReadOnlyList<CreatedInstance> CreatedInstances
     {
         get => ActionScope.CreatedInstancesCore();
@@ -237,6 +241,74 @@ public static class ActionScope
             }
         }
     }
+    public static void RequireCollection(object instance, string navigation, int count)
+    {
+        lock (ActionScope.Gate)
+        {
+            ArgumentNullException.ThrowIfNull(instance, nameof(instance));
+            ArgumentNullException.ThrowIfNull(navigation, nameof(navigation));
+            var frame = (Frame?)ActionScope.Ambient.Value;
+            if (frame == null)
+            {
+                return;
+            }
+            if (frame.State != Frame.StateOpen)
+            {
+                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+            }
+            frame.RequiredInstances.Add(instance);
+            frame.RequiredCollections.Add(navigation);
+            frame.RequiredCounts.Add(count);
+        }
+    }
+    public static bool PeekTouched(object instance)
+    {
+        lock (ActionScope.Gate)
+        {
+            if (instance == null)
+            {
+                return false;
+            }
+            if (!ActionScope.PendingTouched.TryGetValue(instance, out var marker))
+            {
+                return false;
+            }
+            return marker == ActionScope.TouchMarker;
+        }
+    }
+    public static IReadOnlyList<object> RequiredCollections(object instance)
+    {
+        lock (ActionScope.Gate)
+        {
+            if (instance == null)
+            {
+                return (IReadOnlyList<object>)new List<object>();
+            }
+            if (ActionScope.PendingRequired.TryGetValue(instance, out var list))
+            {
+                return (IReadOnlyList<object>)list;
+            }
+            return (IReadOnlyList<object>)new List<object>();
+        }
+    }
+    public static bool ConsumeTouched(object instance)
+    {
+        lock (ActionScope.Gate)
+        {
+            if (instance == null)
+            {
+                return false;
+            }
+            var touched = false;
+            if (ActionScope.PendingTouched.TryGetValue(instance, out var marker))
+            {
+                touched = marker == ActionScope.TouchMarker;
+            }
+            ActionScope.PendingTouched.AddOrUpdate(instance, ActionScope.ConsumedMarker);
+            ActionScope.PendingRequired.AddOrUpdate(instance, new List<object>());
+            return touched;
+        }
+    }
     public static void Create(object instance, string entity)
     {
         lock (ActionScope.Gate)
@@ -280,6 +352,11 @@ public static class ActionScope
             {
                 throw new System.InvalidOperationException("A nested action scope is still open; the root cannot commit.");
             }
+            foreach (var touched in frame.Touched)
+            {
+                ActionScope.PendingTouched.AddOrUpdate(touched, ActionScope.TouchMarker);
+            }
+            ActionScope.MarkRequired(frame);
             frame.State = Frame.StateCommitted;
             ActionScope.Close(frame);
         }
@@ -320,6 +397,9 @@ public static class ActionScope
             frame.Snapshots.Clear();
             frame.TouchedSet.Clear();
             frame.Created.Clear();
+            frame.RequiredInstances.Clear();
+            frame.RequiredCollections.Clear();
+            frame.RequiredCounts.Clear();
             if (token.ScopeId == 0)
             {
                 ActionScope.Close(frame);
@@ -375,6 +455,16 @@ public static class ActionScope
             return frame != null && frame.State == Frame.StateOpen;
         }
     }
+    private static void MarkRequired(Frame frame)
+    {
+        var requiredIndex = (int)0;
+        while (requiredIndex < frame.RequiredInstances.Count)
+        {
+            ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
+            ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCounts[requiredIndex]);
+            requiredIndex = requiredIndex + 1;
+        }
+    }
 }
 
 public sealed class ActionScopeToken
@@ -415,6 +505,9 @@ internal sealed class Frame
         this.Touched = new List<object>();
         this.Snapshots = new List<object>();
         this.Created = new List<CreatedInstance>();
+        this.RequiredInstances = new List<object>();
+        this.RequiredCollections = new List<object>();
+        this.RequiredCounts = new List<object>();
         this.NextScopeId = 1;
         this.State = 0;
     }
@@ -425,6 +518,9 @@ internal sealed class Frame
     internal List<object> Touched { get; }
     internal List<object> Snapshots { get; }
     internal List<CreatedInstance> Created { get; }
+    internal List<object> RequiredInstances { get; }
+    internal List<object> RequiredCollections { get; }
+    internal List<object> RequiredCounts { get; }
 }
 
 public interface IStoragePort

@@ -104,6 +104,21 @@ public class OverloadSweepTests {
         ("System.Nullable`1[[System.DateTime, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
          "#1550: DateTimeInstant.ToUtc nullable overload reads Nullable<DateTime>.Value in the generated support scaffold; "
          + "support-scaffold-only single-overload member"),
+        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
+         "#1579: ActionScope keeps committed touched entities in a ConditionalWeakTable pending the next save, so the "
+         + "root bumps when only a child collection changed; support-scaffold-only single constructor"),
+        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].AddOrUpdate(System.Object,System.Object)",
+         "#1579: ActionScope commit and ConsumeTouched record and consume each touched entity in the support scaffold's "
+         + "ConditionalWeakTable; support-scaffold-only single-overload member"),
+        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]], System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
+         "#1580: ActionScope records guard-read collection navigations in a ConditionalWeakTable keyed by entity; "
+         + "support-scaffold-only single constructor"),
+        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]], System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].AddOrUpdate(System.Object,System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])",
+         "#1580: ActionScope clears pending required-collection lists after a successful save; "
+         + "support-scaffold-only single-overload member"),
+        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]], System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].GetOrCreateValue(System.Object)",
+         "#1580: ActionScope commit records guard-read collection navigations per entity in the support scaffold's "
+         + "ConditionalWeakTable; support-scaffold-only single-overload member"),
     ];
 
     /// <summary>
@@ -119,6 +134,15 @@ public class OverloadSweepTests {
         ("System.Type.get_FullName()",
          "16d: the generated RuntimeSupport ActionScope.Touch failure path reads the runtime type's full name; "
          + "support-scaffold-only (no module-level site emits get_FullName)"),
+        ("System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
+         "#1580: ActionScope initializes its shared empty required-collection list in the support scaffold; the "
+         + "parameterless List<object> constructor identity's first site moved"),
+        ("System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Count()",
+         "#1580: ActionScope commit records guard-read collections through the support scaffold's List<object>.Count; "
+         + "the support-only Count site moved"),
+        ("System.Collections.ICollection.get_Count()",
+         "#1580: quantifier and for-each lowering record the collection navigation's Count at the read site so a "
+         + "stale guard cannot commit; IReadOnlyList<T>.Count resolves through ICollection.Count"),
     ];
 
     /// <summary>
@@ -295,7 +319,10 @@ public class OverloadSweepTests {
             var open = identity.IndexOf('(', StringComparison.Ordinal);
             var dot = identity.LastIndexOf('.', open);
             var type = typeof(object).Assembly.GetType(identity[..dot]) ?? Type.GetType(identity[..dot])!;
-            var overloads = type.GetMethods().Count(m => m.Name == identity[(dot + 1)..open]);
+            var memberName = identity[(dot + 1)..open];
+            var overloads = memberName == "ctor"
+                ? type.GetConstructors().Length
+                : type.GetMethods().Count(m => m.Name == memberName);
             await Assert.That(overloads).IsEqualTo(1).Because(why);
         }
         await Assert.That(WithoutExplainedAdditions("  errors: 0\n  " + ExplainedAdditions[0].Identity + "\n  X.M(Int32)\n"))
@@ -346,7 +373,12 @@ public class OverloadSweepTests {
             var open = identity.IndexOf('(', StringComparison.Ordinal);
             var dot = identity.LastIndexOf('.', open);
             var type = typeof(object).Assembly.GetType(identity[..dot]) ?? Type.GetType(identity[..dot])!;
-            var overloads = type.GetMethods().Count(m => m.Name == identity[(dot + 1)..open]);
+            var memberName = identity[(dot + 1)..open];
+            if (memberName == "ctor") {
+                await Assert.That(type.GetConstructor(Type.EmptyTypes)).IsNotNull().Because(why);
+                continue;
+            }
+            var overloads = type.GetMethods().Count(m => m.Name == memberName);
             await Assert.That(overloads).IsEqualTo(1).Because(why);
         }
     }

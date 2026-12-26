@@ -143,6 +143,11 @@ public sealed record LoweringContext(
     /// entity's property map so a hop or quantifier body keeps the action's own enum parameters in scope.</summary>
     internal IReadOnlyDictionary<string, string>? ActionEnumParameterNames { get; init; }
 
+    /// <summary>The entity that declares <see cref="ActionName"/>'s action parameters. A hop or quantifier body
+    /// changes <see cref="SourceEntityName"/> to its target entity; action parameter lookup still reads the
+    /// declaring entity's action, so a DateTime parameter keeps its instant normalization on both sides (#1581).</summary>
+    internal string? ActionEntityName { get; init; }
+
     /// <summary>Analysis path-root metadata inherited by synthesized lowering nodes (a path comparison's
     /// normalized left path), keyed by the synthesized node. Shared across nested passes.</summary>
     internal Dictionary<Node, PathRootMetadata>? PathMetadataOverrides { get; init; }

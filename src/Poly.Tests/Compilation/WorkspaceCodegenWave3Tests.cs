@@ -529,6 +529,9 @@ public sealed class WorkspaceCodegenWave3Tests {
         await Assert.That(ledger).Contains(
             "__ResultOfAllGood() => DomainResult<bool>.Success(this.__CountItems0() == 0L);");
         await Assert.That(Regex.IsMatch(ledger, @"__ResultOfAllGood\(\) =>[^\n]*foreach")).IsFalse();
+        // #1580 + #1582: the extracted quantifier helper still records the collection read (#1580).
+        var countItems = ExportedCSharp.ExtractMethod(ledger, "private long __CountItems0()");
+        await Assert.That(countItems).Contains("ActionScope.RequireCollection(this, \"Items\", this.Items.Count);");
 
         // Guard-clause flattening removes the else pyramid.
         var decision = files["Guard/Decision.cs"];
@@ -692,6 +695,82 @@ public sealed class WorkspaceCodegenWave3Tests {
         var orderSource = files["Ordering/Order.cs"];
         await Assert.That(orderSource).Contains("foreach");
         await Assert.That(orderSource).DoesNotContain("private bool __AnyLines");
+    }
+
+    [Test]
+    public async Task FailedEventHandler_LeavesNoStaleTouchedOrRequiredMarkers() {
+        const string producer = """
+            domain MarkerProducer
+
+            public value TappedPayload { tag: Text }
+            public entity Tapper key(Id) {
+              Id: Text
+              State: Number default(0)
+              public action Tap (tag: Text) { assign State to 1 }
+            }
+
+            Tapped: event TappedPayload on Tapper.Tap
+            """;
+        const string consumer = """
+            domain MarkerConsumer
+            uses markerproducer
+
+            Entry: entity {
+              Tag: Text
+            }
+
+            Sink: entity {
+              Id: Text
+              State: Number default(0)
+              entries: many Entry
+              HasEntries: policy { count entries > 0 }
+              Handle: action (request: TappedPayload) require HasEntries { assign State to 9 }
+            }
+
+            BindSink: bind MarkerProducer Tapped to Handle request
+            """;
+        var compiled = Compile(("markerproducer.poly", producer), ("markerconsumer.poly", consumer));
+        const string probe = """
+            using System;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+            using MarkerConsumer;
+            using MarkerProducer;
+
+            namespace MarkerProbe;
+            public static class Probe
+            {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                public static string Run()
+                {
+                    var tapper = Must(Tapper.Create(id: "t1"));
+                    var sink = Must(Sink.Create(id: "s1"));
+                    var dispatcher = new MarkerProducerTappedEventDispatcher(new WorkspaceExecutionContext())
+                    {
+                        MarkerConsumerBindSinkHandler = new MarkerConsumerBindSinkEventHandler(sink).Handle,
+                    };
+                    dispatcher.AttachTo(tapper);
+                    var result = tapper.Tap("x");
+                    if (result.IsSuccess)
+                        return "tap unexpectedly succeeded";
+                    if (tapper.State != 0 || sink.State != 0)
+                        return "producer or consumer was not rolled back";
+                    if (ActionScope.PeekTouched(tapper))
+                        return "failed event handler left a touched marker on the producer";
+                    if (ActionScope.PeekTouched(sink))
+                        return "failed event handler left a touched marker on the consumer";
+                    if (ActionScope.RequiredCollections(tapper).Count != 0
+                        || ActionScope.RequiredCollections(sink).Count != 0)
+                        return "failed event handler left a collection requirement marker";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly, "MarkerProbe.Probe")).IsEqualTo("ok");
     }
 
 }

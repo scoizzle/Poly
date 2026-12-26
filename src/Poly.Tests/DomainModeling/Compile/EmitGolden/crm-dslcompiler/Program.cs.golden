@@ -30,7 +30,7 @@ builder.Services.AddScoped<IStoragePort, CrmDbContext>();
 
 var app = builder.Build();
 
-var schemaId = 1050101808;
+var schemaId = 1155384299;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -38,7 +38,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1050101808");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 1155384299");
     }
     else
     {

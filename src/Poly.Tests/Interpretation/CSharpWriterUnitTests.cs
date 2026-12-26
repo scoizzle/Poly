@@ -465,6 +465,58 @@ public class CSharpWriterUnitTests {
     }
 
     [Test]
+    public async Task Write_CompoundAssignment_PrintsMatchingOperatorWithoutDesugaring() {
+        var operators = new (Func<Node, Node, BinaryOperation> Create, string Token)[] {
+            ((left, right) => new Add(left, right), "+="),
+            ((left, right) => new Subtract(left, right), "-="),
+            ((left, right) => new Multiply(left, right), "*="),
+            ((left, right) => new Divide(left, right), "/="),
+            ((left, right) => new Modulo(left, right), "%="),
+            ((left, right) => new BitwiseAnd(left, right), "&="),
+            ((left, right) => new BitwiseOr(left, right), "|="),
+            ((left, right) => new BitwiseXor(left, right), "^="),
+            ((left, right) => new ShiftLeft(left, right), "<<="),
+            ((left, right) => new ShiftRight(left, right), ">>="),
+        };
+        foreach (var (create, token) in operators) {
+            var destination = new Member(new Variable("o"), "P");
+            var left = new Member(new Variable("o"), "P");
+            var printed = CSharpLanguage.Write(new Block([
+                new Assignment(destination, create(left, new Constant(1))) { IsCompound = true },
+            ]));
+            await Assert.That(printed).Contains($"o.P {token} 1;").Because(printed);
+        }
+    }
+
+    [Test]
+    public async Task Write_CompoundAssignment_NonBinaryOrUnsupportedOrMismatchedLeft_Throws() {
+        var destination = new Member(new Variable("o"), "P");
+        var nonBinaryMember = new Block([new Assignment(destination, new Constant(1)) { IsCompound = true }]);
+        var nonBinaryVariable = new Block([new Assignment(new Variable("x"), new Constant(1)) { IsCompound = true }]);
+        var mismatched = new Block([
+            new Assignment(destination, new Add(new Member(new Variable("o"), "Q"), new Constant(1))) { IsCompound = true },
+        ]);
+        var unsupported = new Block([
+            new Assignment(destination, new Coalesce(new Member(new Variable("o"), "P"), new Constant(1))) { IsCompound = true },
+        ]);
+
+        await Assert.That(() => CSharpLanguage.Write(nonBinaryMember)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpLanguage.Write(nonBinaryVariable)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpLanguage.Write(mismatched)).Throws<InvalidOperationException>();
+        await Assert.That(() => CSharpLanguage.Write(unsupported)).Throws<InvalidOperationException>();
+    }
+
+    [Test]
+    public async Task Write_NonCompoundBinaryAssignment_StaysDesugared() {
+        var destination = new Variable("x");
+        var printed = CSharpLanguage.Write(new Block([
+            new Assignment(destination, new Add(destination, new Constant(1))),
+        ], [destination]));
+
+        await Assert.That(printed).Contains("x = x + 1;");
+    }
+
+    [Test]
     public async Task Write_ConstLocal_PlainConstant_PrintsConstDeclaration() {
         var k = new Variable("k") { IsConst = true };
         var block = new Block([new Assignment(k, new Constant(5))], [k]);

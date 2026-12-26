@@ -176,6 +176,45 @@ public class DbContextSubscriptionRestoreTests {
     }
 
     [Test]
+    public async Task ForwardLoad_MultipleChildren_RestoresEverySubscription() {
+        using var model = SeedAuthoring(proposals: 3, "AuthoringMultiChild");
+        using var context = model.NewContext();
+        var document = GeneratedEntity.LoadWithInclude(model, context, "Document", "Proposals");
+        var proposals = ((IEnumerable)GeneratedEntity.Property(document, "Proposals")!).Cast<object>().ToList();
+
+        foreach (var proposal in proposals)
+            GeneratedEntity.Invoke(model, proposal, "Accept");
+
+        await Assert.That(LongProperty(document, "revision")).IsEqualTo(4L);
+        await context.SaveChangesAsync();
+    }
+
+    [Test]
+    public async Task ForwardLoad_TwoDocuments_RegistersOnlyTheOwningSubscriber() {
+        using var model = EfModel.Create(AuthoringFixture, "AuthoringTwoDocuments").EnsureSchema();
+        var first = GeneratedEntity.Create(model, "Document", ("lastNote", "docA"));
+        GeneratedEntity.Invoke(model, first, "Propose", ("note", "noteA"));
+        var second = GeneratedEntity.Create(model, "Document", ("lastNote", "docB"));
+        GeneratedEntity.Invoke(model, second, "Propose", ("note", "noteB"));
+        model.Db.AddRange(first, second);
+        model.Db.SaveChanges();
+        model.Db.ChangeTracker.Clear();
+
+        using var context = model.NewContext();
+        var documents = GeneratedEntity.LoadAllWithInclude(model, context, "Document", "Proposals");
+        var docA = documents.Single(d => TextProperty(d, "lastNote") == "docA");
+        var docB = documents.Single(d => TextProperty(d, "lastNote") == "docB");
+        var proposalB = SingleChild(docB, "Proposals");
+
+        GeneratedEntity.Invoke(model, proposalB, "Accept");
+
+        await Assert.That(LongProperty(docB, "revision")).IsEqualTo(2L);
+        await Assert.That(TextProperty(docB, "lastNote")).IsEqualTo("noteB");
+        await Assert.That(LongProperty(docA, "revision")).IsEqualTo(1L);
+        await Assert.That(TextProperty(docA, "lastNote")).IsEqualTo("docA");
+    }
+
+    [Test]
     public async Task OneWayRelationship_NoBackNavigation_RestoresSubscriberOnMaterialization() {
         using var model = EfModel.Create(OneWayFixture, "Watch").EnsureSchema();
         var owner = GeneratedEntity.Create(model, "Owner", ("Code", "o1"));
@@ -187,8 +226,6 @@ public class DbContextSubscriptionRestoreTests {
         using (var context = model.NewContext()) {
             var loadedOwner = GeneratedEntity.LoadWithInclude(model, context, "Owner", "Tickets");
             var ticket = SingleChild(loadedOwner, "Tickets");
-            GeneratedEntity.InitializeSubscriptions(loadedOwner);
-            GeneratedEntity.InitializeSubscriptions(loadedOwner);
             GeneratedEntity.Invoke(model, ticket, "Close");
             await Assert.That(LongProperty(loadedOwner, "Closed")).IsEqualTo(1L);
             await context.SaveChangesAsync();

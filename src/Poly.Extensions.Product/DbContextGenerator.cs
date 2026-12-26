@@ -35,8 +35,19 @@ public sealed partial class DbContextGenerator {
     private readonly Dictionary<string, StorageEntity> _storageLookup;
     private readonly bool _implementsStoragePort;
     private readonly string _versionProperty;
-    private readonly IReadOnlyList<Entity> _subscribers;
-    private readonly Dictionary<string, List<Entity>> _watchersByTarget;
+    private readonly HashSet<string> _subscriberNames;
+    private readonly Dictionary<string, List<SubscriptionWatcher>> _watchersByTarget;
+    private readonly Dictionary<string, List<SubscriptionWatcher>> _oneWayWatchersBySubscriber;
+    private readonly IReadOnlyList<SubscriptionWatcher> _watchers;
+
+    private sealed record SubscriptionWatcher(
+        Entity Subscriber,
+        Entity Target,
+        Relationship Relationship,
+        string? InversePropertyName,
+        bool InverseIsCollection,
+        IReadOnlyList<string> RegisterMethods,
+        string? TrackedFieldName);
 
     public DbContextGenerator(Domain domain, StorageModel storageModel,
         bool implementsStoragePort = false) {
@@ -48,32 +59,68 @@ public sealed partial class DbContextGenerator {
         _dialect = _storageModel.Dialect;
         _storageLookup = _storageModel.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         _versionProperty = VersionPropertyName();
-        _subscribers = _entities
-            .Where(entity => SubscriptionsOf(entity).Any(s => TargetEntityOf(entity, s) is not null))
-            .ToList();
-        _watchersByTarget = new Dictionary<string, List<Entity>>(StringComparer.Ordinal);
-        foreach (var subscriber in _subscribers) {
+        var entitiesByName = _entities.ToDictionary(entity => entity.Name, StringComparer.Ordinal);
+        var groups = new Dictionary<(string Subscriber, string Relationship, string Target),
+            (Entity Subscriber, Entity Target, Relationship Relationship, List<string> Stages)>();
+        foreach (var subscriber in _entities) {
             foreach (var subscription in SubscriptionsOf(subscriber)) {
-                if (TargetEntityOf(subscriber, subscription) is not { } target)
+                var navigation = subscriber.Navigations.FirstOrDefault(n =>
+                    string.Equals(n.Name, subscription.RelationshipName, StringComparison.Ordinal));
+                if (navigation is null || !entitiesByName.TryGetValue(navigation.Target.TypeName, out var target))
                     continue;
-                if (!_watchersByTarget.TryGetValue(target.Name, out var watchers))
-                    _watchersByTarget[target.Name] = watchers = [];
-                if (!watchers.Any(w => string.Equals(w.Name, subscriber.Name, StringComparison.Ordinal)))
-                    watchers.Add(subscriber);
+                var key = (subscriber.Name, navigation.Name, target.Name);
+                if (!groups.TryGetValue(key, out var group)) {
+                    group = (subscriber, target, navigation, []);
+                    groups[key] = group;
+                }
+                foreach (var stage in subscription.StageNames) {
+                    if (!group.Stages.Contains(stage, StringComparer.Ordinal))
+                        group.Stages.Add(stage);
+                }
             }
+        }
+        var watchers = new List<SubscriptionWatcher>();
+        var fieldNames = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var group in groups.Values) {
+            if (group.Stages.Count == 0)
+                continue;
+            var store = _storageLookup[group.Subscriber.Name];
+            var navigation = store.CollectionNavigations.Concat(store.ReferenceNavigations)
+                .FirstOrDefault(n => string.Equals(n.Source.Name, group.Relationship.Name, StringComparison.Ordinal));
+            var inversePropertyName = navigation?.InversePropertyName;
+            var inverseIsCollection = navigation?.InverseIsCollection ?? false;
+            string? trackedFieldName = null;
+            if (inversePropertyName is null) {
+                var baseName = $"_tracked{group.Subscriber.Name}{DomainTypeMapping.ToPascalCase(group.Relationship.Name)}Subscribers";
+                trackedFieldName = baseName;
+                for (var suffix = 2; !fieldNames.Add(trackedFieldName); suffix++)
+                    trackedFieldName = baseName + suffix.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            var registerMethods = group.Stages
+                .Select(stage => $"Register{group.Subscriber.Name}{DomainTypeMapping.ToPascalCase(group.Relationship.Name)}{stage}Subscriber")
+                .ToList();
+            watchers.Add(new SubscriptionWatcher(
+                group.Subscriber, group.Target, group.Relationship,
+                inversePropertyName, inverseIsCollection, registerMethods, trackedFieldName));
+        }
+        _watchers = watchers;
+        _subscriberNames = watchers.Select(w => w.Subscriber.Name).ToHashSet(StringComparer.Ordinal);
+        _watchersByTarget = new Dictionary<string, List<SubscriptionWatcher>>(StringComparer.Ordinal);
+        _oneWayWatchersBySubscriber = new Dictionary<string, List<SubscriptionWatcher>>(StringComparer.Ordinal);
+        foreach (var watcher in _watchers) {
+            if (!_watchersByTarget.TryGetValue(watcher.Target.Name, out var targetWatchers))
+                _watchersByTarget[watcher.Target.Name] = targetWatchers = [];
+            targetWatchers.Add(watcher);
+            if (watcher.TrackedFieldName is null)
+                continue;
+            if (!_oneWayWatchersBySubscriber.TryGetValue(watcher.Subscriber.Name, out var subscriberWatchers))
+                _oneWayWatchersBySubscriber[watcher.Subscriber.Name] = subscriberWatchers = [];
+            subscriberWatchers.Add(watcher);
         }
     }
 
     private static IEnumerable<StageSubscription> SubscriptionsOf(Entity entity) =>
         entity.Subscriptions.Concat(entity.Stages.SelectMany(stage => stage.Subscriptions));
-
-    private Entity? TargetEntityOf(Entity subscriber, StageSubscription subscription) {
-        var navigation = subscriber.Navigations.FirstOrDefault(n =>
-            string.Equals(n.Name, subscription.RelationshipName, StringComparison.Ordinal));
-        return navigation is null
-            ? null
-            : _entities.FirstOrDefault(e => string.Equals(e.Name, navigation.Target.TypeName, StringComparison.Ordinal));
-    }
 
     /// <summary>Generates the complete DbContext C# source via IR.</summary>
     public string Generate(string? @namespace = null) =>
@@ -136,7 +183,17 @@ public sealed partial class DbContextGenerator {
         var trackedMethod = TrackedSubscriptionsMethod();
         if (trackedMethod is not null)
             methods.Add(trackedMethod);
-        List<FieldDefinitionNode>? fields = null;
+        var fields = new List<FieldDefinitionNode>();
+        foreach (var watcher in _watchers.Where(w => w.TrackedFieldName is not null)) {
+            var setType = new NamedTypeReference("System.Collections.Generic.HashSet",
+                TypeArguments: [new TypeReference(watcher.Subscriber.Name)]);
+            fields.Add(new FieldDefinitionNode(
+                watcher.TrackedFieldName!,
+                setType,
+                DefaultValue: new New(setType),
+                IsReadOnly: true,
+                AccessModifier: AccessModifier.Private));
+        }
         List<Node>? interfaces = null;
         var usings = new List<string> { "Microsoft.EntityFrameworkCore" };
         // A DateTime column's UTC converter names DateTimeKind, which no other emitted member needs (#937).
@@ -146,7 +203,7 @@ public sealed partial class DbContextGenerator {
         if (_implementsStoragePort) {
             usings.Add("System.Collections.Generic");
             usings.Add("System.Linq");
-            fields = [PendingKeysField()];
+            fields.Insert(0, PendingKeysField());
             methods.Add(ExistsMethod());
             methods.Add(TryReserveMethod());
             methods.Add(RecordMethod());
@@ -169,7 +226,7 @@ public sealed partial class DbContextGenerator {
             ],
             Properties: props,
             Methods: methods,
-            Fields: fields,
+            Fields: fields.Count > 0 ? fields : null,
             Interfaces: interfaces,
             AccessModifier: Poly.DomainModeling.Lowering.DomainAccess.ForInfrastructure(
                 _domain, _entities.Select(e => e.Name))
@@ -309,56 +366,61 @@ public sealed partial class DbContextGenerator {
     /// Subscribes the context to <c>ChangeTracker.Tracked</c> from its constructor.
     /// </summary>
     private static Node SubscribeTrackedMethod() {
+        var tracked = new Member(new Member(new ThisReference(), "ChangeTracker"), "Tracked");
         return new Block([
             new Assignment(
-                new Member(new Member(new ThisReference(), "ChangeTracker"), "Tracked"),
-                new Member(new ThisReference(), "OnEntityTracked")) {
+                tracked,
+                new Poly.AbstractSyntax.Nodes.Add(
+                    tracked,
+                    new Member(new ThisReference(), "OnEntityTracked"))) {
                 IsCompound = true,
             },
         ]);
     }
 
     /// <summary>
-    /// <c>OnEntityTracked</c>: calls a subscriber entity's <c>InitializeSubscriptions</c> once EF has fixed up its
-    /// navigations, and re-initializes tracked subscribers of every entity type they watch when a target is tracked.
-    /// Register methods dedupe by reference, so repeated tracking or a host's own restoration never duplicates a
-    /// handler.
+    /// <c>OnEntityTracked</c>: restores one subscriber without re-registering every child of every tracked subscriber.
+    /// A subscriber entity calls its own <c>InitializeSubscriptions</c> once (linear in its loaded children). A target
+    /// with a resolved inverse navigation registers only the subscriber(s) reached from that inverse on the target;
+    /// a one-way target scans the tracked subscribers of that relationship and registers only itself on the subscriber
+    /// whose navigation contains it. Register methods dedupe by reference, so repeated tracking or a host's own
+    /// restoration never duplicates a handler.
     /// </summary>
     private MethodDefinitionNode? TrackedSubscriptionsMethod() {
-        if (_subscribers.Count == 0)
+        if (_watchers.Count == 0)
             return null;
         var statements = new List<Node>();
-        var trackedTypes = _entities
-            .Where(entity => _subscribers.Any(s => string.Equals(s.Name, entity.Name, StringComparison.Ordinal))
-                || _watchersByTarget.ContainsKey(entity.Name))
-            .ToList();
-        var index = 0;
         var e = new Variable("e");
-        foreach (var tracked in trackedTypes) {
-            var isSubscriber = _subscribers.Any(s => string.Equals(s.Name, tracked.Name, StringComparison.Ordinal));
-            var watchers = _watchersByTarget.TryGetValue(tracked.Name, out var watching) ? watching : [];
-            var selfWatched = watchers.Any(w => string.Equals(w.Name, tracked.Name, StringComparison.Ordinal));
+        var trackedIndex = 0;
+        var localIndex = 0;
+        foreach (var tracked in _entities) {
+            var isSubscriber = _subscriberNames.Contains(tracked.Name);
+            _watchersByTarget.TryGetValue(tracked.Name, out var targetWatchers);
+            if (!isSubscriber && targetWatchers is null)
+                continue;
+            var trackedVariable = $"__tracked{trackedIndex++}";
             var branch = new List<Node>();
-            string? trackedVariable = null;
-            if (isSubscriber && !selfWatched) {
-                trackedVariable = $"__tracked{index}";
+            if (isSubscriber) {
                 branch.Add(new Invoke(new Member(new Variable(trackedVariable), "InitializeSubscriptions")));
+                if (_oneWayWatchersBySubscriber.TryGetValue(tracked.Name, out var oneWay)) {
+                    foreach (var watcher in oneWay) {
+                        branch.Add(new Invoke(
+                            new Member(new Member(new ThisReference(), watcher.TrackedFieldName!), "Add"),
+                            [new Variable(trackedVariable)]));
+                    }
+                }
             }
-            if (isSubscriber && selfWatched)
-                branch.Add(InitializeTracked(tracked.Name));
-            foreach (var watcher in watchers.Where(w =>
-                !string.Equals(w.Name, tracked.Name, StringComparison.Ordinal)))
-                branch.Add(InitializeTracked(watcher.Name));
+            if (targetWatchers is not null) {
+                foreach (var watcher in targetWatchers)
+                    branch.AddRange(TargetRegistrationNodes(trackedVariable, watcher, ref localIndex));
+            }
             var condition = new TypeIs(
                 new Member(new Member(e, "Entry"), "Entity"),
                 new TypeReference(tracked.Name)) {
                 VariableName = trackedVariable,
             };
             statements.Add(new IfStatement(condition, new Block(branch)));
-            index++;
         }
-        if (statements.Count == 0)
-            return null;
         return new MethodDefinitionNode(
             "OnEntityTracked",
             new TypeReference("void"),
@@ -370,16 +432,58 @@ public sealed partial class DbContextGenerator {
             AccessModifier: AccessModifier.Private);
     }
 
-    private static Node InitializeTracked(string entityName) {
-        var entry = new Variable("__entry");
-        var entries = new Invoke(new Member(new Member(new ThisReference(), "ChangeTracker"), "Entries")) {
-            TypeArguments = [new TypeReference(entityName)],
-        };
-        return new ForEachLoop(
-            entry,
-            entries,
+    private static List<Node> TargetRegistrationNodes(
+        string trackedVariable, SubscriptionWatcher watcher, ref int localIndex) {
+        var nodes = new List<Node>();
+        if (watcher.InversePropertyName is { } inverseName) {
+            if (watcher.InverseIsCollection) {
+                var subscriber = new Variable($"__subscriber{localIndex++}");
+                var calls = watcher.RegisterMethods
+                    .Select(name => (Node)new Invoke(
+                        new Member(new Variable(trackedVariable), name),
+                        [subscriber]))
+                    .ToList();
+                nodes.Add(new ForEachLoop(
+                    subscriber,
+                    new Member(new Variable(trackedVariable), inverseName),
+                    new Block(calls)));
+            }
+            else {
+                var calls = watcher.RegisterMethods
+                    .Select(name => (Node)new Invoke(
+                        new Member(new Variable(trackedVariable), name),
+                        [new Member(new Variable(trackedVariable), inverseName)]))
+                    .ToList();
+                nodes.Add(new IfStatement(
+                    new NotEqual(
+                        new Member(new Variable(trackedVariable), inverseName),
+                        new Constant(null!)),
+                    new Block(calls)));
+            }
+            return nodes;
+        }
+        var oneWaySubscriber = new Variable($"__subscriber{localIndex++}");
+        var linked = new Variable($"__linked{localIndex++}");
+        var navigation = DomainTypeMapping.ToPascalCase(watcher.Relationship.Name);
+        var registerCalls = watcher.RegisterMethods
+            .Select(name => (Node)new Invoke(
+                new Member(new Variable(trackedVariable), name),
+                [oneWaySubscriber]))
+            .ToList();
+        var membership = new ForEachLoop(
+            linked,
+            new Member(oneWaySubscriber, navigation),
             new Block([
-                new Invoke(new Member(new Member(entry, "Entity"), "InitializeSubscriptions")),
+                new IfStatement(
+                    new Invoke(
+                        new Member(new TypeReference("object"), "ReferenceEquals"),
+                        [linked, new Variable(trackedVariable)]),
+                    new Block([.. registerCalls, new BreakStatement()])),
             ]));
+        nodes.Add(new ForEachLoop(
+            oneWaySubscriber,
+            new Member(new ThisReference(), watcher.TrackedFieldName!),
+            new Block([membership])));
+        return nodes;
     }
 }

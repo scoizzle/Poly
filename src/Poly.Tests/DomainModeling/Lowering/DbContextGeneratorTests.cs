@@ -725,9 +725,41 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).Contains("private void OnEntityTracked(object? sender, Microsoft.EntityFrameworkCore.ChangeTracking.EntityTrackedEventArgs e)");
         await Assert.That(rendered).Contains("if (e.Entry.Entity is Document __tracked0)");
         await Assert.That(rendered).Contains("__tracked0.InitializeSubscriptions();");
-        await Assert.That(rendered).Contains("if (e.Entry.Entity is Proposal)");
-        await Assert.That(rendered).Contains("foreach (var __entry in this.ChangeTracker.Entries<Document>())");
-        await Assert.That(rendered).Contains("__entry.Entity.InitializeSubscriptions();");
+        await Assert.That(rendered).Contains("if (e.Entry.Entity is Proposal __tracked1)");
+        await Assert.That(rendered).Contains("if (__tracked1.Document != null)");
+        await Assert.That(rendered).Contains("__tracked1.RegisterDocumentProposalsAcceptedSubscriber(__tracked1.Document);");
+        await Assert.That(rendered).DoesNotContain("ChangeTracker.Entries<");
+    }
+
+    /// <summary>#1543 finding 1: a one-way watched target uses a private tracked-subscriber set, scans only that
+    /// set, and registers only itself on the subscriber whose navigation contains it; it never enumerates EF's
+    /// change tracker (which would trigger DetectChanges and re-register every child).</summary>
+    [Test]
+    public async Task OneWaySubscriptionTarget_EmitsTrackedSubscriberSetWithoutChangeTrackerScan() {
+        var domain = ParseDomain("""
+            domain Watch
+            Owner: entity {
+              Code: Text
+              Closed: Number default(0)
+              tickets: many Ticket
+              when tickets Done { assign Closed to Closed + 1 }
+            }
+            Ticket: entity {
+              Code: Text
+              Open: stage { Close: action { transition to Done } }
+              Done: stage { }
+            }
+            """);
+        var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
+
+        await Assert.That(rendered).Contains("private readonly System.Collections.Generic.HashSet<Owner> _trackedOwnerTicketsSubscribers = new System.Collections.Generic.HashSet<Owner>();");
+        await Assert.That(rendered).Contains("this._trackedOwnerTicketsSubscribers.Add(__tracked0);");
+        await Assert.That(rendered).Contains("foreach (var __subscriber0 in this._trackedOwnerTicketsSubscribers)");
+        await Assert.That(rendered).Contains("foreach (var __linked1 in __subscriber0.Tickets)");
+        await Assert.That(rendered).Contains("if (object.ReferenceEquals(__linked1, __tracked1))");
+        await Assert.That(rendered).Contains("__tracked1.RegisterOwnerTicketsDoneSubscriber(__subscriber0);");
+        await Assert.That(rendered).DoesNotContain("ChangeTracker.Entries<");
+        await Assert.That(rendered).DoesNotContain("__entry.Entity.InitializeSubscriptions();");
     }
 
     /// <summary>#626/#653: a domain property may already be called <c>Version</c>. It keeps its own value and its own

@@ -44,7 +44,10 @@ public static class GeneratedEntity {
     public static object LoadSingle(EfModel model, DbContext db, string entityName) =>
         ((IEnumerable)Set(model, db, Type(model, entityName))).Cast<object>().Single();
 
-    public static object LoadWithInclude(EfModel model, DbContext db, string entityName, string navigation) {
+    public static object LoadWithInclude(EfModel model, DbContext db, string entityName, string navigation) =>
+        LoadAllWithInclude(model, db, entityName, navigation).Single();
+
+    public static IReadOnlyList<object> LoadAllWithInclude(EfModel model, DbContext db, string entityName, string navigation) {
         var entityType = Type(model, entityName);
         var set = Set(model, db, entityType);
         var include = typeof(EntityFrameworkQueryableExtensions).GetMethods(BindingFlags.Static | BindingFlags.Public)
@@ -53,7 +56,7 @@ public static class GeneratedEntity {
                 && method.GetParameters()[1].ParameterType == typeof(string))
             .MakeGenericMethod(entityType);
         var query = include.Invoke(null, [set, navigation])!;
-        return ((IEnumerable)query).Cast<object>().Single();
+        return ((IEnumerable)query).Cast<object>().ToList();
     }
 
     private static object Set(EfModel model, DbContext db, Type entityType) =>

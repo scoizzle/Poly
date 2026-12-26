@@ -143,18 +143,19 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
         {
             __tracked0.InitializeSubscriptions();
         }
-        if (e.Entry.Entity is Loan)
+        if (e.Entry.Entity is Loan __tracked1)
         {
-            foreach (var __entry in this.ChangeTracker.Entries<Patron>())
+            if (__tracked1.Borrower != null)
             {
-                __entry.Entity.InitializeSubscriptions();
+                __tracked1.RegisterPatronLoansOverdueSubscriber(__tracked1.Borrower);
+                __tracked1.RegisterPatronLoansReturnedSubscriber(__tracked1.Borrower);
             }
         }
-        if (e.Entry.Entity is Fine)
+        if (e.Entry.Entity is Fine __tracked2)
         {
-            foreach (var __entry in this.ChangeTracker.Entries<Patron>())
+            if (__tracked2.Patron != null)
             {
-                __entry.Entity.InitializeSubscriptions();
+                __tracked2.RegisterPatronFinesResolvedSubscriber(__tracked2.Patron);
             }
         }
     }

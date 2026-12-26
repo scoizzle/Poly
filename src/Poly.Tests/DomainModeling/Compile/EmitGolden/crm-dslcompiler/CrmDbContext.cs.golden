@@ -249,18 +249,20 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
         {
             __tracked0.InitializeSubscriptions();
         }
-        if (e.Entry.Entity is Opportunity)
+        if (e.Entry.Entity is Opportunity __tracked1)
         {
-            foreach (var __entry in this.ChangeTracker.Entries<Account>())
+            if (__tracked1.Account != null)
             {
-                __entry.Entity.InitializeSubscriptions();
+                __tracked1.RegisterAccountOpportunitiesWonSubscriber(__tracked1.Account);
+                __tracked1.RegisterAccountOpportunitiesProposeSubscriber(__tracked1.Account);
+                __tracked1.RegisterAccountOpportunitiesLostSubscriber(__tracked1.Account);
             }
         }
-        if (e.Entry.Entity is Ticket)
+        if (e.Entry.Entity is Ticket __tracked2)
         {
-            foreach (var __entry in this.ChangeTracker.Entries<Account>())
+            if (__tracked2.Account != null)
             {
-                __entry.Entity.InitializeSubscriptions();
+                __tracked2.RegisterAccountTicketsClosedSubscriber(__tracked2.Account);
             }
         }
     }

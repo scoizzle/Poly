@@ -233,6 +233,18 @@ public sealed class GeneratedPersistenceIntegrationTests {
     }
 
     [Test]
+    public async Task ForwardLoad_MultipleChildren_RestoresEverySubscription() {
+        using var model = SeedAuthoring(proposals: 3, "AuthoringMultiChild");
+        using var context = model.NewContext();
+        var document = GeneratedEntity.LoadWithInclude(model, context, "Document", "Proposals");
+        var proposals = ((IEnumerable)GeneratedEntity.Property(document, "Proposals")!).Cast<object>().ToList();
+        foreach (var proposal in proposals)
+            GeneratedEntity.Invoke(model, proposal, "Accept");
+        await Assert.That(LongProperty(document, "revision")).IsEqualTo(4L);
+        await context.SaveChangesAsync();
+    }
+
+    [Test]
     public async Task OneWayRelationship_RestoresSubscriberOnMaterialization() {
         using var model = EfModel.Create(OneWayFixture, "Watch").EnsureSchema();
         var owner = GeneratedEntity.Create(model, "Owner", ("Code", "o1"));
@@ -244,8 +256,6 @@ public sealed class GeneratedPersistenceIntegrationTests {
         using (var context = model.NewContext()) {
             var loadedOwner = GeneratedEntity.LoadWithInclude(model, context, "Owner", "Tickets");
             var ticket = SingleChild(loadedOwner, "Tickets");
-            GeneratedEntity.InitializeSubscriptions(loadedOwner);
-            GeneratedEntity.InitializeSubscriptions(loadedOwner);
             GeneratedEntity.Invoke(model, ticket, "Close");
             await Assert.That(LongProperty(loadedOwner, "Closed")).IsEqualTo(1L);
             await context.SaveChangesAsync();

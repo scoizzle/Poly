@@ -1,0 +1,250 @@
+domain Projection
+uses kernel
+uses decomposition
+uses authoring
+uses persistence
+
+// Phase 6: Oracle-to-SQL Server projection, mapping review digest binding and
+// fail-closed accounting for the modernization pipeline.
+// Grounded in:
+//   src/Poly.Platform.Documents/Projection/{MappingReview,MappingReviewFlow,ProjectionRecords,SqlServerProjection,SqlServerSequenceMap,SqlServerTypeMap}.cs
+//
+// Bounded-context seam: the accepted Document and its Domain live in
+// authoring.poly; the Oracle SchemaCatalog facts come through the
+// Decomposition bounded context. ProjectionResult owns only the emitted
+// mapping rows, exclusions, engine limits, diagnostics and mapping reviews; it
+// does not copy Document, Proposal or SchemaCatalog entities.
+
+// SqlServerProjection.Project: the projection of one accepted document
+// revision and its Oracle catalog. A failed projection has no DDL, no digest,
+// no facts and diagnostics; a successful one has DDL and a 64-hex mapping
+// digest. Accounting invariants ensure every catalog column, key and sequence is
+// either emitted or excluded/limited with a reason.
+ProjectionResult: entity key(Id) {
+  Id: Text unique prefixed("proj_")
+  success: Boolean default(false)
+  hasDdl: Boolean default(false)
+  revision: Number range(1,)
+  gateStamp: Text length(0, 1024) default("")
+  mappingDigest: Text length(0, 64) default("")
+  catalogColumns: Number range(0,) default(0)
+  catalogKeys: Number range(0,) default(0)
+  catalogSequences: Number range(0,) default(0)
+  draftRecorded: Boolean default(false)
+
+  mappingRows: many MappingRow
+  excludedRows: many ExcludedRow
+  limits: many ProjectionLimit
+  diagnostics: many ProjectionDiagnostic
+  reviews: many MappingReview
+
+  SuccessRequiresDdl: policy { not success or hasDdl }
+  FailureHasNoDdl: policy { success or not hasDdl }
+  SuccessHasDigest: policy { not success or Length(mappingDigest) == 64 }
+  FailureHasNoDigest: policy { success or Length(mappingDigest) == 0 }
+  ColumnAccounting: policy {
+    (count mappingRows where emitsColumn == true) + (count excludedRows where kind is Column and factPresent == true) == catalogColumns
+  }
+  KeyAccounting: policy {
+    (count mappingRows where emitsKey == true)
+    + (count excludedRows where kind is PrimaryKey and factPresent == true)
+    + (count excludedRows where kind is Unique and factPresent == true)
+    + (count excludedRows where kind is ForeignKey and factPresent == true) == catalogKeys
+  }
+  SequenceAccounting: policy {
+    (count mappingRows where emitsSequence == true) + (count limits where kind is Sequence) == catalogSequences
+  }
+
+  AddMappingRow: action (
+    tableText: Text,
+    columnText: Text,
+    oracleTypeText: Text,
+    domainTypeText: Text,
+    sqlServerTypeText: Text,
+    ruleIdText: Text,
+    engineRepresentableValue: Boolean,
+    emitsColumnValue: Boolean,
+    emitsKeyValue: Boolean,
+    emitsSequenceValue: Boolean,
+    noteText: Text
+  ) -> MappingRow
+    require Length(tableText) > 0
+    require Length(tableText) <= 512
+    require Length(columnText) <= 512
+    require Length(oracleTypeText) <= 512
+    require Length(domainTypeText) <= 512
+    require Length(sqlServerTypeText) <= 512
+    require Length(ruleIdText) > 0
+    require Length(ruleIdText) <= 128
+    require Length(noteText) <= 4096
+  {
+    create in mappingRows {
+      table: tableText
+      column: columnText
+      oracleType: oracleTypeText
+      domainType: domainTypeText
+      sqlServerType: sqlServerTypeText
+      ruleId: ruleIdText
+      engineRepresentable: engineRepresentableValue
+      emitsColumn: emitsColumnValue
+      emitsKey: emitsKeyValue
+      emitsSequence: emitsSequenceValue
+      note: noteText
+    }
+  }
+
+  AddExcludedRow: action (
+    kindValue: OracleFactKind,
+    subjectText: Text,
+    factPresent: Boolean,
+    reasonText: Text
+  ) -> ExcludedRow
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 1024
+    require Length(reasonText) > 0
+    require Length(reasonText) <= 4096
+  {
+    create in excludedRows {
+      kind: kindValue
+      subject: subjectText
+      factPresent: factPresent
+      reason: reasonText
+    }
+  }
+
+  AddLimit: action (kindValue: OracleFactKind, subjectText: Text, reasonText: Text) -> ProjectionLimit
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 1024
+    require Length(reasonText) > 0
+    require Length(reasonText) <= 4096
+  {
+    create in limits {
+      kind: kindValue
+      subject: subjectText
+      reason: reasonText
+    }
+  }
+
+  AddDiagnostic: action (textValue: Text) -> ProjectionDiagnostic
+    require Length(textValue) > 0
+    require Length(textValue) <= 4096
+  {
+    create in diagnostics {
+      text: textValue
+    }
+  }
+
+  // Cross-domain Decomposition event seam; ApplyReview requires the draft
+  // record and carries the key-based Authoring DocumentRef payload.
+  DraftLinked: policy { draftRecorded }
+
+  OnDraftRecorded: action (request: DraftRecordedPayload) {
+    assign draftRecorded to true
+  }
+
+  // MappingReviewFlow.Find: only an accepted, agent-authored no-op proposal
+  // whose rationale carries exactly the current mapping digest, decided by a
+  // human operation, binds a ReviewedMapping. A stale digest fails closed at
+  // projection time; ApplyReview refuses a review against another digest.
+  ApplyReview: action (
+    proposalKeyText: Text,
+    digestText: Text,
+    reviewedByKind: ActorKind,
+    reviewedByNameText: Text,
+    proposedByAgent: Boolean,
+    noOp: Boolean,
+    accepted: Boolean,
+    decidedByHuman: Boolean,
+    rationalePrefixMatches: Boolean,
+    sourceDocument: DocumentRef
+  ) -> MappingReview
+    require DraftLinked
+    require success
+    require Length(proposalKeyText) > 0
+    require Length(proposalKeyText) <= 128
+    require Length(digestText) == 64
+    require digestText == mappingDigest
+    require Length(reviewedByNameText) > 0
+    require Length(reviewedByNameText) <= 256
+    require none reviews where proposalKey == proposalKeyText
+  {
+    create in reviews {
+      proposalKey: proposalKeyText
+      digest: digestText
+      reviewedByKind: reviewedByKind
+      reviewedByName: reviewedByNameText
+      proposedByAgent: proposedByAgent
+      noOp: noOp
+      accepted: accepted
+      decidedByHuman: decidedByHuman
+      rationalePrefixMatches: rationalePrefixMatches
+    }
+  }
+}
+
+MappingRow: entity key(Id) {
+  Id: Text unique prefixed("mrow_")
+  table: Text length(1, 512)
+  column: Text length(0, 512) default("")
+  oracleType: Text length(0, 512) default("")
+  domainType: Text length(0, 512) default("")
+  sqlServerType: Text length(0, 512) default("")
+  ruleId: Text length(1, 128)
+  engineRepresentable: Boolean default(false)
+  emitsColumn: Boolean default(false)
+  emitsKey: Boolean default(false)
+  emitsSequence: Boolean default(false)
+  note: Text length(0, 4096) default("")
+  projection: ProjectionResult
+
+  ColumnRowHasTypes: policy { not emitsColumn or (Length(oracleType) > 0 and Length(domainType) > 0 and Length(sqlServerType) > 0) }
+}
+
+ExcludedRow: entity key(Id) {
+  Id: Text unique prefixed("erow_")
+  kind: OracleFactKind
+  subject: Text length(1, 1024)
+  factPresent: Boolean default(false)
+  reason: Text length(1, 4096)
+  projection: ProjectionResult
+}
+
+ProjectionLimit: entity key(Id) {
+  Id: Text unique prefixed("plimit_")
+  kind: OracleFactKind
+  subject: Text length(1, 1024)
+  reason: Text length(1, 4096)
+  projection: ProjectionResult
+}
+
+ProjectionDiagnostic: entity key(Id) {
+  Id: Text unique prefixed("pdiag_")
+  text: Text length(1, 4096)
+  projection: ProjectionResult
+}
+
+MappingReview: entity key(Id) {
+  Id: Text unique prefixed("mrev_")
+  proposalKey: Text unique length(1, 128)
+  digest: Text length(64, 64)
+  reviewedByKind: ActorKind
+  reviewedByName: Text length(1, 256)
+  proposedByAgent: Boolean default(false)
+  noOp: Boolean default(false)
+  accepted: Boolean default(false)
+  decidedByHuman: Boolean default(false)
+  rationalePrefixMatches: Boolean default(false)
+  projection: ProjectionResult
+
+  DigestMatches: policy { digest == projection mappingDigest }
+  EffectiveReview: policy {
+    accepted
+    and noOp
+    and proposedByAgent
+    and decidedByHuman
+    and rationalePrefixMatches
+    and digest == projection mappingDigest
+  }
+}
+
+ObserveDraftRecorded: bind Decomposition DraftRecorded to OnDraftRecorded request

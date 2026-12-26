@@ -25,7 +25,7 @@ internal class OrderItem : IActionScoped
     }
     internal static DomainResult<OrderItem> Create(string? sku = default, long? qty = default, Logistics.Order? order = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -77,14 +77,7 @@ internal class OrderItem : IActionScoped
         var __order = order;
         var __created = new OrderItem(__sku, __qty, __order);
         ActionScope.Create(__created, "OrderItem");
-        if (order != null)
-        {
-            var __attach = order.AttachItems(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<OrderItem>.Failure(__attach.Error!);
-            }
-        }
+        order.AttachItems(__created);
         return DomainResult<OrderItem>.Success(__created);
     }
     public object __Snapshot()

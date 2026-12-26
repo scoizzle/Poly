@@ -29,7 +29,7 @@ internal class Section : IActionScoped
     }
     internal DomainResult Occupy()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -55,24 +55,14 @@ internal class Section : IActionScoped
     {
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfCanBook();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Section.Occupy"));
-            }
-            if (!policyResult.Value)
+            if (!this.CanBook())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Section.Occupy", "CanBook"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfParentFree();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Section.Occupy"));
-            }
-            if (!policyResult.Value)
+            if (!this.ParentFree())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'ParentFree'.", "Section.Occupy", "ParentFree"));
             }
@@ -91,7 +81,7 @@ internal class Section : IActionScoped
     }
     internal DomainResult Vacate()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -117,12 +107,7 @@ internal class Section : IActionScoped
     {
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfIsOccupied();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Section.Vacate"));
-            }
-            if (!policyResult.Value)
+            if (!this.IsOccupied())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Section.Vacate", "IsOccupied"));
             }
@@ -139,33 +124,13 @@ internal class Section : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfIsVacant() => DomainResult<bool>.Success(!this.Occupied);
-    public bool IsVacant()
-    {
-        var result = this.__ResultOfIsVacant();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfIsOccupied() => DomainResult<bool>.Success(this.Occupied);
-    public bool IsOccupied()
-    {
-        var result = this.__ResultOfIsOccupied();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfParentFree() => DomainResult<bool>.Success(this.Hall != null && !this.Hall!.Occupied && (this.Hall != null && !this.Hall!.Offline));
-    public bool ParentFree()
-    {
-        var result = this.__ResultOfParentFree();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfCanBook() => DomainResult<bool>.Success(!this.Occupied);
-    public bool CanBook()
-    {
-        var result = this.__ResultOfCanBook();
-        return result.IsSuccess && result.Value;
-    }
+    public bool IsVacant() => !this.Occupied;
+    public bool IsOccupied() => this.Occupied;
+    public bool ParentFree() => this.Hall != null && !this.Hall.Occupied && !this.Hall.Offline;
+    public bool CanBook() => !this.Occupied;
     internal static DomainResult<Section> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, Hotel.Hall? hall = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -227,7 +192,7 @@ internal class Section : IActionScoped
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "Section.DayRate"));
         }
-        var __occupied = (occupied == null ? false : (bool)occupied);
+        var __occupied = occupied ?? false;
         if (hall == null)
         {
             return DomainResult<Section>.Failure(DomainFailure.Required("'hall' is required.", "Section.hall"));
@@ -235,14 +200,7 @@ internal class Section : IActionScoped
         var __hall = hall;
         var __created = new Section(__name, __capacity, __dayRate, __occupied, __hall);
         ActionScope.Create(__created, "Section");
-        if (hall != null)
-        {
-            var __attach = hall.AttachSections(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Section>.Failure(__attach.Error!);
-            }
-        }
+        hall.AttachSections(__created);
         return DomainResult<Section>.Success(__created);
     }
     public object __Snapshot()

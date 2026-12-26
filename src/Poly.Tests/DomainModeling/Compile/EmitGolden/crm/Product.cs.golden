@@ -20,7 +20,7 @@ internal class Product : IActionScoped
     public decimal ListPrice { get; private set; }
     internal static DomainResult<Product> Create(IStoragePort db, string? sku = default, string? name = default, decimal? listPrice = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -82,18 +82,6 @@ internal class Product : IActionScoped
         ActionScope.Create(__created, "Product");
         ActionScope.Record(db, "Crm.Product", "Sku", __sku);
         return DomainResult<Product>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Sku" && object.Equals(this.Sku, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Product"));
     }
     public object __Snapshot()
     {

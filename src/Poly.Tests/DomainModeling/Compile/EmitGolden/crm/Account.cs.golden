@@ -72,7 +72,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Site> CreateHq(string? city = default, string? region = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -112,7 +112,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Contact> CreateContacts(IStoragePort db, string? name = default, string? email = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -153,7 +153,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Opportunity> CreateOpportunities(string? title = default, decimal? amount = default, DateOnly? closeBy = default, Contact? contact = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -202,7 +202,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Ticket> CreateTickets(string? subject = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -244,7 +244,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Site> PlaceHq(string city, string region)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -287,7 +287,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Contact> AddContact(string name, string email, IStoragePort db)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -326,7 +326,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Contact> ConvertLead(Lead lead, IStoragePort db)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -365,7 +365,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Opportunity> OpenDeal(string title, long amount)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -404,7 +404,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult Archive()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -438,7 +438,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult<Ticket> OpenTicket(string subject)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -477,7 +477,7 @@ internal class Account : IActionScoped
     }
     internal DomainResult Restore()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -509,18 +509,8 @@ internal class Account : IActionScoped
         this.CurrentStage = AccountStage.Open;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfHasHq() => DomainResult<bool>.Success(this.Hq != null);
-    public bool HasHq()
-    {
-        var result = this.__ResultOfHasHq();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfIsUrban() => DomainResult<bool>.Success(this.Hq != null && this.Hq!.City == "Metropolis");
-    public bool IsUrban()
-    {
-        var result = this.__ResultOfIsUrban();
-        return result.IsSuccess && result.Value;
-    }
+    public bool HasHq() => this.Hq != null;
+    public bool IsUrban() => this.Hq != null && this.Hq.City == "Metropolis";
     internal DomainResult WhenEachOpportunityWon()
     {
         ActionScope.Touch(this);
@@ -583,7 +573,7 @@ internal class Account : IActionScoped
     }
     internal static DomainResult<Account> Create(string? name = default, Crm.Industry? industry = default, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, long? closedTickets = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -616,13 +606,13 @@ internal class Account : IActionScoped
             return DomainResult<Account>.Failure(DomainFailure.Required("'Industry' is required.", "Account.Industry"));
         }
         var __industry = (Crm.Industry)industry;
-        if (__industry != Crm.Industry.Technology && __industry != Crm.Industry.Healthcare && __industry != Crm.Industry.Finance && __industry != Crm.Industry.Other)
+        if (!Enum.IsDefined(typeof(Crm.Industry), __industry))
         {
             return DomainResult<Account>.Failure(DomainFailure.Enum(string.Concat("'", __industry, "' is not a valid member of Industry for property 'Industry'."), "Account.Industry"));
         }
-        var __wonCount = (wonCount == null ? 0L : (long)wonCount);
-        var __openPipeline = (openPipeline == null ? 0m : (decimal)openPipeline);
-        var __closedTickets = (closedTickets == null ? 0L : (long)closedTickets);
+        var __wonCount = wonCount ?? 0L;
+        var __openPipeline = openPipeline ?? 0m;
+        var __closedTickets = closedTickets ?? 0L;
         var __created = new Account(__name, __industry, parent, __wonCount, __openPipeline, hq, __closedTickets);
         ActionScope.Create(__created, "Account");
         __created.InitializeSubscriptions();

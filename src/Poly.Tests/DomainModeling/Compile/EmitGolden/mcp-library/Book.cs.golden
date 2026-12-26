@@ -20,7 +20,7 @@ internal class Book : IActionScoped
     public long Copies { get; private set; }
     internal static DomainResult<Book> Create(IStoragePort db, string? title = default, string? isbn = default, long? copies = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -53,7 +53,7 @@ internal class Book : IActionScoped
             return DomainResult<Book>.Failure(DomainFailure.Required("'Isbn' is required.", "Book.Isbn"));
         }
         var __isbn = isbn;
-        var __copies = (copies == null ? 1L : (long)copies);
+        var __copies = copies ?? 1L;
         if (__copies < 0L)
         {
             return DomainResult<Book>.Failure(DomainFailure.Range("'Copies' must be >= 0.", "Book.Copies"));
@@ -70,18 +70,6 @@ internal class Book : IActionScoped
         ActionScope.Create(__created, "Book");
         ActionScope.Record(db, "Library.Book", "Isbn", __isbn);
         return DomainResult<Book>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Isbn" && object.Equals(this.Isbn, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Book"));
     }
     public object __Snapshot()
     {

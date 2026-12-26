@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using Poly.Runtime;
 
@@ -57,7 +58,7 @@ internal class Truck : IActionScoped
     }
     internal DomainResult Load(long weight)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -101,7 +102,7 @@ internal class Truck : IActionScoped
     }
     internal DomainResult Dispatch()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -129,15 +130,10 @@ internal class Truck : IActionScoped
         this.Status = TruckStatus.EnRoute;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfIsOverloaded() => DomainResult<bool>.Success(this.CurrentLoad > this.MaxLoad);
-    public bool IsOverloaded()
-    {
-        var result = this.__ResultOfIsOverloaded();
-        return result.IsSuccess && result.Value;
-    }
+    public bool IsOverloaded() => this.CurrentLoad > this.MaxLoad;
     internal static DomainResult<Truck> Create(IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default, Fleet.Warehouse? warehouse = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -190,7 +186,7 @@ internal class Truck : IActionScoped
         {
             return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be <= 40000.", "Truck.MaxLoad"));
         }
-        var __currentLoad = (currentLoad == null ? 0L : (long)currentLoad);
+        var __currentLoad = currentLoad ?? 0L;
         if (__currentLoad < 0L)
         {
             return DomainResult<Truck>.Failure(DomainFailure.Range("'CurrentLoad' must be >= 0.", "Truck.CurrentLoad"));
@@ -199,8 +195,8 @@ internal class Truck : IActionScoped
         {
             return DomainResult<Truck>.Failure(DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad"));
         }
-        var __status = (status == null ? TruckStatus.Idle : (TruckStatus)status);
-        if (__status != TruckStatus.Idle && __status != TruckStatus.EnRoute && __status != TruckStatus.Maintenance && __status != TruckStatus.OutOfService)
+        var __status = status ?? TruckStatus.Idle;
+        if (!Enum.IsDefined(typeof(TruckStatus), __status))
         {
             return DomainResult<Truck>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Truck.Status"));
         }
@@ -215,28 +211,9 @@ internal class Truck : IActionScoped
         }
         var __created = new Truck(__vin, __maxLoad, __currentLoad, __status, __warehouse);
         ActionScope.Create(__created, "Truck");
-        if (warehouse != null)
-        {
-            var __attach = warehouse.AttachTrucks(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Truck>.Failure(__attach.Error!);
-            }
-        }
+        warehouse.AttachTrucks(__created);
         ActionScope.Record(db, "Fleet.Truck", "Vin", __vin);
         return DomainResult<Truck>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Vin" && object.Equals(this.Vin, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Truck"));
     }
     public object __Snapshot()
     {

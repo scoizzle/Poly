@@ -26,7 +26,7 @@ internal class Instructor : IActionScoped
     public InstructorStage CurrentStage { get; private set; }
     internal DomainResult GoOnLeave()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -60,7 +60,7 @@ internal class Instructor : IActionScoped
     }
     internal DomainResult Return()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -94,7 +94,7 @@ internal class Instructor : IActionScoped
     }
     internal static DomainResult<Instructor> Create(IStoragePort db, string? name = default, string? email = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -139,18 +139,6 @@ internal class Instructor : IActionScoped
         ActionScope.Create(__created, "Instructor");
         ActionScope.Record(db, "University.Instructor", "Email", __email);
         return DomainResult<Instructor>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Email" && object.Equals(this.Email, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Instructor"));
     }
     public object __Snapshot()
     {

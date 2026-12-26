@@ -51,7 +51,7 @@ internal class Loan : IActionScoped
     }
     internal DomainResult Renew()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -92,7 +92,7 @@ internal class Loan : IActionScoped
     }
     internal DomainResult MarkOverdue()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -132,7 +132,7 @@ internal class Loan : IActionScoped
     }
     internal DomainResult Return()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -309,7 +309,7 @@ internal class Loan : IActionScoped
     }
     internal static DomainResult<Loan> Create(DateTime? dueDate = default, long? timesRenewed = default, Library.Book? book = default, Patron? borrower = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -332,8 +332,8 @@ internal class Loan : IActionScoped
     }
     private static DomainResult<Loan> __BodyOfCreate(DateTime? dueDate, long? timesRenewed, Library.Book? book, Patron? borrower)
     {
-        var __dueDate = (dueDate == null ? DateTime.UtcNow : (DateTime)dueDate);
-        var __timesRenewed = (timesRenewed == null ? 0L : (long)timesRenewed);
+        var __dueDate = dueDate ?? DateTime.UtcNow;
+        var __timesRenewed = timesRenewed ?? 0L;
         if (book == null)
         {
             return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Loan.book"));
@@ -351,21 +351,14 @@ internal class Loan : IActionScoped
         {
             return DomainResult<Loan>.Failure(__entry.Error!);
         }
-        if (borrower != null)
-        {
-            var __attach = borrower.AttachLoans(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Loan>.Failure(__attach.Error!);
-            }
-        }
+        borrower.AttachLoans(__created);
         return DomainResult<Loan>.Success(__created);
     }
     private int EnterNotifyCascade(string stageName)
     {
         if (this._notifyDepth >= 16)
         {
-            throw new System.InvalidOperationException(string.Concat("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying '", stageName, "'."));
+            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying '", stageName, "'."));
         }
         this._notifyDepth = this._notifyDepth + 1;
         return this._notifyDepth - 1;

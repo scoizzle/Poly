@@ -252,19 +252,17 @@ internal static class ConstraintCheckWriter {
 
         if (DomainModuleLowering.TryResolveEnumType(domain, analysis, prop.Type.TypeName, out var enumType)
             && enumType is { MemberNames.Count: > 0 }) {
-            Node? notMember = null;
-            var enumTypeRef = new NamedTypeReference(enumType.Name);
-            foreach (var member in enumType.MemberNames) {
-                var ne = new NotEqual(value, new Member(enumTypeRef, member));
-                notMember = notMember is null ? ne : new Syntactic.And(notMember, ne);
-            }
+            var notMember = new Syntactic.Not(new Invoke(
+                new Member(TypeReference.To(typeof(Enum)), "IsDefined"),
+                new TypeOf(new NamedTypeReference(enumType.Name)),
+                value));
             var message = style.NamesEnumValue
                 ? (Node)new Invoke(new Member(style.StringStatic(), "Concat"), [
                     new Constant("'"),
                     value,
                     new Constant($"' is not a valid member of {enumType.Name} for property '{prop.Name}'.")])
                 : new Constant($"'{prop.Name}' is not a valid member of {enumType.Name}.");
-            checks.Add(new Check(Kind.EnumMember, notMember!, CreatePresence(), message));
+            checks.Add(new Check(Kind.EnumMember, notMember, CreatePresence(), message));
         }
 
         if (style.Order == CheckOrder.Category)

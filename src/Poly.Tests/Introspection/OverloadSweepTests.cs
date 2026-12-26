@@ -207,9 +207,21 @@ public class OverloadSweepTests {
          "16d review round 2: this Roslyn harness snippet contains `using Poly.Runtime;` and is not a standalone unit"),
     ];
 
+    /// <summary>
+    /// Identities added at new call sites whose method name has more than one overload, but whose exact identity
+    /// names one signature. #1591 replaces the enum-membership chain with <c>Enum.IsDefined(Type, object)</c>;
+    /// the generic <c>IsDefined&lt;T&gt;(T)</c> sibling has a different identity and cannot rebind these sites.
+    /// </summary>
+    private static readonly (string Identity, string Why)[] ExplainedOverloadedAdditions = [
+        ("System.Enum.IsDefined(System.Type,System.Object)",
+         "#1591: enum validation emits Enum.IsDefined(typeof(E), value) instead of a member inequality chain; "
+         + "the non-generic (Type, object) overload is the one exact signature at every generated enum guard site"),
+    ];
+
     private static string WithoutExplainedAdditions(string body) =>
         string.Concat(body.Split('\n')
             .Where(line => !ExplainedAdditions.Any(a => line == "  " + a.Identity)
+                && !ExplainedOverloadedAdditions.Any(a => line == "  " + a.Identity)
                 && !ExplainedSites.Any(a => line == "  " + a.Identity))
             .Select(line => line + "\n"))[..^1];
 
@@ -330,6 +342,23 @@ public class OverloadSweepTests {
         }
         await Assert.That(WithoutExplainedAdditions("  errors: 0\n  " + ExplainedAdditions[0].Identity + "\n  X.M(Int32)\n"))
             .IsEqualTo("  errors: 0\n  X.M(Int32)\n");
+    }
+
+    [Test]
+    public async Task ExplainedOverloadedAdditions_AreNewSitesOfOneExactSignature() {
+        var run = Sweep.Value;
+        var baseline = await File.ReadAllTextAsync(BaselinePath());
+        foreach (var (identity, why) in ExplainedOverloadedAdditions) {
+            await Assert.That(run.Any(e => e.Body.Split('\n').Contains("  " + identity))).IsTrue().Because(why);
+            await Assert.That(baseline).DoesNotContain(identity).Because(why);
+            var open = identity.IndexOf('(', StringComparison.Ordinal);
+            var dot = identity.LastIndexOf('.', open);
+            var type = typeof(object).Assembly.GetType(identity[..dot]) ?? Type.GetType(identity[..dot])!;
+            var memberName = identity[(dot + 1)..open];
+            await Assert.That(type.GetMethods().Count(m => m.Name == memberName
+                && !m.IsGenericMethod
+                && m.GetParameters().Length == identity.Split(',').Length)).IsEqualTo(1).Because(why);
+        }
     }
 
     // Each explained removal names a real baseline entry that contains the deferral queue sites the run no longer has.

@@ -35,7 +35,7 @@ internal class Patient : IActionScoped
     }
     internal DomainResult CheckInAll()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -76,7 +76,7 @@ internal class Patient : IActionScoped
     }
     internal static DomainResult<Patient> Create(string? name = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {

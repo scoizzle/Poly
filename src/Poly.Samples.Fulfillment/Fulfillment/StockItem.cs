@@ -30,7 +30,7 @@ public class StockItem : IActionScoped
     public StockItemStage CurrentStage { get; private set; }
     internal DomainResult Reserve(long quantity)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -61,24 +61,14 @@ public class StockItem : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfAvailableInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Reserve"));
-            }
-            if (!policyResult.Value)
+            if (!this.AvailableInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'.", "StockItem.Reserve", "AvailableInRange"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfReservedInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Reserve"));
-            }
-            if (!policyResult.Value)
+            if (!this.ReservedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'.", "StockItem.Reserve", "ReservedInRange"));
             }
@@ -101,24 +91,14 @@ public class StockItem : IActionScoped
         {
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfAvailableInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Reserve"));
-                }
-                if (!policyResult.Value)
+                if (!this.AvailableInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "AvailableInRange"));
                 }
             }
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfReservedInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Reserve"));
-                }
-                if (!policyResult.Value)
+                if (!this.ReservedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "ReservedInRange"));
                 }
@@ -128,7 +108,7 @@ public class StockItem : IActionScoped
     }
     internal DomainResult Release(long quantity)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -159,24 +139,14 @@ public class StockItem : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfAvailableInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Release"));
-            }
-            if (!policyResult.Value)
+            if (!this.AvailableInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'.", "StockItem.Release", "AvailableInRange"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfReservedInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Release"));
-            }
-            if (!policyResult.Value)
+            if (!this.ReservedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'.", "StockItem.Release", "ReservedInRange"));
             }
@@ -199,24 +169,14 @@ public class StockItem : IActionScoped
         {
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfAvailableInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Release"));
-                }
-                if (!policyResult.Value)
+                if (!this.AvailableInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "AvailableInRange"));
                 }
             }
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfReservedInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Release"));
-                }
-                if (!policyResult.Value)
+                if (!this.ReservedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "ReservedInRange"));
                 }
@@ -226,7 +186,7 @@ public class StockItem : IActionScoped
     }
     internal DomainResult Withdraw(long quantity)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -257,24 +217,14 @@ public class StockItem : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfAvailableInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Withdraw"));
-            }
-            if (!policyResult.Value)
+            if (!this.AvailableInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'.", "StockItem.Withdraw", "AvailableInRange"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfReservedInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Withdraw"));
-            }
-            if (!policyResult.Value)
+            if (!this.ReservedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange"));
             }
@@ -290,24 +240,14 @@ public class StockItem : IActionScoped
         {
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfAvailableInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Withdraw"));
-                }
-                if (!policyResult.Value)
+                if (!this.AvailableInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "AvailableInRange"));
                 }
             }
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfReservedInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Withdraw"));
-                }
-                if (!policyResult.Value)
+                if (!this.ReservedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "ReservedInRange"));
                 }
@@ -315,27 +255,12 @@ public class StockItem : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfNeedsReorder() => DomainResult<bool>.Success(this.Available <= this.ReorderPoint);
-    public bool NeedsReorder()
-    {
-        var result = this.__ResultOfNeedsReorder();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfAvailableInRange() => DomainResult<bool>.Success(this.Available >= 0L && this.Available <= 1000000L);
-    public bool AvailableInRange()
-    {
-        var result = this.__ResultOfAvailableInRange();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfReservedInRange() => DomainResult<bool>.Success(this.Reserved >= 0L && this.Reserved <= 1000000L);
-    public bool ReservedInRange()
-    {
-        var result = this.__ResultOfReservedInRange();
-        return result.IsSuccess && result.Value;
-    }
+    public bool NeedsReorder() => this.Available <= this.ReorderPoint;
+    public bool AvailableInRange() => this.Available >= 0L && this.Available <= 1000000L;
+    public bool ReservedInRange() => this.Reserved >= 0L && this.Reserved <= 1000000L;
     public static DomainResult<StockItem> Create(string? sku = default, decimal? unitPrice = default, long? available = default, long? reserved = default, long? reorderPoint = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -393,8 +318,8 @@ public class StockItem : IActionScoped
             return DomainResult<StockItem>.Failure(DomainFailure.Required("'Available' is required.", "StockItem.Available"));
         }
         var __available = (long)available;
-        var __reserved = (reserved == null ? 0L : (long)reserved);
-        var __reorderPoint = (reorderPoint == null ? 0L : (long)reorderPoint);
+        var __reserved = reserved ?? 0L;
+        var __reorderPoint = reorderPoint ?? 0L;
         if (__reorderPoint < 0L)
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Range("'ReorderPoint' must be >= 0.", "StockItem.ReorderPoint"));
@@ -408,23 +333,13 @@ public class StockItem : IActionScoped
         if (__created.CurrentStage == StockItemStage.Active)
         {
             {
-                var policyResult = __created.__ResultOfAvailableInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult<StockItem>.Failure(policyResult.Error!.WithPath("StockItem.Create"));
-                }
-                if (!policyResult.Value)
+                if (!__created.AvailableInRange())
                 {
                     return DomainResult<StockItem>.Failure(DomainFailure.Policy("'Create' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Create", "AvailableInRange"));
                 }
             }
             {
-                var policyResult = __created.__ResultOfReservedInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult<StockItem>.Failure(policyResult.Error!.WithPath("StockItem.Create"));
-                }
-                if (!policyResult.Value)
+                if (!__created.ReservedInRange())
                 {
                     return DomainResult<StockItem>.Failure(DomainFailure.Policy("'Create' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Create", "ReservedInRange"));
                 }

@@ -75,7 +75,7 @@ internal static class PortSupport {
     private static MethodDefinitionNode AppendPartMethod(Node builderType) {
         var builder = new Parameter("builder", builderType);
         var part = new Parameter("part", Optional(ObjType));
-        var text = new Variable("text");
+        var text = new Variable("text") { DeclaredType = StrType };
         return Method("AppendPart", VoidType, [builder, part], new Block([
             If(IsNull(part), B(
                 Call(builder, "Append", new Constant('~')),

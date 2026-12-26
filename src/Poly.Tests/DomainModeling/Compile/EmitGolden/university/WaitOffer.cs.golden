@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using Poly.Runtime;
 
@@ -41,7 +42,7 @@ internal class WaitOffer : IActionScoped
     }
     internal DomainResult Seat()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -80,7 +81,7 @@ internal class WaitOffer : IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -192,7 +193,7 @@ internal class WaitOffer : IActionScoped
     }
     internal static DomainResult<WaitOffer> Create(University.Student? student = default, University.Section? section = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -227,21 +228,14 @@ internal class WaitOffer : IActionScoped
         var __section = section;
         var __created = new WaitOffer(__student, __section);
         ActionScope.Create(__created, "WaitOffer");
-        if (section != null)
-        {
-            var __attach = section.AttachWaitlist(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<WaitOffer>.Failure(__attach.Error!);
-            }
-        }
+        section.AttachWaitlist(__created);
         return DomainResult<WaitOffer>.Success(__created);
     }
     private int EnterNotifyCascade(string stageName)
     {
         if (this._notifyDepth >= 16)
         {
-            throw new System.InvalidOperationException(string.Concat("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying '", stageName, "'."));
+            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying '", stageName, "'."));
         }
         this._notifyDepth = this._notifyDepth + 1;
         return this._notifyDepth - 1;

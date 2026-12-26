@@ -123,12 +123,15 @@ public sealed partial class DomainModuleLowering {
         // Same action name on multiple stages is one C# method that dispatches on
         // CurrentStage. Emitting one method per stage produced illegal duplicate members
         // (FieldService WorkOrder.Cancel on Draft/Scheduled/Blocked).
+        var quantifierHelpers = new QuantifierHelperSink();
         AddActionMethods(entity, methods, stageEnumTypeName, postTransitionNotifyStages,
-            previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks);
+            previousStageNotifyStages, domain, metadata, splice, provenance, contractEventHooks,
+            quantifierHelpers);
         AddOperationBindMethods(entity, domain, metadata, methods);
 
         // ── Policies as bool methods ──────────────────────────────
-        AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance);
+        AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance, quantifierHelpers);
+        methods.AddRange(quantifierHelpers.Methods);
 
         // ── Notify dispatch and handlers ──────────────────────────
         var defersCreationNotifications = DefersCreationNotifications(entity, esm, postTransitionNotifyStages);

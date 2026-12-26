@@ -26,7 +26,7 @@ internal class Fine : IActionScoped
     public FineStage CurrentStage { get; private set; }
     internal DomainResult Resolve()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -60,7 +60,7 @@ internal class Fine : IActionScoped
     }
     internal static DomainResult<Fine> Create(long? amount = default, string? reason = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -83,7 +83,7 @@ internal class Fine : IActionScoped
     }
     private static DomainResult<Fine> __BodyOfCreate(long? amount, string? reason)
     {
-        var __amount = (amount == null ? 0L : (long)amount);
+        var __amount = amount ?? 0L;
         if (__amount < 0L)
         {
             return DomainResult<Fine>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Fine.Amount"));

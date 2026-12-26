@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using Poly.Runtime;
 
@@ -59,7 +60,7 @@ internal class Order : IActionScoped
     }
     internal DomainResult Cancel(string reason)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -99,7 +100,7 @@ internal class Order : IActionScoped
     }
     internal DomainResult ApplyDiscount(long amount)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -137,7 +138,7 @@ internal class Order : IActionScoped
     }
     internal DomainResult Pay()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -172,7 +173,7 @@ internal class Order : IActionScoped
     }
     internal DomainResult Ship()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -205,15 +206,10 @@ internal class Order : IActionScoped
         this.State = OrderState.Shipped;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfIsPaid() => DomainResult<bool>.Success(this.State == OrderState.Paid);
-    public bool IsPaid()
-    {
-        var result = this.__ResultOfIsPaid();
-        return result.IsSuccess && result.Value;
-    }
+    public bool IsPaid() => this.State == OrderState.Paid;
     internal static DomainResult<Order> Create(decimal? total = default, decimal? discount = default, OrderState? state = default, Logistics.Customer? customer = default, string? cancelReason = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -262,8 +258,8 @@ internal class Order : IActionScoped
         {
             return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount"));
         }
-        var __state = (state == null ? OrderState.Pending : (OrderState)state);
-        if (__state != OrderState.Pending && __state != OrderState.Paid && __state != OrderState.Shipped && __state != OrderState.Delivered && __state != OrderState.Cancelled)
+        var __state = state ?? OrderState.Pending;
+        if (!Enum.IsDefined(typeof(OrderState), __state))
         {
             return DomainResult<Order>.Failure(DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of OrderState for property 'State'."), "Order.State"));
         }
@@ -283,14 +279,7 @@ internal class Order : IActionScoped
         }
         var __created = new Order(__total, __discount, __state, __customer, __cancelReason);
         ActionScope.Create(__created, "Order");
-        if (customer != null)
-        {
-            var __attach = customer.AttachOrders(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Order>.Failure(__attach.Error!);
-            }
-        }
+        customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
     }
     public object __Snapshot()

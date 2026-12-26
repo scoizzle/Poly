@@ -1,0 +1,391 @@
+domain Billing
+
+// Customer-facing billing and entitlement slice of Poly Platform.
+// Grounded in:
+//   src/Poly.Platform.Documents/Billing/{Usage,Entitlements,PeriodQuota}.cs
+//   src/Poly.Platform.Documents/Billing/Plans/{Plan,PlanHistory,PlanChangeService,InvoiceExporter}.cs
+//   src/Poly.Platform.Documents/Billing/Payments/{IPaymentProvider,FakePaymentProvider,PriceBook,UsageReconciler,ReconciliationReport}.cs
+//   tests/Poly.Platform.Tests/{UsageLedgerTests,EntitlementTests,PeriodQuotaTests,PlanChangeInvoiceTests,UsageReconciliationTests}.cs
+
+public enum Meter {
+  Documents,
+  AnalysisSeconds,
+  Actions,
+  Agents,
+  Writes
+}
+
+PlanChangeOutcome: enum {
+  Applied,
+  Unchanged,
+  RejectedBeforeLastChange,
+  InvalidInput
+}
+
+UsageOutcome: enum {
+  Recorded,
+  Duplicate,
+  KeyConflict,
+  InvalidInput,
+  QuotaExceeded
+}
+
+public enum QuotaDenyReason {
+  None,
+  InvalidInput,
+  TenantMismatch,
+  UnknownMeter,
+  NotEntitled,
+  QuotaExceeded
+}
+
+ReconciliationMismatchKind: enum {
+  Quantity,
+  Meter,
+  Amount
+}
+
+Tenant: entity key(Id) {
+  Id: Text unique length(1, 128)
+
+  planChanges: many PlanChange
+  entitlements: many Entitlement
+  usageLedgers: many UsageLedger
+  periodWindows: many PeriodWindow
+  invoices: many Invoice
+  providerRecords: many ProviderRecord
+  reconciliationReports: many ReconciliationReport
+
+  HasPlan: policy { count planChanges > 0 }
+
+  // PlanChangeService.Change: append-only ordered history; a backdated change
+  // (or a second change at an already recorded instant) is not applied.
+  ChangePlan: action (nextPlan: Plan, at: DateTime) -> PlanChange
+    require none planChanges where effectiveFrom >= at
+  {
+    create in planChanges {
+      plan: nextPlan
+      effectiveFrom: at
+    }
+  }
+
+  // Entitlements: a meter absent from a tenant's entitlements is not entitled
+  // (NotEntitled); limits are snapshotted plan values and never negative.
+  GrantEntitlement: action (meterKind: Meter, limitValue: Number) -> Entitlement
+    require limitValue >= 0
+    require none entitlements where meter == meterKind
+  {
+    create in entitlements {
+      meter: meterKind
+      limit: limitValue
+    }
+  }
+
+  // FakePaymentProvider.Report: first write wins per (tenant, external id).
+  // An unkeyed event cannot be reported; a repeat returns the held record.
+  ReportProviderUsage: action (
+    meterKind: Meter,
+    quantity: Number,
+    amountMinorValue: Number,
+    currencyText: Text,
+    externalRef: Text,
+    at: DateTime
+  ) -> ProviderRecord
+    require quantity >= 1
+    require amountMinorValue >= 0
+    require Length(currencyText) > 0
+    require Length(currencyText) <= 16
+    require Length(externalRef) > 0
+    require Length(externalRef) <= 1024
+    require none providerRecords where externalId == externalRef
+  {
+    create in providerRecords {
+      meter: meterKind
+      quantity: quantity
+      amountMinor: amountMinorValue
+      currency: currencyText
+      externalId: externalRef
+      at: at
+    }
+  }
+}
+
+Plan: entity key(Id) {
+  Id: Text unique length(1, 128)
+  name: Text length(1, 128)
+  limits: many PlanLimit
+}
+
+PlanLimit: entity key(Id) {
+  Id: Text unique prefixed("plim_")
+  meter: Meter
+  limit: Number range(0, )
+  plan: Plan
+
+  // One limit per (plan, meter); duplicate rows are rejected by PlanChangeService
+  // snapshot construction (the DSL cannot scope uniqueness to a relationship).
+  NonNegativeLimit: policy { limit >= 0 }
+}
+
+PlanChange: entity key(Id) {
+  Id: Text unique prefixed("pchg_")
+  plan: Plan
+  effectiveFrom: DateTime
+  tenant: Tenant
+}
+
+public entity Entitlement key(Id) {
+  Id: Text unique prefixed("ent_")
+  meter: Meter
+  limit: Number range(0, )
+  tenant: Tenant
+
+  // EntitlementService read-only usage check used by Mcp's quota gate through
+  // the Billing sibling contract. The guard is enforced against this
+  // entitlement's limit and performs no state change.
+  public action CheckUsage (quantity: Number)
+    require quantity >= 1
+    require quantity <= limit
+  {
+  }
+}
+
+UsageEvent: entity key(Id) {
+  Id: Text unique prefixed("ue_")
+  meter: Meter
+  quantity: Number range(1, )
+  at: DateTime
+  idempotencyKey: Text optional length(1, 1024)
+  ledger: UsageLedger
+}
+
+UsageLedger: entity key(Id) {
+  Id: Text unique prefixed("uled_")
+  meter: Meter
+  total: Number range(0, ) default(0)
+  entitlement: Entitlement
+  tenant: Tenant
+
+  events: many UsageEvent
+
+  // EntitlementService.Check/Enforce and UsageLedger.Record: ids are scoped per
+  // tenant, keys per tenant; duplicate replay is a success that records nothing,
+  // a reused key with a different event is KeyConflict, and quota is checked
+  // against the resolved lifetime limit.
+  WithinLimit: policy { total <= entitlement limit }
+
+  RecordUsage: action (quantity: Number, at: DateTime) -> UsageEvent
+    require quantity >= 1
+    require total + quantity <= entitlement limit
+  {
+    assign total to total + quantity
+    create in events {
+      meter: meter
+      quantity: quantity
+      at: at
+    }
+  }
+
+  RecordKeyedUsage: action (quantity: Number, at: DateTime, keyText: Text) -> UsageEvent
+    require quantity >= 1
+    require Length(keyText) > 0
+    require Length(keyText) <= 1024
+    require none events where idempotencyKey == keyText
+    require total + quantity <= entitlement limit
+  {
+    assign total to total + quantity
+    create in events {
+      meter: meter
+      quantity: quantity
+      at: at
+      idempotencyKey: keyText
+    }
+  }
+
+  // An identical replay is Duplicate: it succeeds, changes no total and appends
+  // no event. A same key with different event fields is KeyConflict.
+  ReplayKeyedUsage: action (eventQuantity: Number, eventAt: DateTime, keyText: Text)
+    require eventQuantity >= 1
+    require Length(keyText) > 0
+    require Length(keyText) <= 1024
+    require any events where idempotencyKey == keyText and quantity == eventQuantity and at == eventAt
+  {
+  }
+}
+
+// PeriodQuota: tumbling window [start, end) with an entitlement limit applied
+// only to usage recorded inside the window.
+PeriodWindow: entity key(Id) {
+  Id: Text unique prefixed("pwin_")
+  meter: Meter
+  entitlement: Entitlement
+  start: DateTime
+  end: DateTime
+  recorded: Number range(0, ) default(0)
+  tenant: Tenant
+
+  WindowOrdered: policy { start < end }
+
+  RecordInWindow: action (quantity: Number)
+    require WindowOrdered
+    require quantity >= 1
+    require recorded + quantity <= entitlement limit
+  {
+    assign recorded to recorded + quantity
+  }
+}
+
+Invoice: entity key(Id) {
+  Id: Text unique prefixed("inv_")
+  periodStart: DateTime
+  periodEnd: DateTime
+  amountStatus: Text equals("OPEN") default("OPEN")
+  tenant: Tenant
+
+  lines: many InvoiceLine
+
+  PeriodOrdered: policy { periodStart <= periodEnd }
+  AmountIsOpen: policy { amountStatus is "OPEN" }
+
+  // InvoiceExporter.Build: one line per plan segment and entitled meter; a
+  // segment exists only while its plan is in force and lies inside the period.
+  AddLine: action (
+    segStart: DateTime,
+    segEnd: DateTime,
+    plan: Plan,
+    meterKind: Meter,
+    quantity: Number,
+    includedLimit: Number
+  ) -> InvoiceLine
+    require PeriodOrdered
+    require segStart < segEnd
+    require segStart >= periodStart
+    require segEnd <= periodEnd
+    require quantity >= 0
+    require includedLimit >= 0
+  {
+    create in lines {
+      segmentStart: segStart
+      segmentEnd: segEnd
+      plan: plan
+      meter: meterKind
+      quantity: quantity
+      includedLimit: includedLimit
+    }
+  }
+}
+
+InvoiceLine: entity key(Id) {
+  Id: Text unique prefixed("invl_")
+  segmentStart: DateTime
+  segmentEnd: DateTime
+  plan: Plan
+  meter: Meter
+  quantity: Number range(0, )
+  includedLimit: Number range(0, )
+  invoice: Invoice
+
+  SegmentOrdered: policy { segmentStart < segmentEnd }
+}
+
+PriceBook: entity key(Id) {
+  Id: Text unique prefixed("price_")
+  currency: Text length(1, 16)
+  prices: many PriceEntry
+
+  AddPrice: action (meterKind: Meter, unitValue: Number) -> PriceEntry
+    require unitValue >= 0
+    require none prices where meter == meterKind
+  {
+    create in prices {
+      meter: meterKind
+      unitMinor: unitValue
+    }
+  }
+}
+
+PriceEntry: entity key(Id) {
+  Id: Text unique prefixed("pent_")
+  meter: Meter
+  unitMinor: Number range(0, )
+  priceBook: PriceBook
+}
+
+ProviderRecord: entity key(Id) {
+  Id: Text unique prefixed("prov_")
+  meter: Meter
+  quantity: Number range(1, )
+  amountMinor: Number range(0, )
+  currency: Text length(1, 16)
+  externalId: Text length(1, 1024)
+  at: DateTime
+  tenant: Tenant
+}
+
+ReconciliationReport: entity key(Id) {
+  Id: Text unique prefixed("rec_")
+  fromInclusive: DateTime
+  toExclusive: DateTime
+  matchedCount: Number range(0, ) default(0)
+  missingCount: Number range(0, ) default(0)
+  extraCount: Number range(0, ) default(0)
+  mismatchCount: Number range(0, ) default(0)
+  unkeyedCount: Number range(0, ) default(0)
+  isClean: Boolean default(false)
+  tenant: Tenant
+
+  mismatches: many ReconciliationMismatch
+
+  RangeOrdered: policy { fromInclusive < toExclusive }
+  NoOpenIssues: policy {
+    missingCount == 0 and extraCount == 0 and mismatchCount == 0 and unkeyedCount == 0
+  }
+  CleanRequiresEmpty: policy {
+    not isClean or (
+      missingCount == 0 and extraCount == 0 and mismatchCount == 0 and unkeyedCount == 0
+    )
+  }
+  CleanHasNoMismatches: policy { not isClean or count mismatches == 0 }
+  MismatchCountMatches: policy { mismatchCount == count mismatches }
+
+  AddMismatch: action (
+    mismatchKind: ReconciliationMismatchKind,
+    externalRef: Text,
+    expectedValue: Number,
+    actualValue: Number,
+    detailText: Text
+  ) -> ReconciliationMismatch
+    require RangeOrdered
+    require not isClean
+    require Length(externalRef) > 0
+    require Length(externalRef) <= 1024
+    require Length(detailText) > 0
+    require Length(detailText) <= 4096
+  {
+    assign mismatchCount to mismatchCount + 1
+    create in mismatches {
+      kind: mismatchKind
+      externalId: externalRef
+      expected: expectedValue
+      actual: actualValue
+      detail: detailText
+    }
+  }
+
+  MarkClean: action
+    require RangeOrdered
+    require NoOpenIssues
+  {
+    assign isClean to true
+  }
+}
+
+ReconciliationMismatch: entity key(Id) {
+  Id: Text unique prefixed("mis_")
+  kind: ReconciliationMismatchKind
+  externalId: Text length(1, 1024)
+  expected: Number optional
+  actual: Number optional
+  detail: Text length(1, 4096)
+  report: ReconciliationReport
+}

@@ -32,7 +32,7 @@ internal class Line : IActionScoped
     }
     internal static DomainResult<Line> Create(long? qty = default, decimal? unitPrice = default, Crm.Product? product = default, Crm.Opportunity? opportunity = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -93,14 +93,7 @@ internal class Line : IActionScoped
         var __opportunity = opportunity;
         var __created = new Line(__qty, __unitPrice, __product, __opportunity);
         ActionScope.Create(__created, "Line");
-        if (opportunity != null)
-        {
-            var __attach = opportunity.AttachLines(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Line>.Failure(__attach.Error!);
-            }
-        }
+        opportunity.AttachLines(__created);
         return DomainResult<Line>.Success(__created);
     }
     public object __Snapshot()

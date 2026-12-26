@@ -37,6 +37,8 @@ public static class CSharpTypeNames {
         [typeof(TimeSpan)] = "TimeSpan",
         [typeof(Guid)] = "Guid",
         [typeof(DateTimeOffset)] = "DateTimeOffset",
+        [typeof(Enum)] = "Enum",
+        [typeof(InvalidOperationException)] = "InvalidOperationException",
     }.ToFrozenDictionary();
 
     private static readonly FrozenDictionary<string, Type> Types = new Dictionary<string, Type>(StringComparer.Ordinal) {

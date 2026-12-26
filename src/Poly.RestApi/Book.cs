@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using Poly.Runtime;
 
 namespace Library;
@@ -24,7 +25,7 @@ internal class Book : IActionScoped
     public Library.Genre Genre { get; private set; }
     internal static DomainResult<Book> Create(IStoragePort db, string? title = default, string? author = default, string? isbn = default, long? pages = default, Library.Genre? genre = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -88,7 +89,7 @@ internal class Book : IActionScoped
             return DomainResult<Book>.Failure(DomainFailure.Required("'Genre' is required.", "Book.Genre"));
         }
         var __genre = (Library.Genre)genre;
-        if (__genre != Library.Genre.Fiction && __genre != Library.Genre.NonFiction && __genre != Library.Genre.Reference)
+        if (!Enum.IsDefined(typeof(Library.Genre), __genre))
         {
             return DomainResult<Book>.Failure(DomainFailure.Enum(string.Concat("'", __genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre"));
         }
@@ -100,18 +101,6 @@ internal class Book : IActionScoped
         ActionScope.Create(__created, "Book");
         ActionScope.Record(db, "Library.Book", "ISBN", __isbn);
         return DomainResult<Book>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "ISBN" && object.Equals(this.ISBN, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Book"));
     }
     public object __Snapshot()
     {

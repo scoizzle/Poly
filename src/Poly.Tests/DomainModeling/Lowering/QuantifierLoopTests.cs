@@ -80,7 +80,7 @@ public class QuantifierLoopTests {
             """);
         var types = DomainProgramProjection.ToSyntax(domain, analysis.RequireClean());
         var cs = new CSharpGenerator().Generate(types);
-        var method = ExportedCSharp.ExtractMethod(cs, "internal DomainResult<bool> __ResultOfHasOverdue(");
+        var method = ExportedCSharp.ExtractMethod(cs, "public bool HasOverdue(");
         await Assert.That(method).Contains("__AnyLoans0()");
         var helper = ExportedCSharp.ExtractMethod(cs, "private bool __AnyLoans0(");
         await Assert.That(helper).Contains("LoanStatus.Overdue");

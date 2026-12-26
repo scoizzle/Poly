@@ -39,7 +39,7 @@ internal class Customer : IActionScoped
     }
     internal DomainResult ShipAll()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -80,7 +80,7 @@ internal class Customer : IActionScoped
     }
     internal DomainResult CancelPending()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -121,7 +121,7 @@ internal class Customer : IActionScoped
     }
     internal static DomainResult<Customer> Create(IStoragePort db, string? email = default, string? name = default, string? tier = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -162,7 +162,7 @@ internal class Customer : IActionScoped
         {
             return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at most 100 characters.", "Customer.Name"));
         }
-        var __tier = (tier == null ? "standard" : tier);
+        var __tier = tier ?? "standard";
         if (Customer.ExistsWithEmail(db, __email))
         {
             return DomainResult<Customer>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Customer'.", "Customer.Email"));
@@ -171,18 +171,6 @@ internal class Customer : IActionScoped
         ActionScope.Create(__created, "Customer");
         ActionScope.Record(db, "Logistics.Customer", "Email", __email);
         return DomainResult<Customer>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Email" && object.Equals(this.Email, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Customer"));
     }
     public object __Snapshot()
     {

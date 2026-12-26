@@ -77,7 +77,7 @@ public sealed partial class DomainModuleLowering {
                             "Add"),
                         new Parameter("stageName"))),
                     new ThrowStatement(new New(
-                        new NamedTypeReference("System.InvalidOperationException"),
+                        TypeReference.To(typeof(InvalidOperationException)),
                         new Invoke(
                             new Member(TypeReference.To(typeof(string)), "Concat"),
                             new Constant($"Automatic stage transition loop on entity '{entity.Name}': stage '"),

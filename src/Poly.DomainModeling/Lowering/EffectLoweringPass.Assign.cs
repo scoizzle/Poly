@@ -58,10 +58,12 @@ public sealed partial class EffectLoweringPass {
                     DomainModuleLowering.MapDomainTypeRef(assignProp!.Type, _domain, _analysis))
             };
 
+        var guardFacts = GuardFactsFor(a.Value);
         var needsConstraintWrap = assignProp is not null
             && HasAssignableConstraints(assignProp)
             && !SatisfiesAssignConstraints(assignProp, value.Value)
-            && !CopiesStrongerGuardClosedProperty(assignProp, a, value);
+            && !CopiesStrongerGuardClosedProperty(assignProp, a, value)
+            && !(guardFacts is not null && GuardsDischargeAll(assignProp, guardFacts));
         Node assignment = uniqueName is null && !needsConstraintWrap
             ? new Assignment(target.Value, value.Value)
             : WrapConstrainedAssign(
@@ -69,7 +71,8 @@ public sealed partial class EffectLoweringPass {
                 needsConstraintWrap ? assignProp : null,
                 value.Value,
                 uniqueName,
-                _expressionPass.MayBeAbsent(a.Value, name => _binderEntities?.GetValueOrDefault(name)));
+                _expressionPass.MayBeAbsent(a.Value, name => _binderEntities?.GetValueOrDefault(name)),
+                guardFacts);
 
         if (presence.Guard is not null && (presence.ThroughHop || (requiredTarget && optionalMatch))) {
             Node absent = requiredTarget
@@ -320,7 +323,8 @@ public sealed partial class EffectLoweringPass {
         Property? property,
         Node value,
         string? uniquePropertyName,
-        bool valueMayBeAbsent) {
+        bool valueMayBeAbsent,
+        ParameterGuardFacts? guardFacts = null) {
         var assignedVar = _names.Next("assignValue");
         var locals = new List<Node> { assignedVar };
         var nodes = new List<Node> {
@@ -328,7 +332,7 @@ public sealed partial class EffectLoweringPass {
         };
 
         if (property is not null)
-            AppendAssignConstraintChecks(nodes, property, assignedVar, valueMayBeAbsent);
+            AppendAssignConstraintChecks(nodes, property, assignedVar, valueMayBeAbsent, guardFacts);
 
         if (uniquePropertyName is not null) {
             var checkVar = _names.Next("uniqueCheck");
@@ -355,7 +359,8 @@ public sealed partial class EffectLoweringPass {
     /// Void export contexts (ctor / OnEntry, no ActionResultType) throw like create-in.
     /// </summary>
     private void AppendAssignConstraintChecks(
-        List<Node> nodes, Property prop, Node valueRef, bool valueMayBeAbsent) {
+        List<Node> nodes, Property prop, Node valueRef, bool valueMayBeAbsent,
+        ParameterGuardFacts? guardFacts = null) {
 
         Node Fail(ConstraintCheckWriter.Check check) =>
             AssignConstraintFailure(ConstraintCheckWriter.FailureSpec(check, _entity.Name, prop.Name));
@@ -383,6 +388,8 @@ public sealed partial class EffectLoweringPass {
                      _entity, prop, _domain, _analysis,
                      ConstraintCheckWriter.ConstraintCheckStyle.Assign,
                      valueRef, nullableValue: valueMayBeAbsent && !EntityStructureAnalyzer.IsRequired(prop), includeRequired: true)) {
+            if (guardFacts is not null && IsDischarged(check, guardFacts))
+                continue;
             if (check.Kind is ConstraintCheckWriter.Kind.LengthMinimum
                 or ConstraintCheckWriter.Kind.LengthMaximum) {
                 lengthChecks.Add(check);
@@ -401,4 +408,99 @@ public sealed partial class EffectLoweringPass {
     /// </summary>
     private bool NeedsRequiredValueCheck(Property prop) =>
         ConstraintCheckWriter.RequiredApplies(_entity, prop, _domain, _analysis);
+
+    private ParameterGuardFacts? GuardFactsFor(DomainExpression value) {
+        if (_context.ParameterGuards is not { } guards)
+            return null;
+        var name = value switch {
+            PropertyAccess property when _context.ActionParameterNames?.Contains(property.Name) == true => property.Name,
+            ParameterAccess parameter when _context.ActionParameterNames?.Contains(parameter.Name) == true => parameter.Name,
+            _ => null,
+        };
+        return name is not null && guards.TryGetValue(name, out var facts) ? facts : null;
+    }
+
+    private bool GuardsDischargeAll(Property prop, ParameterGuardFacts facts) {
+        if (NeedsRequiredValueCheck(prop) && !facts.NonNull)
+            return false;
+        foreach (var constraint in prop.Constraints) {
+            switch (constraint) {
+                case RangeConstraint range:
+                    if (range.Minimum is not null
+                        && !(facts.RangeMin is { } rangeMin && rangeMin >= ToDecimal(range.Minimum)))
+                        return false;
+                    if (range.Maximum is not null
+                        && !(facts.RangeMax is { } rangeMax && rangeMax <= ToDecimal(range.Maximum)))
+                        return false;
+                    break;
+                case LengthConstraint length:
+                    if (length.MinLength > 0
+                        && !(facts.LengthMin is { } lengthMin && lengthMin >= length.MinLength))
+                        return false;
+                    if (length.MaxLength < int.MaxValue
+                        && !(facts.LengthMax is { } lengthMax && lengthMax <= length.MaxLength))
+                        return false;
+                    break;
+                case PatternConstraint or EqualityConstraint or UniqueConstraint:
+                    return false;
+                case RequiredConstraint:
+                    if (!facts.NonNull)
+                        return false;
+                    break;
+                case DefaultValueConstraint or OptionalConstraint or PrefixedConstraint or RelationalConstraint:
+                    break;
+                default:
+                    return false;
+            }
+        }
+        if (DomainModuleLowering.TryResolveEnumType(_domain, _analysis, prop.Type.TypeName, out _))
+            return false;
+        return true;
+    }
+
+    private static bool IsDischarged(ConstraintCheckWriter.Check check, ParameterGuardFacts facts) =>
+        check.Kind switch {
+            ConstraintCheckWriter.Kind.Required => facts.NonNull,
+            ConstraintCheckWriter.Kind.LengthMinimum =>
+                BoundValue(check.Condition, length: true) is { } min
+                && facts.LengthMin is { } lengthMin && lengthMin >= min,
+            ConstraintCheckWriter.Kind.LengthMaximum =>
+                BoundValue(check.Condition, length: true) is { } max
+                && facts.LengthMax is { } lengthMax && lengthMax <= max,
+            ConstraintCheckWriter.Kind.RangeMinimum =>
+                BoundValue(check.Condition, length: false) is { } rangeMin
+                && facts.RangeMin is { } guardMin && guardMin >= rangeMin,
+            ConstraintCheckWriter.Kind.RangeMaximum =>
+                BoundValue(check.Condition, length: false) is { } rangeMax
+                && facts.RangeMax is { } guardMax && guardMax <= rangeMax,
+            _ => false,
+        };
+
+    private static decimal? BoundValue(Node condition, bool length) {
+        Node? bound = (condition, length) switch {
+            (LessThan less, true) => less.RightHandValue,
+            (GreaterThan greater, true) => greater.RightHandValue,
+            (LessThan less, false) => less.RightHandValue,
+            (GreaterThan greater, false) => greater.RightHandValue,
+            _ => null,
+        };
+        return bound switch {
+            Constant { Value: long l } => l,
+            Constant { Value: int i } => i,
+            Constant { Value: decimal m } => m,
+            Constant { Value: double d } when d == Math.Floor(d) => (decimal)d,
+            _ => null,
+        };
+    }
+
+    private static decimal ToDecimal(object value) => value switch {
+        decimal m => m,
+        long l => l,
+        int i => i,
+        double d => (decimal)d,
+        float f => (decimal)f,
+        short s => s,
+        byte b => b,
+        _ => throw new InvalidOperationException($"Unsupported range bound type '{value.GetType().Name}'."),
+    };
 }

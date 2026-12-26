@@ -498,7 +498,7 @@ public sealed class WorkspaceCodegenWave3Tests {
 
         // Policy failure keeps its kind and caller location; nested target policy uses the action's path.
         var shardDocument = files["Durability/ShardDocument.cs"];
-        await Assert.That(shardDocument).Contains("policyResult.Error!.WithPath(\"ShardDocument.ApplyFormatMigration\")");
+        await Assert.That(shardDocument).Contains(".Error!.WithPath(\"ShardDocument.ApplyFormatMigration\")");
         await Assert.That(shardDocument).DoesNotContain("Shard.ApplyFormatMigration");
         await Assert.That(shardDocument).DoesNotContain("DomainFailure.Arithmetic(policyResult.Error");
         await Assert.That(shardDocument).DoesNotContain("this.Shard != null && __policyResult");
@@ -522,15 +522,15 @@ public sealed class WorkspaceCodegenWave3Tests {
         // Composite policies are single expressions; quantifiers are extracted, not __t chains.
         var ledger = files["Policies/Ledger.cs"];
         await Assert.That(ledger).Contains(
-            "__ResultOfReady() => DomainResult<bool>.Success(this.Enabled && this.NotBlank() && this.HasItems() && this.AllGood());");
+            "public bool Ready() => this.Enabled && this.NotBlank() && this.HasItems() && this.AllGood();");
         await Assert.That(ledger).Contains("private long __CountItems");
         await Assert.That(ledger).DoesNotContain("var __t");
         await Assert.That(ledger).DoesNotContain("this.Owner != null &&");
         await Assert.That(ledger).Contains(
-            "__ResultOfAllGood() => DomainResult<bool>.Success(this.__CountItems0() == 0L);");
-        await Assert.That(Regex.IsMatch(ledger, @"__ResultOfAllGood\(\) =>[^\n]*foreach")).IsFalse();
+            "public bool AllGood() => this.__CountItems1() == 0L;");
+        await Assert.That(Regex.IsMatch(ledger, @"AllGood\(\) =>[^\n]*foreach")).IsFalse();
         // #1580 + #1582: the extracted quantifier helper still records the collection read (#1580).
-        var countItems = ExportedCSharp.ExtractMethod(ledger, "private long __CountItems0()");
+        var countItems = ExportedCSharp.ExtractMethod(ledger, "private int __CountItems0()");
         await Assert.That(countItems).Contains("ActionScope.RequireCollection(this, \"Items\", this.Items.Count);");
 
         // Guard-clause flattening removes the else pyramid.

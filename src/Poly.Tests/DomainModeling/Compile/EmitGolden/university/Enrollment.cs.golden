@@ -51,7 +51,7 @@ internal class Enrollment : IActionScoped
     }
     internal DomainResult Confirm()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -82,12 +82,7 @@ internal class Enrollment : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfSectionFull();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Enrollment.Confirm"));
-            }
-            if (policyResult.Value)
+            if (this.SectionFull())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'SectionFull'.", "Enrollment.Confirm", "SectionFull"));
             }
@@ -103,7 +98,7 @@ internal class Enrollment : IActionScoped
     }
     internal DomainResult Withdraw()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -142,7 +137,7 @@ internal class Enrollment : IActionScoped
     }
     internal DomainResult RecordGrade(long score)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -192,7 +187,7 @@ internal class Enrollment : IActionScoped
     }
     internal DomainResult Complete()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -231,7 +226,7 @@ internal class Enrollment : IActionScoped
     }
     internal DomainResult Drop()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -268,18 +263,8 @@ internal class Enrollment : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfSectionFull() => DomainResult<bool>.Success(this.Section != null && this.Section!.SeatsTaken >= 1L);
-    public bool SectionFull()
-    {
-        var result = this.__ResultOfSectionFull();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfIsPassing() => DomainResult<bool>.Success(this.Grade >= 70L);
-    public bool IsPassing()
-    {
-        var result = this.__ResultOfIsPassing();
-        return result.IsSuccess && result.Value;
-    }
+    public bool SectionFull() => this.Section != null && this.Section.SeatsTaken >= 1L;
+    public bool IsPassing() => this.Grade >= 70L;
     internal void RegisterStudentEnrollmentsDroppedSubscriber(University.Student subscriber)
     {
         ActionScope.Touch(this);
@@ -419,7 +404,7 @@ internal class Enrollment : IActionScoped
     }
     internal static DomainResult<Enrollment> Create(DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default, University.Section? section = default, University.Student? student = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -442,9 +427,9 @@ internal class Enrollment : IActionScoped
     }
     private static DomainResult<Enrollment> __BodyOfCreate(DateOnly? enrolledOn, DateOnly? dueDate, long? grade, University.Section? section, University.Student? student)
     {
-        var __enrolledOn = (enrolledOn == null ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly)enrolledOn);
-        var __dueDate = (dueDate == null ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly)dueDate);
-        var __grade = (grade == null ? 0L : (long)grade);
+        var __enrolledOn = enrolledOn ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var __dueDate = dueDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var __grade = grade ?? 0L;
         if (__grade < 0L)
         {
             return DomainResult<Enrollment>.Failure(DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade"));
@@ -465,29 +450,15 @@ internal class Enrollment : IActionScoped
         var __student = student;
         var __created = new Enrollment(__enrolledOn, __dueDate, __grade, __section, __student);
         ActionScope.Create(__created, "Enrollment");
-        if (section != null)
-        {
-            var __attach = section.AttachEnrollments(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Enrollment>.Failure(__attach.Error!);
-            }
-        }
-        if (student != null)
-        {
-            var __attach = student.AttachEnrollments(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Enrollment>.Failure(__attach.Error!);
-            }
-        }
+        section.AttachEnrollments(__created);
+        student.AttachEnrollments(__created);
         return DomainResult<Enrollment>.Success(__created);
     }
     private int EnterNotifyCascade(string stageName)
     {
         if (this._notifyDepth >= 16)
         {
-            throw new System.InvalidOperationException(string.Concat("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying '", stageName, "'."));
+            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying '", stageName, "'."));
         }
         this._notifyDepth = this._notifyDepth + 1;
         return this._notifyDepth - 1;

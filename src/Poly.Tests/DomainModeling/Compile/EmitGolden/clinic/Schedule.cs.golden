@@ -18,7 +18,7 @@ internal class Schedule : IActionScoped
     public string State { get; private set; } = default!;
     internal DomainResult Open()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -47,7 +47,7 @@ internal class Schedule : IActionScoped
     }
     internal static DomainResult<Schedule> Create(string? day = default, string? state = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {

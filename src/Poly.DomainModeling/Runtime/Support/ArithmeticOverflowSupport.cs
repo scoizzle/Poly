@@ -109,7 +109,7 @@ internal static class ArithmeticOverflowSupport {
         var left = Param("left", TypeReference.To(typeof(decimal)));
         var right = Param("right", TypeReference.To(typeof(decimal)));
         var decimalType = TypeReference.To(typeof(decimal));
-        var product = new Variable("__product");
+        var product = new Variable("__product") { DeclaredType = decimalType };
         var tryBlock = new Block([
             SetLocal(product, decimalType, new Multiply(left, right)),
             Ret(OrElse(
@@ -125,7 +125,7 @@ internal static class ArithmeticOverflowSupport {
         var left = Param("left", TypeReference.To(typeof(decimal)));
         var right = Param("right", TypeReference.To(typeof(decimal)));
         var decimalType = TypeReference.To(typeof(decimal));
-        var quotient = new Variable("__quotient");
+        var quotient = new Variable("__quotient") { DeclaredType = decimalType };
         var tryBlock = new Block([
             SetLocal(quotient, decimalType, new Divide(left, right)),
             Ret(OrElse(

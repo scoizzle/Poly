@@ -24,7 +24,7 @@ internal class Fine : IActionScoped
     }
     internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, SimulateCreateCreateIn.Patron? patron = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -69,11 +69,7 @@ internal class Fine : IActionScoped
         ActionScope.Create(__created, "Fine");
         if (patron != null)
         {
-            var __attach = patron.AttachFines(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Fine>.Failure(__attach.Error!);
-            }
+            patron.AttachFines(__created);
         }
         return DomainResult<Fine>.Success(__created);
     }

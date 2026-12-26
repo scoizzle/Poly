@@ -163,14 +163,20 @@ public sealed partial class DomainModuleLowering {
                 // inverse collection too, so notify-time resolution and EF see the same graph (#1556/#560).
                 var inverseCollection = FindInverseCollectionInfo(targetEntity, entity.Name, rel).Unique;
                 if (inverseCollection is not null) {
-                    var attach = new Variable("__attach");
-                    locals.Add(attach);
-                    bodyNodes.Add(new Assignment(attach, new Invoke(
+                    var attachCall = new Invoke(
                         new Member(local, $"Attach{ToPascalCase(inverseCollection.Name)}"),
-                        [new ThisReference()])));
-                    bodyNodes.Add(new IfStatement(
-                        new Syntactic.Not(new Member(attach, "IsSuccess")),
-                        new Block([FailureLowering.Propagate(createResultType, attach)])));
+                        [new ThisReference()]);
+                    if (AttachReturnsResult(inverseCollection, entity.Name, domain)) {
+                        var attach = new Variable("__attach");
+                        locals.Add(attach);
+                        bodyNodes.Add(new Assignment(attach, attachCall));
+                        bodyNodes.Add(new IfStatement(
+                            new Syntactic.Not(new Member(attach, "IsSuccess")),
+                            new Block([FailureLowering.Propagate(createResultType, attach)])));
+                    }
+                    else {
+                        bodyNodes.Add(attachCall);
+                    }
                 }
             }
             else {
@@ -183,14 +189,20 @@ public sealed partial class DomainModuleLowering {
                 // result (an owned part may name another owner, #585), so a refusal fails the create-in.
                 var inverse = FindInverseCollectionInfo(targetEntity, entity.Name, rel).Unique;
                 if (inverse is not null) {
-                    var attach = new Variable("__attach");
-                    locals.Add(attach);
-                    bodyNodes.Add(new Assignment(attach, new Invoke(
+                    var attachCall = new Invoke(
                         new Member(local, $"Attach{ToPascalCase(inverse.Name)}"),
-                        [new ThisReference()])));
-                    bodyNodes.Add(new IfStatement(
-                        new Syntactic.Not(new Member(attach, "IsSuccess")),
-                        new Block([FailureLowering.Propagate(createResultType, attach)])));
+                        [new ThisReference()]);
+                    if (AttachReturnsResult(inverse, entity.Name, domain)) {
+                        var attach = new Variable("__attach");
+                        locals.Add(attach);
+                        bodyNodes.Add(new Assignment(attach, attachCall));
+                        bodyNodes.Add(new IfStatement(
+                            new Syntactic.Not(new Member(attach, "IsSuccess")),
+                            new Block([FailureLowering.Propagate(createResultType, attach)])));
+                    }
+                    else {
+                        bodyNodes.Add(attachCall);
+                    }
                 }
             }
 
@@ -434,10 +446,7 @@ public sealed partial class DomainModuleLowering {
             var handOff = HandOff(slot, parameter, SlotValueType(slot, domain, analysis), domain);
             checks.Add(new Assignment(local, slot.Kind == CreateSlotKind.Required
                 ? handOff
-                : new Conditional(
-                    new Equal(parameter, new Constant(null)),
-                    LoweredDefault(slot, prop!, domain, analysis),
-                    handOff)));
+                : new Syntactic.Coalesce(parameter, LoweredDefault(slot, prop!, domain, analysis))));
             value = local;
         }
         if (prop is null)
@@ -732,7 +741,8 @@ public sealed partial class DomainModuleLowering {
                 subject: createdLocal,
                 messageSuffix: stage => $" It would leave stage '{stage.Name}' invalid.",
                 resultType: createResultType,
-                failureReturn: spec => FailureLowering.Return(createResultType, spec)));
+                failureReturn: spec => FailureLowering.Return(createResultType, spec),
+                domain, metadata));
         }
 
         // InitializeSubscriptions registers the new instance in its peers' registries, so it runs after the entry
@@ -772,30 +782,42 @@ public sealed partial class DomainModuleLowering {
             if (inverse is null)
                 continue;
 
+            var needsNullGuard = navParam.Kind == CreateSlotKind.Optional;
+            var attachInvoke = new Invoke(
+                new Member(paramRef, $"Attach{ToPascalCase(inverse.Name)}"),
+                [createdLocal]);
             // A singular inverse's attach only sets the peer's to-one and returns nothing (#587).
             if (!CreateInWiring.IsCollection(inverse)) {
-                createSuccessNodes.Add(new IfStatement(
-                    new NotEqual(paramRef, new Constant(null)),
-                    new Block([new Invoke(
-                        new Member(paramRef, $"Attach{ToPascalCase(inverse.Name)}"),
-                        [createdLocal])])));
+                createSuccessNodes.Add(needsNullGuard
+                    ? new IfStatement(
+                        new NotEqual(paramRef, new Constant(null)),
+                        new Block([attachInvoke]))
+                    : attachInvoke);
                 continue;
             }
 
-            // A collection's attach returns a result: an owned part that already names another owner is
-            // refused there (#585), so the factory returns that failure instead of a half-wired
-            // aggregate. The local lives in the guard's block: its first assignment types it.
-            var attach = new Variable("__attach");
-            createSuccessNodes.Add(new IfStatement(
-                new NotEqual(paramRef, new Constant(null)),
-                new Block([
-                    new Assignment(attach, new Invoke(
-                        new Member(paramRef, $"Attach{ToPascalCase(inverse.Name)}"),
-                        [createdLocal])),
+            // An owned part's collection attach can refuse when the child already names another owner
+            // (#585); an infallible attach returns Success and its check is omitted. The local lives in
+            // the guard's block: its first assignment types it.
+            if (AttachReturnsResult(inverse, entity.Name, domain)) {
+                var attach = new Variable("__attach");
+                var check = new Block([
+                    new Assignment(attach, attachInvoke),
                     new IfStatement(
                         new Syntactic.Not(new Member(attach, "IsSuccess")),
                         new Block([FailureLowering.Propagate(createResultType, attach)]))
-                ], [attach])));
+                ], [attach]);
+                createSuccessNodes.Add(needsNullGuard
+                    ? new IfStatement(new NotEqual(paramRef, new Constant(null)), check)
+                    : check);
+            }
+            else {
+                createSuccessNodes.Add(needsNullGuard
+                    ? new IfStatement(
+                        new NotEqual(paramRef, new Constant(null)),
+                        new Block([attachInvoke]))
+                    : attachInvoke);
+            }
         }
 
         // A supplied collection argument wires the other side of the pair too (#572): the

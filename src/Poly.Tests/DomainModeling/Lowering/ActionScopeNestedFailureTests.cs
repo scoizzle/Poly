@@ -446,7 +446,7 @@ public class ActionScopeNestedFailureTests {
         var cs = PrintOnly(Dsl);
 
         await Assert.That(cs).Contains("private int EnterNotifyCascade(");
-        await Assert.That(cs).Contains("throw new System.InvalidOperationException(");
+        await Assert.That(cs).Contains("throw new InvalidOperationException(");
     }
 
     // L-03b on top of L-03h (#818): the wrapper opens a nested scope for the failing callee. The failure is returned up

@@ -34,7 +34,7 @@ internal class Activity : IActionScoped
     }
     internal DomainResult Snooze()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -68,7 +68,7 @@ internal class Activity : IActionScoped
     }
     internal DomainResult Complete()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -102,7 +102,7 @@ internal class Activity : IActionScoped
     }
     internal static DomainResult<Activity> Create(string? subject = default, DateOnly? dueOn = default, Crm.Opportunity? opportunity = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -130,7 +130,7 @@ internal class Activity : IActionScoped
             return DomainResult<Activity>.Failure(DomainFailure.Required("'Subject' is required.", "Activity.Subject"));
         }
         var __subject = subject;
-        var __dueOn = (dueOn == null ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly)dueOn);
+        var __dueOn = dueOn ?? DateOnly.FromDateTime(DateTime.UtcNow);
         if (opportunity == null)
         {
             return DomainResult<Activity>.Failure(DomainFailure.Required("'opportunity' is required.", "Activity.opportunity"));
@@ -138,14 +138,7 @@ internal class Activity : IActionScoped
         var __opportunity = opportunity;
         var __created = new Activity(__subject, __dueOn, __opportunity);
         ActionScope.Create(__created, "Activity");
-        if (opportunity != null)
-        {
-            var __attach = opportunity.AttachActivities(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Activity>.Failure(__attach.Error!);
-            }
-        }
+        opportunity.AttachActivities(__created);
         return DomainResult<Activity>.Success(__created);
     }
     public object __Snapshot()

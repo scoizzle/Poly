@@ -379,6 +379,7 @@ internal sealed partial class TypeAndMemberResolver : INodeAnalyzer {
             NewArray newArr => ResolveNewArrayType(context, newArr),
             IndexAccess indexAccess => ResolveIndexAccessType(context, indexAccess),
             TypeDefinitionReference typeDefRef => typeDefRef.TypeDefinition,
+            TypeOf => context.TypeSystem.Resolve("System.Type"),
             BaseConstructorInvocationNode baseInvocation => ResolveBaseConstructorInvocation(context, baseInvocation),
             NamedTypeReference named => ResolveNamedReference(context, named),
             CollectionTypeReference collection => ResolveCollectionReference(context, collection),

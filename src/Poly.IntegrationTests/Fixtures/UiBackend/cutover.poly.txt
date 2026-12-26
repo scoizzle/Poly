@@ -1,0 +1,243 @@
+domain Cutover
+uses parity
+uses persistence
+
+// Phase 6: typed cutover plan and parity-to-cutover mapping for the
+// modernization pipeline.
+// Grounded in:
+//   src/Poly.Platform.Documents/Cutover/{CutoverPlan,CutoverPlanner,ParityCutoverMapper}.cs
+//   src/Poly.Platform.Documents/Parity/{ParityReport,ParityRunner}.cs
+//
+// Bounded-context seam: ParityReport, ParityRow and ParityObservation live in
+// parity.poly; ParityVerdict is imported from that owning domain through
+// `uses parity`, and Cutover consumes ParityCompleted while carrying
+// ParityReportRef on row mapping. The cutover plan itself owns only rows,
+// slices, statements, problems and the not-evaluated inventory. Evidence rows
+// and slice membership are derived from the parity report by the service.
+
+CutoverStatus: enum {
+  Ready,
+  Diverged,
+  Unmapped,
+  Blocked,
+  EngineLimit
+}
+
+CutoverRowType: enum {
+  Table,
+  Column,
+  Sequence,
+  View,
+  Synonym,
+  PrimaryKey,
+  UniqueConstraint,
+  ForeignKey,
+  NullConstraint,
+  Procedure,
+  ExtractedAction,
+  PublicApiReference
+}
+
+CutoverProblemKind: enum {
+  BlankSubject,
+  Duplicate,
+  BlankSlice,
+  UnroutedRow,
+  NoScript
+}
+
+public entity CutoverPlan key(Id) {
+  Id: Text unique prefixed("cutover_")
+  parityLinked: Boolean default(false)
+
+  rows: many CutoverRow
+  slices: many CutoverSlice
+  problems: many CutoverProblem
+  statements: many CutoverStatement
+  notEvaluated: many CutoverNotEvaluated
+
+  // CutoverPlan.IsComplete: true only when the plan has no problems.
+  IsComplete: policy { count problems == 0 }
+  ParityReady: policy { parityLinked }
+
+  // Cross-domain Parity event/query seams: row mapping requires the Parity
+  // completion event, and CheckReady is a read-only query for Deployment.
+  OnParityCompleted: action (request: ParityCompletedPayload) {
+    assign parityLinked to true
+  }
+
+  public action CheckReady (sliceNameText: Text)
+    require parityLinked
+    require Length(sliceNameText) > 0
+  {
+  }
+
+  // CutoverPlanner.PlanCore: one row per input, mapping parity verdict to
+  // cutover status; non-ready rows stay on Oracle (no proxy). Blank subjects,
+  // duplicate (type, subject) rows and blank slices are recorded as problems by
+  // the service; AddRow models the valid-row path and refuses duplicates/blanks.
+  AddRow: action (
+    rowTypeValue: CutoverRowType,
+    subjectText: Text,
+    verdictValue: ParityVerdict,
+    statusValue: CutoverStatus,
+    sliceNameText: Text,
+    evidenceText: Text,
+    usesContainer: Boolean,
+    noteText: Text,
+    staysOnOracleValue: Boolean,
+    parityReport: ParityReportRef
+  ) -> CutoverRow
+    require parityLinked
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 1024
+    require Length(sliceNameText) <= 256
+    require Length(evidenceText) <= 512
+    require Length(noteText) <= 4096
+    require verdictValue is Match or statusValue is not Ready
+    require verdictValue is Diverge or statusValue is not Diverged
+    require verdictValue is Unmapped or statusValue is not Unmapped
+    require verdictValue is Blocked or statusValue is not Blocked
+    require verdictValue is EngineLimit or statusValue is not EngineLimit
+    require statusValue is not Ready or verdictValue is Match
+    require statusValue is not Diverged or verdictValue is Diverge
+    require statusValue is not Unmapped or verdictValue is Unmapped
+    require statusValue is not Blocked or verdictValue is Blocked
+    require statusValue is not EngineLimit or verdictValue is EngineLimit
+    require statusValue is not Ready or not staysOnOracleValue
+    require staysOnOracleValue or statusValue is Ready
+    require none rows where rowType == rowTypeValue and subject == subjectText
+  {
+    create in rows {
+      rowType: rowTypeValue
+      subject: subjectText
+      status: statusValue
+      sliceName: sliceNameText
+      evidence: evidenceText
+      usesContainer: usesContainer
+      note: noteText
+      staysOnOracle: staysOnOracleValue
+    }
+  }
+
+  // CutoverPlanner's ready rule is stricter than the spec's blocked-only veto:
+  // a slice may move only when at least one row touches it, none of its rows
+  // is non-ready, every touching row ran on a container substrate, and the
+  // plan has zero problems.
+  EvaluateSlice: action (sliceNameText: Text) -> CutoverSlice
+    require parityLinked
+    require Length(sliceNameText) > 0
+    require Length(sliceNameText) <= 256
+    require none slices where name == sliceNameText
+    require count rows where sliceName == sliceNameText > 0
+  {
+    if (count problems > 0) {
+      create in slices {
+        name: sliceNameText
+        mayMove: false
+        reason: "problems"
+      }
+    } else if (count rows where sliceName == sliceNameText and status is not Ready > 0) {
+      create in slices {
+        name: sliceNameText
+        mayMove: false
+        reason: "non-ready rows"
+      }
+    } else if (count rows where sliceName == sliceNameText and usesContainer == false > 0) {
+      create in slices {
+        name: sliceNameText
+        mayMove: false
+        reason: "in-process"
+      }
+    } else {
+      create in slices {
+        name: sliceNameText
+        mayMove: true
+        reason: ""
+      }
+    }
+  }
+
+  AddProblem: action (
+    kindValue: CutoverProblemKind,
+    subjectText: Text,
+    detailText: Text
+  ) -> CutoverProblem
+    require Length(subjectText) <= 2048
+    require Length(detailText) > 0
+    require Length(detailText) <= 4096
+  {
+    create in problems {
+      kind: kindValue
+      subject: subjectText
+      detail: detailText
+    }
+  }
+
+  AddStatement: action (textValue: Text) -> CutoverStatement
+    require Length(textValue) > 0
+    require Length(textValue) <= 1024
+  {
+    create in statements {
+      text: textValue
+    }
+  }
+
+  AddNotEvaluated: action (textValue: Text) -> CutoverNotEvaluated
+    require Length(textValue) > 0
+    require Length(textValue) <= 1024
+  {
+    create in notEvaluated {
+      text: textValue
+    }
+  }
+}
+
+CutoverRow: entity key(Id) {
+  Id: Text unique prefixed("crow_")
+  rowType: CutoverRowType
+  subject: Text length(0, 1024)
+  status: CutoverStatus
+  sliceName: Text length(0, 256) default("")
+  evidence: Text length(0, 512) default("")
+  usesContainer: Boolean default(false)
+  note: Text length(0, 4096) default("")
+  staysOnOracle: Boolean default(true)
+  plan: CutoverPlan
+
+  ReadyStaysOnOracleFalse: policy { not staysOnOracle or status is not Ready }
+  NonReadyStaysOnOracleTrue: policy { staysOnOracle or status is Ready }
+}
+
+CutoverSlice: entity key(Id) {
+  Id: Text unique prefixed("slice_")
+  name: Text length(1, 256)
+  mayMove: Boolean default(false)
+  reason: Text length(0, 256) default("")
+  plan: CutoverPlan
+
+  BlockedHasReason: policy { mayMove or Length(reason) > 0 }
+  ReadyHasNoReason: policy { not mayMove or Length(reason) == 0 }
+}
+
+CutoverProblem: entity key(Id) {
+  Id: Text unique prefixed("cprob_")
+  kind: CutoverProblemKind
+  subject: Text length(0, 2048)
+  detail: Text length(1, 4096)
+  plan: CutoverPlan
+}
+
+CutoverStatement: entity key(Id) {
+  Id: Text unique prefixed("cstmt_")
+  text: Text length(1, 1024)
+  plan: CutoverPlan
+}
+
+CutoverNotEvaluated: entity key(Id) {
+  Id: Text unique prefixed("cne_")
+  text: Text length(1, 1024)
+  plan: CutoverPlan
+}
+
+ObserveParityCompleted: bind Parity ParityCompleted to OnParityCompleted request

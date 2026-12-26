@@ -12,6 +12,11 @@ namespace Poly.DomainModeling.Runtime.Support;
 /// parameter and the simulation dictionary bag branch are removed (slice 16c).
 /// </summary>
 internal static class ActionScopeSupport {
+    /// <summary>A cast that carries the VM's operand type only; the printed expression's own C# type is
+    /// already the target, so the writer omits it rather than emit a redundant cast (IDE0004).</summary>
+    private static Node TypeOnlyCast(Node operand, Node targetType) =>
+        new TypeCast(operand, targetType) { IsTypeAnnotation = true };
+
     internal static IEnumerable<TypeDefinitionNode> Build() {
         yield return ActionScope();
         yield return ActionScopeToken();
@@ -136,7 +141,7 @@ internal static class ActionScopeSupport {
         Node Required() => Call(TypeMember(N("ActionScope"), "PendingRequired"),
             "GetOrCreateValue", new IndexAccess(Prop(frame, "RequiredInstances"), index));
         return new Block([
-            Set(index, Cast(new Constant(0), IntType)),
+            Set(index, new Constant(0)),
             new WhileLoop(
                 new LessThan(index, Prop(Prop(frame, "RequiredInstances"), "Count")),
                 B(
@@ -150,7 +155,7 @@ internal static class ActionScopeSupport {
         var instance = new Parameter("instance", ObjType);
         var navigation = new Parameter("navigation", StrType);
         var count = new Parameter("count", IntType);
-        var frame = new Variable("frame");
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
         return new Block([
             RequireNotNull(instance, "instance"),
             RequireNotNull(navigation, "navigation"),
@@ -168,7 +173,7 @@ internal static class ActionScopeSupport {
 
     private static Node RequireVersionBody() {
         var instance = new Parameter("instance", ObjType);
-        var frame = new Variable("frame");
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
         return new Block([
             RequireNotNull(instance, "instance"),
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
@@ -212,10 +217,10 @@ internal static class ActionScopeSupport {
         var freshType = ListOf(ObjType);
         var pending = TypeMember(N("ActionScope"), "PendingRequired");
         return new Block([
-            If(IsNull(instance), B(Ret(new TypeCast(new New(freshType), listType)))),
+            If(IsNull(instance), B(Ret(new New(freshType)))),
             If(Call(pending, "TryGetValue", instance, listOut),
-                B(Ret(new TypeCast(list, listType)))),
-            Ret(new TypeCast(new New(freshType), listType))
+                B(Ret(list))),
+            Ret(new New(freshType))
         ], [listOut]);
     }
 
@@ -241,7 +246,7 @@ internal static class ActionScopeSupport {
     }
 
     private static Node ReservationMatches(Node reservation, Node port, Node entity, Node property, Node value) {
-        var typed = Cast(reservation, N("PendingReservation"));
+        var typed = TypeOnlyCast(reservation, N("PendingReservation"));
         return AndAlso(
             StaticCall(typeof(object), "ReferenceEquals", Prop(typed, "Port"), port),
             AndAlso(
@@ -254,8 +259,8 @@ internal static class ActionScopeSupport {
         var entity = new Parameter("entity", StrType);
         var property = new Parameter("property", StrType);
         var value = new Parameter("value", StrType);
-        var frame = new Variable("frame");
-        var reservation = new Variable("reservation");
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
+        var reservation = new Variable("reservation") { DeclaredType = N("PendingReservation") };
         var matched = new Variable("matched");
         var result = new Variable("result");
         return new Block([
@@ -271,7 +276,7 @@ internal static class ActionScopeSupport {
                     B(If(ReservationMatches(reservation, port, entity, property, value),
                         B(
                             Set(matched, True),
-                            Set(result, Prop(Cast(reservation, N("PendingReservation")), "Added"))))))))),
+                            Set(result, Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Added"))))))))),
             If(matched, B(Ret(result))),
             Ret(Call(port, "Exists", entity, property, value))
         ], [frame, matched, result]);
@@ -282,9 +287,8 @@ internal static class ActionScopeSupport {
         var entity = new Parameter("entity", StrType);
         var property = new Parameter("property", StrType);
         var value = new Parameter("value", StrType);
-        var frame = new Variable("frame");
-        var reservation = new Variable("reservation");
-        var index = new Variable("index");
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
+        var index = new Variable("index") { DeclaredType = IntType };
         return new Block([
             RequireNotNull(port, "port"),
             RequireNotNull(entity, "entity"),
@@ -297,7 +301,7 @@ internal static class ActionScopeSupport {
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
             Set(index, new Constant(0)),
-            Set(index, Cast(new Poly.AbstractSyntax.Nodes.Subtract(
+            Set(index, TypeOnlyCast(new Poly.AbstractSyntax.Nodes.Subtract(
                 Prop(Prop(frame, "Reservations"), "Count"), new Constant(1)), IntType)),
             new WhileLoop(
                 new GreaterThanOrEqual(index, new Constant(0)),
@@ -305,7 +309,7 @@ internal static class ActionScopeSupport {
                     If(ReservationMatches(new IndexAccess(Prop(frame, "Reservations"), index),
                             port, entity, property, value),
                         B(
-                            If(Prop(Cast(new IndexAccess(Prop(frame, "Reservations"), index),
+                            If(Prop(TypeOnlyCast(new IndexAccess(Prop(frame, "Reservations"), index),
                                     N("PendingReservation")), "Added"),
                                 B(Ret())),
                             Call(Prop(frame, "Reservations"), "RemoveAt", index))),
@@ -320,8 +324,8 @@ internal static class ActionScopeSupport {
         var entity = new Parameter("entity", StrType);
         var property = new Parameter("property", StrType);
         var value = new Parameter("value", StrType);
-        var frame = new Variable("frame");
-        var index = new Variable("index");
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
+        var index = new Variable("index") { DeclaredType = IntType };
         return new Block([
             RequireNotNull(port, "port"),
             RequireNotNull(entity, "entity"),
@@ -334,7 +338,7 @@ internal static class ActionScopeSupport {
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
             Set(index, new Constant(0)),
-            Set(index, Cast(new Poly.AbstractSyntax.Nodes.Subtract(
+            Set(index, TypeOnlyCast(new Poly.AbstractSyntax.Nodes.Subtract(
                 Prop(Prop(frame, "Reservations"), "Count"), new Constant(1)), IntType)),
             new WhileLoop(
                 new GreaterThanOrEqual(index, new Constant(0)),
@@ -342,7 +346,7 @@ internal static class ActionScopeSupport {
                     If(ReservationMatches(new IndexAccess(Prop(frame, "Reservations"), index),
                             port, entity, property, value),
                         B(
-                            If(Prop(Cast(new IndexAccess(Prop(frame, "Reservations"), index),
+                            If(Prop(TypeOnlyCast(new IndexAccess(Prop(frame, "Reservations"), index),
                                     N("PendingReservation")), "Added"),
                                 B(Call(Prop(frame, "Reservations"), "RemoveAt", index)),
                                 B(Ret())))),
@@ -354,9 +358,9 @@ internal static class ActionScopeSupport {
     }
 
     private static Node BeginBody() {
-        var ambient = new Variable("ambient");
-        var frame = new Variable("frame");
-        var scopeId = new Variable("scopeId");
+        var ambient = new Variable("ambient") { DeclaredType = Optional(N("Frame")) };
+        var frame = new Variable("frame") { DeclaredType = N("Frame") };
+        var scopeId = new Variable("scopeId") { DeclaredType = IntType };
         return new Block([
             SetLocal(ambient, Optional(N("Frame")), AmbientValue),
             If(AndAlso(IsNotNull(ambient), Eq(Prop(ambient, "State"), TypeMember(N("Frame"), "StateRolledBack"))),
@@ -378,8 +382,8 @@ internal static class ActionScopeSupport {
 
     private static Node TouchBody() {
         var instance = new Parameter("instance", ObjType);
-        var frame = new Variable("frame");
-        var snapshot = new Variable("snapshot");
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
+        var snapshot = new Variable("snapshot") { DeclaredType = ObjType };
         var scoped = new Variable("scoped");
         return new Block([
             RequireNotNull(instance, "instance"),
@@ -407,7 +411,7 @@ internal static class ActionScopeSupport {
     private static Node CreateBody() {
         var instance = new Parameter("instance", ObjType);
         var entity = new Parameter("entity", StrType);
-        var frame = new Variable("frame");
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
         return new Block([
             RequireNotNull(instance, "instance"),
             RequireNotNull(entity, "entity"),
@@ -421,18 +425,18 @@ internal static class ActionScopeSupport {
     }
 
     private static Node CreatedInstancesBody() {
-        var frame = new Variable("frame");
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
         return new Block([
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(
                 OrElse(IsNull(frame), Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen"))),
                 Ret(new New(SyntaxListOf(N("CreatedInstance"))))),
-            Ret(new New(SyntaxListOf(N("CreatedInstance")), Prop(frame, "Created")))
+            Ret(Prop(frame, "Created"))
         ], [frame]);
     }
 
     private static Node HasOpenScopeBody() {
-        var frame = new Variable("frame");
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
         return new Block([
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             Ret(AndAlso(IsNotNull(frame), Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen"))))
@@ -441,8 +445,8 @@ internal static class ActionScopeSupport {
 
     private static Node CommitBody() {
         var token = new Parameter("token", N("ActionScopeToken"));
-        var frame = new Variable("frame");
-        var reservation = new Variable("reservation");
+        var frame = new Variable("frame") { DeclaredType = N("Frame") };
+        var reservation = new Variable("reservation") { DeclaredType = N("PendingReservation") };
         var instance = new Variable("instance");
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
@@ -463,15 +467,15 @@ internal static class ActionScopeSupport {
                 Call(TypeMember(N("ActionScope"), "PendingVersion"), "AddOrUpdate",
                     instance, TypeMember(N("ActionScope"), "TouchMarker")))),
             new ForEachLoop(reservation, Prop(frame, "Reservations"), B(
-                If(Prop(Cast(reservation, N("PendingReservation")), "Added"),
-                    B(Call(Prop(Cast(reservation, N("PendingReservation")), "Port"), "Record",
-                        Prop(Cast(reservation, N("PendingReservation")), "Entity"),
-                        Prop(Cast(reservation, N("PendingReservation")), "Property"),
-                        Prop(Cast(reservation, N("PendingReservation")), "Value"))),
-                    B(Call(Prop(Cast(reservation, N("PendingReservation")), "Port"), "Release",
-                        Prop(Cast(reservation, N("PendingReservation")), "Entity"),
-                        Prop(Cast(reservation, N("PendingReservation")), "Property"),
-                        Prop(Cast(reservation, N("PendingReservation")), "Value")))))),
+                If(Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Added"),
+                    B(Call(Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Port"), "Record",
+                        Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Entity"),
+                        Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Property"),
+                        Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Value"))),
+                    B(Call(Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Port"), "Release",
+                        Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Entity"),
+                        Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Property"),
+                        Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Value")))))),
             Call(N("ActionScope"), "MarkRequired", frame),
             Set(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
             Call(N("ActionScope"), "Close", frame)
@@ -480,9 +484,9 @@ internal static class ActionScopeSupport {
 
     private static Node RollbackBody() {
         var token = new Parameter("token", N("ActionScopeToken"));
-        var frame = new Variable("frame");
+        var frame = new Variable("frame") { DeclaredType = N("Frame") };
         var errors = new Variable("errors");
-        var i = new Variable("i");
+        var i = new Variable("i") { DeclaredType = IntType };
         var exception = new Variable("exception");
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
@@ -493,7 +497,7 @@ internal static class ActionScopeSupport {
             If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope was committed; it cannot be rolled back."))),
             Set(errors, new New(ListOf(ExcType))),
-            Set(i, Cast(new Subtract(Prop(Prop(frame, "Touched"), "Count"), new Constant(1)), IntType)),
+            Set(i, new Subtract(Prop(Prop(frame, "Touched"), "Count"), new Constant(1))),
             new WhileLoop(
                 new GreaterThanOrEqual(i, new Constant(0)),
                 B(

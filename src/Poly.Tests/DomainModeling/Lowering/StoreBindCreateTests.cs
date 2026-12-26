@@ -326,7 +326,7 @@ public class StoreBindCreateTests {
     }
 
     [Test]
-    public async Task PathPrefix_LowersToNullForgivingNav() {
+    public async Task PathPrefix_LowersToMemberNav() {
         var (domain, analysis) = Evolve("""
             domain Shop
             Advisor: entity { Name: Text }
@@ -343,7 +343,7 @@ public class StoreBindCreateTests {
             Domain: domain,
             NavigationNameResolver: EffectLoweringPass.BuildNavigationNameResolver(customer, domain, analysis), ActionResultType: new NamedTypeReference("DomainResult")));
         var lowered = pass.Lower(policy.Expression, new ThisReference());
-        await Assert.That(Flatten(lowered).OfType<NullForgiving>().Any()).IsTrue();
+        await Assert.That(Flatten(lowered).OfType<NullForgiving>().Any()).IsFalse();
         await Assert.That(Flatten(lowered).OfType<Member>().Any(m => m.MemberName == "Advisor")).IsTrue();
     }
 

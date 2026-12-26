@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using Poly.Runtime;
 
@@ -38,7 +39,7 @@ internal class Warehouse : IActionScoped
     }
     internal DomainResult<Truck> CreateTrucks(IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -79,7 +80,7 @@ internal class Warehouse : IActionScoped
     }
     internal DomainResult AdjustCapacity(long delta)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -123,7 +124,7 @@ internal class Warehouse : IActionScoped
     }
     internal DomainResult SetStatus(TruckStatus status)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -148,7 +149,7 @@ internal class Warehouse : IActionScoped
     private DomainResult __BodyOfSetStatus(TruckStatus status)
     {
         var __assignValue0 = status;
-        if (__assignValue0 != TruckStatus.Idle && __assignValue0 != TruckStatus.EnRoute && __assignValue0 != TruckStatus.Maintenance && __assignValue0 != TruckStatus.OutOfService)
+        if (!Enum.IsDefined(typeof(TruckStatus), __assignValue0))
         {
             return DomainResult.Failure(DomainFailure.Enum("'Status' is not a valid member of TruckStatus.", "Warehouse.Status"));
         }
@@ -157,7 +158,7 @@ internal class Warehouse : IActionScoped
     }
     internal DomainResult<Truck> RegisterTruck(string vin, long maxLoad, IStoragePort db)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -189,21 +190,11 @@ internal class Warehouse : IActionScoped
         var __created1 = __create0.Value;
         return DomainResult<Truck>.Success(__created1);
     }
-    internal DomainResult<bool> __ResultOfIsOperational() => DomainResult<bool>.Success(this.Capacity > 0L);
-    public bool IsOperational()
-    {
-        var result = this.__ResultOfIsOperational();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasCapacity() => DomainResult<bool>.Success(this.Capacity > 0L);
-    public bool HasCapacity()
-    {
-        var result = this.__ResultOfHasCapacity();
-        return result.IsSuccess && result.Value;
-    }
+    public bool IsOperational() => this.Capacity > 0L;
+    public bool HasCapacity() => this.Capacity > 0L;
     internal static DomainResult<Warehouse> Create(IStoragePort db, string? code = default, string? name = default, string? zip = default, long? capacity = default, long? safetyStock = default, TruckStatus? status = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -278,7 +269,7 @@ internal class Warehouse : IActionScoped
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Range("'Capacity' must be <= 10000.", "Warehouse.Capacity"));
         }
-        var __safetyStock = (safetyStock == null ? 100L : (long)safetyStock);
+        var __safetyStock = safetyStock ?? 100L;
         if (__safetyStock < 0L)
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Range("'SafetyStock' must be >= 0.", "Warehouse.SafetyStock"));
@@ -287,8 +278,8 @@ internal class Warehouse : IActionScoped
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Range("'SafetyStock' must be <= 5000.", "Warehouse.SafetyStock"));
         }
-        var __status = (status == null ? TruckStatus.Idle : (TruckStatus)status);
-        if (__status != TruckStatus.Idle && __status != TruckStatus.EnRoute && __status != TruckStatus.Maintenance && __status != TruckStatus.OutOfService)
+        var __status = status ?? TruckStatus.Idle;
+        if (!Enum.IsDefined(typeof(TruckStatus), __status))
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Warehouse.Status"));
         }
@@ -300,18 +291,6 @@ internal class Warehouse : IActionScoped
         ActionScope.Create(__created, "Warehouse");
         ActionScope.Record(db, "Fleet.Warehouse", "Code", __code);
         return DomainResult<Warehouse>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Code" && object.Equals(this.Code, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Warehouse"));
     }
     public object __Snapshot()
     {

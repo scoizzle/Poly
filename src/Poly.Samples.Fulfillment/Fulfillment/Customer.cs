@@ -26,7 +26,7 @@ public class Customer : IActionScoped
     public CustomerStage CurrentStage { get; private set; }
     internal DomainResult Charge(decimal amount)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -57,12 +57,7 @@ public class Customer : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfOwedInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Customer.Charge"));
-            }
-            if (!policyResult.Value)
+            if (!this.OwedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'.", "Customer.Charge", "OwedInRange"));
             }
@@ -78,12 +73,7 @@ public class Customer : IActionScoped
         {
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfOwedInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("Customer.Charge"));
-                }
-                if (!policyResult.Value)
+                if (!this.OwedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Charge", "OwedInRange"));
                 }
@@ -93,7 +83,7 @@ public class Customer : IActionScoped
     }
     internal DomainResult Refund(decimal amount)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -124,12 +114,7 @@ public class Customer : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfOwedInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Customer.Refund"));
-            }
-            if (!policyResult.Value)
+            if (!this.OwedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'.", "Customer.Refund", "OwedInRange"));
             }
@@ -145,12 +130,7 @@ public class Customer : IActionScoped
         {
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfOwedInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("Customer.Refund"));
-                }
-                if (!policyResult.Value)
+                if (!this.OwedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Refund", "OwedInRange"));
                 }
@@ -158,15 +138,10 @@ public class Customer : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfOwedInRange() => DomainResult<bool>.Success(this.Owed >= 0L && this.Owed <= 1000000L);
-    public bool OwedInRange()
-    {
-        var result = this.__ResultOfOwedInRange();
-        return result.IsSuccess && result.Value;
-    }
+    public bool OwedInRange() => this.Owed >= 0L && this.Owed <= 1000000L;
     public static DomainResult<Customer> Create(string? code = default, decimal? creditLimit = default, decimal? owed = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -215,18 +190,13 @@ public class Customer : IActionScoped
         {
             return DomainResult<Customer>.Failure(DomainFailure.Range("'CreditLimit' must be <= 1000000.", "Customer.CreditLimit"));
         }
-        var __owed = (owed == null ? 0m : (decimal)owed);
+        var __owed = owed ?? 0m;
         var __created = new Customer(__code, __creditLimit, __owed);
         ActionScope.Create(__created, "Customer");
         if (__created.CurrentStage == CustomerStage.Active)
         {
             {
-                var policyResult = __created.__ResultOfOwedInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult<Customer>.Failure(policyResult.Error!.WithPath("Customer.Create"));
-                }
-                if (!policyResult.Value)
+                if (!__created.OwedInRange())
                 {
                     return DomainResult<Customer>.Failure(DomainFailure.Policy("'Create' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Create", "OwedInRange"));
                 }

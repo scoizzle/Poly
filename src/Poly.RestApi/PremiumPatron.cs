@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using Poly.Runtime;
 
 namespace Library;
@@ -22,27 +23,12 @@ internal class PremiumPatron : IActionScoped
     public long RewardPoints { get; private set; }
     public PremiumTier Tier { get; private set; }
     public bool PriorityAccess { get; private set; }
-    internal DomainResult<bool> __ResultOfIsLoyal() => DomainResult<bool>.Success(this.RewardPoints >= 100L);
-    public bool IsLoyal()
-    {
-        var result = this.__ResultOfIsLoyal();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasPriority() => DomainResult<bool>.Success(this.PriorityAccess);
-    public bool HasPriority()
-    {
-        var result = this.__ResultOfHasPriority();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfUnlimitedItems() => DomainResult<bool>.Success(this.Tier == PremiumTier.Platinum || this.PriorityAccess);
-    public bool UnlimitedItems()
-    {
-        var result = this.__ResultOfUnlimitedItems();
-        return result.IsSuccess && result.Value;
-    }
+    public bool IsLoyal() => this.RewardPoints >= 100L;
+    public bool HasPriority() => this.PriorityAccess;
+    public bool UnlimitedItems() => this.Tier == PremiumTier.Platinum || this.PriorityAccess;
     internal static DomainResult<PremiumPatron> Create(IStoragePort db, string? name = default, string? email = default, long? rewardPoints = default, PremiumTier? tier = default, bool? priorityAccess = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -84,8 +70,8 @@ internal class PremiumPatron : IActionScoped
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'RewardPoints' is required.", "PremiumPatron.RewardPoints"));
         }
         var __rewardPoints = (long)rewardPoints;
-        var __tier = (tier == null ? PremiumTier.Silver : (PremiumTier)tier);
-        if (__tier != PremiumTier.Silver && __tier != PremiumTier.Gold && __tier != PremiumTier.Platinum)
+        var __tier = tier ?? PremiumTier.Silver;
+        if (!Enum.IsDefined(typeof(PremiumTier), __tier))
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Enum(string.Concat("'", __tier, "' is not a valid member of PremiumTier for property 'Tier'."), "PremiumPatron.Tier"));
         }
@@ -102,18 +88,6 @@ internal class PremiumPatron : IActionScoped
         ActionScope.Create(__created, "PremiumPatron");
         ActionScope.Record(db, "Library.PremiumPatron", "Email", __email);
         return DomainResult<PremiumPatron>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Email" && object.Equals(this.Email, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "PremiumPatron"));
     }
     public object __Snapshot()
     {

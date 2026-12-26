@@ -31,7 +31,7 @@ internal class Folio : IActionScoped
     }
     internal DomainResult PostRoomNight(decimal amount)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -80,7 +80,7 @@ internal class Folio : IActionScoped
     }
     internal DomainResult PostCharge(long amount)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -129,7 +129,7 @@ internal class Folio : IActionScoped
     }
     internal DomainResult Settle()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -160,12 +160,7 @@ internal class Folio : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasBalance();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Folio.Settle"));
-            }
-            if (!policyResult.Value)
+            if (!this.HasBalance())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
             }
@@ -176,7 +171,7 @@ internal class Folio : IActionScoped
     }
     internal DomainResult CloseEmpty()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -207,12 +202,7 @@ internal class Folio : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfIsSettled();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Folio.CloseEmpty"));
-            }
-            if (!policyResult.Value)
+            if (!this.IsSettled())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));
             }
@@ -220,21 +210,11 @@ internal class Folio : IActionScoped
         this.CurrentStage = FolioStage.Settled;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfHasBalance() => DomainResult<bool>.Success(this.Balance > 0L);
-    public bool HasBalance()
-    {
-        var result = this.__ResultOfHasBalance();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfIsSettled() => DomainResult<bool>.Success(this.Balance == 0L);
-    public bool IsSettled()
-    {
-        var result = this.__ResultOfIsSettled();
-        return result.IsSuccess && result.Value;
-    }
+    public bool HasBalance() => this.Balance > 0L;
+    public bool IsSettled() => this.Balance == 0L;
     internal static DomainResult<Folio> Create(decimal? balance = default, Hotel.Reservation? reservation = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -257,7 +237,7 @@ internal class Folio : IActionScoped
     }
     private static DomainResult<Folio> __BodyOfCreate(decimal? balance, Hotel.Reservation? reservation)
     {
-        var __balance = (balance == null ? 0m : (decimal)balance);
+        var __balance = balance ?? 0m;
         if (__balance < 0m)
         {
             return DomainResult<Folio>.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
@@ -273,10 +253,7 @@ internal class Folio : IActionScoped
         var __reservation = reservation;
         var __created = new Folio(__balance, __reservation);
         ActionScope.Create(__created, "Folio");
-        if (reservation != null)
-        {
-            reservation.AttachFolio(__created);
-        }
+        reservation.AttachFolio(__created);
         return DomainResult<Folio>.Success(__created);
     }
     public object __Snapshot()

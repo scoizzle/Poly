@@ -84,7 +84,7 @@ internal class LibraryDbContext : DbContext, IStoragePort
             b.Property(x => x.Status).HasColumnName("status").HasColumnType("TEXT");
             b.Property(x => x.CheckedOutAt).HasColumnName("checkedOutAt").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
             b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
-            b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? (DateTime?)null : DateTimeInstant.ToUtc(v.Value)), v => (v == null ? (DateTime?)null : DateTimeInstant.ToUtc(v.Value)));
+            b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value)), v => (v == null ? default(DateTime?) : DateTimeInstant.ToUtc(v.Value)));
             b.Property(x => x.TimesRenewed).HasColumnName("timesRenewed").HasColumnType("INTEGER").HasDefaultValue(0L);
         });
         modelBuilder.Entity<Fine>(b => {
@@ -145,12 +145,12 @@ internal class LibraryDbContext : DbContext, IStoragePort
                     }
                     if (!collection.IsLoaded || persisted > recordedCount)
                     {
-                        throw new System.InvalidOperationException("A collection guard read navigation '" + (string)navigation + "' while it was not loaded or its stored rows changed; load the collection before saving.");
+                        throw new InvalidOperationException("A collection guard read navigation '" + (string)navigation + "' while it was not loaded or its stored rows changed; load the collection before saving.");
                     }
                     requiredIndex = requiredIndex + 2;
                 }
             }
-            if (entry.State == EntityState.Modified || entry.State == EntityState.Unchanged && touched || entry.Entity == entity && entry.State == EntityState.Unchanged)
+            if (entry.State == EntityState.Modified || (entry.State == EntityState.Unchanged && touched) || (entry.Entity == entity && entry.State == EntityState.Unchanged))
             {
                 entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
             }
@@ -165,12 +165,11 @@ internal class LibraryDbContext : DbContext, IStoragePort
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        var saved = 0;
         try
         {
             this.BumpVersions();
             {
-                saved = base.SaveChanges(acceptAllChangesOnSuccess);
+                var saved = base.SaveChanges(acceptAllChangesOnSuccess);
                 this.ClearTouchedMarkers();
                 return saved;
             }
@@ -182,12 +181,11 @@ internal class LibraryDbContext : DbContext, IStoragePort
     }
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        var saved = 0;
         try
         {
             this.BumpVersions();
             {
-                saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+                var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
                 this.ClearTouchedMarkers();
                 return saved;
             }

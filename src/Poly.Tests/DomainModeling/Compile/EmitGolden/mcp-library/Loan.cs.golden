@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using Poly.Runtime;
 
@@ -42,7 +43,7 @@ internal class Loan : IActionScoped
     }
     internal DomainResult MarkOverdue()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -81,7 +82,7 @@ internal class Loan : IActionScoped
     }
     internal DomainResult Return()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -152,7 +153,7 @@ internal class Loan : IActionScoped
     }
     internal static DomainResult<Loan> Create(Library.Book? book = default, Library.Patron? patron = default, long? amount = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -185,7 +186,7 @@ internal class Loan : IActionScoped
             return DomainResult<Loan>.Failure(DomainFailure.Required("'patron' is required.", "Loan.patron"));
         }
         var __patron = patron;
-        var __amount = (amount == null ? 0L : (long)amount);
+        var __amount = amount ?? 0L;
         if (__amount < 0L)
         {
             return DomainResult<Loan>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Loan.Amount"));
@@ -196,21 +197,14 @@ internal class Loan : IActionScoped
         }
         var __created = new Loan(__book, __patron, __amount);
         ActionScope.Create(__created, "Loan");
-        if (patron != null)
-        {
-            var __attach = patron.AttachLoans(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Loan>.Failure(__attach.Error!);
-            }
-        }
+        patron.AttachLoans(__created);
         return DomainResult<Loan>.Success(__created);
     }
     private int EnterNotifyCascade(string stageName)
     {
         if (this._notifyDepth >= 16)
         {
-            throw new System.InvalidOperationException(string.Concat("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying '", stageName, "'."));
+            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying '", stageName, "'."));
         }
         this._notifyDepth = this._notifyDepth + 1;
         return this._notifyDepth - 1;

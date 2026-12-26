@@ -59,7 +59,7 @@ internal class Patron : IActionScoped
     public PatronStage CurrentStage { get; private set; }
     internal DomainResult<Loan> CreateLoans(DateTime? dueDate = default, long? timesRenewed = default, Book? book = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -107,7 +107,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult<Fine> CreateFines(long? amount = default, string? reason = default, DateTime? dateIssued = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -149,7 +149,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult<Loan> CheckOut(Book book)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -180,36 +180,21 @@ internal class Patron : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfGoodStanding();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult<Loan>.Failure(policyResult.Error!.WithPath("Patron.CheckOut"));
-            }
-            if (!policyResult.Value)
+            if (!this.GoodStanding())
             {
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfAtLimit();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult<Loan>.Failure(policyResult.Error!.WithPath("Patron.CheckOut"));
-            }
-            if (policyResult.Value)
+            if (this.AtLimit())
             {
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'AtLimit'.", "Patron.CheckOut", "AtLimit"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasFines();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult<Loan>.Failure(policyResult.Error!.WithPath("Patron.CheckOut"));
-            }
-            if (policyResult.Value)
+            if (this.HasFines())
             {
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFines'.", "Patron.CheckOut", "HasFines"));
             }
@@ -221,7 +206,7 @@ internal class Patron : IActionScoped
             return DomainResult<Loan>.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Patron.CheckOut"));
         }
         this.CurrentBorrowCount = __arithLeft0 + __arithRight1;
-        var __create2 = this.CreateLoans((DateTime?)null, (long?)null, book);
+        var __create2 = this.CreateLoans(null, null, book);
         if (!__create2.IsSuccess)
         {
             return DomainResult<Loan>.Failure(__create2.Error!.At("Patron.CheckOut"));
@@ -231,7 +216,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult Suspend()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -268,7 +253,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult CloseAccount()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -303,7 +288,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult Reinstate()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -334,12 +319,7 @@ internal class Patron : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasOverdueLoans();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Patron.Reinstate"));
-            }
-            if (policyResult.Value)
+            if (this.HasOverdueLoans())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reinstate' blocked by policy 'HasOverdueLoans'.", "Patron.Reinstate", "HasOverdueLoans"));
             }
@@ -349,36 +329,11 @@ internal class Patron : IActionScoped
         this.CurrentStage = PatronStage.Active;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfGoodStanding() => DomainResult<bool>.Success(this.Status == PatronStatus.Active);
-    public bool GoodStanding()
-    {
-        var result = this.__ResultOfGoodStanding();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfAtLimit() => DomainResult<bool>.Success(this.CurrentBorrowCount >= this.MaxItems);
-    public bool AtLimit()
-    {
-        var result = this.__ResultOfAtLimit();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasFines() => DomainResult<bool>.Success(this.OutstandingFines > 0L);
-    public bool HasFines()
-    {
-        var result = this.__ResultOfHasFines();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasOverdueLoans() => DomainResult<bool>.Success(this.__AnyLoans0());
-    public bool HasOverdueLoans()
-    {
-        var result = this.__ResultOfHasOverdueLoans();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfAccountInGoodStanding() => DomainResult<bool>.Success(this.Status == PatronStatus.Active && this.OutstandingFines == 0L);
-    public bool AccountInGoodStanding()
-    {
-        var result = this.__ResultOfAccountInGoodStanding();
-        return result.IsSuccess && result.Value;
-    }
+    public bool GoodStanding() => this.Status == PatronStatus.Active;
+    public bool AtLimit() => this.CurrentBorrowCount >= this.MaxItems;
+    public bool HasFines() => this.OutstandingFines > 0L;
+    public bool HasOverdueLoans() => this.__AnyLoans0();
+    public bool AccountInGoodStanding() => this.Status == PatronStatus.Active && this.OutstandingFines == 0L;
     private bool __AnyLoans0()
     {
         ActionScope.RequireCollection(this, "Loans", this.Loans.Count);
@@ -436,7 +391,7 @@ internal class Patron : IActionScoped
     }
     internal static DomainResult<Patron> Create(IStoragePort db, string? name = default, string? email = default, DateOnly? memberSince = default, PatronStatus? status = default, long? maxItems = default, long? currentBorrowCount = default, long? outstandingFines = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -473,9 +428,9 @@ internal class Patron : IActionScoped
         {
             return DomainResult<Patron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Patron.Email"));
         }
-        var __memberSince = (memberSince == null ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly)memberSince);
-        var __status = (status == null ? PatronStatus.Active : (PatronStatus)status);
-        if (__status != PatronStatus.Active && __status != PatronStatus.Suspended && __status != PatronStatus.Closed)
+        var __memberSince = memberSince ?? DateOnly.FromDateTime(DateTime.UtcNow);
+        var __status = status ?? PatronStatus.Active;
+        if (!Enum.IsDefined(typeof(PatronStatus), __status))
         {
             return DomainResult<Patron>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of PatronStatus for property 'Status'."), "Patron.Status"));
         }
@@ -492,8 +447,8 @@ internal class Patron : IActionScoped
         {
             return DomainResult<Patron>.Failure(DomainFailure.Range("'MaxItems' must be <= 20.", "Patron.MaxItems"));
         }
-        var __currentBorrowCount = (currentBorrowCount == null ? 0L : (long)currentBorrowCount);
-        var __outstandingFines = (outstandingFines == null ? 0L : (long)outstandingFines);
+        var __currentBorrowCount = currentBorrowCount ?? 0L;
+        var __outstandingFines = outstandingFines ?? 0L;
         if (Patron.ExistsWithEmail(db, __email))
         {
             return DomainResult<Patron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
@@ -518,18 +473,6 @@ internal class Patron : IActionScoped
         {
             target.RegisterPatronFinesResolvedSubscriber(this);
         }
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Email" && object.Equals(this.Email, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Patron"));
     }
     public object __Snapshot()
     {

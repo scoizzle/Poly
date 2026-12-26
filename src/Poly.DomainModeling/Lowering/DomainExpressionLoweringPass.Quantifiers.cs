@@ -27,11 +27,26 @@ public sealed partial class DomainExpressionLoweringPass {
         LowerFilteredQuantifier(n.RelationshipName, n.Body, QuantifierKind.None);
 
     protected override LoweredExpression CountExpr(CountExpr c) {
-        if (c.Body is null)
+        if (c.Body is null) {
+            if (_context.QuantifierHelpers is { } helpers && _currentSubject is ThisReference) {
+                var relationshipName = c.RelationshipName;
+                var name = helpers.GetOrAdd("Count", relationshipName, "\0bare", helperName =>
+                    new MethodDefinitionNode(
+                        helperName,
+                        TypeReference.To(typeof(int)),
+                        Body: new Block([
+                            RequireCollection(relationshipName),
+                            new Return(new Member(
+                                new Member(new ThisReference(), ResolveNavName(relationshipName)), "Count")),
+                        ]),
+                        AccessModifier: Poly.Introspection.AccessModifier.Private));
+                return LoweredExpression.Of(new Invoke(new Member(new ThisReference(), name)));
+            }
             return new LoweredExpression(
                 [RequireCollection(c.RelationshipName)],
                 [],
                 new Member(new Member(_currentSubject, ResolveNavName(c.RelationshipName)), "Count"));
+        }
         return LowerFilteredQuantifier(c.RelationshipName, c.Body, QuantifierKind.Count);
     }
 
@@ -138,7 +153,8 @@ public sealed partial class DomainExpressionLoweringPass {
             ];
             var allValue = new SN.And(sawItem, result);
             return ExtractOrInlineQuantifier(
-                statements, [result, sawItem], allValue, TypeReference.To(typeof(bool)), "All", relationshipName);
+                statements, [result, sawItem], allValue, TypeReference.To(typeof(bool)), "All", relationshipName,
+                ShapeOf(body));
         }
 
         Node[] loopStatements = [
@@ -155,22 +171,28 @@ public sealed partial class DomainExpressionLoweringPass {
             QuantifierKind.None => "None",
             _ => "Count",
         };
-        return ExtractOrInlineQuantifier(loopStatements, [result], result, countType, hint, relationshipName);
+        return ExtractOrInlineQuantifier(loopStatements, [result], result, countType, hint, relationshipName, ShapeOf(body));
     }
+
+    private static string ShapeOf(DomainExpression body) => StructuralExpressionPrinter.PrintExpression(body);
 
     private static bool ContainsReturn(Node node) =>
         node is Return || node.AnyChild(ContainsReturn);
 
+    private static bool ContainsParameter(Node node) =>
+        node is Parameter || node.AnyChild(ContainsParameter);
+
     private LoweredExpression ExtractOrInlineQuantifier(
         IReadOnlyList<Node> statements, IReadOnlyList<Variable> variables, Node value, Node returnType,
-        string kind, string relationshipName) {
+        string kind, string relationshipName, string shape) {
         if (_context.QuantifierHelpers is not { } helpers || _currentSubject is not ThisReference
-            || statements.Any(ContainsReturn))
+            || statements.Any(ContainsReturn)
+            || statements.Any(ContainsParameter) || ContainsParameter(value))
             return new LoweredExpression(statements, variables, value);
-        var name = helpers.NextName(kind, relationshipName);
-        var body = new Block([.. statements, new Return(value)], variables);
-        helpers.Methods.Add(new MethodDefinitionNode(
-            name, returnType, Body: body, AccessModifier: Poly.Introspection.AccessModifier.Private));
+        var name = helpers.GetOrAdd(kind, relationshipName, shape, helperName =>
+            new MethodDefinitionNode(
+                helperName, returnType, Body: new Block([.. statements, new Return(value)], variables),
+                AccessModifier: Poly.Introspection.AccessModifier.Private));
         return LoweredExpression.Of(new Invoke(new Member(new ThisReference(), name)));
     }
 

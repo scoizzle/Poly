@@ -168,8 +168,9 @@ public sealed partial class DomainExpressionLoweringPass {
         var present = _names.Next("present") with { DeclaredType = TypeReference.To(typeof(bool)) };
         _arithmeticPresentLocals[node] = present;
         return new LoweredExpression(
-            [new Assignment(present, presence.Guard),
-             new IfStatement(present, new Block(statements))],
+            [new Assignment(present, new Constant(false)),
+             new IfStatement(presence.Guard,
+                 new Block([new Assignment(present, new Constant(true)), .. statements]))],
             [.. variables, present],
             value);
     }

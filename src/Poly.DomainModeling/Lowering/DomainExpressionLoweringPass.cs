@@ -265,7 +265,7 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
                         && types.TryGetValue(parameterName, out var typeName) ? typeName : null));
             }
             else {
-                targetSubject = new NullForgiving(new Member(targetSubject, ResolveNavName(navigation.RelationshipName)));
+                targetSubject = new Member(targetSubject, ResolveNavName(navigation.RelationshipName));
                 targetEntity = EntityOf(meta?.TargetEntityName
                     ?? targetEntity?.Navigations.FirstOrDefault(n =>
                         string.Equals(n.Name, navigation.RelationshipName, StringComparison.Ordinal))?.Target.TypeName

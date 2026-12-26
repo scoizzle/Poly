@@ -1,0 +1,281 @@
+domain Realtime
+uses kernel
+uses authoring
+uses persistence
+
+// Phase 5: realtime collaboration contracts for the customer-facing UI backend.
+// Grounded in:
+//   src/Poly.Platform.Documents/Realtime/{ChangeFeed,ChangeSubscription,NotifyingDocumentRepository,PresenceStore,ProposalNotice}.cs
+//   apps/Poly.Platform.Web/Realtime/{DocumentHub,FeedDocumentChangeSource,HubCollaborationSource,HubProposalObserver}.cs
+//   src/Poly.Platform.Contracts/{Documents,Proposals,History}.cs
+
+ChangeWaitStatus: enum {
+  Changes,
+  TimedOut,
+  NotFound,
+  AheadOfHead,
+  InvalidInput
+}
+
+SubscriptionStatus: enum {
+  Active,
+  Ended
+}
+
+ProposalStatus: enum {
+  Open,
+  Accepted,
+  Rejected,
+  Superseded
+}
+
+ProposalNoticeKind: enum {
+  Proposed,
+  Accepted,
+  Rejected,
+  Superseded
+}
+
+PresenceState: enum {
+  Active,
+  Left
+}
+
+// One open document's realtime state. The change feed and presence store are
+// process-local and ephemeral; nothing here is part of a durable snapshot.
+DocumentFeed: entity key(Id) {
+  Id: Text unique prefixed("doc_")
+  revision: Number range(1,) default(1)
+
+  changeNotices: many ChangeNotice
+  waitResults: many WaitResult
+  subscriptions: many ChangeSubscription
+  proposals: many ProposalRecord
+  presenceEntries: many PresenceEntry
+
+  // PresenceStore.MaxEntriesPerDocument: a document holds at most 256
+  // active connection entries.
+  PresenceWithinCap: policy { count presenceEntries where state is Active <= 256 }
+
+  // NotifyingDocumentRepository only wakes on a committed write; the commit is
+  // a compare-and-swap on the head revision. A duplicate or stale commit changes
+  // nothing and raises no notice.
+  Commit: action (expectedRevision: Number) -> ChangeNotice
+    require expectedRevision >= 1
+    require expectedRevision == revision
+  {
+    assign revision to revision + 1
+    create in changeNotices {
+      revision: revision
+    }
+  }
+
+  // ChangeFeed.WaitAsync: WaitResult status only. Changes are read from the op
+  // log (the only source of change data); the timeout statuses are data-free.
+  Wait: action (sinceRevision: Number, timeoutSeconds: Number) -> WaitResult
+  {
+    if (sinceRevision < 0 or timeoutSeconds <= 0 or timeoutSeconds > 300) {
+      create in waitResults {
+        status: InvalidInput
+        fromRevision: sinceRevision
+      }
+    } else if (sinceRevision < revision) {
+      create in waitResults {
+        status: Changes
+        fromRevision: sinceRevision
+      }
+    } else if (sinceRevision > revision) {
+      create in waitResults {
+        status: AheadOfHead
+        fromRevision: sinceRevision
+      }
+    } else {
+      create in waitResults {
+        status: TimedOut
+        fromRevision: sinceRevision
+      }
+    }
+  }
+
+  // ChangeSubscription.Start: negative cursors are refused; a start ahead of
+  // head ends at once (AheadOfHead) without delivering anything.
+  Subscribe: action (sinceRevision: Number) -> ChangeSubscription
+    require sinceRevision >= 0
+    require sinceRevision <= 2147483647
+  {
+    if (sinceRevision > revision) {
+      create in subscriptions {
+        sinceRevision: sinceRevision
+        cursor: sinceRevision
+        status: Ended
+      }
+    } else {
+      create in subscriptions {
+        sinceRevision: sinceRevision
+        cursor: sinceRevision
+        status: Active
+      }
+    }
+  }
+
+  // PresenceStore.Join: blank/overlong names and the per-document active cap
+  // are refused. The service replaces an existing connection entry in place
+  // and caps one connection at 16 documents; those map operations stay in C#.
+  Join: action (
+    connectionId: Text,
+    actorName: Text,
+    actorKind: ActorKind,
+    proposing: Boolean
+  ) -> PresenceEntry
+    require Length(connectionId) > 0
+    require Length(connectionId) <= 128
+    require Length(actorName) > 0
+    require Length(actorName) <= 64
+    require count presenceEntries where state is Active < 256
+  {
+    create in presenceEntries {
+      connectionId: connectionId
+      actorName: actorName
+      actorKind: actorKind
+      proposing: proposing
+      state: Active
+    }
+  }
+
+  Propose: action () -> ProposalRecord
+  {
+    create in proposals {
+      status: Open
+    }
+  }
+
+  // Authoring's ProposalAccepted contract event reaches this handler
+  // synchronously in context. Event routing by payload key is not available
+  // yet, so the handler stays side-effect free rather than mutating every feed.
+  OnProposalAccepted: action (request: ProposalAcceptedPayload) {
+  }
+}
+
+ObserveProposalAccepted: bind Authoring ProposalAccepted to OnProposalAccepted request
+
+// Data-free change wake-up: only the document and revision, never source text,
+// payload, diagnostics or actor. The op log remains the only source of changes.
+ChangeNotice: entity key(Id) {
+  Id: Text unique prefixed("cnotice_")
+  revision: Number range(2,)
+  document: DocumentFeed
+}
+
+WaitResult: entity key(Id) {
+  Id: Text unique prefixed("wait_")
+  status: ChangeWaitStatus
+  fromRevision: Number
+  document: DocumentFeed
+}
+
+// One change pump. The cursor advances one revision at a time, never before a
+// callback accepts it, and never past the document head; a dropped subscription
+// resumes from its last cursor so no revision is skipped or delivered twice.
+ChangeSubscription: entity key(Id) {
+  Id: Text unique prefixed("sub_")
+  sinceRevision: Number range(0,)
+  cursor: Number range(0,)
+  status: SubscriptionStatus default(Active)
+  document: DocumentFeed
+
+  CursorOrdered: policy { cursor >= sinceRevision }
+  CursorAtOrBeforeHead: policy { cursor <= document revision }
+
+  Deliver: action (nextRevision: Number)
+    require status is Active
+    require nextRevision >= 1
+    require nextRevision <= 2147483647
+    require nextRevision == cursor + 1
+    require nextRevision <= document revision
+  {
+    assign cursor to nextRevision
+  }
+
+  End: action ()
+    require status is Active
+  {
+    assign status to Ended
+  }
+}
+
+// Proposal lifecycle and data-free notices. The stored transition status is the
+// source of the notice: a reject request can never announce an accept.
+ProposalRecord: entity key(Id) {
+  Id: Text unique prefixed("prop_")
+  status: ProposalStatus default(Open)
+  document: DocumentFeed
+  notices: many ProposalNotice
+
+  RecordProposed: action () -> ProposalNotice
+    require status is Open
+    require count notices == 0
+  {
+    create in notices {
+      kind: Proposed
+    }
+  }
+
+  Accept: action () -> ProposalNotice
+    require status is Open
+  {
+    assign status to Accepted
+    create in notices {
+      kind: Accepted
+    }
+  }
+
+  Reject: action () -> ProposalNotice
+    require status is Open
+  {
+    assign status to Rejected
+    create in notices {
+      kind: Rejected
+    }
+  }
+
+  Supersede: action () -> ProposalNotice
+    require status is Open
+  {
+    assign status to Superseded
+    create in notices {
+      kind: Superseded
+    }
+  }
+}
+
+// Data-free proposal notice: only the lifecycle edge. It deliberately carries
+// no payload, diagnostics, reviewer name or reject/supersede reason.
+ProposalNotice: entity key(Id) {
+  Id: Text unique prefixed("pnotice_")
+  kind: ProposalNoticeKind
+  proposal: ProposalRecord
+}
+
+// PresenceStore entry: only who is present and the proposing flag, never
+// document text. Leaving clears the active entry; presence is never persisted.
+PresenceEntry: entity key(Id) {
+  Id: Text unique prefixed("pres_")
+  connectionId: Text length(1, 128)
+  actorName: Text length(1, 64)
+  actorKind: ActorKind
+  proposing: Boolean default(false)
+  state: PresenceState default(Active)
+  document: DocumentFeed
+
+  SetProposing: action (next: Boolean)
+    require state is Active
+  {
+    assign proposing to next
+  }
+
+  Leave: action ()
+    require state is Active
+  {
+    assign state to Left
+  }
+}

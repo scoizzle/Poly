@@ -47,7 +47,7 @@ internal class Quote : IActionScoped
     }
     internal DomainResult<QuoteLine> CreateLines(long? qty = default, decimal? unitPrice = default, Product? product = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -88,7 +88,7 @@ internal class Quote : IActionScoped
     }
     internal DomainResult<QuoteLine> AddLine(Product sku, long qty)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -149,7 +149,7 @@ internal class Quote : IActionScoped
     }
     internal DomainResult Present()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -183,7 +183,7 @@ internal class Quote : IActionScoped
     }
     internal DomainResult Accept()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -217,7 +217,7 @@ internal class Quote : IActionScoped
     }
     internal DomainResult Reject()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -251,7 +251,7 @@ internal class Quote : IActionScoped
     }
     internal static DomainResult<Quote> Create(string? title = default, decimal? amount = default, Crm.Opportunity? opportunity = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -299,14 +299,7 @@ internal class Quote : IActionScoped
         var __opportunity = opportunity;
         var __created = new Quote(__title, __amount, __opportunity);
         ActionScope.Create(__created, "Quote");
-        if (opportunity != null)
-        {
-            var __attach = opportunity.AttachQuotes(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Quote>.Failure(__attach.Error!);
-            }
-        }
+        opportunity.AttachQuotes(__created);
         return DomainResult<Quote>.Success(__created);
     }
     public object __Snapshot()

@@ -142,6 +142,19 @@ public sealed partial class DomainModuleLowering {
     }
 
     /// <summary>
+    /// True when the collection <c>Attach{Nav}</c> emitted for <paramref name="rel"/> can refuse with a
+    /// <c>Link</c> failure (an owned part whose peer to-one already names another owner, #585). An
+    /// infallible attach returns <c>DomainResult.Success()</c> and its call site emits no dead check.
+    /// </summary>
+    internal static bool AttachReturnsResult(Relationship rel, string childEntityName, Domain domain) {
+        if (!rel.SourceOwnsTarget)
+            return false;
+        var child = domain.Types.OfType<Entity>().FirstOrDefault(e =>
+            string.Equals(e.Name, childEntityName, StringComparison.Ordinal));
+        return child is not null && OwnerNavigationOf(child, rel) is not null;
+    }
+
+    /// <summary>
     /// The collection on <paramref name="peerEntity"/> that pairs with <paramref name="argument"/>: the one
     /// its <c>via</c> names, or the one that declares <c>via</c> back. With neither declaration the pairing is
     /// the only collection of the child's type, and on a self-relationship — where every navigation targets

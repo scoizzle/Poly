@@ -147,9 +147,14 @@ internal sealed class OperationBindPrinting {
         sb.AppendLine();
         sb.AppendLine("internal static class OperationContractResults");
         sb.AppendLine("{");
-        EmitToDomainFailure(sb, "ContractCallResult", generic: false);
-        sb.AppendLine();
-        EmitToDomainFailure(sb, "ContractCallResult<T>", generic: true);
+        var hasVoid = _sites.Any(site => site.Endpoint.ResultType is null);
+        var hasTyped = _sites.Any(site => site.Endpoint.ResultType is not null);
+        if (hasVoid)
+            EmitToDomainFailure(sb, "ContractCallResult", generic: false);
+        if (hasVoid && hasTyped)
+            sb.AppendLine();
+        if (hasTyped)
+            EmitToDomainFailure(sb, "ContractCallResult<T>", generic: true);
         sb.AppendLine("}");
         return sb.ToString();
     }

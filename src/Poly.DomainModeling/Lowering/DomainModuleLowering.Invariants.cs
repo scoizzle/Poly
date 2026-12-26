@@ -73,7 +73,8 @@ public sealed partial class DomainModuleLowering {
         Entity entity, Domain domain, INodeMetadataProvider metadata,
         List<MethodDefinitionNode> methods,
         Dictionary<(string Entity, string Policy), Node>? policyBodies,
-        LoweringProvenance? provenance = null) {
+        LoweringProvenance? provenance = null,
+        QuantifierHelperSink? quantifierHelpers = null) {
         // ── Policies as bool methods ──────────────────────────────
         // One unqualified method per policy name. Entity, stage, and action-local
         // definitions share that namespace with the action methods. A require copy
@@ -81,7 +82,7 @@ public sealed partial class DomainModuleLowering {
         // second method, whether the require sits on a stage or an action. Any other
         // name clash throws (analysis reports it first).
         var definedPolicies = new Dictionary<string, Policy>(StringComparer.Ordinal);
-        var helperSink = new QuantifierHelperSink();
+        var helperSink = quantifierHelpers ?? new QuantifierHelperSink();
         void AddPolicyMethod(Policy policy) {
             if (policy.IsInlineGuard)
                 throw new InvalidOperationException(
@@ -93,6 +94,24 @@ public sealed partial class DomainModuleLowering {
             var body = LowerExpressionToMethodBody(policy.Expression, entity, domain, analysis: metadata);
             if (body is not null)
                 policyBodies?.Add((entity.Name, policy.Name), body);
+            var policyPath = LoweringSourceLocations.Path(domain, policy);
+            var policyLocation = LoweringSourceLocations.ForPolicy(policy);
+            // #1591: an infallible policy (no arithmetic or fallible nested comparison) needs no
+            // result-typed wrapper; the bool method is one readable expression (quantifiers stay
+            // extracted into shared helpers). Guards call the bool method directly.
+            if (IsInfalliblePolicy(entity, policy, domain, metadata)) {
+                var directNode = LowerExpressionToMethodBody(
+                    policy.Expression, entity, domain, metadata, helperSink, policy.Name);
+                var directBody = directNode as Block ?? new Block(directNode is null ? [] : [directNode]);
+                methods.Add(new MethodDefinitionNode(
+                    policy.Name,
+                    TypeReference.To(typeof(bool)),
+                    Body: directBody,
+                    AccessModifier: AccessModifier.Public));
+                provenance?.AddMethod(entity.Name, policy.Name, policyPath, policyLocation);
+                provenance?.AnchorSubtree(directBody, policyPath, policyLocation);
+                return;
+            }
             // #1549: the internal result-typed body is the one evaluation that can distinguish a
             // satisfied predicate from an arithmetic failure. Guards and expression policy references
             // call it and propagate FailureKind.Arithmetic; the public bool method keeps the documented
@@ -118,8 +137,6 @@ public sealed partial class DomainModuleLowering {
                 Body: boolBody,
                 AccessModifier: AccessModifier.Public
             ));
-            var policyPath = LoweringSourceLocations.Path(domain, policy);
-            var policyLocation = LoweringSourceLocations.ForPolicy(policy);
             provenance?.AddMethod(entity.Name, resultMethodName, policyPath, policyLocation);
             provenance?.AnchorSubtree(resultBody, policyPath, policyLocation);
             provenance?.AddMethod(entity.Name, policy.Name, policyPath, policyLocation);
@@ -142,6 +159,7 @@ public sealed partial class DomainModuleLowering {
             foreach (var policy in action.Policies)
                 if (!IsRequireUse(policy))
                     AddPolicyMethod(policy);
-        methods.AddRange(helperSink.Methods);
+        if (quantifierHelpers is null)
+            methods.AddRange(helperSink.Methods);
     }
 }

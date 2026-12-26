@@ -135,7 +135,7 @@ internal static class SupportSyntax {
             AccessModifier: access);
 
     internal static Node SetLocal(Variable variable, Node type, Node value) =>
-        Set(variable, Cast(value, type));
+        Set(variable, new TypeCast(value, type) { IsTypeAnnotation = true });
 
     internal static FieldDefinitionNode Field(
         string name,

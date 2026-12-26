@@ -18,7 +18,7 @@ internal class Course : IActionScoped
     public string Title { get; private set; } = default!;
     internal static DomainResult<Course> Create(IStoragePort db, string? code = default, string? title = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -67,18 +67,6 @@ internal class Course : IActionScoped
         ActionScope.Create(__created, "Course");
         ActionScope.Record(db, "University.Course", "Code", __code);
         return DomainResult<Course>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Code" && object.Equals(this.Code, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Course"));
     }
     public object __Snapshot()
     {

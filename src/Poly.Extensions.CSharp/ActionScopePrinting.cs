@@ -57,27 +57,44 @@ internal static class ActionScopePrinting {
             switch (ListElement(slotType, out var optionalList)) {
                 case { } element when optionalList: {
                         var listType = new NamedTypeReference("List", TypeArguments: [element]);
+                        // Append-only collections use a count watermark: snapshot is O(1) and restore trims
+                        // the rows the action appended instead of copying and re-adding the whole list.
                         snapshotArgs.Add(new Conditional(
                             new Equal(Field(name), new Constant(null)),
-                            new Constant(null),
-                            new New(listType, Field(name))));
+                            new Constant(-1),
+                            new Member(Field(name), "Count")));
                         restore.Add(new IfStatement(
-                            new Equal(StateSlot(i), new Constant(null)),
+                            new Equal(StateSlot(i), new Constant(-1)),
                             new Assignment(Field(name), new Constant(null)),
                             new Block(
                                 new IfStatement(
                                     new Equal(Field(name), new Constant(null)),
                                     new Assignment(Field(name), new New(listType))),
-                                ClearList(Field(name)),
-                                new Invoke(new Member(Field(name), "AddRange"),
-                                    new NullForgiving(StateSlot(i))))));
+                                new IfStatement(
+                                    new GreaterThan(
+                                        new Member(Field(name), "Count"),
+                                        StateSlot(i)),
+                                    new Invoke(
+                                        new Member(Field(name), "RemoveRange"),
+                                        StateSlot(i),
+                                        new Subtract(
+                                            new Member(Field(name), "Count"),
+                                            StateSlot(i)))))));
                         break;
                     }
                 case { } element: {
                         var listType = new NamedTypeReference("List", TypeArguments: [element]);
-                        snapshotArgs.Add(new New(listType, Field(name)));
-                        restore.Add(ClearList(Field(name)));
-                        restore.Add(new Invoke(new Member(Field(name), "AddRange"), StateSlot(i)));
+                        snapshotArgs.Add(new Member(Field(name), "Count"));
+                        restore.Add(new IfStatement(
+                            new GreaterThan(
+                                new Member(Field(name), "Count"),
+                                StateSlot(i)),
+                            new Invoke(
+                                new Member(Field(name), "RemoveRange"),
+                                StateSlot(i),
+                                new Subtract(
+                                    new Member(Field(name), "Count"),
+                                    StateSlot(i)))));
                         break;
                     }
                 default: {
@@ -140,14 +157,14 @@ internal static class ActionScopePrinting {
 
     private static Node SnapshotSlotType(Node slotType) {
         if (slotType is OptionalTypeReference optional) {
-            if (ListElement(optional, out _) is { } element)
-                return new OptionalTypeReference(new NamedTypeReference("List", TypeArguments: [element]));
+            if (ListElement(optional, out _) is not null)
+                return TypeReference.To(typeof(int));
             if (IsOptionalSet(slotType, out var setType))
                 return new OptionalTypeReference(setType);
             return optional;
         }
-        if (ListElement(slotType, out _) is { } elementType)
-            return new NamedTypeReference("List", TypeArguments: [elementType]);
+        if (ListElement(slotType, out _) is not null)
+            return TypeReference.To(typeof(int));
         return slotType;
     }
 

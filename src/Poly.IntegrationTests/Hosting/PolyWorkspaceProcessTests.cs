@@ -449,8 +449,8 @@ public class PolyWorkspaceProcessTests {
                     // #1547: a caller seeing only Host resolves one Poly.Runtime type family.
                     if (!DomainResult.Success().IsSuccess) return 1;
 
-                    // #1546: factories, entities, actions and DbContexts are public, and the event
-                    // hook property does not leak into the EF model.
+                    // #1546: factories, entities, actions and DbContexts are public, and host wiring is
+                    // threaded as action parameters instead of mutable properties on the EF entity.
                     if (!typeof(AuthoringDbContext).IsPublic) return 2;
                     using (var context = new AuthoringDbContext(
                         new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite("Data Source=:memory:").Options)) {
@@ -466,11 +466,10 @@ public class PolyWorkspaceProcessTests {
                     var dispatcher = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
                         RealtimeObserveProposalAcceptedHandler = targetHandler.Handle,
                     };
-                    dispatcher.AttachTo(proposal.Value!);
                     var accepted = proposal.Value!.Accept(new ProposalAcceptedPayload {
                         DocumentId = "doc_1",
                         Revision = 42,
-                    });
+                    }, dispatcher);
                     if (!accepted.IsSuccess) return 5;
                     if (feed.Value!.Revision != 7) return 6;
 
@@ -480,11 +479,10 @@ public class PolyWorkspaceProcessTests {
                     var failingDispatcher = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
                         RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
                     };
-                    failingDispatcher.AttachTo(failedProposal.Value!);
                     var failedAccept = failedProposal.Value!.Accept(new ProposalAcceptedPayload {
                         DocumentId = "doc_2",
                         Revision = 1,
-                    });
+                    }, failingDispatcher);
                     if (failedAccept.IsSuccess) return 16;
                     if (failedProposal.Value!.CurrentStage.ToString() != "Open") return 17;
 
@@ -502,12 +500,11 @@ public class PolyWorkspaceProcessTests {
                         (Func<UsageCharge, Billing.Entitlement?>)(_ => null));
                     var missingTarget = missingProvider.View(request);
                     if (missingTarget.Succeeded || missingTarget.ErrorKind != ContractErrorKind.MissingTarget) return 14;
-                    quota.Value!.BillingOperations = provider;
-                    if (!quota.Value.Check(request).IsSuccess) return 10;
+                    if (!quota.Value.Check(request, provider).IsSuccess) return 10;
                     if (quota.Value.LastLimit != 5) return 11;
                     var unwired = Quota.Create("q2");
                     if (!unwired.IsSuccess) return 18;
-                    var missingHandler = unwired.Value!.Check(request);
+                    var missingHandler = unwired.Value!.Check(request, null);
                     if (missingHandler.IsSuccess || missingHandler.Error?.Kind != DomainFailureKind.MissingHandler) return 19;
                     Console.WriteLine("ok");
                     return 0;

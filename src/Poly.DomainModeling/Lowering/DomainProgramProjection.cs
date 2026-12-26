@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Contract;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
@@ -131,11 +132,15 @@ public static class DomainProgramProjection {
             }
         }
 
-        // ── Build contract event handler interfaces ───────────────
+        // ── Build contract event handler and operation port interfaces ──
         if (DomainAccess.WorkspaceDomainApi(domain)) {
             foreach (var declaration in domain.ContractEvents
                 .OrderBy(eventDeclaration => eventDeclaration.Name, StringComparer.Ordinal)) {
                 result.Add(DomainModuleLowering.BuildContractEventHandlerInterface(domain, metadata, declaration));
+            }
+            foreach (var contract in domain.ImportedContracts.OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+                if (contract.Endpoints.Any(endpoint => endpoint.Kind == ContractEndpointKind.Operation))
+                    result.Add(DomainModuleLowering.BuildContractOperationInterface(contract));
             }
         }
 

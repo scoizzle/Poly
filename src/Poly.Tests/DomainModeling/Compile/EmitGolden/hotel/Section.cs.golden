@@ -132,13 +132,13 @@ internal class Section : IActionScoped
         return !this.Hall.Occupied && !this.Hall.Offline;
     }
     public bool CanBook() => !this.Occupied;
-    internal static DomainResult<Section> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, Hotel.Hall? hall = default)
+    internal static DomainResult<Section> Create(string name, long? capacity, decimal? dayRate, Hotel.Hall hall, bool? occupied = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Section.__BodyOfCreate(name, capacity, dayRate, occupied, hall);
+            var __result = Section.__BodyOfCreate(name, capacity, dayRate, hall, occupied);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -155,7 +155,7 @@ internal class Section : IActionScoped
             }
         }
     }
-    private static DomainResult<Section> __BodyOfCreate(string? name, long? capacity, decimal? dayRate, bool? occupied, Hotel.Hall? hall)
+    private static DomainResult<Section> __BodyOfCreate(string name, long? capacity, decimal? dayRate, Hotel.Hall hall, bool? occupied)
     {
         if (name == null)
         {
@@ -164,7 +164,7 @@ internal class Section : IActionScoped
         var __name = name;
         if (__name.Length < 1)
         {
-            return DomainResult<Section>.Failure(DomainFailure.Length("'Name' must be at least 1 characters.", "Section.Name"));
+            return DomainResult<Section>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Section.Name"));
         }
         if (__name.Length > 80)
         {

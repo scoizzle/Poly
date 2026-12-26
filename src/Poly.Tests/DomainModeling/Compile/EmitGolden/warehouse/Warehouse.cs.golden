@@ -37,7 +37,7 @@ internal class Warehouse : IActionScoped
     {
         get => this._trucksView;
     }
-    internal DomainResult<Truck> CreateTrucks(IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default)
+    internal DomainResult<Truck> CreateTrucks(string vin, long? maxLoad, IStoragePort db, long? currentLoad = default, TruckStatus? status = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -61,9 +61,9 @@ internal class Warehouse : IActionScoped
             }
         }
     }
-    private DomainResult<Truck> __BodyOfCreateTrucks(string? vin, long? maxLoad, long? currentLoad, TruckStatus? status, IStoragePort db)
+    private DomainResult<Truck> __BodyOfCreateTrucks(string vin, long? maxLoad, long? currentLoad, TruckStatus? status, IStoragePort db)
     {
-        var __truckResult = Truck.Create(db, vin, maxLoad, currentLoad, status, this);
+        var __truckResult = Truck.Create(vin, maxLoad, this, db, currentLoad, status);
         if (!__truckResult.IsSuccess)
         {
             return DomainResult<Truck>.Failure(__truckResult.Error!);
@@ -182,7 +182,7 @@ internal class Warehouse : IActionScoped
     }
     private DomainResult<Truck> __BodyOfRegisterTruck(string vin, long maxLoad, IStoragePort db)
     {
-        var __create0 = this.CreateTrucks(db, vin, maxLoad);
+        var __create0 = this.CreateTrucks(vin, maxLoad, db);
         if (!__create0.IsSuccess)
         {
             return DomainResult<Truck>.Failure(__create0.Error!.At("Warehouse.RegisterTruck"));
@@ -192,7 +192,7 @@ internal class Warehouse : IActionScoped
     }
     public bool IsOperational() => this.Capacity > 0L;
     public bool HasCapacity() => this.Capacity > 0L;
-    internal static DomainResult<Warehouse> Create(IStoragePort db, string? code = default, string? name = default, string? zip = default, long? capacity = default, long? safetyStock = default, TruckStatus? status = default)
+    internal static DomainResult<Warehouse> Create(string code, string name, string zip, long? capacity, IStoragePort db, long? safetyStock = default, TruckStatus? status = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -215,7 +215,7 @@ internal class Warehouse : IActionScoped
             }
         }
     }
-    private static DomainResult<Warehouse> __BodyOfCreate(string? code, string? name, string? zip, long? capacity, long? safetyStock, TruckStatus? status, IStoragePort db)
+    private static DomainResult<Warehouse> __BodyOfCreate(string code, string name, string zip, long? capacity, long? safetyStock, TruckStatus? status, IStoragePort db)
     {
         if (code == null)
         {
@@ -292,7 +292,7 @@ internal class Warehouse : IActionScoped
         ActionScope.Record(db, "Fleet.Warehouse", "Code", __code);
         return DomainResult<Warehouse>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __WarehouseSnapshotState(this.Code, this.Name, this.Zip, this.Capacity, this.SafetyStock, this.Status, new List<Truck>(this._trucks));
+    object IActionScoped.__Snapshot() => new __WarehouseSnapshotState(this.Code, this.Name, this.Zip, this.Capacity, this.SafetyStock, this.Status, this._trucks.Count);
     void IActionScoped.__Restore(object state)
     {
         __WarehouseSnapshotState __state = (__WarehouseSnapshotState)state;
@@ -302,10 +302,12 @@ internal class Warehouse : IActionScoped
         this.Capacity = __state.Slot3;
         this.SafetyStock = __state.Slot4;
         this.Status = __state.Slot5;
-        this._trucks.Clear();
-        this._trucks.AddRange(__state.Slot6);
+        if (this._trucks.Count > __state.Slot6)
+        {
+            this._trucks.RemoveRange(__state.Slot6, this._trucks.Count - __state.Slot6);
+        }
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => ActionScope.Exists(db, "Fleet.Warehouse", "Code", code);
-    private sealed record __WarehouseSnapshotState(string Slot0, string Slot1, string Slot2, long Slot3, long Slot4, TruckStatus Slot5, List<Truck> Slot6);
+    private sealed record __WarehouseSnapshotState(string Slot0, string Slot1, string Slot2, long Slot3, long Slot4, TruckStatus Slot5, int Slot6);
 
 }

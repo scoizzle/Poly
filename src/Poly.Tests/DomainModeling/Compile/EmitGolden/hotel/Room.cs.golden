@@ -214,13 +214,13 @@ internal class Room : IActionScoped
         this.Dirty = true;
         return DomainResult.Success();
     }
-    internal static DomainResult<Room> Create(IStoragePort db, string? number = default, long? floor = default, decimal? nightlyRate = default, long? maxOccupancy = default, bool? occupied = default, bool? dirty = default, bool? offline = default, Hotel.Property? property = default, Hotel.RoomType? roomType = default)
+    internal static DomainResult<Room> Create(string number, long? floor, decimal? nightlyRate, long? maxOccupancy, Hotel.Property property, Hotel.RoomType roomType, IStoragePort db, bool? occupied = default, bool? dirty = default, bool? offline = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Room.__BodyOfCreate(number, floor, nightlyRate, maxOccupancy, occupied, dirty, offline, property, roomType, db);
+            var __result = Room.__BodyOfCreate(number, floor, nightlyRate, maxOccupancy, property, roomType, occupied, dirty, offline, db);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -237,7 +237,7 @@ internal class Room : IActionScoped
             }
         }
     }
-    private static DomainResult<Room> __BodyOfCreate(string? number, long? floor, decimal? nightlyRate, long? maxOccupancy, bool? occupied, bool? dirty, bool? offline, Hotel.Property? property, Hotel.RoomType? roomType, IStoragePort db)
+    private static DomainResult<Room> __BodyOfCreate(string number, long? floor, decimal? nightlyRate, long? maxOccupancy, Hotel.Property property, Hotel.RoomType roomType, bool? occupied, bool? dirty, bool? offline, IStoragePort db)
     {
         if (number == null)
         {
@@ -246,7 +246,7 @@ internal class Room : IActionScoped
         var __number = number;
         if (__number.Length < 1)
         {
-            return DomainResult<Room>.Failure(DomainFailure.Length("'Number' must be at least 1 characters.", "Room.Number"));
+            return DomainResult<Room>.Failure(DomainFailure.Length("'Number' must be at least 1 character.", "Room.Number"));
         }
         if (__number.Length > 8)
         {
@@ -334,7 +334,7 @@ internal class Room : IActionScoped
             target.RegisterRoomStaysNoShowSubscriber(this);
         }
     }
-    object IActionScoped.__Snapshot() => new __RoomSnapshotState(this.Number, this.Floor, this.NightlyRate, this.MaxOccupancy, this.Occupied, this.Dirty, this.Offline, this.Property, this.RoomType, this.CurrentStage, new List<Reservation>(this._stays));
+    object IActionScoped.__Snapshot() => new __RoomSnapshotState(this.Number, this.Floor, this.NightlyRate, this.MaxOccupancy, this.Occupied, this.Dirty, this.Offline, this.Property, this.RoomType, this.CurrentStage, this._stays.Count);
     void IActionScoped.__Restore(object state)
     {
         __RoomSnapshotState __state = (__RoomSnapshotState)state;
@@ -348,10 +348,12 @@ internal class Room : IActionScoped
         this.Property = __state.Slot7;
         this.RoomType = __state.Slot8;
         this.CurrentStage = __state.Slot9;
-        this._stays.Clear();
-        this._stays.AddRange(__state.Slot10);
+        if (this._stays.Count > __state.Slot10)
+        {
+            this._stays.RemoveRange(__state.Slot10, this._stays.Count - __state.Slot10);
+        }
     }
     public static bool ExistsWithNumber(IStoragePort db, string number) => ActionScope.Exists(db, "Hotel.Room", "Number", number);
-    private sealed record __RoomSnapshotState(string Slot0, long Slot1, decimal Slot2, long Slot3, bool Slot4, bool Slot5, bool Slot6, Hotel.Property Slot7, Hotel.RoomType Slot8, RoomStage Slot9, List<Reservation> Slot10);
+    private sealed record __RoomSnapshotState(string Slot0, long Slot1, decimal Slot2, long Slot3, bool Slot4, bool Slot5, bool Slot6, Hotel.Property Slot7, Hotel.RoomType Slot8, RoomStage Slot9, int Slot10);
 
 }

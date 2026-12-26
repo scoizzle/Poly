@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Reflection;
 
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -153,6 +154,40 @@ public sealed class GeneratedPersistenceIntegrationTests {
           amount: Number range(0, 100)
         }
         """;
+
+
+    private const string Wave6PersistenceFixture = """
+        domain Recovery
+        uses sqlite
+
+        Ledger: entity key(Id) {
+          Id: Text unique
+          Name: Text default("v1")
+          Rev: Number default(0)
+          Closed: Boolean default(false)
+          Gate: policy { Rev < 1 }
+          Open: policy { not Closed }
+          entries: many Entry
+          Rename(next: Text): action {
+            assign Name to next
+          }
+          ClobberAndFail(next: Text): action {
+            assign Name to next
+            create in entries { Code: next }
+          }
+          AddEntry(code: Text): action require Open {
+            create in entries { Code: code }
+          }
+        }
+
+        Entry: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          Code: Text unique length(1, 20)
+        }
+        """;
+
+    private static string? TextPropertyForRecovery(object entity, string name) =>
+        GeneratedEntity.Property(entity, name) as string;
 
     private static long LongProperty(object entity, string name) =>
         Convert.ToInt64(GeneratedEntity.Property(entity, name), System.Globalization.CultureInfo.InvariantCulture);
@@ -432,4 +467,78 @@ public sealed class GeneratedPersistenceIntegrationTests {
         await Assert.That(LongProperty(persistedOwner, "Closed")).IsEqualTo(1L);
         await Assert.That(GeneratedEntity.Property(persistedTicket, "CurrentStage")!.ToString()).IsEqualTo("Done");
     }
+    [Test]
+    public async Task NestedActionFailureInsideOuterScope_RollsBackNestedOnly_ThenPersistsOuterCommit() {
+        using var model = EfModel.Create(Wave6PersistenceFixture, "Wave6NestedOuter").EnsureSchema();
+        var ledger = GeneratedEntity.Create(model, "Ledger", ("Id", "l1"));
+        model.Db.Add(ledger);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var context = model.NewContext();
+        var loaded = GeneratedEntity.LoadWithInclude(model, context, "Ledger", "Entries");
+        var root = PrintedSupport.ActionScopeCall(model.Assembly, "Begin")!;
+        GeneratedEntity.Invoke(model, loaded, "Rename", ("next", "v2"));
+        await Assert.That(TextProperty(loaded, "Name")).IsEqualTo("v2");
+
+        var failed = GeneratedEntity.InvokeResult(model, loaded, "ClobberAndFail", ("next", "too-long-code-value-for-column"));
+        await Assert.That((bool)failed.GetType().GetProperty("IsSuccess")!.GetValue(failed)!).IsFalse();
+        await Assert.That(TextProperty(loaded, "Name")).IsEqualTo("v2");
+        await Assert.That(((IEnumerable)GeneratedEntity.Property(loaded, "Entries")!).Cast<object>().Count()).IsEqualTo(0);
+        await Assert.That(PrintedSupport.HasOpenScope(model.Assembly)).IsTrue();
+
+        GeneratedEntity.Invoke(model, loaded, "Rename", ("next", "v3"));
+        PrintedSupport.ActionScopeCall(model.Assembly, "Commit", root);
+        await Assert.That(PrintedSupport.HasOpenScope(model.Assembly)).IsFalse();
+        await context.SaveChangesAsync();
+
+        using var reload = model.NewContext();
+        var persisted = GeneratedEntity.LoadWithInclude(model, reload, "Ledger", "Entries");
+        await Assert.That(TextProperty(persisted, "Name")).IsEqualTo("v3");
+        await Assert.That(LongProperty(persisted, "Rev")).IsEqualTo(0L);
+        await Assert.That(((IEnumerable)GeneratedEntity.Property(persisted, "Entries")!).Cast<object>().Count()).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task FailedSaveChangesAsync_UnbumpsUnchangedTouchedRoot_AndPreservesReservationsForRetry() {
+        using var model = EfModel.Create(Wave6PersistenceFixture, "Wave6FailedSave").EnsureSchema();
+        var firstSeed = GeneratedEntity.Create(model, "Ledger", ("Id", "l1"));
+        var secondSeed = GeneratedEntity.Create(model, "Ledger", ("Id", "l2"));
+        model.Db.AddRange(firstSeed, secondSeed);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        static object InvokeAddEntry(object entity, DbContext db, string code) {
+            var method = entity.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Single(candidate => candidate.Name == "AddEntry");
+            var arguments = method.GetParameters().Select(parameter =>
+                parameter.Name == "code" ? (object?)code
+                : parameter.ParameterType.IsInstanceOfType(db) ? db
+                : throw new InvalidOperationException($"Unexpected parameter '{parameter.Name}'.")).ToArray();
+            return method.Invoke(entity, arguments)!;
+        }
+
+        using var first = model.NewContext();
+        using var other = model.NewContext();
+        var firstLedger = GeneratedEntity.LoadAllWithInclude(model, first, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l1");
+        var otherLedger = GeneratedEntity.LoadAllWithInclude(model, other, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l2");
+
+        InvokeAddEntry(firstLedger, first, "dup");
+        InvokeAddEntry(otherLedger, other, "dup");
+        await other.SaveChangesAsync();
+        await Assert.ThrowsAsync<DbUpdateException>(() => first.SaveChangesAsync());
+
+        await Assert.That(first.Entry(firstLedger).State).IsEqualTo(EntityState.Unchanged);
+        await Assert.That(StateVersion(first, firstLedger)).IsEqualTo(0L);
+        await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("0");
+
+        var otherEntry = ((IEnumerable)GeneratedEntity.Property(otherLedger, "Entries")!).Cast<object>().Single();
+        other.Remove(otherEntry);
+        await other.SaveChangesAsync();
+
+        await first.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE Code = 'dup'")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("1");
+    }
+
 }

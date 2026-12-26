@@ -60,7 +60,7 @@ internal class Doctor : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Doctor> Create(IStoragePort db, string? name = default, string? licenseNo = default, Clinic.Schedule? schedule = default)
+    internal static DomainResult<Doctor> Create(string name, string licenseNo, Clinic.Schedule schedule, IStoragePort db)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -83,7 +83,7 @@ internal class Doctor : IActionScoped
             }
         }
     }
-    private static DomainResult<Doctor> __BodyOfCreate(string? name, string? licenseNo, Clinic.Schedule? schedule, IStoragePort db)
+    private static DomainResult<Doctor> __BodyOfCreate(string name, string licenseNo, Clinic.Schedule schedule, IStoragePort db)
     {
         if (name == null)
         {

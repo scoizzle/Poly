@@ -389,7 +389,7 @@ internal class EventHold : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<EventHold> Create(long? headcount = default, long? capacity = default, decimal? dayRate = default, DateOnly? startDate = default, DateOnly? endDate = default, Hotel.Guest? guest = default, Hotel.Hall? hall = default, Hotel.Section? section = default)
+    internal static DomainResult<EventHold> Create(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -412,7 +412,7 @@ internal class EventHold : IActionScoped
             }
         }
     }
-    private static DomainResult<EventHold> __BodyOfCreate(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Hotel.Guest? guest, Hotel.Hall? hall, Hotel.Section? section)
+    private static DomainResult<EventHold> __BodyOfCreate(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section)
     {
         if (headcount == null)
         {
@@ -491,7 +491,7 @@ internal class EventHold : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __EventHoldSnapshotState(this.Headcount, this.Capacity, this.DayRate, this.StartDate, this.EndDate, this.Guest, this.Hall, this.Section, this.CurrentStage, (this._guestEventsReleasedSubscribers == null ? null : new List<Hotel.Guest>(this._guestEventsReleasedSubscribers)), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __EventHoldSnapshotState(this.Headcount, this.Capacity, this.DayRate, this.StartDate, this.EndDate, this.Guest, this.Hall, this.Section, this.CurrentStage, (this._guestEventsReleasedSubscribers == null ? -1 : this._guestEventsReleasedSubscribers.Count), this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __EventHoldSnapshotState __state = (__EventHoldSnapshotState)state;
@@ -504,7 +504,7 @@ internal class EventHold : IActionScoped
         this.Hall = __state.Slot6;
         this.Section = __state.Slot7;
         this.CurrentStage = __state.Slot8;
-        if (__state.Slot9 == null)
+        if (__state.Slot9 == -1)
         {
             this._guestEventsReleasedSubscribers = null;
         }
@@ -514,11 +514,13 @@ internal class EventHold : IActionScoped
             {
                 this._guestEventsReleasedSubscribers = new List<Hotel.Guest>();
             }
-            this._guestEventsReleasedSubscribers.Clear();
-            this._guestEventsReleasedSubscribers.AddRange(__state.Slot9!);
+            if (this._guestEventsReleasedSubscribers.Count > __state.Slot9)
+            {
+                this._guestEventsReleasedSubscribers.RemoveRange(__state.Slot9, this._guestEventsReleasedSubscribers.Count - __state.Slot9);
+            }
         }
         this._notifyDepth = __state.Slot10;
     }
-    private sealed record __EventHoldSnapshotState(long Slot0, long Slot1, decimal Slot2, DateOnly Slot3, DateOnly Slot4, Hotel.Guest Slot5, Hotel.Hall Slot6, Hotel.Section? Slot7, EventHoldStage Slot8, List<Hotel.Guest>? Slot9, int Slot10);
+    private sealed record __EventHoldSnapshotState(long Slot0, long Slot1, decimal Slot2, DateOnly Slot3, DateOnly Slot4, Hotel.Guest Slot5, Hotel.Hall Slot6, Hotel.Section? Slot7, EventHoldStage Slot8, int Slot9, int Slot10);
 
 }

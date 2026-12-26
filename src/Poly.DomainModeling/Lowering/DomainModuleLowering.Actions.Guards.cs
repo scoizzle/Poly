@@ -1,7 +1,9 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Effects;
 
 using Action = Poly.DomainModeling.Ontology.Action;
+using ValueType = Poly.DomainModeling.Ontology.ValueType;
 using Syntactic = Poly.AbstractSyntax.Nodes;
 using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
@@ -190,6 +192,24 @@ public sealed partial class DomainModuleLowering {
         // A value-type payload is checked where it enters the action (#612/#571): the same
         // ConstraintCheckWriter checks a create runs, so both hosts refuse the same members.
         nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, action, domain, analysis, actionResultType));
+
+        // A required reference parameter is guarded where it enters the action too, so passing null
+        // returns a Required DomainFailure instead of dereferencing null in a guard or effect.
+        var actionPath = $"{entity.Name}.{action.Name}";
+        foreach (var parameter in action.Parameters) {
+            if (!EntityStructureAnalyzer.IsRequired(parameter)
+                || IsValuePayloadType(domain, parameter.Type.TypeName)
+                || TryResolveEnumType(domain, analysis, parameter.Type.TypeName, out _)
+                || RuntimeAnalysisCache.IsNonNullableValueType(domain, parameter.Type.TypeName)
+                || !RequiredReferenceParameterNeedsEntryGuard(action, parameter.Name))
+                continue;
+            nodes.Add(new IfStatement(
+                new Equal(new Parameter(parameter.Name), new Constant(null)),
+                new Block([FailureReturn(new FailureLowering.Spec(
+                    FailureKind.Required,
+                    new Constant($"'{parameter.Name}' is required."),
+                    actionPath))])));
+        }
 
         // Loop-guard backstop shares NoteAutomaticStage with the simulator.
         if (EffectHelpers.HasAutomaticTransitions(entity))
@@ -518,5 +538,99 @@ public sealed partial class DomainModuleLowering {
             QuantifierHelpers = quantifierHelpers
         };
         return new DomainExpressionLoweringPass(context).LowerCondition(expression, new ThisReference());
+    }
+
+    private static bool IsValuePayloadType(Domain domain, string typeName) =>
+        domain.Types.OfType<ValueType>().Any(type =>
+            string.Equals(type.Name, typeName, StringComparison.Ordinal))
+        || domain.ImportedContracts.SelectMany(contract => contract.Types).Any(type =>
+            string.Equals(type.Name, typeName, StringComparison.Ordinal));
+
+    private static bool RequiredReferenceParameterNeedsEntryGuard(Action action, string name) {
+        if (action.Policies.Any(policy => DomainExpressionReferences(policy.Expression, name)))
+            return true;
+        return EffectsNeedEntryGuard(action.Effects, name);
+    }
+
+    private static bool EffectsNeedEntryGuard(IEnumerable<Effect> effects, string name) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case AssignEffect assign when ExpressionNeedsEntryGuard(assign.Value, name):
+                    return true;
+                case ConditionalEffect conditional:
+                    if (DomainExpressionReferences(conditional.Condition, name)
+                        || EffectsNeedEntryGuard(conditional.ThenEffects, name)
+                        || (conditional.ElseEffects is { Count: > 0 } elseEffects
+                            && EffectsNeedEntryGuard(elseEffects, name)))
+                        return true;
+                    break;
+                case CompositeEffect composite:
+                    if (EffectsNeedEntryGuard(composite.Effects, name))
+                        return true;
+                    break;
+                case ForEachEffect loop:
+                    if ((loop.Where is not null && DomainExpressionReferences(loop.Where, name))
+                        || EffectsNeedEntryGuard(loop.Body, name))
+                        return true;
+                    break;
+                case CreateEntityInstance create:
+                    if (create.Initializers.Any(binding => ExpressionNeedsEntryGuard(binding.Expression, name)))
+                        return true;
+                    break;
+                case CreateEntityInRelationshipEffect createIn:
+                    if (createIn.Initializers.Any(binding => ExpressionNeedsEntryGuard(binding.Expression, name)))
+                        return true;
+                    break;
+                case InvokeActionEffect invoke:
+                    if (invoke.ParameterBindings.Any(binding => ExpressionNeedsEntryGuard(binding.Expression, name)))
+                        return true;
+                    break;
+            }
+        }
+        return false;
+    }
+
+    private static bool ExpressionNeedsEntryGuard(DomainExpression expression, string name) {
+        if (!DomainExpressionReferences(expression, name))
+            return false;
+        if (expression is Poly.DomainModeling.Ontology.ParameterAccess { Name: var parameterName }
+            && string.Equals(parameterName, name, StringComparison.Ordinal))
+            return false;
+        if (expression is Poly.DomainModeling.Ontology.PropertyAccess { Name: var propertyName }
+            && string.Equals(propertyName, name, StringComparison.Ordinal))
+            return false;
+        return true;
+    }
+
+    private static bool DomainExpressionReferences(DomainExpression expression, string name) {
+        if (expression is Poly.DomainModeling.Ontology.ParameterAccess { Name: var parameterName }
+            && string.Equals(parameterName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is Poly.DomainModeling.Ontology.PropertyAccess { Name: var propertyName }
+            && string.Equals(propertyName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is Poly.DomainModeling.Ontology.RelationshipNavigation navigation
+            && string.Equals(navigation.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is Poly.DomainModeling.Ontology.AnyExpr any
+            && string.Equals(any.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is Poly.DomainModeling.Ontology.AllExpr all
+            && string.Equals(all.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is Poly.DomainModeling.Ontology.NoneExpr none
+            && string.Equals(none.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is Poly.DomainModeling.Ontology.CountExpr count
+            && string.Equals(count.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        if (expression is Poly.DomainModeling.Ontology.SumExpr sum
+            && string.Equals(sum.RelationshipName, name, StringComparison.Ordinal))
+            return true;
+        foreach (var child in expression.Children) {
+            if (child is DomainExpression nested && DomainExpressionReferences(nested, name))
+                return true;
+        }
+        return false;
     }
 }

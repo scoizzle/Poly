@@ -308,13 +308,13 @@ internal class Hall : IActionScoped
     public bool ChildrenFree() => this.BusySections == 0L;
     public bool CanBook() => !this.Occupied && !this.Offline && this.BusySections == 0L;
     public bool IsOccupied() => this.Occupied;
-    internal static DomainResult<Hall> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default, Hotel.Property? property = default)
+    internal static DomainResult<Hall> Create(string name, long? capacity, decimal? dayRate, Hotel.Property property, bool? occupied = default, bool? offline = default, long? busySections = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Hall.__BodyOfCreate(name, capacity, dayRate, occupied, offline, busySections, property);
+            var __result = Hall.__BodyOfCreate(name, capacity, dayRate, property, occupied, offline, busySections);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -331,7 +331,7 @@ internal class Hall : IActionScoped
             }
         }
     }
-    private static DomainResult<Hall> __BodyOfCreate(string? name, long? capacity, decimal? dayRate, bool? occupied, bool? offline, long? busySections, Hotel.Property? property)
+    private static DomainResult<Hall> __BodyOfCreate(string name, long? capacity, decimal? dayRate, Hotel.Property property, bool? occupied, bool? offline, long? busySections)
     {
         if (name == null)
         {
@@ -340,7 +340,7 @@ internal class Hall : IActionScoped
         var __name = name;
         if (__name.Length < 1)
         {
-            return DomainResult<Hall>.Failure(DomainFailure.Length("'Name' must be at least 1 characters.", "Hall.Name"));
+            return DomainResult<Hall>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "Hall.Name"));
         }
         if (__name.Length > 80)
         {
@@ -385,7 +385,7 @@ internal class Hall : IActionScoped
         property.AttachHalls(__created);
         return DomainResult<Hall>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __HallSnapshotState(this.Name, this.Capacity, this.DayRate, this.Occupied, this.Offline, this.BusySections, this.Property, this.CurrentStage, new List<Section>(this._sections));
+    object IActionScoped.__Snapshot() => new __HallSnapshotState(this.Name, this.Capacity, this.DayRate, this.Occupied, this.Offline, this.BusySections, this.Property, this.CurrentStage, this._sections.Count);
     void IActionScoped.__Restore(object state)
     {
         __HallSnapshotState __state = (__HallSnapshotState)state;
@@ -397,9 +397,11 @@ internal class Hall : IActionScoped
         this.BusySections = __state.Slot5;
         this.Property = __state.Slot6;
         this.CurrentStage = __state.Slot7;
-        this._sections.Clear();
-        this._sections.AddRange(__state.Slot8);
+        if (this._sections.Count > __state.Slot8)
+        {
+            this._sections.RemoveRange(__state.Slot8, this._sections.Count - __state.Slot8);
+        }
     }
-    private sealed record __HallSnapshotState(string Slot0, long Slot1, decimal Slot2, bool Slot3, bool Slot4, long Slot5, Hotel.Property Slot6, HallStage Slot7, List<Section> Slot8);
+    private sealed record __HallSnapshotState(string Slot0, long Slot1, decimal Slot2, bool Slot3, bool Slot4, long Slot5, Hotel.Property Slot6, HallStage Slot7, int Slot8);
 
 }

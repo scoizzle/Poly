@@ -18,7 +18,7 @@ internal class Book : IActionScoped
     public string Title { get; private set; } = default!;
     public string Isbn { get; private set; } = default!;
     public long Copies { get; private set; }
-    internal static DomainResult<Book> Create(IStoragePort db, string? title = default, string? isbn = default, long? copies = default)
+    internal static DomainResult<Book> Create(string title, string isbn, IStoragePort db, long? copies = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -41,7 +41,7 @@ internal class Book : IActionScoped
             }
         }
     }
-    private static DomainResult<Book> __BodyOfCreate(string? title, string? isbn, long? copies, IStoragePort db)
+    private static DomainResult<Book> __BodyOfCreate(string title, string isbn, long? copies, IStoragePort db)
     {
         if (title == null)
         {

@@ -26,13 +26,13 @@ internal class PremiumPatron : IActionScoped
     public bool IsLoyal() => this.RewardPoints >= 100L;
     public bool HasPriority() => this.PriorityAccess;
     public bool UnlimitedItems() => this.Tier == PremiumTier.Platinum || this.PriorityAccess;
-    internal static DomainResult<PremiumPatron> Create(IStoragePort db, string? name = default, string? email = default, long? rewardPoints = default, PremiumTier? tier = default, bool? priorityAccess = default)
+    internal static DomainResult<PremiumPatron> Create(string name, string email, long? rewardPoints, bool? priorityAccess, IStoragePort db, PremiumTier? tier = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = PremiumPatron.__BodyOfCreate(name, email, rewardPoints, tier, priorityAccess, db);
+            var __result = PremiumPatron.__BodyOfCreate(name, email, rewardPoints, priorityAccess, tier, db);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -49,7 +49,7 @@ internal class PremiumPatron : IActionScoped
             }
         }
     }
-    private static DomainResult<PremiumPatron> __BodyOfCreate(string? name, string? email, long? rewardPoints, PremiumTier? tier, bool? priorityAccess, IStoragePort db)
+    private static DomainResult<PremiumPatron> __BodyOfCreate(string name, string email, long? rewardPoints, bool? priorityAccess, PremiumTier? tier, IStoragePort db)
     {
         if (name == null)
         {

@@ -414,6 +414,8 @@ public sealed partial class MinimalApiGenerator {
         var result = new List<Node>(parameters.Count);
         foreach (var parameter in parameters) {
             if (declared.TryGetValue(parameter.Name, out var argument)) {
+                if (argument is not NullForgiving and not Constant && parameter.TypeReference is not OptionalTypeReference)
+                    argument = new NullForgiving(argument);
                 result.Add(argument);
                 continue;
             }

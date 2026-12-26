@@ -59,7 +59,7 @@ internal class Delivery : IActionScoped
         this.Notes = __assignValue0;
         return DomainResult.Success();
     }
-    internal static DomainResult<Delivery> Create(string? reference = default, long? weight = default, Fleet.Truck? truck = default, string? notes = default)
+    internal static DomainResult<Delivery> Create(string reference, long? weight, Fleet.Truck truck, string notes)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -82,7 +82,7 @@ internal class Delivery : IActionScoped
             }
         }
     }
-    private static DomainResult<Delivery> __BodyOfCreate(string? reference, long? weight, Fleet.Truck? truck, string? notes)
+    private static DomainResult<Delivery> __BodyOfCreate(string reference, long? weight, Fleet.Truck truck, string notes)
     {
         if (reference == null)
         {

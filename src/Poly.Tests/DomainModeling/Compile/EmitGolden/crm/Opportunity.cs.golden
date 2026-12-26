@@ -81,7 +81,7 @@ internal class Opportunity : IActionScoped
         ActionScope.Touch(this);
         this.Contact = child;
     }
-    internal DomainResult<Activity> CreateActivities(string? subject = default, DateOnly? dueOn = default)
+    internal DomainResult<Activity> CreateActivities(string subject, DateOnly? dueOn = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -105,10 +105,10 @@ internal class Opportunity : IActionScoped
             }
         }
     }
-    private DomainResult<Activity> __BodyOfCreateActivities(string? subject, DateOnly? dueOn)
+    private DomainResult<Activity> __BodyOfCreateActivities(string subject, DateOnly? dueOn)
     {
         ActionScope.RequireVersion(this);
-        var __activityResult = Activity.Create(subject, dueOn, this);
+        var __activityResult = Activity.Create(subject, this, dueOn);
         if (!__activityResult.IsSuccess)
         {
             return DomainResult<Activity>.Failure(__activityResult.Error!);
@@ -124,7 +124,7 @@ internal class Opportunity : IActionScoped
         child.AttachOpportunity(this);
         return DomainResult.Success();
     }
-    internal DomainResult<Line> CreateLines(long? qty = default, decimal? unitPrice = default, Product? product = default)
+    internal DomainResult<Line> CreateLines(long? qty, decimal? unitPrice, Product product)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -148,7 +148,7 @@ internal class Opportunity : IActionScoped
             }
         }
     }
-    private DomainResult<Line> __BodyOfCreateLines(long? qty, decimal? unitPrice, Product? product)
+    private DomainResult<Line> __BodyOfCreateLines(long? qty, decimal? unitPrice, Product product)
     {
         ActionScope.RequireVersion(this);
         var __lineResult = Line.Create(qty, unitPrice, product, this);
@@ -167,7 +167,7 @@ internal class Opportunity : IActionScoped
         child.AttachOpportunity(this);
         return DomainResult.Success();
     }
-    internal DomainResult<Quote> CreateQuotes(string? title = default, decimal? amount = default)
+    internal DomainResult<Quote> CreateQuotes(string title, decimal? amount)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -191,7 +191,7 @@ internal class Opportunity : IActionScoped
             }
         }
     }
-    private DomainResult<Quote> __BodyOfCreateQuotes(string? title, decimal? amount)
+    private DomainResult<Quote> __BodyOfCreateQuotes(string title, decimal? amount)
     {
         var __quoteResult = Quote.Create(title, amount, this);
         if (!__quoteResult.IsSuccess)
@@ -397,6 +397,10 @@ internal class Opportunity : IActionScoped
         ActionScope.RequireVersion(this);
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
+            if (sku == null)
+            {
+                return DomainResult<Line>.Failure(DomainFailure.Required("'sku' is required.", "Opportunity.AddLine"));
+            }
             var __arithLeft2 = this.Amount;
             var __arithLeft0 = qty;
             var __arithRight1 = sku.ListPrice;
@@ -796,13 +800,13 @@ internal class Opportunity : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Opportunity> Create(string? title = default, decimal? amount = default, DateOnly? closeBy = default, Crm.Account? account = default, Crm.Contact? contact = default)
+    internal static DomainResult<Opportunity> Create(string title, decimal? amount, Crm.Account account, DateOnly? closeBy = default, Crm.Contact? contact = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Opportunity.__BodyOfCreate(title, amount, closeBy, account, contact);
+            var __result = Opportunity.__BodyOfCreate(title, amount, account, closeBy, contact);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -819,7 +823,7 @@ internal class Opportunity : IActionScoped
             }
         }
     }
-    private static DomainResult<Opportunity> __BodyOfCreate(string? title, decimal? amount, DateOnly? closeBy, Crm.Account? account, Crm.Contact? contact)
+    private static DomainResult<Opportunity> __BodyOfCreate(string title, decimal? amount, Crm.Account account, DateOnly? closeBy, Crm.Contact? contact)
     {
         if (title == null)
         {
@@ -868,7 +872,7 @@ internal class Opportunity : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __OpportunitySnapshotState(this.Title, this.Amount, this.CloseBy, this.Probability, this.Account, this.Contact, this.CurrentStage, new List<Activity>(this._activities), new List<Line>(this._lines), new List<Quote>(this._quotes), (this._accountOpportunitiesWonSubscribers == null ? null : new List<Crm.Account>(this._accountOpportunitiesWonSubscribers)), (this._accountOpportunitiesProposeSubscribers == null ? null : new List<Crm.Account>(this._accountOpportunitiesProposeSubscribers)), (this._accountOpportunitiesLostSubscribers == null ? null : new List<Crm.Account>(this._accountOpportunitiesLostSubscribers)), (this.__pendingStageNotifications == null ? null : new List<string>(this.__pendingStageNotifications)), this.__deferringStageNotifications, this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __OpportunitySnapshotState(this.Title, this.Amount, this.CloseBy, this.Probability, this.Account, this.Contact, this.CurrentStage, this._activities.Count, this._lines.Count, this._quotes.Count, (this._accountOpportunitiesWonSubscribers == null ? -1 : this._accountOpportunitiesWonSubscribers.Count), (this._accountOpportunitiesProposeSubscribers == null ? -1 : this._accountOpportunitiesProposeSubscribers.Count), (this._accountOpportunitiesLostSubscribers == null ? -1 : this._accountOpportunitiesLostSubscribers.Count), (this.__pendingStageNotifications == null ? -1 : this.__pendingStageNotifications.Count), this.__deferringStageNotifications, this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __OpportunitySnapshotState __state = (__OpportunitySnapshotState)state;
@@ -879,13 +883,19 @@ internal class Opportunity : IActionScoped
         this.Account = __state.Slot4;
         this.Contact = __state.Slot5;
         this.CurrentStage = __state.Slot6;
-        this._activities.Clear();
-        this._activities.AddRange(__state.Slot7);
-        this._lines.Clear();
-        this._lines.AddRange(__state.Slot8);
-        this._quotes.Clear();
-        this._quotes.AddRange(__state.Slot9);
-        if (__state.Slot10 == null)
+        if (this._activities.Count > __state.Slot7)
+        {
+            this._activities.RemoveRange(__state.Slot7, this._activities.Count - __state.Slot7);
+        }
+        if (this._lines.Count > __state.Slot8)
+        {
+            this._lines.RemoveRange(__state.Slot8, this._lines.Count - __state.Slot8);
+        }
+        if (this._quotes.Count > __state.Slot9)
+        {
+            this._quotes.RemoveRange(__state.Slot9, this._quotes.Count - __state.Slot9);
+        }
+        if (__state.Slot10 == -1)
         {
             this._accountOpportunitiesWonSubscribers = null;
         }
@@ -895,10 +905,12 @@ internal class Opportunity : IActionScoped
             {
                 this._accountOpportunitiesWonSubscribers = new List<Crm.Account>();
             }
-            this._accountOpportunitiesWonSubscribers.Clear();
-            this._accountOpportunitiesWonSubscribers.AddRange(__state.Slot10!);
+            if (this._accountOpportunitiesWonSubscribers.Count > __state.Slot10)
+            {
+                this._accountOpportunitiesWonSubscribers.RemoveRange(__state.Slot10, this._accountOpportunitiesWonSubscribers.Count - __state.Slot10);
+            }
         }
-        if (__state.Slot11 == null)
+        if (__state.Slot11 == -1)
         {
             this._accountOpportunitiesProposeSubscribers = null;
         }
@@ -908,10 +920,12 @@ internal class Opportunity : IActionScoped
             {
                 this._accountOpportunitiesProposeSubscribers = new List<Crm.Account>();
             }
-            this._accountOpportunitiesProposeSubscribers.Clear();
-            this._accountOpportunitiesProposeSubscribers.AddRange(__state.Slot11!);
+            if (this._accountOpportunitiesProposeSubscribers.Count > __state.Slot11)
+            {
+                this._accountOpportunitiesProposeSubscribers.RemoveRange(__state.Slot11, this._accountOpportunitiesProposeSubscribers.Count - __state.Slot11);
+            }
         }
-        if (__state.Slot12 == null)
+        if (__state.Slot12 == -1)
         {
             this._accountOpportunitiesLostSubscribers = null;
         }
@@ -921,10 +935,12 @@ internal class Opportunity : IActionScoped
             {
                 this._accountOpportunitiesLostSubscribers = new List<Crm.Account>();
             }
-            this._accountOpportunitiesLostSubscribers.Clear();
-            this._accountOpportunitiesLostSubscribers.AddRange(__state.Slot12!);
+            if (this._accountOpportunitiesLostSubscribers.Count > __state.Slot12)
+            {
+                this._accountOpportunitiesLostSubscribers.RemoveRange(__state.Slot12, this._accountOpportunitiesLostSubscribers.Count - __state.Slot12);
+            }
         }
-        if (__state.Slot13 == null)
+        if (__state.Slot13 == -1)
         {
             this.__pendingStageNotifications = null;
         }
@@ -934,12 +950,14 @@ internal class Opportunity : IActionScoped
             {
                 this.__pendingStageNotifications = new List<string>();
             }
-            this.__pendingStageNotifications.Clear();
-            this.__pendingStageNotifications.AddRange(__state.Slot13!);
+            if (this.__pendingStageNotifications.Count > __state.Slot13)
+            {
+                this.__pendingStageNotifications.RemoveRange(__state.Slot13, this.__pendingStageNotifications.Count - __state.Slot13);
+            }
         }
         this.__deferringStageNotifications = __state.Slot14;
         this._notifyDepth = __state.Slot15;
     }
-    private sealed record __OpportunitySnapshotState(string Slot0, decimal Slot1, DateOnly Slot2, long Slot3, Crm.Account Slot4, Crm.Contact? Slot5, OpportunityStage Slot6, List<Activity> Slot7, List<Line> Slot8, List<Quote> Slot9, List<Crm.Account>? Slot10, List<Crm.Account>? Slot11, List<Crm.Account>? Slot12, List<string>? Slot13, bool Slot14, int Slot15);
+    private sealed record __OpportunitySnapshotState(string Slot0, decimal Slot1, DateOnly Slot2, long Slot3, Crm.Account Slot4, Crm.Contact? Slot5, OpportunityStage Slot6, int Slot7, int Slot8, int Slot9, int Slot10, int Slot11, int Slot12, int Slot13, bool Slot14, int Slot15);
 
 }

@@ -75,7 +75,7 @@ internal class Section : IActionScoped
         child.RegisterSectionEnrollmentsDroppedSubscriber(this);
         return DomainResult.Success();
     }
-    internal DomainResult<WaitOffer> CreateWaitlist(Student? student = default)
+    internal DomainResult<WaitOffer> CreateWaitlist(Student student)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -99,7 +99,7 @@ internal class Section : IActionScoped
             }
         }
     }
-    private DomainResult<WaitOffer> __BodyOfCreateWaitlist(Student? student)
+    private DomainResult<WaitOffer> __BodyOfCreateWaitlist(Student student)
     {
         ActionScope.RequireVersion(this);
         var __waitOfferResult = WaitOffer.Create(student, this);
@@ -362,13 +362,13 @@ internal class Section : IActionScoped
         this.WaitCleared = 1L;
         return DomainResult.Success();
     }
-    internal static DomainResult<Section> Create(long? cap = default, long? seatsTaken = default, Term? offeringTerm = default, University.Course? course = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
+    internal static DomainResult<Section> Create(long? cap, Term? offeringTerm, University.Course course, long? seatsTaken = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Section.__BodyOfCreate(cap, seatsTaken, offeringTerm, course, instructor, offeredSeats, waitCleared);
+            var __result = Section.__BodyOfCreate(cap, offeringTerm, course, seatsTaken, instructor, offeredSeats, waitCleared);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -385,7 +385,7 @@ internal class Section : IActionScoped
             }
         }
     }
-    private static DomainResult<Section> __BodyOfCreate(long? cap, long? seatsTaken, Term? offeringTerm, University.Course? course, University.Instructor? instructor, long? offeredSeats, long? waitCleared)
+    private static DomainResult<Section> __BodyOfCreate(long? cap, Term? offeringTerm, University.Course course, long? seatsTaken, University.Instructor? instructor, long? offeredSeats, long? waitCleared)
     {
         if (cap == null)
         {
@@ -441,7 +441,7 @@ internal class Section : IActionScoped
             target.RegisterSectionWaitlistCancelledSubscriber(this);
         }
     }
-    object IActionScoped.__Snapshot() => new __SectionSnapshotState(this.Cap, this.SeatsTaken, this.OfferingTerm, this.OfferedSeats, this.WaitCleared, this.Course, this.Instructor, this.CurrentStage, new List<Enrollment>(this._enrollments), new List<WaitOffer>(this._waitlist));
+    object IActionScoped.__Snapshot() => new __SectionSnapshotState(this.Cap, this.SeatsTaken, this.OfferingTerm, this.OfferedSeats, this.WaitCleared, this.Course, this.Instructor, this.CurrentStage, this._enrollments.Count, this._waitlist.Count);
     void IActionScoped.__Restore(object state)
     {
         __SectionSnapshotState __state = (__SectionSnapshotState)state;
@@ -453,11 +453,15 @@ internal class Section : IActionScoped
         this.Course = __state.Slot5;
         this.Instructor = __state.Slot6;
         this.CurrentStage = __state.Slot7;
-        this._enrollments.Clear();
-        this._enrollments.AddRange(__state.Slot8);
-        this._waitlist.Clear();
-        this._waitlist.AddRange(__state.Slot9);
+        if (this._enrollments.Count > __state.Slot8)
+        {
+            this._enrollments.RemoveRange(__state.Slot8, this._enrollments.Count - __state.Slot8);
+        }
+        if (this._waitlist.Count > __state.Slot9)
+        {
+            this._waitlist.RemoveRange(__state.Slot9, this._waitlist.Count - __state.Slot9);
+        }
     }
-    private sealed record __SectionSnapshotState(long Slot0, long Slot1, Term Slot2, long Slot3, long Slot4, University.Course Slot5, University.Instructor? Slot6, SectionStage Slot7, List<Enrollment> Slot8, List<WaitOffer> Slot9);
+    private sealed record __SectionSnapshotState(long Slot0, long Slot1, Term Slot2, long Slot3, long Slot4, University.Course Slot5, University.Instructor? Slot6, SectionStage Slot7, int Slot8, int Slot9);
 
 }

@@ -36,6 +36,7 @@ public class ContributedMethodTests {
         domain Lab
         Widget: entity {
           Code: Text unique
+          Label: Text optional
           tags: many Tag
         }
         Tag: entity {
@@ -120,14 +121,16 @@ public class ContributedMethodTests {
 
         var createWidgets = Method(module, "Lot", "CreateWidgets");
         await Assert.That(Names(createWidgets)).IsEqualTo("code,db");
-        // L-08b: every Create slot is `T? x = default`, so the port goes first (before the first default).
-        await Assert.That(FirstArgument(createWidgets, "Create")).IsEqualTo("db");
+        // Required slots precede optional ones, so the created-in factory passes its own required code first
+        // and the threaded port after it (before any defaulted slot).
+        await Assert.That(FirstArgument(createWidgets, "Create")).IsEqualTo("code");
 
         var issue = Method(module, "Lot", "Issue");
         await Assert.That(Names(issue)).IsEqualTo("code,db");
         // The wrapper forwards the contributed parameter to the body, and the body threads it on.
         await Assert.That(LastArgument(issue, ActionBodies.Prefix + "Issue")).IsEqualTo("db");
-        await Assert.That(FirstArgument(module.First(t => t.Name == "Lot").Methods.BodyMethod("Issue")!, "CreateWidgets")).IsEqualTo("db");
+        var issueBody = module.First(t => t.Name == "Lot").Methods.BodyMethod("Issue")!;
+        await Assert.That(LastArgument(issueBody, "CreateWidgets")).IsEqualTo("db");
 
         var touch = Method(module, "Lot", "Touch");
         await Assert.That(Names(touch)).IsEqualTo("label");
@@ -330,8 +333,8 @@ public class ContributedMethodTests {
                 catalog: new CatalogIndex(session.ArtifactCatalog))
             .Generate("LabDbContext");
 
-        await Assert.That(source.Contains("Widget.Create(db, dto.Code)", StringComparison.Ordinal)).IsTrue();
-        await Assert.That(source.Contains("Widget.Create(db, \"Sample\")", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(source.Contains("Widget.Create(dto.Code!, db)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(source.Contains("Widget.Create(\"Sample\", db)", StringComparison.Ordinal)).IsTrue();
     }
 
     private const string PolyActionNamedAdd = """
@@ -393,12 +396,12 @@ public class ContributedMethodTests {
                 catalog: new CatalogIndex(session.ArtifactCatalog))
             .Generate("LabDbContext");
 
-        // L-08b: the port sits before the first `= default`, the first slot; collection slots are not public
-        // create parameters (#526), so no trailing null collection argument is emitted.
+        // The port sits after the required slots and before the first `= default`; collection slots are not
+        // public create parameters (#526), so no trailing null collection argument is emitted.
         await Assert.That(source.Contains(
-            "Lab.Widget.Create(db, dto.Code)", StringComparison.Ordinal)).IsTrue();
+            "Lab.Widget.Create(dto.Code!, db)", StringComparison.Ordinal)).IsTrue();
         await Assert.That(source.Contains(
-            "Lab.Widget.Create(db, \"Sample\")", StringComparison.Ordinal)).IsTrue();
+            "Lab.Widget.Create(\"Sample\", db)", StringComparison.Ordinal)).IsTrue();
     }
 
     [Test]
@@ -484,8 +487,8 @@ public class ContributedMethodTests {
 
         var createWidgets = Method(module, "Lot", "CreateWidgets");
         var invoke = Invokes(createWidgets.Body!).First(i => i.Delegate is Member { MemberName: "Create" });
-        await Assert.That(invoke.Arguments[0]).IsTypeOf<Parameter>();
-        await Assert.That(((Parameter)invoke.Arguments[0]).Name).IsEqualTo("db");
+        await Assert.That(invoke.Arguments.Any(argument =>
+            argument is Parameter { Name: "db" })).IsTrue();
     }
 
     [Test]

@@ -30,7 +30,7 @@ internal class Line : IActionScoped
         ActionScope.Touch(this);
         this.Opportunity = child;
     }
-    internal static DomainResult<Line> Create(long? qty = default, decimal? unitPrice = default, Crm.Product? product = default, Crm.Opportunity? opportunity = default)
+    internal static DomainResult<Line> Create(long? qty, decimal? unitPrice, Crm.Product product, Crm.Opportunity opportunity)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -53,7 +53,7 @@ internal class Line : IActionScoped
             }
         }
     }
-    private static DomainResult<Line> __BodyOfCreate(long? qty, decimal? unitPrice, Crm.Product? product, Crm.Opportunity? opportunity)
+    private static DomainResult<Line> __BodyOfCreate(long? qty, decimal? unitPrice, Crm.Product product, Crm.Opportunity opportunity)
     {
         if (qty == null)
         {

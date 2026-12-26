@@ -110,7 +110,7 @@ internal class Lead : IActionScoped
         return DomainResult.Success();
     }
     public bool HasAccount() => this.Account != null;
-    internal static DomainResult<Lead> Create(IStoragePort db, string? name = default, string? email = default, string? company = default, Crm.Account? account = default)
+    internal static DomainResult<Lead> Create(string name, string email, string company, IStoragePort db, Crm.Account? account = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -133,7 +133,7 @@ internal class Lead : IActionScoped
             }
         }
     }
-    private static DomainResult<Lead> __BodyOfCreate(string? name, string? email, string? company, Crm.Account? account, IStoragePort db)
+    private static DomainResult<Lead> __BodyOfCreate(string name, string email, string company, Crm.Account? account, IStoragePort db)
     {
         if (name == null)
         {

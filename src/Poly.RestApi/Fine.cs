@@ -164,13 +164,13 @@ internal class Fine : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, DateTime? dateIssued = default, Library.Patron? patron = default)
+    internal static DomainResult<Fine> Create(long? amount, string reason, Library.Patron patron, DateTime? dateIssued = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Fine.__BodyOfCreate(amount, reason, dateIssued, patron);
+            var __result = Fine.__BodyOfCreate(amount, reason, patron, dateIssued);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -187,7 +187,7 @@ internal class Fine : IActionScoped
             }
         }
     }
-    private static DomainResult<Fine> __BodyOfCreate(long? amount, string? reason, DateTime? dateIssued, Library.Patron? patron)
+    private static DomainResult<Fine> __BodyOfCreate(long? amount, string reason, Library.Patron patron, DateTime? dateIssued)
     {
         if (amount == null)
         {
@@ -223,7 +223,7 @@ internal class Fine : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __FineSnapshotState(this.Amount, this.Reason, this.DateIssued, this.Paid, this.Patron, this.CurrentStage, (this._patronFinesResolvedSubscribers == null ? null : new List<Library.Patron>(this._patronFinesResolvedSubscribers)), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __FineSnapshotState(this.Amount, this.Reason, this.DateIssued, this.Paid, this.Patron, this.CurrentStage, (this._patronFinesResolvedSubscribers == null ? -1 : this._patronFinesResolvedSubscribers.Count), this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __FineSnapshotState __state = (__FineSnapshotState)state;
@@ -233,7 +233,7 @@ internal class Fine : IActionScoped
         this.Paid = __state.Slot3;
         this.Patron = __state.Slot4;
         this.CurrentStage = __state.Slot5;
-        if (__state.Slot6 == null)
+        if (__state.Slot6 == -1)
         {
             this._patronFinesResolvedSubscribers = null;
         }
@@ -243,11 +243,13 @@ internal class Fine : IActionScoped
             {
                 this._patronFinesResolvedSubscribers = new List<Library.Patron>();
             }
-            this._patronFinesResolvedSubscribers.Clear();
-            this._patronFinesResolvedSubscribers.AddRange(__state.Slot6!);
+            if (this._patronFinesResolvedSubscribers.Count > __state.Slot6)
+            {
+                this._patronFinesResolvedSubscribers.RemoveRange(__state.Slot6, this._patronFinesResolvedSubscribers.Count - __state.Slot6);
+            }
         }
         this._notifyDepth = __state.Slot7;
     }
-    private sealed record __FineSnapshotState(long Slot0, string Slot1, DateTime Slot2, bool? Slot3, Library.Patron Slot4, FineStage Slot5, List<Library.Patron>? Slot6, int Slot7);
+    private sealed record __FineSnapshotState(long Slot0, string Slot1, DateTime Slot2, bool? Slot3, Library.Patron Slot4, FineStage Slot5, int Slot6, int Slot7);
 
 }

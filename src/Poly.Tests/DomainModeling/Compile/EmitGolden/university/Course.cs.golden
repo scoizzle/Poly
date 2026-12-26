@@ -16,7 +16,7 @@ internal class Course : IActionScoped
     }
     public string Code { get; private set; } = default!;
     public string Title { get; private set; } = default!;
-    internal static DomainResult<Course> Create(IStoragePort db, string? code = default, string? title = default)
+    internal static DomainResult<Course> Create(string code, string title, IStoragePort db)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -39,7 +39,7 @@ internal class Course : IActionScoped
             }
         }
     }
-    private static DomainResult<Course> __BodyOfCreate(string? code, string? title, IStoragePort db)
+    private static DomainResult<Course> __BodyOfCreate(string code, string title, IStoragePort db)
     {
         if (code == null)
         {

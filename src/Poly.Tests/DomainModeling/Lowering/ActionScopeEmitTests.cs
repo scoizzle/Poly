@@ -201,7 +201,7 @@ public class ActionScopeEmitTests {
             + @"|created|entry|item|itemResult|existing|sub|subscriber\d+|create\d+|assignValue\d+|invoke\d+|target\d+"
             + @"|handlerResult\d+|notify\d*|previousStage\d+|item\d+|match\d+|uniqueCheck\d+|sawItem\d+"
             + @"|t\d+|adapterResult\d*"
-            + @"|pending\w*|stage|notified\d+|deferringStageNotifications|DeferStageNotification|ReplayStageNotifications|\w+Element|child|attach|\w+SnapshotState)$");
+            + @"|pending\w*|stage|notified\d+|deferringStageNotifications|DeferStageNotification|ReplayStageNotifications|\w+Element|child|attach|\w+SnapshotState|saved\d+Count)$");
         var stray = Regex.Matches(cs, @"\b__\w+").Select(m => m.Value).Where(n => !allowed.IsMatch(n)).Distinct().ToList();
         await Assert.That(string.Join(",", stray)).IsEqualTo("");
 

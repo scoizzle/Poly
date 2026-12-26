@@ -70,7 +70,7 @@ internal class Account : IActionScoped
         ActionScope.Touch(this);
         this.Parent = child;
     }
-    internal DomainResult<Site> CreateHq(string? city = default, string? region = default)
+    internal DomainResult<Site> CreateHq(string city, string region)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -94,7 +94,7 @@ internal class Account : IActionScoped
             }
         }
     }
-    private DomainResult<Site> __BodyOfCreateHq(string? city, string? region)
+    private DomainResult<Site> __BodyOfCreateHq(string city, string region)
     {
         var __siteResult = Site.Create(city, region);
         if (!__siteResult.IsSuccess)
@@ -110,7 +110,7 @@ internal class Account : IActionScoped
         ActionScope.Touch(this);
         this.Hq = child;
     }
-    internal DomainResult<Contact> CreateContacts(IStoragePort db, string? name = default, string? email = default)
+    internal DomainResult<Contact> CreateContacts(string name, string email, IStoragePort db)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -134,9 +134,9 @@ internal class Account : IActionScoped
             }
         }
     }
-    private DomainResult<Contact> __BodyOfCreateContacts(string? name, string? email, IStoragePort db)
+    private DomainResult<Contact> __BodyOfCreateContacts(string name, string email, IStoragePort db)
     {
-        var __contactResult = Contact.Create(db, name, email, this);
+        var __contactResult = Contact.Create(name, email, this, db);
         if (!__contactResult.IsSuccess)
         {
             return DomainResult<Contact>.Failure(__contactResult.Error!);
@@ -151,7 +151,7 @@ internal class Account : IActionScoped
         child.AttachAccount(this);
         return DomainResult.Success();
     }
-    internal DomainResult<Opportunity> CreateOpportunities(string? title = default, decimal? amount = default, DateOnly? closeBy = default, Contact? contact = default)
+    internal DomainResult<Opportunity> CreateOpportunities(string title, decimal? amount, DateOnly? closeBy = default, Contact? contact = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -175,9 +175,9 @@ internal class Account : IActionScoped
             }
         }
     }
-    private DomainResult<Opportunity> __BodyOfCreateOpportunities(string? title, decimal? amount, DateOnly? closeBy, Contact? contact)
+    private DomainResult<Opportunity> __BodyOfCreateOpportunities(string title, decimal? amount, DateOnly? closeBy, Contact? contact)
     {
-        var __opportunityResult = Opportunity.Create(title, amount, closeBy, this, contact);
+        var __opportunityResult = Opportunity.Create(title, amount, this, closeBy, contact);
         if (!__opportunityResult.IsSuccess)
         {
             return DomainResult<Opportunity>.Failure(__opportunityResult.Error!);
@@ -200,7 +200,7 @@ internal class Account : IActionScoped
         child.RegisterAccountOpportunitiesLostSubscriber(this);
         return DomainResult.Success();
     }
-    internal DomainResult<Ticket> CreateTickets(string? subject = default)
+    internal DomainResult<Ticket> CreateTickets(string subject)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -224,7 +224,7 @@ internal class Account : IActionScoped
             }
         }
     }
-    private DomainResult<Ticket> __BodyOfCreateTickets(string? subject)
+    private DomainResult<Ticket> __BodyOfCreateTickets(string subject)
     {
         var __ticketResult = Ticket.Create(subject, this);
         if (!__ticketResult.IsSuccess)
@@ -316,7 +316,7 @@ internal class Account : IActionScoped
         {
             return DomainResult<Contact>.Failure(DomainFailure.Stage("'AddContact' requires stage 'Open' on entity 'Account'.", "Account.AddContact", "Open"));
         }
-        var __create0 = this.CreateContacts(db, name, email);
+        var __create0 = this.CreateContacts(name, email, db);
         if (!__create0.IsSuccess)
         {
             return DomainResult<Contact>.Failure(__create0.Error!.At("Account.AddContact"));
@@ -350,12 +350,16 @@ internal class Account : IActionScoped
     }
     private DomainResult<Contact> __BodyOfConvertLead(Lead lead, IStoragePort db)
     {
+        if (lead == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'lead' is required.", "Account.ConvertLead"));
+        }
         ActionScope.RequireVersion(this);
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Contact>.Failure(DomainFailure.Stage("'ConvertLead' requires stage 'Open' on entity 'Account'.", "Account.ConvertLead", "Open"));
         }
-        var __create0 = this.CreateContacts(db, lead.Name, lead.Email);
+        var __create0 = this.CreateContacts(lead.Name, lead.Email, db);
         if (!__create0.IsSuccess)
         {
             return DomainResult<Contact>.Failure(__create0.Error!.At("Account.ConvertLead"));
@@ -578,7 +582,7 @@ internal class Account : IActionScoped
         this.ClosedTickets = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Account> Create(string? name = default, Crm.Industry? industry = default, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, long? closedTickets = default)
+    internal static DomainResult<Account> Create(string name, Crm.Industry? industry, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, long? closedTickets = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -601,7 +605,7 @@ internal class Account : IActionScoped
             }
         }
     }
-    private static DomainResult<Account> __BodyOfCreate(string? name, Crm.Industry? industry, Account? parent, long? wonCount, decimal? openPipeline, Site? hq, long? closedTickets)
+    private static DomainResult<Account> __BodyOfCreate(string name, Crm.Industry? industry, Account? parent, long? wonCount, decimal? openPipeline, Site? hq, long? closedTickets)
     {
         if (name == null)
         {
@@ -644,7 +648,7 @@ internal class Account : IActionScoped
             target.RegisterAccountTicketsClosedSubscriber(this);
         }
     }
-    object IActionScoped.__Snapshot() => new __AccountSnapshotState(this.Name, this.Industry, this.WonCount, this.OpenPipeline, this.ClosedTickets, this.Parent, this.Hq, this.CurrentStage, new List<Contact>(this._contacts), new List<Opportunity>(this._opportunities), new List<Ticket>(this._tickets));
+    object IActionScoped.__Snapshot() => new __AccountSnapshotState(this.Name, this.Industry, this.WonCount, this.OpenPipeline, this.ClosedTickets, this.Parent, this.Hq, this.CurrentStage, this._contacts.Count, this._opportunities.Count, this._tickets.Count);
     void IActionScoped.__Restore(object state)
     {
         __AccountSnapshotState __state = (__AccountSnapshotState)state;
@@ -656,13 +660,19 @@ internal class Account : IActionScoped
         this.Parent = __state.Slot5;
         this.Hq = __state.Slot6;
         this.CurrentStage = __state.Slot7;
-        this._contacts.Clear();
-        this._contacts.AddRange(__state.Slot8);
-        this._opportunities.Clear();
-        this._opportunities.AddRange(__state.Slot9);
-        this._tickets.Clear();
-        this._tickets.AddRange(__state.Slot10);
+        if (this._contacts.Count > __state.Slot8)
+        {
+            this._contacts.RemoveRange(__state.Slot8, this._contacts.Count - __state.Slot8);
+        }
+        if (this._opportunities.Count > __state.Slot9)
+        {
+            this._opportunities.RemoveRange(__state.Slot9, this._opportunities.Count - __state.Slot9);
+        }
+        if (this._tickets.Count > __state.Slot10)
+        {
+            this._tickets.RemoveRange(__state.Slot10, this._tickets.Count - __state.Slot10);
+        }
     }
-    private sealed record __AccountSnapshotState(string Slot0, Crm.Industry Slot1, long Slot2, decimal Slot3, long Slot4, Account? Slot5, Site? Slot6, AccountStage Slot7, List<Contact> Slot8, List<Opportunity> Slot9, List<Ticket> Slot10);
+    private sealed record __AccountSnapshotState(string Slot0, Crm.Industry Slot1, long Slot2, decimal Slot3, long Slot4, Account? Slot5, Site? Slot6, AccountStage Slot7, int Slot8, int Slot9, int Slot10);
 
 }

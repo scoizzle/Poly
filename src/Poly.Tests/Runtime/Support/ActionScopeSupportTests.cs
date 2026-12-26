@@ -109,12 +109,15 @@ public class ActionScopeSupportTests {
             var scoped = await Expect(side.NewScoped("A"), side.Name + " scoped");
             var root = await Expect(side.Begin(), side.Name + " root");
             await Expect(side.Touch(scoped), side.Name + " touch");
+            await Expect(scoped.SetValue("b"), side.Name + " set b");
             var nested = await Expect(side.Begin(), side.Name + " nested");
             await Expect(nested.Rollback(), side.Name + " nested rollback");
-            await Assert.That((scoped.RestoreCount).Value).IsEqualTo(1).Because(side.Name);
-            await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
+            await Assert.That((scoped.RestoreCount).Value).IsEqualTo(0).Because(side.Name);
+            await Assert.That((scoped.Value).Value).IsEqualTo("b").Because(side.Name);
+            await Assert.That((side.HasOpenScope()).Value).IsTrue().Because(side.Name);
             await Expect(root.Rollback(), side.Name + " outer rollback");
             await Assert.That((scoped.RestoreCount).Value).IsEqualTo(1).Because(side.Name);
+            await Assert.That((scoped.Value).Value).IsEqualTo("a").Because(side.Name);
         }
     }
 
@@ -166,18 +169,23 @@ public class ActionScopeSupportTests {
     }
 
     [Test]
-    public async Task Rollback_Nested_RollsBackTheWholeFrame_AndOuterCommitThrows() {
+    public async Task Rollback_Nested_RestoresOnlyItsOwnMutations_AndOuterCommitSucceeds() {
         var run = SupportSides.Start();
         foreach (var side in new[] { run.A, run.B }) {
             var scoped = await Expect(side.NewScoped("A"), side.Name + " scoped");
             var root = await Expect(side.Begin(), side.Name + " root");
-            await Expect(side.Touch(scoped), side.Name + " touch");
+            await Expect(side.Touch(scoped), side.Name + " touch outer");
             await Expect(scoped.SetValue("b"), side.Name + " set b");
             var nested = await Expect(side.Begin(), side.Name + " nested");
+            await Expect(side.Touch(scoped), side.Name + " touch nested");
+            await Expect(scoped.SetValue("c"), side.Name + " set c");
             await Expect(nested.Rollback(), side.Name + " nested rollback");
-            await Assert.That((scoped.Value).Value).IsEqualTo("a").Because(side.Name);
-            await Assert.That((await ExpectThrow(root.Commit(), side.Name + " root commit")).GetType().Name)
-                .IsEqualTo("InvalidOperationException").Because(side.Name);
+            await Assert.That((scoped.Value).Value).IsEqualTo("b").Because(side.Name);
+            await Assert.That((scoped.RestoreCount).Value).IsEqualTo(1).Because(side.Name);
+            await Assert.That((side.HasOpenScope()).Value).IsTrue().Because(side.Name);
+            await Expect(root.Commit(), side.Name + " root commit");
+            await Assert.That((scoped.Value).Value).IsEqualTo("b").Because(side.Name);
+            await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
         }
     }
 
@@ -208,7 +216,7 @@ public class ActionScopeSupportTests {
     }
 
     [Test]
-    public async Task Rollback_WithCompletedNestedToken_OnLiveFrame_RollsBackWholeFrame() {
+    public async Task Rollback_WithCompletedNestedToken_OnLiveFrame_ThrowsAndOuterRollsBack() {
         var run = SupportSides.Start();
         foreach (var side in new[] { run.A, run.B }) {
             var scoped = await Expect(side.NewScoped("A"), side.Name + " scoped");
@@ -217,7 +225,10 @@ public class ActionScopeSupportTests {
             await Expect(nested.Commit(), side.Name + " commit nested");
             await Expect(side.Touch(scoped), side.Name + " touch");
             await Expect(scoped.SetValue("b"), side.Name + " set b");
-            await Expect(nested.Rollback(), side.Name + " rollback nested");
+            await Assert.That((await ExpectThrow(nested.Rollback(), side.Name + " rollback nested")).GetType().Name)
+                .IsEqualTo("InvalidOperationException").Because(side.Name);
+            await Assert.That((scoped.Value).Value).IsEqualTo("b").Because(side.Name);
+            await Expect(root.Rollback(), side.Name + " rollback root");
             await Assert.That((scoped.Value).Value).IsEqualTo("a").Because(side.Name);
             await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
         }
@@ -399,56 +410,43 @@ public class ActionScopeSupportTests {
         }
     }
 
-    // #1544 abort semantics: a nested rollback tears down the whole frame but leaves it ambient and poisoned.
-    // Every later Begin/Touch/Create on that flow throws until the root token completes the frame.
+    // Nested scopes are savepoints: a failed nested action restores only its own mutations and leaves the
+    // outer frame open and usable.
     [Test]
-    public async Task NestedRollback_PoisonsAmbientFrame_BeginThrows() {
+    public async Task NestedRollback_KeepsOuterFrameOpen_AndOuterCommitSucceeds() {
         var run = SupportSides.Start();
         foreach (var side in new[] { run.A, run.B }) {
             var root = await Expect(side.Begin(), side.Name + " root");
             var nested = await Expect(side.Begin(), side.Name + " nested");
             await Expect(nested.Rollback(), side.Name + " nested rollback");
+            await Assert.That((side.HasOpenScope()).Value).IsTrue().Because(side.Name);
+            var again = await Expect(side.Begin(), side.Name + " begin after nested rollback");
+            await Assert.That((again.IsRoot).Value).IsFalse().Because(side.Name);
+            await Expect(again.Commit(), side.Name + " commit again");
+            await Expect(root.Commit(), side.Name + " root commit");
             await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
-            var next = await ExpectThrow(side.Begin(), side.Name + " begin after poison");
-            await Assert.That(next).IsTypeOf<InvalidOperationException>().Because(side.Name);
-            await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
-            await Expect(root.Rollback(), side.Name + " root rollback");
         }
     }
 
     [Test]
-    public async Task NestedRollback_PoisonedFrame_TouchAndCreateThrow() {
+    public async Task NestedRollback_OuterFrameStillTouchesAndCreates() {
         var run = SupportSides.Start();
         foreach (var side in new[] { run.A, run.B }) {
             var scoped = await Expect(side.NewScoped("A"), side.Name + " scoped");
             var root = await Expect(side.Begin(), side.Name + " root");
             var nested = await Expect(side.Begin(), side.Name + " nested");
             await Expect(nested.Rollback(), side.Name + " nested rollback");
-            var touch = await ExpectThrow(side.Touch(scoped), side.Name + " touch after poison");
-            var create = await ExpectThrow(side.Create(scoped, "Patron"), side.Name + " create after poison");
-            await Assert.That(touch).IsTypeOf<InvalidOperationException>().Because(side.Name);
-            await Assert.That(create).IsTypeOf<InvalidOperationException>().Because(side.Name);
-            await Assert.That((scoped.SnapshotCount).Value).IsEqualTo(0).Because(side.Name);
+            await Expect(side.Touch(scoped), side.Name + " touch after nested rollback");
+            await Expect(side.Create(scoped, "Patron"), side.Name + " create after nested rollback");
+            await Assert.That((scoped.SnapshotCount).Value).IsEqualTo(1).Because(side.Name);
+            await Assert.That((side.CreatedCount()).Value).IsEqualTo(1).Because(side.Name);
             await Expect(root.Rollback(), side.Name + " root rollback");
-        }
-    }
-
-    [Test]
-    public async Task NestedRollback_PoisonedFrame_RootCommitThrows() {
-        var run = SupportSides.Start();
-        foreach (var side in new[] { run.A, run.B }) {
-            var root = await Expect(side.Begin(), side.Name + " root");
-            var nested = await Expect(side.Begin(), side.Name + " nested");
-            await Expect(nested.Rollback(), side.Name + " nested rollback");
-            var commit = await ExpectThrow(root.Commit(), side.Name + " root commit after poison");
-            await Assert.That(commit).IsTypeOf<InvalidOperationException>().Because(side.Name);
             await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
-            await Expect(root.Rollback(), side.Name + " root rollback");
         }
     }
 
     [Test]
-    public async Task NestedRollback_PoisonedFrame_RootRollbackCompletesOnce_AndNextBeginIsFreshRoot() {
+    public async Task NestedRollback_OuterFrameCommits() {
         var run = SupportSides.Start();
         foreach (var side in new[] { run.A, run.B }) {
             var scoped = await Expect(side.NewScoped("A"), side.Name + " scoped");
@@ -456,19 +454,39 @@ public class ActionScopeSupportTests {
             await Expect(side.Touch(scoped), side.Name + " touch");
             await Expect(scoped.SetValue("b"), side.Name + " set b");
             var nested = await Expect(side.Begin(), side.Name + " nested");
+            await Expect(side.Touch(scoped), side.Name + " touch nested");
+            await Expect(scoped.SetValue("c"), side.Name + " set c");
             await Expect(nested.Rollback(), side.Name + " nested rollback");
-            await Assert.That((scoped.Value).Value).IsEqualTo("a").Because(side.Name);
+            await ApplyOuterCommit(side, root);
+            await Assert.That((scoped.Value).Value).IsEqualTo("b").Because(side.Name);
+            await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
+        }
+    }
+
+    private static async Task ApplyOuterCommit(ISupportSide side, ITokenHandle root) =>
+        await Expect(root.Commit(), side.Name + " root commit");
+
+    [Test]
+    public async Task NestedRollback_OuterRollbackRestoresOuterMutations_AndNextBeginIsFreshRoot() {
+        var run = SupportSides.Start();
+        foreach (var side in new[] { run.A, run.B }) {
+            var scoped = await Expect(side.NewScoped("A"), side.Name + " scoped");
+            var root = await Expect(side.Begin(), side.Name + " root");
+            await Expect(side.Touch(scoped), side.Name + " touch");
+            await Expect(scoped.SetValue("b"), side.Name + " set b");
+            var nested = await Expect(side.Begin(), side.Name + " nested");
+            await Expect(side.Touch(scoped), side.Name + " touch nested");
+            await Expect(scoped.SetValue("c"), side.Name + " set c");
+            await Expect(nested.Rollback(), side.Name + " nested rollback");
+            await Assert.That((scoped.Value).Value).IsEqualTo("b").Because(side.Name);
             await Assert.That((scoped.RestoreCount).Value).IsEqualTo(1).Because(side.Name);
 
-            // A second nested rollback is idempotent and must not finish the poisoned root frame.
             await Expect(nested.Rollback(), side.Name + " nested rollback again");
             await Assert.That((scoped.RestoreCount).Value).IsEqualTo(1).Because(side.Name);
-            await Assert.That((await ExpectThrow(side.Begin(), side.Name + " begin while poisoned")).GetType().Name)
-                .IsEqualTo("InvalidOperationException").Because(side.Name);
 
-            // The root token completes the poisoned frame without restoring a second time.
             await Expect(root.Rollback(), side.Name + " root rollback");
-            await Assert.That((scoped.RestoreCount).Value).IsEqualTo(1).Because(side.Name);
+            await Assert.That((scoped.Value).Value).IsEqualTo("a").Because(side.Name);
+            await Assert.That((scoped.RestoreCount).Value).IsEqualTo(2).Because(side.Name);
             await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
 
             var fresh = await Expect(side.NewScoped("B"), side.Name + " fresh");
@@ -483,30 +501,29 @@ public class ActionScopeSupportTests {
     }
 
     [Test]
-    public async Task NestedRollback_RestoreFailure_PoisonsFrame_AndRootRollbackStillClears() {
+    public async Task NestedRollback_RestoreFailure_ClosesNestedAndKeepsOuterOpen() {
         var run = SupportSides.Start();
         foreach (var side in new[] { run.A, run.B }) {
             var scoped = await Expect(side.NewScoped("A", throwOnRestore: true), side.Name + " scoped");
             var root = await Expect(side.Begin(), side.Name + " root");
             await Expect(side.Touch(scoped), side.Name + " touch");
             var nested = await Expect(side.Begin(), side.Name + " nested");
+            await Expect(side.Touch(scoped), side.Name + " touch nested");
             var rollback = await ExpectThrow(nested.Rollback(), side.Name + " nested rollback");
             await Assert.That(rollback).IsTypeOf<AggregateException>().Because(side.Name);
             await Assert.That(((AggregateException)rollback).InnerExceptions.Count).IsEqualTo(1).Because(side.Name);
-            await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
-            await Assert.That((await ExpectThrow(side.Begin(), side.Name + " begin after failed nested rollback"))
-                .GetType().Name).IsEqualTo("InvalidOperationException").Because(side.Name);
+            await Assert.That((side.HasOpenScope()).Value).IsTrue().Because(side.Name);
 
-            // The nested token stays idempotent; the root token still completes the poisoned frame.
             await Expect(nested.Rollback(), side.Name + " nested rollback again");
-            await Assert.That((await ExpectThrow(side.Begin(), side.Name + " begin after second nested rollback"))
-                .GetType().Name).IsEqualTo("InvalidOperationException").Because(side.Name);
+            await Expect(scoped.SetThrowOnRestore(false), side.Name + " allow restore");
             await Expect(root.Rollback(), side.Name + " root rollback");
-            await Assert.That((scoped.RestoreCount).Value).IsEqualTo(1).Because(side.Name);
+            await Assert.That((scoped.RestoreCount).Value).IsEqualTo(2).Because(side.Name);
+            await Assert.That((side.HasOpenScope()).Value).IsFalse().Because(side.Name);
 
             var next = await Expect(side.Begin(), side.Name + " fresh begin");
             await Assert.That((next.IsRoot).Value).IsTrue().Because(side.Name);
             await Expect(next.Rollback(), side.Name + " fresh rollback");
         }
     }
+
 }

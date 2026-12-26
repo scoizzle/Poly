@@ -145,7 +145,7 @@ public class StoreBindUniqueTests {
             DomainExpression.Literal("")));
 
         var cs = new CSharpGenerator().Generate(lowered!);
-        await Assert.That(cs.Contains("'Name' must be at least 1 characters.", StringComparison.Ordinal)).IsEqualTo(guarded);
+        await Assert.That(cs.Contains("'Name' must be at least 1 character.", StringComparison.Ordinal)).IsEqualTo(guarded);
         await Assert.That(cs.Contains("'Name' is required.", StringComparison.Ordinal)).IsEqualTo(guarded);
     }
 

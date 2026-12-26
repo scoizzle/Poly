@@ -11,9 +11,9 @@ using Action = Poly.DomainModeling.Ontology.Action;
 namespace Poly.Extensions.CSharp;
 
 /// <summary>
-/// Workspace operation binds (#1576): the VM module carries a placeholder method so the simulator
-/// can keep its host-level producer dispatch, while printed workspace C# replaces that method with
-/// the injected <c>I&lt;Provider&gt;Operations</c> port call and adds the port property to the consumer.
+/// Workspace operation binds (#1576, #1564): the VM module carries a placeholder method so the simulator
+/// can keep its host-level producer dispatch, while printed workspace C# replaces that method with the
+/// threaded <c>I&lt;Provider&gt;Operations</c> port parameter call (never a mutable entity property).
 /// </summary>
 internal sealed class OperationBindPrinting {
     internal sealed record Site(
@@ -22,8 +22,7 @@ internal sealed class OperationBindPrinting {
         Action Action,
         ContractBinding Binding,
         ImportedContract Contract,
-        ContractEndpoint Endpoint,
-        string PortProperty);
+        ContractEndpoint Endpoint);
 
     private readonly IReadOnlyList<Site> _sites;
 
@@ -36,7 +35,6 @@ internal sealed class OperationBindPrinting {
         var sites = new List<Site>();
         if (!DomainAccess.WorkspaceDomainApi(domain))
             return new OperationBindPrinting(sites);
-        var portNames = WorkspaceOperationPorts.PortNames(domain);
         foreach (var binding in domain.ContractBindings.OrderBy(b => b.Name, StringComparer.Ordinal)) {
             var contract = domain.ImportedContracts.FirstOrDefault(candidate =>
                 string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
@@ -52,12 +50,9 @@ internal sealed class OperationBindPrinting {
             if (target is null)
                 continue;
             var (entity, action) = target.Value;
-            if (!portNames.TryGetValue((entity.Name, contract.Name), out var portName))
-                throw new System.Diagnostics.UnreachableException(
-                    $"Operation port for {entity.Name}.{contract.Name} was not computed.");
             sites.Add(new Site(
                 "__BindOperation_" + binding.Name,
-                entity, action, binding, contract, endpoint, portName));
+                entity, action, binding, contract, endpoint));
         }
         return new OperationBindPrinting(sites);
     }
@@ -68,30 +63,35 @@ internal sealed class OperationBindPrinting {
             .ToList();
         if (entitySites.Count == 0)
             return type;
-        var properties = type.Properties?.ToList() ?? [];
-        foreach (var contractName in entitySites.Select(site => site.Contract.Name).Distinct(StringComparer.Ordinal)) {
-            var site = entitySites.First(candidate => string.Equals(candidate.Contract.Name, contractName, StringComparison.Ordinal));
-            if (properties.Any(p => string.Equals(p.Name, site.PortProperty, StringComparison.Ordinal)))
-                continue;
-            properties.Add(new PropertyDefinitionNode(
-                site.PortProperty,
-                new OptionalTypeReference(new NamedTypeReference($"I{contractName}Operations")),
-                Getter: new PropertyGetterDefinitionNode(),
-                Setter: new PropertySetterDefinitionNode()));
-        }
         var methods = type.Methods?.ToList() ?? [];
         for (var index = 0; index < methods.Count; index++) {
             var method = methods[index];
             var site = entitySites.FirstOrDefault(candidate =>
                 string.Equals(candidate.MethodName, method.Name, StringComparison.Ordinal));
-            if (site is not null)
-                methods[index] = method with { Body = BuildBody(site, method) };
+            if (site is null)
+                continue;
+            var portParameter = PortParameter(method, site.Contract.Name)
+                ?? throw new InvalidOperationException(
+                    $"Operation port method {type.Name}.{method.Name} has no threaded I{site.Contract.Name}Operations parameter.");
+            methods[index] = method with { Body = BuildBody(site, method, portParameter) };
         }
-        return type with { Properties = properties, Methods = methods };
+        return type with { Methods = methods };
     }
 
-    private static Block BuildBody(Site site, MethodDefinitionNode method) {
-        var self = new ThisReference();
+    private static Parameter? PortParameter(MethodDefinitionNode method, string contractName) {
+        var interfaceName = $"I{contractName}Operations";
+        foreach (var parameter in method.Parameters ?? []) {
+            var type = parameter.TypeReference is OptionalTypeReference optional ? optional.InnerType : parameter.TypeReference;
+            if (type is NamedTypeReference named
+                && (string.Equals(named.TypeName, interfaceName, StringComparison.Ordinal)
+                    || string.Equals(named.FullName, interfaceName, StringComparison.Ordinal)
+                    || named.FullName?.EndsWith($".{interfaceName}", StringComparison.Ordinal) == true))
+                return parameter;
+        }
+        return null;
+    }
+
+    private static Block BuildBody(Site site, MethodDefinitionNode method, Parameter portParameter) {
         var operations = new Variable("__operations");
         var result = new Variable("__result");
         var path = $"{site.Entity.Name}.{site.Action.Name}";
@@ -110,7 +110,7 @@ internal sealed class OperationBindPrinting {
             new Constant(path));
 
         var nodes = new List<Node> {
-            new Assignment(operations, new Member(self, site.PortProperty)),
+            new Assignment(operations, new Parameter(portParameter.Name, portParameter.TypeReference)),
             new IfStatement(
                 new Equal(operations, new Constant(null)),
                 new Block([FailureReturn(MissingHandler())])),

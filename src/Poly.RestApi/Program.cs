@@ -70,7 +70,7 @@ app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db) => {
     {
         return StatusProblem(400, "Bad Request", "the natural key 'ISBN' contains '/', which no route can read back; use a key without '/'");
     }
-    var bookResult = Library.Book.Create(db, dto.Title, dto.Author, dto.ISBN, dto.Pages, dto.Genre);
+    var bookResult = Library.Book.Create(dto.Title!, dto.Author!, dto.ISBN!, dto.Pages, dto.Genre, db);
     if (!bookResult.IsSuccess)
     {
         return Problem(bookResult.Error!);
@@ -117,7 +117,7 @@ app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db) => {
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Email' contains '/', which no route can read back; use a key without '/'");
     }
-    var patronResult = Library.Patron.Create(db, dto.Name, dto.Email, dto.MemberSince, dto.Status, dto.MaxItems, dto.CurrentBorrowCount, dto.OutstandingFines);
+    var patronResult = Library.Patron.Create(dto.Name!, dto.Email!, dto.MaxItems, db, dto.MemberSince, dto.Status, dto.CurrentBorrowCount, dto.OutstandingFines);
     if (!patronResult.IsSuccess)
     {
         return Problem(patronResult.Error!);
@@ -147,7 +147,7 @@ app.MapPost("/api/premiumpatrons", async (PremiumPatronDto dto, LibraryDbContext
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Email' contains '/', which no route can read back; use a key without '/'");
     }
-    var premiumPatronResult = Library.PremiumPatron.Create(db, dto.Name, dto.Email, dto.RewardPoints, dto.Tier, dto.PriorityAccess);
+    var premiumPatronResult = Library.PremiumPatron.Create(dto.Name!, dto.Email!, dto.RewardPoints, dto.PriorityAccess, db, dto.Tier);
     if (!premiumPatronResult.IsSuccess)
     {
         return Problem(premiumPatronResult.Error!);
@@ -645,17 +645,17 @@ static async System.Threading.Tasks.Task SeedAsync(LibraryDbContext db)
     {
         return;
     }
-    var bookResult = Library.Book.Create(db, "Sample", "Sample", "XXXXXXXXXX", 1, Library.Genre.Fiction);
+    var bookResult = Library.Book.Create("Sample", "Sample", "XXXXXXXXXX", 1, Library.Genre.Fiction, db);
     if (bookResult.IsSuccess)
     {
         db.Add(bookResult.Value);
     }
-    var patronResult = Library.Patron.Create(db, "Sample", "user@test.com", null, null, 10, null, null);
+    var patronResult = Library.Patron.Create("Sample", "user@test.com", 10, db, null, null, null, null);
     if (patronResult.IsSuccess)
     {
         db.Add(patronResult.Value);
     }
-    var premiumPatronResult = Library.PremiumPatron.Create(db, "Sample", "user@test.com", 1, null, false);
+    var premiumPatronResult = Library.PremiumPatron.Create("Sample", "user@test.com", 1, false, db, null);
     if (premiumPatronResult.IsSuccess)
     {
         db.Add(premiumPatronResult.Value);

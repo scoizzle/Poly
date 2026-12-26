@@ -45,11 +45,11 @@ public sealed partial class ModuleInstanceExecutor {
                     var supplied = TryValue(values, parameter.Name, out var raw);
                     // An omitted scalar is null, never a value invented here: the lowered Create
                     // fails it Required or applies its default. A navigation keeps its path below.
+                    var propertyName = property?.Name ?? parameter.Name;
                     if (IsOmittedAtCreate(supplied, raw) && EntityTypeOf(parameter.TypeReference) is null) {
                         args[i] = null;
                         continue;
                     }
-                    var propertyName = property?.Name ?? parameter.Name;
                     var label = $"Property '{propertyName}'";
                     // A supplied value takes the slot's own type: the parameter is `T? x = default`.
                     var slotType = parameter.TypeReference is OptionalTypeReference optional

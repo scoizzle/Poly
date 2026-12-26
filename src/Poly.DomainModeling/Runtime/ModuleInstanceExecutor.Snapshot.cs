@@ -5,7 +5,7 @@ public sealed partial class ModuleInstanceExecutor {
     private sealed record BagState(
         IDictionary<string, object?> Bag,
         KeyValuePair<string, object?>[] Entries,
-        (IList List, object?[] Items)[] Lists);
+        (IList List, int Count)[] Lists);
 
     private sealed record ExecutorState(BagState[] Bags, int Registered, int PortMark);
 
@@ -14,10 +14,10 @@ public sealed partial class ModuleInstanceExecutor {
         for (var i = 0; i < bags.Length; i++) {
             var bag = _order[i].Bag;
             var entries = bag.ToArray();
-            var lists = new List<(IList, object?[])>();
+            var lists = new List<(IList, int)>();
             foreach (var (_, value) in entries) {
                 if (value is IList { IsFixedSize: false, IsReadOnly: false } list)
-                    lists.Add((list, ToArray(list)));
+                    lists.Add((list, list.Count));
             }
             bags[i] = new BagState(bag, entries, [.. lists]);
         }
@@ -36,18 +36,11 @@ public sealed partial class ModuleInstanceExecutor {
             saved.Bag.Clear();
             foreach (var (key, value) in saved.Entries)
                 saved.Bag[key] = value;
-            foreach (var (list, items) in saved.Lists) {
-                list.Clear();
-                foreach (var item in items)
-                    list.Add(item);
+            foreach (var (list, count) in saved.Lists) {
+                while (list.Count > count)
+                    list.RemoveAt(list.Count - 1);
             }
         }
-    }
-
-    private static object?[] ToArray(IList list) {
-        var items = new object?[list.Count];
-        list.CopyTo(items, 0);
-        return items;
     }
 }
 /// <summary>A captured executor state held by the workspace simulator for atomic rollback.</summary>

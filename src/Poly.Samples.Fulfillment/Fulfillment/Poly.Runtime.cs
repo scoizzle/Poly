@@ -192,6 +192,7 @@ public static class ActionScope
     {
         lock (ActionScope.Gate)
         {
+            Frame? frame = default(Frame?);
             Frame? ambient = ActionScope.Ambient.Value;
             if (ambient != null && ambient.State == FrameState.RolledBack)
             {
@@ -199,14 +200,16 @@ public static class ActionScope
             }
             if (ambient == null || ambient.State != FrameState.Open)
             {
-                Frame frame = new Frame();
+                frame = new Frame(null);
                 ActionScope.Ambient.Value = frame;
                 return new ActionScopeToken(frame, 0);
             }
             int scopeId = ambient.NextScopeId;
             ambient.NextScopeId = scopeId + 1;
             ambient.OpenScopes.Add(scopeId);
-            return new ActionScopeToken(ambient, scopeId);
+            frame = new Frame(ambient);
+            ActionScope.Ambient.Value = frame;
+            return new ActionScopeToken(frame, scopeId);
         }
     }
     public static void Touch(object instance)
@@ -341,12 +344,15 @@ public static class ActionScope
             {
                 throw new InvalidOperationException("The action scope was rolled back; it cannot be committed.");
             }
-            if (token.ScopeId != 0)
+            if (frame.Parent != null)
             {
-                if (!frame.OpenScopes.Remove(token.ScopeId))
+                if (!frame.Parent!.OpenScopes.Remove(token.ScopeId))
                 {
                     throw new InvalidOperationException("The nested action scope is already complete.");
                 }
+                ActionScope.MergeInto(frame, frame.Parent!);
+                frame.State = FrameState.Committed;
+                ActionScope.Close(frame);
                 return;
             }
             if (frame.OpenScopes.Count > 1)
@@ -384,10 +390,6 @@ public static class ActionScope
             Frame frame = ActionScope.Resolve(token);
             if (frame.State == FrameState.RolledBack)
             {
-                if (token.ScopeId == 0)
-                {
-                    ActionScope.Close(frame);
-                }
                 return;
             }
             if (frame.State == FrameState.Committed)
@@ -418,10 +420,11 @@ public static class ActionScope
             frame.RequiredCounts.Clear();
             frame.Reservations.Clear();
             frame.VersionSet.Clear();
-            if (token.ScopeId == 0)
+            if (frame.Parent != null)
             {
-                ActionScope.Close(frame);
+                frame.Parent!.OpenScopes.Remove(token.ScopeId);
             }
+            ActionScope.Close(frame);
             if (errors.Count > 0)
             {
                 throw new System.AggregateException("ActionScope.Rollback could not restore every touched object.", errors);
@@ -441,7 +444,40 @@ public static class ActionScope
         frame.OpenScopes.Clear();
         if (object.ReferenceEquals(ActionScope.Ambient.Value, frame))
         {
-            ActionScope.Ambient.Value = null;
+            ActionScope.Ambient.Value = frame.Parent;
+        }
+    }
+    private static void MergeInto(Frame child, Frame parent)
+    {
+        int i = 0;
+        while (i < child.Touched.Count)
+        {
+            if (parent.TouchedSet.Add(child.Touched[i]))
+            {
+                parent.Touched.Add(child.Touched[i]);
+                parent.Snapshots.Add(child.Snapshots[i]);
+            }
+            i = i + 1;
+        }
+        foreach (var version in child.VersionSet)
+        {
+            parent.VersionSet.Add(version);
+        }
+        foreach (var created in child.Created)
+        {
+            parent.Created.Add(created);
+        }
+        foreach (var reservation in child.Reservations)
+        {
+            parent.Reservations.Add(reservation);
+        }
+        i = 0;
+        while (i < child.RequiredInstances.Count)
+        {
+            parent.RequiredInstances.Add(child.RequiredInstances[i]);
+            parent.RequiredCollections.Add(child.RequiredCollections[i]);
+            parent.RequiredCounts.Add(child.RequiredCounts[i]);
+            i = i + 1;
         }
     }
     private static void Restore(object instance, object snapshot)
@@ -517,30 +553,29 @@ public static class ActionScope
     }
     public static bool Exists(IStoragePort port, string entity, string property, string value)
     {
+        Frame? scan = default(Frame?);
+        int index = default(int);
         ArgumentNullException.ThrowIfNull(port, nameof(port));
         ArgumentNullException.ThrowIfNull(entity, nameof(entity));
         ArgumentNullException.ThrowIfNull(property, nameof(property));
         ArgumentNullException.ThrowIfNull(value, nameof(value));
         Frame? frame = ActionScope.Ambient.Value;
-        var matched = false;
-        var result = false;
         if (frame != null && frame.State == FrameState.Open)
         {
-            lock (ActionScope.Gate)
+            scan = frame;
+            while (scan != null)
             {
-                foreach (var reservation in frame.Reservations)
+                index = scan.Reservations.Count - 1;
+                while (index >= 0)
                 {
-                    if (object.ReferenceEquals((reservation).Port, port) && ((reservation).Entity == entity && ((reservation).Property == property && (reservation).Value == value)))
+                    if (object.ReferenceEquals((scan.Reservations[index]).Port, port) && ((scan.Reservations[index]).Entity == entity && ((scan.Reservations[index]).Property == property && (scan.Reservations[index]).Value == value)))
                     {
-                        matched = true;
-                        result = (reservation).Added;
+                        return (scan.Reservations[index]).Added;
                     }
+                    index = index - 1;
                 }
+                scan = scan.Parent;
             }
-        }
-        if (matched)
-        {
-            return result;
         }
         return port.Exists(entity, property, value);
     }
@@ -548,6 +583,7 @@ public static class ActionScope
     {
         lock (ActionScope.Gate)
         {
+            int index = default(int);
             ArgumentNullException.ThrowIfNull(port, nameof(port));
             ArgumentNullException.ThrowIfNull(entity, nameof(entity));
             ArgumentNullException.ThrowIfNull(property, nameof(property));
@@ -562,19 +598,24 @@ public static class ActionScope
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
-            int index = 0;
-            index = frame.Reservations.Count - 1;
-            while (index >= 0)
+            Frame? scan = frame;
+            while (scan != null)
             {
-                if (object.ReferenceEquals((frame.Reservations[index]).Port, port) && ((frame.Reservations[index]).Entity == entity && ((frame.Reservations[index]).Property == property && (frame.Reservations[index]).Value == value)))
+                index = scan.Reservations.Count - 1;
+                while (index >= 0)
                 {
-                    if ((frame.Reservations[index]).Added)
+                    if (object.ReferenceEquals((scan.Reservations[index]).Port, port) && ((scan.Reservations[index]).Entity == entity && ((scan.Reservations[index]).Property == property && (scan.Reservations[index]).Value == value)))
                     {
+                        if ((scan.Reservations[index]).Added)
+                        {
+                            return;
+                        }
+                        frame.Reservations.Add(new PendingReservation(port, entity, property, value, true));
                         return;
                     }
-                    frame.Reservations.RemoveAt(index);
+                    index = index - 1;
                 }
-                index = index - 1;
+                scan = scan.Parent;
             }
             frame.Reservations.Add(new PendingReservation(port, entity, property, value, true));
         }
@@ -583,6 +624,7 @@ public static class ActionScope
     {
         lock (ActionScope.Gate)
         {
+            int index = default(int);
             ArgumentNullException.ThrowIfNull(port, nameof(port));
             ArgumentNullException.ThrowIfNull(entity, nameof(entity));
             ArgumentNullException.ThrowIfNull(property, nameof(property));
@@ -597,22 +639,23 @@ public static class ActionScope
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
-            int index = 0;
-            index = frame.Reservations.Count - 1;
-            while (index >= 0)
+            Frame? scan = frame;
+            while (scan != null)
             {
-                if (object.ReferenceEquals((frame.Reservations[index]).Port, port) && ((frame.Reservations[index]).Entity == entity && ((frame.Reservations[index]).Property == property && (frame.Reservations[index]).Value == value)))
+                index = scan.Reservations.Count - 1;
+                while (index >= 0)
                 {
-                    if ((frame.Reservations[index]).Added)
+                    if (object.ReferenceEquals((scan.Reservations[index]).Port, port) && ((scan.Reservations[index]).Entity == entity && ((scan.Reservations[index]).Property == property && (scan.Reservations[index]).Value == value)))
                     {
-                        frame.Reservations.RemoveAt(index);
-                    }
-                    else
-                    {
+                        if ((scan.Reservations[index]).Added)
+                        {
+                            frame.Reservations.Add(new PendingReservation(port, entity, property, value, false));
+                        }
                         return;
                     }
+                    index = index - 1;
                 }
-                index = index - 1;
+                scan = scan.Parent;
             }
             if (port.Exists(entity, property, value))
             {
@@ -624,7 +667,7 @@ public static class ActionScope
 
 public sealed class ActionScopeToken
 {
-    internal ActionScopeToken(Poly.Runtime.Frame frame, int scopeId)
+    internal ActionScopeToken(Poly.Runtime.Frame? frame, int scopeId)
     {
         this.Frame = frame;
         this.ScopeId = scopeId;
@@ -658,8 +701,10 @@ internal enum FrameState
 
 internal sealed class Frame
 {
-    internal Frame()
+    internal Frame(Frame? parent)
     {
+        this.Parent = parent;
+        this.NextScopeId = 1;
         this.OpenScopes = new HashSet<int>();
         this.OpenScopes.Add(0);
         this.TouchedSet = new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -671,12 +716,12 @@ internal sealed class Frame
         this.RequiredInstances = new List<object>();
         this.RequiredCollections = new List<object>();
         this.RequiredCounts = new List<object>();
-        this.NextScopeId = 1;
         this.State = FrameState.Open;
     }
-    internal FrameState State { get; set; }
+    internal Frame? Parent { get; }
     internal int NextScopeId { get; set; }
     internal HashSet<int> OpenScopes { get; }
+    internal FrameState State { get; set; }
     internal HashSet<object> TouchedSet { get; }
     internal HashSet<object> VersionSet { get; }
     internal List<object> Touched { get; }

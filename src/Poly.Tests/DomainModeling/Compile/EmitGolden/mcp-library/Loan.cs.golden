@@ -151,7 +151,7 @@ internal class Loan : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Loan> Create(Library.Book? book = default, Library.Patron? patron = default, long? amount = default)
+    internal static DomainResult<Loan> Create(Library.Book book, Library.Patron patron, long? amount = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -174,7 +174,7 @@ internal class Loan : IActionScoped
             }
         }
     }
-    private static DomainResult<Loan> __BodyOfCreate(Library.Book? book, Library.Patron? patron, long? amount)
+    private static DomainResult<Loan> __BodyOfCreate(Library.Book book, Library.Patron patron, long? amount)
     {
         if (book == null)
         {
@@ -213,7 +213,7 @@ internal class Loan : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Amount, this.Book, this.Patron, this.CurrentStage, (this._patronLoansOverdueSubscribers == null ? null : new List<Library.Patron>(this._patronLoansOverdueSubscribers)), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Amount, this.Book, this.Patron, this.CurrentStage, (this._patronLoansOverdueSubscribers == null ? -1 : this._patronLoansOverdueSubscribers.Count), this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __LoanSnapshotState __state = (__LoanSnapshotState)state;
@@ -221,7 +221,7 @@ internal class Loan : IActionScoped
         this.Book = __state.Slot1;
         this.Patron = __state.Slot2;
         this.CurrentStage = __state.Slot3;
-        if (__state.Slot4 == null)
+        if (__state.Slot4 == -1)
         {
             this._patronLoansOverdueSubscribers = null;
         }
@@ -231,11 +231,13 @@ internal class Loan : IActionScoped
             {
                 this._patronLoansOverdueSubscribers = new List<Library.Patron>();
             }
-            this._patronLoansOverdueSubscribers.Clear();
-            this._patronLoansOverdueSubscribers.AddRange(__state.Slot4!);
+            if (this._patronLoansOverdueSubscribers.Count > __state.Slot4)
+            {
+                this._patronLoansOverdueSubscribers.RemoveRange(__state.Slot4, this._patronLoansOverdueSubscribers.Count - __state.Slot4);
+            }
         }
         this._notifyDepth = __state.Slot5;
     }
-    private sealed record __LoanSnapshotState(long Slot0, Library.Book Slot1, Library.Patron Slot2, LoanStage Slot3, List<Library.Patron>? Slot4, int Slot5);
+    private sealed record __LoanSnapshotState(long Slot0, Library.Book Slot1, Library.Patron Slot2, LoanStage Slot3, int Slot4, int Slot5);
 
 }

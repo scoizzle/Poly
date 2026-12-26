@@ -163,7 +163,6 @@ public sealed partial class DomainModuleLowering {
             AddNotifyCascadeDepthGuard(entity, fields, methods);
 
         AddActionScopeMembers(props, fields, methods);
-        AddContractEventHookProperties(props, contractEventHooks);
 
         typeDefs.Add(new TypeDefinitionNode(
             entity.Name,
@@ -197,6 +196,8 @@ public sealed partial class DomainModuleLowering {
             slots.Add(new ScopeSlot(field.Name, field.MemberType));
 
         static Node Field(string name) => new Member(new ThisReference(), name);
+        static Node ListCount(string name) =>
+            new Member(new TypeCast(Field(name), TypeReference.To(typeof(System.Collections.IList))), "Count");
 
         var snapshotArray = new Variable("__state");
         var snapshot = new List<Node> {
@@ -207,6 +208,7 @@ public sealed partial class DomainModuleLowering {
         var restore = new List<Node> {
             new Assignment(savedArray, new TypeCast(stateParameter, new CollectionTypeReference(optionalObject, CollectionKind.Array)))
         };
+        var restoreLocals = new List<Node> { savedArray };
 
         for (var i = 0; i < slots.Count; i++) {
             var (name, type) = slots[i];
@@ -214,7 +216,7 @@ public sealed partial class DomainModuleLowering {
             Node SavedValue() => new NullForgiving(Slot(savedArray));
 
             switch (ListElement(type, out var optionalList)) {
-                case { } element when optionalList: {
+                case { } element when IsStringListElement(element): {
                         var listType = new NamedTypeReference("List", TypeArguments: [element]);
                         var item = new Variable($"__item{i}");
                         snapshot.Add(new Assignment(Slot(snapshotArray), new Syntactic.Conditional(
@@ -233,13 +235,50 @@ public sealed partial class DomainModuleLowering {
                                     new Invoke(new Member(Field(name), "Add"), item)))));
                         break;
                     }
+                case { } element when optionalList: {
+                        var listType = new NamedTypeReference("List", TypeArguments: [element]);
+                        var savedCount = new Variable($"__saved{i}Count") { DeclaredType = TypeReference.To(typeof(int)) };
+                        restoreLocals.Add(savedCount);
+                        snapshot.Add(new Assignment(Slot(snapshotArray), new Syntactic.Conditional(
+                            new Equal(Field(name), new Constant(null)),
+                            new Constant(-1),
+                            ListCount(name))));
+                        restore.Add(new Assignment(savedCount, new TypeCast(SavedValue(), TypeReference.To(typeof(int)))));
+                        restore.Add(new IfStatement(
+                            new Equal(savedCount, new Constant(-1)),
+                            new Assignment(Field(name), new Constant(null)),
+                            new Block(
+                                new IfStatement(
+                                    new Equal(Field(name), new Constant(null)),
+                                    new Assignment(Field(name), new New(listType))),
+                                new IfStatement(
+                                    new Equal(savedCount, new Constant(0)),
+                                    ClearList(Field(name)),
+                                    new WhileLoop(
+                                        new GreaterThan(ListCount(name), savedCount),
+                                        new Invoke(
+                                            new Member(
+                                                new TypeCast(Field(name), TypeReference.To(typeof(System.Collections.IList))),
+                                                "RemoveAt"),
+                                            new Syntactic.Subtract(ListCount(name), new Constant(1))))))));
+                        break;
+                    }
                 case { } element: {
                         var listType = new NamedTypeReference("List", TypeArguments: [element]);
-                        snapshot.Add(new Assignment(Slot(snapshotArray), new New(listType, Field(name))));
-                        restore.Add(ClearList(Field(name)));
-                        restore.Add(new Invoke(
-                            new Member(Field(name), "AddRange"),
-                            new TypeCast(SavedValue(), listType)));
+                        var savedCount = new Variable($"__saved{i}Count") { DeclaredType = TypeReference.To(typeof(int)) };
+                        restoreLocals.Add(savedCount);
+                        snapshot.Add(new Assignment(Slot(snapshotArray), ListCount(name)));
+                        restore.Add(new Assignment(savedCount, new TypeCast(SavedValue(), TypeReference.To(typeof(int)))));
+                        restore.Add(new IfStatement(
+                            new Equal(savedCount, new Constant(0)),
+                            ClearList(Field(name)),
+                            new WhileLoop(
+                                new GreaterThan(ListCount(name), savedCount),
+                                new Invoke(
+                                    new Member(
+                                        new TypeCast(Field(name), TypeReference.To(typeof(System.Collections.IList))),
+                                        "RemoveAt"),
+                                    new Syntactic.Subtract(ListCount(name), new Constant(1))))));
                         break;
                     }
                 default: {
@@ -268,13 +307,19 @@ public sealed partial class DomainModuleLowering {
         methods.Add(new MethodDefinitionNode(
             "__Snapshot", objectType, Body: new Block(snapshot, [snapshotArray])));
         methods.Add(new MethodDefinitionNode(
-            "__Restore", new TypeReference("void"), [stateParameter], new Block(restore, [savedArray])));
+            "__Restore", new TypeReference("void"), [stateParameter], new Block(restore, restoreLocals)));
     }
 
-    /// <summary>The synthetic entity-list type has no <c>Clear</c>; the cast to <c>IList</c> reaches the real one.
-    /// The C# writer prints the cast-free call in generated code.</summary>
+    /// <summary>The synthetic entity-list type has no <c>Clear</c>; the cast to <c>IList</c> reaches the real one.</summary>
     private static Node ClearList(Node list) =>
         new Invoke(new Member(new TypeCast(list, TypeReference.To(typeof(System.Collections.IList))), "Clear"));
+
+    private static bool IsStringListElement(Node element) => element switch {
+        TypeReference { TypeName: "string" or "String" or "System.String" } => true,
+        Poly.AbstractSyntax.Nodes.TypeDefinitionReference { TypeDefinition.Name: "String" or "string" } => true,
+        NamedTypeReference { TypeName: "string" or "String" or "System.String" } => true,
+        _ => false,
+    };
 
     private readonly record struct ScopeSlot(string Name, Node Type);
 

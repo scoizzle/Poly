@@ -1120,14 +1120,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("            payload);");
         sb.AppendLine("        return WorkspaceContractResults.ToDomainResult(Dispatch(envelope));");
         sb.AppendLine("    }");
-        if (first.Endpoint.ObservableEntity is { Length: > 0 } observableEntity) {
-            sb.AppendLine();
-            sb.AppendLine($"    public void AttachTo(global::{Escape(first.ProducerNamespace)}.{Escape(observableEntity)} target)");
-            sb.AppendLine("    {");
-            sb.AppendLine("        ArgumentNullException.ThrowIfNull(target);");
-            sb.AppendLine($"        target.{Escape(first.Endpoint.Name)}Handler = this;");
-            sb.AppendLine("    }");
-        }
         sb.AppendLine("}");
         sb.AppendLine();
     }

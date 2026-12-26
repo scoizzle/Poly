@@ -216,12 +216,12 @@ internal static class ConstraintCheckWriter {
                         checks.Add(new Check(Kind.LengthMinimum,
                             new LessThan(lenAccess, new Constant(l.MinLength)),
                             lengthPresence,
-                            new Constant($"'{prop.Name}' must be at least {l.MinLength} characters.")));
+                            new Constant($"'{prop.Name}' must be at least {l.MinLength} {(l.MinLength == 1 ? "character" : "characters")}.")));
                     if (l.MaxLength < int.MaxValue)
                         checks.Add(new Check(Kind.LengthMaximum,
                             new GreaterThan(lenAccess, new Constant(l.MaxLength)),
                             lengthPresence,
-                            new Constant($"'{prop.Name}' must be at most {l.MaxLength} characters.")));
+                            new Constant($"'{prop.Name}' must be at most {l.MaxLength} {(l.MaxLength == 1 ? "character" : "characters")}.")));
                     break;
 
                 case PatternConstraint p when isText:

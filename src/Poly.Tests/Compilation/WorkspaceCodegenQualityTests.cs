@@ -219,7 +219,10 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(page).DoesNotContain("get => new List<Entry>(this._entries)");
         await Assert.That(page).DoesNotContain("System.Collections.IList");
         await Assert.That(page).DoesNotContain("!(");
-        await Assert.That(page).Contains("this._entries.Clear();");
+        await Assert.That(page).DoesNotContain("this._entries.Clear();");
+        await Assert.That(page).DoesNotContain("new List<Entry>(this._entries)");
+        await Assert.That(page).Contains("this._entries.Count");
+        await Assert.That(page).Contains("this._entries.RemoveRange(__state.Slot4");
         await Assert.That(page).Contains("object IActionScoped.__Snapshot() => new __PageSnapshotState(");
         await Assert.That(page).Contains("private sealed record __PageSnapshotState(");
         await Assert.That(page).DoesNotContain("__saved");

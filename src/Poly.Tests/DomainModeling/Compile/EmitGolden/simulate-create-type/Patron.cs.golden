@@ -72,7 +72,7 @@ internal class Patron : IActionScoped
         ActionScope.RequireCollection(this, "Fines", this.Fines.Count);
         return this.Fines.Count;
     }
-    internal static DomainResult<Patron> Create(string? name = default)
+    internal static DomainResult<Patron> Create(string name)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -95,7 +95,7 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private static DomainResult<Patron> __BodyOfCreate(string? name)
+    private static DomainResult<Patron> __BodyOfCreate(string name)
     {
         if (name == null)
         {
@@ -106,14 +106,16 @@ internal class Patron : IActionScoped
         ActionScope.Create(__created, "Patron");
         return DomainResult<Patron>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, new List<Fine>(this._fines));
+    object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, this._fines.Count);
     void IActionScoped.__Restore(object state)
     {
         __PatronSnapshotState __state = (__PatronSnapshotState)state;
         this.Name = __state.Slot0;
-        this._fines.Clear();
-        this._fines.AddRange(__state.Slot1);
+        if (this._fines.Count > __state.Slot1)
+        {
+            this._fines.RemoveRange(__state.Slot1, this._fines.Count - __state.Slot1);
+        }
     }
-    private sealed record __PatronSnapshotState(string Slot0, List<Fine> Slot1);
+    private sealed record __PatronSnapshotState(string Slot0, int Slot1);
 
 }

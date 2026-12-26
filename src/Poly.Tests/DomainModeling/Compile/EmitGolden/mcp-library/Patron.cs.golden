@@ -37,7 +37,7 @@ internal class Patron : IActionScoped
     {
         get => this._finesView;
     }
-    internal DomainResult<Loan> CreateLoans(Book? book = default, long? amount = default)
+    internal DomainResult<Loan> CreateLoans(Book book, long? amount = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -61,7 +61,7 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private DomainResult<Loan> __BodyOfCreateLoans(Book? book, long? amount)
+    private DomainResult<Loan> __BodyOfCreateLoans(Book book, long? amount)
     {
         var __loanResult = Loan.Create(book, this, amount);
         if (!__loanResult.IsSuccess)
@@ -79,14 +79,14 @@ internal class Patron : IActionScoped
         child.RegisterPatronLoansOverdueSubscriber(this);
         return DomainResult.Success();
     }
-    internal DomainResult<Fine> CreateFines(long? amount = default, string? reason = default)
+    internal DomainResult<Fine> CreateFines(string reason, long? amount = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
             ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateFines(amount, reason);
+            var __result = this.__BodyOfCreateFines(reason, amount);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -103,9 +103,9 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private DomainResult<Fine> __BodyOfCreateFines(long? amount, string? reason)
+    private DomainResult<Fine> __BodyOfCreateFines(string reason, long? amount)
     {
-        var __fineResult = Fine.Create(amount, reason);
+        var __fineResult = Fine.Create(reason, amount);
         if (!__fineResult.IsSuccess)
         {
             return DomainResult<Fine>.Failure(__fineResult.Error!);
@@ -165,14 +165,14 @@ internal class Patron : IActionScoped
     internal DomainResult WhenEachLoanOverdue(Loan loan)
     {
         ActionScope.Touch(this);
-        var __create0 = this.CreateFines(loan.Amount, "Overdue");
+        var __create0 = this.CreateFines("Overdue", loan.Amount);
         if (!__create0.IsSuccess)
         {
             return DomainResult.Failure(__create0.Error!);
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Patron> Create(string? name = default, string? status = default)
+    internal static DomainResult<Patron> Create(string name, string? status = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -195,7 +195,7 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private static DomainResult<Patron> __BodyOfCreate(string? name, string? status)
+    private static DomainResult<Patron> __BodyOfCreate(string name, string? status)
     {
         if (name == null)
         {
@@ -215,17 +215,21 @@ internal class Patron : IActionScoped
             target.RegisterPatronLoansOverdueSubscriber(this);
         }
     }
-    object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, this.Status, new List<Loan>(this._loans), new List<Fine>(this._fines));
+    object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, this.Status, this._loans.Count, this._fines.Count);
     void IActionScoped.__Restore(object state)
     {
         __PatronSnapshotState __state = (__PatronSnapshotState)state;
         this.Name = __state.Slot0;
         this.Status = __state.Slot1;
-        this._loans.Clear();
-        this._loans.AddRange(__state.Slot2);
-        this._fines.Clear();
-        this._fines.AddRange(__state.Slot3);
+        if (this._loans.Count > __state.Slot2)
+        {
+            this._loans.RemoveRange(__state.Slot2, this._loans.Count - __state.Slot2);
+        }
+        if (this._fines.Count > __state.Slot3)
+        {
+            this._fines.RemoveRange(__state.Slot3, this._fines.Count - __state.Slot3);
+        }
     }
-    private sealed record __PatronSnapshotState(string Slot0, string Slot1, List<Loan> Slot2, List<Fine> Slot3);
+    private sealed record __PatronSnapshotState(string Slot0, string Slot1, int Slot2, int Slot3);
 
 }

@@ -6,9 +6,9 @@ using Action = Poly.DomainModeling.Ontology.Action;
 namespace Poly.DomainModeling.Lowering;
 
 /// <summary>
-/// The injected <c>I&lt;Owner&gt;Operations</c> port properties a workspace domain adds to an entity for its
-/// buffer bindings (#1576, #1588). One computation feeds the entity projection that declares the property
-/// and the DbContext that must ignore it.
+/// The compiled <c>I&lt;Owner&gt;Operations</c> port parameters a workspace domain threads through its
+/// bound actions (#1576, #1588, #1564) instead of declaring mutable entity properties. One computation feeds
+/// the lowered method signatures and the per-method deterministic parameter names.
 /// </summary>
 public static class WorkspaceOperationPorts {
     /// <summary>Port property name by (entity, contract) for every bound workspace operation.</summary>
@@ -51,6 +51,13 @@ public static class WorkspaceOperationPorts {
             .Select(pair => pair.Value)
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal)];
+
+    internal static string UniqueParameterName(string baseName, IReadOnlySet<string> reserved, string suffix) {
+        var name = baseName;
+        while (reserved.Contains(name) || name is "db")
+            name += suffix;
+        return name;
+    }
 
     internal static (Entity Entity, Action Action)? FindAction(Domain domain, string actionName) {
         foreach (var entity in domain.Types.OfType<Entity>().OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {

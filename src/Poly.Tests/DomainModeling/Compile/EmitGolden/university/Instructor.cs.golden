@@ -92,7 +92,7 @@ internal class Instructor : IActionScoped
         this.CurrentStage = InstructorStage.Ready;
         return DomainResult.Success();
     }
-    internal static DomainResult<Instructor> Create(IStoragePort db, string? name = default, string? email = default)
+    internal static DomainResult<Instructor> Create(string name, string email, IStoragePort db)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -115,7 +115,7 @@ internal class Instructor : IActionScoped
             }
         }
     }
-    private static DomainResult<Instructor> __BodyOfCreate(string? name, string? email, IStoragePort db)
+    private static DomainResult<Instructor> __BodyOfCreate(string name, string email, IStoragePort db)
     {
         if (name == null)
         {

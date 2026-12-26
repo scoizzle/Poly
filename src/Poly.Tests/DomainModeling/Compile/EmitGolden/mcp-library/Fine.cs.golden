@@ -58,13 +58,13 @@ internal class Fine : IActionScoped
         this.CurrentStage = FineStage.Paid;
         return DomainResult.Success();
     }
-    internal static DomainResult<Fine> Create(long? amount = default, string? reason = default)
+    internal static DomainResult<Fine> Create(string reason, long? amount = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Fine.__BodyOfCreate(amount, reason);
+            var __result = Fine.__BodyOfCreate(reason, amount);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -81,7 +81,7 @@ internal class Fine : IActionScoped
             }
         }
     }
-    private static DomainResult<Fine> __BodyOfCreate(long? amount, string? reason)
+    private static DomainResult<Fine> __BodyOfCreate(string reason, long? amount)
     {
         var __amount = amount ?? 0L;
         if (__amount < 0L)

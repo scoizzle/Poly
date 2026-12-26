@@ -215,7 +215,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var context = new WorkspaceExecutionContext();
 
                     var quota = Must(QuotaMeter.Create(id: "q1"));
-                    var missing = quota.DelegateUsage(1);
+                    var missing = quota.DelegateUsage(1, null);
                     if (missing.IsSuccess || missing.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired quota did not fail MissingHandler";
 
@@ -226,16 +226,14 @@ public sealed class WorkspaceCodegenWave3Tests {
                     var deniedQuota = Must(QuotaMeter.Create(id: "q2"));
                     var deniedEntitlement = Must(Entitlement.Create(id: "e1", limit: 5, used: 5));
                     typeof(Entitlement).GetProperty("Used")!.GetSetMethod(true)!.Invoke(deniedEntitlement, new object[] { 8L });
-                    deniedQuota.BillingOperations = new BillingOperationsAdapter(context, deniedEntitlement);
-                    var denied = deniedQuota.DelegateUsage(1);
+                    var denied = deniedQuota.DelegateUsage(1, new BillingOperationsAdapter(context, deniedEntitlement));
                     if (denied.IsSuccess || denied.Error?.Kind != DomainFailureKind.Policy
                         || denied.Error?.ElementPath != "Entitlement.CheckUsage")
                         return $"provider denial wrong: {denied.Error?.Kind} {denied.Error?.ElementPath}";
 
                     var allowedQuota = Must(QuotaMeter.Create(id: "q3"));
-                    allowedQuota.BillingOperations = new BillingOperationsAdapter(
-                        context, Must(Entitlement.Create(id: "e2", limit: 10, used: 1)));
-                    var allowed = allowedQuota.DelegateUsage(2);
+                    var allowed = allowedQuota.DelegateUsage(2, new BillingOperationsAdapter(
+                        context, Must(Entitlement.Create(id: "e2", limit: 10, used: 1))));
                     if (!allowed.IsSuccess)
                         return $"provider success lost: {allowed.ErrorMessage}";
 
@@ -246,20 +244,19 @@ public sealed class WorkspaceCodegenWave3Tests {
 
                     var profile = Must(DeploymentProfile.Create(id: "d1"));
                     var plan = Must(CutoverPlan.Create(id: "c1", ready: false));
-                    profile.CutoverOperations = new CutoverOperationsAdapter(context, plan);
-                    var cutover = profile.AskCutover("slice");
+                    var cutover = profile.AskCutover("slice", new CutoverOperationsAdapter(context, plan));
                     if (cutover.IsSuccess || cutover.Error?.Kind != DomainFailureKind.Policy
                         || cutover.Error?.ElementPath != "CutoverPlan.CheckReady")
                         return $"cutover denial wrong: {cutover.Error?.Kind} {cutover.Error?.ElementPath}";
 
                     var workspace = Must(DecompositionWorkspace.Create(id: "w1"));
-                    workspace.LimitsOperations = new LimitsOperationsAdapter(
+                    var limits = new LimitsOperationsAdapter(
                         context, Must(ResourceLimits.Create(id: "l1", maxEntities: 2)));
-                    var caps = workspace.CheckLimits(5);
+                    var caps = workspace.CheckLimits(5, limits);
                     if (caps.IsSuccess || caps.Error?.Kind != DomainFailureKind.Policy
                         || caps.Error?.ElementPath != "ResourceLimits.CheckCaps")
                         return $"limits denial wrong: {caps.Error?.Kind} {caps.Error?.ElementPath}";
-                    var fits = workspace.CheckLimits(2);
+                    var fits = workspace.CheckLimits(2, limits);
                     if (!fits.IsSuccess)
                         return $"limits success lost: {fits.ErrorMessage}";
                     return "ok";
@@ -271,7 +268,8 @@ public sealed class WorkspaceCodegenWave3Tests {
 
         // The generated consumer calls the injected provider port, not a Success() stub.
         var quotaMeter = files["Mcp/QuotaMeter.cs"];
-        await Assert.That(quotaMeter).Contains("public IBillingOperations? BillingOperations { get; set; }");
+        await Assert.That(quotaMeter).DoesNotContain("BillingOperations { get; set; }");
+        await Assert.That(quotaMeter).Contains("IBillingOperations? billingOperations");
         await Assert.That(quotaMeter).Contains("__operations.CheckUsage(quantity)");
         await Assert.That(quotaMeter).Contains("DomainFailure.MissingHandler(");
         await Assert.That(quotaMeter).Contains("OperationContractResults.ToDomainFailure(");
@@ -317,16 +315,14 @@ public sealed class WorkspaceCodegenWave3Tests {
                 {
                     var proposal = Must(Proposal.Create(id: "p1"));
                     var failing = new Failing();
-                    proposal.AcceptedHandler = failing;
-                    var failed = proposal.Accept(new AcceptedPayload { Id = "p1" });
+                    var failed = proposal.Accept(new AcceptedPayload { Id = "p1" }, failing);
                     if (failed.IsSuccess || failed.ErrorMessage != "downstream unavailable" || failing.Calls != 1)
                         return $"failing handler was not propagated: calls={failing.Calls}";
                     if (proposal.Accepted || proposal.CurrentStage != ProposalStage.Open)
                         return $"producer was not rolled back: accepted={proposal.Accepted} stage={proposal.CurrentStage}";
 
                     var succeeding = new Succeeding();
-                    proposal.AcceptedHandler = succeeding;
-                    var retried = proposal.Accept(new AcceptedPayload { Id = "p1" });
+                    var retried = proposal.Accept(new AcceptedPayload { Id = "p1" }, succeeding);
                     if (!retried.IsSuccess || succeeding.Calls != 1 || !proposal.Accepted
                         || proposal.CurrentStage != ProposalStage.Done)
                         return "retry after rollback did not succeed once";
@@ -655,8 +651,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                         AlphaBindAlphaHandler = new AlphaBindAlphaEventHandler(alpha).Handle,
                         ZetaBindZetaHandler = new ZetaBindZetaEventHandler(zeta).Handle,
                     };
-                    dispatcher.AttachTo(pinger);
-                    var result = pinger.Ping("hello");
+                    var result = pinger.Ping("hello", dispatcher);
                     if (result.IsSuccess)
                         return "ping unexpectedly succeeded";
                     if (alpha.State != 0)
@@ -757,8 +752,7 @@ public sealed class WorkspaceCodegenWave3Tests {
                     {
                         MarkerConsumerBindSinkHandler = new MarkerConsumerBindSinkEventHandler(sink).Handle,
                     };
-                    dispatcher.AttachTo(tapper);
-                    var result = tapper.Tap("x");
+                    var result = tapper.Tap("x", dispatcher);
                     if (result.IsSuccess)
                         return "tap unexpectedly succeeded";
                     if (tapper.State != 0 || sink.State != 0)

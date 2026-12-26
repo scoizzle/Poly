@@ -127,7 +127,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
     public PolyResponse Workspace(
         [Description("create (default), list, or close")] string? op = null,
         [Description("Optional model name for create, e.g. \"Returns\".")] string? name = null,
-        [Description("Workspace handle to close when op=close.")] string? workspace = null) {
+        [Description("Workspace handle to close when op=close.")] string? workspace = null,
+        [Description("For create: a directory of *.poly documents compiled as a multi-domain workspace. The returned workspace handle can be passed to poly_simulate.")] string? path = null) {
         var action = string.IsNullOrWhiteSpace(op) ? "create" : op.Trim().ToLowerInvariant();
         if (action == "list") {
             var workspaces = store.ListSessions()
@@ -173,6 +174,39 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                 Next: ["poly_workspace"],
                 State: null,
                 ErrorCode: "UNKNOWN_OP");
+        }
+
+        if (!string.IsNullOrWhiteSpace(path)) {
+            var workspaceCreated = store.CreateWorkspace(path!);
+            if (workspaceCreated.State is not { } workspaceState) {
+                var findings = workspaceCreated.Diagnostics
+                    .Where(diagnostic => diagnostic.IsError)
+                    .Take(FindingCap)
+                    .Select(diagnostic => new PolyFinding(
+                        diagnostic.IsError ? "error" : "warning", diagnostic.Code, "", diagnostic.Message))
+                    .ToList();
+                return new PolyResponse(
+                    Ok: false,
+                    Summary: findings.Count == 0
+                        ? "Workspace could not be compiled."
+                        : $"Workspace rejected: {findings[0].Message}",
+                    Findings: findings,
+                    Data: new { diagnostics = workspaceCreated.Diagnostics.Count },
+                    Next: ["poly_workspace"],
+                    State: null,
+                    ErrorCode: "WORKSPACE_REJECTED");
+            }
+            return new PolyResponse(
+                Ok: true,
+                Summary: $"Workspace '{path}' compiled: {workspaceState.WorkspaceSimulator!.DomainIds.Count} domain(s) ({string.Join(", ", workspaceState.WorkspaceSimulator.DomainIds)}). Use poly_simulate with a domain on each step.",
+                Findings: [],
+                Data: new {
+                    workspace = workspaceCreated.SessionId,
+                    domains = workspaceState.WorkspaceSimulator.DomainIds,
+                    primary = workspaceState.Domain.Name,
+                },
+                Next: Next(workspaceCreated.SessionId, "poly_simulate"),
+                State: StateOf(workspaceCreated.SessionId));
         }
 
         var created = _session.CreateDomainSession(string.IsNullOrWhiteSpace(name) ? "Domain" : name);
@@ -625,12 +659,25 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         ["list"] = ["op", "entity"],
     };
 
+    private static readonly Dictionary<string, string[]> WorkspaceStepKeys = new(StringComparer.Ordinal) {
+        ["create"] = ["op", "domain", "entity", "properties", "as"],
+        ["link"] = ["op", "domain", "sourceInstanceId", "relationship", "targetInstanceId"],
+        ["unlink"] = ["op", "domain", "sourceInstanceId", "relationship", "targetInstanceId"],
+        ["invoke"] = ["op", "domain", "instanceId", "action", "args", "as"],
+        ["evaluate"] = ["op", "domain", "entity", "policy", "instanceId"],
+        ["get"] = ["op", "domain", "instanceId"],
+        ["list"] = ["op", "domain", "entity"],
+        ["drain"] = ["op", "domain"],
+        ["reset"] = ["op"],
+    };
+
     [McpServerTool(Name = "poly_simulate", Title = "Run a scenario", ReadOnly = false, Destructive = true, Idempotent = false, OpenWorld = false, UseStructuredContent = true, OutputSchemaType = typeof(PolyOutputSchema)), Description("Runs an ordered scenario against the model and returns one trace entry per step. steps is a JSON array of objects, or that array as its JSON text; every object carries op plus that op's own keys, and any other key is a failed step that names the valid ones: " +
         "create {entity, properties?, as?}; link {sourceInstanceId, relationship, targetInstanceId}; unlink (the same keys as link); " +
         "invoke {instanceId, action, args?, as?}; evaluate {entity, policy, instanceId}; get {instanceId}; list {entity?}. " +
         "properties and args are JSON objects of property and parameter values. An instanceId takes an instance id or an earlier step's as alias; a singular navigation in properties takes one too. " +
         "as on a create names the created instance; on an invoke it names the instance an action declared -> Entity returned, and any other action is a failed step that runs nothing. A failed step names nothing. " +
-        "A guard-blocked step is a failed step, not a failed call; earlier steps stay committed. reset=true clears the instances first; a poly_define clears them too.")]
+        "A guard-blocked step is a failed step, not a failed call; earlier steps stay committed. reset=true clears the instances first; a poly_define clears them too. " +
+        "For a workspace created with poly_workspace path, each step takes an optional domain (default the primary domain); create/invoke also enqueue and deliver contract events with trace entries for the event and each handler, drain {} delivers deferred outbox events, and autoDeliver=false defers delivery.")]
     public PolyResponse Simulate(
         [Description("Workspace handle from poly_workspace.")] string workspace,
         [Description("The steps: a JSON array, or that array as its JSON text - both run the same scenario. " +
@@ -639,7 +686,8 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             "e.g. {\"Name\":\"Grace\",\"account\":\"acme\"}; a required navigation must be given at create. " +
             "An invoke's entity-typed args value takes an instance id or an earlier step's alias the same way.")] JsonElement steps,
         [Description("Clear existing instances before running (default false).")] bool reset = false,
-        [Description("Stop at the first failed step (default true).")] bool stopOnError = true) {
+        [Description("Stop at the first failed step (default true).")] bool stopOnError = true,
+        [Description("Deliver producer event outbox entries immediately after the producing step (default true). false defers them to a drain step.")] bool autoDeliver = true) {
         if (!TryWorkspace(workspace, out var state))
             return WorkspaceRequired();
 
@@ -664,6 +712,11 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
         using var _ = document;
         if (document.RootElement.ValueKind != JsonValueKind.Array)
             return new PolyResponse(false, "steps must be a JSON array.", [], null, ["poly_simulate"], StateOf(workspace));
+
+        // Workspace simulation owns its multi-domain simulator and is serialized under the
+        // session's lock; reset applies inside that lock.
+        if (state.WorkspaceSimulator is { } workspaceSimulator)
+            return SimulateWorkspace(workspace, state, workspaceSimulator, document.RootElement, reset, stopOnError, autoDeliver);
 
         // Only mutate after the scenario is known to be well-formed; a rejected call
         // must not clear instances or bump the revision.
@@ -726,7 +779,7 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
                     "list" => _runtime.ListInstances(
                         workspace,
                         step.TryGetProperty("entity", out var entityValue) ? entityValue.GetString() : null),
-                    _ => new DomainToolResponse(false, $"Unknown step op '{op}'. Use create, link, unlink, invoke, evaluate, get, or list."),
+                    _ => new DomainToolResponse(false, $"Unknown step op '{op}'. Use create, link, unlink, invoke, evaluate, get, list, or drain."),
                 };
 
                 if (response.Success && alias is not null)
@@ -758,6 +811,222 @@ internal sealed class PolySurfaceTools(ISessionStore store, ILogger<PolySurfaceT
             Next: Next(workspace, "poly_check", "poly_inspect"),
             State: StateOf(workspace));
     }
+
+    private PolyResponse SimulateWorkspace(
+        string workspace,
+        McpSessionState state,
+        WorkspaceSimulator simulator,
+        JsonElement steps,
+        bool reset,
+        bool stopOnError,
+        bool autoDeliver) {
+        lock (state) {
+            if (reset)
+                simulator.Reset();
+            simulator.AutoDeliver = autoDeliver;
+            var primary = simulator.DomainIds[0];
+            var trace = new List<object>();
+            var aliases = new Dictionary<string, (string Domain, string InstanceId)>(StringComparer.Ordinal);
+            int? failedAt = null;
+            var inputIndex = 0;
+            foreach (var step in steps.EnumerateArray()) {
+                var currentStep = inputIndex++;
+                if (step.ValueKind != JsonValueKind.Object) {
+                    trace.Add(new { index = trace.Count, op = "", ok = false, summary = "Each step must be a JSON object.", data = (object?)null });
+                    failedAt ??= currentStep;
+                    if (stopOnError)
+                        break;
+                    continue;
+                }
+                var op = step.TryGetProperty("op", out var opValue) ? opValue.GetString() ?? "" : "";
+                if (WorkspaceStepKeys.TryGetValue(op, out var validKeys)) {
+                    var unknownKeys = step.EnumerateObject()
+                        .Select(property => property.Name)
+                        .Where(name => !validKeys.Contains(name, StringComparer.Ordinal))
+                        .ToList();
+                    if (unknownKeys.Count > 0) {
+                        trace.Add(new {
+                            index = trace.Count, op, ok = false,
+                            summary = $"Unknown key(s) {string.Join(", ", unknownKeys.Select(name => $"'{name}'"))} for op '{op}'. Valid keys: {string.Join(", ", validKeys)}.",
+                            data = (object?)null,
+                        });
+                        failedAt ??= currentStep;
+                        if (stopOnError)
+                            break;
+                        continue;
+                    }
+                }
+                var domain = step.TryGetProperty("domain", out var domainValue) && domainValue.ValueKind == JsonValueKind.String
+                    && !string.IsNullOrWhiteSpace(domainValue.GetString())
+                    ? domainValue.GetString()!
+                    : primary;
+                var alias = step.TryGetProperty("as", out var asValue) && asValue.GetString() is { Length: > 0 } named ? named : null;
+                WorkspaceSimStep? stepOutcome = null;
+                string message;
+                string? returnedId = null;
+                object? data = null;
+                var deliveries = new List<WorkspaceDeliveryTrace>();
+                var ok = false;
+                try {
+                    switch (op) {
+                        case "create": {
+                            var entity = Required(step, "entity");
+                            var properties = WorkspaceProperties(step, "properties");
+                            var created = simulator.Create(domain, entity, properties);
+                            stepOutcome = created;
+                            ok = created.Succeeded;
+                            returnedId = created.InstanceId;
+                            message = created.Message ?? "";
+                            if (ok && alias is not null && returnedId is not null)
+                                aliases[alias] = (domain, returnedId);
+                            data = WorkspaceStepData(created);
+                            break;
+                        }
+                        case "invoke": {
+                            var (resolvedDomain, instanceId) = ResolveWorkspaceInstance(step, "instanceId", domain, aliases);
+                            var action = Required(step, "action");
+                            var args = WorkspaceProperties(step, "args");
+                            var invoked = simulator.Invoke(resolvedDomain, instanceId, action, args);
+                            stepOutcome = invoked;
+                            ok = invoked.Succeeded;
+                            returnedId = invoked.InstanceId;
+                            message = invoked.Message ?? "";
+                            if (ok && alias is not null && returnedId is not null)
+                                aliases[alias] = (resolvedDomain, returnedId);
+                            data = WorkspaceStepData(invoked);
+                            deliveries.AddRange(invoked.Deliveries);
+                            break;
+                        }
+                        case "drain": {
+                            deliveries.AddRange(simulator.Drain());
+                            var failed = deliveries.Count(delivery => !delivery.Succeeded);
+                            ok = true;
+                            message = deliveries.Count == 0
+                                ? "No pending outbox events."
+                                : $"Delivered {deliveries.Count - failed} handler(s); {failed} failed.";
+                            data = new { deliveries, failed };
+                            break;
+                        }
+                        case "get": {
+                            var (resolvedDomain, instanceId) = ResolveWorkspaceInstance(step, "instanceId", domain, aliases);
+                            var snapshot = simulator.FindInstance(resolvedDomain, instanceId);
+                            if (snapshot is null) {
+                                message = $"Instance '{instanceId}' not found in domain '{resolvedDomain}'.";
+                            }
+                            else {
+                                ok = true;
+                                message = $"Instance '{instanceId}' of '{snapshot.EntityName}', stage: '{snapshot.Stage ?? "(none)"}'.";
+                                data = snapshot;
+                            }
+                            break;
+                        }
+                        case "list": {
+                            var entity = step.TryGetProperty("entity", out var entityValue) ? entityValue.GetString() : null;
+                            var instances = simulator.Instances(domain)
+                                .Where(instance => entity is null || string.Equals(instance.EntityName, entity, StringComparison.Ordinal))
+                                .ToList();
+                            ok = true;
+                            message = $"{instances.Count} instance(s) in domain '{domain}'.";
+                            data = new { instances };
+                            break;
+                        }
+                        case "reset": {
+                            simulator.Reset();
+                            aliases.Clear();
+                            ok = true;
+                            message = "Workspace simulation state cleared.";
+                            break;
+                        }
+                        default:
+                            message = $"Unknown or unsupported workspace step op '{op}'. Use create, invoke, drain, get, list, or reset.";
+                            break;
+                    }
+                }
+                catch (Exception ex) {
+                    ok = false;
+                    message = ex.Message;
+                }
+                trace.Add(new { index = trace.Count, op, ok, summary = message, data });
+                if (!ok) {
+                    failedAt ??= currentStep;
+                    if (stopOnError)
+                        break;
+                }
+                if (stepOutcome is { } outcome) {
+                    foreach (var outboxEvent in outcome.Events)
+                        trace.Add(WorkspaceEventTraceEntry(trace.Count, outboxEvent));
+                }
+                foreach (var delivery in deliveries)
+                    trace.Add(WorkspaceDeliveryTraceEntry(trace.Count, delivery));
+            }
+            return new PolyResponse(
+                Ok: true,
+                Summary: failedAt is null
+                    ? $"Workspace scenario ran: {trace.Count} trace entry(ies), all succeeded."
+                    : $"Workspace scenario ran: {trace.Count} trace entry(ies), failed at step {failedAt}.",
+                Findings: [],
+                Data: new { trace, count = trace.Count, failedAt, domains = simulator.DomainIds },
+                Next: Next(workspace, "poly_check", "poly_inspect"),
+                State: StateOf(workspace));
+        }
+    }
+
+    private static object WorkspaceStepData(WorkspaceSimStep step) => new {
+        domain = step.Domain,
+        instanceId = step.InstanceId,
+        events = step.Events,
+        deliveries = step.Deliveries,
+        failure = step.Failure,
+    };
+
+    private static object WorkspaceEventTraceEntry(int index, WorkspaceOutboxEvent outboxEvent) => new {
+        index,
+        op = "event",
+        ok = true,
+        summary = $"Event {outboxEvent.ProducerDomain}.{outboxEvent.EventName} enqueued (key {outboxEvent.IdempotencyKey}).",
+        data = outboxEvent,
+    };
+
+    private static object WorkspaceDeliveryTraceEntry(int index, WorkspaceDeliveryTrace delivery) => new {
+        index,
+        op = "deliver",
+        ok = delivery.Succeeded,
+        summary = delivery.Succeeded
+            ? $"Delivered {delivery.ProducerDomain}.{delivery.EventName} to {delivery.ConsumerDomain}.{delivery.HandlerAction}."
+            : $"Delivery of {delivery.ProducerDomain}.{delivery.EventName} to {delivery.ConsumerDomain}.{delivery.HandlerAction} failed: {delivery.Message}",
+        data = delivery,
+    };
+
+    private static (string Domain, string InstanceId) ResolveWorkspaceInstance(
+        JsonElement step, string name, string defaultDomain,
+        IReadOnlyDictionary<string, (string Domain, string InstanceId)> aliases) {
+        var raw = Required(step, name);
+        if (aliases.TryGetValue(raw, out var aliased))
+            return aliased;
+        return (defaultDomain, raw);
+    }
+
+    private static IReadOnlyDictionary<string, object?>? WorkspaceProperties(JsonElement step, string name) {
+        if (!step.TryGetProperty(name, out var value) || value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined)
+            return null;
+        if (value.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException($"Step key '{name}' must be a JSON object.");
+        return value.EnumerateObject().ToDictionary(
+            property => property.Name,
+            property => WorkspaceValue(property.Value),
+            StringComparer.Ordinal);
+    }
+
+    private static object? WorkspaceValue(JsonElement value) => value.ValueKind switch {
+        JsonValueKind.Object => value.EnumerateObject().ToDictionary(
+            property => property.Name, property => WorkspaceValue(property.Value), StringComparer.Ordinal),
+        JsonValueKind.Array => value.EnumerateArray().Select(WorkspaceValue).ToList(),
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.Number => value.TryGetInt64(out var integer) ? integer : value.GetDecimal(),
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        _ => null,
+    };
 
     // ── helpers ─────────────────────────────────────────────────
 

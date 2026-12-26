@@ -82,7 +82,8 @@ public sealed class ProjectOutput {
     /// compile emitted, or only <paramref name="files"/> when a caller picked artifacts.
     /// </summary>
     public static ProjectOutputPlan Plan(
-        CompileResult unit, string outDirectory, IReadOnlyList<OutputFile>? files = null) {
+        CompileResult unit, string outDirectory, IReadOnlyList<OutputFile>? files = null,
+        IReadOnlyList<string>? projectReferences = null) {
         ArgumentNullException.ThrowIfNull(unit);
         ArgumentException.ThrowIfNullOrWhiteSpace(outDirectory);
         if (!unit.Succeeded || unit.Session is not { } session)
@@ -106,7 +107,8 @@ public sealed class ProjectOutput {
             throw new ArgumentException($"'{misplaced.Name}' is not a plain file name.", nameof(files));
         string? projectFile = null;
         if (outputs.Any(output => output.Name.EndsWith(".cs", StringComparison.Ordinal))) {
-            var project = new OutputFile(ContributedFile.Type, $"{name}.csproj", CSharpHostDependencies.ProjectFile(session));
+            var project = new OutputFile(ContributedFile.Type, $"{name}.csproj",
+                CSharpHostDependencies.ProjectFile(session, projectReferences));
             outputs.Add(project);
             projectFile = Path.Combine(directory, project.Name);
         }

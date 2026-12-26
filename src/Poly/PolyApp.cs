@@ -134,11 +134,16 @@ internal static class PolyApp {
         }
 
         var units = new List<CompileResult>();
+        var workspaceUnits = new List<CompileResult>();
+        var workspaceInputCount = 0;
         PolyCompiler? compiler = null;
         foreach (var input in inputs) {
             if (input.Workspace) {
+                workspaceInputCount++;
                 var workspace = Options.CreateWorkspaceCompiler(options.Seed);
-                units.AddRange(workspace.Compile(input.Documents, options.Target).Documents);
+                var compiled = workspace.Compile(input.Documents, options.Target).Documents;
+                workspaceUnits.AddRange(compiled);
+                units.AddRange(compiled);
             }
             else {
                 compiler ??= Options.CreateCompiler(options.Seed);
@@ -149,15 +154,21 @@ internal static class PolyApp {
 
         var extra = new List<CompileDiagnostic>();
         var outputs = new List<ProjectOutput>();
+        WorkspaceOutput? workspaceOutput = null;
         if (options.Command == "build" && !units.Any(u => !u.Succeeded))
-            Plan(options, units, outputs, extra);
+            Plan(options, units, workspaceUnits, workspaceInputCount, outputs, extra, ref workspaceOutput);
 
         var allDiagnostics = units.SelectMany(u => u.Diagnostics).Concat(extra).ToList();
         var failed = allDiagnostics.Any(d => d.IsError) || (options.WarnAsError && allDiagnostics.Any(d => d.IsWarning));
-        if (failed)
+        if (failed) {
             outputs.Clear();
+            workspaceOutput = null;
+        }
         foreach (var output in outputs)
             output.Write();
+        workspaceOutput?.Write();
+        if (workspaceOutput is not null && options.Format != "json")
+            stdout.WriteLine($"poly: wrote {workspaceOutput.WrittenFiles.Count()} workspace file(s) to {workspaceOutput.Directory}: Contracts, Host and PolyWorkspace.slnx.");
         return Finish(options, units, extra, outputs, stdout, stderr);
     }
 
@@ -205,9 +216,13 @@ internal static class PolyApp {
     private static void Plan(
         Options options,
         IReadOnlyList<CompileResult> units,
+        IReadOnlyList<CompileResult> workspaceUnits,
+        int workspaceInputCount,
         List<ProjectOutput> outputs,
-        List<CompileDiagnostic> extra) {
+        List<CompileDiagnostic> extra,
+        ref WorkspaceOutput? workspaceOutput) {
         var owners = new Dictionary<string, string>(StringComparer.Ordinal);
+        var workspaceSet = workspaceUnits.ToHashSet();
         foreach (var unit in units) {
             IReadOnlyList<OutputFile>? files = null;
             if (options.Artifacts.Count > 0) {
@@ -220,7 +235,11 @@ internal static class PolyApp {
                     ? planned.Files
                     : throw new UnreachableException("Unreachable files outcome.");
             }
-            switch (ProjectOutput.Plan(unit, options.Out, files)) {
+            IReadOnlyList<string>? projectReferences = workspaceSet.Contains(unit)
+                && unit.Domain is { ImportedContracts.Count: > 0 }
+                ? ["../Contracts/Contracts.csproj"]
+                : null;
+            switch (ProjectOutput.Plan(unit, options.Out, files, projectReferences)) {
                 case ProjectOutputRefusal refusal:
                     extra.Add(Refused(unit.File, refusal.Message));
                     return;
@@ -235,6 +254,23 @@ internal static class PolyApp {
                     outputs.Add(output);
                     break;
             }
+        }
+        if (workspaceUnits.Count == 0 || workspaceInputCount != 1 || options.Artifacts.Count > 0)
+            return;
+        switch (WorkspaceOutput.Plan(workspaceUnits, options.Out)) {
+            case WorkspaceOutputRefusal refusal:
+                extra.Add(Refused(workspaceUnits[0].File, refusal.Message));
+                break;
+            case WorkspaceOutput planned:
+                foreach (var path in planned.WrittenFiles) {
+                    if (owners.TryGetValue(path, out var owner)) {
+                        extra.Add(Refused(workspaceUnits[0].File, $"workspace output and '{owner}' both write '{path}'."));
+                        return;
+                    }
+                    owners[path] = "<workspace>";
+                }
+                workspaceOutput = planned;
+                break;
         }
     }
 

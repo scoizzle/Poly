@@ -120,4 +120,132 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(unknownRun.Stdout).Contains("billing");
         await Assert.That(unknownRun.Stdout).Contains("http");
     }
+
+    private const string V13Authoring = """
+        domain Authoring
+
+        public value ProposalAcceptedPayload {
+          documentId: Text
+          revision: Number
+        }
+
+        public entity Proposal key(Id) {
+          Id: Text
+          Open: stage {
+            public action Accept (request: ProposalAcceptedPayload) {
+              transition to Accepted
+            }
+          }
+          Accepted: stage { }
+        }
+
+        ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
+        """;
+
+    private const string V13Realtime = """
+        domain Realtime
+        uses authoring
+
+        DocumentFeed: entity {
+          Id: Text
+          Revision: Number default(0)
+          Accepted: action (request: ProposalAcceptedPayload) {
+            assign Revision to 7
+          }
+        }
+
+        ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request
+        """;
+
+    private const string V13Billing = """
+        domain Billing
+
+        public enum Meter { Documents, Writes }
+
+        public value UsageCharge {
+          Meter: Meter
+          Quantity: Number
+        }
+
+        public entity Entitlement key(Id) {
+          Id: Text
+          Limit: Number
+          public action View (request: UsageCharge) {
+          }
+        }
+        """;
+
+    private const string V13Mcp = """
+        domain Mcp
+        uses billing
+
+        Quota: entity {
+          Id: Text
+          LastLimit: Number default(0)
+          Check: action (request: UsageCharge) {
+            assign LastLimit to 5
+          }
+        }
+
+        View: bind Billing View to Check request
+        """;
+
+    [Test]
+    public async Task Build_DirectoryWorkspace_EventAndQuerySeams_BuildsCleanWorkspaceSolution() {
+        var directory = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(directory, "authoring.poly"), V13Authoring);
+        await File.WriteAllTextAsync(Path.Combine(directory, "realtime.poly"), V13Realtime);
+        await File.WriteAllTextAsync(Path.Combine(directory, "billing.poly"), V13Billing);
+        await File.WriteAllTextAsync(Path.Combine(directory, "mcp.poly"), V13Mcp);
+        var output = Path.Combine(directory, "out");
+
+        var check = await Poly("check", directory, "--warn-as-error");
+        await Assert.That(check.ExitCode).IsEqualTo(0).Because(check.Stdout + check.Stderr);
+        var build = await Poly("build", directory, "--out", output);
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+        await Assert.That(File.Exists(Path.Combine(output, "PolyWorkspace.slnx"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(output, "Contracts", "Contracts.csproj"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(output, "Host", "Host.csproj"))).IsTrue();
+        var host = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceHost.cs"));
+        await Assert.That(host).Contains("ObserveProposalAcceptedEventHandler");
+        await Assert.That(host).Contains("McpBillingOperationAdapter");
+
+        await EmittedProjectTests.SdkBuild(output);
+    }
+
+    [Test]
+    public async Task Build_DirectoryWorkspace_LowercaseOwnerDecimalTypes_BuildsCleanly() {
+        const string billing = """
+            domain billing
+            public value Money {
+              Amount: Decimal
+              At: Date
+              Ref: Uuid
+            }
+            public entity Ledger key(Id) {
+              Id: Text
+              public action Charge (request: Money) { }
+            }
+            """;
+        const string mcp = """
+            domain mcp
+            uses billing
+            Wallet: entity {
+              Id: Text
+              Last: Text default("")
+              Check: action (request: Money) {
+                assign Last to "ok"
+              }
+            }
+            Charge: bind Billing Charge to Check request
+            """;
+        var directory = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(directory, "billing.poly"), billing);
+        await File.WriteAllTextAsync(Path.Combine(directory, "mcp.poly"), mcp);
+        var output = Path.Combine(directory, "out");
+        var build = await Poly("build", directory, "--out", output);
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+
+        await EmittedProjectTests.SdkBuild(output);
+    }
 }

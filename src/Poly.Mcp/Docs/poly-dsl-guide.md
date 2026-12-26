@@ -356,6 +356,23 @@ A public action with no mutating effects exports as a read-only query operation;
 producer operation is refused (`DMCON021`). Sibling entities are never merged
 into the consumer's `Domain.Types` or generated `DbContext`.
 
+A contract-surface event is declared beside the entities, not inside an action body:
+`ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted` (stage entry) or
+`UsageRecorded: event UsageRecordedPayload on Ledger.RecordKeyedUsage` (action completion).
+It is validated in the shared `ContractIntegrationAnalyzer` pass: the observable must resolve to one
+public action or stage of a public entity (`DMCON022`), the payload must be a public closed value
+type whose fields are primitives, enums or public value types — never another domain's entity
+(`DMCON023`), and the event name shares the exported endpoint namespace with public actions
+(`DMCON024`). It projects to the producer's existing `ImportedContract` surface as a
+`ContractEndpoint(Event, Outbound)` with its observable metadata covered by
+`ContractSurfaceFingerprint`; no `publish` effect is added to any action or stage and there is no
+domain event bus. A consumer binds a local handler action with the existing `bind`
+(`ObserveProposalAccepted: bind Authoring ProposalAccepted to Accepted request`); the handler's
+parameter type must accept the event payload, and the binding fact records endpoint kind `Event`.
+Delivery is host-mediated after commit: a producer completion enqueues an outbox intent (identity =
+producer domain + event + producer key + revision), and each bound handler runs in the consumer
+domain with its own guards/atomicity. A failed handler never rolls back the producer.
+
 A `bind` attaches the parent action to the endpoint. A library loaded by `uses` may
 contribute the endpoint's implementation AST; Lower **splices** it at the bind: the
 body's leading statements run, its final `return <DomainResult>;` becomes the call
@@ -571,7 +588,7 @@ reference onto the element IRI.
 
 ### Export order and `uses`
 
-`export_dsl` prints declarations in the order they were authored. Top-level declarations are grouped by kind (enums, value types, entities, functions, contracts, bindings), each kind in model order. Entity members (properties, navigations, stages, actions, policies) print in authored order, with subscriptions last. Members added through incremental MCP tools print after the authored ones. A `uses` line is printed only when the domain's library list differs from the implicit set (`storage`, `persistence`, in that order) or a `uses <id> <version>` pin is present, so a document that listed no `uses` exports without one. Export drops `uses temporal`; reading re-supplies it.
+`export_dsl` prints declarations in the order they were authored. Top-level declarations are grouped by kind (enums, value types, entities, functions, contract events, contracts, bindings), each kind in model order. Entity members (properties, navigations, stages, actions, policies) print in authored order, with subscriptions last. Members added through incremental MCP tools print after the authored ones. A `uses` line is printed only when the domain's library list differs from the implicit set (`storage`, `persistence`, in that order) or a `uses <id> <version>` pin is present, so a document that listed no `uses` exports without one. Export drops `uses temporal`; reading re-supplies it.
 
 Two consequences of the `uses` rule. First, a document that spells exactly the implicit set (`uses storage` then `uses persistence`) exports without those lines: the model is equal, the text is not. Second, an export without `uses` is not self-describing: applying it into a session that already holds other libraries keeps them (for example `uses http`), and `poly build --seed language` loads no libraries (`--seed authoring` is an alias for the implicit set). Write the `uses` lines you need into the document. This is an interim rule until the implicit set stops being recorded in the library list.
 
@@ -2035,7 +2052,9 @@ because persistence is implicit.)
 `project` takes `out`, an absolute directory, and writes `<out>/<Domain>/`: the C#, the DbContext,
 the HTTP host when the document lists `uses http`, and the project file. The files are byte for byte
 what `poly build` writes for the same text. Only this format writes a host; checking, simulating and
-every other export use the model alone. It answers `directory`, `files`, `removed`, `hasHost` and
+every other export use the model alone.
+
+It answers `directory`, `files`, `removed`, `hasHost` and
 `command` (`dotnet run …`, or `dotnet build …` for a document with no host, which is a library
 project). It leaves the model, its revision and its live instances as they were, and
 `poly_workspace(op:"close")` does not remove the directory. A refusal is `ok:false` with an
@@ -2045,6 +2064,15 @@ project). It leaves the model, its revision and its live instances as they were,
 directory's `poly-build.manifest` is not one a build wrote) and `PROJECT_UNAVAILABLE` (the host
 process supplies no product catalog), all of which write nothing, and `PROJECT_WRITE_FAILED` (the
 file system refused; the directory may be incomplete).
+
+For a **directory workspace**, `poly build <dir> --out <out>` writes the per-domain projects above
+plus `<out>/Contracts/` (one namespace `Poly.Generated.<Owner>` per contract owner carrying exported
+enums, value/event payload records, `<Entity>Ref` records and operation ports),
+`<out>/Host/` (a composition library referencing every domain project with typed outbox,
+event-handler and operation adapter wiring) and `<out>/PolyWorkspace.slnx`. A consumer domain
+project references `../Contracts/Contracts.csproj`; a producer does not, and no project references
+another domain's project, entities or DbContext. `poly simulate <dir> --steps <json>` runs the
+deterministic multi-domain simulator from the CLI (see section 15).
 
 The written project targets `net11.0`, is a web project when the domain has an HTTP host
 (`Program.cs`), and references the packages the loaded libraries declare — `Microsoft.EntityFrameworkCore.Sqlite` and
@@ -2703,6 +2731,22 @@ key and runs a different scenario.
 | `evaluate` | `entity`, `policy`, `instanceId` | — |
 | `get` | `instanceId` | — |
 | `list` | — | `entity` (filter to one entity) |
+| `drain` | — | `domain` (workspace) — delivers deferred outbox events |
+
+For a workspace opened from a directory (`poly_workspace(path: ...)` in MCP, or `poly simulate <dir>`
+in the CLI), every step also accepts an optional `domain` (defaults to the primary domain), and
+`create`/`invoke`/`get`/`list` target that domain's instance map. A successful producer action or
+stage entry observed by a declared contract event enqueues an outbox intent after the producer run
+commits; `poly_simulate`'s `autoDeliver` (default true) delivers it immediately in deterministic
+consumer/binding order and the trace shows the producing step, each `event` entry (name, payload,
+idempotency key) and each `deliver` handler step or failure. `autoDeliver: false` (CLI `--defer`)
+queues events until a `drain` step. A failed handler is a failed delivery trace and never rolls back
+the producer. Each event is delivered to every existing instance of the consumer entity that owns
+the bound handler action, in creation order; the handler action runs once per instance. Ordering,
+event ids and idempotency keys are deterministic (executor-created instance ids remain process-local
+GUIDs). A bind to a read-only operation endpoint dispatches to the producer domain's lowered
+action on the same simulator, translating producer failure kind, path and guard without running the
+consumer local body; a successful producer call then runs the consumer body.
 
 An `instanceId`, `sourceInstanceId` or `targetInstanceId` takes a 32-hex instance id from an earlier
 step, or the `as` alias an earlier `create` or `invoke` gave that instance:

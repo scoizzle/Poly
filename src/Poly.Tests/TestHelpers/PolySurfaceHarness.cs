@@ -235,8 +235,8 @@ internal sealed class PolySurfaceHarness {
 
     public HarnessResult Guide(string? topic = null) => Decode(_surface.Guide(topic));
 
-    public HarnessResult Workspace(string? op = null, string? name = null, string? workspace = null) =>
-        Decode(_surface.Workspace(op, name, workspace));
+    public HarnessResult Workspace(string? op = null, string? name = null, string? workspace = null, string? path = null) =>
+        Decode(_surface.Workspace(op, name, workspace, path));
 
     public HarnessResult Define(string workspace, string? poly = null, bool apply = true, string? edit = null) =>
         Decode(_surface.Define(workspace, poly, apply, edit));
@@ -261,8 +261,8 @@ internal sealed class PolySurfaceHarness {
         Decode(_surface.Export(workspace, format, inline, directory));
 
     /// <remarks>Assert a step through <c>Step(i).Ok</c>; <c>Success</c> only means the scenario ran, not that every step did.</remarks>
-    public HarnessResult Simulate(string workspace, string steps, bool reset = false, bool stopOnError = true) =>
-        Decode(_surface.Simulate(workspace, JsonSerializer.SerializeToElement(steps), reset, stopOnError));
+    public HarnessResult Simulate(string workspace, string steps, bool reset = false, bool stopOnError = true, bool autoDeliver = true) =>
+        Decode(_surface.Simulate(workspace, JsonSerializer.SerializeToElement(steps), reset, stopOnError, autoDeliver));
 
     /// <remarks>Assert a step through <c>Step(i).Ok</c>; <c>Success</c> only means the scenario ran, not that every step did.</remarks>
     public HarnessResult Simulate(string workspace, params SimStep[] steps) =>

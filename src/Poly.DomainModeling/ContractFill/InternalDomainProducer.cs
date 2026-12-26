@@ -154,12 +154,57 @@ public sealed class InternalDomainProducer {
                     SourceName = representative.Name,
                     Preconditions = preconditions,
                     IsReadOnlyQuery = IsReadOnly(representative.Effects),
+                    TargetEntity = entity.Name,
                 });
             }
         }
 
+        var publicEntities = source.Types.OfType<Entity>()
+            .Where(e => e.Visibility == Visibility.Public)
+            .Select(e => e.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        AddEventEndpoints(source, endpoints, publicEntities);
         FailOnDuplicateEndpointNames(endpoints);
         return endpoints;
+    }
+
+    /// <summary>
+    /// Projects each declared contract-surface event to an outbound event endpoint carrying the
+    /// producer observable. Event payload types join the exported surface through the normal
+    /// endpoint payload walk. A declaration that cannot resolve fails closed (analysis rejects it
+    /// first; this guard keeps a direct producer call from exporting a wrong shape).
+    /// </summary>
+    private static void AddEventEndpoints(
+        Domain source,
+        List<ContractEndpoint> endpoints,
+        IReadOnlySet<string> publicEntities) {
+        foreach (var declaration in source.ContractEvents) {
+            if (!publicEntities.Contains(declaration.EntityName)) {
+                throw new InvalidOperationException(
+                    $"Cannot project contract event '{declaration.Name}': observable entity '{declaration.EntityName}' is not public.");
+            }
+            var observable = ContractEventDeclaration.Resolve(source, declaration);
+            if (observable is not { } resolved) {
+                throw new InvalidOperationException(
+                    $"Cannot project contract event '{declaration.Name}': observable '{declaration.EntityName}.{declaration.ObservableName}' is missing or ambiguous.");
+            }
+            if (resolved.Kind == ContractEventObservableKind.Action && resolved.Action?.Visibility != Visibility.Public) {
+                throw new InvalidOperationException(
+                    $"Cannot project contract event '{declaration.Name}': observable action '{declaration.EntityName}.{declaration.ObservableName}' is not public.");
+            }
+            endpoints.Add(new ContractEndpoint(
+                declaration.Name,
+                ContractEndpointKind.Event,
+                ContractEndpointDirection.Outbound,
+                new DomainTypeReference(declaration.PayloadTypeName)) {
+                SourceName = declaration.Name,
+                IsReadOnlyQuery = true,
+                TargetEntity = declaration.EntityName,
+                ObservableKind = resolved.Kind,
+                ObservableEntity = declaration.EntityName,
+                ObservableName = declaration.ObservableName,
+            });
+        }
     }
 
     /// <summary>

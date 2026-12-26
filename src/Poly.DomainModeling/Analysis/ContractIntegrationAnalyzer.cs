@@ -58,21 +58,111 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             ValidateBinding(context, domain, binding);
         }
 
+        ValidateContractEvents(context, domain);
         ValidatePublicSurface(context, domain);
     }
 
     /// <summary>
-    /// An exported signature must be closed (decision 12, #417): a public action's parameter
-    /// and result types and a public value type's field types may not name a type internal to
-    /// this domain. A public action must also be reachable through public (#418): its owning
-    /// entity must be public, because a public entity exports its name and its public actions.
-    /// A public entity may navigate to an internal entity (L-22b): the navigation prints <c>internal</c> and the
-    /// pack maps it explicitly, a many-to-many as an EF skip navigation (L-22d). Still an error
-    /// (<see cref="ValidatePublicEntityInternalTargets"/>): an entity-typed property.
-    /// Not checked: a public entity's properties (decision 13 exports its name and
-    /// public actions only), an imported contract's ACL value types (that contract's surface),
-    /// primitives, and enums (no visibility mark; #418 gives them a digest entry).
+    /// #1518 v1.3: a contract-surface event declaration is validated in the shared analysis pass:
+    /// its observable must exist on a public producer entity and be a unique public action or stage;
+    /// its observable must be public; its payload must be a public closed value type and its name
+    /// must not collide with another event or a public action endpoint. No effect is added anywhere.
     /// </summary>
+    private static void ValidateContractEvents(AnalysisContext context, Domain domain) {
+        var declared = new HashSet<string>(StringComparer.Ordinal);
+        var publicActionNames = domain.Types.OfType<Entity>()
+            .Where(entity => entity.Visibility == Visibility.Public)
+            .SelectMany(entity => entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions)))
+            .Where(action => action.Visibility == Visibility.Public)
+            .Select(action => action.Name)
+            .ToHashSet(StringComparer.Ordinal);
+
+        foreach (var declaration in domain.ContractEvents) {
+            if (!declared.Add(declaration.Name) || publicActionNames.Contains(declaration.Name)) {
+                context.ReportError(
+                    declaration,
+                    $"Contract event '{declaration.Name}' duplicates another exported endpoint name on domain '{domain.Name}'. Event names share the contract endpoint namespace with public action operations.",
+                    DomainModelDiagnosticCodes.ContractEventDuplicate);
+            }
+
+            var resolved = ContractEventDeclaration.Resolve(domain, declaration);
+            if (resolved is not { } target) {
+                context.ReportError(
+                    declaration,
+                    $"Contract event '{declaration.Name}' observable '{declaration.EntityName}.{declaration.ObservableName}' does not resolve to one stage or action on a public entity.",
+                    DomainModelDiagnosticCodes.ContractEventObservable);
+            }
+            else {
+                if (target.Entity.Visibility != Visibility.Public) {
+                    context.ReportError(
+                        declaration,
+                        $"Contract event '{declaration.Name}' observable entity '{target.Entity.Name}' is internal. Mark the entity public to export an event on it.",
+                        DomainModelDiagnosticCodes.ContractEventObservable);
+                }
+                if (target.Kind == ContractEventObservableKind.Action
+                    && target.Action?.Visibility != Visibility.Public) {
+                    context.ReportError(
+                        declaration,
+                        $"Contract event '{declaration.Name}' observable action '{target.Entity.Name}.{declaration.ObservableName}' is internal. Mark the action public to observe its completion.",
+                        DomainModelDiagnosticCodes.ContractEventObservable);
+                }
+            }
+
+            var valueType = domain.Types.OfType<ValueType>().FirstOrDefault(type =>
+                string.Equals(type.Name, declaration.PayloadTypeName, StringComparison.Ordinal));
+            if (valueType is null || valueType.Visibility != Visibility.Public) {
+                context.ReportError(
+                    declaration,
+                    $"Contract event '{declaration.Name}' payload type '{declaration.PayloadTypeName}' is not a public value type on domain '{domain.Name}'. Event payloads are producer-owned public value types.",
+                    DomainModelDiagnosticCodes.ContractEventPayload);
+                continue;
+            }
+
+            var visited = new HashSet<string>(StringComparer.Ordinal) {
+                valueType.Name,
+            };
+            ValidateEventPayloadFields(context, domain, declaration, valueType, visited);
+        }
+    }
+
+    private static void ValidateEventPayloadFields(
+        AnalysisContext context,
+        Domain domain,
+        ContractEventDeclaration declaration,
+        ValueType valueType,
+        HashSet<string> visited) {
+        foreach (var property in valueType.Properties) {
+            var typeName = property.Type.TypeName;
+            if (IsPrimitiveSurfaceType(typeName))
+                continue;
+            if (domain.Types.OfType<EnumType>().Any(type => string.Equals(type.Name, typeName, StringComparison.Ordinal)))
+                continue;
+            var local = domain.Types.OfType<ValueType>().FirstOrDefault(type =>
+                string.Equals(type.Name, typeName, StringComparison.Ordinal));
+            if (local is not null) {
+                if (local.Visibility != Visibility.Public) {
+                    context.ReportError(
+                        declaration,
+                        $"Contract event '{declaration.Name}' payload '{valueType.Name}' property '{property.Name}' names internal value type '{local.Name}'. Event payloads are public and closed.",
+                        DomainModelDiagnosticCodes.ContractEventPayload);
+                    continue;
+                }
+                if (visited.Add(local.Name))
+                    ValidateEventPayloadFields(context, domain, declaration, local, visited);
+                continue;
+            }
+            context.ReportError(
+                declaration,
+                $"Contract event '{declaration.Name}' payload '{valueType.Name}' property '{property.Name}' names type '{typeName}', which is not a primitive, enum, or public value type of domain '{domain.Name}'. Event payloads may not carry entities or another domain's types.",
+                DomainModelDiagnosticCodes.ContractEventPayload);
+        }
+    }
+
+    private static bool IsPrimitiveSurfaceType(string typeName) => typeName is
+        "Text" or "String" or "Number" or "Int" or "Int32" or "Int64" or "Boolean" or "Bool"
+        or "Decimal" or "Float" or "Float32" or "Float64" or "Double" or "Uuid" or "Guid"
+        or "Date" or "Time" or "DateTime" or "Timestamp" or "Duration" or "TimeSpan" or "Binary";
+
     private static void ValidatePublicSurface(AnalysisContext context, Domain domain) {
         foreach (var valueType in domain.Types.OfType<ValueType>()) {
             if (valueType.Visibility != Visibility.Public)
@@ -218,6 +308,7 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
     /// </summary>
     private static bool IsDeclaredInDomain(Domain domain, DomainType type) =>
         domain.Types.Any(candidate => ReferenceEquals(candidate, type));
+
 
     private static void ReportTypeNameClashes(AnalysisContext context, Domain domain) {
         var seen = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -650,6 +741,8 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
         ImportedContract? contract,
         ContractBindingStatus status,
         string? endpoint) {
+        var resolved = contract?.Endpoints.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, endpoint, StringComparison.Ordinal));
         context.SetMetadata(binding, new ContractBindingMetadata(
             contract?.UsesId,
             contract?.Name ?? binding.ContractName,
@@ -660,7 +753,10 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
             endpoint,
             binding.ActionName,
             binding.LocalParameterName,
-            status));
+            status) {
+            EndpointKind = resolved?.Kind ?? ContractEndpointKind.Operation,
+            EndpointDirection = resolved?.Direction ?? ContractEndpointDirection.Outbound,
+        });
     }
 
     private static string PinSuffix(ImportedContract contract) =>

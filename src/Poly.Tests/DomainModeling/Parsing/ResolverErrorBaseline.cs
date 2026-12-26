@@ -116,6 +116,8 @@ internal static class ResolverErrorBaseline {
         ("Stages:ParseStage#17", "LoopExit", "the stage-body loop exits only on `}`"),
         ("Stages:ParseSubscription#6", "LoopExit", "the effect loop exits only on `}`"),
         ("Stages:ParseEntitySubscription#6", "LoopExit", "the effect loop exits only on `}`"),
+        ("TopLevel:ParseContractEvent#1", "RowGuard", "TryParseNamedTopLevel matches `Identifier Colon` before calling ParseContractEvent"),
+        ("TopLevel:ParseContractEvent#2", "RowGuard", "TryParseNamedTopLevel matches `Identifier Colon` before calling ParseContractEvent"),
         ("TopLevel:VisibilityOf#1", "DefaultArm", "the visibility rule has one pattern, `public`"),
         ("TopLevel:FoldMarkedTop#1", "DefaultArm", "the marked-top rule has three patterns, `entity`, `value` and `enum`, and each has an arm"),
         ("TopLevel:ParseEnumType#1", "RowGuard", "top/enum matched `Identifier Colon Enum`"),

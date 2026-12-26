@@ -124,6 +124,11 @@ public sealed partial class DomainDslPrinter {
 
         // A contract seeded by `uses <id>` is the export-package reference, already printed
         // on the uses line; only body-authored blocks print here.
+        foreach (var declaration in domain.ContractEvents) {
+            PrintContractEvent(declaration);
+            _sb.AppendLine();
+        }
+
         foreach (var contract in domain.ImportedContracts
                      .Where(c => c.UsesId is null || !domain.Extensions.Contains(c.UsesId, StringComparer.Ordinal))) {
             PrintContract(contract);

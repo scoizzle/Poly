@@ -9,10 +9,10 @@ public class PolyCommandTests {
         var names = root.Subcommands.Select(command => command.Name).Order(StringComparer.Ordinal).ToArray();
 
         await Assert.That(names).IsEquivalentTo(new[] {
-            "analyze", "build", "check", "conversions", "dead", "eval", "graph", "lsp", "mcp", "outline", "refs",
+            "analyze", "build", "check", "conversions", "dead", "eval", "graph", "lsp", "mcp", "outline", "refs", "simulate",
         });
         await Assert.That(names.SequenceEqual([
-            "analyze", "build", "check", "conversions", "dead", "eval", "graph", "lsp", "mcp", "outline", "refs",
+            "analyze", "build", "check", "conversions", "dead", "eval", "graph", "lsp", "mcp", "outline", "refs", "simulate",
         ])).IsTrue();
     }
 
@@ -29,6 +29,7 @@ public class PolyCommandTests {
             ["graph", "--help"],
             ["outline", "--help"],
             ["refs", "--help"],
+            ["simulate", "--help"],
             ["lsp", "--help"],
             ["mcp", "--help"],
         ];

@@ -62,6 +62,17 @@ public sealed partial class DomainDslPrinter {
         _sb.AppendLine("}");
     }
 
+    private void PrintContractEvent(ContractEventDeclaration declaration) {
+        _sb.Append(declaration.Name);
+        _sb.Append(": event ");
+        _sb.Append(declaration.PayloadTypeName);
+        _sb.Append(" on ");
+        _sb.Append(declaration.EntityName);
+        _sb.Append('.');
+        _sb.Append(declaration.ObservableName);
+        _sb.AppendLine();
+    }
+
     private void PrintBinding(ContractBinding binding) {
         _sb.Append(binding.Name);
         _sb.Append(": bind ");

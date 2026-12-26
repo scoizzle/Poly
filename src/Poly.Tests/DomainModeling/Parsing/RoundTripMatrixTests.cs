@@ -53,7 +53,7 @@ internal enum SkipReason {
 /// </summary>
 public sealed class RoundTripMatrixTests {
     /// <summary>Ratchet on the skips. Raising it is a visible edit; the skips are listed in <see cref="Skips"/>.</summary>
-    internal const int MaxSkips = 11;
+    internal const int MaxSkips = 13;
 
     /// <summary>Ratchet on the expected-failure cells. It can only go down; G-36 deletes the table and asserts it empty.</summary>
     internal const int MaxExpectedFailureCells = 119;
@@ -192,6 +192,8 @@ public sealed class RoundTripMatrixTests {
         ["Effect.CompositeEffect"] = SkipReason.Flattened,
         ["Constraint.RequiredConstraint"] = SkipReason.AnalysisOnly,
         ["Constraint.RelationalConstraint"] = SkipReason.AnalysisOnly,
+        ["ContractEventObservableKind.Action"] = SkipReason.AnalysisOnly,
+        ["ContractEventObservableKind.Stage"] = SkipReason.AnalysisOnly,
     };
 
     /// <summary>Every member the DSL can have a cell for: enum members, effect kinds, constraint kinds and annotation keywords.</summary>

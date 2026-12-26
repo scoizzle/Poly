@@ -695,3 +695,16 @@ E	ladder:Constraints:ParseConstraint#11/Constraints:ParseConstraint#12	Constrain
 E	ladder:Constraints:ParseConstraint#12/Constraints:ParseConstraint#13	Constraints:ParseConstraint#12	Constraints:ParseConstraint#13	domain A\nX: entity {\n  N: Text prefixed(""\n}	GrammarException @4:1 off=-1 len=0 :: Expected RParen, got '}' (RBrace)
 R	ladder:Constraints:ParseConstraint#11/Constraints:ParseConstraint#12	domain A\nX: entity {\n  N: Text prefixed("p_"\n}	GrammarException @4:1 off=-1 len=0 :: Expected RParen, got '}' (RBrace)
 R	ladder:Constraints:ParseConstraint#12/Constraints:ParseConstraint#13	domain A\nX: entity {\n  N: Text prefixed("")\n}	GrammarException @4:1 off=-1 len=0 :: prefixed("") requires a non-empty prefix.
+E	site:TopLevel:ParseContractEvent#3	TopLevel:ParseContractEvent#3	-	domain A\nNote: event Payload on	GrammarException @2:23 off=-1 len=0 :: Expected observable entity, got ''
+E	site:TopLevel:ParseContractEvent#4	TopLevel:ParseContractEvent#4	-	domain A\nNote: event Payload on E	GrammarException @2:25 off=-1 len=0 :: Expected Dot, got '' (EndOfFile)
+E	site:TopLevel:ParseContractEvent#5	TopLevel:ParseContractEvent#5	-	domain A\nNote: event Payload on E.	GrammarException @2:26 off=-1 len=0 :: Expected observable stage or action, got ''
+E	off:EI:observable entity:eof	TopLevel:ParseContractEvent#3	-	domain A\nNote: event Payload on	GrammarException @2:23 off=-1 len=0 :: Expected observable entity, got ''
+E	off:EI:observable stage or action:eof	TopLevel:ParseContractEvent#5	-	domain A\nNote: event Payload on E.	GrammarException @2:26 off=-1 len=0 :: Expected observable stage or action, got ''
+E	off:EI:observable entity:kw	TopLevel:ParseContractEvent#3	-	domain A\nNote: event Payload on when	GrammarException @2:24 off=-1 len=0 :: Expected observable entity, got 'when'
+E	off:EI:observable stage or action:kw	TopLevel:ParseContractEvent#5	-	domain A\nNote: event Payload on E.when	GrammarException @2:26 off=-1 len=0 :: Expected observable stage or action, got 'when'
+E	off:EI:observable entity:str	TopLevel:ParseContractEvent#3	-	domain A\nNote: event Payload on "s"	GrammarException @2:24 off=-1 len=0 :: Expected observable entity, got 's'
+E	off:EI:observable stage or action:str	TopLevel:ParseContractEvent#5	-	domain A\nNote: event Payload on E."s"	GrammarException @2:26 off=-1 len=0 :: Expected observable stage or action, got 's'
+E	ladder:TopLevel:ParseContractEvent#3/TopLevel:ParseContractEvent#4	TopLevel:ParseContractEvent#3	TopLevel:ParseContractEvent#4	domain A\nNote: event Payload on	GrammarException @2:23 off=-1 len=0 :: Expected observable entity, got ''
+R	ladder:TopLevel:ParseContractEvent#3/TopLevel:ParseContractEvent#4	domain A\nNote: event Payload on E	GrammarException @2:25 off=-1 len=0 :: Expected Dot, got '' (EndOfFile)
+E	ladder:TopLevel:ParseContractEvent#4/TopLevel:ParseContractEvent#5	TopLevel:ParseContractEvent#4	TopLevel:ParseContractEvent#5	domain A\nNote: event Payload on E	GrammarException @2:25 off=-1 len=0 :: Expected Dot, got '' (EndOfFile)
+R	ladder:TopLevel:ParseContractEvent#4/TopLevel:ParseContractEvent#5	domain A\nNote: event Payload on E.	GrammarException @2:26 off=-1 len=0 :: Expected observable stage or action, got ''

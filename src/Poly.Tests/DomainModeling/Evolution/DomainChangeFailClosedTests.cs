@@ -68,6 +68,7 @@ public class DomainChangeFailClosedTests {
         typeof(AddFunctionChange),
         typeof(AddImportedContractChange),
         typeof(AddContractBindingChange),
+        typeof(AddContractEventDeclarationChange),
     ];
 
     private static IReadOnlyList<(string Name, DomainChange Change)> MissingChildTargetChanges() {
@@ -172,6 +173,7 @@ public class DomainChangeFailClosedTests {
             ("RemoveStageSubscriptionChange", new RemoveStageSubscriptionChange(missing, "Missing", subscription)),
             ("AddEntitySubscriptionChange", new AddEntitySubscriptionChange(missing, subscription)),
             ("SetEntityMemberOrderChange", new SetEntityMemberOrderChange(missing, [])),
+            ("RemoveContractEventDeclarationChange", new RemoveContractEventDeclarationChange(missing)),
         ];
     }
 }

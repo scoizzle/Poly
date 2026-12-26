@@ -31,7 +31,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult<Fine> AssessByType()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -63,35 +63,17 @@ internal class Patron : IActionScoped
         var __created1 = __create0.Value;
         return DomainResult<Fine>.Success(__created1);
     }
-    internal DomainResult<bool> __ResultOfHasFines() => DomainResult<bool>.Success(this.Fines.Count != 0);
-    public bool HasFines()
-    {
-        var result = this.__ResultOfHasFines();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasFineCount()
+    public bool HasFines() => this.Fines.Count != 0;
+    public bool HasFineCount() => this.__CountFines0() > 0L;
+    public bool NoFines() => this.__CountFines0() == 0L;
+    private int __CountFines0()
     {
         ActionScope.RequireCollection(this, "Fines", this.Fines.Count);
-        return DomainResult<bool>.Success(this.Fines.Count > 0);
-    }
-    public bool HasFineCount()
-    {
-        var result = this.__ResultOfHasFineCount();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfNoFines()
-    {
-        ActionScope.RequireCollection(this, "Fines", this.Fines.Count);
-        return DomainResult<bool>.Success(this.Fines.Count == 0);
-    }
-    public bool NoFines()
-    {
-        var result = this.__ResultOfNoFines();
-        return result.IsSuccess && result.Value;
+        return this.Fines.Count;
     }
     internal static DomainResult<Patron> Create(string? name = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {

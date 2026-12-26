@@ -130,7 +130,7 @@ public sealed partial class DbContextGenerator {
     /// conversion inferable only as an identity, which finds no <c>HasConversion</c> overload that takes two lambdas.</summary>
     private static Node WhenPresent(Node v, Node whenPresent) =>
         new Conditional(new Equal(v, new Constant(null!)),
-            new TypeCast(new Constant(null!), new OptionalTypeReference(new TypeReference("DateTime"))),
+            new Default(new OptionalTypeReference(new TypeReference("DateTime"))),
             whenPresent);
 
     /// <summary>A <c>bigint</c> Duration column stores <see cref="TimeSpan"/> ticks: the full signed range,

@@ -1,0 +1,385 @@
+domain Mcp
+uses kernel
+uses billing
+uses persistence
+
+// Phase 4: MCP tool surface, per-tenant document index, per-tenant quotas,
+// tool-call audit, and fail-closed authorization decisions.
+// Grounded in:
+//   src/Poly.Platform.Mcp.Core/{ToolCatalog,ToolArguments,ToolDispatcher,ToolSupport,ITenantDocumentIndex,IToolHandler}.cs
+//   src/Poly.Platform.Mcp.Core/Quota/ToolQuotaGate.cs
+//   src/Poly.Platform.Mcp.Core/Audit/{AuditLog,AuditedToolDispatcher}.cs
+//   src/Poly.Platform.Mcp.Core/Tools/{DefineTool,CheckTool,ExportTool,ChangesTool,ProposeTool}.cs
+//   apps/Poly.Platform.Mcp/Auth/{McpAuthOptions,McpAuthenticationExtensions,McpClaimMapper,McpApiKeyExtensions,IMcpPrincipalResolver}.cs
+//   apps/Poly.Platform.Mcp/Storage/{McpStorageExtensions,RepositoryTenantIndex}.cs
+//   src/Poly.Platform.Documents/Security/{Identity,AuthorizationService}.cs
+
+ToolName: enum {
+  Workspace,
+  Define,
+  Inspect,
+  Check,
+  Export,
+  Simulate,
+  Changes,
+  Guide,
+  Propose
+}
+
+// Audit action is the canonical catalog name, or the fixed unknown_tool label.
+AuditAction: enum {
+  Workspace,
+  Define,
+  Inspect,
+  Check,
+  Export,
+  Simulate,
+  Changes,
+  Guide,
+  Propose,
+  UnknownTool
+}
+
+AgentScope: enum {
+  Read,
+  Propose
+}
+
+AuthorizationAction: enum {
+  List,
+  Get,
+  Propose,
+  Apply,
+  Accept,
+  Reject
+}
+
+DenyReason: enum {
+  None,
+  InvalidInput,
+  TenantMismatch,
+  NoRole,
+  ActionNotPermitted,
+  ScopeMissing,
+  KindRestricted,
+  BadAudience,
+  Expired,
+  NotYetValid,
+  BadIssuer
+}
+
+McpToolError: enum {
+  UnknownTool,
+  Unauthenticated,
+  InvalidArguments,
+  Forbidden,
+  NotFound,
+  NotImplemented,
+  Internal,
+  Timeout,
+  QuotaExceeded
+}
+
+AuditOutcome: enum {
+  Allowed,
+  Denied,
+  NotFound,
+  InvalidArguments,
+  NotImplemented,
+  Error,
+  Timeout,
+  QuotaExceeded
+}
+
+// Cross-domain seam to Billing's usage meters. Billing owns Meter,
+// UsageLedger, Entitlement, UsageEvent and PeriodQuota; Mcp imports Meter,
+// carries EntitlementRef on its quota opening action, and dispatches quota
+// checks through Billing's read-only CheckUsage operation.
+// One row of the nine-tool catalog. Tool schemas are closed objects and never
+// accept a caller-supplied tenant argument; Simulate is declared but not
+// implemented.
+ToolDefinition: entity key(Id) {
+  Id: Text unique prefixed("tool_")
+  name: ToolName
+  description: Text length(1, 2048)
+  mutating: Boolean default(false)
+  metered: Boolean default(false)
+  implemented: Boolean default(true)
+  exposesTenantArgument: Boolean default(false)
+
+  ClosedSchema: policy { not exposesTenantArgument }
+  Available: policy { implemented }
+  MeteredWrite: policy { metered }
+}
+
+Tenant: entity key(Id) {
+  Id: Text unique length(1, 128)
+
+  documents: many IndexedDocument
+  principals: many Principal
+  quotaMeters: many QuotaMeter
+
+  // ITenantDocumentRegistrar.Register: document ids and tenants are namespaced
+  // by ownership; one document id may be indexed under only one tenant.
+  RegisterDocument: action (newDocumentId: Text) -> IndexedDocument
+    require Length(newDocumentId) > 0
+    require Length(newDocumentId) <= 128
+    require none documents where documentId == newDocumentId
+  {
+    create in documents {
+      documentId: newDocumentId
+    }
+  }
+
+  // ToolQuotaGate seeds the Documents meter once per tenant from the index
+  // document count. The per-tenant meter rows live on the tenant.
+  OpenQuotaMeter: action (
+    meterKind: Meter,
+    limitValue: Number,
+    periodStartAt: DateTime,
+    periodEndAt: DateTime,
+    entitlement: EntitlementRef
+  ) -> QuotaMeter
+    require meterKind is Documents or meterKind is Writes
+    require limitValue >= 0
+    require periodStartAt < periodEndAt
+    require none quotaMeters where meter == meterKind
+  {
+    create in quotaMeters {
+      meter: meterKind
+      limit: limitValue
+      periodStart: periodStartAt
+      periodEnd: periodEndAt
+    }
+  }
+}
+
+// ITenantDocumentIndex: a document id belongs to exactly one tenant; an
+// unknown or foreign document resolves to no owner and is treated as NotFound
+// at the tool edge. Malformed owners (blank ids) are also treated as unknown.
+IndexedDocument: entity key(Id) {
+  Id: Text unique prefixed("idx_")
+  documentId: Text unique length(1, 128)
+  tenant: Tenant
+
+  lookups: many DocumentLookup
+
+  Resolve: action (callerTenant: Tenant) -> DocumentLookup
+  {
+    if (tenant Id == callerTenant Id) {
+      create in lookups {
+        callerTenant: callerTenant
+        matched: true
+      }
+    } else {
+      create in lookups {
+        callerTenant: callerTenant
+        matched: false
+      }
+    }
+  }
+}
+
+DocumentLookup: entity key(Id) {
+  Id: Text unique prefixed("look_")
+  callerTenant: Tenant
+  matched: Boolean default(false)
+  document: IndexedDocument
+}
+
+// AuthenticatedPrincipal snapshot. Roles and scopes are sets in C#; the model
+// flattens a caller to one role plus role-presence and scope flags, matching
+// the AuthorizationService decision table.
+Principal: entity key(Id) {
+  Id: Text unique prefixed("prin_")
+  kind: PrincipalKind
+  role: Role
+  hasRole: Boolean default(true)
+  readScope: Boolean default(false)
+  proposeScope: Boolean default(false)
+  tenant: Tenant
+
+  decisions: many AuthDecision
+
+  IsHuman: policy { kind is Human }
+  CanWrite: policy { role is Owner or role is Editor }
+  CanPropose: policy { role is Owner or role is Editor or role is Proposer }
+  HasReadScope: policy { readScope }
+  HasProposeScope: policy { proposeScope }
+
+  // AuthorizationService.Authorize, fail-closed decision table over the
+  // enum action parameter. Every branch whose condition does not allow ends
+  // in a typed denial reason.
+  Authorize: action (actionKind: AuthorizationAction, resourceTenant: Tenant) -> AuthDecision
+  {
+    if (tenant Id != resourceTenant Id) {
+      create in decisions {
+        actionKind: actionKind
+        allowed: false
+        reason: TenantMismatch
+        resourceTenant: resourceTenant
+      }
+    } else if (not hasRole) {
+      create in decisions {
+        actionKind: actionKind
+        allowed: false
+        reason: NoRole
+        resourceTenant: resourceTenant
+      }
+    } else if (kind is not Human and actionKind is not List and actionKind is not Get and actionKind is not Propose) {
+      create in decisions {
+        actionKind: actionKind
+        allowed: false
+        reason: KindRestricted
+        resourceTenant: resourceTenant
+      }
+    } else if (kind is not Human and actionKind is Propose and not proposeScope) {
+      create in decisions {
+        actionKind: actionKind
+        allowed: false
+        reason: ScopeMissing
+        resourceTenant: resourceTenant
+      }
+    } else if (kind is not Human and actionKind is not Propose and not readScope) {
+      create in decisions {
+        actionKind: actionKind
+        allowed: false
+        reason: ScopeMissing
+        resourceTenant: resourceTenant
+      }
+    } else if (actionKind is Propose and role is not Owner and role is not Editor and role is not Proposer) {
+      create in decisions {
+        actionKind: actionKind
+        allowed: false
+        reason: ActionNotPermitted
+        resourceTenant: resourceTenant
+      }
+    } else if (actionKind is not List and actionKind is not Get and actionKind is not Propose and role is not Owner and role is not Editor) {
+      create in decisions {
+        actionKind: actionKind
+        allowed: false
+        reason: ActionNotPermitted
+        resourceTenant: resourceTenant
+      }
+    } else {
+      create in decisions {
+        actionKind: actionKind
+        allowed: true
+        reason: None
+        resourceTenant: resourceTenant
+      }
+    }
+  }
+}
+
+AuthDecision: entity key(Id) {
+  Id: Text unique prefixed("auth_")
+  actionKind: AuthorizationAction
+  allowed: Boolean default(false)
+  reason: DenyReason default(InvalidInput)
+  resourceTenant: Tenant
+  principal: Principal
+}
+
+// Per-tenant quota metering delegated to Billing. ToolQuotaGate meters only
+// poly_define (Documents lifetime + Writes window) and poly_propose (Writes
+// window); other tools pass through without charging a meter.
+QuotaMeter: entity key(Id) {
+  Id: Text unique prefixed("qm_")
+  meter: Meter
+  limit: Number range(0, )
+  used: Number range(0, ) default(0)
+  seeded: Boolean default(false)
+  periodStart: DateTime
+  periodEnd: DateTime
+  tenant: Tenant
+
+  PeriodOrdered: policy { periodStart < periodEnd }
+  WithinLimit: policy { used <= limit }
+  SeedOnce: policy { not seeded }
+
+  // Document count discovered in the index is recorded once for the
+  // Documents meter; a second seed is a no-op in C# and refused here.
+  SeedDocuments: action (documentCount: Number)
+    require SeedOnce
+    require meter is Documents
+    require documentCount >= 0
+    require used == 0
+  {
+    assign used to documentCount
+    assign seeded to true
+  }
+
+  // EntitlementService.Check/Enforce + PeriodQuota.Check: invalid quantity,
+  // outside-window use and over-limit consumption are refused before a write.
+  Consume: action (quantity: Number, at: DateTime)
+    require PeriodOrdered
+    require quantity >= 1
+    require at >= periodStart
+    require at < periodEnd
+    require used + quantity <= limit
+  {
+    assign used to used + quantity
+  }
+
+  // Cross-domain reference: the gate enforces metered usage through Billing's
+  // read-only CheckUsage query rather than owning a second usage ledger.
+  DelegateUsage: action (quantity: Number) {
+  }
+}
+
+// Mcp's usage calls bind to Billing's read-only CheckUsage endpoint; Billing
+// keeps ownership of the ledger and entitlement entities. Mutating ledger
+// charging stays service-only until Poly binds mutating producer operations.
+RecordMeterUsage: bind Billing CheckUsage to DelegateUsage quantity
+
+// InMemoryAuditLog sink: thread-safe bounded log; capacity defaults to 10000
+// and the oldest entry is dropped when full. Entries are only written for
+// authenticated calls, allowed or denied, and never contain caller text,
+// payloads, tokens or idempotency keys.
+AuditLog: entity key(Id) {
+  Id: Text unique prefixed("alog_")
+  capacity: Number range(1, ) default(10000)
+
+  entries: many AuditEntry
+
+  Record: action (
+    atValue: DateTime,
+    tenantRef: Tenant,
+    actorIdText: Text,
+    actorKindValue: PrincipalKind,
+    actionValue: AuditAction,
+    outcomeValue: AuditOutcome,
+    documentRef: Text,
+    revisionValue: Number
+  ) -> AuditEntry
+    require Length(actorIdText) > 0
+    require Length(documentRef) >= 0
+    require Length(documentRef) <= 128
+    require revisionValue >= 0
+  {
+    create in entries {
+      at: atValue
+      tenant: tenantRef
+      actorId: actorIdText
+      actorKind: actorKindValue
+      auditAction: actionValue
+      outcome: outcomeValue
+      documentId: documentRef
+      revision: revisionValue
+    }
+  }
+}
+
+AuditEntry: entity key(Id) {
+  Id: Text unique prefixed("aud_")
+  at: DateTime
+  actorId: Text
+  actorKind: PrincipalKind
+  documentId: Text length(0, 128) default("")
+  auditAction: AuditAction
+  revision: Number range(0, ) default(0)
+  outcome: AuditOutcome
+  tenant: Tenant
+  log: AuditLog
+}

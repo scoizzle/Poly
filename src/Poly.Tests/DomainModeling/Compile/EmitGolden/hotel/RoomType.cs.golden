@@ -20,7 +20,7 @@ internal class RoomType : IActionScoped
     public long MaxOccupancy { get; private set; }
     internal static DomainResult<RoomType> Create(string? name = default, decimal? nightlyRate = default, long? maxOccupancy = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {

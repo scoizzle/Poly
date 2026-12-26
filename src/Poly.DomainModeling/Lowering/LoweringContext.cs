@@ -171,13 +171,25 @@ public sealed record LoweringContext(
     /// <summary>True for a <c>bool</c> policy predicate body, which has no result channel. An arithmetic
     /// failure answers <c>false</c> (the predicate is not satisfied) instead of throwing out of the method.</summary>
     internal bool BoolPredicateFailsClosed { get; init; }
+    /// <summary>Constraints the action's inline <c>require</c> guards already prove for its parameters;
+    /// an assign of that parameter into a constrained property need not re-check them (#1591).</summary>
+    internal IReadOnlyDictionary<string, ParameterGuardFacts>? ParameterGuards { get; init; }
 }
 
 /// <summary>Collects private helper methods extracted for policy quantifiers.</summary>
 internal sealed class QuantifierHelperSink {
     private int _next;
+    private readonly Dictionary<string, string> _byShape = new(StringComparer.Ordinal);
     public List<MethodDefinitionNode> Methods { get; } = [];
 
-    public string NextName(string kind, string relationshipName) =>
-        $"__{kind}{DomainTypeMapping.ToPascalCase(relationshipName)}{_next++}";
+    /// <summary>Returns the existing helper name for identical <paramref name="shape"/>, or creates it once.</summary>
+    public string GetOrAdd(string kind, string relationshipName, string shape, Func<string, MethodDefinitionNode> create) {
+        var key = kind + "|" + relationshipName + "|" + shape;
+        if (_byShape.TryGetValue(key, out var existing))
+            return existing;
+        var name = $"__{kind}{DomainTypeMapping.ToPascalCase(relationshipName)}{_next++}";
+        _byShape[key] = name;
+        Methods.Add(create(name));
+        return name;
+    }
 }

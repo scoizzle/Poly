@@ -1,0 +1,156 @@
+domain Deployment
+uses cutover
+uses persistence
+
+// Phase 6: deployment profile and closed readiness gate for the
+// modernization pipeline (#35 slice 1).
+// Grounded in:
+//   src/Poly.Platform.Documents/Deployment/DeploymentProfile.cs
+//
+// The gate proposes changes and never applies them: ProposeOnly must stay
+// true. Only CustomerSideAgent with AgentOnly sources can be ready; HostedMcp
+// (#11 is a different deployment) and PlatformStores are not. The four
+// required issues are re-verified through the readiness probe; a caller claim
+// can only block, never make a profile ready.
+
+DeploymentMode: enum {
+  CustomerSideAgent,
+  HostedMcp
+}
+
+SourceHandling: enum {
+  AgentOnly,
+  PlatformStores
+}
+
+ProbeOutcome: enum {
+  Shipped,
+  Unshipped,
+  Error
+}
+
+DeploymentProfile: entity key(Id) {
+  Id: Text unique prefixed("dprof_")
+  mode: DeploymentMode
+  sources: SourceHandling
+  proposeOnly: Boolean default(true)
+
+  preconditions: many IssuePrecondition
+  probes: many ReadinessProbe
+  decisions: many ReadinessDecision
+
+  ShapeAllowed: policy { mode is CustomerSideAgent and sources is AgentOnly and proposeOnly }
+
+  NoBlankPrecondition: policy { count preconditions where Length(issue) == 0 == 0 }
+  NoUnknownIssue: policy {
+    count preconditions where Length(issue) > 0 and issue != "#7" and issue != "#9" and issue != "#13" and issue != "#10" == 0
+  }
+
+  Issue7PresentOnce: policy { count preconditions where issue == "#7" == 1 }
+  Issue7AllMet: policy { count preconditions where issue == "#7" and claimedMet == false == 0 }
+  Issue7Shipped: policy { count probes where issue == "#7" and outcome is Shipped == 1 }
+
+  Issue9PresentOnce: policy { count preconditions where issue == "#9" == 1 }
+  Issue9AllMet: policy { count preconditions where issue == "#9" and claimedMet == false == 0 }
+  Issue9Shipped: policy { count probes where issue == "#9" and outcome is Shipped == 1 }
+
+  Issue13PresentOnce: policy { count preconditions where issue == "#13" == 1 }
+  Issue13AllMet: policy { count preconditions where issue == "#13" and claimedMet == false == 0 }
+  Issue13Shipped: policy { count probes where issue == "#13" and outcome is Shipped == 1 }
+
+  Issue10PresentOnce: policy { count preconditions where issue == "#10" == 1 }
+  Issue10AllMet: policy { count preconditions where issue == "#10" and claimedMet == false == 0 }
+  Issue10Shipped: policy { count probes where issue == "#10" and outcome is Shipped == 1 }
+
+  Ready: policy {
+    ShapeAllowed
+    and NoBlankPrecondition
+    and NoUnknownIssue
+    and Issue7PresentOnce
+    and Issue7AllMet
+    and Issue7Shipped
+    and Issue9PresentOnce
+    and Issue9AllMet
+    and Issue9Shipped
+    and Issue13PresentOnce
+    and Issue13AllMet
+    and Issue13Shipped
+    and Issue10PresentOnce
+    and Issue10AllMet
+    and Issue10Shipped
+  }
+  NotReady: policy { not Ready }
+
+  AddPrecondition: action (issueText: Text, claimedMet: Boolean) -> IssuePrecondition
+    require Length(issueText) <= 64
+  {
+    create in preconditions {
+      issue: issueText
+      claimedMet: claimedMet
+    }
+  }
+
+  // Cross-domain Cutover query seam: dispatches Cutover's read-only CheckReady.
+  AskCutover: action (request: Text) {
+  }
+
+  // The gate calls IReadinessProbe once per required issue with its own id; a
+  // probe exception is recorded as Error, never a pass.
+  RecordProbe: action (issueText: Text, outcomeValue: ProbeOutcome) -> ReadinessProbe
+    require Length(issueText) > 0
+    require Length(issueText) <= 64
+    require issueText == "#7" or issueText == "#9" or issueText == "#13" or issueText == "#10"
+    require none probes where issue == issueText
+  {
+    create in probes {
+      issue: issueText
+      outcome: outcomeValue
+    }
+  }
+
+  // DeploymentReadiness.Evaluate: every blocker is reported and reasons are
+  // sorted in the service; the model records the ready/blocked decision and a
+  // non-zero reason count when blocked.
+  Evaluate: action () -> ReadinessDecision
+  {
+    if (Ready) {
+      create in decisions {
+        ready: true
+        reasonCount: 0
+      }
+    } else {
+      create in decisions {
+        ready: false
+        reasonCount: 1
+      }
+    }
+  }
+}
+
+IssuePrecondition: entity key(Id) {
+  Id: Text unique prefixed("pre_")
+  issue: Text length(0, 64) default("")
+  claimedMet: Boolean default(false)
+  profile: DeploymentProfile
+}
+
+ReadinessProbe: entity key(Id) {
+  Id: Text unique prefixed("probe_")
+  issue: Text length(1, 64)
+  outcome: ProbeOutcome
+  profile: DeploymentProfile
+}
+
+ReadinessDecision: entity key(Id) {
+  Id: Text unique prefixed("rdec_")
+  ready: Boolean default(false)
+  reasonCount: Number range(0,) default(0)
+  profile: DeploymentProfile
+
+  ReadyNoReasons: policy { not ready or reasonCount == 0 }
+  BlockedHasReasons: policy { ready or reasonCount > 0 }
+  ReadyOnlyWhenProfileReady: policy { not ready or profile Ready }
+  BlockedWhenProfileNotReady: policy { ready or profile NotReady }
+}
+
+CheckCutoverReadiness: bind Cutover CheckReady to AskCutover request

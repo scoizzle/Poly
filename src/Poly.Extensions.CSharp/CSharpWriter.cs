@@ -655,8 +655,13 @@ public sealed class CSharpWriter {
 
     private string FusedDeclarationText(Variable variable, string printed, Node value) {
         if (variable.DeclaredType is { } declared) {
+            var declaredText = TypeText(declared);
+            var valueText = value is TypeCast { IsTypeAnnotation: true } cast
+                && string.Equals(TypeText(cast.TargetTypeReference), declaredText, StringComparison.Ordinal)
+                ? Expr(cast.Operand)
+                : Expr(value);
             return Render("statement", variable.IsConst ? "const-decl" : "typed-decl",
-                Fills.Of(("name", EscapeIdent(printed))), TypeText(declared), Expr(value));
+                Fills.Of(("name", EscapeIdent(printed))), declaredText, valueText);
         }
         if (variable.IsConst) {
             if (value is Constant { Value: { } literal }) {
@@ -1394,6 +1399,8 @@ public sealed class CSharpWriter {
     private string Expr(Node node) {
         if (_applyReplacements && _analysisResult?.GetEffectiveNode(node) is { } effective && !ReferenceEquals(effective, node))
             return Expr(effective);
+        if (_simplifyGenerated && node is TypeCast { IsTypeAnnotation: true } annotation)
+            return Expr(annotation.Operand);
         if (!_insideUnchecked && IsConstantIntegral(node) && FoldCanOverflow(node)) {
             _insideUnchecked = true;
             try {
@@ -1526,7 +1533,7 @@ public sealed class CSharpWriter {
                     ? Render("type-args", "list", Fills.Of(("open", "<"), ("close", ">")),
                         string.Join(", ", invoke.TypeArguments.Select(TypeText)))
                     : "";
-                return InvokeCalleeText(invoke) + typeArgs + Render("postfix-tail", "invoke", ArgsText(invoke.Arguments));
+                return InvokeCalleeText(invoke) + typeArgs + Render("postfix-tail", "invoke", InvocationArgsText(invoke.Arguments));
             case New @new:
                 return Render("expr-primary", "new", TypeText(@new.Type), ArgsText(@new.Arguments));
             case TargetTypedNew targetTypedNew:
@@ -1928,6 +1935,7 @@ public sealed class CSharpWriter {
         // Left-assoc: parenthesize a same-rank right child (`a << (b << c)`).
         // Right-assoc (`??`): parenthesize a same-rank left child.
         var parenthesize = childPrec < parentPrec
+            || (trimmed is "||" && node is And)
             || (sameRank && isRight && trimmed is not "??")
             || (sameRank && !isRight && trimmed is "??");
         return parenthesize ? "(" + Expr(node) + ")" : Expr(node);
@@ -2657,6 +2665,15 @@ public sealed class CSharpWriter {
     private string ArgsText(IReadOnlyList<Node> arguments) =>
         Render("args", "list", ArgListText(arguments));
 
+    private string InvocationArgsText(IReadOnlyList<Node> arguments) =>
+        Render("args", "list", arguments.Count == 0
+            ? ""
+            : string.Join(", ", arguments.Select(argument =>
+                _simplifyGenerated
+                && argument is TypeCast { Operand: Constant { Value: null }, TargetTypeReference: OptionalTypeReference }
+                    ? "null"
+                    : Expr(argument))));
+
     private string ArgListText(IReadOnlyList<Node> arguments) =>
         arguments.Count == 0 ? "" : string.Join(", ", arguments.Select(Expr));
 
@@ -2739,7 +2756,9 @@ public sealed class CSharpWriter {
         || ContainsIdentifier(text, "TimeSpan")
         || ContainsIdentifier(text, "TimeOnly")
         || ContainsIdentifier(text, "Guid")
-        || ContainsIdentifier(text, "ArgumentNullException");
+        || ContainsIdentifier(text, "ArgumentNullException")
+        || ContainsIdentifier(text, "Enum")
+        || ContainsIdentifier(text, "InvalidOperationException");
 
     private static readonly string[] CollectionTypeNames = [
         "Comparer", "Dictionary", "EqualityComparer", "HashSet", "KeyValuePair", "LinkedList",

@@ -27,7 +27,7 @@ internal class Delivery : IActionScoped
     }
     internal DomainResult Confirm(string notes)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -61,7 +61,7 @@ internal class Delivery : IActionScoped
     }
     internal static DomainResult<Delivery> Create(string? reference = default, long? weight = default, Fleet.Truck? truck = default, string? notes = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -122,14 +122,7 @@ internal class Delivery : IActionScoped
         var __notes = notes;
         var __created = new Delivery(__reference, __weight, __truck, __notes);
         ActionScope.Create(__created, "Delivery");
-        if (truck != null)
-        {
-            var __attach = truck.AttachDeliveries(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Delivery>.Failure(__attach.Error!);
-            }
-        }
+        truck.AttachDeliveries(__created);
         return DomainResult<Delivery>.Success(__created);
     }
     public object __Snapshot()

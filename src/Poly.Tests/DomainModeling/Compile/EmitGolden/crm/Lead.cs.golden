@@ -36,7 +36,7 @@ internal class Lead : IActionScoped
     }
     internal DomainResult Convert()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -67,12 +67,7 @@ internal class Lead : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasAccount();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Lead.Convert"));
-            }
-            if (!policyResult.Value)
+            if (!this.HasAccount())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));
             }
@@ -82,7 +77,7 @@ internal class Lead : IActionScoped
     }
     internal DomainResult Disqualify()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -114,15 +109,10 @@ internal class Lead : IActionScoped
         this.CurrentStage = LeadStage.Dead;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfHasAccount() => DomainResult<bool>.Success(this.Account != null);
-    public bool HasAccount()
-    {
-        var result = this.__ResultOfHasAccount();
-        return result.IsSuccess && result.Value;
-    }
+    public bool HasAccount() => this.Account != null;
     internal static DomainResult<Lead> Create(IStoragePort db, string? name = default, string? email = default, string? company = default, Crm.Account? account = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -172,18 +162,6 @@ internal class Lead : IActionScoped
         ActionScope.Create(__created, "Lead");
         ActionScope.Record(db, "Crm.Lead", "Email", __email);
         return DomainResult<Lead>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Email" && object.Equals(this.Email, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Lead"));
     }
     public object __Snapshot()
     {

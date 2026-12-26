@@ -360,7 +360,7 @@ public sealed partial class DbContextGenerator {
                 new GreaterThan(persisted, recordedCount)),
             new Block([
                 new ThrowStatement(new New(
-                    new TypeReference("System.InvalidOperationException"),
+                    TypeReference.To(typeof(InvalidOperationException)),
                     new Poly.AbstractSyntax.Nodes.Add(
                         new Poly.AbstractSyntax.Nodes.Add(new Constant("A collection guard read navigation '"), navigationName),
                         new Constant("' while it was not loaded or its stored rows changed; load the collection before saving.")))),
@@ -450,25 +450,30 @@ public sealed partial class DbContextGenerator {
         if (_implementsStoragePort) {
             // BumpVersions can throw before the save reaches the database; pending keys must still be
             // cleared for a same-context retry (#1589). ClearTouchedMarkers stays success-only (#1579/#1580).
+            // The saved local is declared in the try block on its first assignment so a default
+            // initializer is never dead (IDE0059).
             var inner = new List<Node> {
                 baseSave,
                 new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")),
                 new Return(saved),
             };
-            bodyNodes.Add(new Assignment(saved, new Constant(0)));
             bodyNodes.Add(new TryCatchFinally(
                 new Block([
                     new Invoke(new Member(new ThisReference(), "BumpVersions")),
-                    new Block(inner),
+                    new Block(inner, [saved]),
                 ]),
                 FinallyBlock: new Block([new Invoke(new Member(new ThisReference(), "ClearPendingKeys"))])));
+            return new MethodDefinitionNode(
+                "SaveChanges",
+                TypeReference.To(typeof(int)),
+                Parameters: [acceptParam],
+                Body: new Block(bodyNodes),
+                IsOverride: true);
         }
-        else {
-            bodyNodes.Add(new Invoke(new Member(new ThisReference(), "BumpVersions")));
-            bodyNodes.Add(baseSave);
-            bodyNodes.Add(new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")));
-            bodyNodes.Add(new Return(saved));
-        }
+        bodyNodes.Add(new Invoke(new Member(new ThisReference(), "BumpVersions")));
+        bodyNodes.Add(baseSave);
+        bodyNodes.Add(new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")));
+        bodyNodes.Add(new Return(saved));
         return new MethodDefinitionNode(
             "SaveChanges",
             TypeReference.To(typeof(int)),
@@ -499,20 +504,25 @@ public sealed partial class DbContextGenerator {
                 new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")),
                 new Return(saved),
             };
-            bodyNodes.Add(new Assignment(saved, new Constant(0)));
             bodyNodes.Add(new TryCatchFinally(
                 new Block([
                     new Invoke(new Member(new ThisReference(), "BumpVersions")),
-                    new Block(inner),
+                    new Block(inner, [saved]),
                 ]),
                 FinallyBlock: new Block([new Invoke(new Member(new ThisReference(), "ClearPendingKeys"))])));
+            return new MethodDefinitionNode(
+                "SaveChangesAsync",
+                new NamedTypeReference("Task",
+                    TypeArguments: [TypeReference.To(typeof(int))]),
+                Parameters: [acceptParam, cancellationParam],
+                Body: new Block(bodyNodes),
+                IsOverride: true,
+                IsAsync: true);
         }
-        else {
-            bodyNodes.Add(new Invoke(new Member(new ThisReference(), "BumpVersions")));
-            bodyNodes.Add(baseSave);
-            bodyNodes.Add(new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")));
-            bodyNodes.Add(new Return(saved));
-        }
+        bodyNodes.Add(new Invoke(new Member(new ThisReference(), "BumpVersions")));
+        bodyNodes.Add(baseSave);
+        bodyNodes.Add(new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")));
+        bodyNodes.Add(new Return(saved));
         return new MethodDefinitionNode(
             "SaveChangesAsync",
             new NamedTypeReference("Task",

@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using System.Collections.Generic;
 using Poly.Runtime;
 
@@ -76,7 +77,7 @@ internal class Section : IActionScoped
     }
     internal DomainResult<WaitOffer> CreateWaitlist(Student? student = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -119,7 +120,7 @@ internal class Section : IActionScoped
     }
     internal DomainResult Close()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -150,12 +151,7 @@ internal class Section : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasInstructor();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Section.Close"));
-            }
-            if (!policyResult.Value)
+            if (!this.HasInstructor())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Close' blocked by policy 'HasInstructor'.", "Section.Close", "HasInstructor"));
             }
@@ -165,7 +161,7 @@ internal class Section : IActionScoped
     }
     internal DomainResult<WaitOffer> Queue(Student who)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -204,7 +200,7 @@ internal class Section : IActionScoped
     }
     internal DomainResult StaffLeave()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -235,12 +231,7 @@ internal class Section : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasInstructor();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Section.StaffLeave"));
-            }
-            if (!policyResult.Value)
+            if (!this.HasInstructor())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor"));
             }
@@ -258,7 +249,7 @@ internal class Section : IActionScoped
     }
     internal DomainResult Reopen()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -290,27 +281,13 @@ internal class Section : IActionScoped
         this.CurrentStage = SectionStage.Open;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfAtCap() => DomainResult<bool>.Success(this.SeatsTaken >= this.Cap);
-    public bool AtCap()
-    {
-        var result = this.__ResultOfAtCap();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasInstructor() => DomainResult<bool>.Success(this.Instructor != null);
-    public bool HasInstructor()
-    {
-        var result = this.__ResultOfHasInstructor();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasWaiters()
+    public bool AtCap() => this.SeatsTaken >= this.Cap;
+    public bool HasInstructor() => this.Instructor != null;
+    public bool HasWaiters() => this.__CountWaitlist0() > 0L;
+    private int __CountWaitlist0()
     {
         ActionScope.RequireCollection(this, "Waitlist", this.Waitlist.Count);
-        return DomainResult<bool>.Success(this.Waitlist.Count > 0);
-    }
-    public bool HasWaiters()
-    {
-        var result = this.__ResultOfHasWaiters();
-        return result.IsSuccess && result.Value;
+        return this.Waitlist.Count;
     }
     internal DomainResult WhenEachEnrollmentRegistered()
     {
@@ -385,7 +362,7 @@ internal class Section : IActionScoped
     }
     internal static DomainResult<Section> Create(long? cap = default, long? seatsTaken = default, Term? offeringTerm = default, University.Course? course = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -421,13 +398,13 @@ internal class Section : IActionScoped
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be <= 200.", "Section.Cap"));
         }
-        var __seatsTaken = (seatsTaken == null ? 0L : (long)seatsTaken);
+        var __seatsTaken = seatsTaken ?? 0L;
         if (offeringTerm == null)
         {
             return DomainResult<Section>.Failure(DomainFailure.Required("'OfferingTerm' is required.", "Section.OfferingTerm"));
         }
         var __offeringTerm = (Term)offeringTerm;
-        if (__offeringTerm != Term.Fall && __offeringTerm != Term.Spring && __offeringTerm != Term.Summer)
+        if (!Enum.IsDefined(typeof(Term), __offeringTerm))
         {
             return DomainResult<Section>.Failure(DomainFailure.Enum(string.Concat("'", __offeringTerm, "' is not a valid member of Term for property 'OfferingTerm'."), "Section.OfferingTerm"));
         }
@@ -436,8 +413,8 @@ internal class Section : IActionScoped
             return DomainResult<Section>.Failure(DomainFailure.Required("'course' is required.", "Section.course"));
         }
         var __course = course;
-        var __offeredSeats = (offeredSeats == null ? 0L : (long)offeredSeats);
-        var __waitCleared = (waitCleared == null ? 0L : (long)waitCleared);
+        var __offeredSeats = offeredSeats ?? 0L;
+        var __waitCleared = waitCleared ?? 0L;
         var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, __offeredSeats, __waitCleared);
         ActionScope.Create(__created, "Section");
         __created.InitializeSubscriptions();

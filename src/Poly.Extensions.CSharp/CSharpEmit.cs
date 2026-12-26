@@ -279,7 +279,35 @@ public static class DomainSessionEmitExtensions {
     private static IReadOnlyList<TypeDefinitionNode> PrintTypes(IReadOnlyList<TypeDefinitionNode> types) =>
         types.Select(PrintType).ToList();
 
-    internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) {
+    internal static TypeDefinitionNode PrintType(TypeDefinitionNode type) =>
+        PruneDeadPrivateMethods(PrintTypeCore(type));
+
+    /// <summary>Drops the unreferenced private <c>EnsureUnique</c> fail-closed body (#524/#1591: the
+    /// storage compiler rewrites every unique assign onto the port, so printing it would be dead
+    /// private code, IDE0051). A domain without the storage rewrite keeps it while a call names it.</summary>
+    private static TypeDefinitionNode PruneDeadPrivateMethods(TypeDefinitionNode type) {
+        if (type.Methods is not { Count: > 0 } methods
+            || !methods.Any(m => m.AccessModifier == Poly.Introspection.AccessModifier.Private
+                && string.Equals(m.Name, "EnsureUnique", StringComparison.Ordinal)))
+            return type;
+        static bool NamesEnsureUnique(Node? node) {
+            if (node is null) return false;
+            if (node is Member { MemberName: "EnsureUnique" }) return true;
+            foreach (var child in node.Children)
+                if (NamesEnsureUnique(child)) return true;
+            return false;
+        }
+        var referenced = methods.Where(m => m.Name != "EnsureUnique").Any(m => NamesEnsureUnique(m.Body))
+            || (type.Constructors ?? []).Any(c => NamesEnsureUnique(c.Body))
+            || (type.Properties ?? []).Any(p => NamesEnsureUnique(p.Getter?.Body) || NamesEnsureUnique(p.Setter?.Body));
+        if (referenced)
+            return type;
+        var kept = methods.Where(m => !(m.AccessModifier == Poly.Introspection.AccessModifier.Private
+            && string.Equals(m.Name, "EnsureUnique", StringComparison.Ordinal))).ToList();
+        return type with { Methods = kept };
+    }
+
+    private static TypeDefinitionNode PrintTypeCore(TypeDefinitionNode type) {
         var properties = type.Properties?.ToList();
         var fields = type.Fields?.ToList();
         var viewFields = new List<(string Field, string Backing, Node ReadOnlyType)>();

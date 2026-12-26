@@ -190,11 +190,9 @@ public sealed class ProjectOutput {
         var qualified = aliases
             .Select(pair => (
                 Key: domainNamespace + "." + pair.Key,
-                // The alias target is valid without global:: in a domain file: generated members
-                // never name the reserved Poly root (#1582).
-                Value: pair.Value.StartsWith("global::", StringComparison.Ordinal)
-                    ? pair.Value["global::".Length..]
-                    : pair.Value))
+                // The project's GlobalUsings.cs declares each alias; a reference prints the alias,
+                // never the qualified Poly.Generated target (#1582/#1591).
+                Value: pair.Key))
             .OrderByDescending(pair => pair.Key.Length)
             .ToArray();
         var sb = new StringBuilder(source.Length);

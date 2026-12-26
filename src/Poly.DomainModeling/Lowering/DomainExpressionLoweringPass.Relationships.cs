@@ -74,7 +74,7 @@ public sealed partial class DomainExpressionLoweringPass {
             var condition = LowerAgainstEntity(
                 ResolveRelationshipTarget(rn.RelationshipName),
                 rn.TargetProperty,
-                new NullForgiving(relMember),
+                relMember,
                 condition: true,
                 subjectPresence: hopPresence);
             if (condition.Statements.Count == 0)
@@ -96,7 +96,7 @@ public sealed partial class DomainExpressionLoweringPass {
         return LowerAgainstEntity(
             ResolveRelationshipTarget(rn.RelationshipName),
             rn.TargetProperty,
-            new NullForgiving(relMember));
+            relMember);
     }
 
     private LoweredExpression LowerPathComparison(Comparison comparison, RelationshipNavigation leftPath) {

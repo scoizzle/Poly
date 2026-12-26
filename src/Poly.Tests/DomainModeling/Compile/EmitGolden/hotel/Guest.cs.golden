@@ -56,7 +56,7 @@ internal class Guest : IActionScoped
     public GuestStage CurrentStage { get; private set; }
     internal DomainResult<EventHold> CreateEvents(long? headcount = default, long? capacity = default, decimal? dayRate = default, DateOnly? startDate = default, DateOnly? endDate = default, Hall? hall = default, Section? section = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -98,7 +98,7 @@ internal class Guest : IActionScoped
     }
     internal DomainResult<Reservation> CreateReservations(long? partySize = default, long? nights = default, decimal? nightlyRate = default, long? maxOccupancy = default, DateOnly? checkInDate = default, DateOnly? checkOutDate = default, Folio? folio = default, Room? room = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -140,7 +140,7 @@ internal class Guest : IActionScoped
     }
     internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -169,7 +169,7 @@ internal class Guest : IActionScoped
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Stage("'BookStay' requires stage 'Active' on entity 'Guest'.", "Guest.BookStay", "Active"));
         }
-        var __create0 = this.CreateReservations(party, nights, room.NightlyRate, room.MaxOccupancy, arrive, depart, (Folio?)null, room);
+        var __create0 = this.CreateReservations(party, nights, room.NightlyRate, room.MaxOccupancy, arrive, depart, null, room);
         if (!__create0.IsSuccess)
         {
             return DomainResult<Reservation>.Failure(__create0.Error!.At("Guest.BookStay"));
@@ -179,7 +179,7 @@ internal class Guest : IActionScoped
     }
     internal DomainResult<EventHold> BookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -218,7 +218,7 @@ internal class Guest : IActionScoped
     }
     internal DomainResult<EventHold> BookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -257,7 +257,7 @@ internal class Guest : IActionScoped
     }
     internal DomainResult Block()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -291,7 +291,7 @@ internal class Guest : IActionScoped
     }
     internal DomainResult Reinstate()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -323,25 +323,17 @@ internal class Guest : IActionScoped
         this.CurrentStage = GuestStage.Active;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfHasStays()
+    public bool HasStays() => this.__CountReservations0() > 0L;
+    public bool HasEvents() => this.__CountEvents1() > 0L;
+    private int __CountReservations0()
     {
         ActionScope.RequireCollection(this, "Reservations", this.Reservations.Count);
-        return DomainResult<bool>.Success(this.Reservations.Count > 0);
+        return this.Reservations.Count;
     }
-    public bool HasStays()
-    {
-        var result = this.__ResultOfHasStays();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasEvents()
+    private int __CountEvents1()
     {
         ActionScope.RequireCollection(this, "Events", this.Events.Count);
-        return DomainResult<bool>.Success(this.Events.Count > 0);
-    }
-    public bool HasEvents()
-    {
-        var result = this.__ResultOfHasEvents();
-        return result.IsSuccess && result.Value;
+        return this.Events.Count;
     }
     internal DomainResult WhenEachReservationDeparted(Reservation stay)
     {
@@ -376,7 +368,7 @@ internal class Guest : IActionScoped
     }
     internal static DomainResult<Guest> Create(IStoragePort db, string? name = default, string? email = default, string? phone = default, long? stayCount = default, long? nightCount = default, long? eventCount = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -426,9 +418,9 @@ internal class Guest : IActionScoped
         {
             return DomainResult<Guest>.Failure(DomainFailure.Length("'Phone' must be at most 20 characters.", "Guest.Phone"));
         }
-        var __stayCount = (stayCount == null ? 0L : (long)stayCount);
-        var __nightCount = (nightCount == null ? 0L : (long)nightCount);
-        var __eventCount = (eventCount == null ? 0L : (long)eventCount);
+        var __stayCount = stayCount ?? 0L;
+        var __nightCount = nightCount ?? 0L;
+        var __eventCount = eventCount ?? 0L;
         if (Guest.ExistsWithEmail(db, __email))
         {
             return DomainResult<Guest>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Guest'.", "Guest.Email"));
@@ -449,18 +441,6 @@ internal class Guest : IActionScoped
         {
             target.RegisterGuestEventsReleasedSubscriber(this);
         }
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Email" && object.Equals(this.Email, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Guest"));
     }
     public object __Snapshot()
     {

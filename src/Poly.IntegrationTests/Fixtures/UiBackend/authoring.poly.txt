@@ -1,0 +1,583 @@
+domain Authoring
+uses kernel
+uses persistence
+
+// Customer-facing authoring/review loop of Poly Platform.
+// Grounded in:
+//   src/Poly.Platform.Contracts/{Documents,Proposals,Operations,History}.cs
+//   src/Poly.Platform.Documents/{Document,DocumentService,Proposals,Operations,HistoryProjection}.cs
+//   src/Poly.Platform.Documents/Security/{Identity,AuthorizationService}.cs
+//   src/Poly.Platform.Documents/Decomposition/LegacyProvenance.cs
+//   src/Poly.Platform.Documents/Coverage/{CoverageLinks,CoverageProjection,CoverageReport,CoverageRerun}.cs
+//   src/Poly.Platform.Documents/Contradictions/{Contradiction,ContradictionQueue,ContradictionResolutionFlow,ProduceGate,StrictModeStandIn}.cs
+//   src/Poly.Platform.Ui/ViewModels/{EditorViewModel,ProposalReviewViewModel,HistoryViewModel}.cs
+//   docs/adr/0004-tenant-project-document-hierarchy.md (Project is proposed, not shipped)
+
+public value ProposalAcceptedPayload {
+  Id: Text
+  baseRevision: Number
+  reviewerDisplayName: Text
+  at: DateTime
+}
+
+Tenant: entity key(Id) {
+  Id: Text unique prefixed("ten_")
+  Name: Text
+
+  principals: many Principal
+  projects: many Project
+}
+
+Project: entity key(Id) {
+  Id: Text unique prefixed("proj_")
+  Name: Text
+  tenant: Tenant
+
+  documents: many Document
+
+  CreateDocument: action (
+    domainName: Text,
+    sourceText: Text,
+    at: DateTime,
+    actorKind: ActorKind,
+    actorDisplayName: Text
+  ) -> Document
+    require Length(domainName) > 0
+    require Length(sourceText) > 0
+  {
+    create in documents {
+      domainName: domainName
+      sourceText: sourceText
+      updatedAt: at
+      lastActorKind: actorKind
+      lastActorDisplayName: actorDisplayName
+    }
+  }
+}
+
+Principal: entity key(Id) {
+  Id: Text unique prefixed("prin_")
+  kind: PrincipalKind
+  role: Role
+  tenant: Tenant
+
+  IsHuman: policy { kind is Human }
+  CanWrite: policy { role is Owner or role is Editor }
+  CanPropose: policy { role is Owner or role is Editor or role is Proposer }
+}
+
+public entity Document key(Id) {
+  Id: Text unique prefixed("doc_")
+  domainName: Text
+  sourceText: Text
+  revision: Number range(1, ) default(1)
+  updatedAt: DateTime
+  lastActorKind: ActorKind
+  lastActorDisplayName: Text
+  project: Project
+
+  revisions: many Revision
+  proposals: many Proposal
+  contradictions: many Contradiction
+  blockedReferences: many BlockedReference
+  coverageReports: many CoverageReport
+  coverageFacts: many CoverageFact
+
+  // ProduceGate.Evaluate refuses projection while any bound contradiction is open
+  // or any cross-domain reference is blocked.
+  HasOpenContradiction: policy { count contradictions where status is Open > 0 }
+  HasBlockedReference: policy { count blockedReferences where status is Blocked > 0 }
+  ProduceAllowed: policy { count contradictions where status is Open == 0 and count blockedReferences where status is Blocked == 0 }
+
+  // Direct editor save: appends a Replace revision and advances head.
+  ApplyDirect: action (
+    expectedRevision: Number,
+    nextText: Text,
+    actorKind: ActorKind,
+    actorDisplayName: Text,
+    at: DateTime
+  ) -> Revision
+    require expectedRevision == revision
+    require Length(nextText) > 0
+    require Length(actorDisplayName) > 0
+  {
+    assign sourceText to nextText
+    assign revision to revision + 1
+    assign updatedAt to at
+    assign lastActorKind to actorKind
+    assign lastActorDisplayName to actorDisplayName
+    create in revisions {
+      number: revision
+      payload: nextText
+      kind: Replace
+      committedAt: at
+      actorKind: actorKind
+      actorDisplayName: actorDisplayName
+    }
+  }
+
+  // An agent (or editor) files a proposal against a base revision. CAS on the
+  // base revision and non-blank payload/author/rationale are inline guards.
+  Propose: action (
+    baseRevision: Number,
+    payloadKind: OperationKind,
+    payload: Text,
+    authorKind: ActorKind,
+    authorDisplayName: Text,
+    rationale: Text
+  ) -> Proposal
+    require baseRevision == revision
+    require not payloadKind is Create
+    require Length(payload) > 0
+    require Length(authorDisplayName) > 0
+    require Length(rationale) > 0
+  {
+    create in proposals {
+      baseRevision: baseRevision
+      payloadKind: payloadKind
+      payload: payload
+      authorKind: authorKind
+      authorDisplayName: authorDisplayName
+      rationale: rationale
+    }
+  }
+
+  AddContradiction: action (
+    contradictionKind: ContradictionKind,
+    sourcePath: Text,
+    sourceDeclared: Text,
+    targetPath: Text,
+    targetDeclared: Text,
+    at: DateTime
+  ) -> Contradiction
+    require Length(sourcePath) > 0
+    require Length(sourcePath) <= 1024
+    require Length(sourceDeclared) > 0
+    require Length(sourceDeclared) <= 1024
+    require Length(targetPath) > 0
+    require Length(targetPath) <= 1024
+    require Length(targetDeclared) > 0
+    require Length(targetDeclared) <= 1024
+  {
+    create in contradictions {
+      kind: contradictionKind
+      sourcePath: sourcePath
+      sourceDeclared: sourceDeclared
+      targetPath: targetPath
+      targetDeclared: targetDeclared
+      status: Open
+      createdAt: at
+    }
+  }
+
+  BlockReference: action (
+    subject: Text,
+    reason: Text
+  ) -> BlockedReference
+    require Length(subject) > 0
+    require Length(subject) <= 1024
+    require Length(reason) > 0
+    require Length(reason) <= 4096
+  {
+    create in blockedReferences {
+      subject: subject
+      reason: reason
+      status: Blocked
+    }
+  }
+
+  // Accepting an open proposal at head moves head exactly once and appends its
+  // operation to the revision log. Stale siblings are projected Superseded by
+  // the service; Poly cannot transition sibling entities from a numeric compare.
+  when proposals Accepted as p {
+    assign revision to revision + 1
+    assign updatedAt to Now
+    assign lastActorKind to p authorKind
+    assign lastActorDisplayName to p authorDisplayName
+    create in revisions {
+      number: revision
+      payload: p payload
+      kind: p payloadKind
+      committedAt: Now
+      actorKind: p authorKind
+      actorDisplayName: p authorDisplayName
+    }
+  }
+}
+
+public entity Proposal key(Id) {
+  Id: Text unique prefixed("prop_")
+  baseRevision: Number
+  payloadKind: OperationKind
+  payload: Text
+  authorKind: ActorKind
+  authorDisplayName: Text
+  rationale: Text optional
+  isNoOp: Boolean default(false)
+  rejectReason: Text optional
+  supersededReason: Text optional
+  decidedAt: DateTime optional
+  decidedByKind: ActorKind optional
+  decidedByDisplayName: Text optional
+  provenanceRationale: Text optional default("") length(0, 4096)
+  coverage: ProposalCoverage optional default(Complete)
+  contradictionRef: Text optional default("") length(0, 128)
+  document: Document
+
+  sourceRefs: many ProposalSourceRef
+  elementLinks: many ProposedElementLink
+
+  AtHead: policy { document revision == baseRevision }
+  PayloadAllowed: policy { payloadKind is not Create }
+  SourceLimit: policy { count sourceRefs <= 5000 }
+  LinkLimit: policy { count elementLinks <= 5000 }
+
+  SetProvenance: action (
+    rationaleText: Text,
+    coverageKind: ProposalCoverage,
+    contradictionRefText: Text
+  )
+    require Length(rationaleText) <= 4096
+    require Length(contradictionRefText) <= 128
+  {
+    assign provenanceRationale to rationaleText
+    assign coverage to coverageKind
+    assign contradictionRef to contradictionRefText
+  }
+
+  Open: stage {
+    Accept: action (
+      reviewerKind: ActorKind,
+      reviewerDisplayName: Text,
+      at: DateTime
+    )
+      require AtHead
+      require PayloadAllowed
+      require reviewerKind is Human
+      require Length(reviewerDisplayName) > 0
+    {
+      assign decidedAt to at
+      assign decidedByKind to reviewerKind
+      assign decidedByDisplayName to reviewerDisplayName
+      transition to Accepted
+    }
+
+    Reject: action (
+      reason: Text,
+      reviewerKind: ActorKind,
+      reviewerDisplayName: Text,
+      at: DateTime
+    )
+      require AtHead
+      require reviewerKind is Human
+      require Length(reviewerDisplayName) > 0
+      require Length(reason) > 0
+    {
+      assign rejectReason to reason
+      assign decidedAt to at
+      assign decidedByKind to reviewerKind
+      assign decidedByDisplayName to reviewerDisplayName
+      transition to Rejected
+    }
+
+    Supersede: action (
+      reason: Text,
+      reviewerKind: ActorKind,
+      reviewerDisplayName: Text,
+      at: DateTime
+    )
+      require reviewerKind is Human
+      require Length(reviewerDisplayName) > 0
+      require Length(reason) > 0
+    {
+      assign supersededReason to reason
+      assign decidedAt to at
+      assign decidedByKind to reviewerKind
+      assign decidedByDisplayName to reviewerDisplayName
+      transition to Superseded
+    }
+  }
+
+  Accepted: stage {}
+  Rejected: stage {}
+  Superseded: stage {}
+}
+
+Revision: entity key(Id) {
+  Id: Text unique prefixed("rev_")
+  number: Number range(1, )
+  payload: Text
+  kind: OperationKind
+  committedAt: DateTime
+  actorKind: ActorKind
+  actorDisplayName: Text
+  document: Document
+}
+
+// Phase 2: proposal provenance, element-link coverage, coverage reports,
+// contradiction queue, blocked references and the produce gate.
+
+ProposalCoverage: enum {
+  Complete,
+  Partial
+}
+
+// ProposalLimits: repo <= 512, path <= 1024, rationale <= 4096,
+// contradiction id <= 128, max 5000 sources, lines 1..1_000_000, 40/64 hex sha.
+ProposalSourceRef: entity key(Id) {
+  Id: Text unique prefixed("src_")
+  repo: Text length(1, 512)
+  path: Text length(1, 1024)
+  startLine: Number range(1, )
+  endLine: Number range(1, 1000000)
+  commitSha: Text pattern("^([0-9a-f]{40}|[0-9a-f]{64})$")
+  proposal: Proposal
+
+  LinesOrdered: policy { startLine <= endLine }
+}
+
+ProposedElementLink: entity key(Id) {
+  Id: Text unique prefixed("link_")
+  domainPath: Text length(1, 1024)
+  factRepository: Text length(1, 512)
+  factPath: Text length(1, 1024)
+  factRevision: Text length(1, 128)
+  factStartOffset: Number range(0, )
+  factEndOffset: Number range(0, )
+  factKind: Text length(1, 128)
+  factName: Text length(1, 4096)
+  proposal: Proposal
+
+  SpanOrdered: policy { factStartOffset <= factEndOffset }
+}
+
+CoverageTraceState: enum {
+  Modelled,
+  Unmapped,
+  Dead,
+  Absent
+}
+
+CoverageProblemKind: enum {
+  StaleLink,
+  UnresolvedLink,
+  AmbiguousElement,
+  NoCitableSpan,
+  MissingFile
+}
+
+CoverageFact: entity key(Id) {
+  Id: Text unique prefixed("fact_")
+  kind: Text length(1, 128)
+  name: Text length(1, 4096)
+  repository: Text length(1, 512)
+  path: Text length(1, 1024)
+  revision: Text length(1, 128)
+  startOffset: Number range(0, )
+  endOffset: Number range(0, )
+  language: Text length(1, 64)
+  accessibility: Text length(1, 64)
+  referenceCount: Number range(0, ) default(0)
+  document: Document
+
+  SpanOrdered: policy { startOffset <= endOffset }
+}
+
+CoverageReport: entity key(Id) {
+  Id: Text unique prefixed("crep_")
+  revision: Number range(1, )
+  isComplete: Boolean default(false)
+  document: Document
+
+  entries: many CoverageEntry
+  problems: many CoverageProblem
+
+  CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
+  CompleteHasNoUnaccounted: policy { not isComplete or count entries where state is Unmapped == 0 }
+}
+
+CoverageEntry: entity key(Id) {
+  Id: Text unique prefixed("cent_")
+  path: Text length(1, 4096)
+  state: CoverageTraceState default(Unmapped)
+  report: CoverageReport
+}
+
+CoverageProblem: entity key(Id) {
+  Id: Text unique prefixed("cprob_")
+  kind: CoverageProblemKind
+  subject: Text length(1, 4096)
+  detail: Text length(1, 4096)
+  report: CoverageReport
+}
+
+ContradictionKind: enum {
+  Width,
+  PrecisionScale,
+  Nullability,
+  TypeCoercion
+}
+
+ContradictionStatus: enum {
+  Open,
+  Resolved,
+  Withdrawn
+}
+
+ContradictionOption: enum {
+  WidenTarget,
+  ConstrainSource,
+  ExplicitTruncate,
+  ValidateReject,
+  PreserveObserved
+}
+
+Contradiction: entity key(Id) {
+  Id: Text unique prefixed("contra_")
+  kind: ContradictionKind
+  sourcePath: Text length(1, 1024)
+  sourceDeclared: Text length(1, 1024)
+  targetPath: Text length(1, 1024)
+  targetDeclared: Text length(1, 1024)
+  status: ContradictionStatus default(Open)
+  option: ContradictionOption optional
+  rationale: Text optional length(1, 4096)
+  resolvedByKind: ActorKind optional
+  resolvedByDisplayName: Text optional
+  resolvedAt: DateTime optional
+  createdAt: DateTime
+  document: Document
+
+  sites: many FlowSite
+  observations: many LegacyObservation
+
+  CanWithdraw: policy { count observations == 0 }
+
+  Open: stage {
+    Resolve: action (
+      resolutionOption: ContradictionOption,
+      resolutionRationale: Text,
+      reviewerKind: ActorKind,
+      reviewerDisplayName: Text,
+      at: DateTime
+    )
+      require resolutionOption is ValidateReject
+      require reviewerKind is Human
+      require Length(reviewerDisplayName) > 0
+      require Length(resolutionRationale) > 0
+      require Length(resolutionRationale) <= 4096
+    {
+      assign option to resolutionOption
+      assign rationale to resolutionRationale
+      assign resolvedByKind to reviewerKind
+      assign resolvedByDisplayName to reviewerDisplayName
+      assign resolvedAt to at
+      assign status to Resolved
+      transition to Resolved
+    }
+
+    WithdrawContradiction: action (
+      reason: Text,
+      reviewerKind: ActorKind,
+      reviewerDisplayName: Text,
+      at: DateTime
+    )
+      require CanWithdraw
+      require reviewerKind is Human
+      require Length(reviewerDisplayName) > 0
+      require Length(reason) > 0
+      require Length(reason) <= 4096
+    {
+      assign rationale to reason
+      assign resolvedByKind to reviewerKind
+      assign resolvedByDisplayName to reviewerDisplayName
+      assign resolvedAt to at
+      assign status to Withdrawn
+      transition to Withdrawn
+    }
+  }
+
+  Resolved: stage {}
+  Withdrawn: stage {}
+}
+
+FlowSite: entity key(Id) {
+  Id: Text unique prefixed("site_")
+  claimId: Text length(1, 128)
+  file: Text length(1, 1024)
+  language: Text length(1, 64)
+  lineRange: Text optional default("")
+  commitSha: Text optional default("")
+  repo: Text optional default("")
+  contradiction: Contradiction
+}
+
+LegacyObservation: entity key(Id) {
+  Id: Text unique prefixed("obs_")
+  path: Text length(1, 1024)
+  observation: Text length(1, 4096)
+  source: Text length(1, 1024)
+  status: Text optional default("")
+  contradiction: Contradiction
+}
+
+ReferenceStatus: enum {
+  Blocked,
+  Withdrawn
+}
+
+BlockedReference: entity key(Id) {
+  Id: Text unique prefixed("block_")
+  subject: Text length(1, 1024)
+  reason: Text length(1, 4096)
+  status: ReferenceStatus default(Blocked)
+  withdrawnByKind: ActorKind optional
+  withdrawnByDisplayName: Text optional
+  withdrawnAt: DateTime optional
+  withdrawReason: Text optional length(1, 4096)
+  document: Document
+
+  history: many ReferenceTransition
+
+  Blocked: stage {
+    Withdraw: action (
+      withdrawText: Text,
+      reviewerKind: ActorKind,
+      reviewerDisplayName: Text,
+      at: DateTime
+    )
+      require reviewerKind is Human
+      require Length(reviewerDisplayName) > 0
+      require Length(withdrawText) > 0
+      require Length(withdrawText) <= 4096
+    {
+      assign status to Withdrawn
+      assign withdrawnByKind to reviewerKind
+      assign withdrawnByDisplayName to reviewerDisplayName
+      assign withdrawnAt to at
+      assign withdrawReason to withdrawText
+      create in history {
+        status: Withdrawn
+        actorKind: reviewerKind
+        actorDisplayName: reviewerDisplayName
+        at: at
+        reason: withdrawText
+      }
+      transition to Withdrawn
+    }
+  }
+
+  Withdrawn: stage {}
+}
+
+ReferenceTransition: entity key(Id) {
+  Id: Text unique prefixed("trans_")
+  status: ReferenceStatus
+  actorKind: ActorKind optional
+  actorDisplayName: Text optional
+  at: DateTime
+  reason: Text optional length(1, 4096)
+  reference: BlockedReference
+}
+
+ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted

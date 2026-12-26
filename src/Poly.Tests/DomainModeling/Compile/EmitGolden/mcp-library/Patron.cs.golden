@@ -39,7 +39,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult<Loan> CreateLoans(Book? book = default, long? amount = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -81,7 +81,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult<Fine> CreateFines(long? amount = default, string? reason = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -122,7 +122,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult<Loan> CheckOut(Book book)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -148,12 +148,7 @@ internal class Patron : IActionScoped
     {
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfGoodStanding();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult<Loan>.Failure(policyResult.Error!.WithPath("Patron.CheckOut"));
-            }
-            if (!policyResult.Value)
+            if (!this.GoodStanding())
             {
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
             }
@@ -166,12 +161,7 @@ internal class Patron : IActionScoped
         var __created1 = __create0.Value;
         return DomainResult<Loan>.Success(__created1);
     }
-    internal DomainResult<bool> __ResultOfGoodStanding() => DomainResult<bool>.Success(this.Status == "Active");
-    public bool GoodStanding()
-    {
-        var result = this.__ResultOfGoodStanding();
-        return result.IsSuccess && result.Value;
-    }
+    public bool GoodStanding() => this.Status == "Active";
     internal DomainResult WhenEachLoanOverdue(Loan loan)
     {
         ActionScope.Touch(this);
@@ -184,7 +174,7 @@ internal class Patron : IActionScoped
     }
     internal static DomainResult<Patron> Create(string? name = default, string? status = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -212,7 +202,7 @@ internal class Patron : IActionScoped
             return DomainResult<Patron>.Failure(DomainFailure.Required("'Name' is required.", "Patron.Name"));
         }
         var __name = name;
-        var __status = (status == null ? "Active" : status);
+        var __status = status ?? "Active";
         var __created = new Patron(__name, __status);
         ActionScope.Create(__created, "Patron");
         __created.InitializeSubscriptions();

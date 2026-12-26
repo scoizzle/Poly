@@ -2,6 +2,7 @@
 
 #nullable enable
 
+using System;
 using Poly.Runtime;
 
 namespace Clinic;
@@ -41,14 +42,15 @@ internal class Visit : IActionScoped
         ActionScope.Touch(this);
         this.PrimaryDoctor = child;
     }
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Public DSL action signature preserves authored parameter(s): doctor.")]
     internal DomainResult AssignDoctor(Doctor doctor)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
             ActionScope.Touch(this);
-            var __result = this.__BodyOfAssignDoctor(doctor);
+            var __result = this.__BodyOfAssignDoctor();
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -65,14 +67,14 @@ internal class Visit : IActionScoped
             }
         }
     }
-    private DomainResult __BodyOfAssignDoctor(Doctor doctor)
+    private DomainResult __BodyOfAssignDoctor()
     {
         this.Reason = "assigned";
         return DomainResult.Success();
     }
     internal DomainResult CheckIn()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -107,7 +109,7 @@ internal class Visit : IActionScoped
     }
     internal static DomainResult<Visit> Create(string? reason = default, VisitState? state = default, Clinic.Patient? patient = default, Doctor? primaryDoctor = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -143,8 +145,8 @@ internal class Visit : IActionScoped
         {
             return DomainResult<Visit>.Failure(DomainFailure.Length("'Reason' must be at most 200 characters.", "Visit.Reason"));
         }
-        var __state = (state == null ? VisitState.Scheduled : (VisitState)state);
-        if (__state != VisitState.Scheduled && __state != VisitState.CheckedIn && __state != VisitState.InTreatment && __state != VisitState.Completed && __state != VisitState.NoShow)
+        var __state = state ?? VisitState.Scheduled;
+        if (!Enum.IsDefined(typeof(VisitState), __state))
         {
             return DomainResult<Visit>.Failure(DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of VisitState for property 'State'."), "Visit.State"));
         }
@@ -160,14 +162,7 @@ internal class Visit : IActionScoped
         var __primaryDoctor = primaryDoctor;
         var __created = new Visit(__reason, __state, __patient, __primaryDoctor);
         ActionScope.Create(__created, "Visit");
-        if (patient != null)
-        {
-            var __attach = patient.AttachVisits(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Visit>.Failure(__attach.Error!);
-            }
-        }
+        patient.AttachVisits(__created);
         return DomainResult<Visit>.Success(__created);
     }
     public object __Snapshot()

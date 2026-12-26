@@ -227,7 +227,8 @@ public sealed class WorkspaceCodegenQualityTests {
         var read = page[readStart..renameStart];
         await Assert.That(read).DoesNotContain("ActionScope.Begin(");
         await Assert.That(read).DoesNotContain("ActionScope.Touch(this)");
-        await Assert.That(read).Contains("this.__BodyOfRead(query)");
+        await Assert.That(read).Contains("this.__BodyOfRead()");
+        await Assert.That(read).Contains("private DomainResult __BodyOfRead() => DomainResult.Success();");
         var rename = page[renameStart..page.IndexOf("DomainResult __BodyOfRename", StringComparison.Ordinal)];
         await Assert.That(rename).Contains("ActionScope.Begin(");
         await Assert.That(rename).Contains("ActionScope.Touch(this)");

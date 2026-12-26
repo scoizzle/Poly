@@ -32,7 +32,7 @@ internal class QuoteLine : IActionScoped
     }
     internal static DomainResult<QuoteLine> Create(long? qty = default, decimal? unitPrice = default, Crm.Product? product = default, Crm.Quote? quote = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -93,14 +93,7 @@ internal class QuoteLine : IActionScoped
         var __quote = quote;
         var __created = new QuoteLine(__qty, __unitPrice, __product, __quote);
         ActionScope.Create(__created, "QuoteLine");
-        if (quote != null)
-        {
-            var __attach = quote.AttachLines(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<QuoteLine>.Failure(__attach.Error!);
-            }
-        }
+        quote.AttachLines(__created);
         return DomainResult<QuoteLine>.Success(__created);
     }
     public object __Snapshot()

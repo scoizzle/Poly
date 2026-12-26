@@ -49,7 +49,7 @@ internal class Student : IActionScoped
     public StudentStage CurrentStage { get; private set; }
     internal DomainResult<Enrollment> CreateEnrollments(DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default, Section? section = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -92,7 +92,7 @@ internal class Student : IActionScoped
     }
     internal DomainResult<Enrollment> Enroll(Section offering)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -123,12 +123,7 @@ internal class Student : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfAtLimit();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult<Enrollment>.Failure(policyResult.Error!.WithPath("Student.Enroll"));
-            }
-            if (policyResult.Value)
+            if (this.AtLimit())
             {
                 return DomainResult<Enrollment>.Failure(DomainFailure.Policy("'Enroll' blocked by policy 'AtLimit'.", "Student.Enroll", "AtLimit"));
             }
@@ -140,7 +135,7 @@ internal class Student : IActionScoped
             return DomainResult<Enrollment>.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Student.Enroll"));
         }
         this.OpenCredits = __arithLeft0 + __arithRight1;
-        var __create2 = this.CreateEnrollments((DateOnly?)null, (DateOnly?)null, (long?)null, offering);
+        var __create2 = this.CreateEnrollments(null, null, null, offering);
         if (!__create2.IsSuccess)
         {
             return DomainResult<Enrollment>.Failure(__create2.Error!.At("Student.Enroll"));
@@ -150,7 +145,7 @@ internal class Student : IActionScoped
     }
     internal DomainResult DropRegistered()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -196,7 +191,7 @@ internal class Student : IActionScoped
     }
     internal DomainResult DropAllRegistered()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -234,7 +229,7 @@ internal class Student : IActionScoped
     }
     internal DomainResult CompleteRegistered()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -280,7 +275,7 @@ internal class Student : IActionScoped
     }
     internal DomainResult CompletePassing()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -326,7 +321,7 @@ internal class Student : IActionScoped
     }
     internal DomainResult Suspend()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -367,7 +362,7 @@ internal class Student : IActionScoped
     }
     internal DomainResult Reinstate()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -399,21 +394,12 @@ internal class Student : IActionScoped
         this.CurrentStage = StudentStage.Active;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfAtLimit() => DomainResult<bool>.Success(this.OpenCredits >= this.MaxCredits);
-    public bool AtLimit()
-    {
-        var result = this.__ResultOfAtLimit();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasLoad()
+    public bool AtLimit() => this.OpenCredits >= this.MaxCredits;
+    public bool HasLoad() => this.__CountEnrollments0() > 0L;
+    private int __CountEnrollments0()
     {
         ActionScope.RequireCollection(this, "Enrollments", this.Enrollments.Count);
-        return DomainResult<bool>.Success(this.Enrollments.Count > 0);
-    }
-    public bool HasLoad()
-    {
-        var result = this.__ResultOfHasLoad();
-        return result.IsSuccess && result.Value;
+        return this.Enrollments.Count;
     }
     internal DomainResult WhenEachEnrollmentDropped()
     {
@@ -454,7 +440,7 @@ internal class Student : IActionScoped
     }
     internal static DomainResult<Student> Create(IStoragePort db, string? name = default, string? email = default, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -491,7 +477,7 @@ internal class Student : IActionScoped
         {
             return DomainResult<Student>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Student.Email"));
         }
-        var __maxCredits = (maxCredits == null ? 18L : (long)maxCredits);
+        var __maxCredits = maxCredits ?? 18L;
         if (__maxCredits < 1L)
         {
             return DomainResult<Student>.Failure(DomainFailure.Range("'MaxCredits' must be >= 1.", "Student.MaxCredits"));
@@ -500,10 +486,10 @@ internal class Student : IActionScoped
         {
             return DomainResult<Student>.Failure(DomainFailure.Range("'MaxCredits' must be <= 24.", "Student.MaxCredits"));
         }
-        var __openCredits = (openCredits == null ? 0L : (long)openCredits);
-        var __holds = (holds == null ? 0L : (long)holds);
-        var __completions = (completions == null ? 0L : (long)completions);
-        var __lastGrade = (lastGrade == null ? 0L : (long)lastGrade);
+        var __openCredits = openCredits ?? 0L;
+        var __holds = holds ?? 0L;
+        var __completions = completions ?? 0L;
+        var __lastGrade = lastGrade ?? 0L;
         if (Student.ExistsWithEmail(db, __email))
         {
             return DomainResult<Student>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Student'.", "Student.Email"));
@@ -524,18 +510,6 @@ internal class Student : IActionScoped
         {
             target.RegisterStudentEnrollmentsCompletedSubscriber(this);
         }
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Email" && object.Equals(this.Email, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Student"));
     }
     public object __Snapshot()
     {

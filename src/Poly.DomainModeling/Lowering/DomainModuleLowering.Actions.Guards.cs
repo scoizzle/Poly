@@ -18,9 +18,11 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static void EmitStagePolicyGuards(
         Action action, Entity entity, string? policyStageName, string? stageEnumTypeName,
-        List<Node> nodes, Node resultType, Func<FailureLowering.Spec, Node> failureReturn) =>
+        List<Node> nodes, Node resultType, Func<FailureLowering.Spec, Node> failureReturn,
+        Domain domain, INodeMetadataProvider analysis) =>
         nodes.AddRange(StagePolicyGuards(action, entity, policyStageName, stageEnumTypeName,
-            subject: new ThisReference(), messageSuffix: null, resultType: resultType, failureReturn));
+            subject: new ThisReference(), messageSuffix: null, resultType: resultType, failureReturn,
+            domain, analysis));
 
     /// <summary>
     /// The stage <c>require</c> checks for one context, ready to prepend (an action's gate), to insert
@@ -34,7 +36,8 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static List<Node> StagePolicyGuards(
         Action? action, Entity entity, string? policyStageName, string? stageEnumTypeName,
-        Node subject, Func<Stage, string>? messageSuffix, Node resultType, Func<FailureLowering.Spec, Node> failureReturn) {
+        Node subject, Func<Stage, string>? messageSuffix, Node resultType, Func<FailureLowering.Spec, Node> failureReturn,
+        Domain domain, INodeMetadataProvider analysis) {
         var name = action?.Name ?? "Create";
         var checks = new List<Node>();
         void EmitOne(Policy policy, Stage stage, List<Node> into) {
@@ -49,11 +52,14 @@ public sealed partial class DomainModuleLowering {
             var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
             if (!negated)
                 realName = policy.Name;
+            var policyDefinition = entity.Policies.FirstOrDefault(p =>
+                string.Equals(p.Name, realName, StringComparison.Ordinal)) ?? policy;
             into.Add(PolicyGuardBlock(
                 subject, realName, negated,
                 $"{entity.Name}.{name}",
                 $"'{name}' blocked by policy '{realName}'." + (messageSuffix?.Invoke(stage) ?? ""),
-                resultType, failureReturn));
+                resultType, failureReturn,
+                IsInfalliblePolicy(entity, policyDefinition, domain, analysis)));
         }
 
         if (policyStageName is not null) {
@@ -93,19 +99,25 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static Node PolicyGuardBlock(
         Node subject, string policyName, bool negated, string elementPath, string refusalMessage,
-        Node resultType, Func<FailureLowering.Spec, Node> failureReturn) {
-        var result = new Variable("policyResult");
+        Node resultType, Func<FailureLowering.Spec, Node> failureReturn, bool infallible) {
         var policyFailure = failureReturn(new FailureLowering.Spec(
             FailureKind.Policy, new Constant(refusalMessage), elementPath, policyName));
-        Node violation = negated ? new Member(result, "Value") : new Syntactic.Not(new Member(result, "Value"));
         var body = new List<Node>();
         // A guard over the entity's own state serialises concurrent writers on an untouched root (#1590).
         if (subject is ThisReference)
             body.Add(ActionScopeCall("RequireVersion", subject));
+        if (infallible) {
+            Node predicate = new Invoke(new Member(subject, policyName));
+            Node violation = negated ? predicate : new Syntactic.Not(predicate);
+            body.Add(new IfStatement(violation, new Block([policyFailure])));
+            return new Block(body);
+        }
+        var result = new Variable("policyResult");
+        Node failedViolation = negated ? new Member(result, "Value") : new Syntactic.Not(new Member(result, "Value"));
         body.Add(new Assignment(result, new Invoke(new Member(subject, PolicyResultMethodName(policyName)))));
         body.Add(new IfStatement(new Syntactic.Not(new Member(result, "IsSuccess")),
             new Block([FailureLowering.PropagateWithPath(resultType, result, elementPath)])));
-        body.Add(new IfStatement(violation, new Block([policyFailure])));
+        body.Add(new IfStatement(failedViolation, new Block([policyFailure])));
         return new Block(body, [result]);
     }
 
@@ -145,7 +157,8 @@ public sealed partial class DomainModuleLowering {
         Action action, Entity entity, Node? effectsBody,
         Domain domain, string? sourceStageName, string? stageEnumTypeName,
         bool isVoid, INodeMetadataProvider analysis, string? policyStageName = null,
-        Node? methodResultType = null, LocalNames? names = null) {
+        Node? methodResultType = null, LocalNames? names = null,
+        QuantifierHelperSink? quantifierHelpers = null) {
         var methodNames = names ?? new LocalNames();
 
         // Build the DomainResult type reference for failure/success returns. A stage
@@ -207,11 +220,14 @@ public sealed partial class DomainModuleLowering {
         // A policy that reads an unlinked optional hop is false (#936), so the refusal
         // is Policy: the policy body is absence-safe, and no pre-guard answers Required
         // for a read that has a documented absent value.
+        var establishedNullGuards = new HashSet<string>(StringComparer.Ordinal);
         foreach (var policy in action.Policies) {
             if (policy.IsInlineGuard) {
                 var guardText = StructuralExpressionPrinter.PrintExpression(policy.Expression);
                 var lowered = LowerInlineGuard(
-                    policy.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardText);
+                    policy.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardText,
+                    quantifierHelpers);
+                lowered = SimplifyEstablishedNullGuards(lowered, establishedNullGuards);
                 if (lowered.Statements.Any(node => ReadsSubjectState(node))
                     || ReadsSubjectState(lowered.Value))
                     nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
@@ -228,14 +244,17 @@ public sealed partial class DomainModuleLowering {
             var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
             if (!negated)
                 realName = policy.Name;
+            var policyDefinition = entity.Policies.FirstOrDefault(p =>
+                string.Equals(p.Name, realName, StringComparison.Ordinal)) ?? policy;
             nodes.Add(PolicyGuardBlock(
                 new ThisReference(), realName, negated,
                 $"{entity.Name}.{action.Name}",
                 $"'{action.Name}' blocked by policy '{realName}'.",
-                actionResultType, FailureReturn));
+                actionResultType, FailureReturn,
+                IsInfalliblePolicy(entity, policyDefinition, domain, analysis)));
         }
 
-        EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, nodes, actionResultType, FailureReturn);
+        EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, nodes, actionResultType, FailureReturn, domain, analysis);
 
         // Append the effects body
         if (effectsBody is Block block) {
@@ -299,7 +318,7 @@ public sealed partial class DomainModuleLowering {
             nodes.InsertRange(nodes.Count - 1, StagePolicyGuards(
                 action, entity, postStageName, stageEnumTypeName, subject: new ThisReference(),
                 messageSuffix: stage => $" It would leave stage '{stage.Name}' invalid.",
-                resultType: actionResultType, failureReturn: FailureReturn));
+                resultType: actionResultType, failureReturn: FailureReturn, domain, analysis));
         }
 
         // Block is a sequence; an empty action body is an empty block.
@@ -386,6 +405,63 @@ public sealed partial class DomainModuleLowering {
         }
     }
 
+    /// <summary>Drops a hop's <c>!= null</c> conjunct when an earlier guard already returned on that hop being
+    /// absent, and records the hops this guard establishes (no CA1508 dead null checks across guards, #1591).</summary>
+    private static LoweredExpression SimplifyEstablishedNullGuards(
+        LoweredExpression lowered, HashSet<string> established) {
+        if (lowered.Statements.Count > 0)
+            return lowered;
+        var conjuncts = new List<Node>();
+        void Collect(Node node) {
+            if (node is Syntactic.And and) {
+                Collect(and.LeftHandValue);
+                Collect(and.RightHandValue);
+            }
+            else {
+                conjuncts.Add(node);
+            }
+        }
+        Collect(lowered.Value);
+        var kept = new List<Node>(conjuncts.Count);
+        var added = new List<string>();
+        var changed = false;
+        foreach (var conjunct in conjuncts) {
+            if (TryNullGuardMember(conjunct, out var member)) {
+                var key = DomainExpressionLoweringPass.ExpressionKey(member);
+                if (established.Contains(key)) {
+                    changed = true;
+                    continue;
+                }
+                added.Add(key);
+            }
+            kept.Add(conjunct);
+        }
+        if (added.Count > 0)
+            established.UnionWith(added);
+        if (!changed)
+            return lowered;
+        if (kept.Count == 0)
+            return lowered with { Value = new Constant(true) };
+        var rebuilt = kept[0];
+        for (var i = 1; i < kept.Count; i++)
+            rebuilt = new Syntactic.And(rebuilt, kept[i]);
+        return lowered with { Value = rebuilt };
+    }
+
+    private static bool TryNullGuardMember(Node node, out Node member) {
+        switch (node) {
+            case NotEqual { RightHandValue: Constant { Value: null }, LeftHandValue: var left }:
+                member = left;
+                return true;
+            case NotEqual { LeftHandValue: Constant { Value: null }, RightHandValue: var right }:
+                member = right;
+                return true;
+            default:
+                member = null!;
+                return false;
+        }
+    }
+
     /// <summary>
     /// Lowers an inline action guard in the action's parameter scope: a name that is an action parameter becomes
     /// the generated method parameter, and an enum-typed parameter contributes its enum to the map the comparison
@@ -393,7 +469,8 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static LoweredExpression LowerInlineGuard(
         DomainExpression expression, Action action, Entity entity, Domain domain, INodeMetadataProvider analysis,
-        LocalNames names, Node actionResultType, string guardText) {
+        LocalNames names, Node actionResultType, string guardText,
+        QuantifierHelperSink? quantifierHelpers = null) {
         var enumProps = GetEnumPropertyNames(entity, domain, analysis);
         IReadOnlyDictionary<string, Node>? parameterNodes = action.Parameters.Count > 0
             ? action.Parameters.ToDictionary(
@@ -418,7 +495,8 @@ public sealed partial class DomainModuleLowering {
             ActionEntityName = entity.Name,
             ParameterEntityTypes = ActionParameterEntityTypes(action, domain),
             ActiveGuard = guardText,
-            ActionPath = $"{entity.Name}.{action.Name}"
+            ActionPath = $"{entity.Name}.{action.Name}",
+            QuantifierHelpers = quantifierHelpers
         };
         return new DomainExpressionLoweringPass(context).LowerCondition(expression, new ThisReference());
     }

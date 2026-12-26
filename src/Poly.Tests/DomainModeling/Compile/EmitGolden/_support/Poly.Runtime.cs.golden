@@ -77,7 +77,7 @@ public sealed record DomainFailure
         {
             throw new System.ArgumentException("An element path segment is required.", "elementPath");
         }
-        var path = (string)(this.ElementPath == null || this.ElementPath.Length == 0 ? elementPath : elementPath + "." + this.ElementPath);
+        string path = (this.ElementPath == null || this.ElementPath.Length == 0 ? elementPath : elementPath + "." + this.ElementPath);
         return new Poly.Runtime.DomainFailure(this.Kind, this.Message, path, this.Guard);
     }
     public Poly.Runtime.DomainFailure WithPath(string elementPath)
@@ -144,9 +144,9 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
     }
     public T Value
     {
-        get => (this.IsSuccess ? this._value : throw new System.InvalidOperationException("A failed DomainResult has no Value."));
+        get => (this.IsSuccess ? this._value : throw new InvalidOperationException("A failed DomainResult has no Value."));
     }
-    public static Poly.Runtime.DomainResult<T> Success(T value) => new Poly.Runtime.DomainResult<T>(value, (Poly.Runtime.DomainFailure?)null);
+    public static Poly.Runtime.DomainResult<T> Success(T value) => new Poly.Runtime.DomainResult<T>(value, null);
     public static Poly.Runtime.DomainResult<T> Failure(Poly.Runtime.DomainFailure error)
     {
         if (error == null)
@@ -173,12 +173,13 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
         value = default(T)!;
         return false;
     }
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "Invoked by the compiler-generated record ToString().")]
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
         builder.Append("IsSuccess = ").Append(this.IsSuccess);
         if (this.IsSuccess)
         {
-            builder.Append(", Value = ").Append((object?)this.Value);
+            builder.Append(", Value = ").Append(this.Value);
         }
         else
         {
@@ -210,18 +211,18 @@ public static class ActionScope
         System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
         try
         {
-            var ambient = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            Poly.Runtime.Frame? ambient = Poly.Runtime.ActionScope.Ambient.Value;
             if (ambient != null && ambient.State == Poly.Runtime.Frame.StateRolledBack)
             {
-                throw new System.InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
+                throw new InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
             }
             if (ambient == null || ambient.State != Poly.Runtime.Frame.StateOpen)
             {
-                var frame = (Poly.Runtime.Frame)new Poly.Runtime.Frame();
+                Poly.Runtime.Frame frame = new Poly.Runtime.Frame();
                 Poly.Runtime.ActionScope.Ambient.Value = frame;
                 return new Poly.Runtime.ActionScopeToken(frame, 0);
             }
-            var scopeId = (int)ambient.NextScopeId;
+            int scopeId = ambient.NextScopeId;
             ambient.NextScopeId = scopeId + 1;
             ambient.OpenScopes.Add(scopeId);
             return new Poly.Runtime.ActionScopeToken(ambient, scopeId);
@@ -240,14 +241,14 @@ public static class ActionScope
             {
                 throw new System.ArgumentNullException("instance");
             }
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
             if (frame.State != Poly.Runtime.Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
             if (frame.TouchedSet.Contains(instance))
             {
@@ -255,7 +256,7 @@ public static class ActionScope
             }
             if (instance is Poly.Runtime.IActionScoped @scoped)
             {
-                var snapshot = (object)@scoped.__Snapshot();
+                object snapshot = @scoped.__Snapshot();
                 frame.TouchedSet.Add(instance);
                 frame.Touched.Add(instance);
                 frame.Snapshots.Add(snapshot);
@@ -283,14 +284,14 @@ public static class ActionScope
             {
                 throw new System.ArgumentNullException("navigation");
             }
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
             if (frame.State != Poly.Runtime.Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
             frame.VersionSet.Add(instance);
             frame.RequiredInstances.Add(instance);
@@ -329,13 +330,13 @@ public static class ActionScope
         {
             if (instance == null)
             {
-                return (IReadOnlyList<object>)new System.Collections.Generic.List<object>();
+                return new System.Collections.Generic.List<object>();
             }
             if (Poly.Runtime.ActionScope.PendingRequired.TryGetValue(instance, out var list))
             {
-                return (IReadOnlyList<object>)list;
+                return list;
             }
-            return (IReadOnlyList<object>)new System.Collections.Generic.List<object>();
+            return new System.Collections.Generic.List<object>();
         }
         finally
         {
@@ -379,14 +380,14 @@ public static class ActionScope
             {
                 throw new System.ArgumentNullException("entity");
             }
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
             if (frame.State != Poly.Runtime.Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
             frame.Created.Add(new Poly.Runtime.CreatedInstance(instance, entity));
         }
@@ -400,26 +401,26 @@ public static class ActionScope
         System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
         try
         {
-            var frame = (Poly.Runtime.Frame)Poly.Runtime.ActionScope.Resolve(token);
+            Poly.Runtime.Frame frame = Poly.Runtime.ActionScope.Resolve(token);
             if (frame.State == Poly.Runtime.Frame.StateCommitted)
             {
-                throw new System.InvalidOperationException("The action scope is already committed.");
+                throw new InvalidOperationException("The action scope is already committed.");
             }
             if (frame.State == Poly.Runtime.Frame.StateRolledBack)
             {
-                throw new System.InvalidOperationException("The action scope was rolled back; it cannot be committed.");
+                throw new InvalidOperationException("The action scope was rolled back; it cannot be committed.");
             }
             if (token.ScopeId != 0)
             {
                 if (!frame.OpenScopes.Remove(token.ScopeId))
                 {
-                    throw new System.InvalidOperationException("The nested action scope is already complete.");
+                    throw new InvalidOperationException("The nested action scope is already complete.");
                 }
                 return;
             }
             if (frame.OpenScopes.Count > 1)
             {
-                throw new System.InvalidOperationException("A nested action scope is still open; the root cannot commit.");
+                throw new InvalidOperationException("A nested action scope is still open; the root cannot commit.");
             }
             foreach (var touched in frame.Touched)
             {
@@ -454,7 +455,7 @@ public static class ActionScope
         System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
         try
         {
-            var frame = (Poly.Runtime.Frame)Poly.Runtime.ActionScope.Resolve(token);
+            Poly.Runtime.Frame frame = Poly.Runtime.ActionScope.Resolve(token);
             if (frame.State == Poly.Runtime.Frame.StateRolledBack)
             {
                 if (token.ScopeId == 0)
@@ -465,10 +466,10 @@ public static class ActionScope
             }
             if (frame.State == Poly.Runtime.Frame.StateCommitted)
             {
-                throw new System.InvalidOperationException("The action scope was committed; it cannot be rolled back.");
+                throw new InvalidOperationException("The action scope was committed; it cannot be rolled back.");
             }
             var errors = new System.Collections.Generic.List<System.Exception>();
-            var i = (int)(frame.Touched.Count - 1);
+            int i = frame.Touched.Count - 1;
             while (i >= 0)
             {
                 try
@@ -528,19 +529,19 @@ public static class ActionScope
             @scoped.__Restore(snapshot);
             return;
         }
-        throw new System.InvalidOperationException("ActionScope cannot restore " + instance.GetType().FullName);
+        throw new InvalidOperationException("ActionScope cannot restore " + instance.GetType().FullName);
     }
     private static IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstancesCore()
     {
         System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
         try
         {
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null || frame.State != Poly.Runtime.Frame.StateOpen)
             {
                 return new List<Poly.Runtime.CreatedInstance>();
             }
-            return new List<Poly.Runtime.CreatedInstance>(frame.Created);
+            return frame.Created;
         }
         finally
         {
@@ -552,7 +553,7 @@ public static class ActionScope
         System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
         try
         {
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
             return frame != null && frame.State == Poly.Runtime.Frame.StateOpen;
         }
         finally
@@ -562,7 +563,7 @@ public static class ActionScope
     }
     private static void MarkRequired(Poly.Runtime.Frame frame)
     {
-        var requiredIndex = (int)0;
+        var requiredIndex = 0;
         while (requiredIndex < frame.RequiredInstances.Count)
         {
             Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
@@ -579,14 +580,14 @@ public static class ActionScope
             {
                 throw new System.ArgumentNullException("instance");
             }
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
             if (frame.State != Poly.Runtime.Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
             frame.VersionSet.Add(instance);
         }
@@ -633,7 +634,7 @@ public static class ActionScope
         {
             throw new System.ArgumentNullException("value");
         }
-        var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+        Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
         var matched = false;
         var result = false;
         if (frame != null && frame.State == Poly.Runtime.Frame.StateOpen)
@@ -684,7 +685,7 @@ public static class ActionScope
             {
                 throw new System.ArgumentNullException("value");
             }
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null)
             {
                 port.Record(entity, property, value);
@@ -692,9 +693,9 @@ public static class ActionScope
             }
             if (frame.State != Poly.Runtime.Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
-            var index = 0;
+            int index = 0;
             index = (int)(frame.Reservations.Count - 1);
             while (index >= 0)
             {
@@ -736,7 +737,7 @@ public static class ActionScope
             {
                 throw new System.ArgumentNullException("value");
             }
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
             if (frame == null)
             {
                 port.Release(entity, property, value);
@@ -744,9 +745,9 @@ public static class ActionScope
             }
             if (frame.State != Poly.Runtime.Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
-            var index = 0;
+            int index = 0;
             index = (int)(frame.Reservations.Count - 1);
             while (index >= 0)
             {
@@ -868,7 +869,7 @@ public static class KeyCodec
             builder.Append('~');
             return;
         }
-        var text = (string)Poly.Runtime.KeyCodec.Text(part);
+        string text = Poly.Runtime.KeyCodec.Text(part);
         builder.Append(text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(':');
         builder.Append(text);
@@ -972,8 +973,8 @@ public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
 
 public static class ArithmeticOverflow
 {
-    public static bool AddOverflows(long left, long right) => right > 0L && left > long.MaxValue - right || right < 0L && left < long.MinValue - right;
-    public static bool SubtractOverflows(long left, long right) => right > 0L && left < long.MinValue + right || right < 0L && left > long.MaxValue + right;
+    public static bool AddOverflows(long left, long right) => (right > 0L && left > long.MaxValue - right) || (right < 0L && left < long.MinValue - right);
+    public static bool SubtractOverflows(long left, long right) => (right > 0L && left < long.MinValue + right) || (right < 0L && left > long.MaxValue + right);
     public static bool MultiplyOverflows(long left, long right)
     {
         if (left == 0L || right == 0L)
@@ -998,13 +999,13 @@ public static class ArithmeticOverflow
         }
     }
     public static bool NegateOverflows(long value) => value == long.MinValue;
-    public static bool AddOverflows(decimal left, decimal right) => right > 0m && left > decimal.MaxValue - right || right < 0m && left < decimal.MinValue - right;
-    public static bool SubtractOverflows(decimal left, decimal right) => right > 0m && left < decimal.MinValue + right || right < 0m && left > decimal.MaxValue + right;
+    public static bool AddOverflows(decimal left, decimal right) => (right > 0m && left > decimal.MaxValue - right) || (right < 0m && left < decimal.MinValue - right);
+    public static bool SubtractOverflows(decimal left, decimal right) => (right > 0m && left < decimal.MinValue + right) || (right < 0m && left > decimal.MaxValue + right);
     public static bool MultiplyOverflows(decimal left, decimal right)
     {
         try
         {
-            var __product = (decimal)(left * right);
+            decimal __product = left * right;
             return __product > decimal.MaxValue || __product < decimal.MinValue;
         }
         catch (System.OverflowException)
@@ -1016,7 +1017,7 @@ public static class ArithmeticOverflow
     {
         try
         {
-            var __quotient = (decimal)(left / right);
+            decimal __quotient = left / right;
             return __quotient > decimal.MaxValue || __quotient < decimal.MinValue;
         }
         catch (System.OverflowException)

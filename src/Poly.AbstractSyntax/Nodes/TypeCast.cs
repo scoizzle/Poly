@@ -21,6 +21,10 @@ public sealed record TypeCast : Expression {
 
     public bool IsChecked { get; }
 
+    /// <summary>A cast inserted only to give the VM a local its declaration type; the written
+    /// declaration already names that type, so the printed initializer need not repeat the cast.</summary>
+    public bool IsTypeAnnotation { get; init; }
+
     public override IEnumerable<Node> Children => [Operand, TargetTypeReference];
 
     /// <inheritdoc />

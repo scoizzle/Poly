@@ -101,7 +101,7 @@ internal static class DomainResultSupport {
 
     private static MethodDefinitionNode AtMethod() {
         var elementPath = new Parameter("elementPath", StrType);
-        var path = new Variable("path");
+        var path = new Variable("path") { DeclaredType = StrType };
         return Method("At", N("DomainFailure"), [elementPath], new Block([
             If(StrIsNullOrEmpty(elementPath),
                 ThrowNew(typeof(ArgumentException),
@@ -230,7 +230,7 @@ internal static class DomainResultSupport {
             ],
             Methods: [
                 Method("Success", self, [value], B(
-                    Ret(new New(self, value, Cast(Null, Optional(N("DomainFailure")))))),
+                    Ret(new New(self, value, Null))),
                     isStatic: true),
                 Method("Failure", self, [failError], B(
                     RequireNotNull(failError, "error"),
@@ -256,13 +256,18 @@ internal static class DomainResultSupport {
             new Invoke(
                 new Member(new Invoke(new Member(builder, "Append"), new Constant(literal)), "Append"),
                 value);
-        return Method("PrintMembers", BoolType, [builder], B(
+        var method = Method("PrintMembers", BoolType, [builder], B(
             Append("IsSuccess = ", ThisMember("IsSuccess")),
             If(ThisMember("IsSuccess"),
-                B(Append(", Value = ", Cast(ThisMember("Value"), Optional(ObjType)))),
+                B(Append(", Value = ", ThisMember("Value"))),
                 B(Append(", Error = ", ThisMember("Error")))),
             Ret(True)),
             isStatic: false, access: AccessModifier.Private);
+        return method with {
+            Attributes = [new AttributeNode(
+                "System.Diagnostics.CodeAnalysis.SuppressMessage(\"Style\", \"IDE0051:Remove unused private members\", Justification = \"Invoked by the compiler-generated record ToString().\")",
+                [])],
+        };
     }
 
     private static NamedTypeReference NamedFull(string fullName, params Node[] typeArguments) =>

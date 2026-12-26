@@ -49,7 +49,7 @@ public class SumEvalTests {
     public async Task Sum_PrintsAddition() {
         var (domain, analysis) = Evolve(BasketDsl);
         var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
-        var method = ExportedCSharp.ExtractMethod(cs, "internal DomainResult<bool> __ResultOfTotal(");
+        var method = ExportedCSharp.ExtractMethod(cs, "public bool Total(");
         await Assert.That(method).Contains("foreach");
         await Assert.That(method).Contains("Price");
         await Assert.That(method).Contains("+");

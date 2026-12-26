@@ -52,7 +52,7 @@ internal class Reservation : IActionScoped
     public ReservationStage CurrentStage { get; private set; }
     internal DomainResult<Hotel.Folio> CreateFolio(decimal? balance = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -102,7 +102,7 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult Confirm()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -133,24 +133,14 @@ internal class Reservation : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfDatesValid();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.Confirm"));
-            }
-            if (!policyResult.Value)
+            if (!this.DatesValid())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "Reservation.Confirm", "DatesValid"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfPartyFits();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.Confirm"));
-            }
-            if (!policyResult.Value)
+            if (!this.PartyFits())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "Reservation.Confirm", "PartyFits"));
             }
@@ -160,7 +150,7 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -199,7 +189,7 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult CheckIn()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -230,12 +220,7 @@ internal class Reservation : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfRoomReady();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.CheckIn"));
-            }
-            if (!policyResult.Value)
+            if (!this.RoomReady())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'CheckIn' blocked by policy 'RoomReady'.", "Reservation.CheckIn", "RoomReady"));
             }
@@ -259,7 +244,7 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult MarkNoShow()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -298,7 +283,7 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult PostStayCharge()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -329,12 +314,7 @@ internal class Reservation : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasFolio();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.PostStayCharge"));
-            }
-            if (!policyResult.Value)
+            if (!this.HasFolio())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'PostStayCharge' blocked by policy 'HasFolio'.", "Reservation.PostStayCharge", "HasFolio"));
             }
@@ -352,7 +332,7 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult CheckOut()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -383,24 +363,14 @@ internal class Reservation : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasFolio();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.CheckOut"));
-            }
-            if (!policyResult.Value)
+            if (!this.HasFolio())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFolio'.", "Reservation.CheckOut", "HasFolio"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfBillSettled();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.CheckOut"));
-            }
-            if (!policyResult.Value)
+            if (!this.BillSettled())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'BillSettled'.", "Reservation.CheckOut", "BillSettled"));
             }
@@ -413,36 +383,11 @@ internal class Reservation : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfDatesValid() => DomainResult<bool>.Success(this.CheckOutDate > this.CheckInDate);
-    public bool DatesValid()
-    {
-        var result = this.__ResultOfDatesValid();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfPartyFits() => DomainResult<bool>.Success(this.PartySize <= this.MaxOccupancy);
-    public bool PartyFits()
-    {
-        var result = this.__ResultOfPartyFits();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfRoomReady() => DomainResult<bool>.Success(this.Room != null && !this.Room!.Occupied && (this.Room != null && !this.Room!.Dirty) && (this.Room != null && !this.Room!.Offline));
-    public bool RoomReady()
-    {
-        var result = this.__ResultOfRoomReady();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfBillSettled() => DomainResult<bool>.Success(this.Folio != null && this.Folio!.Balance == 0L);
-    public bool BillSettled()
-    {
-        var result = this.__ResultOfBillSettled();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasFolio() => DomainResult<bool>.Success(this.Folio != null);
-    public bool HasFolio()
-    {
-        var result = this.__ResultOfHasFolio();
-        return result.IsSuccess && result.Value;
-    }
+    public bool DatesValid() => this.CheckOutDate > this.CheckInDate;
+    public bool PartyFits() => this.PartySize <= this.MaxOccupancy;
+    public bool RoomReady() => this.Room != null && !this.Room.Occupied && !this.Room.Dirty && !this.Room.Offline;
+    public bool BillSettled() => this.Folio != null && this.Folio.Balance == 0L;
+    public bool HasFolio() => this.Folio != null;
     internal void RegisterRoomStaysInHouseSubscriber(Hotel.Room subscriber)
     {
         ActionScope.Touch(this);
@@ -618,7 +563,7 @@ internal class Reservation : IActionScoped
     }
     internal static DomainResult<Reservation> Create(long? partySize = default, long? nights = default, decimal? nightlyRate = default, long? maxOccupancy = default, DateOnly? checkInDate = default, DateOnly? checkOutDate = default, Hotel.Folio? folio = default, Hotel.Guest? guest = default, Hotel.Room? room = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -719,29 +664,15 @@ internal class Reservation : IActionScoped
         {
             folio.AttachReservation(__created);
         }
-        if (guest != null)
-        {
-            var __attach = guest.AttachReservations(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Reservation>.Failure(__attach.Error!);
-            }
-        }
-        if (room != null)
-        {
-            var __attach = room.AttachStays(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Reservation>.Failure(__attach.Error!);
-            }
-        }
+        guest.AttachReservations(__created);
+        room.AttachStays(__created);
         return DomainResult<Reservation>.Success(__created);
     }
     private int EnterNotifyCascade(string stageName)
     {
         if (this._notifyDepth >= 16)
         {
-            throw new System.InvalidOperationException(string.Concat("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying '", stageName, "'."));
+            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying '", stageName, "'."));
         }
         this._notifyDepth = this._notifyDepth + 1;
         return this._notifyDepth - 1;

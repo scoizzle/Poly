@@ -727,9 +727,10 @@ public class PolicyGuardFactsTests {
             // post-check, #577/#518), and this row asserts the SET the three consumers agree on.
             var emitted = System.Text.RegularExpressions.Regex.Matches(
                     body,
-                    @"var policyResult = this\.__ResultOf(\w+)\(\);\s*if \(!policyResult\.IsSuccess\)\s*\{[^}]*\}\s*if \(!policyResult\.Value\)",
+                    @"var policyResult = this\.__ResultOf(\w+)\(\);\s*if \(!policyResult\.IsSuccess\)\s*\{[^}]*\}\s*if \(!policyResult\.Value\)|if \(!this\.(\w+)\(\)\)\s*\{[^}]*DomainFailure\.Policy\(",
                     System.Text.RegularExpressions.RegexOptions.Singleline)
-                .Select(m => m.Groups[1].Value).Distinct(StringComparer.Ordinal);
+                .Select(m => m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value)
+                .Distinct(StringComparer.Ordinal);
             var presence = ProvableGuards.StagePresence(action, open).Order(StringComparer.Ordinal);
             rows.Add($"{name}: rule=[{string.Join(",", rule)}] guards=[{string.Join(",", guards)}] " +
                      $"csharp=[{string.Join(",", emitted)}] presence=[{string.Join(",", presence)}]");

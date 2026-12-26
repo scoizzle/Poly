@@ -129,28 +129,112 @@ public sealed partial class DomainExpressionLoweringPass {
         var left = RouteCondition(a.Left);
         var right = RouteCondition(a.Right);
         if (right.Statements.Count == 0)
-            return LoweredExpression.Combine([left, right], new SN.And(left.Value, right.Value));
+            return LoweredExpression.Combine([left, right], SimplifyAnd(left.Value, right.Value));
         return ShortCircuit(left, right, whenTrue: true);
+    }
+
+    /// <summary>Flattens a conjunction and drops repeated null guards, so an optional hop read in
+    /// several comparisons keeps one <c>x != null</c> (and no dead duplicate for CA1508).</summary>
+    private static Node SimplifyAnd(Node left, Node right) {
+        var operands = new List<Node>();
+        void Collect(Node node) {
+            if (node is SN.And and) {
+                Collect(and.LeftHandValue);
+                Collect(and.RightHandValue);
+            }
+            else {
+                operands.Add(node);
+            }
+        }
+        Collect(left);
+        Collect(right);
+        var guards = new HashSet<string>(StringComparer.Ordinal);
+        var kept = new List<Node>(operands.Count);
+        var changed = false;
+        foreach (var operand in operands) {
+            if (operand is NotEqual { RightHandValue: Constant { Value: null }, LeftHandValue: var tested }) {
+                var key = SameExpressionKey(tested);
+                if (!guards.Add(key)) {
+                    changed = true;
+                    continue;
+                }
+            }
+            kept.Add(operand);
+        }
+        if (!changed)
+            return new SN.And(left, right);
+        var rebuilt = kept[0];
+        for (var i = 1; i < kept.Count; i++)
+            rebuilt = new SN.And(rebuilt, kept[i]);
+        return rebuilt;
     }
 
     protected override LoweredExpression Or(Or o) {
         var left = RouteCondition(o.Left);
         var right = RouteCondition(o.Right);
         if (right.Statements.Count == 0) {
-            // `x == null || x != null && p` is `x == null || p`: the right operand only
-            // runs after the left proved x non-null, so the repeated guard is dead.
-            var value = left.Value is Equal { RightHandValue: Constant { Value: null }, LeftHandValue: var tested }
-                && right.Value is SN.And {
-                    LeftHandValue: NotEqual { RightHandValue: Constant { Value: null }, LeftHandValue: var again },
-                    RightHandValue: var rest
-                }
-                && SameExpressionKey(tested) == SameExpressionKey(again)
-                ? new SN.Or(left.Value, rest)
-                : new SN.Or(left.Value, right.Value);
+            var value = SimplifyOrChain(left.Value, right.Value);
             return LoweredExpression.Combine([left, right], value);
         }
         return ShortCircuit(left, right, whenTrue: false);
     }
+
+    /// <summary>Flattens an OR chain and drops the repeated guard in
+    /// <c>x == null || (x != null &amp;&amp; p)</c>, leaving <c>x == null || p</c>: the right
+    /// operand only runs after the left proved x non-null, so the read stays safe.</summary>
+    private static Node SimplifyOrChain(Node left, Node right) {
+        var operands = new List<Node>();
+        void Collect(Node node) {
+            if (node is SN.Or or) {
+                Collect(or.LeftHandValue);
+                Collect(or.RightHandValue);
+            }
+            else {
+                operands.Add(node);
+            }
+        }
+        Collect(left);
+        Collect(right);
+        var changed = false;
+        var result = new List<Node>(operands.Count);
+        for (var i = 0; i < operands.Count; i++) {
+            if (i + 1 < operands.Count
+                && TryNullEquality(operands[i], out var tested)
+                && operands[i + 1] is SN.And {
+                    LeftHandValue: NotEqual { RightHandValue: Constant { Value: null }, LeftHandValue: var again },
+                    RightHandValue: var rest
+                }
+                && SameExpressionKey(tested) == SameExpressionKey(again)) {
+                result.Add(new SN.Or(operands[i], rest));
+                i++;
+                changed = true;
+                continue;
+            }
+            result.Add(operands[i]);
+        }
+        if (!changed)
+            return new SN.Or(left, right);
+        var rebuilt = result[0];
+        for (var i = 1; i < result.Count; i++)
+            rebuilt = new SN.Or(rebuilt, result[i]);
+        return rebuilt;
+    }
+
+    private static bool TryNullEquality(Node node, out Node tested) {
+        switch (node) {
+            case Equal { RightHandValue: Constant { Value: null }, LeftHandValue: var left }:
+                tested = left;
+                return true;
+            case Equal { LeftHandValue: Constant { Value: null }, RightHandValue: var right }:
+                tested = right;
+                return true;
+            default:
+                tested = null!;
+                return false;
+        }
+    }
+
+    internal static string ExpressionKey(Node node) => SameExpressionKey(node);
 
     private static string SameExpressionKey(Node node) => node switch {
         ThisReference => "this",
@@ -189,7 +273,7 @@ public sealed partial class DomainExpressionLoweringPass {
             lowered = lowered with { Value = new Equal(lowered.Value, new Constant(true)) };
         var presence = PresenceOf(condition, _currentSubject);
         return presence.ThroughHop && presence.Guard is not null
-            ? lowered with { Value = And(presence.Guard, lowered.Value) }
+            ? lowered with { Value = SimplifyAnd(presence.Guard, lowered.Value) }
             : lowered;
     }
 

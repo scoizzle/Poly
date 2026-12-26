@@ -54,6 +54,8 @@ public static partial class AbiEmitter {
                     return recordInvoke;
                 var methodInfo = (method as ClrMethod)?.MethodInfo;
                 if (methodInfo is not null) {
+                    if (TryEmitSyntaxEnumIsDefined(invoke, methodInfo, ctx) is { } syntaxEnumCheck)
+                        return syntaxEnumCheck;
                     var receiver = ctx.OpenRing();
                     // Compile instance (for instance methods) or null (for static)
                     bool isStatic = method.LifetimeModifier == LifetimeModifier.Static;
@@ -2457,6 +2459,39 @@ public static partial class AbiEmitter {
                 && typeof(System.Collections.IEnumerable).IsAssignableFrom(clr.RuntimeType),
             _ => false
         };
+    }
+
+    /// <summary>
+    /// <c>Enum.IsDefined(typeof(SyntaxEnum), value)</c> on the VM: a Syntax enum is a lowered
+    /// string-member family, not a CLR enum, so the membership test compares the value's member
+    /// name against the enum's declared names. A CLR enum keeps the normal <see cref="Enum"/> call.
+    /// </summary>
+    private static Expression? TryEmitSyntaxEnumIsDefined(Invoke invoke, MethodInfo methodInfo, Context ctx) {
+        if (methodInfo.DeclaringType != typeof(Enum)
+            || methodInfo.Name != "IsDefined"
+            || methodInfo.IsGenericMethod
+            || methodInfo.GetParameters().Length != 2
+            || invoke.Arguments.Length != 2
+            || invoke.Arguments[0] is not TypeOf typeOf
+            || ctx.Analysis is not { } analysis)
+            return null;
+        var typeNode = analysis.GetNodeReplacement(typeOf.Type) ?? typeOf.Type;
+        if (analysis.GetResolvedType(typeNode) is not AstTypeDefinition { Form: TypeDeclarationForm.Enum } enumType
+            || enumType.Syntax.Fields is not { Count: > 0 } fields)
+            return null;
+        var ring = ctx.OpenRing();
+        var valueSlot = ring.Add(CompileValue(invoke.Arguments[1], ctx));
+        var valueText = RingCodec.ToClr(
+            ctx.RingVar(valueSlot), typeof(string), invoke.Arguments[1], analysis, ctx.HeapLocal);
+        Expression? any = null;
+        foreach (var field in fields) {
+            var equal = Equal(valueText, Constant(field.Name, typeof(string)));
+            any = any is null ? equal : OrElse(any, equal);
+        }
+        var resultSlot = ring.Base + ring.Count;
+        ctx.RingDepth = resultSlot + 1;
+        return Block([.. ring.Steps,
+            Assign(ctx.RingVar(resultSlot), Condition(any!, Constant(1L), Constant(0L)))]);
     }
 
     private static Type? EnumerableGuardElementType(Type parameterType) {

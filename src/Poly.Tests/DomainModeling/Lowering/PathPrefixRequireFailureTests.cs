@@ -76,7 +76,8 @@ public class PathPrefixRequireFailureTests {
         await Assert.That(cs).Contains(
             "DomainResult.Failure(Poly.Runtime.DomainFailure.Policy(\"'CheckIn' blocked by policy 'RoomFree'.\", \"Reservation.CheckIn\", \"RoomFree\"))");
         await Assert.That(cs).DoesNotContain("?? throw new InvalidOperationException");
-        await Assert.That(cs).Contains("this.Room!");
+        await Assert.That(cs).DoesNotContain("this.Room!");
+        await Assert.That(cs).Contains("this.Room.Occupied");
     }
 
     [Test]

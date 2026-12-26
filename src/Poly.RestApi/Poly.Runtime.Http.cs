@@ -2,6 +2,8 @@
 
 #nullable enable
 
+using System;
+
 namespace Poly.Runtime;
 
 public static class DomainFailureStatus

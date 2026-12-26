@@ -72,7 +72,7 @@ public class DomainExpressionLoweringPassTests {
     }
 
     [Test]
-    public async Task RelationshipNavigation_LowersToNullForgivingHop() {
+    public async Task RelationshipNavigation_LowersToMemberHop() {
         var inner = DomainExpression.Property("AvailableCopies");
         var expr = DomainExpression.RelationshipNav("Book", inner);
 
@@ -83,13 +83,11 @@ public class DomainExpressionLoweringPassTests {
         var outer = (Member)result;
         await Assert.That(outer.MemberName).IsEqualTo("AvailableCopies");
 
-        // Export/module path-prefix is NullForgiving(Member) for CS8602.
+        // Export/module path-prefix reads stay plain member hops; presence guards the read.
         // Unlinked require fails closed via DomainResult.Failure in
         // BuildActionBodyWithGuards — not coalesce-throw escaping DomainResult.
-        await Assert.That(outer.Value).IsTypeOf<NullForgiving>();
-        var forgive = (NullForgiving)outer.Value;
-        await Assert.That(forgive.Operand).IsTypeOf<Member>();
-        var nav = (Member)forgive.Operand;
+        await Assert.That(outer.Value).IsTypeOf<Member>();
+        var nav = (Member)outer.Value;
         await Assert.That(nav.MemberName).IsEqualTo("Book");
         await Assert.That(nav.Value).IsSameReferenceAs(Subject);
     }

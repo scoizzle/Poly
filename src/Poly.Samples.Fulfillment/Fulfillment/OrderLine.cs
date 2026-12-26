@@ -39,7 +39,7 @@ public class OrderLine : IActionScoped
     }
     internal DomainResult Reserve()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -70,48 +70,28 @@ public class OrderLine : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfStockAvailable();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Reserve"));
-            }
-            if (!policyResult.Value)
+            if (!this.StockAvailable())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'StockAvailable'.", "OrderLine.Reserve", "StockAvailable"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfQuantityInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Reserve"));
-            }
-            if (!policyResult.Value)
+            if (!this.QuantityInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'QuantityInRange'.", "OrderLine.Reserve", "QuantityInRange"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfUnitPriceInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Reserve"));
-            }
-            if (!policyResult.Value)
+            if (!this.UnitPriceInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'UnitPriceInRange'.", "OrderLine.Reserve", "UnitPriceInRange"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfAmountInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Reserve"));
-            }
-            if (!policyResult.Value)
+            if (!this.AmountInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AmountInRange'.", "OrderLine.Reserve", "AmountInRange"));
             }
@@ -129,36 +109,21 @@ public class OrderLine : IActionScoped
         {
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfQuantityInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Reserve"));
-                }
-                if (!policyResult.Value)
+                if (!this.QuantityInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Reserve", "QuantityInRange"));
                 }
             }
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfUnitPriceInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Reserve"));
-                }
-                if (!policyResult.Value)
+                if (!this.UnitPriceInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Reserve", "UnitPriceInRange"));
                 }
             }
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfAmountInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Reserve"));
-                }
-                if (!policyResult.Value)
+                if (!this.AmountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Reserve", "AmountInRange"));
                 }
@@ -168,7 +133,7 @@ public class OrderLine : IActionScoped
     }
     internal DomainResult Release()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -199,48 +164,28 @@ public class OrderLine : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfStockReserved();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Release"));
-            }
-            if (!policyResult.Value)
+            if (!this.StockReserved())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'StockReserved'.", "OrderLine.Release", "StockReserved"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfQuantityInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Release"));
-            }
-            if (!policyResult.Value)
+            if (!this.QuantityInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'QuantityInRange'.", "OrderLine.Release", "QuantityInRange"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfUnitPriceInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Release"));
-            }
-            if (!policyResult.Value)
+            if (!this.UnitPriceInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'UnitPriceInRange'.", "OrderLine.Release", "UnitPriceInRange"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfAmountInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Release"));
-            }
-            if (!policyResult.Value)
+            if (!this.AmountInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AmountInRange'.", "OrderLine.Release", "AmountInRange"));
             }
@@ -258,36 +203,21 @@ public class OrderLine : IActionScoped
         {
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfQuantityInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Release"));
-                }
-                if (!policyResult.Value)
+                if (!this.QuantityInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Release", "QuantityInRange"));
                 }
             }
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfUnitPriceInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Release"));
-                }
-                if (!policyResult.Value)
+                if (!this.UnitPriceInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Release", "UnitPriceInRange"));
                 }
             }
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfAmountInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Release"));
-                }
-                if (!policyResult.Value)
+                if (!this.AmountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Release", "AmountInRange"));
                 }
@@ -297,7 +227,7 @@ public class OrderLine : IActionScoped
     }
     internal DomainResult Withdraw()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -328,48 +258,28 @@ public class OrderLine : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfStockReserved();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Withdraw"));
-            }
-            if (!policyResult.Value)
+            if (!this.StockReserved())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'StockReserved'.", "OrderLine.Withdraw", "StockReserved"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfQuantityInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Withdraw"));
-            }
-            if (!policyResult.Value)
+            if (!this.QuantityInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'QuantityInRange'.", "OrderLine.Withdraw", "QuantityInRange"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfUnitPriceInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Withdraw"));
-            }
-            if (!policyResult.Value)
+            if (!this.UnitPriceInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'UnitPriceInRange'.", "OrderLine.Withdraw", "UnitPriceInRange"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfAmountInRange();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Withdraw"));
-            }
-            if (!policyResult.Value)
+            if (!this.AmountInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AmountInRange'.", "OrderLine.Withdraw", "AmountInRange"));
             }
@@ -387,36 +297,21 @@ public class OrderLine : IActionScoped
         {
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfQuantityInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Withdraw"));
-                }
-                if (!policyResult.Value)
+                if (!this.QuantityInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Withdraw", "QuantityInRange"));
                 }
             }
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfUnitPriceInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Withdraw"));
-                }
-                if (!policyResult.Value)
+                if (!this.UnitPriceInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Withdraw", "UnitPriceInRange"));
                 }
             }
             {
                 ActionScope.RequireVersion(this);
-                var policyResult = this.__ResultOfAmountInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult.Failure(policyResult.Error!.WithPath("OrderLine.Withdraw"));
-                }
-                if (!policyResult.Value)
+                if (!this.AmountInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Withdraw", "AmountInRange"));
                 }
@@ -424,36 +319,11 @@ public class OrderLine : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfQuantityInRange() => DomainResult<bool>.Success(this.Quantity >= 1L && this.Quantity <= 10000L);
-    public bool QuantityInRange()
-    {
-        var result = this.__ResultOfQuantityInRange();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfUnitPriceInRange() => DomainResult<bool>.Success(this.UnitPrice >= 0L && this.UnitPrice <= 100000L);
-    public bool UnitPriceInRange()
-    {
-        var result = this.__ResultOfUnitPriceInRange();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfAmountInRange() => DomainResult<bool>.Success(this.Amount >= 0L && this.Amount <= 1000000000L);
-    public bool AmountInRange()
-    {
-        var result = this.__ResultOfAmountInRange();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfStockAvailable() => DomainResult<bool>.Success(this.Item != null && this.Quantity <= this.Item!.Available);
-    public bool StockAvailable()
-    {
-        var result = this.__ResultOfStockAvailable();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfStockReserved() => DomainResult<bool>.Success(this.Item != null && this.Quantity <= this.Item!.Reserved);
-    public bool StockReserved()
-    {
-        var result = this.__ResultOfStockReserved();
-        return result.IsSuccess && result.Value;
-    }
+    public bool QuantityInRange() => this.Quantity >= 1L && this.Quantity <= 10000L;
+    public bool UnitPriceInRange() => this.UnitPrice >= 0L && this.UnitPrice <= 100000L;
+    public bool AmountInRange() => this.Amount >= 0L && this.Amount <= 1000000000L;
+    public bool StockAvailable() => this.Item != null && this.Quantity <= this.Item.Available;
+    public bool StockReserved() => this.Item != null && this.Quantity <= this.Item.Reserved;
     private DomainResult __EnterInitialStage()
     {
         ActionScope.Touch(this);
@@ -472,7 +342,7 @@ public class OrderLine : IActionScoped
     }
     public static DomainResult<OrderLine> Create(long? quantity = default, decimal? unitPrice = default, StockItem? item = default, Fulfillment.Order? order = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -525,40 +395,24 @@ public class OrderLine : IActionScoped
         if (__created.CurrentStage == OrderLineStage.Priced)
         {
             {
-                var policyResult = __created.__ResultOfQuantityInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult<OrderLine>.Failure(policyResult.Error!.WithPath("OrderLine.Create"));
-                }
-                if (!policyResult.Value)
+                if (!__created.QuantityInRange())
                 {
                     return DomainResult<OrderLine>.Failure(DomainFailure.Policy("'Create' blocked by policy 'QuantityInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "QuantityInRange"));
                 }
             }
             {
-                var policyResult = __created.__ResultOfUnitPriceInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult<OrderLine>.Failure(policyResult.Error!.WithPath("OrderLine.Create"));
-                }
-                if (!policyResult.Value)
+                if (!__created.UnitPriceInRange())
                 {
                     return DomainResult<OrderLine>.Failure(DomainFailure.Policy("'Create' blocked by policy 'UnitPriceInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "UnitPriceInRange"));
                 }
             }
             {
-                var policyResult = __created.__ResultOfAmountInRange();
-                if (!policyResult.IsSuccess)
-                {
-                    return DomainResult<OrderLine>.Failure(policyResult.Error!.WithPath("OrderLine.Create"));
-                }
-                if (!policyResult.Value)
+                if (!__created.AmountInRange())
                 {
                     return DomainResult<OrderLine>.Failure(DomainFailure.Policy("'Create' blocked by policy 'AmountInRange'. It would leave stage 'Priced' invalid.", "OrderLine.Create", "AmountInRange"));
                 }
             }
         }
-        if (order != null)
         {
             var __attach = order.AttachLines(__created);
             if (!__attach.IsSuccess)

@@ -1,0 +1,31 @@
+domain Kernel
+
+// Tiny shared kernel for genuinely cross-cutting enum vocabularies used by
+// unrelated bounded contexts (#1518 Q2 decision). Domain-owned enums
+// (Meter, ParityVerdict, OracleFactKind, ...) stay with their owning domain
+// and travel through public enum exports instead.
+
+public enum ActorKind {
+  Human,
+  Agent,
+  Service
+}
+
+public enum PrincipalKind {
+  Human,
+  AgentService,
+  ApiKey
+}
+
+public enum Role {
+  Owner,
+  Editor,
+  Proposer,
+  Viewer
+}
+
+public enum OperationKind {
+  Create,
+  Replace,
+  Edit
+}

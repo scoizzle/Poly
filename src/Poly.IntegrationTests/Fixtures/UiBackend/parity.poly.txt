@@ -1,0 +1,466 @@
+domain Parity
+uses authoring
+uses persistence
+
+// Phase 6: in-process parity reports, extracted-action characterization and the
+// procedure emit gate for the modernization pipeline.
+// Grounded in:
+//   src/Poly.Platform.Documents/Parity/{ParityReport,ParityRunner,ExtractedAction}.cs
+//   src/Poly.Platform.Documents/Actions/{CharacterizationCase,PolyActionExecutor,PolyRun,PolyRunStore,ProcedureEmitGate,ProcedureProposal,ProcedureSeed}.cs
+//
+// Bounded-context seam: Accepted proposals, provenance sources and document
+// revisions live in authoring.poly. This domain keeps the parity report rows,
+// not-executed inventory, legacy observations and the action-characterization
+// gate; ExtractedAction.proposalKey references an Authoring proposal id and the
+// boolean bindings mirror the gate's structural checks.
+
+SubstrateKind: enum {
+  InProcess,
+  Container
+}
+
+public enum ParityVerdict {
+  Match,
+  Diverge,
+  Unmapped,
+  EngineLimit,
+  Blocked
+}
+
+public value ParityCompletedPayload {
+  documentRevision: Text
+  rowCount: Number
+  completed: Boolean
+}
+
+ParityCheckId: enum {
+  DdlParse,
+  EngineLimit,
+  Unmapped,
+  Procedure,
+  ExtractedAction,
+  GateContradiction,
+  GateReference
+}
+
+SeedConfidence: enum {
+  Inferred
+}
+
+SeedCoverage: enum {
+  Partial,
+  Complete
+}
+
+public entity ParityReport key(Id) {
+  Id: Text unique prefixed("parity_")
+  documentRevision: Text length(1, 512)
+  usesContainer: Boolean default(false)
+  containerImage: Text length(0, 512) default("")
+  containerTag: Text length(0, 256) default("")
+  containerImageId: Text length(0, 512) default("")
+  gateOpen: Boolean default(false)
+  scriptPresent: Boolean default(false)
+  completed: Boolean default(false)
+
+  rows: many ParityRow
+  notExecuted: many NotExecutedRow
+  neverClaimed: many NeverClaimedItem
+  observations: many ParityObservation
+
+  // ParitySubstrate.Container requires non-blank image, tag and image id;
+  // only a container substrate satisfies the parity container done-when.
+  ContainerPinned: policy { not usesContainer or (Length(containerImage) > 0 and Length(containerTag) > 0 and Length(containerImageId) > 0) }
+  // ParityRunner: an open gate refuses the run and emits no schema rows, so
+  // the report cannot claim a projection script.
+  ScriptRequiresClosedGate: policy { not scriptPresent or not gateOpen }
+  // When the gate is open every row is a gate row; when closed no gate row is
+  // emitted (the projection is either parsed or the report explains why not).
+  OpenGateOnlyBlockedRows: policy { not gateOpen or count rows where checkId is not GateContradiction and checkId is not GateReference == 0 }
+  ClosedGateNoBlockedRows: policy { gateOpen or count rows where verdict is Blocked == 0 }
+
+  // Contract-surface event seam: Complete completes the report once, validates
+  // the passed row count against the actual rows, and publishes actual state.
+  public action Complete (rowCount: Number)
+    require not completed
+    require rowCount >= 0
+    require rowCount == count rows
+  {
+    assign completed to true
+  }
+
+  SetGate: action (open: Boolean, ddlPresent: Boolean)
+  {
+    if (open) {
+      assign gateOpen to true
+      assign scriptPresent to false
+    } else {
+      assign gateOpen to false
+      assign scriptPresent to ddlPresent
+    }
+  }
+
+  PinContainer: action (imageText: Text, tagText: Text, imageIdText: Text)
+    require Length(imageText) > 0
+    require Length(imageText) <= 512
+    require Length(tagText) > 0
+    require Length(tagText) <= 256
+    require Length(imageIdText) > 0
+    require Length(imageIdText) <= 512
+  {
+    assign usesContainer to true
+    assign containerImage to imageText
+    assign containerTag to tagText
+    assign containerImageId to imageIdText
+  }
+
+  AddRow: action (
+    checkIdValue: ParityCheckId,
+    subjectText: Text,
+    expectedText: Text,
+    actualText: Text,
+    verdictValue: ParityVerdict,
+    notesText: Text
+  ) -> ParityRow
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 1024
+    require Length(expectedText) > 0
+    require Length(expectedText) <= 4096
+    require Length(actualText) > 0
+    require Length(actualText) <= 4096
+    require Length(notesText) <= 4096
+    require checkIdValue is not GateContradiction or gateOpen
+    require checkIdValue is not GateReference or gateOpen
+    require checkIdValue is not GateContradiction or verdictValue is Blocked
+    require checkIdValue is not GateReference or verdictValue is Blocked
+    require not gateOpen or verdictValue is Blocked
+  {
+    create in rows {
+      checkId: checkIdValue
+      subject: subjectText
+      expected: expectedText
+      actual: actualText
+      verdict: verdictValue
+      notes: notesText
+    }
+  }
+
+  AddNotExecuted: action (checkText: Text, reasonText: Text) -> NotExecutedRow
+    require Length(checkText) > 0
+    require Length(checkText) <= 128
+    require Length(reasonText) > 0
+    require Length(reasonText) <= 1024
+  {
+    create in notExecuted {
+      checkId: checkText
+      reason: reasonText
+    }
+  }
+
+  AddNeverClaimed: action (textValue: Text) -> NeverClaimedItem
+    require Length(textValue) > 0
+    require Length(textValue) <= 1024
+  {
+    create in neverClaimed {
+      text: textValue
+    }
+  }
+
+  AddObservation: action (
+    pathText: Text,
+    observationText: Text,
+    sourceText: Text,
+    statusText: Text
+  ) -> ParityObservation
+    require Length(pathText) > 0
+    require Length(pathText) <= 1024
+    require Length(observationText) > 0
+    require Length(observationText) <= 4096
+    require Length(sourceText) > 0
+    require Length(sourceText) <= 1024
+    require Length(statusText) <= 128
+  {
+    create in observations {
+      path: pathText
+      observation: observationText
+      source: sourceText
+      status: statusText
+    }
+  }
+}
+
+ParityRow: entity key(Id) {
+  Id: Text unique prefixed("prow_")
+  checkId: ParityCheckId
+  subject: Text length(1, 1024)
+  expected: Text length(1, 4096)
+  actual: Text length(1, 4096)
+  verdict: ParityVerdict
+  notes: Text length(0, 4096) default("")
+  report: ParityReport
+
+  GateRowsBlocked: policy { not (checkId is GateContradiction or checkId is GateReference) or verdict is Blocked }
+  NonGateRowsNotBlocked: policy { checkId is GateContradiction or checkId is GateReference or verdict is not Blocked }
+}
+
+NotExecutedRow: entity key(Id) {
+  Id: Text unique prefixed("nexec_")
+  checkId: Text length(1, 128)
+  reason: Text length(1, 1024)
+  report: ParityReport
+}
+
+NeverClaimedItem: entity key(Id) {
+  Id: Text unique prefixed("nclaim_")
+  text: Text length(1, 1024)
+  report: ParityReport
+}
+
+// The parity report's own legacy observation record. Authoring.poly owns the
+// Contradiction-bound LegacyObservation entity; this one belongs to the parity
+// report payload and is never duplicated into the contradiction queue here.
+ParityObservation: entity key(Id) {
+  Id: Text unique prefixed("pobs_")
+  path: Text length(1, 1024)
+  observation: Text length(1, 4096)
+  source: Text length(1, 1024)
+  status: Text length(0, 128) default("")
+  report: ParityReport
+}
+
+// ProcedureSeed.From: an inferred, partially covered candidate action read from
+// a validated PL/SQL CREATE PROCEDURE fragment. The regex parsing of the
+// fragment and name matching stay in C#; the body source ref is bounded here.
+ProcedureSeed: entity key(Id) {
+  Id: Text unique prefixed("seed_")
+  procedureName: Text length(1, 1024)
+  bodyRepository: Text length(1, 512)
+  bodyPath: Text length(1, 1024)
+  bodyStartLine: Number range(1, 1000000)
+  bodyEndLine: Number range(1, 1000000)
+  bodyCommitSha: Text length(40, 64)
+  rationale: Text length(1, 4096)
+  confidence: SeedConfidence default(Inferred)
+  coverage: SeedCoverage default(Partial)
+  text: Text length(1,)
+
+  LinesOrdered: policy { bodyStartLine <= bodyEndLine }
+  CommitShaLength: policy { Length(bodyCommitSha) == 40 or Length(bodyCommitSha) == 64 }
+  SeedInferredPartial: policy { confidence is Inferred and coverage is Partial }
+}
+
+// PolyRunStore: the in-process attestation store. A run becomes attested only
+// when Mint produces it; a hand-built or modified copy is unattested. The real
+// store evicts the oldest run at capacity 10,000; Poly has no delete/evict, so
+// Mint refuses past the configured capacity and the FIFO eviction itself stays
+// service-only.
+RunStore: entity key(Id) {
+  Id: Text unique prefixed("runstore_")
+  capacity: Number range(1,) default(10000)
+  runs: many PolyRun
+
+  WithinCapacity: policy { count runs <= capacity }
+
+  Mint: action (
+    producerText: Text,
+    actionKeyText: Text,
+    inputText: Text,
+    outputText: Text,
+    substrateValue: SubstrateKind,
+    bodyHashText: Text,
+    provenanceHashText: Text
+  ) -> PolyRun
+    require Length(producerText) > 0
+    require Length(producerText) <= 256
+    require Length(actionKeyText) > 0
+    require Length(actionKeyText) <= 128
+    require Length(inputText) <= 4096
+    require Length(outputText) <= 4096
+    require Length(bodyHashText) > 0
+    require Length(bodyHashText) <= 128
+    require Length(provenanceHashText) <= 128
+    require count runs < capacity
+  {
+    create in runs {
+      producer: producerText
+      actionKey: actionKeyText
+      input: inputText
+      output: outputText
+      substrate: substrateValue
+      bodyHash: bodyHashText
+      provenanceHash: provenanceHashText
+      attested: true
+    }
+  }
+}
+
+PolyRun: entity key(Id) {
+  Id: Text unique prefixed("run_")
+  producer: Text length(1, 256)
+  actionKey: Text length(1, 128)
+  input: Text length(0, 4096) default("")
+  output: Text length(0, 4096) default("")
+  substrate: SubstrateKind
+  bodyHash: Text length(1, 128)
+  provenanceHash: Text length(0, 128) default("")
+  attested: Boolean default(false)
+  store: RunStore
+
+  IsAttested: policy { attested }
+}
+
+// ProcedureEmitGate.Evaluate: emit is allowed only for an Accepted action with
+// at least one characterization case, every case run structurally bound,
+// platform-attested, executed against the accepted body and provenance, and
+// matching the legacy observation; the accepted provenance must cite the seed
+// body source.
+ExtractedAction: entity key(Id) {
+  Id: Text unique prefixed("xact_")
+  proposalKey: Text unique length(1, 128)
+  actionAccepted: Boolean default(false)
+  provenanceIncludesBody: Boolean default(false)
+  proposalPayloadHash: Text length(0, 128) default("")
+  provenanceHash: Text length(0, 128) default("")
+  procedureName: Text length(1, 1024)
+  seed: ProcedureSeed
+
+  cases: many CharacterizationCase
+
+  HasCases: policy { count cases > 0 }
+  AllCasesRun: policy { count cases where hasRun == false == 0 }
+  AllCasesBound: policy { count cases where runBound == false == 0 }
+  AllCasesAttested: policy { count cases where runAttested == false == 0 }
+  AllCasesBodyMatch: policy { count cases where bodyMatches == false == 0 }
+  AllCasesProvenanceMatch: policy { count cases where provenanceMatches == false == 0 }
+  AllCasesMatch: policy { count cases where verdict is not Match == 0 }
+  EmitAllowed: policy {
+    actionAccepted
+    and provenanceIncludesBody
+    and count cases > 0
+    and count cases where hasRun == false == 0
+    and count cases where runBound == false == 0
+    and count cases where runAttested == false == 0
+    and count cases where bodyMatches == false == 0
+    and count cases where provenanceMatches == false == 0
+    and count cases where verdict is not Match == 0
+  }
+
+  RecordUnrunCase: action (
+    proposal: ProposalRef,
+    caseIdText: Text,
+    inputText: Text,
+    legacyPathText: Text,
+    legacyObservationText: Text,
+    legacySourceText: Text,
+    legacyStatusText: Text
+  ) -> CharacterizationCase
+    require Length(caseIdText) > 0
+    require Length(caseIdText) <= 128
+    require Length(inputText) <= 4096
+    require Length(legacyPathText) > 0
+    require Length(legacyPathText) <= 1024
+    require Length(legacyObservationText) > 0
+    require Length(legacyObservationText) <= 4096
+    require Length(legacySourceText) > 0
+    require Length(legacySourceText) <= 1024
+    require Length(legacyStatusText) <= 128
+    require none cases where caseId == caseIdText
+  {
+    create in cases {
+      caseId: caseIdText
+      input: inputText
+      legacyPath: legacyPathText
+      legacyObservation: legacyObservationText
+      legacySource: legacySourceText
+      legacyStatus: legacyStatusText
+      verdict: Unmapped
+    }
+  }
+
+  RecordRunCase: action (
+    caseIdText: Text,
+    inputText: Text,
+    legacyPathText: Text,
+    legacyObservationText: Text,
+    legacySourceText: Text,
+    legacyStatusText: Text,
+    runInstance: PolyRun,
+    matchedOutput: Boolean,
+    runBoundValue: Boolean,
+    runAttestedValue: Boolean,
+    bodyMatchesValue: Boolean,
+    provenanceMatchesValue: Boolean
+  ) -> CharacterizationCase
+    require Length(caseIdText) > 0
+    require Length(caseIdText) <= 128
+    require Length(inputText) <= 4096
+    require Length(legacyPathText) > 0
+    require Length(legacyPathText) <= 1024
+    require Length(legacyObservationText) > 0
+    require Length(legacyObservationText) <= 4096
+    require Length(legacySourceText) > 0
+    require Length(legacySourceText) <= 1024
+    require Length(legacyStatusText) <= 128
+    require none cases where caseId == caseIdText
+  {
+    if (matchedOutput) {
+      create in cases {
+        caseId: caseIdText
+        input: inputText
+        legacyPath: legacyPathText
+        legacyObservation: legacyObservationText
+        legacySource: legacySourceText
+        legacyStatus: legacyStatusText
+        hasRun: true
+        run: runInstance
+        runBound: runBoundValue
+        runAttested: runAttestedValue
+        bodyMatches: bodyMatchesValue
+        provenanceMatches: provenanceMatchesValue
+        verdict: Match
+      }
+    } else {
+      create in cases {
+        caseId: caseIdText
+        input: inputText
+        legacyPath: legacyPathText
+        legacyObservation: legacyObservationText
+        legacySource: legacySourceText
+        legacyStatus: legacyStatusText
+        hasRun: true
+        run: runInstance
+        runBound: runBoundValue
+        runAttested: runAttestedValue
+        bodyMatches: bodyMatchesValue
+        provenanceMatches: provenanceMatchesValue
+        verdict: Diverge
+      }
+    }
+  }
+}
+
+CharacterizationCase: entity key(Id) {
+  Id: Text unique prefixed("case_")
+  caseId: Text length(1, 128)
+  input: Text length(0, 4096) default("")
+  legacyPath: Text length(1, 1024)
+  legacyObservation: Text length(1, 4096)
+  legacySource: Text length(1, 1024)
+  legacyStatus: Text length(0, 128) default("")
+  hasRun: Boolean default(false)
+  run: PolyRun optional
+  runBound: Boolean default(false)
+  runAttested: Boolean default(false)
+  bodyMatches: Boolean default(false)
+  provenanceMatches: Boolean default(false)
+  verdict: ParityVerdict default(Unmapped)
+  extractedAction: ExtractedAction
+
+  UnrunIsUnmapped: policy { hasRun or verdict is Unmapped }
+  RunPresenceMatchesFlag: policy { not hasRun or run is not null }
+  RunBoundWhenPresent: policy { not hasRun or runBound }
+  RunAttestedInStore: policy { not hasRun or not runAttested or run is null or run attested }
+  CaseMatches: policy { not hasRun or (runBound and runAttested and bodyMatches and provenanceMatches and verdict is Match) }
+}
+
+ParityCompleted: event ParityCompletedPayload on ParityReport.Complete

@@ -74,7 +74,7 @@ public sealed record DomainFailure
         {
             throw new System.ArgumentException("An element path segment is required.", "elementPath");
         }
-        var path = (string)(this.ElementPath == null || this.ElementPath.Length == 0 ? elementPath : elementPath + "." + this.ElementPath);
+        string path = (this.ElementPath == null || this.ElementPath.Length == 0 ? elementPath : elementPath + "." + this.ElementPath);
         return new DomainFailure(this.Kind, this.Message, path, this.Guard);
     }
     public DomainFailure WithPath(string elementPath)
@@ -135,9 +135,9 @@ public sealed record DomainResult<T> : IDomainResult
     }
     public T Value
     {
-        get => (this.IsSuccess ? this._value : throw new System.InvalidOperationException("A failed DomainResult has no Value."));
+        get => (this.IsSuccess ? this._value : throw new InvalidOperationException("A failed DomainResult has no Value."));
     }
-    public static DomainResult<T> Success(T value) => new DomainResult<T>(value, (DomainFailure?)null);
+    public static DomainResult<T> Success(T value) => new DomainResult<T>(value, null);
     public static DomainResult<T> Failure(DomainFailure error)
     {
         ArgumentNullException.ThrowIfNull(error, nameof(error));
@@ -158,12 +158,13 @@ public sealed record DomainResult<T> : IDomainResult
         value = default(T)!;
         return false;
     }
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Style", "IDE0051:Remove unused private members", Justification = "Invoked by the compiler-generated record ToString().")]
     private bool PrintMembers(System.Text.StringBuilder builder)
     {
         builder.Append("IsSuccess = ").Append(this.IsSuccess);
         if (this.IsSuccess)
         {
-            builder.Append(", Value = ").Append((object?)this.Value);
+            builder.Append(", Value = ").Append(this.Value);
         }
         else
         {
@@ -194,18 +195,18 @@ public static class ActionScope
     {
         lock (ActionScope.Gate)
         {
-            var ambient = (Frame?)ActionScope.Ambient.Value;
+            Frame? ambient = ActionScope.Ambient.Value;
             if (ambient != null && ambient.State == Frame.StateRolledBack)
             {
-                throw new System.InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
+                throw new InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
             }
             if (ambient == null || ambient.State != Frame.StateOpen)
             {
-                var frame = (Frame)new Frame();
+                Frame frame = new Frame();
                 ActionScope.Ambient.Value = frame;
                 return new ActionScopeToken(frame, 0);
             }
-            var scopeId = (int)ambient.NextScopeId;
+            int scopeId = ambient.NextScopeId;
             ambient.NextScopeId = scopeId + 1;
             ambient.OpenScopes.Add(scopeId);
             return new ActionScopeToken(ambient, scopeId);
@@ -216,14 +217,14 @@ public static class ActionScope
         lock (ActionScope.Gate)
         {
             ArgumentNullException.ThrowIfNull(instance, nameof(instance));
-            var frame = (Frame?)ActionScope.Ambient.Value;
+            Frame? frame = ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
             if (frame.State != Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
             if (frame.TouchedSet.Contains(instance))
             {
@@ -231,7 +232,7 @@ public static class ActionScope
             }
             if (instance is IActionScoped @scoped)
             {
-                var snapshot = (object)@scoped.__Snapshot();
+                object snapshot = @scoped.__Snapshot();
                 frame.TouchedSet.Add(instance);
                 frame.Touched.Add(instance);
                 frame.Snapshots.Add(snapshot);
@@ -248,14 +249,14 @@ public static class ActionScope
         {
             ArgumentNullException.ThrowIfNull(instance, nameof(instance));
             ArgumentNullException.ThrowIfNull(navigation, nameof(navigation));
-            var frame = (Frame?)ActionScope.Ambient.Value;
+            Frame? frame = ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
             if (frame.State != Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
             frame.VersionSet.Add(instance);
             frame.RequiredInstances.Add(instance);
@@ -284,13 +285,13 @@ public static class ActionScope
         {
             if (instance == null)
             {
-                return (IReadOnlyList<object>)new List<object>();
+                return new List<object>();
             }
             if (ActionScope.PendingRequired.TryGetValue(instance, out var list))
             {
-                return (IReadOnlyList<object>)list;
+                return list;
             }
-            return (IReadOnlyList<object>)new List<object>();
+            return new List<object>();
         }
     }
     public static bool ConsumeTouched(object instance)
@@ -318,14 +319,14 @@ public static class ActionScope
         {
             ArgumentNullException.ThrowIfNull(instance, nameof(instance));
             ArgumentNullException.ThrowIfNull(entity, nameof(entity));
-            var frame = (Frame?)ActionScope.Ambient.Value;
+            Frame? frame = ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
             if (frame.State != Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
             frame.Created.Add(new CreatedInstance(instance, entity));
         }
@@ -334,26 +335,26 @@ public static class ActionScope
     {
         lock (ActionScope.Gate)
         {
-            var frame = (Frame)ActionScope.Resolve(token);
+            Frame frame = ActionScope.Resolve(token);
             if (frame.State == Frame.StateCommitted)
             {
-                throw new System.InvalidOperationException("The action scope is already committed.");
+                throw new InvalidOperationException("The action scope is already committed.");
             }
             if (frame.State == Frame.StateRolledBack)
             {
-                throw new System.InvalidOperationException("The action scope was rolled back; it cannot be committed.");
+                throw new InvalidOperationException("The action scope was rolled back; it cannot be committed.");
             }
             if (token.ScopeId != 0)
             {
                 if (!frame.OpenScopes.Remove(token.ScopeId))
                 {
-                    throw new System.InvalidOperationException("The nested action scope is already complete.");
+                    throw new InvalidOperationException("The nested action scope is already complete.");
                 }
                 return;
             }
             if (frame.OpenScopes.Count > 1)
             {
-                throw new System.InvalidOperationException("A nested action scope is still open; the root cannot commit.");
+                throw new InvalidOperationException("A nested action scope is still open; the root cannot commit.");
             }
             foreach (var touched in frame.Touched)
             {
@@ -365,13 +366,13 @@ public static class ActionScope
             }
             foreach (var reservation in frame.Reservations)
             {
-                if (((PendingReservation)reservation).Added)
+                if ((reservation).Added)
                 {
-                    ((PendingReservation)reservation).Port.Record(((PendingReservation)reservation).Entity, ((PendingReservation)reservation).Property, ((PendingReservation)reservation).Value);
+                    (reservation).Port.Record((reservation).Entity, (reservation).Property, (reservation).Value);
                 }
                 else
                 {
-                    ((PendingReservation)reservation).Port.Release(((PendingReservation)reservation).Entity, ((PendingReservation)reservation).Property, ((PendingReservation)reservation).Value);
+                    (reservation).Port.Release((reservation).Entity, (reservation).Property, (reservation).Value);
                 }
             }
             ActionScope.MarkRequired(frame);
@@ -383,7 +384,7 @@ public static class ActionScope
     {
         lock (ActionScope.Gate)
         {
-            var frame = (Frame)ActionScope.Resolve(token);
+            Frame frame = ActionScope.Resolve(token);
             if (frame.State == Frame.StateRolledBack)
             {
                 if (token.ScopeId == 0)
@@ -394,10 +395,10 @@ public static class ActionScope
             }
             if (frame.State == Frame.StateCommitted)
             {
-                throw new System.InvalidOperationException("The action scope was committed; it cannot be rolled back.");
+                throw new InvalidOperationException("The action scope was committed; it cannot be rolled back.");
             }
             var errors = new List<System.Exception>();
-            var i = (int)(frame.Touched.Count - 1);
+            int i = frame.Touched.Count - 1;
             while (i >= 0)
             {
                 try
@@ -453,31 +454,31 @@ public static class ActionScope
             @scoped.__Restore(snapshot);
             return;
         }
-        throw new System.InvalidOperationException("ActionScope cannot restore " + instance.GetType().FullName);
+        throw new InvalidOperationException("ActionScope cannot restore " + instance.GetType().FullName);
     }
     private static IReadOnlyList<CreatedInstance> CreatedInstancesCore()
     {
         lock (ActionScope.Gate)
         {
-            var frame = (Frame?)ActionScope.Ambient.Value;
+            Frame? frame = ActionScope.Ambient.Value;
             if (frame == null || frame.State != Frame.StateOpen)
             {
                 return new List<CreatedInstance>();
             }
-            return new List<CreatedInstance>(frame.Created);
+            return frame.Created;
         }
     }
     private static bool HasOpenScopeCore()
     {
         lock (ActionScope.Gate)
         {
-            var frame = (Frame?)ActionScope.Ambient.Value;
+            Frame? frame = ActionScope.Ambient.Value;
             return frame != null && frame.State == Frame.StateOpen;
         }
     }
     private static void MarkRequired(Frame frame)
     {
-        var requiredIndex = (int)0;
+        var requiredIndex = 0;
         while (requiredIndex < frame.RequiredInstances.Count)
         {
             ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
@@ -490,14 +491,14 @@ public static class ActionScope
         lock (ActionScope.Gate)
         {
             ArgumentNullException.ThrowIfNull(instance, nameof(instance));
-            var frame = (Frame?)ActionScope.Ambient.Value;
+            Frame? frame = ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
             if (frame.State != Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
             frame.VersionSet.Add(instance);
         }
@@ -523,7 +524,7 @@ public static class ActionScope
         ArgumentNullException.ThrowIfNull(entity, nameof(entity));
         ArgumentNullException.ThrowIfNull(property, nameof(property));
         ArgumentNullException.ThrowIfNull(value, nameof(value));
-        var frame = (Frame?)ActionScope.Ambient.Value;
+        Frame? frame = ActionScope.Ambient.Value;
         var matched = false;
         var result = false;
         if (frame != null && frame.State == Frame.StateOpen)
@@ -532,10 +533,10 @@ public static class ActionScope
             {
                 foreach (var reservation in frame.Reservations)
                 {
-                    if (object.ReferenceEquals(((PendingReservation)reservation).Port, port) && (((PendingReservation)reservation).Entity == entity && (((PendingReservation)reservation).Property == property && ((PendingReservation)reservation).Value == value)))
+                    if (object.ReferenceEquals((reservation).Port, port) && ((reservation).Entity == entity && ((reservation).Property == property && (reservation).Value == value)))
                     {
                         matched = true;
-                        result = ((PendingReservation)reservation).Added;
+                        result = (reservation).Added;
                     }
                 }
             }
@@ -554,7 +555,7 @@ public static class ActionScope
             ArgumentNullException.ThrowIfNull(entity, nameof(entity));
             ArgumentNullException.ThrowIfNull(property, nameof(property));
             ArgumentNullException.ThrowIfNull(value, nameof(value));
-            var frame = (Frame?)ActionScope.Ambient.Value;
+            Frame? frame = ActionScope.Ambient.Value;
             if (frame == null)
             {
                 port.Record(entity, property, value);
@@ -562,15 +563,15 @@ public static class ActionScope
             }
             if (frame.State != Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
-            var index = 0;
-            index = (int)(frame.Reservations.Count - 1);
+            int index = 0;
+            index = frame.Reservations.Count - 1;
             while (index >= 0)
             {
-                if (object.ReferenceEquals(((PendingReservation)frame.Reservations[index]).Port, port) && (((PendingReservation)frame.Reservations[index]).Entity == entity && (((PendingReservation)frame.Reservations[index]).Property == property && ((PendingReservation)frame.Reservations[index]).Value == value)))
+                if (object.ReferenceEquals((frame.Reservations[index]).Port, port) && ((frame.Reservations[index]).Entity == entity && ((frame.Reservations[index]).Property == property && (frame.Reservations[index]).Value == value)))
                 {
-                    if (((PendingReservation)frame.Reservations[index]).Added)
+                    if ((frame.Reservations[index]).Added)
                     {
                         return;
                     }
@@ -589,7 +590,7 @@ public static class ActionScope
             ArgumentNullException.ThrowIfNull(entity, nameof(entity));
             ArgumentNullException.ThrowIfNull(property, nameof(property));
             ArgumentNullException.ThrowIfNull(value, nameof(value));
-            var frame = (Frame?)ActionScope.Ambient.Value;
+            Frame? frame = ActionScope.Ambient.Value;
             if (frame == null)
             {
                 port.Release(entity, property, value);
@@ -597,15 +598,15 @@ public static class ActionScope
             }
             if (frame.State != Frame.StateOpen)
             {
-                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+                throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
-            var index = 0;
-            index = (int)(frame.Reservations.Count - 1);
+            int index = 0;
+            index = frame.Reservations.Count - 1;
             while (index >= 0)
             {
-                if (object.ReferenceEquals(((PendingReservation)frame.Reservations[index]).Port, port) && (((PendingReservation)frame.Reservations[index]).Entity == entity && (((PendingReservation)frame.Reservations[index]).Property == property && ((PendingReservation)frame.Reservations[index]).Value == value)))
+                if (object.ReferenceEquals((frame.Reservations[index]).Port, port) && ((frame.Reservations[index]).Entity == entity && ((frame.Reservations[index]).Property == property && (frame.Reservations[index]).Value == value)))
                 {
-                    if (((PendingReservation)frame.Reservations[index]).Added)
+                    if ((frame.Reservations[index]).Added)
                     {
                         frame.Reservations.RemoveAt(index);
                     }
@@ -714,7 +715,7 @@ public static class KeyCodec
             builder.Append('~');
             return;
         }
-        var text = (string)KeyCodec.Text(part);
+        string text = KeyCodec.Text(part);
         builder.Append(text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(':');
         builder.Append(text);
@@ -789,8 +790,8 @@ public sealed class InMemoryStoragePort : IStoragePort
 
 public static class ArithmeticOverflow
 {
-    public static bool AddOverflows(long left, long right) => right > 0L && left > long.MaxValue - right || right < 0L && left < long.MinValue - right;
-    public static bool SubtractOverflows(long left, long right) => right > 0L && left < long.MinValue + right || right < 0L && left > long.MaxValue + right;
+    public static bool AddOverflows(long left, long right) => (right > 0L && left > long.MaxValue - right) || (right < 0L && left < long.MinValue - right);
+    public static bool SubtractOverflows(long left, long right) => (right > 0L && left < long.MinValue + right) || (right < 0L && left > long.MaxValue + right);
     public static bool MultiplyOverflows(long left, long right)
     {
         if (left == 0L || right == 0L)
@@ -814,13 +815,13 @@ public static class ArithmeticOverflow
         }
     }
     public static bool NegateOverflows(long value) => value == long.MinValue;
-    public static bool AddOverflows(decimal left, decimal right) => right > 0m && left > decimal.MaxValue - right || right < 0m && left < decimal.MinValue - right;
-    public static bool SubtractOverflows(decimal left, decimal right) => right > 0m && left < decimal.MinValue + right || right < 0m && left > decimal.MaxValue + right;
+    public static bool AddOverflows(decimal left, decimal right) => (right > 0m && left > decimal.MaxValue - right) || (right < 0m && left < decimal.MinValue - right);
+    public static bool SubtractOverflows(decimal left, decimal right) => (right > 0m && left < decimal.MinValue + right) || (right < 0m && left > decimal.MaxValue + right);
     public static bool MultiplyOverflows(decimal left, decimal right)
     {
         try
         {
-            var __product = (decimal)(left * right);
+            decimal __product = left * right;
             return __product > decimal.MaxValue || __product < decimal.MinValue;
         }
         catch (System.OverflowException)
@@ -832,7 +833,7 @@ public static class ArithmeticOverflow
     {
         try
         {
-            var __quotient = (decimal)(left / right);
+            decimal __quotient = left / right;
             return __quotient > decimal.MaxValue || __quotient < decimal.MinValue;
         }
         catch (System.OverflowException)

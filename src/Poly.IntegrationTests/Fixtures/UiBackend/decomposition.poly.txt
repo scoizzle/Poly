@@ -1,0 +1,573 @@
+domain Decomposition
+uses kernel
+uses authoring
+uses limits
+uses persistence
+
+// Phase 6: legacy schema decomposition, coverage re-run and cross-domain public
+// API ledger for the customer-facing UI backend.
+// Grounded in:
+//   src/Poly.Platform.Documents/Decomposition/{DecompositionService,DomainProposal,DomainProposalBuilder,LegacyProvenance,OracleTypeMap}.cs
+//   src/Poly.Platform.Documents/Coverage/{CoverageLinks,CoverageProjection,CoverageReport,CoverageRerun,OracleCoverageFacts}.cs
+//   src/Poly.Platform.Documents/CrossDomain/{CrossDomainReferenceLedger,PublicApiSurface}.cs
+//
+// Bounded-context seam: Document, Proposal, ProposalSourceRef, CoverageReport,
+// CoverageFact, Contradiction and BlockedReference are owned by authoring.poly
+// and are deliberately not copied here. Authoring's DocumentRef is payload-only
+// (DMCON001 rejects storing a reference on an entity), so DomainDocument is the
+// local stored handle for an Authoring document id while Submit carries the
+// imported DocumentRef payload. DecompositionRun.Submit models the reviewed
+// draft handed to the Authoring proposal gate; CrossDomainReference records the
+// callee/member verdict that the service hands to the Authoring contradiction
+// queue when blocked.
+
+public value DraftRecordedPayload {
+  domainName: Text
+  tableCount: Number
+  draftSuccess: Boolean
+  errorCount: Number
+  published: Boolean
+}
+
+public enum OracleFactKind {
+  Table,
+  Column,
+  PrimaryKey,
+  Unique,
+  ForeignKey,
+  Check,
+  Sequence,
+  View,
+  Synonym,
+  Index,
+  Comment,
+  Unrecognized
+}
+
+CoverageState: enum {
+  Modelled,
+  Unmapped
+}
+
+SubmissionOutcome: enum {
+  Submitted,
+  DocumentNotFound,
+  DraftFailed,
+  NoCatalog,
+  ReviewMismatch
+}
+
+RerunProblemKind: enum {
+  StaleLink,
+  AmbiguousElement,
+  MissingFile,
+  NoCitableSpan
+}
+
+ReaderVerdict: enum {
+  Public,
+  NonPublic,
+  Unresolved
+}
+
+CrossDomainReferenceStatus: enum {
+  ResolvedPublic,
+  NonPublic,
+  Unresolved
+}
+
+// A handle to a document owned by the Authoring bounded context. Only the seam
+// identity is local; revision, source text, proposals and contradictions stay
+// in authoring.poly.
+DomainDocument: entity key(Id) {
+  Id: Text unique prefixed("doc_")
+  domainName: Text length(1, 1024)
+}
+
+DecompositionWorkspace: entity key(Id) {
+  Id: Text unique prefixed("dws_")
+
+  runs: many DecompositionRun
+  reruns: many CoverageRerun
+
+  // Authoring's accepted-proposal contract event reaches this handler
+  // synchronously in context. No payload field is readable yet, so the handler
+  // stays side-effect free until contract payload routing/reads land.
+  OnProposalAccepted: action (request: ProposalAcceptedPayload) {
+  }
+
+  // Read-only cross-domain query into Limits' ResourceLimits.CheckCaps.
+  CheckLimits: action (request: Number) {
+  }
+
+  // DecompositionService.Analyze: reads the Oracle catalog and builds a
+  // deterministic draft; it writes nothing and never proposes directly.
+  Analyze: action (domainNameText: Text, tableCount: Number) -> DecompositionRun
+    require Length(domainNameText) > 0
+    require Length(domainNameText) <= 1024
+    require tableCount >= 0
+  {
+    create in runs {
+      domainName: domainNameText
+      tableCount: tableCount
+    }
+  }
+
+  // CoverageRerun.Compute: a re-run at a new commit proposes only changed and
+  // deleted spans; facts are matched by (Repository, Path, Kind, Name). The
+  // changed count and re-pinned link count always agree, and sources are never
+  // truncated past the 5000-source provenance cap.
+  ComputeRerun: action (
+    revisionText: Text,
+    changedValue: Number,
+    deletedValue: Number,
+    linkCountValue: Number,
+    sourceCountValue: Number,
+    rationaleText: Text
+  ) -> CoverageRerun
+    require changedValue >= 0
+    require deletedValue >= 0
+    require linkCountValue >= 0
+    require linkCountValue == changedValue
+    require sourceCountValue >= 0
+    require sourceCountValue <= 5000
+    require Length(revisionText) <= 128
+    require Length(rationaleText) > 0
+    require Length(rationaleText) <= 4096
+  {
+    create in reruns {
+      revision: revisionText
+      changedCount: changedValue
+      deletedCount: deletedValue
+      linkCount: linkCountValue
+      sourceCount: sourceCountValue
+      rationale: rationaleText
+    }
+  }
+}
+
+public entity DecompositionRun key(Id) {
+  Id: Text unique prefixed("drun_")
+  domainName: Text length(1, 1024)
+  tableCount: Number range(0,)
+  catalogPresent: Boolean default(true)
+  draftSuccess: Boolean default(false)
+  polyText: Text length(0, 1000000) default("")
+  errorCount: Number range(0,) default(0)
+  published: Boolean default(false)
+
+  workspace: DecompositionWorkspace
+  coverageRows: many CoverageRow
+  limits: many EngineLimit
+  notes: many DecompositionNote
+  submissions: many DecompositionSubmission
+
+  // DomainProposalBuilder.Build: a successful draft has no errors and emits
+  // non-blank Poly text; a failed draft emits no text and carries errors.
+  DraftErrorFree: policy { not draftSuccess or errorCount == 0 }
+  DraftEmitsText: policy { not draftSuccess or Length(polyText) > 0 }
+  HasTables: policy { tableCount > 0 }
+
+  // Records the deterministic draft result. A failed draft cannot carry entity
+  // text, and a successful draft cannot carry errors.
+  RecordDraft: action (succeeded: Boolean, text: Text, errors: Number)
+    require errors >= 0
+    require Length(text) <= 1000000
+    require not succeeded or errors == 0
+    require not succeeded or Length(text) > 0
+    require succeeded or Length(text) == 0
+    require succeeded or errors > 0
+  {
+    assign draftSuccess to succeeded
+    assign polyText to text
+    assign errorCount to errors
+  }
+
+  // Contract-surface event seam for Projection: publishing is a one-time
+  // transition validated against the recorded draft error count; the event
+  // payload is built from the run's actual state.
+  public action PublishDraft (errorCountCheck: Number)
+    require not published
+    require errorCountCheck >= 0
+    require errorCountCheck == errorCount
+  {
+    assign published to true
+  }
+
+  // One coverage row per Oracle fact (DomainProposal.Draft.Coverage): Modelled
+  // rows carry a domain path; Unmapped rows carry no path and a reason.
+  RecordCoverage: action (
+    factKind: OracleFactKind,
+    subjectText: Text,
+    stateValue: CoverageState,
+    domainPathText: Text,
+    reasonText: Text
+  ) -> CoverageRow
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 1024
+    require Length(domainPathText) <= 1024
+    require Length(reasonText) <= 4096
+    require stateValue is Modelled or Length(domainPathText) == 0
+    require stateValue is Modelled or Length(reasonText) > 0
+  {
+    create in coverageRows {
+      kind: factKind
+      subject: subjectText
+      state: stateValue
+      domainPath: domainPathText
+      reason: reasonText
+    }
+  }
+
+  // DomainProposal.EngineLimit: something the domain language cannot express;
+  // the physical fact stays in the schema. Reasons are never blank.
+  RecordLimit: action (factKind: OracleFactKind, subjectText: Text, reasonText: Text) -> EngineLimit
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 1024
+    require Length(reasonText) > 0
+    require Length(reasonText) <= 4096
+  {
+    create in limits {
+      kind: factKind
+      subject: subjectText
+      reason: reasonText
+    }
+  }
+
+  RecordNote: action (noteText: Text, claimsModelled: Boolean) -> DecompositionNote
+    require Length(noteText) > 0
+    require Length(noteText) <= 4096
+  {
+    create in notes {
+      text: noteText
+      claimsModelled: claimsModelled
+    }
+  }
+
+  // DecompositionService.Propose: submits exactly the reviewed draft text. The
+  // service refuses a missing document, a failed draft, a missing catalog, or a
+  // draft that the document's own domain name does not rebuild byte for byte;
+  // only a human accept in Authoring can land the resulting proposal.
+  Submit: action (
+    baseRevision: Number,
+    rebuiltText: Text,
+    documentFound: Boolean,
+    authorKind: ActorKind,
+    authorName: Text,
+    sourceDocument: DocumentRef
+  ) -> DecompositionSubmission
+    require baseRevision >= 1
+    require Length(rebuiltText) <= 1000000
+    require Length(authorName) > 0
+    require Length(authorName) <= 256
+  {
+    if (not documentFound) {
+      create in submissions {
+        outcome: DocumentNotFound
+        baseRevision: baseRevision
+      }
+    } else if (not draftSuccess or Length(polyText) == 0) {
+      create in submissions {
+        outcome: DraftFailed
+        baseRevision: baseRevision
+      }
+    } else if (not catalogPresent) {
+      create in submissions {
+        outcome: NoCatalog
+        baseRevision: baseRevision
+      }
+    } else if (rebuiltText != polyText) {
+      create in submissions {
+        outcome: ReviewMismatch
+        baseRevision: baseRevision
+      }
+    } else {
+      create in submissions {
+        outcome: Submitted
+        baseRevision: baseRevision
+      }
+    }
+  }
+}
+
+CoverageRow: entity key(Id) {
+  Id: Text unique prefixed("crow_")
+  kind: OracleFactKind
+  subject: Text length(1, 1024)
+  state: CoverageState default(Unmapped)
+  domainPath: Text length(0, 1024) default("")
+  reason: Text length(0, 4096) default("")
+  run: DecompositionRun
+
+  StateHasPath: policy { state is Unmapped or Length(domainPath) > 0 }
+}
+
+EngineLimit: entity key(Id) {
+  Id: Text unique prefixed("elim_")
+  kind: OracleFactKind
+  subject: Text length(1, 1024)
+  reason: Text length(1, 4096)
+  run: DecompositionRun
+}
+
+DecompositionNote: entity key(Id) {
+  Id: Text unique prefixed("dnote_")
+  text: Text length(1, 4096)
+  claimsModelled: Boolean default(false)
+  run: DecompositionRun
+}
+
+DecompositionSubmission: entity key(Id) {
+  Id: Text unique prefixed("dsub_")
+  outcome: SubmissionOutcome
+  baseRevision: Number range(1,)
+  run: DecompositionRun
+}
+
+// CoverageRerun.RerunResult: changed and deleted element paths, re-pinned links
+// and a rationale capped like a proposal rationale. RerunResult problems keep
+// the same vocabulary as CoverageProjection problems; authoring.poly owns the
+// accepted coverage report and link entities themselves.
+CoverageRerun: entity key(Id) {
+  Id: Text unique prefixed("rerun_")
+  revision: Text length(0, 128) default("")
+  changedCount: Number range(0,) default(0)
+  deletedCount: Number range(0,) default(0)
+  linkCount: Number range(0,) default(0)
+  sourceCount: Number range(0, 5000) default(0)
+  rationale: Text length(1, 4096)
+  workspace: DecompositionWorkspace
+  problems: many RerunProblem
+
+  LinksMatchChanged: policy { linkCount == changedCount }
+  HasWork: policy { changedCount > 0 or deletedCount > 0 }
+  IsClean: policy { count problems == 0 }
+
+  RecordProblem: action (
+    problemKind: RerunProblemKind,
+    subjectText: Text,
+    detailText: Text
+  ) -> RerunProblem
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 4096
+    require Length(detailText) > 0
+    require Length(detailText) <= 4096
+  {
+    create in problems {
+      kind: problemKind
+      subject: subjectText
+      detail: detailText
+    }
+  }
+}
+
+RerunProblem: entity key(Id) {
+  Id: Text unique prefixed("rprob_")
+  kind: RerunProblemKind
+  subject: Text length(1, 4096)
+  detail: Text length(1, 4096)
+  rerun: CoverageRerun
+}
+
+// PublicApiSurface.Declare: only a named agent may declare a public member,
+// and only an Accepted agent-authored proposal whose provenance cites the
+// declaring source can back it. Member names are unique across the surface.
+PublicApiSurface: entity key(Id) {
+  Id: Text unique prefixed("surface_")
+  entries: many PublicApiEntry
+
+  Declare: action (
+    domainDocument: DomainDocument,
+    proposalAccepted: Boolean,
+    proposalAgentAuthored: Boolean,
+    provenanceCitesDeclaration: Boolean,
+    memberName: Text,
+    accessibilityText: Text,
+    repositoryText: Text,
+    pathText: Text,
+    startLineValue: Number,
+    endLineValue: Number,
+    commitShaText: Text,
+    byKind: ActorKind,
+    byName: Text
+  ) -> PublicApiEntry
+    require byKind is Agent
+    require Length(byName) > 0
+    require Length(byName) <= 256
+    require Length(memberName) > 0
+    require Length(memberName) <= 4096
+    require Length(accessibilityText) >= 1
+    require Length(accessibilityText) <= 16
+    require accessibilityText == "public"
+    require proposalAccepted
+    require proposalAgentAuthored
+    require provenanceCitesDeclaration
+    require Length(repositoryText) > 0
+    require Length(repositoryText) <= 512
+    require Length(pathText) > 0
+    require Length(pathText) <= 1024
+    require startLineValue >= 1
+    require startLineValue <= 1000000
+    require endLineValue >= 1
+    require endLineValue <= 1000000
+    require startLineValue <= endLineValue
+    require Length(commitShaText) >= 40
+    require Length(commitShaText) <= 64
+    require none entries where member == memberName
+  {
+    create in entries {
+      sourceDocument: domainDocument
+      member: memberName
+      accessibility: accessibilityText
+      repository: repositoryText
+      path: pathText
+      startLine: startLineValue
+      endLine: endLineValue
+      commitSha: commitShaText
+      declaredByKind: byKind
+      declaredByName: byName
+    }
+  }
+}
+
+PublicApiEntry: entity key(Id) {
+  Id: Text unique prefixed("api_")
+  sourceDocument: DomainDocument
+  member: Text unique length(1, 4096)
+  accessibility: Text length(1, 16)
+  repository: Text length(1, 512)
+  path: Text length(1, 1024)
+  startLine: Number range(1, 1000000)
+  endLine: Number range(1, 1000000)
+  commitSha: Text length(40, 64)
+  declaredByKind: ActorKind
+  declaredByName: Text length(1, 256)
+  surface: PublicApiSurface
+
+  LinesOrdered: policy { startLine <= endLine }
+  PublicOnly: policy { accessibility == "public" }
+  AgentDeclared: policy { declaredByKind is Agent }
+}
+
+// CrossDomainReferenceLedger: a reader's verdict alone never resolves a
+// reference; it resolves only when the callee domain has declared the member
+// on its public surface, and the owner is not the caller. Anything else is
+// recorded as NonPublic/Unresolved and blocked on the contradiction queue.
+CrossDomainReferenceLedger: entity key(Id) {
+  Id: Text unique prefixed("xrefledger_")
+  references: many CrossDomainReference
+
+  Record: action (
+    callerDocument: DomainDocument,
+    calleeText: Text,
+    memberText: Text,
+    verdictValue: ReaderVerdict,
+    repositoryText: Text,
+    pathText: Text,
+    startLineValue: Number,
+    endLineValue: Number,
+    commitShaText: Text,
+    byKind: ActorKind,
+    byName: Text,
+    memberDeclared: Boolean,
+    ownerIsCaller: Boolean,
+    ownerDocument: DomainDocument
+  ) -> CrossDomainReference
+    require Length(byName) > 0
+    require Length(byName) <= 256
+    require Length(calleeText) > 0
+    require Length(calleeText) <= 1024
+    require Length(memberText) <= 4096
+    require Length(repositoryText) > 0
+    require Length(repositoryText) <= 512
+    require Length(pathText) > 0
+    require Length(pathText) <= 1024
+    require startLineValue >= 1
+    require startLineValue <= 1000000
+    require endLineValue >= 1
+    require endLineValue <= 1000000
+    require startLineValue <= endLineValue
+    require Length(commitShaText) >= 40
+    require Length(commitShaText) <= 64
+    require verdictValue is not Public or not memberDeclared or not ownerIsCaller
+    require none references where caller Id == callerDocument Id and calleeName == calleeText and repository == repositoryText and path == pathText and startLine == startLineValue and endLine == endLineValue and commitSha == commitShaText
+  {
+    if (verdictValue is Public and memberDeclared) {
+      create in references {
+        caller: callerDocument
+        calleeOwner: ownerDocument
+        calleeName: calleeText
+        member: memberText
+        status: ResolvedPublic
+        verdict: verdictValue
+        repository: repositoryText
+        path: pathText
+        startLine: startLineValue
+        endLine: endLineValue
+        commitSha: commitShaText
+        recordedByKind: byKind
+        recordedByName: byName
+      }
+    } else if (verdictValue is NonPublic) {
+      create in references {
+        caller: callerDocument
+        calleeName: calleeText
+        member: memberText
+        status: NonPublic
+        verdict: verdictValue
+        repository: repositoryText
+        path: pathText
+        startLine: startLineValue
+        endLine: endLineValue
+        commitSha: commitShaText
+        recordedByKind: byKind
+        recordedByName: byName
+      }
+    } else {
+      create in references {
+        caller: callerDocument
+        calleeName: calleeText
+        member: memberText
+        status: Unresolved
+        verdict: verdictValue
+        repository: repositoryText
+        path: pathText
+        startLine: startLineValue
+        endLine: endLineValue
+        commitSha: commitShaText
+        recordedByKind: byKind
+        recordedByName: byName
+      }
+    }
+  }
+}
+
+CrossDomainReference: entity key(Id) {
+  Id: Text unique prefixed("xref_")
+  caller: DomainDocument
+  calleeOwner: DomainDocument optional
+  calleeName: Text length(1, 1024)
+  member: Text length(0, 4096) default("")
+  status: CrossDomainReferenceStatus
+  verdict: ReaderVerdict
+  repository: Text length(1, 512)
+  path: Text length(1, 1024)
+  startLine: Number range(1, 1000000)
+  endLine: Number range(1, 1000000)
+  commitSha: Text length(40, 64)
+  recordedByKind: ActorKind
+  recordedByName: Text length(1, 256)
+  ledger: CrossDomainReferenceLedger
+
+  LinesOrdered: policy { startLine <= endLine }
+  ResolvedNeedsOwner: policy { status is not ResolvedPublic or calleeOwner is not null }
+  PublicResolvedNeedsOwner: policy { not (verdict is Public and status is ResolvedPublic) or calleeOwner is not null }
+}
+
+// Cross-domain contract bindings: Authoring proposal events and Limits'
+// read-only resource-cap query. Decomposition keeps its own entities and
+// records only local handles.
+ObserveProposalAccepted: bind Authoring ProposalAccepted to OnProposalAccepted request
+ReadLimits: bind Limits CheckCaps to CheckLimits request
+
+DraftRecorded: event DraftRecordedPayload on DecompositionRun.PublishDraft

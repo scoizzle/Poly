@@ -1,0 +1,537 @@
+domain DurableStorage
+uses kernel
+uses authoring
+uses persistence
+
+// Phase 5: durable storage contracts for the customer-facing UI backend:
+// snapshot envelope format and migration chain, per-tenant SQLite shard schema
+// migration ledger, failure gating, backups and tenant export.
+// Grounded in:
+//   src/Poly.Platform.Documents/Storage/{SnapshotEnvelope,SnapshotCodec,MigrationRegistry,DocumentSnapshots,DocumentRehydrator}.cs
+//   src/Poly.Platform.Storage.Sqlite/{SqliteSchema,SqliteStoreOptions,StorageGate,StorageMigrator,ISchemaStep,MigrationLedger,SqliteDocumentRepository,SqliteDocumentRepository.Migration,SqliteDocumentRepository.Backup,SqliteDocumentRepository.Tenant,TenantBundle,TenantAudit,StorageBlockedException}.cs
+//   src/Poly.Platform.Documents/Realtime/{ChangeFeed,ChangeSubscription}.cs (no durable realtime state)
+
+SnapshotFailure: enum {
+  None,
+  Malformed,
+  UnsupportedNewer,
+  UnsupportedVersion,
+  InvalidStructure,
+  MissingStep,
+  StepFailed,
+  StepBadVersion
+}
+
+LedgerKind: enum {
+  Schema,
+  Format
+}
+
+LedgerStatus: enum {
+  Applied,
+  Failed
+}
+
+// SnapshotEnvelope/SnapshotCodec: the durable lossless snapshot of one document.
+// Only authored/source facts and committed log operations; the analyzed domain
+// is never stored and is rebuilt by replaying through the compile gate.
+SnapshotEnvelope: entity key(Id) {
+  Id: Text unique prefixed("doc_")
+  domainName: Text length(1, 1024)
+  sourceText: Text length(1,)
+  formatVersion: Number range(1,) default(1)
+  revision: Number range(0,) default(0)
+
+  operations: many StoredOperation
+
+  HeadMatchesLog: policy { revision == count operations }
+  OneCreate: policy { count operations where kind is Create <= 1 }
+
+  // SnapshotCodec.Validate: operation revision/base linkage, one leading Create,
+  // unique non-blank operation ids, payload/source agreement and required
+  // idempotency binding fields. The codec's byte caps, well-formed UTF-16 and
+  // round-trip timestamp checks stay in C#.
+  Append: action (
+    kind: OperationKind,
+    payload: Text,
+    actorKind: ActorKind,
+    actorName: Text,
+    diagnosticCount: Number,
+    at: DateTime,
+    proposalId: Text,
+    requestHash: Text,
+    resultMessage: Text,
+    document: DocumentRef
+  ) -> StoredOperation
+    require Length(payload) > 0
+    require Length(actorName) > 0
+    require Length(actorName) <= 256
+    require diagnosticCount >= 0
+    require diagnosticCount <= 1000000
+    require Length(proposalId) <= 128
+    require Length(requestHash) > 0
+    require Length(requestHash) <= 256
+    require Length(resultMessage) > 0
+    require Length(resultMessage) <= 4096
+    require count operations == 0 and kind is Create or count operations > 0 and kind is not Create
+    require count operations > 0 or payload == sourceText
+  {
+    if (kind is Replace) {
+      assign sourceText to payload
+    }
+    assign revision to revision + 1
+    create in operations {
+      revision: revision
+      baseRevision: revision - 1
+      kind: kind
+      payload: payload
+      actorKind: actorKind
+      actorName: actorName
+      diagnosticCount: diagnosticCount
+      at: at
+      proposalId: proposalId
+      requestHash: requestHash
+      resultMessage: resultMessage
+    }
+  }
+}
+
+StoredOperation: entity key(Id) {
+  Id: Text unique prefixed("op_")
+  revision: Number range(1,)
+  baseRevision: Number range(0,)
+  kind: OperationKind
+  payload: Text length(1,)
+  actorKind: ActorKind
+  actorName: Text length(1,)
+  diagnosticCount: Number range(0,) default(0)
+  at: DateTime
+  proposalId: Text length(0, 128) default("")
+  requestHash: Text length(1,)
+  resultMessage: Text length(1,)
+  snapshot: SnapshotEnvelope
+
+  Ordered: policy { baseRevision == revision - 1 }
+}
+
+// MigrationRegistry: contiguous value-only chain from format 1 to Current.
+// One step advances From -> From + 1; duplicate, out-of-range and missing
+// steps are refused or classified, never partially applied.
+MigrationRegistry: entity key(Id) {
+  Id: Text unique prefixed("reg_")
+  current: Number range(1,) default(1)
+  steps: many MigrationStep
+  attempts: many MigrationAttempt
+
+  Complete: policy { count steps == current - 1 }
+
+  AddStep: action (stepFrom: Number) -> MigrationStep
+    require stepFrom >= 1
+    require stepFrom <= 1000
+    require stepFrom < current
+    require none steps where fromVersion == stepFrom
+  {
+    create in steps {
+      fromVersion: stepFrom
+      toVersion: stepFrom + 1
+    }
+  }
+
+  // MigrationRegistry.Migrate classification. A non-current envelope with a
+  // complete chain yields a pending attempt; ApplyStep then either completes or
+  // records a step failure. A newer/older/missing/invalid chain yields a typed
+  // failure with no migrated envelope.
+  PlanMigration: action (storedVersion: Number) -> MigrationAttempt
+  {
+    if (storedVersion < 1) {
+      create in attempts {
+        storedVersion: storedVersion
+        failure: UnsupportedVersion
+      }
+    } else if (storedVersion > current) {
+      create in attempts {
+        storedVersion: storedVersion
+        failure: UnsupportedNewer
+      }
+    } else if (storedVersion == current) {
+      create in attempts {
+        storedVersion: storedVersion
+        failure: None
+        success: true
+      }
+    } else if (none steps where fromVersion == storedVersion) {
+      create in attempts {
+        storedVersion: storedVersion
+        failure: MissingStep
+      }
+    } else if (not Complete) {
+      create in attempts {
+        storedVersion: storedVersion
+        failure: MissingStep
+      }
+    } else {
+      create in attempts {
+        storedVersion: storedVersion
+        failure: None
+      }
+    }
+  }
+}
+
+MigrationStep: entity key(Id) {
+  Id: Text unique prefixed("step_")
+  fromVersion: Number range(1,)
+  toVersion: Number range(2,)
+  registry: MigrationRegistry
+
+  Advances: policy { toVersion == fromVersion + 1 }
+}
+
+MigrationAttempt: entity key(Id) {
+  Id: Text unique prefixed("att_")
+  storedVersion: Number
+  failure: SnapshotFailure default(None)
+  success: Boolean default(false)
+  reason: Text length(0, 1024) default("")
+  registry: MigrationRegistry
+
+  Complete: action ()
+    require failure is None
+    require not success
+  {
+    assign success to true
+  }
+
+  FailStep: action (detail: Text)
+    require failure is None
+    require not success
+    require Length(detail) > 0
+    require Length(detail) <= 1024
+  {
+    assign failure to StepFailed
+    assign reason to detail
+  }
+
+  FailBadVersion: action (detail: Text)
+    require failure is None
+    require not success
+    require Length(detail) > 0
+    require Length(detail) <= 1024
+  {
+    assign failure to StepBadVersion
+    assign reason to detail
+  }
+
+  FailInvalidStructure: action (detail: Text)
+    require failure is None
+    require not success
+    require Length(detail) > 0
+    require Length(detail) <= 1024
+  {
+    assign failure to InvalidStructure
+    assign reason to detail
+  }
+}
+
+// Per-tenant SQLite shard (several tenants may share one file, every row is
+// tenant-scoped). A failed schema step or format migration gates writes while
+// reads stay available; the gate is sticky across reopen.
+Shard: entity key(Id) {
+  Id: Text unique prefixed("shard_")
+  tenantId: Text unique length(1, 128)
+  schemaVersion: Number range(1,) default(1)
+  blocked: Boolean default(false)
+  blockedReason: Text length(0, 1024) default("")
+  deleted: Boolean default(false)
+
+  documents: many ShardDocument
+  ledger: many SchemaLedgerEntry
+  backups: many BackupRecord
+  bundles: many TenantBundleRecord
+  deletions: many TenantDeletion
+
+  NotBlocked: policy { not blocked }
+  NotDeleted: policy { not deleted }
+
+  // StorageMigrator schema pass: each step is contiguous from user_version,
+  // applied in its own transaction; a failure rolls back, leaves the version
+  // unchanged, records a Failed ledger row and gates the whole tenant.
+  ApplySchemaStep: action (
+    stepFrom: Number,
+    stepTo: Number,
+    stepName: Text,
+    at: DateTime
+  ) -> SchemaLedgerEntry
+    require NotBlocked
+    require NotDeleted
+    require stepFrom == schemaVersion
+    require stepFrom >= 1
+    require stepFrom <= 1000
+    require stepTo >= 1
+    require stepTo <= 1001
+    require stepTo == stepFrom + 1
+    require Length(stepName) > 0
+    require Length(stepName) <= 1024
+  {
+    assign schemaVersion to stepTo
+    create in ledger {
+      documentId: ""
+      kind: Schema
+      fromVersion: stepFrom
+      toVersion: stepTo
+      step: stepName
+      status: Applied
+      at: at
+      detail: ""
+    }
+  }
+
+  FailSchemaStep: action (
+    stepFrom: Number,
+    stepTo: Number,
+    stepName: Text,
+    reasonText: Text,
+    at: DateTime
+  ) -> SchemaLedgerEntry
+    require NotBlocked
+    require NotDeleted
+    require stepFrom == schemaVersion
+    require stepFrom >= 1
+    require stepFrom <= 1000
+    require stepTo >= 1
+    require stepTo <= 1001
+    require stepTo == stepFrom + 1
+    require Length(stepName) > 0
+    require Length(stepName) <= 1024
+    require Length(reasonText) > 0
+    require Length(reasonText) <= 1024
+  {
+    assign blocked to true
+    assign blockedReason to reasonText
+    create in ledger {
+      documentId: ""
+      kind: Schema
+      fromVersion: stepFrom
+      toVersion: stepTo
+      step: stepName
+      status: Failed
+      at: at
+      detail: reasonText
+    }
+  }
+
+  // ITenantDocumentRegistrar/ImportDocument: document ids are per-tenant unique,
+  // blank/overlong ids are refused and a gated tenant cannot add one.
+  AddDocument: action (documentIdText: Text, formatVersion: Number) -> ShardDocument
+    require NotBlocked
+    require NotDeleted
+    require Length(documentIdText) > 0
+    require Length(documentIdText) <= 128
+    require formatVersion >= 1
+    require formatVersion <= 2147483647
+    require none documents where documentId == documentIdText
+  {
+    create in documents {
+      documentId: documentIdText
+      formatVersion: formatVersion
+    }
+  }
+
+  // BackupTo: destination must be new and non-blank; the copy is taken under
+  // the writer lock as one consistent committed prefix.
+  Backup: action (destinationText: Text, at: DateTime) -> BackupRecord
+    require NotDeleted
+    require Length(destinationText) > 0
+    require Length(destinationText) <= 4096
+    require none backups where destination == destinationText
+  {
+    create in backups {
+      destination: destinationText
+      at: at
+    }
+  }
+
+  // ExportTenant: refuses a tenant holding an unreadable (failed-load) document
+  // rather than silently dropping it from the bundle.
+  ExportTenant: action (exportedAt: DateTime) -> TenantBundleRecord
+    require NotDeleted
+    require count documents where unreadable == true == 0
+  {
+    create in bundles {
+      bundleVersion: 1
+      tenantRef: tenantId
+      exportedAt: exportedAt
+    }
+  }
+
+  // DeleteTenant: every tenant row is removed in one transaction; a tenant
+  // with unreadable (gated) documents requires explicit acknowledgement of
+  // every one before it can be deleted.
+  DeleteTenant: action (acknowledgedUnreadable: Boolean) -> TenantDeletion
+    require NotDeleted
+    require acknowledgedUnreadable or count documents where unreadable == true == 0
+  {
+    assign deleted to true
+    create in deletions {
+      tenantRef: tenantId
+      acknowledged: acknowledgedUnreadable
+    }
+  }
+}
+
+SchemaLedgerEntry: entity key(Id) {
+  Id: Text unique prefixed("sled_")
+  documentId: Text length(0, 128) default("")
+  kind: LedgerKind
+  fromVersion: Number range(0,)
+  toVersion: Number range(0,)
+  step: Text length(1, 1024)
+  status: LedgerStatus
+  at: DateTime
+  detail: Text length(0, 1024) default("")
+  shard: Shard
+}
+
+ShardDocument: entity key(Id) {
+  Id: Text unique prefixed("doc_")
+  documentId: Text unique length(1, 128)
+  formatVersion: Number range(1,) default(1)
+  blocked: Boolean default(false)
+  blockedReason: Text length(0, 1024) default("")
+  unreadable: Boolean default(false)
+  shard: Shard
+  formatLedger: many FormatLedgerEntry
+
+  NotBlocked: policy { not blocked }
+  NotUnreadable: policy { not unreadable }
+
+
+  // StorageMigrator format pass: rewrite one document's envelope in place,
+  // refusing to change identity, operation count or operation id/revision
+  // (value-only chain), and replay the migrated head before commit.
+  ApplyFormatMigration: action (
+    stepFrom: Number,
+    stepTo: Number,
+    stepName: Text,
+    at: DateTime
+  ) -> FormatLedgerEntry
+    require NotBlocked
+    require NotUnreadable
+    require shard NotBlocked
+    require shard NotDeleted
+    require stepFrom == formatVersion
+    require stepFrom >= 1
+    require stepFrom <= 1000
+    require stepTo >= 1
+    require stepTo <= 1001
+    require stepTo == stepFrom + 1
+    require Length(stepName) > 0
+    require Length(stepName) <= 1024
+  {
+    assign formatVersion to stepTo
+    create in formatLedger {
+      documentId: documentId
+      kind: Format
+      fromVersion: stepFrom
+      toVersion: stepTo
+      step: stepName
+      status: Applied
+      at: at
+      detail: ""
+    }
+  }
+
+  FailFormatMigration: action (
+    stepFrom: Number,
+    stepTo: Number,
+    stepName: Text,
+    reasonText: Text,
+    at: DateTime
+  ) -> FormatLedgerEntry
+    require NotBlocked
+    require NotUnreadable
+    require shard NotBlocked
+    require shard NotDeleted
+    require stepFrom == formatVersion
+    require stepFrom >= 1
+    require stepFrom <= 1000
+    require stepTo >= 1
+    require stepTo <= 1001
+    require stepTo == stepFrom + 1
+    require Length(stepName) > 0
+    require Length(stepName) <= 1024
+    require Length(reasonText) > 0
+    require Length(reasonText) <= 1024
+  {
+    assign blocked to true
+    assign blockedReason to reasonText
+    create in formatLedger {
+      documentId: documentId
+      kind: Format
+      fromVersion: stepFrom
+      toVersion: stepTo
+      step: stepName
+      status: Failed
+      at: at
+      detail: reasonText
+    }
+  }
+
+  // A stored log that cannot be replayed at open gates its document only and
+  // is listed as unreadable for export/delete decisions.
+  FailLoad: action (reasonText: Text, at: DateTime) -> FormatLedgerEntry
+    require NotBlocked
+    require shard NotDeleted
+    require Length(reasonText) > 0
+    require Length(reasonText) <= 1024
+  {
+    assign blocked to true
+    assign blockedReason to reasonText
+    assign unreadable to true
+    create in formatLedger {
+      documentId: documentId
+      kind: Format
+      fromVersion: 0
+      toVersion: 0
+      step: "load"
+      status: Failed
+      at: at
+      detail: reasonText
+    }
+  }
+}
+
+FormatLedgerEntry: entity key(Id) {
+  Id: Text unique prefixed("fled_")
+  documentId: Text length(0, 128) default("")
+  kind: LedgerKind
+  fromVersion: Number range(0,)
+  toVersion: Number range(0,)
+  step: Text length(1, 1024)
+  status: LedgerStatus
+  at: DateTime
+  detail: Text length(0, 1024) default("")
+  document: ShardDocument
+}
+
+BackupRecord: entity key(Id) {
+  Id: Text unique prefixed("bak_")
+  destination: Text unique length(1, 4096)
+  at: DateTime
+  shard: Shard
+}
+
+TenantBundleRecord: entity key(Id) {
+  Id: Text unique prefixed("bundle_")
+  bundleVersion: Number range(1,) default(1)
+  tenantRef: Text length(1, 128)
+  exportedAt: DateTime
+  shard: Shard
+}
+
+TenantDeletion: entity key(Id) {
+  Id: Text unique prefixed("del_")
+  tenantRef: Text length(1, 128)
+  acknowledged: Boolean default(false)
+  shard: Shard
+}

@@ -123,7 +123,7 @@ public sealed partial class DomainModuleLowering {
                         new Member(new ThisReference(), "_notifyDepth"),
                         new Constant(MaxNotifyDepth)),
                     new ThrowStatement(new New(
-                        new NamedTypeReference("System.InvalidOperationException"),
+                        TypeReference.To(typeof(InvalidOperationException)),
                         new Invoke(
                             new Member(TypeReference.To(typeof(string)), "Concat"),
                             new Constant($"Subscription cascade on entity '{entity.Name}' exceeded max depth ({MaxNotifyDepth}) while notifying '"),

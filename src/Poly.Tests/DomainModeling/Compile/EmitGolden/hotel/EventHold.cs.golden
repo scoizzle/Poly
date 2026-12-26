@@ -60,7 +60,7 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult Confirm()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -91,24 +91,14 @@ internal class EventHold : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfDatesValid();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.Confirm"));
-            }
-            if (!policyResult.Value)
+            if (!this.DatesValid())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "EventHold.Confirm", "DatesValid"));
             }
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfPartyFits();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.Confirm"));
-            }
-            if (!policyResult.Value)
+            if (!this.PartyFits())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "EventHold.Confirm", "PartyFits"));
             }
@@ -118,7 +108,7 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -152,7 +142,7 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult StartHall()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -183,12 +173,7 @@ internal class EventHold : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasSection();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.StartHall"));
-            }
-            if (policyResult.Value)
+            if (this.HasSection())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'StartHall' blocked by policy 'HasSection'.", "EventHold.StartHall", "HasSection"));
             }
@@ -207,7 +192,7 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult StartSection()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -238,12 +223,7 @@ internal class EventHold : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasSection();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.StartSection"));
-            }
-            if (!policyResult.Value)
+            if (!this.HasSection())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'StartSection' blocked by policy 'HasSection'.", "EventHold.StartSection", "HasSection"));
             }
@@ -262,7 +242,7 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult ReleaseHall()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -293,12 +273,7 @@ internal class EventHold : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasSection();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.ReleaseHall"));
-            }
-            if (policyResult.Value)
+            if (this.HasSection())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection"));
             }
@@ -322,7 +297,7 @@ internal class EventHold : IActionScoped
     }
     internal DomainResult ReleaseSection()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -353,12 +328,7 @@ internal class EventHold : IActionScoped
         }
         {
             ActionScope.RequireVersion(this);
-            var policyResult = this.__ResultOfHasSection();
-            if (!policyResult.IsSuccess)
-            {
-                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.ReleaseSection"));
-            }
-            if (!policyResult.Value)
+            if (!this.HasSection())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection"));
             }
@@ -380,24 +350,9 @@ internal class EventHold : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfDatesValid() => DomainResult<bool>.Success(this.EndDate > this.StartDate);
-    public bool DatesValid()
-    {
-        var result = this.__ResultOfDatesValid();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfPartyFits() => DomainResult<bool>.Success(this.Headcount <= this.Capacity);
-    public bool PartyFits()
-    {
-        var result = this.__ResultOfPartyFits();
-        return result.IsSuccess && result.Value;
-    }
-    internal DomainResult<bool> __ResultOfHasSection() => DomainResult<bool>.Success(this.Section != null);
-    public bool HasSection()
-    {
-        var result = this.__ResultOfHasSection();
-        return result.IsSuccess && result.Value;
-    }
+    public bool DatesValid() => this.EndDate > this.StartDate;
+    public bool PartyFits() => this.Headcount <= this.Capacity;
+    public bool HasSection() => this.Section != null;
     internal void RegisterGuestEventsReleasedSubscriber(Hotel.Guest subscriber)
     {
         ActionScope.Touch(this);
@@ -436,7 +391,7 @@ internal class EventHold : IActionScoped
     }
     internal static DomainResult<EventHold> Create(long? headcount = default, long? capacity = default, decimal? dayRate = default, DateOnly? startDate = default, DateOnly? endDate = default, Hotel.Guest? guest = default, Hotel.Hall? hall = default, Hotel.Section? section = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -520,21 +475,14 @@ internal class EventHold : IActionScoped
         var __hall = hall;
         var __created = new EventHold(__headcount, __capacity, __dayRate, __startDate, __endDate, __guest, __hall, section);
         ActionScope.Create(__created, "EventHold");
-        if (guest != null)
-        {
-            var __attach = guest.AttachEvents(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<EventHold>.Failure(__attach.Error!);
-            }
-        }
+        guest.AttachEvents(__created);
         return DomainResult<EventHold>.Success(__created);
     }
     private int EnterNotifyCascade(string stageName)
     {
         if (this._notifyDepth >= 16)
         {
-            throw new System.InvalidOperationException(string.Concat("Subscription cascade on entity 'EventHold' exceeded max depth (16) while notifying '", stageName, "'."));
+            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'EventHold' exceeded max depth (16) while notifying '", stageName, "'."));
         }
         this._notifyDepth = this._notifyDepth + 1;
         return this._notifyDepth - 1;

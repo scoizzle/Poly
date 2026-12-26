@@ -28,7 +28,7 @@ internal class CampaignMember : IActionScoped
     }
     internal static DomainResult<CampaignMember> Create(Crm.Contact? contact = default, Crm.Campaign? campaign = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -63,14 +63,7 @@ internal class CampaignMember : IActionScoped
         var __campaign = campaign;
         var __created = new CampaignMember(__contact, __campaign);
         ActionScope.Create(__created, "CampaignMember");
-        if (campaign != null)
-        {
-            var __attach = campaign.AttachMembers(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<CampaignMember>.Failure(__attach.Error!);
-            }
-        }
+        campaign.AttachMembers(__created);
         return DomainResult<CampaignMember>.Success(__created);
     }
     public object __Snapshot()

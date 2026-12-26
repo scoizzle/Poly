@@ -40,7 +40,7 @@ internal class Fine : IActionScoped
     }
     internal DomainResult Pay()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -88,7 +88,7 @@ internal class Fine : IActionScoped
     }
     internal DomainResult Waive()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -166,7 +166,7 @@ internal class Fine : IActionScoped
     }
     internal static DomainResult<Fine> Create(long? amount = default, string? reason = default, DateTime? dateIssued = default, Library.Patron? patron = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -199,7 +199,7 @@ internal class Fine : IActionScoped
             return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
         }
         var __reason = reason;
-        var __dateIssued = (dateIssued == null ? DateTime.UtcNow : (DateTime)dateIssued);
+        var __dateIssued = dateIssued ?? DateTime.UtcNow;
         if (patron == null)
         {
             return DomainResult<Fine>.Failure(DomainFailure.Required("'patron' is required.", "Fine.patron"));
@@ -207,21 +207,14 @@ internal class Fine : IActionScoped
         var __patron = patron;
         var __created = new Fine(__amount, __reason, __dateIssued, __patron);
         ActionScope.Create(__created, "Fine");
-        if (patron != null)
-        {
-            var __attach = patron.AttachFines(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Fine>.Failure(__attach.Error!);
-            }
-        }
+        patron.AttachFines(__created);
         return DomainResult<Fine>.Success(__created);
     }
     private int EnterNotifyCascade(string stageName)
     {
         if (this._notifyDepth >= 16)
         {
-            throw new System.InvalidOperationException(string.Concat("Subscription cascade on entity 'Fine' exceeded max depth (16) while notifying '", stageName, "'."));
+            throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Fine' exceeded max depth (16) while notifying '", stageName, "'."));
         }
         this._notifyDepth = this._notifyDepth + 1;
         return this._notifyDepth - 1;

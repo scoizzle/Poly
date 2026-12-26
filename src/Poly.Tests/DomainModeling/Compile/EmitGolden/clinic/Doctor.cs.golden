@@ -25,7 +25,7 @@ internal class Doctor : IActionScoped
     }
     internal DomainResult StartShift()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -62,7 +62,7 @@ internal class Doctor : IActionScoped
     }
     internal static DomainResult<Doctor> Create(IStoragePort db, string? name = default, string? licenseNo = default, Clinic.Schedule? schedule = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -120,18 +120,6 @@ internal class Doctor : IActionScoped
         ActionScope.Create(__created, "Doctor");
         ActionScope.Record(db, "Clinic.Doctor", "LicenseNo", __licenseNo);
         return DomainResult<Doctor>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "LicenseNo" && object.Equals(this.LicenseNo, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Doctor"));
     }
     public object __Snapshot()
     {

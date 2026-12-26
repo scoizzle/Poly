@@ -33,7 +33,7 @@ internal class Contact : IActionScoped
     }
     internal DomainResult Retire()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -67,7 +67,7 @@ internal class Contact : IActionScoped
     }
     internal DomainResult Reactivate()
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -101,7 +101,7 @@ internal class Contact : IActionScoped
     }
     internal static DomainResult<Contact> Create(IStoragePort db, string? name = default, string? email = default, Crm.Account? account = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
@@ -149,28 +149,9 @@ internal class Contact : IActionScoped
         }
         var __created = new Contact(__name, __email, __account);
         ActionScope.Create(__created, "Contact");
-        if (account != null)
-        {
-            var __attach = account.AttachContacts(__created);
-            if (!__attach.IsSuccess)
-            {
-                return DomainResult<Contact>.Failure(__attach.Error!);
-            }
-        }
+        account.AttachContacts(__created);
         ActionScope.Record(db, "Crm.Contact", "Email", __email);
         return DomainResult<Contact>.Success(__created);
-    }
-    private DomainResult EnsureUnique(string propertyName, object value)
-    {
-        if (value == null)
-        {
-            return DomainResult.Success();
-        }
-        if (propertyName == "Email" && object.Equals(this.Email, value))
-        {
-            return DomainResult.Success();
-        }
-        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Contact"));
     }
     public object __Snapshot()
     {

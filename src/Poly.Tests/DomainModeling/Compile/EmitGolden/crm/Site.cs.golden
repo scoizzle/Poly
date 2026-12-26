@@ -18,7 +18,7 @@ internal class Site : IActionScoped
     public string Region { get; private set; } = default!;
     internal static DomainResult<Site> Create(string? city = default, string? region = default)
     {
-        var __scope = (ActionScopeToken)ActionScope.Begin();
+        var __scope = ActionScope.Begin();
         var __done = false;
         try
         {

@@ -1,0 +1,121 @@
+domain Limits
+uses persistence
+
+// Phase 6: structural resource caps for an analyzed domain.
+// Grounded in:
+//   src/Poly.Platform.Documents/Limits/ResourceLimits.cs
+//
+// ResourceLimits: every cap must be at least 1 (construction throws otherwise).
+// ResourceGuard.CheckDomain checks counts only; it does not bound parser input
+// or navigation depth and is not yet wired into the compile pipeline. The model
+// keeps the aggregate maxima check (entity count and largest per-entity
+// property/navigation/action counts) and leaves the per-violation list,
+// stable sorting and null-domain invalid-input handling in service code.
+
+LimitViolationCode: enum {
+  InvalidInput,
+  TooManyEntities,
+  TooManyProperties,
+  TooManyNavigations,
+  TooManyActions
+}
+
+public entity ResourceLimits key(Id) {
+  Id: Text unique prefixed("limits_")
+  maxTextBytes: Number range(1,)
+  maxEntities: Number range(1,)
+  maxPropertiesPerEntity: Number range(1,)
+  maxNavigationsPerEntity: Number range(1,)
+  maxActionsPerEntity: Number range(1,)
+
+  decisions: many LimitDecision
+
+  // Read-only cross-domain cap query used by Decomposition before drafting;
+  // enforces the entity-count cap without changing state.
+  public action CheckCaps (entityCount: Number)
+    require entityCount >= 0
+    require entityCount <= maxEntities
+  {
+  }
+
+  // ResourceGuard.CheckDomain: count entities and the largest per-entity counts
+  // against the caps. The supplied allowed flag must agree with the caps.
+  Evaluate: action (
+    domainNameText: Text,
+    entityCount: Number,
+    largestPropertyCount: Number,
+    largestNavigationCount: Number,
+    largestActionCount: Number,
+    allowedValue: Boolean
+  ) -> LimitDecision
+    require Length(domainNameText) > 0
+    require Length(domainNameText) <= 1024
+    require entityCount >= 0
+    require largestPropertyCount >= 0
+    require largestNavigationCount >= 0
+    require largestActionCount >= 0
+    require not allowedValue or (entityCount <= maxEntities and largestPropertyCount <= maxPropertiesPerEntity and largestNavigationCount <= maxNavigationsPerEntity and largestActionCount <= maxActionsPerEntity)
+    require allowedValue or entityCount > maxEntities or largestPropertyCount > maxPropertiesPerEntity or largestNavigationCount > maxNavigationsPerEntity or largestActionCount > maxActionsPerEntity
+  {
+    create in decisions {
+      domainName: domainNameText
+      allowed: allowedValue
+      entityCount: entityCount
+      largestPropertyCount: largestPropertyCount
+      largestNavigationCount: largestNavigationCount
+      largestActionCount: largestActionCount
+    }
+  }
+}
+
+LimitDecision: entity key(Id) {
+  Id: Text unique prefixed("ldec_")
+  domainName: Text length(1, 1024)
+  allowed: Boolean default(false)
+  entityCount: Number range(0,) default(0)
+  largestPropertyCount: Number range(0,) default(0)
+  largestNavigationCount: Number range(0,) default(0)
+  largestActionCount: Number range(0,) default(0)
+  limits: ResourceLimits
+
+  violations: many LimitViolation
+
+  AllowedWithinCaps: policy {
+    not allowed
+    or (entityCount <= limits maxEntities
+      and largestPropertyCount <= limits maxPropertiesPerEntity
+      and largestNavigationCount <= limits maxNavigationsPerEntity
+      and largestActionCount <= limits maxActionsPerEntity)
+  }
+  DeniedOverCap: policy {
+    allowed
+    or entityCount > limits maxEntities
+    or largestPropertyCount > limits maxPropertiesPerEntity
+    or largestNavigationCount > limits maxNavigationsPerEntity
+    or largestActionCount > limits maxActionsPerEntity
+  }
+  AllowedHasNoViolations: policy { not allowed or count violations == 0 }
+  BlockedHasViolation: policy { allowed or count violations > 0 }
+
+  AddViolation: action (codeValue: LimitViolationCode, subjectText: Text, detailText: Text) -> LimitViolation
+    require not allowed
+    require Length(subjectText) > 0
+    require Length(subjectText) <= 1024
+    require Length(detailText) > 0
+    require Length(detailText) <= 4096
+  {
+    create in violations {
+      code: codeValue
+      subject: subjectText
+      detail: detailText
+    }
+  }
+}
+
+LimitViolation: entity key(Id) {
+  Id: Text unique prefixed("lviol_")
+  code: LimitViolationCode
+  subject: Text length(1, 1024)
+  detail: Text length(1, 4096)
+  decision: LimitDecision
+}

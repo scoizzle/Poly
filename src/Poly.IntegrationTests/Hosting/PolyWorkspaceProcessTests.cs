@@ -561,8 +561,8 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
 
         var transition = await File.ReadAllTextAsync(Path.Combine(output, "Authoring", "ReferenceTransition.cs"));
-        await Assert.That(transition).Contains("Authoring.ActorKind.Human");
-        await Assert.That(transition).Contains("Authoring.ActorKind.Agent");
+        await Assert.That(transition).Contains("ActorKind.Human");
+        await Assert.That(transition).Contains("ActorKind.Agent");
         var document = await File.ReadAllTextAsync(Path.Combine(output, "Authoring", "Document.cs"));
         await Assert.That(document).Contains("Authoring.Revision.Create(");
 

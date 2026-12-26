@@ -184,8 +184,18 @@ internal class Warehouse : Poly.Runtime.IActionScoped
         var __created1 = __create0.Value;
         return DomainResult<Truck>.Success(__created1);
     }
-    public bool IsOperational() => this.Capacity > 0L;
-    public bool HasCapacity() => this.Capacity > 0L;
+    internal DomainResult<bool> __ResultOfIsOperational() => DomainResult<bool>.Success(this.Capacity > 0L);
+    public bool IsOperational()
+    {
+        var result = this.__ResultOfIsOperational();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfHasCapacity() => DomainResult<bool>.Success(this.Capacity > 0L);
+    public bool HasCapacity()
+    {
+        var result = this.__ResultOfHasCapacity();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<Warehouse> Create(Poly.Runtime.IStoragePort db, string? code = default, string? name = default, string? zip = default, long? capacity = default, long? safetyStock = default, TruckStatus? status = default, IEnumerable<Truck>? trucks = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

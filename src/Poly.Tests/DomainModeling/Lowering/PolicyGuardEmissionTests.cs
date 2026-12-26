@@ -63,7 +63,7 @@ public class PolicyGuardEmissionTests {
         var body = ClaimBody(DomainModelingParityCases.StageAndActionRequireSamePolicy.Dsl);
 
         await Assert.That(Occurrences(body, PostCheck)).IsEqualTo(1);
-        await Assert.That(Occurrences(body, "!this.HasRoom()")).IsEqualTo(2);
+        await Assert.That(Occurrences(body, "this.__ResultOfHasRoom()")).IsEqualTo(2);
     }
 
     [Test]
@@ -79,7 +79,7 @@ public class PolicyGuardEmissionTests {
         var body = ClaimBody(DifferentNames);
 
         await Assert.That(Occurrences(body, "blocked by policy 'HasRoom'.\"")).IsEqualTo(1);
-        await Assert.That(Occurrences(body, "!this.NotFull()")).IsEqualTo(1);
+        await Assert.That(Occurrences(body, "this.__ResultOfNotFull()")).IsEqualTo(1);
     }
 
     // Removing the duplicate guard leaves the verdict, the failure and the state identical on both hosts.

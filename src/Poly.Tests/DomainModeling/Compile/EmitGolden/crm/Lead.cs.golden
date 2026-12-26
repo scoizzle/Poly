@@ -64,9 +64,16 @@ internal class Lead : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New"));
         }
-        if (!this.HasAccount())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));
+            var policyResult = this.__ResultOfHasAccount();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Lead.Convert", "HasAccount"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Convert' blocked by policy 'HasAccount'.", "Lead.Convert", "HasAccount"));
+            }
         }
         this.CurrentStage = LeadStage.Converted;
         return DomainResult.Success();
@@ -104,7 +111,12 @@ internal class Lead : Poly.Runtime.IActionScoped
         this.CurrentStage = LeadStage.Dead;
         return DomainResult.Success();
     }
-    public bool HasAccount() => this.Account != null;
+    internal DomainResult<bool> __ResultOfHasAccount() => DomainResult<bool>.Success(this.Account != null);
+    public bool HasAccount()
+    {
+        var result = this.__ResultOfHasAccount();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<Lead> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, string? company = default, Account? account = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

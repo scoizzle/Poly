@@ -31,14 +31,18 @@ public sealed partial class DbContextGenerator {
         // Checks are emitted only when the invariant analysis PROVED no effect can produce an
         // out-of-range value, so the DB constraints are sound. A declared length is its own CHECK
         // (#563): Create and assign guard every write, so the DB can state it too.
-        var checks = store.Columns
-            .Where(c => c.IsRangeVerified && c.VerifiedRange is { } vr && (vr.Min is not null || vr.Max is not null))
-            .Select(c => (Name: _dialect.ConstraintName(store.TableName, c.ColumnName), Sql: CheckSql(c)))
-            .Concat(store.Columns
-                .Select(c => (Name: _dialect.ConstraintName(store.TableName, c.ColumnName, "_length"), Sql: LengthCheckSql(c)))
-                .Where(c => c.Sql is not null)
-                .Select(c => (c.Name, Sql: c.Sql!)))
-            .ToList();
+        // CHECK SQL is dialect-specific (quoting, length functions, casts): provider-neutral persistence
+        // emits none and leaves enforcement to the domain plus the host provider's schema (#1551).
+        var checks = _dialect.IsProviderNeutral
+            ? []
+            : store.Columns
+                .Where(c => c.IsRangeVerified && c.VerifiedRange is { } vr && (vr.Min is not null || vr.Max is not null))
+                .Select(c => (Name: _dialect.ConstraintName(store.TableName, c.ColumnName), Sql: CheckSql(c)))
+                .Concat(store.Columns
+                    .Select(c => (Name: _dialect.ConstraintName(store.TableName, c.ColumnName, "_length"), Sql: LengthCheckSql(c)))
+                    .Where(c => c.Sql is not null)
+                    .Select(c => (c.Name, Sql: c.Sql!)))
+                .ToList();
         if (checks.Count == 0) {
             bodyNodes.Add(new Invoke(
                 new Member(bParam, "ToTable"),

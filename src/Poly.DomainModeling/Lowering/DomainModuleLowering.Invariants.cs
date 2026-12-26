@@ -56,6 +56,14 @@ public sealed partial class DomainModuleLowering {
     private static Return DomainResultSuccess() =>
         new(new Invoke(new Member(new NamedTypeReference("DomainResult"), "Success")));
 
+    /// <summary>The internal result-typed policy evaluator; <c>__</c> is the reserved generated surface.</summary>
+    internal const string PolicyResultPrefix = "__ResultOf";
+
+    internal static string PolicyResultMethodName(string policyName) => PolicyResultPrefix + policyName;
+
+    internal static Node BoolResultType() =>
+        new NamedTypeReference("DomainResult", TypeArguments: [TypeReference.To(typeof(bool))]);
+
     /// <summary>
     /// Emits one bool method per entity, stage, and action policy. A require copy
     /// (same expression instance as the definition) and a <c>not_</c> use do not emit a
@@ -84,16 +92,36 @@ public sealed partial class DomainModuleLowering {
             var body = LowerExpressionToMethodBody(policy.Expression, entity, domain, analysis: metadata);
             if (body is not null)
                 policyBodies?.Add((entity.Name, policy.Name), body);
+            // #1549: the internal result-typed body is the one evaluation that can distinguish a
+            // satisfied predicate from an arithmetic failure. Guards and expression policy references
+            // call it and propagate FailureKind.Arithmetic; the public bool method keeps the documented
+            // predicate answer (false when the predicate cannot be evaluated) without throwing.
+            var resultMethodName = PolicyResultMethodName(policy.Name);
+            var resultBody = LowerPolicyResultToMethodBody(policy.Expression, entity, domain, metadata, policy.Name);
+            methods.Add(new MethodDefinitionNode(
+                resultMethodName,
+                BoolResultType(),
+                Body: resultBody,
+                AccessModifier: AccessModifier.Internal));
+            var resultVar = new Variable("result");
+            var boolBody = new Block([
+                new Assignment(resultVar, new Invoke(new Member(new ThisReference(), resultMethodName))),
+                new Return(new Syntactic.And(
+                    new Member(resultVar, "IsSuccess"),
+                    new Member(resultVar, "Value")))
+            ], [resultVar]);
             methods.Add(new MethodDefinitionNode(
                 policy.Name,
                 TypeReference.To(typeof(bool)),
-                Body: body,
+                Body: boolBody,
                 AccessModifier: AccessModifier.Public
             ));
             var policyPath = LoweringSourceLocations.Path(domain, policy);
             var policyLocation = LoweringSourceLocations.ForPolicy(policy);
+            provenance?.AddMethod(entity.Name, resultMethodName, policyPath, policyLocation);
+            provenance?.AnchorSubtree(resultBody, policyPath, policyLocation);
             provenance?.AddMethod(entity.Name, policy.Name, policyPath, policyLocation);
-            provenance?.AnchorSubtree(body, policyPath, policyLocation);
+            provenance?.AnchorSubtree(boolBody, policyPath, policyLocation);
         }
 
         bool IsRequireUse(Policy policy) =>

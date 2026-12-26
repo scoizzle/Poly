@@ -58,11 +58,6 @@ public class OverloadSweepTests {
          "  errors: 1\n",
          "#1445 1a: the refused user ToString test now keeps the class and the top-level call in one literal, so the "
          + "sweep records its analysis error instead of a clean unit; no production overload winner changed"),
-        ("poly file docs/probes/scratch-2026-10-14/fleet.poly",
-         "  errors: 0\n",
-         "  errors: 0\n  System.OverflowException.ctor(System.String)\n",
-         "#624: the policy body has no DomainResult channel, so its lowered overflow guard throws OverflowException "
-         + "on both hosts; no overload winner changed"),
         ("poly guide // ✅ Correct — create is the final statement #0",
          "  errors: 0\n  System.NotSupportedException.ctor(System.String)\n",
          "  errors: 0\n",
@@ -94,6 +89,21 @@ public class OverloadSweepTests {
         ("System.Nullable`1[[System.Decimal, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
          "#624: ArithmeticOverflow nullable overloads read Nullable<T>.HasValue/Value in the generated support scaffold; "
          + "support-scaffold-only single-overload Nullable<T> members"),
+        ("System.DateTime.get_Kind()",
+         "#1550: DateTimeInstant.ToUtc switches on DateTime.Kind in the generated support scaffold; "
+         + "support-scaffold-only single-overload member"),
+        ("System.DateTime.ToUniversalTime()",
+         "#1550: DateTimeInstant.ToUtc converts a Local value with ToUniversalTime in the generated support scaffold; "
+         + "support-scaffold-only single-overload member"),
+        ("System.DateTime.SpecifyKind(System.DateTime,System.DateTimeKind)",
+         "#1550: DateTimeInstant.ToUtc fixes an Unspecified value to Utc in the generated support scaffold; "
+         + "support-scaffold-only single-overload member"),
+        ("System.Nullable`1[[System.DateTime, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_HasValue()",
+         "#1550: DateTimeInstant.ToUtc nullable overload reads Nullable<DateTime>.HasValue in the generated support scaffold; "
+         + "support-scaffold-only single-overload member"),
+        ("System.Nullable`1[[System.DateTime, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
+         "#1550: DateTimeInstant.ToUtc nullable overload reads Nullable<DateTime>.Value in the generated support scaffold; "
+         + "support-scaffold-only single-overload member"),
     ];
 
     /// <summary>

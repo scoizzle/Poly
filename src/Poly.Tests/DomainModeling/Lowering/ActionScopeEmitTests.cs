@@ -198,7 +198,7 @@ public class ActionScopeEmitTests {
         // #585 adds `__attach`, the result of an owned part's peer `Attach{Nav}` call.
         // #564 adds the element local of each `many` create slot's null check (`__` + the slot + `Element`).
         var allowed = new Regex(@"^__(Snapshot|Restore|state|saved|scope|done|result|depth|BodyOf\w+|code|label|score"
-            + @"|created|entry|item|itemResult|existing|sub|create\d+|assignValue\d+|invoke\d+|target\d+"
+            + @"|created|entry|item|itemResult|existing|sub|subscriber\d+|create\d+|assignValue\d+|invoke\d+|target\d+"
             + @"|handlerResult\d+|notify\d*|previousStage\d+|item\d+|match\d+|uniqueCheck\d+|sawItem\d+"
             + @"|t\d+|adapterResult\d*"
             + @"|pending\w*|stage|notified\d+|deferringStageNotifications|DeferStageNotification|ReplayStageNotifications|\w+Element|child|attach)$");

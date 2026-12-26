@@ -170,8 +170,8 @@ public sealed partial class MinimalApiGenerator {
     /// <summary>
     /// The local function every such route calls. Each round takes the loaded instances of the navigations in play, reads their
     /// stored watchers with one query per navigation, and loads what each new watcher's handlers read. The first round is the
-    /// route's own; the rest follow the handlers until a round finds nothing new. Only then are the watchers registered, in key
-    /// order: registration walks the loaded collections, and the module ignores a watcher it already holds.
+    /// route's own; the rest follow the handlers until a round finds nothing new. Registration is the DbContext's tracked hook
+    /// (<see cref="DbContextGenerator"/>), which restores subscribers when EF tracks them; the host owns only what to load.
     /// </summary>
     private void AppendRestoreSubscribersMethod(List<Node> statements, string dbContextName) {
         if (!_restoresSubscribers)
@@ -248,13 +248,6 @@ public sealed partial class MinimalApiGenerator {
             Round("Enqueue", new Variable("cascaded")),
             new WhileLoop(new GreaterThan(new Member(new Variable("rounds"), "Count"), new Constant(0)), Stmts(round)),
         };
-        foreach (var watcher in WatchedNavigations.Select(w => w.Watcher).Distinct()) {
-            var entry = FreshLocal(locals, DomainTypeMapping.ToCamelCase(watcher.Name) + "Entry");
-            nodes.Add(new ForEachLoop(new Variable(entry),
-                new Invoke(new Member(Tracked(watcher), "OrderBy"), On("e", e => KeyOfEntry(e, watcher))),
-                new Block(new Invoke(new Member(new Member(new Variable(entry), "Entity"), "InitializeSubscriptions")))));
-        }
-
         statements.Add(new MethodDefinitionNode(
             RestoreSubscribersMethod,
             new TypeReference("System.Threading.Tasks.Task"),

@@ -189,7 +189,12 @@ internal class Property : Poly.Runtime.IActionScoped
         this.CurrentStage = PropertyStage.Open;
         return DomainResult.Success();
     }
-    public bool HasHalls() => this.Halls.Count > 0;
+    internal DomainResult<bool> __ResultOfHasHalls() => DomainResult<bool>.Success(this.Halls.Count > 0);
+    public bool HasHalls()
+    {
+        var result = this.__ResultOfHasHalls();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<Property> Create(string? name = default, string? city = default, IEnumerable<Hall>? halls = default, IEnumerable<Room>? rooms = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

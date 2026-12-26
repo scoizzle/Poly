@@ -187,7 +187,7 @@ public class UnlinkedComparisonAgreeTests {
             """);
         Entity E(string name) => domain.Types.OfType<Entity>().First(e => e.Name == name);
         var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
-        var body = ExportedCSharp.ExtractMethod(source, "bool YoungerThanBoth()");
+        var body = ExportedCSharp.ExtractMethod(source, "internal DomainResult<bool> __ResultOfYoungerThanBoth()");
         await Assert.That(body.Split("this.Advisor != null").Length - 1).IsEqualTo(1).Because(body);
 
         var advisor = exec.Create("Advisor", new Dictionary<string, object?> { ["Age"] = 25L }).Instance!;

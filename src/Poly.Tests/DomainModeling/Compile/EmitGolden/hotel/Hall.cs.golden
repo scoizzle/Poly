@@ -83,9 +83,16 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Occupy' requires stage 'InService' on entity 'Hall'.", "Hall.Occupy", "InService"));
         }
-        if (!this.CanBook())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Hall.Occupy", "CanBook"));
+            var policyResult = this.__ResultOfCanBook();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Hall.Occupy", "CanBook"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Hall.Occupy", "CanBook"));
+            }
         }
         this.Occupied = true;
         return DomainResult.Success();
@@ -120,9 +127,16 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Vacate' requires stage 'InService' on entity 'Hall'.", "Hall.Vacate", "InService"));
         }
-        if (!this.IsOccupied())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Hall.Vacate", "IsOccupied"));
+            var policyResult = this.__ResultOfIsOccupied();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Hall.Vacate", "IsOccupied"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Hall.Vacate", "IsOccupied"));
+            }
         }
         this.Occupied = false;
         return DomainResult.Success();
@@ -235,13 +249,27 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'TakeOffline' requires stage 'InService' on entity 'Hall'.", "Hall.TakeOffline", "InService"));
         }
-        if (!this.IsVacant())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'TakeOffline' blocked by policy 'IsVacant'.", "Hall.TakeOffline", "IsVacant"));
+            var policyResult = this.__ResultOfIsVacant();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Hall.TakeOffline", "IsVacant"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'TakeOffline' blocked by policy 'IsVacant'.", "Hall.TakeOffline", "IsVacant"));
+            }
         }
-        if (!this.ChildrenFree())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree"));
+            var policyResult = this.__ResultOfChildrenFree();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Hall.TakeOffline", "ChildrenFree"));
+            }
+            if (!policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree"));
+            }
         }
         this.Offline = true;
         this.CurrentStage = HallStage.OutOfService;
@@ -281,10 +309,30 @@ internal class Hall : Poly.Runtime.IActionScoped
         this.CurrentStage = HallStage.InService;
         return DomainResult.Success();
     }
-    public bool IsVacant() => !this.Occupied;
-    public bool ChildrenFree() => this.BusySections == 0L;
-    public bool CanBook() => !this.Occupied && !this.Offline && this.BusySections == 0L;
-    public bool IsOccupied() => this.Occupied;
+    internal DomainResult<bool> __ResultOfIsVacant() => DomainResult<bool>.Success(!this.Occupied);
+    public bool IsVacant()
+    {
+        var result = this.__ResultOfIsVacant();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfChildrenFree() => DomainResult<bool>.Success(this.BusySections == 0L);
+    public bool ChildrenFree()
+    {
+        var result = this.__ResultOfChildrenFree();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfCanBook() => DomainResult<bool>.Success(!this.Occupied && !this.Offline && this.BusySections == 0L);
+    public bool CanBook()
+    {
+        var result = this.__ResultOfCanBook();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfIsOccupied() => DomainResult<bool>.Success(this.Occupied);
+    public bool IsOccupied()
+    {
+        var result = this.__ResultOfIsOccupied();
+        return result.IsSuccess && result.Value;
+    }
     internal static DomainResult<Hall> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default, Property? property = default, IEnumerable<Section>? sections = default)
     {
         var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();

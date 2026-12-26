@@ -496,8 +496,18 @@ internal class Account : Poly.Runtime.IActionScoped
         this.CurrentStage = AccountStage.Open;
         return DomainResult.Success();
     }
-    public bool HasHq() => this.Hq != null;
-    public bool IsUrban() => this.Hq != null && this.Hq!.City == "Metropolis";
+    internal DomainResult<bool> __ResultOfHasHq() => DomainResult<bool>.Success(this.Hq != null);
+    public bool HasHq()
+    {
+        var result = this.__ResultOfHasHq();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfIsUrban() => DomainResult<bool>.Success(this.Hq != null && this.Hq!.City == "Metropolis");
+    public bool IsUrban()
+    {
+        var result = this.__ResultOfIsUrban();
+        return result.IsSuccess && result.Value;
+    }
     internal DomainResult WhenEachOpportunityWon()
     {
         Poly.Runtime.ActionScope.Touch(this);

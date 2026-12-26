@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 
 namespace Poly.DomainModeling.Lowering;
@@ -15,11 +16,11 @@ public sealed partial class DomainExpressionLoweringPass {
             p, typeHint: null, EffectiveMeaning, EffectiveForms);
         if (runtime is not null) return LoweredExpression.Of(runtime);
 
-        // A name analysis resolved to a named policy is a call to the generated policy method.
-        // This precedes the parameter table: a policy wins over a same-named action parameter,
-        // matching the named `require` rule (analysis stamped the node).
+        // A name analysis resolved to a named policy is a call to the generated result-typed
+        // policy method (#1549). This precedes the parameter table: a policy wins over a
+        // same-named action parameter, matching the named `require` rule (analysis stamped the node).
         if (_analysis.GetMetadata<PolicyReferenceMetadata>(p) is { } policyReference)
-            return LoweredExpression.Of(new Invoke(new Member(_currentSubject, policyReference.Policy.Name)));
+            return LowerPolicyCall(policyReference.Policy.Name);
 
         // Parameter-backed names (action parameters, peer binders, loop/function binders)
         // render as the bound parameter, never as a member of the current subject.
@@ -44,4 +45,39 @@ public sealed partial class DomainExpressionLoweringPass {
 
     /// <summary>Applies the navigation name resolver (DSL nav → generated member name).</summary>
     private string ResolveName(string name) => _navigationNameResolver?.Invoke(name) ?? name;
+
+    /// <summary>
+    /// Evaluates a named policy through its result-typed method (#1549). A failure propagates as
+    /// <c>FailureKind.Arithmetic</c>: in a guard it carries the guard text, in a result-returning body it
+    /// propagates the policy's error, and in a bool predicate body it collapses to <c>false</c>.
+    /// </summary>
+    private LoweredExpression LowerPolicyCall(string policyName) {
+        var result = _names.Next("policyResult");
+        var statements = new List<Node> {
+            new Assignment(result, new Invoke(new Member(
+                _currentSubject,
+                DomainModuleLowering.PolicyResultMethodName(policyName)))),
+        };
+        var failed = new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess"));
+        if (_context.ActionResultType is { } resultType) {
+            Node failure;
+            if (_context.ActiveGuard is { } guard) {
+                var message = new Member(new NullForgiving(new Member(result, "Error")), "Message");
+                failure = FailureLowering.Return(resultType, new FailureLowering.Spec(
+                    FailureKind.Arithmetic, message, ElementPath, guard));
+            }
+            else {
+                failure = FailureLowering.Propagate(resultType, result);
+            }
+            statements.Add(new IfStatement(failed, new Block([failure])));
+        }
+        else if (_context.BoolPredicateFailsClosed) {
+            statements.Add(new IfStatement(failed, new Block([new Return(new Constant(false))])));
+        }
+        else {
+            throw new InvalidOperationException(
+                $"Policy reference '{policyName}' requires a result-returning or bool-predicate lowering context.");
+        }
+        return new LoweredExpression(statements, [result], new Member(result, "Value"));
+    }
 }

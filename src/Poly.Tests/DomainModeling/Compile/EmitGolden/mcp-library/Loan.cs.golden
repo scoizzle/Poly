@@ -140,15 +140,12 @@ internal class Loan : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Overdue");
                 return DomainResult.Success();
             }
-            if (this._patronLoansOverdueSubscribers != null)
+            if (this.Patron is { } __subscriber0)
             {
-                foreach (var __sub in this._patronLoansOverdueSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachLoanOverdue(this);
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachLoanOverdue(this);
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }

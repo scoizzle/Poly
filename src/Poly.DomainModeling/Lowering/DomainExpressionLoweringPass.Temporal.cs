@@ -8,7 +8,7 @@ using Poly.DomainModeling.Ontology.Constraints;
 
 namespace Poly.DomainModeling.Lowering;
 
-// Temporal operands of an ordering comparison: a DateTime value is compared as its UTC instant (#569).
+// Temporal operands of a comparison: a DateTime value is compared as its UTC instant (#569, #1550).
 
 public sealed partial class DomainExpressionLoweringPass {
     /// <summary>The comparisons that order values: <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c>, <c>&gt;=</c>.</summary>
@@ -16,30 +16,36 @@ public sealed partial class DomainExpressionLoweringPass {
         kind is ComparisonKind.LessThan or ComparisonKind.LessThanOrEqual
             or ComparisonKind.GreaterThan or ComparisonKind.GreaterThanOrEqual;
 
+    /// <summary>Every ordering and equality comparison between DateTime values compares their instants.</summary>
+    private static bool IsInstantComparison(ComparisonKind kind) =>
+        IsInstantOrdering(kind) || kind is ComparisonKind.Equal or ComparisonKind.NotEqual;
+
     /// <summary>
-    /// #569: an ordering comparison reads a DateTime as the instant it names. <c>Now</c> is one UTC clock
-    /// (<c>DateTime.UtcNow</c>), but a value a caller supplies may carry Kind <c>Local</c>, and <c>DateTime</c>'s
-    /// operators compare Ticks and ignore Kind — so a local clock time was compared against a UTC one. A Local value is
-    /// lowered to its <c>ToUniversalTime()</c>; a <c>Utc</c> or <c>Unspecified</c> value keeps its clock time, the rule
-    /// the EF column converter writes and reads (#937). The conditional is part of the module body, which the
-    /// interpreter and the printed C# both run, so the two sides cannot disagree.
+    /// #569/#1550: every DateTime comparison reads each operand as the instant it names through the one
+    /// <c>Poly.Runtime.DateTimeInstant.ToUtc</c> helper (the same rule the EF column converter writes and
+    /// reads, #937). <c>DateTime</c>'s operators compare Ticks and ignore Kind, so a <c>Local</c> value,
+    /// an action parameter, or an <c>Unspecified</c> stored value was compared on the wrong clock against a
+    /// UTC-normalized one. The normalization is part of the module body, which the interpreter and the
+    /// printed C# both run, so the two sides cannot disagree.
     /// </summary>
-    private Node AsUtcInstant(DomainExpression operand, Node value, List<Node> presenceGuards) {
+    private Node AsUtcInstant(
+        DomainExpression operand, Node value, List<Node> presenceGuards, bool preserveNull) {
         if (!TryDateTimeRead(operand, out var optional))
             return value;
-        // An ordering against an absent value is false on every door (C#'s lifted comparison), so an optional read is
-        // normalized through Value behind the same absence guard the hop reads use.
-        if (optional) {
+        // An equal/not-equal against an absent optional is a lifted comparison: keep the null through the
+        // nullable helper. An ordering against an absent value is false on every door (C#'s lifted comparison),
+        // so an ordering normalizes through Value behind the same absence guard the hop reads use.
+        if (optional && !preserveNull) {
             presenceGuards.Add(new NotEqual(value, new Constant(null!)));
-            value = new Member(value, "Value");
+            return ToUtc(new Member(value, "Value"));
         }
-        return new Conditional(
-            new Equal(
-                new Member(value, "Kind"),
-                new Member(TypeReference.To<DateTimeKind>(), "Local")),
-            new Invoke(new Member(value, "ToUniversalTime")),
-            value);
+        return ToUtc(value);
     }
+
+    private static Node ToUtc(Node value) =>
+        new Invoke(
+            new Member(new TypeReference("Poly.Runtime.DateTimeInstant"), "ToUtc"),
+            value);
 
     /// <summary>True when <paramref name="expr"/> reads a DateTime value a caller can hand in with a Kind.</summary>
     private bool TryDateTimeRead(DomainExpression expr, out bool optional) {

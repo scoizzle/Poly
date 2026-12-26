@@ -160,15 +160,12 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Offered");
                 return DomainResult.Success();
             }
-            if (this._sectionWaitlistOfferedSubscribers != null)
+            if (this.Section is { } __subscriber0)
             {
-                foreach (var __sub in this._sectionWaitlistOfferedSubscribers)
+                var __handlerResult1 = __subscriber0.WhenAnyWaitOfferOffered();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenAnyWaitOfferOffered();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }
@@ -188,15 +185,12 @@ internal class WaitOffer : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Cancelled");
                 return DomainResult.Success();
             }
-            if (this._sectionWaitlistCancelledSubscribers != null)
+            if (this.Section is { } __subscriber0)
             {
-                foreach (var __sub in this._sectionWaitlistCancelledSubscribers)
+                var __handlerResult1 = __subscriber0.WhenAllWaitOfferCancelled(__previousStage);
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenAllWaitOfferCancelled(__previousStage);
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }

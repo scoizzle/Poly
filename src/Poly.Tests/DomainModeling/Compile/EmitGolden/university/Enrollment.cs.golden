@@ -81,9 +81,16 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Confirm' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Confirm", "Pending"));
         }
-        if (this.SectionFull())
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'SectionFull'.", "Enrollment.Confirm", "SectionFull"));
+            var policyResult = this.__ResultOfSectionFull();
+            if (!policyResult.IsSuccess)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Enrollment.Confirm", "SectionFull"));
+            }
+            if (policyResult.Value)
+            {
+                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'SectionFull'.", "Enrollment.Confirm", "SectionFull"));
+            }
         }
         this.DueDate = this.EnrolledOn.AddDays((int)14L);
         this.CurrentStage = EnrollmentStage.Registered;
@@ -257,8 +264,18 @@ internal class Enrollment : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    public bool SectionFull() => this.Section != null && this.Section!.SeatsTaken >= 1L;
-    public bool IsPassing() => this.Grade >= 70L;
+    internal DomainResult<bool> __ResultOfSectionFull() => DomainResult<bool>.Success(this.Section != null && this.Section!.SeatsTaken >= 1L);
+    public bool SectionFull()
+    {
+        var result = this.__ResultOfSectionFull();
+        return result.IsSuccess && result.Value;
+    }
+    internal DomainResult<bool> __ResultOfIsPassing() => DomainResult<bool>.Success(this.Grade >= 70L);
+    public bool IsPassing()
+    {
+        var result = this.__ResultOfIsPassing();
+        return result.IsSuccess && result.Value;
+    }
     internal void RegisterStudentEnrollmentsDroppedSubscriber(Student subscriber)
     {
         Poly.Runtime.ActionScope.Touch(this);
@@ -333,26 +350,20 @@ internal class Enrollment : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Dropped");
                 return DomainResult.Success();
             }
-            if (this._studentEnrollmentsDroppedSubscribers != null)
+            if (this.Student is { } __subscriber0)
             {
-                foreach (var __sub in this._studentEnrollmentsDroppedSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachEnrollmentDropped();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachEnrollmentDropped();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
-            if (this._sectionEnrollmentsDroppedSubscribers != null)
+            if (this.Section is { } __subscriber2)
             {
-                foreach (var __sub in this._sectionEnrollmentsDroppedSubscribers)
+                var __handlerResult3 = __subscriber2.WhenEachEnrollmentDropped();
+                if (!__handlerResult3.IsSuccess)
                 {
-                    var __handlerResult1 = __sub.WhenEachEnrollmentDropped();
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult3;
                 }
             }
         }
@@ -372,20 +383,17 @@ internal class Enrollment : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Completed");
                 return DomainResult.Success();
             }
-            if (this._studentEnrollmentsCompletedSubscribers != null)
+            if (this.Student is { } __subscriber0)
             {
-                foreach (var __sub in this._studentEnrollmentsCompletedSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachEnrollmentCompleted();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachEnrollmentCompleted();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
-                    var __handlerResult1 = __sub.WhenEachEnrollmentCompleted(this);
-                    if (!__handlerResult1.IsSuccess)
-                    {
-                        return __handlerResult1;
-                    }
+                    return __handlerResult1;
+                }
+                var __handlerResult2 = __subscriber0.WhenEachEnrollmentCompleted(this);
+                if (!__handlerResult2.IsSuccess)
+                {
+                    return __handlerResult2;
                 }
             }
         }
@@ -405,15 +413,12 @@ internal class Enrollment : Poly.Runtime.IActionScoped
                 this.__DeferStageNotification("Registered");
                 return DomainResult.Success();
             }
-            if (this._sectionEnrollmentsRegisteredSubscribers != null)
+            if (this.Section is { } __subscriber0)
             {
-                foreach (var __sub in this._sectionEnrollmentsRegisteredSubscribers)
+                var __handlerResult1 = __subscriber0.WhenEachEnrollmentRegistered();
+                if (!__handlerResult1.IsSuccess)
                 {
-                    var __handlerResult0 = __sub.WhenEachEnrollmentRegistered();
-                    if (!__handlerResult0.IsSuccess)
-                    {
-                        return __handlerResult0;
-                    }
+                    return __handlerResult1;
                 }
             }
         }

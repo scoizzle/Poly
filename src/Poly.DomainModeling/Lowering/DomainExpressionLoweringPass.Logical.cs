@@ -44,11 +44,15 @@ public sealed partial class DomainExpressionLoweringPass {
         var loweredLeft = left.Value;
         var loweredRight = right.Value;
 
-        // A DateTime ordering compares instants, not clock times (#569): a Local value is its UTC instant.
+        // A DateTime comparison (ordering or equality) compares instants, not clock times (#569/#1550).
+        // A null comparison is a presence test, not an instant comparison.
         var presenceGuards = new List<Node>();
-        if (IsInstantOrdering(c.Kind)) {
-            loweredLeft = AsUtcInstant(leftOperand, loweredLeft, presenceGuards);
-            loweredRight = (rightPass ?? this).AsUtcInstant(rightOperand, loweredRight, presenceGuards);
+        if (IsInstantComparison(c.Kind)
+            && leftOperand is not Literal { Value: null }
+            && rightOperand is not Literal { Value: null }) {
+            var preserveNull = !IsInstantOrdering(c.Kind);
+            loweredLeft = AsUtcInstant(leftOperand, loweredLeft, presenceGuards, preserveNull);
+            loweredRight = (rightPass ?? this).AsUtcInstant(rightOperand, loweredRight, presenceGuards, preserveNull);
         }
 
         // Count is an int; compare it to an int literal so the printed form is

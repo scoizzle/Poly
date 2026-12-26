@@ -127,19 +127,115 @@ public class DateTimeKindComparisonParityTests {
             .Because("an Unspecified value 90 minutes behind the UTC clock is not, and a local-time reading would move it");
     }
 
-    /// <summary>The lowered policy reads Kind and converts only a Local value, so a Utc value is left as it is.</summary>
+    /// <summary>#1550: the lowered policy normalizes through the one runtime helper, whose switch arm converts
+    /// Local, fixes Unspecified to Utc without shifting ticks, and leaves Utc alone.</summary>
     [Test]
-    public async Task LoweredPolicy_ComparesAsAnInstant_ThroughTheKindCheck() {
+    public async Task LoweredPolicy_ComparesAsAnInstant_ThroughTheOneNormalizer() {
         var domain = EvolvedDomain.FromDsl(Dsl).Domain;
         _ = RuntimeAnalysisCache.GetOrLower(domain);
 
         await Assert.That(RuntimeAnalysisCache.TryGetPolicyBody(domain, "Appointment", "InFuture", out var body)).IsTrue();
         var members = Nodes(body!).OfType<Member>().Select(m => m.MemberName).ToList();
-        await Assert.That(members).Contains("Kind");
-        await Assert.That(members).Contains("ToUniversalTime");
+        await Assert.That(members).Contains("ToUtc");
         await Assert.That(members).Contains("UtcNow");
-        await Assert.That(Nodes(body!).OfType<Conditional>().Any()).IsTrue()
-            .Because("the conversion is the Local arm; the Utc and Unspecified arm is the value itself");
+        var helper = SupportSides.SupportUnitText();
+        await Assert.That(helper).Contains("DateTimeInstant");
+        await Assert.That(helper).Contains("DateTimeKind.Local");
+        await Assert.That(helper).Contains("DateTimeKind.Unspecified");
+        await Assert.That(helper).Contains("ToUniversalTime");
+        await Assert.That(helper).Contains("SpecifyKind");
+    }
+
+    const string NormalizationDsl = """
+        domain Clinic1550
+        uses temporal
+        Appointment: entity {
+          StartsAt: DateTime
+          Matches: Boolean default(false)
+          SameAt: action (at: DateTime, eventAt: DateTime) {
+            assign Matches to at == eventAt
+          }
+          SameStart: action (at: DateTime) {
+            assign Matches to at == StartsAt
+          }
+          AfterStart: action (at: DateTime) {
+            assign Matches to at >= StartsAt
+          }
+          GuardFromStart: action (segStart: DateTime) require segStart >= StartsAt {
+            assign Matches to true
+          }
+          Deadline: DateTime optional
+          OptionalSame: action (at: DateTime) {
+            assign Matches to Deadline == at
+          }
+          OptionalAfter: action (at: DateTime) {
+            assign Matches to Deadline >= at
+          }
+        }
+        """;
+
+    /// <summary>#1550: every DateTime operand — property, parameter, and both sides of equality or ordering —
+    /// normalizes to the UTC instant. The stored property's clock and the caller's parameter are the same
+    /// instant with different Kinds, so only symmetric normalization gives the right answer on any zone.</summary>
+    [Test]
+    public async Task MixedKindPropertyAndParameter_CompareAsTheSameInstant_OnBothHosts() {
+        var startUtc = DateTime.SpecifyKind(T0, DateTimeKind.Utc);
+        var startLocal = DateTime.SpecifyKind(T0.ToLocalTime(), DateTimeKind.Local);
+        var atUnspecified = DateTime.SpecifyKind(T0, DateTimeKind.Unspecified);
+        var futureLocal = DateTime.SpecifyKind(T0.ToLocalTime().AddMinutes(30), DateTimeKind.Local);
+        var pastLocal = DateTime.SpecifyKind(T0.ToLocalTime().AddMinutes(-30), DateTimeKind.Local);
+
+        var outcomes = await ParityScenario.FromDsl(NormalizationDsl, "DateTimeKind1550Mixed")
+            .AssertAgree(side => {
+                side.Create("Appointment", ("StartsAt", startLocal));
+                side.Invoke("SameStart", ("at", startUtc));
+                side.Invoke("SameAt", ("at", startLocal), ("eventAt", startUtc));
+                side.Invoke("SameStart", ("at", atUnspecified));
+                side.Invoke("AfterStart", ("at", futureLocal));
+                side.Invoke("AfterStart", ("at", pastLocal));
+                side.Invoke("GuardFromStart", ("segStart", futureLocal));
+                side.Create("Appointment", ("StartsAt", startUtc));
+                side.Invoke("SameStart", ("at", startLocal));
+                side.Invoke("SameAt", ("at", futureLocal), ("eventAt", startUtc));
+            });
+
+        await Assert.That(outcomes[1].Success).IsTrue().Because($"{outcomes[1].ExceptionType} {outcomes[1].Message}");
+        await Assert.That(outcomes[1].State["Matches"]).IsEqualTo("True");
+        await Assert.That(outcomes[2].Success).IsTrue().Because($"{outcomes[2].ExceptionType} {outcomes[2].Message}");
+        await Assert.That(outcomes[2].State["Matches"]).IsEqualTo("True");
+        await Assert.That(outcomes[3].Success).IsTrue().Because($"{outcomes[3].ExceptionType} {outcomes[3].Message}");
+        await Assert.That(outcomes[3].State["Matches"]).IsEqualTo("True");
+        await Assert.That(outcomes[4].State["Matches"]).IsEqualTo("True");
+        await Assert.That(outcomes[5].State["Matches"]).IsEqualTo("False");
+        await Assert.That(outcomes[6].Success).IsTrue().Because($"{outcomes[6].ExceptionType} {outcomes[6].Message}");
+        await Assert.That(outcomes[6].State["Matches"]).IsEqualTo("True");
+        await Assert.That(outcomes[7].Success).IsTrue().Because($"{outcomes[7].ExceptionType} {outcomes[7].Message}");
+        await Assert.That(outcomes[8].State["Matches"]).IsEqualTo("True");
+        await Assert.That(outcomes[9].State["Matches"]).IsEqualTo("False");
+    }
+
+    /// <summary>#1550: an optional DateTime keeps its lifted null comparison through the nullable
+    /// normalizer: absent is not equal to, nor after, a present value; the same instant with Local/Utc
+    /// Kinds is equal and ordered on both hosts.</summary>
+    [Test]
+    public async Task OptionalDateTime_NullPreserved_AndMixedKindsCompareAsInstant() {
+        var startUtc = DateTime.SpecifyKind(T0, DateTimeKind.Utc);
+        var startLocal = DateTime.SpecifyKind(T0.ToLocalTime(), DateTimeKind.Local);
+        var outcomes = await ParityScenario.FromDsl(NormalizationDsl, "DateTimeKind1550Optional")
+            .AssertAgree(side => {
+                side.Create("Appointment", ("StartsAt", startUtc));
+                side.Invoke("OptionalSame", ("at", startUtc));
+                side.Invoke("OptionalAfter", ("at", startLocal));
+                side.Create("Appointment", ("StartsAt", startUtc), ("Deadline", startLocal));
+                side.Invoke("OptionalSame", ("at", startUtc));
+                side.Invoke("OptionalAfter", ("at", startUtc));
+                side.Invoke("OptionalAfter", ("at", DateTime.SpecifyKind(T0.ToLocalTime().AddMinutes(30), DateTimeKind.Local)));
+            });
+        await Assert.That(outcomes[1].State["Matches"]).IsEqualTo("False");
+        await Assert.That(outcomes[2].State["Matches"]).IsEqualTo("False");
+        await Assert.That(outcomes[4].State["Matches"]).IsEqualTo("True");
+        await Assert.That(outcomes[5].State["Matches"]).IsEqualTo("True");
+        await Assert.That(outcomes[6].State["Matches"]).IsEqualTo("False");
     }
 
     static IEnumerable<Node> Nodes(Node node) {

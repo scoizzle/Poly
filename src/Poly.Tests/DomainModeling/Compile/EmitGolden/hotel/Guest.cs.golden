@@ -18,7 +18,13 @@ internal class Guest : Poly.Runtime.IActionScoped
 {
     private List<EventHold> _events = new List<EventHold>();
     private List<Reservation> _reservations = new List<Reservation>();
-    private Guest() { }
+    private readonly IReadOnlyList<EventHold> _eventsView;
+    private readonly IReadOnlyList<Reservation> _reservationsView;
+    private Guest()
+    {
+        this._eventsView = this._events.AsReadOnly();
+        this._reservationsView = this._reservations.AsReadOnly();
+    }
     private Guest(string name, string email, string phone, long stayCount, long nightCount, long eventCount, IEnumerable<EventHold>? events, IEnumerable<Reservation>? reservations)
     {
         this.Name = name;
@@ -30,6 +36,8 @@ internal class Guest : Poly.Runtime.IActionScoped
         this._events = new List<EventHold>(events ?? new List<EventHold>());
         this._reservations = new List<Reservation>(reservations ?? new List<Reservation>());
         this.CurrentStage = GuestStage.Active;
+        this._eventsView = this._events.AsReadOnly();
+        this._reservationsView = this._reservations.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
@@ -39,11 +47,11 @@ internal class Guest : Poly.Runtime.IActionScoped
     public long EventCount { get; private set; }
     public IReadOnlyList<EventHold> Events
     {
-        get => new List<EventHold>(this._events);
+        get => this._eventsView;
     }
     public IReadOnlyList<Reservation> Reservations
     {
-        get => new List<Reservation>(this._reservations);
+        get => this._reservationsView;
     }
     public GuestStage CurrentStage { get; private set; }
     internal DomainResult<EventHold> CreateEvents(long? headcount = default, long? capacity = default, decimal? dayRate = default, DateOnly? startDate = default, DateOnly? endDate = default, Hall? hall = default, Section? section = default)
@@ -78,11 +86,6 @@ internal class Guest : Poly.Runtime.IActionScoped
             return DomainResult<EventHold>.Failure(__eventHoldResult.Error!);
         }
         var __eventHold = __eventHoldResult.Value;
-        var __notify = __eventHold.__ReplayStageNotifications();
-        if (!__notify.IsSuccess)
-        {
-            return DomainResult<EventHold>.Failure(__notify.Error!);
-        }
         return DomainResult<EventHold>.Success(__eventHold);
     }
     internal DomainResult AttachEvents(EventHold child)
@@ -125,11 +128,6 @@ internal class Guest : Poly.Runtime.IActionScoped
             return DomainResult<Reservation>.Failure(__reservationResult.Error!);
         }
         var __reservation = __reservationResult.Value;
-        var __notify = __reservation.__ReplayStageNotifications();
-        if (!__notify.IsSuccess)
-        {
-            return DomainResult<Reservation>.Failure(__notify.Error!);
-        }
         return DomainResult<Reservation>.Success(__reservation);
     }
     internal DomainResult AttachReservations(Reservation child)
@@ -517,13 +515,13 @@ internal class Guest : Poly.Runtime.IActionScoped
         this.NightCount = (long)__saved[4]!;
         this.EventCount = (long)__saved[5]!;
         this.CurrentStage = (GuestStage)__saved[6]!;
-        ((System.Collections.IList)this._events).Clear();
-        foreach (var __item7 in(List<EventHold>)__saved[7]!)
+        this._events.Clear();
+        foreach (var __item7 in (List<EventHold>)__saved[7]!)
         {
             this._events.Add(__item7);
         }
-        ((System.Collections.IList)this._reservations).Clear();
-        foreach (var __item8 in(List<Reservation>)__saved[8]!)
+        this._reservations.Clear();
+        foreach (var __item8 in (List<Reservation>)__saved[8]!)
         {
             this._reservations.Add(__item8);
         }

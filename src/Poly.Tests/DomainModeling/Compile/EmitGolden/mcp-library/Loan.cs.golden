@@ -17,8 +17,6 @@ internal enum LoanStage
 internal class Loan : Poly.Runtime.IActionScoped
 {
     private List<Patron>? _patronLoansOverdueSubscribers;
-    private List<string>? __pendingStageNotifications;
-    private bool __deferringStageNotifications;
     private int _notifyDepth;
     private Loan() { }
     private Loan(Book? book, Patron? patron, long amount)
@@ -135,11 +133,6 @@ internal class Loan : Poly.Runtime.IActionScoped
         var __depth = this.EnterNotifyCascade("Overdue");
         try
         {
-            if (this.__deferringStageNotifications)
-            {
-                this.__DeferStageNotification("Overdue");
-                return DomainResult.Success();
-            }
             if (this.Patron is { } __subscriber0)
             {
                 var __handlerResult1 = __subscriber0.WhenEachLoanOverdue(this);
@@ -152,37 +145,6 @@ internal class Loan : Poly.Runtime.IActionScoped
         finally
         {
             this.ExitNotifyCascade(__depth);
-        }
-        return DomainResult.Success();
-    }
-    private void __DeferStageNotification(string stage)
-    {
-        Poly.Runtime.ActionScope.Touch(this);
-        if (this.__pendingStageNotifications == null)
-        {
-            this.__pendingStageNotifications = new List<string>();
-        }
-        this.__pendingStageNotifications.Add(stage);
-    }
-    internal DomainResult __ReplayStageNotifications()
-    {
-        Poly.Runtime.ActionScope.Touch(this);
-        if (this.__pendingStageNotifications == null)
-        {
-            return DomainResult.Success();
-        }
-        var __pending = this.__pendingStageNotifications;
-        this.__pendingStageNotifications = null;
-        foreach (var __stage in __pending)
-        {
-            if (__stage == "Overdue")
-            {
-                var __notified0 = this.NotifyOverdueSubscribers();
-                if (!__notified0.IsSuccess)
-                {
-                    return __notified0;
-                }
-            }
         }
         return DomainResult.Success();
     }
@@ -257,23 +219,21 @@ internal class Loan : Poly.Runtime.IActionScoped
     }
     public object __Snapshot()
     {
-        var __state = new object?[8];
+        var __state = new object?[6];
         __state[0] = this.Amount;
         __state[1] = this.Book;
         __state[2] = this.Patron;
         __state[3] = this.CurrentStage;
         __state[4] = (this._patronLoansOverdueSubscribers == null ? null : new List<Patron>(this._patronLoansOverdueSubscribers));
-        __state[5] = (this.__pendingStageNotifications == null ? null : new List<string>(this.__pendingStageNotifications));
-        __state[6] = this.__deferringStageNotifications;
-        __state[7] = this._notifyDepth;
+        __state[5] = this._notifyDepth;
         return __state;
     }
     public void __Restore(object state)
     {
         var __saved = (object?[])state;
         this.Amount = (long)__saved[0]!;
-        this.Book = (Book?)__saved[1]!;
-        this.Patron = (Patron?)__saved[2]!;
+        this.Book = (Book?)__saved[1];
+        this.Patron = (Patron?)__saved[2];
         this.CurrentStage = (LoanStage)__saved[3]!;
         if (__saved[4] == null)
         {
@@ -285,29 +245,12 @@ internal class Loan : Poly.Runtime.IActionScoped
             {
                 this._patronLoansOverdueSubscribers = new List<Patron>();
             }
-            ((System.Collections.IList)this._patronLoansOverdueSubscribers).Clear();
-            foreach (var __item4 in(List<Patron>)__saved[4]!)
+            this._patronLoansOverdueSubscribers.Clear();
+            foreach (var __item4 in (List<Patron>)__saved[4]!)
             {
                 this._patronLoansOverdueSubscribers.Add(__item4);
             }
         }
-        if (__saved[5] == null)
-        {
-            this.__pendingStageNotifications = null;
-        }
-        else
-        {
-            if (this.__pendingStageNotifications == null)
-            {
-                this.__pendingStageNotifications = new List<string>();
-            }
-            ((System.Collections.IList)this.__pendingStageNotifications).Clear();
-            foreach (var __item5 in(List<string>)__saved[5]!)
-            {
-                this.__pendingStageNotifications.Add(__item5);
-            }
-        }
-        this.__deferringStageNotifications = (bool)__saved[6]!;
-        this._notifyDepth = (int)__saved[7]!;
+        this._notifyDepth = (int)__saved[5]!;
     }
 }

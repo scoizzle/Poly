@@ -90,6 +90,6 @@ internal class Fine : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Amount = (long)__saved[0]!;
         this.Reason = (string)__saved[1]!;
-        this.Patron = (Patron?)__saved[2]!;
+        this.Patron = (Patron?)__saved[2];
     }
 }

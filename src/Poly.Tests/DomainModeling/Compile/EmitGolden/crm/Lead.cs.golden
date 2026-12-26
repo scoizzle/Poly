@@ -198,7 +198,7 @@ internal class Lead : Poly.Runtime.IActionScoped
         this.Name = (string)__saved[0]!;
         this.Email = (string)__saved[1]!;
         this.Company = (string)__saved[2]!;
-        this.Account = (Account?)__saved[3]!;
+        this.Account = (Account?)__saved[3];
         this.CurrentStage = (LeadStage)__saved[4]!;
     }
     public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Lead", "Email", email);

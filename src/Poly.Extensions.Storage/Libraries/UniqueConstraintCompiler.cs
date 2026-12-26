@@ -59,7 +59,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             ? (IsString(valueType) ? value : new Invoke(new Member(value, "ToString")))
             : CanonicalKeyValue(value, KeyCastType(column, request), column.ClrTypeName);
 
-        var methodName = "ExistsWith" + propertyName;
+        var methodName = "ExistsWith" + Poly.DomainModeling.Meaning.DomainTypeMapping.ToPascalCase(propertyName);
         var existsDb = new Parameter("db", portType);
         var existsValue = new Parameter(parameterName, text);
         var exists = new MethodDefinitionNode(

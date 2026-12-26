@@ -16,7 +16,11 @@ internal enum HallStage
 internal class Hall : Poly.Runtime.IActionScoped
 {
     private List<Section> _sections = new List<Section>();
-    private Hall() { }
+    private readonly IReadOnlyList<Section> _sectionsView;
+    private Hall()
+    {
+        this._sectionsView = this._sections.AsReadOnly();
+    }
     private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Property? property, IEnumerable<Section>? sections)
     {
         this.Name = name;
@@ -28,6 +32,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         this.Property = property;
         this._sections = new List<Section>(sections ?? new List<Section>());
         this.CurrentStage = HallStage.InService;
+        this._sectionsView = this._sections.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public long Capacity { get; private set; }
@@ -38,7 +43,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     public Property? Property { get; private set; }
     public IReadOnlyList<Section> Sections
     {
-        get => new List<Section>(this._sections);
+        get => this._sectionsView;
     }
     public HallStage CurrentStage { get; private set; }
     internal void AttachProperty(Property child)
@@ -461,10 +466,10 @@ internal class Hall : Poly.Runtime.IActionScoped
         this.Occupied = (bool)__saved[3]!;
         this.Offline = (bool)__saved[4]!;
         this.BusySections = (long)__saved[5]!;
-        this.Property = (Property?)__saved[6]!;
+        this.Property = (Property?)__saved[6];
         this.CurrentStage = (HallStage)__saved[7]!;
-        ((System.Collections.IList)this._sections).Clear();
-        foreach (var __item8 in(List<Section>)__saved[8]!)
+        this._sections.Clear();
+        foreach (var __item8 in (List<Section>)__saved[8]!)
         {
             this._sections.Add(__item8);
         }

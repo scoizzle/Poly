@@ -8,7 +8,10 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.AbstractSyntax;
 using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Effects;
 using Poly.DomainModeling.Meaning;
+
+using Action = Poly.DomainModeling.Ontology.Action;
 
 namespace Poly.DomainModeling.Lowering;
 
@@ -127,7 +130,7 @@ public sealed partial class DomainModuleLowering {
         AddPolicyMethods(entity, domain, metadata, methods, policyBodies, provenance);
 
         // ── Notify dispatch and handlers ──────────────────────────
-        var defersCreationNotifications = DefersCreationNotifications(esm, postTransitionNotifyStages);
+        var defersCreationNotifications = DefersCreationNotifications(entity, esm, postTransitionNotifyStages);
         AddSubscriptionRegistry(targetSubs, stageEnumTypeName, handlerNames, fields, methods,
             defersCreationNotifications, domain, entity, provenance);
         AddSubscriptionHandlers(entity, domain, metadata, esm, subscriberSubs, handlerNames,
@@ -264,7 +267,8 @@ public sealed partial class DomainModuleLowering {
             "__Restore", new TypeReference("void"), [stateParameter], new Block(restore, [savedArray])));
     }
 
-    /// <summary>The synthetic entity-list type has no <c>Clear</c>; the cast to <c>IList</c> reaches the real one.</summary>
+    /// <summary>The synthetic entity-list type has no <c>Clear</c>; the cast to <c>IList</c> reaches the real one.
+    /// The C# writer prints the cast-free call in generated code.</summary>
     private static Node ClearList(Node list) =>
         new Invoke(new Member(new TypeCast(list, TypeReference.To(typeof(System.Collections.IList))), "Clear"));
 
@@ -274,7 +278,10 @@ public sealed partial class DomainModuleLowering {
     private static Node? ListElement(Node type, out bool optional) {
         optional = type is OptionalTypeReference;
         var inner = type is OptionalTypeReference opt ? opt.InnerType : type;
-        return inner is NamedTypeReference { TypeName: "List", TypeArguments: [var element] } ? element : null;
+        return inner is NamedTypeReference { TypeArguments: [var element] } named
+            && named.TypeName is "List" or "System.Collections.Generic.List"
+                ? element
+                : null;
     }
 
     private static bool IsOptionalSet(Node type, out NamedTypeReference setType) {
@@ -364,4 +371,15 @@ public sealed partial class DomainModuleLowering {
     // ── String helpers ──────────────────────────────────────────
 
     internal static string ToPascalCase(string name) => DomainTypeMapping.ToPascalCase(name);
+
+    /// <summary>The C# member name a DSL property or value member prints as (PascalCase).</summary>
+    internal static string PropertyMemberName(string name) => DomainTypeMapping.ToPascalCase(name);
+
+    /// <summary>The camelCase parameter name generated for an event payload field.</summary>
+    internal static string EventParameterName(string name) => DomainTypeMapping.ToCamelCase(name);
+
+    /// <summary>True when an action has no effect that can mutate state. Read-only query actions
+    /// need no action scope, snapshot, or rollback frame.</summary>
+    internal static bool IsReadOnlyAction(Action action) =>
+        ReadOnlyEffectClassifier.IsReadOnly(action.Effects);
 }

@@ -130,7 +130,7 @@ public sealed partial class DbContextGenerator {
 
     /// <summary>Generates the complete DbContext C# source via IR.</summary>
     public string Generate(string? @namespace = null) =>
-        new CSharpWriter().Write(GenerateCompilationUnit(@namespace));
+        new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(_domain)).Write(GenerateCompilationUnit(@namespace));
 
     /// <summary>Generates the DbContext as a Syntax IR compilation unit.</summary>
     public CompilationUnitNode GenerateCompilationUnit(string? @namespace = null) {
@@ -314,7 +314,9 @@ public sealed partial class DbContextGenerator {
                         new IfStatement(bumpThisRow, new Block(bump)),
                     ])),
             ]),
-            AccessModifier: AccessModifier.Public);
+            AccessModifier: Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(_domain)
+                ? AccessModifier.Private
+                : AccessModifier.Public);
     }
 
     /// <summary>

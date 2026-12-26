@@ -36,9 +36,9 @@ internal sealed record EnumMemberScope(string Name, int Index);
 /// <summary>
 /// The entity member scope table (S-01): the members that share one generated C# type, with
 /// the identity the emitter gives each. Identity per kind, matching the emitter:
-/// a <b>property</b> keeps its name (<c>Properties.cs:110</c>) and its constructor parameter is
-/// <c>ToCamelCase</c> (<c>Properties.cs:124</c>), except an entry-assigned property, which gets
-/// no parameter (<c>Properties.cs:127</c>); a <b>navigation</b>'s member is
+/// a <b>property</b>'s printed member is <c>ToPascalCase</c> (<c>CSharpEmit.MemberNameMap</c>) and
+/// its constructor parameter is <c>ToCamelCase</c> (<c>Properties.cs:124</c>), except an entry-assigned
+/// property, which gets no parameter (<c>Properties.cs:127</c>); a <b>navigation</b>'s member is
 /// <c>ToPascalCase</c> (<c>Relationships.cs:143</c>) and its parameter <c>ToCamelCase</c> of that
 /// (<c>Relationships.cs:144</c>); an <b>action</b> (<c>Actions.cs:69</c>) and a <b>policy</b>
 /// (<c>Invariants.cs:68-77</c>) keep their names. The enum member scope (<see cref="EnumScope"/>)
@@ -57,7 +57,7 @@ internal static class NameScopes {
         foreach (var prop in entity.Properties) {
             entries.Add(new ScopeEntry(
                 prop.Name,
-                prop.Name,
+                DomainTypeMapping.ToPascalCase(prop.Name),
                 entryAssigned.Contains(prop.Name) ? null : DomainTypeMapping.ToCamelCase(prop.Name),
                 MemberKind.Property,
                 prop));

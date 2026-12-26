@@ -46,8 +46,8 @@ internal static class DomainModelDiagnosticCodes {
 
     /// <summary>
     /// Two members of one entity share a generated identifier: the C# member name (a
-    /// property keeps its name, a navigation is PascalCased, an action and a policy keep
-    /// theirs) or the constructor-parameter name (<c>ToCamelCase</c>). The two names differ
+    /// property and a navigation are PascalCased, an action and a policy keep theirs) or the
+    /// constructor-parameter name (<c>ToCamelCase</c>). The two names differ
     /// but the emitter derives one identifier for both (CS0102/CS0100).
     /// </summary>
     public const string GeneratedIdentifierCollision = "DMSTR008";

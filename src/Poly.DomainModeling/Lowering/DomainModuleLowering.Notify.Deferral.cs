@@ -33,8 +33,10 @@ public sealed partial class DomainModuleLowering {
     /// and the members it consults) and by <c>AddCreateFactory</c> (the entry window), one fact, two sites.
     /// </summary>
     private static bool DefersCreationNotifications(
-        EntityStructureMetadata esm, IReadOnlySet<string>? postTransitionNotifyStages) =>
-        esm.HasStages && postTransitionNotifyStages is { Count: > 0 };
+        Entity entity, EntityStructureMetadata esm, IReadOnlySet<string>? postTransitionNotifyStages) =>
+        esm.HasStages
+        && postTransitionNotifyStages is { Count: > 0 }
+        && entity.InitialStage is { OnEntryEffects.Count: > 0 };
 
     /// <summary>
     /// The dispatcher's first statement: while the initial entry runs, record the stage and report success — the

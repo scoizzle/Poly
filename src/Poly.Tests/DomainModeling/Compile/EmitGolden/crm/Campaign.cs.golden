@@ -16,17 +16,22 @@ internal enum CampaignStage
 internal class Campaign : Poly.Runtime.IActionScoped
 {
     private List<CampaignMember> _members = new List<CampaignMember>();
-    private Campaign() { }
+    private readonly IReadOnlyList<CampaignMember> _membersView;
+    private Campaign()
+    {
+        this._membersView = this._members.AsReadOnly();
+    }
     private Campaign(string name, IEnumerable<CampaignMember>? members)
     {
         this.Name = name;
         this._members = new List<CampaignMember>(members ?? new List<CampaignMember>());
         this.CurrentStage = CampaignStage.Active;
+        this._membersView = this._members.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public IReadOnlyList<CampaignMember> Members
     {
-        get => new List<CampaignMember>(this._members);
+        get => this._membersView;
     }
     public CampaignStage CurrentStage { get; private set; }
     internal DomainResult<CampaignMember> CreateMembers(Contact? contact = default)
@@ -209,8 +214,8 @@ internal class Campaign : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
         this.CurrentStage = (CampaignStage)__saved[1]!;
-        ((System.Collections.IList)this._members).Clear();
-        foreach (var __item2 in(List<CampaignMember>)__saved[2]!)
+        this._members.Clear();
+        foreach (var __item2 in (List<CampaignMember>)__saved[2]!)
         {
             this._members.Add(__item2);
         }

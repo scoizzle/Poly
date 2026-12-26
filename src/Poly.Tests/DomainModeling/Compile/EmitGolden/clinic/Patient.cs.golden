@@ -10,16 +10,21 @@ namespace Clinic;
 internal class Patient : Poly.Runtime.IActionScoped
 {
     private List<Visit> _visits = new List<Visit>();
-    private Patient() { }
+    private readonly IReadOnlyList<Visit> _visitsView;
+    private Patient()
+    {
+        this._visitsView = this._visits.AsReadOnly();
+    }
     private Patient(string name, IEnumerable<Visit>? visits)
     {
         this.Name = name;
         this._visits = new List<Visit>(visits ?? new List<Visit>());
+        this._visitsView = this._visits.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public IReadOnlyList<Visit> Visits
     {
-        get => new List<Visit>(this._visits);
+        get => this._visitsView;
     }
     internal DomainResult AttachVisits(Visit child)
     {
@@ -54,7 +59,7 @@ internal class Patient : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfCheckInAll()
     {
-        foreach (var __target0 in this.Visits)
+        foreach (var __target0 in new List<Visit>(this.Visits))
         {
             if (__target0.CurrentStage != VisitStage.Scheduled)
             {
@@ -134,8 +139,8 @@ internal class Patient : Poly.Runtime.IActionScoped
     {
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
-        ((System.Collections.IList)this._visits).Clear();
-        foreach (var __item1 in(List<Visit>)__saved[1]!)
+        this._visits.Clear();
+        foreach (var __item1 in (List<Visit>)__saved[1]!)
         {
             this._visits.Add(__item1);
         }

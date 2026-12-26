@@ -64,7 +64,7 @@ public sealed record WorkspaceSimStep(
     IReadOnlyList<WorkspaceEvent> Events,
     IReadOnlyList<WorkspaceDeliveryTrace> Deliveries,
     object? Value = null) {
-    /// <summary>True when a synchronous in-context handler delivery failed (surface this on the step).</summary>
+    /// <summary>True when the synchronous fail-fast handler fan-out stopped on a failed delivery (surface this on the step).</summary>
     public bool HasDeliveryFailure => Deliveries.Any(delivery => !delivery.Succeeded);
 }
 
@@ -74,8 +74,8 @@ public sealed record WorkspaceSimStep(
 /// graph). Owned-domain delivery is synchronous in the caller's execution context by default: a
 /// successful producer action or stage entry observed by a contract-surface event is delivered
 /// immediately to bound local handler actions in deterministic consumer/binding order (each
-/// handler its own domain run; a failed handler is surfaced as a failed delivery trace and never
-/// rolls back the producer). <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/> is the
+/// handler its own domain run; dispatch stops at the first failed handler, which is surfaced as a
+/// failed delivery trace and never rolls back the producer). <see cref="WorkspaceDeliveryMode.DeferredExternalRelay"/> is the
 /// explicit external/cross-service relay simulation: events wait in the deferred relay queue
 /// until <see cref="Drain"/>. A bind targeting a read-only operation endpoint dispatches to the
 /// producer domain's executor on the same simulator before the consumer local body runs; a
@@ -212,8 +212,10 @@ public sealed class WorkspaceSimulator {
         _dispatchQueue = new Queue<WorkspaceEvent>();
         var attempts = new List<WorkspaceDeliveryTrace>();
         try {
-            foreach (var workspaceEvent in events)
-                DispatchDepthFirst(workspaceEvent, attempts);
+            foreach (var workspaceEvent in events) {
+                if (!DispatchDepthFirst(workspaceEvent, attempts))
+                    break;
+            }
         }
         finally {
             _dispatchQueue = null;
@@ -221,13 +223,19 @@ public sealed class WorkspaceSimulator {
         return attempts;
     }
 
-    private void DispatchDepthFirst(WorkspaceEvent workspaceEvent, List<WorkspaceDeliveryTrace> attempts) {
+    /// <summary>Delivers one event depth-first; returns false when a handler failed so the fan-out stops.</summary>
+    private bool DispatchDepthFirst(WorkspaceEvent workspaceEvent, List<WorkspaceDeliveryTrace> attempts) {
         foreach (var (trace, nestedEvents) in Deliver(workspaceEvent)) {
             _deliveries.Add(trace);
             attempts.Add(trace);
-            foreach (var nestedEvent in nestedEvents)
-                DispatchDepthFirst(nestedEvent, attempts);
+            if (!trace.Succeeded)
+                return false;
+            foreach (var nestedEvent in nestedEvents) {
+                if (!DispatchDepthFirst(nestedEvent, attempts))
+                    return false;
+            }
         }
+        return true;
     }
 
     private IReadOnlyList<WorkspaceDeliveryTrace> DispatchQueue(Queue<WorkspaceEvent> queue) {
@@ -371,6 +379,12 @@ public sealed class WorkspaceSimulator {
         Action ProducerAction,
         string ProducerParameterName,
         IReadOnlyDictionary<string, string> FieldMap);
+
+    private sealed record EventDeliveryPlan(
+        DomainState Consumer,
+        ContractBinding Binding,
+        IReadOnlyList<ModuleInstance> Targets,
+        IReadOnlyDictionary<string, object?> Payload);
 
     private OperationBindingInfo? FindOperationBinding(DomainState consumer, string actionName) {
         foreach (var binding in consumer.Domain.ContractBindings) {
@@ -653,7 +667,15 @@ public sealed class WorkspaceSimulator {
         return false;
     }
 
+    /// <summary>
+    /// Resolves every matching consumer binding and target before invoking any handler. A binding
+    /// whose action/instance is missing fails the event without running an earlier handler
+    /// (fail-fast preflight, matching the generated Host dispatcher and #1548). Only once every
+    /// handler is present are the resolved plans delivered in order.
+    /// </summary>
     private IEnumerable<(WorkspaceDeliveryTrace Trace, IReadOnlyList<WorkspaceEvent> NestedEvents)> Deliver(WorkspaceEvent workspaceEvent) {
+        var plans = new List<EventDeliveryPlan>();
+        var failures = new List<WorkspaceDeliveryTrace>();
         foreach (var consumer in _domains) {
             if (string.Equals(consumer.Id, workspaceEvent.ProducerDomain, StringComparison.Ordinal))
                 continue;
@@ -676,27 +698,27 @@ public sealed class WorkspaceSimulator {
                     continue;
                 var owner = FindActionOwner(consumer.Domain, binding.ActionName);
                 if (owner is null) {
-                    yield return (DeliveryFailure(workspaceEvent, consumer, binding, ownerName: null, instanceId: null,
+                    failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, ownerName: null, instanceId: null,
                         new ModuleFailure(FailureKind.Argument,
                             $"Consumer action '{binding.ActionName}' was not found in domain '{consumer.Domain.Name}'.",
-                            $"{consumer.Domain.Name}.{binding.ActionName}", null)), []);
+                            $"{consumer.Domain.Name}.{binding.ActionName}", null)));
                     continue;
                 }
                 if (!consumer.HasExecutor) {
-                    yield return (DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
+                    failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
                         new ModuleFailure(FailureKind.Argument,
                             $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'.",
-                            $"{owner.Name}.{binding.ActionName}", null)), []);
+                            $"{owner.Name}.{binding.ActionName}", null)));
                     continue;
                 }
                 var targets = consumer.Executor.Instances
                     .Where(instance => string.Equals(instance.EntityName, owner.Name, StringComparison.Ordinal))
                     .ToList();
                 if (targets.Count == 0) {
-                    yield return (DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
+                    failures.Add(DeliveryFailure(workspaceEvent, consumer, binding, owner.Name, instanceId: null,
                         new ModuleFailure(FailureKind.Argument,
                             $"Consumer domain '{consumer.Domain.Name}' has no instance of '{owner.Name}' to handle event '{workspaceEvent.EventName}'.",
-                            $"{owner.Name}.{binding.ActionName}", null)), []);
+                            $"{owner.Name}.{binding.ActionName}", null)));
                     continue;
                 }
                 var eventFieldMap = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -706,23 +728,31 @@ public sealed class WorkspaceSimulator {
                     ? new Dictionary<string, object?>(workspaceEvent.Payload, StringComparer.Ordinal)
                     : MapPayload(workspaceEvent.Payload, eventFieldMap) as IReadOnlyDictionary<string, object?>
                         ?? new Dictionary<string, object?>(workspaceEvent.Payload, StringComparer.Ordinal);
-                foreach (var target in targets) {
-                    var handlerArgs = new Dictionary<string, object?>(StringComparer.Ordinal) {
-                        [binding.LocalParameterName] = new Dictionary<string, object?>(deliveredPayload, StringComparer.Ordinal),
-                    };
-                    var step = InvokeCore(consumer, target.Id, binding.ActionName, handlerArgs,
-                        triggerEvents: true, queueEvents: false);
-                    if (step.Succeeded) {
-                        yield return (new WorkspaceDeliveryTrace(
-                            workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
-                            consumer.Id, binding.Name, binding.ActionName, target.Id, true, null, step.Message),
-                            step.Events);
-                    }
-                    else {
-                        yield return (DeliveryFailure(workspaceEvent, consumer, binding, target.EntityName, target.Id,
-                            step.Failure ?? new ModuleFailure(FailureKind.Constraint, step.Message ?? "Handler failed.", null, null)),
-                            step.Events);
-                    }
+                plans.Add(new EventDeliveryPlan(consumer, binding, targets, deliveredPayload));
+            }
+        }
+        if (failures.Count > 0) {
+            foreach (var failure in failures)
+                yield return (failure, []);
+            yield break;
+        }
+        foreach (var plan in plans) {
+            foreach (var target in plan.Targets) {
+                var handlerArgs = new Dictionary<string, object?>(StringComparer.Ordinal) {
+                    [plan.Binding.LocalParameterName] = new Dictionary<string, object?>(plan.Payload, StringComparer.Ordinal),
+                };
+                var step = InvokeCore(plan.Consumer, target.Id, plan.Binding.ActionName, handlerArgs,
+                    triggerEvents: true, queueEvents: false);
+                if (step.Succeeded) {
+                    yield return (new WorkspaceDeliveryTrace(
+                        workspaceEvent.EventId, workspaceEvent.ProducerDomain, workspaceEvent.EventName,
+                        plan.Consumer.Id, plan.Binding.Name, plan.Binding.ActionName, target.Id, true, null, step.Message),
+                        step.Events);
+                }
+                else {
+                    yield return (DeliveryFailure(workspaceEvent, plan.Consumer, plan.Binding, target.EntityName, target.Id,
+                        step.Failure ?? new ModuleFailure(FailureKind.Constraint, step.Message ?? "Handler failed.", null, null)),
+                        step.Events);
                 }
             }
         }

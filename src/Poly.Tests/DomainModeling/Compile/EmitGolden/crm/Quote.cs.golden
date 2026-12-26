@@ -18,7 +18,11 @@ internal enum QuoteStage
 internal class Quote : Poly.Runtime.IActionScoped
 {
     private List<QuoteLine> _lines = new List<QuoteLine>();
-    private Quote() { }
+    private readonly IReadOnlyList<QuoteLine> _linesView;
+    private Quote()
+    {
+        this._linesView = this._lines.AsReadOnly();
+    }
     private Quote(string title, decimal amount, Opportunity? opportunity, IEnumerable<QuoteLine>? lines)
     {
         this.Title = title;
@@ -26,13 +30,14 @@ internal class Quote : Poly.Runtime.IActionScoped
         this.Opportunity = opportunity;
         this._lines = new List<QuoteLine>(lines ?? new List<QuoteLine>());
         this.CurrentStage = QuoteStage.Draft;
+        this._linesView = this._lines.AsReadOnly();
     }
     public string Title { get; private set; } = default!;
     public decimal Amount { get; private set; }
     public Opportunity? Opportunity { get; private set; }
     public IReadOnlyList<QuoteLine> Lines
     {
-        get => new List<QuoteLine>(this._lines);
+        get => this._linesView;
     }
     public QuoteStage CurrentStage { get; private set; }
     internal void AttachOpportunity(Opportunity child)
@@ -336,10 +341,10 @@ internal class Quote : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Title = (string)__saved[0]!;
         this.Amount = (decimal)__saved[1]!;
-        this.Opportunity = (Opportunity?)__saved[2]!;
+        this.Opportunity = (Opportunity?)__saved[2];
         this.CurrentStage = (QuoteStage)__saved[3]!;
-        ((System.Collections.IList)this._lines).Clear();
-        foreach (var __item4 in(List<QuoteLine>)__saved[4]!)
+        this._lines.Clear();
+        foreach (var __item4 in (List<QuoteLine>)__saved[4]!)
         {
             this._lines.Add(__item4);
         }

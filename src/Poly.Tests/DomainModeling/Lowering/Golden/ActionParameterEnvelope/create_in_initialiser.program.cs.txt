@@ -79,7 +79,7 @@ app.MapGet("/api/orders/{id}/lines", async (int id, TDbCtx db) => {
     {
         await db.Entry(orderLine).Reference(e => e.Order).LoadAsync();
     }
-    return Results.Ok(parent.Lines);
+    return Results.Ok(parent.Lines.ToList());
 });
 
 app.MapGet("/api/orders/{id}/lines/{orderLineId}", async (int id, int orderLineId, TDbCtx db) => {

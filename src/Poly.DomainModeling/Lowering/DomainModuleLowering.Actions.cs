@@ -101,7 +101,8 @@ public sealed partial class DomainModuleLowering {
                 [.. action.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
             prologue: dispatch.Prologue,
             success: dispatch.Success,
-            extraLocals: dispatch.Locals);
+            extraLocals: dispatch.Locals,
+            requireScope: !IsReadOnlyAction(action));
     }
 
     internal const string ActionBodyPrefix = "__BodyOf";
@@ -131,7 +132,8 @@ public sealed partial class DomainModuleLowering {
         Node? staticReceiver = null,
         IReadOnlyList<Node>? prologue = null,
         IReadOnlyList<Node>? success = null,
-        IReadOnlyList<Node>? extraLocals = null) {
+        IReadOnlyList<Node>? extraLocals = null,
+        bool requireScope = true) {
         var bodyName = ActionBodyPrefix + name;
         var scope = new Variable("__scope");
         var done = new Variable("__done");
@@ -139,7 +141,7 @@ public sealed partial class DomainModuleLowering {
         var isStatic = staticReceiver is not null;
         var call = new Invoke(new Member(staticReceiver ?? new ThisReference(), bodyName), [.. parameters]);
         var tryNodes = new List<Node>();
-        if (!isStatic)
+        if (requireScope && !isStatic)
             tryNodes.Add(TouchThis());
         if (prologue is not null)
             tryNodes.AddRange(prologue);
@@ -147,32 +149,56 @@ public sealed partial class DomainModuleLowering {
         tryNodes.Add(new IfStatement(
             new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess")),
             new Block([new Return(result)])));
+        if (requireScope)
+            tryNodes.Add(ActionScopeCall("Commit", scope));
+        if (requireScope)
+            tryNodes.Add(new Assignment(done, new Constant(true)));
+        // Contract event delivery after the producer commit: a failed handler returns its failure
+        // to the caller but never rolls the producer back, as on the simulator (#1548, #1553).
         if (success is not null)
             tryNodes.AddRange(success);
-        tryNodes.Add(ActionScopeCall("Commit", scope));
-        tryNodes.Add(new Assignment(done, new Constant(true)));
         tryNodes.Add(new Return(result));
         var tryLocals = new List<Node> { result };
         if (extraLocals is not null)
             tryLocals.AddRange(extraLocals);
-        var wrapper = new Block([
-            new Assignment(scope, new TypeCast(
-                ActionScopeCall("Begin"),
-                new TypeReference("Poly.Runtime.ActionScopeToken"))),
-            new Assignment(done, new Constant(false)),
-            new TryCatchFinally(
-                new Block(tryNodes, tryLocals),
-                FinallyBlock: new Block([
-                    new IfStatement(new Poly.AbstractSyntax.Nodes.Not(done), ActionScopeCall("Rollback", scope))
-                ]))
-        ], [scope, done]);
-        methods.Add(new MethodDefinitionNode(
-            name,
-            returnType,
-            Parameters: parameters,
-            Body: wrapper,
-            IsStatic: isStatic,
-            AccessModifier: access));
+        if (requireScope) {
+            var wrapper = new Block([
+                new Assignment(scope, new TypeCast(
+                    ActionScopeCall("Begin"),
+                    new TypeReference("Poly.Runtime.ActionScopeToken"))),
+                new Assignment(done, new Constant(false)),
+                new TryCatchFinally(
+                    new Block(tryNodes, tryLocals),
+                    FinallyBlock: new Block([
+                        new IfStatement(new Poly.AbstractSyntax.Nodes.Not(done), ActionScopeCall("Rollback", scope))
+                    ]))
+            ], [scope, done]);
+            methods.Add(new MethodDefinitionNode(
+                name,
+                returnType,
+                Parameters: parameters,
+                Body: wrapper,
+                IsStatic: isStatic,
+                AccessModifier: access));
+        }
+        else if (prologue is null && success is null && extraLocals is null) {
+            methods.Add(new MethodDefinitionNode(
+                name,
+                returnType,
+                Parameters: parameters,
+                Body: new Block([new Return(call)]),
+                IsStatic: isStatic,
+                AccessModifier: access));
+        }
+        else {
+            methods.Add(new MethodDefinitionNode(
+                name,
+                returnType,
+                Parameters: parameters,
+                Body: new Block(tryNodes, tryLocals),
+                IsStatic: isStatic,
+                AccessModifier: access));
+        }
 
         methods.Add(new MethodDefinitionNode(
             bodyName,
@@ -364,7 +390,8 @@ public sealed partial class DomainModuleLowering {
                 [.. representative.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
             prologue: dispatch.Prologue,
             success: dispatch.Success,
-            extraLocals: dispatch.Locals);
+            extraLocals: dispatch.Locals,
+            requireScope: !variants.All(variant => IsReadOnlyAction(variant.Action)));
         var representativePath = LoweringSourceLocations.Path(domain, representative);
         var representativeLocation = LoweringSourceLocations.ForAction(representative);
         provenance?.AddMethod(entity.Name, representative.Name, representativePath, representativeLocation);

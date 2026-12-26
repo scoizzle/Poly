@@ -18,6 +18,7 @@ public enum OrderStage
 public class Order : Poly.Runtime.IActionScoped
 {
     private List<OrderLine> _lines = new List<OrderLine>();
+    private readonly IReadOnlyList<OrderLine> _linesView;
     private Order(string reference, ServiceLevel level, string? tracking, Customer? customer, IEnumerable<OrderLine>? lines)
     {
         this.Reference = reference;
@@ -26,6 +27,7 @@ public class Order : Poly.Runtime.IActionScoped
         this.Customer = customer;
         this._lines = new List<OrderLine>(lines ?? new List<OrderLine>());
         this.CurrentStage = OrderStage.Draft;
+        this._linesView = this._lines.AsReadOnly();
     }
     public string Reference { get; private set; } = default!;
     public ServiceLevel Level { get; private set; }
@@ -37,7 +39,7 @@ public class Order : Poly.Runtime.IActionScoped
     public Customer? Customer { get; private set; }
     public IReadOnlyList<OrderLine> Lines
     {
-        get => new List<OrderLine>(this._lines);
+        get => this._linesView;
     }
     public OrderStage CurrentStage { get; private set; }
     internal void AttachCustomer(Customer child)
@@ -488,7 +490,7 @@ public class Order : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(__invoke0.Error!.At("Order.Submit"));
         }
-        foreach (var __target1 in this.Lines)
+        foreach (var __target1 in new List<OrderLine>(this.Lines))
         {
             var __invoke2 = __target1.Reserve();
             if (!__invoke2.IsSuccess)
@@ -580,7 +582,7 @@ public class Order : Poly.Runtime.IActionScoped
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Ship' requires stage 'Allocated' on entity 'Order'.", "Order.Ship", "Allocated"));
         }
         this.Tracking = tracking;
-        foreach (var __target0 in this.Lines)
+        foreach (var __target0 in new List<OrderLine>(this.Lines))
         {
             var __invoke1 = __target0.Withdraw();
             if (!__invoke1.IsSuccess)
@@ -680,7 +682,7 @@ public class Order : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(__invoke0.Error!.At("Order.Cancel"));
         }
-        foreach (var __target1 in this.Lines)
+        foreach (var __target1 in new List<OrderLine>(this.Lines))
         {
             var __invoke2 = __target1.Release();
             if (!__invoke2.IsSuccess)
@@ -955,11 +957,11 @@ public class Order : Poly.Runtime.IActionScoped
         this.Discount = (decimal)__saved[3]!;
         this.Shipping = (decimal)__saved[4]!;
         this.Total = (decimal)__saved[5]!;
-        this.Tracking = (string?)__saved[6]!;
-        this.Customer = (Customer?)__saved[7]!;
+        this.Tracking = (string?)__saved[6];
+        this.Customer = (Customer?)__saved[7];
         this.CurrentStage = (OrderStage)__saved[8]!;
-        ((System.Collections.IList)this._lines).Clear();
-        foreach (var __item9 in(List<OrderLine>)__saved[9]!)
+        this._lines.Clear();
+        foreach (var __item9 in (List<OrderLine>)__saved[9]!)
         {
             this._lines.Add(__item9);
         }

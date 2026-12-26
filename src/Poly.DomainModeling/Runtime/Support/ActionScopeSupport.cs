@@ -323,9 +323,9 @@ internal static class ActionScopeSupport {
                 AutoProperty("Created", created, access: AccessModifier.Internal),
             ],
             Fields: [
-                Field("StateOpen", IntType, new Constant(0), isStatic: true, isReadOnly: true, access: AccessModifier.Internal),
-                Field("StateCommitted", IntType, new Constant(1), isStatic: true, isReadOnly: true, access: AccessModifier.Internal),
-                Field("StateRolledBack", IntType, new Constant(2), isStatic: true, isReadOnly: true, access: AccessModifier.Internal),
+                Field("StateOpen", IntType, new Constant(0), isStatic: true, access: AccessModifier.Internal, isConst: true),
+                Field("StateCommitted", IntType, new Constant(1), isStatic: true, access: AccessModifier.Internal, isConst: true),
+                Field("StateRolledBack", IntType, new Constant(2), isStatic: true, access: AccessModifier.Internal, isConst: true),
             ],
             AccessModifier: AccessModifier.Internal) { IsSealed = true };
     }

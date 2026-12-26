@@ -6,6 +6,11 @@ public sealed record ContractEndpoint(
     ContractEndpointDirection Direction,
     DomainTypeReference PayloadType
 ) : DomainMember(Name) {
+    /// <summary>The operation's result type when the producer action returns a value; null for a void action and for events.</summary>
+    public DomainTypeReference? ResultType { get; init; }
+
+    /// <summary>The producer action's payload parameter name, kept for generated operation ports.</summary>
+    public string? ParameterName { get; init; }
     /// <summary>
     /// The action name in the source domain. Equals <see cref="DomainMember.Name"/> unless
     /// the action name is overloaded, where the exported <c>Name</c> carries a stable suffix

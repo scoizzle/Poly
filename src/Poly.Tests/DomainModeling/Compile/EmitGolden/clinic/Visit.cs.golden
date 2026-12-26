@@ -184,8 +184,8 @@ internal class Visit : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Reason = (string)__saved[0]!;
         this.State = (VisitState)__saved[1]!;
-        this.Patient = (Patient?)__saved[2]!;
-        this.PrimaryDoctor = (Doctor?)__saved[3]!;
+        this.Patient = (Patient?)__saved[2];
+        this.PrimaryDoctor = (Doctor?)__saved[3];
         this.CurrentStage = (VisitStage)__saved[4]!;
     }
 }

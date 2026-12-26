@@ -11,23 +11,31 @@ internal class Patron : Poly.Runtime.IActionScoped
 {
     private List<Loan> _loans = new List<Loan>();
     private List<Fine> _fines = new List<Fine>();
-    private Patron() { }
+    private readonly IReadOnlyList<Loan> _loansView;
+    private readonly IReadOnlyList<Fine> _finesView;
+    private Patron()
+    {
+        this._loansView = this._loans.AsReadOnly();
+        this._finesView = this._fines.AsReadOnly();
+    }
     private Patron(string name, string status, IEnumerable<Loan>? loans, IEnumerable<Fine>? fines)
     {
         this.Name = name;
         this.Status = status;
         this._loans = new List<Loan>(loans ?? new List<Loan>());
         this._fines = new List<Fine>(fines ?? new List<Fine>());
+        this._loansView = this._loans.AsReadOnly();
+        this._finesView = this._fines.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public string Status { get; private set; } = default!;
     public IReadOnlyList<Loan> Loans
     {
-        get => new List<Loan>(this._loans);
+        get => this._loansView;
     }
     public IReadOnlyList<Fine> Fines
     {
-        get => new List<Fine>(this._fines);
+        get => this._finesView;
     }
     internal DomainResult<Loan> CreateLoans(Book? book = default, long? amount = default)
     {
@@ -61,11 +69,6 @@ internal class Patron : Poly.Runtime.IActionScoped
             return DomainResult<Loan>.Failure(__loanResult.Error!);
         }
         var __loan = __loanResult.Value;
-        var __notify = __loan.__ReplayStageNotifications();
-        if (!__notify.IsSuccess)
-        {
-            return DomainResult<Loan>.Failure(__notify.Error!);
-        }
         return DomainResult<Loan>.Success(__loan);
     }
     internal DomainResult AttachLoans(Loan child)
@@ -266,13 +269,13 @@ internal class Patron : Poly.Runtime.IActionScoped
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
         this.Status = (string)__saved[1]!;
-        ((System.Collections.IList)this._loans).Clear();
-        foreach (var __item2 in(List<Loan>)__saved[2]!)
+        this._loans.Clear();
+        foreach (var __item2 in (List<Loan>)__saved[2]!)
         {
             this._loans.Add(__item2);
         }
-        ((System.Collections.IList)this._fines).Clear();
-        foreach (var __item3 in(List<Fine>)__saved[3]!)
+        this._fines.Clear();
+        foreach (var __item3 in (List<Fine>)__saved[3]!)
         {
             this._fines.Add(__item3);
         }

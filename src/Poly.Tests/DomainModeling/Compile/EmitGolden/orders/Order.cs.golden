@@ -19,7 +19,11 @@ internal enum OrderStage
 internal class Order : Poly.Runtime.IActionScoped
 {
     private List<OrderItem> _items = new List<OrderItem>();
-    private Order() { }
+    private readonly IReadOnlyList<OrderItem> _itemsView;
+    private Order()
+    {
+        this._itemsView = this._items.AsReadOnly();
+    }
     private Order(decimal total, decimal discount, OrderState state, Customer? customer, IEnumerable<OrderItem>? items, string cancelReason)
     {
         this.Total = total;
@@ -29,6 +33,7 @@ internal class Order : Poly.Runtime.IActionScoped
         this._items = new List<OrderItem>(items ?? new List<OrderItem>());
         this.CancelReason = cancelReason;
         this.CurrentStage = OrderStage.Pending;
+        this._itemsView = this._items.AsReadOnly();
     }
     public decimal Total { get; private set; }
     public decimal Discount { get; private set; }
@@ -37,7 +42,7 @@ internal class Order : Poly.Runtime.IActionScoped
     public Customer? Customer { get; private set; }
     public IReadOnlyList<OrderItem> Items
     {
-        get => new List<OrderItem>(this._items);
+        get => this._itemsView;
     }
     public OrderStage CurrentStage { get; private set; }
     internal void AttachCustomer(Customer child)
@@ -326,10 +331,10 @@ internal class Order : Poly.Runtime.IActionScoped
         this.Discount = (decimal)__saved[1]!;
         this.State = (OrderState)__saved[2]!;
         this.CancelReason = (string)__saved[3]!;
-        this.Customer = (Customer?)__saved[4]!;
+        this.Customer = (Customer?)__saved[4];
         this.CurrentStage = (OrderStage)__saved[5]!;
-        ((System.Collections.IList)this._items).Clear();
-        foreach (var __item6 in(List<OrderItem>)__saved[6]!)
+        this._items.Clear();
+        foreach (var __item6 in (List<OrderItem>)__saved[6]!)
         {
             this._items.Add(__item6);
         }

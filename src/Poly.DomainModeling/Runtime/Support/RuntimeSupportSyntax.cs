@@ -143,8 +143,9 @@ internal static class SupportSyntax {
         Node? defaultValue = null,
         bool isStatic = false,
         bool isReadOnly = false,
-        AccessModifier access = AccessModifier.Public) =>
-        new(name, type, defaultValue, isStatic, isReadOnly, AccessModifier: access);
+        AccessModifier access = AccessModifier.Public,
+        bool isConst = false) =>
+        new(name, type, defaultValue, isStatic, isReadOnly, IsConst: isConst, AccessModifier: access);
 
     /// <summary><c>if (value == null) throw new ArgumentNullException(name);</c></summary>
     internal static IfStatement RequireNotNull(Node value, string parameterName) =>

@@ -62,17 +62,17 @@ public class ProviderNeutralDbContextTests {
         await Assert.That(db).DoesNotContain("BLOB");
         await Assert.That(db).DoesNotContain("\"varchar\"");
         await Assert.That(db).DoesNotContain("\"boolean\"");
-        await Assert.That(db).Contains("b.Property(x => x.allowed).HasDefaultValue(false);");
-        await Assert.That(db).Contains("b.Property(x => x.domainName).IsRequired().HasMaxLength(1024);");
+        await Assert.That(db).Contains("b.Property(x => x.Allowed).HasDefaultValue(false);");
+        await Assert.That(db).Contains("b.Property(x => x.DomainName).IsRequired().HasMaxLength(1024);");
     }
 
     [Test]
     public async Task ProviderNeutralModel_EnsureCreatedUnderSqlite() {
         using var model = EfModel.Create(Fixture, "LimitsSqlite").EnsureSchema();
         await Assert.That(model.BuildError).IsNull();
-        var allowed = model.Entity("LimitDecision").FindProperty("allowed")!;
+        var allowed = model.Entity("LimitDecision").FindProperty("Allowed")!;
         await Assert.That(allowed.GetColumnType()).IsEqualTo("INTEGER");
-        var domainName = model.Entity("LimitDecision").FindProperty("domainName")!;
+        var domainName = model.Entity("LimitDecision").FindProperty("DomainName")!;
         await Assert.That(domainName.GetMaxLength()).IsEqualTo(1024);
     }
 
@@ -89,7 +89,7 @@ public class ProviderNeutralDbContextTests {
         await Assert.That(script).DoesNotContain("AS BLOB");
         await Assert.That(script).DoesNotContain("varchar(1)");
         var entity = db.Model.GetEntityTypes().Single(e => e.ClrType.Name == "LimitDecision");
-        await Assert.That(entity.FindProperty("allowed")!.GetColumnType()).IsEqualTo("bit");
+        await Assert.That(entity.FindProperty("Allowed")!.GetColumnType()).IsEqualTo("bit");
     }
 
     /// <summary>#1551 follow-up: provider-neutral Decimal pins EF precision instead of SQL Server's

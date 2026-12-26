@@ -219,8 +219,9 @@ public class PolyWorkspaceProcessTests {
         var host = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceHost.cs"));
         await Assert.That(host).Contains("WorkspaceExecutionContext");
         await Assert.That(host).Contains("AuthoringProposalAcceptedEventDispatcher");
-        await Assert.That(host).Contains("ObserveProposalAcceptedEventHandler");
-        await Assert.That(host).Contains("McpBillingOperationAdapter");
+        await Assert.That(host).Contains("BillingOperationsAdapter");
+        var integration = await File.ReadAllTextAsync(Path.Combine(output, "Host", "WorkspaceIntegration.cs"));
+        await Assert.That(integration).Contains("ObserveProposalAcceptedEventHandler");
         await Assert.That(host).DoesNotContain("WorkspaceOutbox");
         await Assert.That(host).DoesNotContain("IOutbox");
         var contracts = await File.ReadAllTextAsync(Path.Combine(output, "Contracts", "Contracts.cs"));
@@ -280,14 +281,13 @@ public class PolyWorkspaceProcessTests {
                         return result;
                     });
                     var seenKey = "";
-                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
-                        ExecutionContext = context,
-                        RealtimeObserveProposalAcceptedHandler = new RealtimeObserveProposalAcceptedEventHandler(envelope => {
+                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher(context) {
+                        RealtimeObserveProposalAcceptedHandler = envelope => {
                             seenKey = envelope.IdempotencyKey;
                             return context.Run(() => ContractCallResult.Success());
-                        }),
+                        },
                     };
-                    var payload = new ProposalAcceptedPayload { documentId = "doc_1", revision = 42 };
+                    var payload = new ProposalAcceptedPayload { DocumentId = "doc_1", Revision = 42 };
                     var ok = dispatcher.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e1", "authoring", "ProposalAccepted", "key1", payload));
                     if (!ok.Succeeded || seenKey != "key1" || boundaryCalls != 1) {
                         Console.Error.WriteLine("synchronous dispatch failed");
@@ -299,28 +299,26 @@ public class PolyWorkspaceProcessTests {
                             rollbackSeen = true;
                         return result;
                     });
-                    var failed = new AuthoringProposalAcceptedEventDispatcher {
-                        ExecutionContext = failureContext,
-                        RealtimeObserveProposalAcceptedHandler = new RealtimeObserveProposalAcceptedEventHandler(
-                            _ => ContractCallResult.Failure("boom", "Constraint")),
+                    var failed = new AuthoringProposalAcceptedEventDispatcher(failureContext) {
+                        RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
                     };
                     var failure = failed.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e2", "authoring", "ProposalAccepted", "key2", payload));
-                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != "Constraint" || !rollbackSeen) {
+                    if (failure.Succeeded || failure.ErrorMessage != "boom" || failure.ErrorKind != ContractErrorKind.Constraint || !rollbackSeen) {
                         Console.Error.WriteLine("failure propagation failed");
                         return 2;
                     }
-                    var missing = new AuthoringProposalAcceptedEventDispatcher()
-                        .Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e3", "authoring", "ProposalAccepted", "key3", payload));
-                    if (missing.Succeeded || missing.ErrorKind != "MissingHandler") {
+                    var missing = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
+                        RealtimeObserveProposalAcceptedHandler = null!,
+                    }.Dispatch(new EventEnvelope<ProposalAcceptedPayload>("e3", "authoring", "ProposalAccepted", "key3", payload));
+                    if (missing.Succeeded || missing.ErrorKind != ContractErrorKind.MissingHandler) {
                         Console.Error.WriteLine("missing handler did not fail closed");
                         return 3;
                     }
-                    var operation = new McpBillingOperationAdapter {
-                        ExecutionContext = context,
-                        ViewHandler = request => request.Quantity > 0
+                    var operation = new BillingOperationsAdapter(
+                        context,
+                        request => request.Quantity > 0
                             ? ContractCallResult.Success()
-                            : ContractCallResult.Failure("bad"),
-                    };
+                            : ContractCallResult.Failure("bad", ContractErrorKind.Constraint));
                     var opOk = operation.View(new UsageCharge { Meter = Meter.Documents, Quantity = 3 });
                     if (!opOk.Succeeded || boundaryCalls != 2) {
                         Console.Error.WriteLine("operation dispatch failed");
@@ -464,17 +462,31 @@ public class PolyWorkspaceProcessTests {
                     if (!feed.IsSuccess) return 4;
 
                     // #1545: producer event -> generated dispatcher -> bound consumer handler action.
-                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
-                        RealtimeObserveProposalAcceptedHandler =
-                            new RealtimeObserveProposalAcceptedEventHandler(feed.Value!),
+                    var targetHandler = new RealtimeObserveProposalAcceptedEventHandler(feed.Value!);
+                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
+                        RealtimeObserveProposalAcceptedHandler = targetHandler.Handle,
                     };
                     dispatcher.AttachTo(proposal.Value!);
                     var accepted = proposal.Value!.Accept(new ProposalAcceptedPayload {
-                        documentId = "doc_1",
-                        revision = 42,
+                        DocumentId = "doc_1",
+                        Revision = 42,
                     });
                     if (!accepted.IsSuccess) return 5;
                     if (feed.Value!.Revision != 7) return 6;
+
+                    // #1548: a failed handler returns the failure after commit and does not roll back the producer.
+                    var failedProposal = Proposal.Create("p2");
+                    if (!failedProposal.IsSuccess) return 15;
+                    var failingDispatcher = new AuthoringProposalAcceptedEventDispatcher(new WorkspaceExecutionContext()) {
+                        RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
+                    };
+                    failingDispatcher.AttachTo(failedProposal.Value!);
+                    var failedAccept = failedProposal.Value!.Accept(new ProposalAcceptedPayload {
+                        DocumentId = "doc_2",
+                        Revision = 1,
+                    });
+                    if (failedAccept.IsSuccess) return 16;
+                    if (failedProposal.Value!.CurrentStage.ToString() != "Accepted") return 17;
 
                     // #1545: typed provider operation through Contracts and bound consumer action via Host.
                     var entitlement = Entitlement.Create("e1", 10);
@@ -489,13 +501,13 @@ public class PolyWorkspaceProcessTests {
                         ViewTargetResolver = _ => null,
                     };
                     var missingTarget = missingProvider.View(request);
-                    if (missingTarget.Succeeded || missingTarget.ErrorKind != "MissingTarget") return 14;
-                    var consumer = new McpBillingOperationAdapter(quota.Value!);
+                    if (missingTarget.Succeeded || missingTarget.ErrorKind != ContractErrorKind.MissingTarget) return 14;
+                    var consumer = new BillingOperationsAdapter(new WorkspaceExecutionContext(), quota.Value!);
                     if (!consumer.View(request).Succeeded) return 10;
                     if (quota.Value!.LastLimit != 5) return 11;
 
                     // Required enum field is nullable on the contract type too, so omission fails closed.
-                    var missingMeter = consumer.View(new UsageCharge { Quantity = 1 });
+                    var missingMeter = consumer.View(new UsageCharge { Meter = null, Quantity = 1 });
                     if (missingMeter.Succeeded) return 12;
                     Console.WriteLine("ok");
                     return 0;

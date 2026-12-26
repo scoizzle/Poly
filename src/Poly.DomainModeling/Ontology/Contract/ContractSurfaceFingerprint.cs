@@ -52,7 +52,8 @@ internal static class ContractSurfaceFingerprint {
                      .ThenBy(e => e.Name, StringComparer.Ordinal)) {
             var sourceName = endpoint.SourceName ?? endpoint.Name;
             lines.Add(
-                $"endpoint|{sourceName}|{endpoint.Direction}|{endpoint.Kind}|{endpoint.PayloadType.TypeName}");
+                $"endpoint|{sourceName}|{endpoint.Direction}|{endpoint.Kind}|{endpoint.PayloadType.TypeName}" +
+                $"|result:{endpoint.ResultType?.TypeName ?? ""}|param:{endpoint.ParameterName ?? ""}");
             if (endpoint.ObservableEntity is not null || endpoint.ObservableName is not null) {
                 lines.Add(
                     $"eventobservable|{sourceName}|{endpoint.ObservableKind}|{endpoint.ObservableEntity}|{endpoint.ObservableName}");

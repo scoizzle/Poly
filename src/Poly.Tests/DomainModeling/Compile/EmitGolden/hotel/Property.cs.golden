@@ -17,7 +17,13 @@ internal class Property : Poly.Runtime.IActionScoped
 {
     private List<Hall> _halls = new List<Hall>();
     private List<Room> _rooms = new List<Room>();
-    private Property() { }
+    private readonly IReadOnlyList<Hall> _hallsView;
+    private readonly IReadOnlyList<Room> _roomsView;
+    private Property()
+    {
+        this._hallsView = this._halls.AsReadOnly();
+        this._roomsView = this._rooms.AsReadOnly();
+    }
     private Property(string name, string city, IEnumerable<Hall>? halls, IEnumerable<Room>? rooms)
     {
         this.Name = name;
@@ -25,16 +31,18 @@ internal class Property : Poly.Runtime.IActionScoped
         this._halls = new List<Hall>(halls ?? new List<Hall>());
         this._rooms = new List<Room>(rooms ?? new List<Room>());
         this.CurrentStage = PropertyStage.Open;
+        this._hallsView = this._halls.AsReadOnly();
+        this._roomsView = this._rooms.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public string City { get; private set; } = default!;
     public IReadOnlyList<Hall> Halls
     {
-        get => new List<Hall>(this._halls);
+        get => this._hallsView;
     }
     public IReadOnlyList<Room> Rooms
     {
-        get => new List<Room>(this._rooms);
+        get => this._roomsView;
     }
     public PropertyStage CurrentStage { get; private set; }
     internal DomainResult<Hall> CreateHalls(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default)
@@ -308,13 +316,13 @@ internal class Property : Poly.Runtime.IActionScoped
         this.Name = (string)__saved[0]!;
         this.City = (string)__saved[1]!;
         this.CurrentStage = (PropertyStage)__saved[2]!;
-        ((System.Collections.IList)this._halls).Clear();
-        foreach (var __item3 in(List<Hall>)__saved[3]!)
+        this._halls.Clear();
+        foreach (var __item3 in (List<Hall>)__saved[3]!)
         {
             this._halls.Add(__item3);
         }
-        ((System.Collections.IList)this._rooms).Clear();
-        foreach (var __item4 in(List<Room>)__saved[4]!)
+        this._rooms.Clear();
+        foreach (var __item4 in (List<Room>)__saved[4]!)
         {
             this._rooms.Add(__item4);
         }

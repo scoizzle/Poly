@@ -10,20 +10,25 @@ namespace Logistics;
 internal class Customer : Poly.Runtime.IActionScoped
 {
     private List<Order> _orders = new List<Order>();
-    private Customer() { }
+    private readonly IReadOnlyList<Order> _ordersView;
+    private Customer()
+    {
+        this._ordersView = this._orders.AsReadOnly();
+    }
     private Customer(string email, string name, string tier, IEnumerable<Order>? orders)
     {
         this.Email = email;
         this.Name = name;
         this.Tier = tier;
         this._orders = new List<Order>(orders ?? new List<Order>());
+        this._ordersView = this._orders.AsReadOnly();
     }
     public string Email { get; private set; } = default!;
     public string Name { get; private set; } = default!;
     public string Tier { get; private set; } = default!;
     public IReadOnlyList<Order> Orders
     {
-        get => new List<Order>(this._orders);
+        get => this._ordersView;
     }
     internal DomainResult AttachOrders(Order child)
     {
@@ -58,7 +63,7 @@ internal class Customer : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfShipAll()
     {
-        foreach (var __target0 in this.Orders)
+        foreach (var __target0 in new List<Order>(this.Orders))
         {
             if (!__target0.IsPaid())
             {
@@ -98,7 +103,7 @@ internal class Customer : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfCancelPending()
     {
-        foreach (var __target0 in this.Orders)
+        foreach (var __target0 in new List<Order>(this.Orders))
         {
             if (__target0.CurrentStage != OrderStage.Pending)
             {
@@ -213,8 +218,8 @@ internal class Customer : Poly.Runtime.IActionScoped
         this.Email = (string)__saved[0]!;
         this.Name = (string)__saved[1]!;
         this.Tier = (string)__saved[2]!;
-        ((System.Collections.IList)this._orders).Clear();
-        foreach (var __item3 in(List<Order>)__saved[3]!)
+        this._orders.Clear();
+        foreach (var __item3 in (List<Order>)__saved[3]!)
         {
             this._orders.Add(__item3);
         }

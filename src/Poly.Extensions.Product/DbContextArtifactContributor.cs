@@ -16,7 +16,8 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
         ArgumentNullException.ThrowIfNull(domain);
         ArgumentNullException.ThrowIfNull(analysis);
 
-        if (analysis.GetMetadata<PersistenceSurfaceMetadata>(domain) is null)
+        if (analysis.GetMetadata<PersistenceSurfaceMetadata>(domain) is null
+            || !domain.Types.OfType<Poly.DomainModeling.Ontology.Entity>().Any())
             return ArtifactContribution.From([]);
 
         var storageModel = analysis.GetMetadata<StorageMappingMetadata>(domain)?.Storage
@@ -29,7 +30,7 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
         var unit = new DbContextGenerator(domain, storageModel, implementsStoragePort: implementsStoragePort)
             .GenerateCompilationUnit();
         var tree = GeneratedTree.Create(domain, fileName, unit, nameof(DbContextArtifactContributor));
-        var source = new CSharpWriter().Write(unit);
+        var source = new CSharpWriter(DomainSessionEmitExtensions.MemberNameMap(domain)).Write(unit);
         return ArtifactContribution.From([
             tree,
             ContributedFile.Create(

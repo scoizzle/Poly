@@ -79,9 +79,14 @@ public sealed partial class DomainExpressionLoweringPass {
                 subjectPresence: hopPresence);
             if (condition.Statements.Count == 0)
                 return condition;
+            // The enclosing `if (hopPresence)` already proves the hop, so the nested condition
+            // must not repeat the same null check inside its value.
+            var conditionValue = condition.Value;
+            while (conditionValue is SN.And and && ReferenceEquals(and.LeftHandValue, hopPresence))
+                conditionValue = and.RightHandValue;
             var t = _names.Next("t");
             var thenBlock = new Block(
-                [.. condition.Statements, new Assignment(t, condition.Value)],
+                [.. condition.Statements, new Assignment(t, conditionValue)],
                 condition.Variables);
             return new LoweredExpression(
                 [new Assignment(t, new Constant(false)), new IfStatement(hopPresence, thenBlock)],

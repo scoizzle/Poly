@@ -214,12 +214,12 @@ internal static class ConstraintCheckWriter {
                     var lengthPresence = AssignValuePresence();
                     if (l.MinLength > 0)
                         checks.Add(new Check(Kind.LengthMinimum,
-                            new LessThan(lenAccess, new Constant((long)l.MinLength)),
+                            new LessThan(lenAccess, new Constant(l.MinLength)),
                             lengthPresence,
                             new Constant($"'{prop.Name}' must be at least {l.MinLength} characters.")));
                     if (l.MaxLength < int.MaxValue)
                         checks.Add(new Check(Kind.LengthMaximum,
-                            new GreaterThan(lenAccess, new Constant((long)l.MaxLength)),
+                            new GreaterThan(lenAccess, new Constant(l.MaxLength)),
                             lengthPresence,
                             new Constant($"'{prop.Name}' must be at most {l.MaxLength} characters.")));
                     break;

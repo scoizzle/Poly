@@ -13,7 +13,7 @@ internal enum ActivityStage
     Done = 1
 }
 
-internal class Activity : Poly.Runtime.IActionScoped
+internal class Activity : IActionScoped
 {
     private Activity() { }
     private Activity(string subject, DateOnly dueOn, Crm.Opportunity? opportunity)
@@ -29,22 +29,22 @@ internal class Activity : Poly.Runtime.IActionScoped
     public ActivityStage CurrentStage { get; private set; }
     internal void AttachOpportunity(Crm.Opportunity child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Opportunity = child;
     }
     internal DomainResult Snooze()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfSnooze();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -52,7 +52,7 @@ internal class Activity : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -60,24 +60,24 @@ internal class Activity : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != ActivityStage.Open)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Snooze' requires stage 'Open' on entity 'Activity'.", "Activity.Snooze", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Snooze' requires stage 'Open' on entity 'Activity'.", "Activity.Snooze", "Open"));
         }
         this.DueOn = this.DueOn.AddDays((int)7L);
         return DomainResult.Success();
     }
     internal DomainResult Complete()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfComplete();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -85,7 +85,7 @@ internal class Activity : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -93,14 +93,14 @@ internal class Activity : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != ActivityStage.Open)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Complete' requires stage 'Open' on entity 'Activity'.", "Activity.Complete", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Open' on entity 'Activity'.", "Activity.Complete", "Open"));
         }
         this.CurrentStage = ActivityStage.Done;
         return DomainResult.Success();
     }
     internal static DomainResult<Activity> Create(string? subject = default, DateOnly? dueOn = default, Crm.Opportunity? opportunity = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -109,7 +109,7 @@ internal class Activity : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -117,7 +117,7 @@ internal class Activity : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -125,17 +125,17 @@ internal class Activity : Poly.Runtime.IActionScoped
     {
         if (subject == null)
         {
-            return DomainResult<Activity>.Failure(Poly.Runtime.DomainFailure.Required("'Subject' is required.", "Activity.Subject"));
+            return DomainResult<Activity>.Failure(DomainFailure.Required("'Subject' is required.", "Activity.Subject"));
         }
         var __subject = subject;
         var __dueOn = (dueOn == null ? DateOnly.FromDateTime(DateTime.UtcNow) : (DateOnly)dueOn);
         if (opportunity == null)
         {
-            return DomainResult<Activity>.Failure(Poly.Runtime.DomainFailure.Required("'opportunity' is required.", "Activity.opportunity"));
+            return DomainResult<Activity>.Failure(DomainFailure.Required("'opportunity' is required.", "Activity.opportunity"));
         }
         var __opportunity = opportunity;
         var __created = new Activity(__subject, __dueOn, __opportunity);
-        Poly.Runtime.ActionScope.Create(__created, "Activity");
+        ActionScope.Create(__created, "Activity");
         if (opportunity != null)
         {
             var __attach = opportunity.AttachActivities(__created);

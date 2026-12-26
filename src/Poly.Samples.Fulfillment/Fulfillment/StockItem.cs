@@ -11,7 +11,7 @@ public enum StockItemStage
     Active = 0
 }
 
-public class StockItem : Poly.Runtime.IActionScoped
+public class StockItem : IActionScoped
 {
     private StockItem(string sku, decimal unitPrice, long available, long reserved, long reorderPoint)
     {
@@ -30,17 +30,17 @@ public class StockItem : Poly.Runtime.IActionScoped
     public StockItemStage CurrentStage { get; private set; }
     internal DomainResult Reserve(long quantity)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReserve(quantity);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -48,7 +48,7 @@ public class StockItem : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -56,42 +56,42 @@ public class StockItem : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != StockItemStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reserve' requires stage 'Active' on entity 'StockItem'.", "StockItem.Reserve", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Active' on entity 'StockItem'.", "StockItem.Reserve", "Active"));
         }
         {
             var policyResult = this.__ResultOfAvailableInRange();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Reserve", "AvailableInRange"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Reserve"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'.", "StockItem.Reserve", "AvailableInRange"));
+                return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'.", "StockItem.Reserve", "AvailableInRange"));
             }
         }
         {
             var policyResult = this.__ResultOfReservedInRange();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Reserve", "ReservedInRange"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Reserve"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'.", "StockItem.Reserve", "ReservedInRange"));
+                return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'.", "StockItem.Reserve", "ReservedInRange"));
             }
         }
         var __arithLeft0 = this.Available;
         var __arithRight1 = quantity;
-        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "StockItem.Reserve"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "StockItem.Reserve"));
         }
         this.Available = __arithLeft0 - __arithRight1;
         var __arithLeft2 = this.Reserved;
         var __arithRight3 = quantity;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "StockItem.Reserve"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "StockItem.Reserve"));
         }
         this.Reserved = __arithLeft2 + __arithRight3;
         if (this.CurrentStage == StockItemStage.Active)
@@ -100,22 +100,22 @@ public class StockItem : Poly.Runtime.IActionScoped
                 var policyResult = this.__ResultOfAvailableInRange();
                 if (!policyResult.IsSuccess)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Reserve", "AvailableInRange"));
+                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Reserve"));
                 }
                 if (!policyResult.Value)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "AvailableInRange"));
+                    return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "AvailableInRange"));
                 }
             }
             {
                 var policyResult = this.__ResultOfReservedInRange();
                 if (!policyResult.IsSuccess)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Reserve", "ReservedInRange"));
+                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Reserve"));
                 }
                 if (!policyResult.Value)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "ReservedInRange"));
+                    return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "ReservedInRange"));
                 }
             }
         }
@@ -123,17 +123,17 @@ public class StockItem : Poly.Runtime.IActionScoped
     }
     internal DomainResult Release(long quantity)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfRelease(quantity);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -141,7 +141,7 @@ public class StockItem : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -149,42 +149,42 @@ public class StockItem : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != StockItemStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Release' requires stage 'Active' on entity 'StockItem'.", "StockItem.Release", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Active' on entity 'StockItem'.", "StockItem.Release", "Active"));
         }
         {
             var policyResult = this.__ResultOfAvailableInRange();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Release", "AvailableInRange"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Release"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'.", "StockItem.Release", "AvailableInRange"));
+                return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'.", "StockItem.Release", "AvailableInRange"));
             }
         }
         {
             var policyResult = this.__ResultOfReservedInRange();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Release", "ReservedInRange"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Release"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'.", "StockItem.Release", "ReservedInRange"));
+                return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'.", "StockItem.Release", "ReservedInRange"));
             }
         }
         var __arithLeft0 = this.Reserved;
         var __arithRight1 = quantity;
-        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "StockItem.Release"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "StockItem.Release"));
         }
         this.Reserved = __arithLeft0 - __arithRight1;
         var __arithLeft2 = this.Available;
         var __arithRight3 = quantity;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "StockItem.Release"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "StockItem.Release"));
         }
         this.Available = __arithLeft2 + __arithRight3;
         if (this.CurrentStage == StockItemStage.Active)
@@ -193,22 +193,22 @@ public class StockItem : Poly.Runtime.IActionScoped
                 var policyResult = this.__ResultOfAvailableInRange();
                 if (!policyResult.IsSuccess)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Release", "AvailableInRange"));
+                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Release"));
                 }
                 if (!policyResult.Value)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "AvailableInRange"));
+                    return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "AvailableInRange"));
                 }
             }
             {
                 var policyResult = this.__ResultOfReservedInRange();
                 if (!policyResult.IsSuccess)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Release", "ReservedInRange"));
+                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Release"));
                 }
                 if (!policyResult.Value)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "ReservedInRange"));
+                    return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "ReservedInRange"));
                 }
             }
         }
@@ -216,17 +216,17 @@ public class StockItem : Poly.Runtime.IActionScoped
     }
     internal DomainResult Withdraw(long quantity)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfWithdraw(quantity);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -234,7 +234,7 @@ public class StockItem : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -242,35 +242,35 @@ public class StockItem : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != StockItemStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Withdraw' requires stage 'Active' on entity 'StockItem'.", "StockItem.Withdraw", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Active' on entity 'StockItem'.", "StockItem.Withdraw", "Active"));
         }
         {
             var policyResult = this.__ResultOfAvailableInRange();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Withdraw", "AvailableInRange"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Withdraw"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'.", "StockItem.Withdraw", "AvailableInRange"));
+                return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'.", "StockItem.Withdraw", "AvailableInRange"));
             }
         }
         {
             var policyResult = this.__ResultOfReservedInRange();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Withdraw", "ReservedInRange"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Withdraw"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange"));
+                return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange"));
             }
         }
         var __arithLeft0 = this.Reserved;
         var __arithRight1 = quantity;
-        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "StockItem.Withdraw"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "StockItem.Withdraw"));
         }
         this.Reserved = __arithLeft0 - __arithRight1;
         if (this.CurrentStage == StockItemStage.Active)
@@ -279,22 +279,22 @@ public class StockItem : Poly.Runtime.IActionScoped
                 var policyResult = this.__ResultOfAvailableInRange();
                 if (!policyResult.IsSuccess)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Withdraw", "AvailableInRange"));
+                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Withdraw"));
                 }
                 if (!policyResult.Value)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "AvailableInRange"));
+                    return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "AvailableInRange"));
                 }
             }
             {
                 var policyResult = this.__ResultOfReservedInRange();
                 if (!policyResult.IsSuccess)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Withdraw", "ReservedInRange"));
+                    return DomainResult.Failure(policyResult.Error!.WithPath("StockItem.Withdraw"));
                 }
                 if (!policyResult.Value)
                 {
-                    return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "ReservedInRange"));
+                    return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "ReservedInRange"));
                 }
             }
         }
@@ -320,7 +320,7 @@ public class StockItem : Poly.Runtime.IActionScoped
     }
     public static DomainResult<StockItem> Create(string? sku = default, decimal? unitPrice = default, long? available = default, long? reserved = default, long? reorderPoint = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -329,7 +329,7 @@ public class StockItem : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -337,7 +337,7 @@ public class StockItem : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -345,73 +345,73 @@ public class StockItem : Poly.Runtime.IActionScoped
     {
         if (sku == null)
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Required("'Sku' is required.", "StockItem.Sku"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Required("'Sku' is required.", "StockItem.Sku"));
         }
         var __sku = sku;
-        if (__sku.Length < 3L)
+        if (__sku.Length < 3)
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Length("'Sku' must be at least 3 characters.", "StockItem.Sku"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Length("'Sku' must be at least 3 characters.", "StockItem.Sku"));
         }
-        if (__sku.Length > 20L)
+        if (__sku.Length > 20)
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Length("'Sku' must be at most 20 characters.", "StockItem.Sku"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Length("'Sku' must be at most 20 characters.", "StockItem.Sku"));
         }
         if (!System.Text.RegularExpressions.Regex.IsMatch(__sku, "^[A-Z0-9-]+\\z"))
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Pattern("'Sku' does not match the required pattern.", "StockItem.Sku"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Pattern("'Sku' does not match the required pattern.", "StockItem.Sku"));
         }
         if (unitPrice == null)
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Required("'UnitPrice' is required.", "StockItem.UnitPrice"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Required("'UnitPrice' is required.", "StockItem.UnitPrice"));
         }
         var __unitPrice = (decimal)unitPrice;
         if (__unitPrice < 0m)
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Range("'UnitPrice' must be >= 0.", "StockItem.UnitPrice"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "StockItem.UnitPrice"));
         }
         if (__unitPrice > 100000m)
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Range("'UnitPrice' must be <= 100000.", "StockItem.UnitPrice"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000.", "StockItem.UnitPrice"));
         }
         if (available == null)
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Required("'Available' is required.", "StockItem.Available"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Required("'Available' is required.", "StockItem.Available"));
         }
         var __available = (long)available;
         var __reserved = (reserved == null ? 0L : (long)reserved);
         var __reorderPoint = (reorderPoint == null ? 0L : (long)reorderPoint);
         if (__reorderPoint < 0L)
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Range("'ReorderPoint' must be >= 0.", "StockItem.ReorderPoint"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Range("'ReorderPoint' must be >= 0.", "StockItem.ReorderPoint"));
         }
         if (__reorderPoint > 1000000L)
         {
-            return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Range("'ReorderPoint' must be <= 1000000.", "StockItem.ReorderPoint"));
+            return DomainResult<StockItem>.Failure(DomainFailure.Range("'ReorderPoint' must be <= 1000000.", "StockItem.ReorderPoint"));
         }
         var __created = new StockItem(__sku, __unitPrice, __available, __reserved, __reorderPoint);
-        Poly.Runtime.ActionScope.Create(__created, "StockItem");
+        ActionScope.Create(__created, "StockItem");
         if (__created.CurrentStage == StockItemStage.Active)
         {
             {
                 var policyResult = __created.__ResultOfAvailableInRange();
                 if (!policyResult.IsSuccess)
                 {
-                    return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Create", "AvailableInRange"));
+                    return DomainResult<StockItem>.Failure(policyResult.Error!.WithPath("StockItem.Create"));
                 }
                 if (!policyResult.Value)
                 {
-                    return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Create", "AvailableInRange"));
+                    return DomainResult<StockItem>.Failure(DomainFailure.Policy("'Create' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Create", "AvailableInRange"));
                 }
             }
             {
                 var policyResult = __created.__ResultOfReservedInRange();
                 if (!policyResult.IsSuccess)
                 {
-                    return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "StockItem.Create", "ReservedInRange"));
+                    return DomainResult<StockItem>.Failure(policyResult.Error!.WithPath("StockItem.Create"));
                 }
                 if (!policyResult.Value)
                 {
-                    return DomainResult<StockItem>.Failure(Poly.Runtime.DomainFailure.Policy("'Create' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Create", "ReservedInRange"));
+                    return DomainResult<StockItem>.Failure(DomainFailure.Policy("'Create' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Create", "ReservedInRange"));
                 }
             }
         }

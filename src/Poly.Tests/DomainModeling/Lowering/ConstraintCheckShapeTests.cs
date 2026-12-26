@@ -39,8 +39,8 @@ public class ConstraintCheckShapeTests {
 
         // L-08b: an empty string is a value, so the group is guarded by `!= null` only.
         await Assert.That(cs).Contains("if (__assignValue0 != null)");
-        await Assert.That(cs).Contains("__assignValue0.Length < 7L");
-        await Assert.That(cs).Contains("__assignValue0.Length > 20L");
+        await Assert.That(cs).Contains("__assignValue0.Length < 7");
+        await Assert.That(cs).Contains("__assignValue0.Length > 20");
     }
 
     [Test]
@@ -54,7 +54,7 @@ public class ConstraintCheckShapeTests {
             """);
         var cs = PrintAssign(domain, "Note", "Body", "body");
 
-        await Assert.That(cs).Contains("if (__assignValue0.Length < 7L)");
+        await Assert.That(cs).Contains("if (__assignValue0.Length < 7)");
         await Assert.That(cs.Contains("if (!System.String.IsNullOrEmpty(__assignValue0))")).IsFalse();
     }
 
@@ -69,7 +69,7 @@ public class ConstraintCheckShapeTests {
             """);
         var create = PrintCreate(domain, analysis, "Widget");
 
-        await Assert.That(create).Contains("if (code != null && code.Length < 3L)");
+        await Assert.That(create).Contains("if (code != null && code.Length < 3)");
         await Assert.That(create).Contains(
             "if (tag != null && !System.Text.RegularExpressions.Regex.IsMatch(tag, \"^[A-Z]+\\\\z\"))");
     }

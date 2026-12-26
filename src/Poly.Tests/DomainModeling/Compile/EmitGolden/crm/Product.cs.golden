@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class Product : Poly.Runtime.IActionScoped
+internal class Product : IActionScoped
 {
     private Product() { }
     private Product(string sku, string name, decimal listPrice)
@@ -18,9 +18,9 @@ internal class Product : Poly.Runtime.IActionScoped
     public string Sku { get; private set; } = default!;
     public string Name { get; private set; } = default!;
     public decimal ListPrice { get; private set; }
-    internal static DomainResult<Product> Create(Poly.Runtime.IStoragePort db, string? sku = default, string? name = default, decimal? listPrice = default)
+    internal static DomainResult<Product> Create(IStoragePort db, string? sku = default, string? name = default, decimal? listPrice = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -29,7 +29,7 @@ internal class Product : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -37,49 +37,49 @@ internal class Product : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Product> __BodyOfCreate(string? sku, string? name, decimal? listPrice, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Product> __BodyOfCreate(string? sku, string? name, decimal? listPrice, IStoragePort db)
     {
         if (sku == null)
         {
-            return DomainResult<Product>.Failure(Poly.Runtime.DomainFailure.Required("'Sku' is required.", "Product.Sku"));
+            return DomainResult<Product>.Failure(DomainFailure.Required("'Sku' is required.", "Product.Sku"));
         }
         var __sku = sku;
-        if (__sku.Length < 3L)
+        if (__sku.Length < 3)
         {
-            return DomainResult<Product>.Failure(Poly.Runtime.DomainFailure.Length("'Sku' must be at least 3 characters.", "Product.Sku"));
+            return DomainResult<Product>.Failure(DomainFailure.Length("'Sku' must be at least 3 characters.", "Product.Sku"));
         }
-        if (__sku.Length > 32L)
+        if (__sku.Length > 32)
         {
-            return DomainResult<Product>.Failure(Poly.Runtime.DomainFailure.Length("'Sku' must be at most 32 characters.", "Product.Sku"));
+            return DomainResult<Product>.Failure(DomainFailure.Length("'Sku' must be at most 32 characters.", "Product.Sku"));
         }
         if (name == null)
         {
-            return DomainResult<Product>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Product.Name"));
+            return DomainResult<Product>.Failure(DomainFailure.Required("'Name' is required.", "Product.Name"));
         }
         var __name = name;
         if (listPrice == null)
         {
-            return DomainResult<Product>.Failure(Poly.Runtime.DomainFailure.Required("'ListPrice' is required.", "Product.ListPrice"));
+            return DomainResult<Product>.Failure(DomainFailure.Required("'ListPrice' is required.", "Product.ListPrice"));
         }
         var __listPrice = (decimal)listPrice;
         if (__listPrice < 0m)
         {
-            return DomainResult<Product>.Failure(Poly.Runtime.DomainFailure.Range("'ListPrice' must be >= 0.", "Product.ListPrice"));
+            return DomainResult<Product>.Failure(DomainFailure.Range("'ListPrice' must be >= 0.", "Product.ListPrice"));
         }
         if (__listPrice > 100000000m)
         {
-            return DomainResult<Product>.Failure(Poly.Runtime.DomainFailure.Range("'ListPrice' must be <= 100000000.", "Product.ListPrice"));
+            return DomainResult<Product>.Failure(DomainFailure.Range("'ListPrice' must be <= 100000000.", "Product.ListPrice"));
         }
         if (Product.ExistsWithSku(db, __sku))
         {
-            return DomainResult<Product>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Product.Sku"));
+            return DomainResult<Product>.Failure(DomainFailure.Unique("Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Product.Sku"));
         }
         var __created = new Product(__sku, __name, __listPrice);
-        Poly.Runtime.ActionScope.Create(__created, "Product");
+        ActionScope.Create(__created, "Product");
         db.Record("Product", "Sku", __sku);
         return DomainResult<Product>.Success(__created);
     }
@@ -93,7 +93,7 @@ internal class Product : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Product"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Product"));
     }
     public object __Snapshot()
     {
@@ -110,5 +110,5 @@ internal class Product : Poly.Runtime.IActionScoped
         this.Name = (string)__saved[1]!;
         this.ListPrice = (decimal)__saved[2]!;
     }
-    public static bool ExistsWithSku(Poly.Runtime.IStoragePort db, string sku) => db.Exists("Product", "Sku", sku);
+    public static bool ExistsWithSku(IStoragePort db, string sku) => db.Exists("Product", "Sku", sku);
 }

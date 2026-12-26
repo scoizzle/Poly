@@ -18,7 +18,7 @@ internal enum ReservationStage
     NoShow = 5
 }
 
-internal class Reservation : Poly.Runtime.IActionScoped
+internal class Reservation : IActionScoped
 {
     private List<Hotel.Room>? _roomStaysInHouseSubscribers;
     private List<Hotel.Room>? _roomStaysDepartedSubscribers;
@@ -52,17 +52,17 @@ internal class Reservation : Poly.Runtime.IActionScoped
     public ReservationStage CurrentStage { get; private set; }
     internal DomainResult<Hotel.Folio> CreateFolio(decimal? balance = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateFolio(balance);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -70,7 +70,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -87,32 +87,32 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal void AttachFolio(Hotel.Folio child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Folio = child;
     }
     internal void AttachGuest(Hotel.Guest child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Guest = child;
     }
     internal void AttachRoom(Hotel.Room child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Room = child;
     }
     internal DomainResult Confirm()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfConfirm();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -120,7 +120,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -128,28 +128,28 @@ internal class Reservation : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != ReservationStage.Requested)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'Reservation'.", "Reservation.Confirm", "Requested"));
+            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'Reservation'.", "Reservation.Confirm", "Requested"));
         }
         {
             var policyResult = this.__ResultOfDatesValid();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.Confirm", "DatesValid"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.Confirm"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "Reservation.Confirm", "DatesValid"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "Reservation.Confirm", "DatesValid"));
             }
         }
         {
             var policyResult = this.__ResultOfPartyFits();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.Confirm", "PartyFits"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.Confirm"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "Reservation.Confirm", "PartyFits"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "Reservation.Confirm", "PartyFits"));
             }
         }
         this.CurrentStage = ReservationStage.Confirmed;
@@ -157,17 +157,17 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCancel();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -175,7 +175,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -191,21 +191,21 @@ internal class Reservation : Poly.Runtime.IActionScoped
             }
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'Reservation'.", "Reservation.Cancel"));
+        return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'Reservation'.", "Reservation.Cancel"));
     }
     internal DomainResult CheckIn()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCheckIn();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -213,7 +213,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -221,22 +221,22 @@ internal class Reservation : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CheckIn' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.CheckIn", "Confirmed"));
+            return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.CheckIn", "Confirmed"));
         }
         {
             var policyResult = this.__ResultOfRoomReady();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.CheckIn", "RoomReady"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.CheckIn"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CheckIn' blocked by policy 'RoomReady'.", "Reservation.CheckIn", "RoomReady"));
+                return DomainResult.Failure(DomainFailure.Policy("'CheckIn' blocked by policy 'RoomReady'.", "Reservation.CheckIn", "RoomReady"));
             }
         }
         if (this.Folio != null)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a second link on 'folio': the source already has a target.", "Reservation.folio"));
+            return DomainResult.Failure(DomainFailure.Link("Cannot add a second link on 'folio': the source already has a target.", "Reservation.folio"));
         }
         var __create0 = this.CreateFolio(0L);
         if (!__create0.IsSuccess)
@@ -253,17 +253,17 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult MarkNoShow()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfMarkNoShow();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -271,7 +271,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -279,7 +279,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'MarkNoShow' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.MarkNoShow", "Confirmed"));
+            return DomainResult.Failure(DomainFailure.Stage("'MarkNoShow' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.MarkNoShow", "Confirmed"));
         }
         this.CurrentStage = ReservationStage.NoShow;
         var __notify0 = this.NotifyNoShowSubscribers();
@@ -291,17 +291,17 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult PostStayCharge()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfPostStayCharge();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -309,7 +309,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -317,22 +317,22 @@ internal class Reservation : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != ReservationStage.InHouse)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'PostStayCharge' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.PostStayCharge", "InHouse"));
+            return DomainResult.Failure(DomainFailure.Stage("'PostStayCharge' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.PostStayCharge", "InHouse"));
         }
         {
             var policyResult = this.__ResultOfHasFolio();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.PostStayCharge", "HasFolio"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.PostStayCharge"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'PostStayCharge' blocked by policy 'HasFolio'.", "Reservation.PostStayCharge", "HasFolio"));
+                return DomainResult.Failure(DomainFailure.Policy("'PostStayCharge' blocked by policy 'HasFolio'.", "Reservation.PostStayCharge", "HasFolio"));
             }
         }
         if (this.Folio == null)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'PostStayCharge' requires a linked 'folio' on entity 'Reservation'.", "Reservation.folio"));
+            return DomainResult.Failure(DomainFailure.Required("'PostStayCharge' requires a linked 'folio' on entity 'Reservation'.", "Reservation.folio"));
         }
         var __invoke0 = this.Folio.PostRoomNight(this.NightlyRate);
         if (!__invoke0.IsSuccess)
@@ -343,17 +343,17 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal DomainResult CheckOut()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCheckOut();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -361,7 +361,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -369,28 +369,28 @@ internal class Reservation : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != ReservationStage.InHouse)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CheckOut' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.CheckOut", "InHouse"));
+            return DomainResult.Failure(DomainFailure.Stage("'CheckOut' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.CheckOut", "InHouse"));
         }
         {
             var policyResult = this.__ResultOfHasFolio();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.CheckOut", "HasFolio"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.CheckOut"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'HasFolio'.", "Reservation.CheckOut", "HasFolio"));
+                return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFolio'.", "Reservation.CheckOut", "HasFolio"));
             }
         }
         {
             var policyResult = this.__ResultOfBillSettled();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Reservation.CheckOut", "BillSettled"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Reservation.CheckOut"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CheckOut' blocked by policy 'BillSettled'.", "Reservation.CheckOut", "BillSettled"));
+                return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'BillSettled'.", "Reservation.CheckOut", "BillSettled"));
             }
         }
         this.CurrentStage = ReservationStage.Departed;
@@ -433,7 +433,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal void RegisterRoomStaysInHouseSubscriber(Hotel.Room subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._roomStaysInHouseSubscribers == null)
         {
             this._roomStaysInHouseSubscribers = new List<Hotel.Room>();
@@ -449,7 +449,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal void RegisterRoomStaysDepartedSubscriber(Hotel.Room subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._roomStaysDepartedSubscribers == null)
         {
             this._roomStaysDepartedSubscribers = new List<Hotel.Room>();
@@ -465,7 +465,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal void RegisterRoomStaysCancelledSubscriber(Hotel.Room subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._roomStaysCancelledSubscribers == null)
         {
             this._roomStaysCancelledSubscribers = new List<Hotel.Room>();
@@ -481,7 +481,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal void RegisterRoomStaysNoShowSubscriber(Hotel.Room subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._roomStaysNoShowSubscribers == null)
         {
             this._roomStaysNoShowSubscribers = new List<Hotel.Room>();
@@ -497,7 +497,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal void RegisterGuestReservationsDepartedSubscriber(Hotel.Guest subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._guestReservationsDepartedSubscribers == null)
         {
             this._guestReservationsDepartedSubscribers = new List<Hotel.Guest>();
@@ -606,7 +606,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Reservation> Create(long? partySize = default, long? nights = default, decimal? nightlyRate = default, long? maxOccupancy = default, DateOnly? checkInDate = default, DateOnly? checkOutDate = default, Hotel.Folio? folio = default, Hotel.Guest? guest = default, Hotel.Room? room = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -615,7 +615,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -623,7 +623,7 @@ internal class Reservation : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -631,78 +631,78 @@ internal class Reservation : Poly.Runtime.IActionScoped
     {
         if (partySize == null)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Required("'PartySize' is required.", "Reservation.PartySize"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'PartySize' is required.", "Reservation.PartySize"));
         }
         var __partySize = (long)partySize;
         if (__partySize < 1L)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Range("'PartySize' must be >= 1.", "Reservation.PartySize"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be >= 1.", "Reservation.PartySize"));
         }
         if (__partySize > 8L)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Range("'PartySize' must be <= 8.", "Reservation.PartySize"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be <= 8.", "Reservation.PartySize"));
         }
         if (nights == null)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Required("'Nights' is required.", "Reservation.Nights"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'Nights' is required.", "Reservation.Nights"));
         }
         var __nights = (long)nights;
         if (__nights < 1L)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Range("'Nights' must be >= 1.", "Reservation.Nights"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be >= 1.", "Reservation.Nights"));
         }
         if (__nights > 60L)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Range("'Nights' must be <= 60.", "Reservation.Nights"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be <= 60.", "Reservation.Nights"));
         }
         if (nightlyRate == null)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Required("'NightlyRate' is required.", "Reservation.NightlyRate"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'NightlyRate' is required.", "Reservation.NightlyRate"));
         }
         var __nightlyRate = (decimal)nightlyRate;
         if (__nightlyRate < 0m)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Range("'NightlyRate' must be >= 0.", "Reservation.NightlyRate"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "Reservation.NightlyRate"));
         }
         if (__nightlyRate > 10000m)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Range("'NightlyRate' must be <= 10000.", "Reservation.NightlyRate"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "Reservation.NightlyRate"));
         }
         if (maxOccupancy == null)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Required("'MaxOccupancy' is required.", "Reservation.MaxOccupancy"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'MaxOccupancy' is required.", "Reservation.MaxOccupancy"));
         }
         var __maxOccupancy = (long)maxOccupancy;
         if (__maxOccupancy < 1L)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Range("'MaxOccupancy' must be >= 1.", "Reservation.MaxOccupancy"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "Reservation.MaxOccupancy"));
         }
         if (__maxOccupancy > 8L)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Range("'MaxOccupancy' must be <= 8.", "Reservation.MaxOccupancy"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "Reservation.MaxOccupancy"));
         }
         if (checkInDate == null)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Required("'CheckInDate' is required.", "Reservation.CheckInDate"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'CheckInDate' is required.", "Reservation.CheckInDate"));
         }
         var __checkInDate = (DateOnly)checkInDate;
         if (checkOutDate == null)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Required("'CheckOutDate' is required.", "Reservation.CheckOutDate"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'CheckOutDate' is required.", "Reservation.CheckOutDate"));
         }
         var __checkOutDate = (DateOnly)checkOutDate;
         if (guest == null)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Required("'guest' is required.", "Reservation.guest"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'guest' is required.", "Reservation.guest"));
         }
         var __guest = guest;
         if (room == null)
         {
-            return DomainResult<Reservation>.Failure(Poly.Runtime.DomainFailure.Required("'room' is required.", "Reservation.room"));
+            return DomainResult<Reservation>.Failure(DomainFailure.Required("'room' is required.", "Reservation.room"));
         }
         var __room = room;
         var __created = new Reservation(__partySize, __nights, __nightlyRate, __maxOccupancy, __checkInDate, __checkOutDate, folio, __guest, __room);
-        Poly.Runtime.ActionScope.Create(__created, "Reservation");
+        ActionScope.Create(__created, "Reservation");
         if (folio != null)
         {
             folio.AttachReservation(__created);

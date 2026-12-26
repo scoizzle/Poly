@@ -153,7 +153,7 @@ public sealed class CSharpWriter {
         header.AppendLine();
         header.AppendLine("#nullable enable");
         header.AppendLine();
-        var usings = UnitUsings(unit.Usings, text);
+        var usings = UnitUsings(unit.Usings, text, unit.Namespace, _simplifyGenerated);
         foreach (var usingNs in usings)
             header.AppendLine(Render("using", "directive", usingNs));
         if (usings.Count > 0)
@@ -202,7 +202,7 @@ public sealed class CSharpWriter {
             header.AppendLine();
             header.AppendLine("#nullable enable");
             header.AppendLine();
-            var merged = UnitUsings(usings, text);
+            var merged = UnitUsings(usings, text, null, _simplifyGenerated);
             foreach (var usingNs in merged)
                 header.AppendLine(Render("using", "directive", usingNs));
             if (merged.Count > 0)
@@ -218,14 +218,17 @@ public sealed class CSharpWriter {
     /// <summary>The explicit usings plus the ones the printed body needs, deduped
     /// and ordered System-first then ordinal. Every name is validated before it
     /// can reach the header.</summary>
-    private static IReadOnlyList<string> UnitUsings(IReadOnlyList<string> explicitUsings, string body) {
+    private static IReadOnlyList<string> UnitUsings(IReadOnlyList<string> explicitUsings, string body, string? @namespace, bool simplifyGenerated = true) {
         var names = new HashSet<string>(explicitUsings, StringComparer.Ordinal);
         if (UsesSystem(body))
             names.Add("System");
         if (UsesCollections(body))
             names.Add("System.Collections.Generic");
-        if (UsesConstraintFailure(body) || UsesDomainResult(body))
+        if (@namespace != "Poly.Runtime"
+            && (UsesConstraintFailure(body) || UsesDomainResult(body) || (simplifyGenerated && UsesRuntimeType(body))))
             names.Add("Poly.Runtime");
+        if (UsesLinq(body))
+            names.Add("System.Linq");
         var ordered = new List<string>(names);
         ordered.Sort(CompareUsings);
         foreach (var name in ordered)
@@ -319,7 +322,7 @@ public sealed class CSharpWriter {
     /// identifiers is present, and with neither group the header is the nullable
     /// directive alone. The order is written here on purpose — the groups are separated,
     /// which <see cref="CompareUsings"/> cannot express.</summary>
-    private static string Header(string text) {
+    private string Header(string text) {
         var system = UsesSystem(text);
         var collections = UsesCollections(text);
         var constraintFailure = UsesConstraintFailure(text);
@@ -333,8 +336,12 @@ public sealed class CSharpWriter {
                 header.AppendLine("using System.Collections.Generic;");
             header.AppendLine();
         }
-        if (constraintFailure || domainResult) {
+        if (constraintFailure || domainResult || (_simplifyGenerated && UsesRuntimeType(text))) {
             header.AppendLine("using Poly.Runtime;");
+            header.AppendLine();
+        }
+        if (UsesLinq(text)) {
+            header.AppendLine("using System.Linq;");
             header.AppendLine();
         }
         return header.ToString();
@@ -486,8 +493,10 @@ public sealed class CSharpWriter {
                 sb.AppendLine(BlockText(block, indent));
                 return;
             case IfStatement ifStmt:
-                sb.Append(Pad(indent));
-                sb.AppendLine(IfText(ifStmt, indent));
+                if (!TryWriteGuardChain(sb, ifStmt, indent)) {
+                    sb.Append(Pad(indent));
+                    sb.AppendLine(IfText(ifStmt, indent));
+                }
                 return;
             case WhileLoop whileLoop:
                 sb.Append(Pad(indent));
@@ -810,6 +819,38 @@ public sealed class CSharpWriter {
     /// <summary>A CLR type's own name with the reflection nesting separator written as the dot
     /// C# requires: <c>Outer+Inner</c> is <c>Outer.Inner</c>.</summary>
     private static string ClrTypeName(Type type) => (type.FullName ?? type.Name).Replace('+', '.');
+
+    /// <summary>
+    /// Prints a chain of terminating branches as guard clauses: when a branch returns, the
+    /// following <c>else if</c>/<c>else</c> becomes a sibling, removing the nested else pyramid (#1582).
+    /// </summary>
+    private bool TryWriteGuardChain(StringBuilder sb, IfStatement ifStmt, int indent) {
+        if (!_simplifyGenerated || ifStmt.ElseBranch is null || !Terminates(ifStmt.ThenBranch))
+            return false;
+        Node elseBranch = ifStmt;
+        while (elseBranch is IfStatement current) {
+            if (current.ElseBranch is not null && !Terminates(current.ThenBranch)) {
+                sb.Append(Pad(indent));
+                sb.AppendLine(IfText(current, indent));
+                return true;
+            }
+            var body = _analysisResult is null || !_analysisResult.CanElide(current.ThenBranch)
+                ? BodyText(current.ThenBranch, indent)
+                : "\n" + Pad(indent) + Render("block", "block", Braces(), " ");
+            sb.Append(Pad(indent));
+            sb.AppendLine(Render("statement", "if", Expr(current.Condition), body, null));
+            if (current.ElseBranch is null)
+                return true;
+            elseBranch = current.ElseBranch;
+            while (elseBranch is Block { Variables.Count: 0, Nodes: [IfStatement onlyIf] })
+                elseBranch = onlyIf;
+        }
+        var block = BodyText(elseBranch, indent);
+        if (block.StartsWith("\n", StringComparison.Ordinal))
+            block = block[1..];
+        sb.AppendLine(block);
+        return true;
+    }
 
     private string IfText(IfStatement ifStmt, int indent) {
         var body = _analysisResult is null || !_analysisResult.CanElide(ifStmt.ThenBranch)
@@ -1452,6 +1493,14 @@ public sealed class CSharpWriter {
             case And and:
                 return BinaryChain(and, "expr-and", "and", " && ");
             case Or or:
+                if (_simplifyGenerated
+                    && or.LeftHandValue is Equal { RightHandValue: Constant { Value: null }, LeftHandValue: var tested }
+                    && or.RightHandValue is And {
+                        LeftHandValue: NotEqual { RightHandValue: Constant { Value: null }, LeftHandValue: var again },
+                        RightHandValue: var rest
+                    }
+                    && string.Equals(Expr(tested), Expr(again), StringComparison.Ordinal))
+                    return Expr(new Or(or.LeftHandValue, rest));
                 return BinaryChain(or, "expr-or", "or", " || ");
             case Coalesce coalesce:
                 return CoalesceText(coalesce);
@@ -2314,6 +2363,9 @@ public sealed class CSharpWriter {
         if (CSharpKeywords.Contains(name) || !LooksLikeTypeName(name))
             return name;
         var simple = SimpleTypeName(name);
+        if (_simplifyGenerated && name.StartsWith("Poly.Runtime.", StringComparison.Ordinal)
+            && !IsShortenedTypeShadowed(simple))
+            return EscapeTypeName(simple);
         if (!IsShadowed(simple))
             return name;
         return QualifyShadowed(name, simple, reference);
@@ -2334,6 +2386,10 @@ public sealed class CSharpWriter {
         if (CSharpKeywords.Contains(reference.TypeName))
             return EscapeTypeName(reference.TypeName);
         var simple = SimpleTypeName(reference.TypeName);
+        if (_simplifyGenerated
+            && reference.TypeName.StartsWith("Poly.Runtime.", StringComparison.Ordinal)
+            && !IsShortenedTypeShadowed(simple))
+            return EscapeTypeName(simple);
         if (!IsShadowed(simple))
             return EscapeTypeName(reference.TypeName);
         return QualifyShadowed(reference.TypeName, simple, reference);
@@ -2386,6 +2442,19 @@ public sealed class CSharpWriter {
     private string NamedTypeText(NamedTypeReference reference, bool asArgument, bool qualifyHead = true) {
         var simple = SimpleTypeName(reference.FullName);
         var shadowed = qualifyHead && IsShadowed(simple);
+        if (_simplifyGenerated
+            && string.Equals(reference.FullName, "System.Linq.Enumerable", StringComparison.Ordinal)
+            && !IsShortenedTypeShadowed(simple))
+            return "Enumerable";
+        if (_simplifyGenerated
+            && reference.FullName.StartsWith("Poly.Runtime.", StringComparison.Ordinal)
+            && !IsShortenedTypeShadowed(simple)) {
+            var shortHead = ShortTypeHead(reference.FullName);
+            return reference.TypeArguments is { Count: > 0 } shortArguments
+                ? EscapeTypeName(shortHead) + "<"
+                    + string.Join(", ", shortArguments.Select(argument => TypeText(argument, asArgument: true))) + ">"
+                : EscapeTypeName(shortHead);
+        }
         if (reference.TypeArguments is { Count: > 0 } arguments) {
             // A CLR-erased generic name carries a backtick ("Func`2"); its head is the short name. A name already
             // written as C# ("System.Func") keeps its qualification, except the collection family whose using is
@@ -2423,6 +2492,10 @@ public sealed class CSharpWriter {
                 return true;
         return false;
     }
+
+    /// <summary>A simple generated-domain name also hides a shortened support/CLR type.</summary>
+    private bool IsShortenedTypeShadowed(string simpleName) =>
+        IsShadowed(simpleName) || _domainTypeNames?.Contains(simpleName) == true;
 
     private static string SimpleTypeName(string fullName) {
         var normalized = StripGenericArity(fullName.Replace('+', '.'));
@@ -2727,6 +2800,18 @@ public sealed class CSharpWriter {
     /// return and call.</summary>
     private static bool UsesDomainResult(string text) =>
         ContainsIdentifier(text, "DomainResult");
+
+    private static readonly string[] RuntimeTypeNames = BuildRuntimeTypeNames();
+
+    private static string[] BuildRuntimeTypeNames() {
+        string[] names = [.. RuntimeSupport.Types.Select(type => type.Name), "IStoragePort", "DateTimeInstant", "ArithmeticOverflow"];
+        return [.. names.Distinct(StringComparer.Ordinal)];
+    }
+
+    private static bool UsesRuntimeType(string text) =>
+        RuntimeTypeNames.Any(name => ContainsIdentifier(text, name));
+
+    private static bool UsesLinq(string text) => ContainsIdentifier(text, "Enumerable");
 
     /// <summary>The shared fail-closed exception's namespace: the type a void printed
     /// body throws.</summary>

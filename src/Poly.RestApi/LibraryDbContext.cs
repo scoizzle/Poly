@@ -9,10 +9,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Poly.Runtime;
 
 namespace Library;
 
-internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
+internal class LibraryDbContext : DbContext, IStoragePort
 {
     private readonly HashSet<string> _pendingKeys = new HashSet<string>();
     public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options)
@@ -81,9 +82,9 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
             b.HasKey("Id");
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Status).HasColumnName("status").HasColumnType("TEXT");
-            b.Property(x => x.CheckedOutAt).HasColumnName("checkedOutAt").HasColumnType("TEXT").HasConversion(v => Poly.Runtime.DateTimeInstant.ToUtc(v), v => Poly.Runtime.DateTimeInstant.ToUtc(v));
-            b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(v => Poly.Runtime.DateTimeInstant.ToUtc(v), v => Poly.Runtime.DateTimeInstant.ToUtc(v));
-            b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? (DateTime?)null : Poly.Runtime.DateTimeInstant.ToUtc(v.Value)), v => (v == null ? (DateTime?)null : Poly.Runtime.DateTimeInstant.ToUtc(v.Value)));
+            b.Property(x => x.CheckedOutAt).HasColumnName("checkedOutAt").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
+            b.Property(x => x.DueDate).HasColumnName("dueDate").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
+            b.Property(x => x.ReturnedAt).HasColumnName("returnedAt").HasColumnType("TEXT").HasConversion(v => (v == null ? (DateTime?)null : DateTimeInstant.ToUtc(v.Value)), v => (v == null ? (DateTime?)null : DateTimeInstant.ToUtc(v.Value)));
             b.Property(x => x.TimesRenewed).HasColumnName("timesRenewed").HasColumnType("INTEGER").HasDefaultValue(0L);
         });
         modelBuilder.Entity<Fine>(b => {
@@ -93,7 +94,7 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
             b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("INTEGER");
             b.Property(x => x.Reason).HasColumnName("reason").HasColumnType("TEXT").IsRequired();
-            b.Property(x => x.DateIssued).HasColumnName("dateIssued").HasColumnType("TEXT").HasConversion(v => Poly.Runtime.DateTimeInstant.ToUtc(v), v => Poly.Runtime.DateTimeInstant.ToUtc(v));
+            b.Property(x => x.DateIssued).HasColumnName("dateIssued").HasColumnType("TEXT").HasConversion(v => DateTimeInstant.ToUtc(v), v => DateTimeInstant.ToUtc(v));
             b.Property(x => x.Paid).HasColumnName("paid").HasColumnType("INTEGER");
         });
         modelBuilder.Entity<PremiumPatron>(b => {
@@ -121,8 +122,8 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
             {
                 continue;
             }
-            var touched = Poly.Runtime.ActionScope.PeekTouched(entry.Entity);
-            var @required = Poly.Runtime.ActionScope.RequiredCollections(entry.Entity);
+            var touched = ActionScope.PeekTouched(entry.Entity);
+            var @required = ActionScope.RequiredCollections(entry.Entity);
             if (entry.State != EntityState.Added)
             {
                 var requiredIndex = 0;
@@ -149,7 +150,7 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
                     requiredIndex = requiredIndex + 2;
                 }
             }
-            if (entry.State == EntityState.Modified || entry.State == EntityState.Unchanged && (entry.Entity == entity || touched))
+            if (entry.State == EntityState.Modified || entry.State == EntityState.Unchanged && touched || entry.Entity == entity && entry.State == EntityState.Unchanged)
             {
                 entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
             }
@@ -159,7 +160,7 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
     {
         foreach (var entry in this.ChangeTracker.Entries())
         {
-            Poly.Runtime.ActionScope.ConsumeTouched(entry.Entity);
+            ActionScope.ConsumeTouched(entry.Entity);
         }
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -206,7 +207,7 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
     }
     public bool Exists(string entity, string property, string value)
     {
-        if (this._pendingKeys.Contains(Poly.Runtime.KeyCodec.Canonical(entity, property, value)))
+        if (this._pendingKeys.Contains(KeyCodec.Canonical(entity, property, value)))
         {
             return true;
         }
@@ -236,13 +237,13 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
         }
         return false;
     }
-    public bool TryReserve(string entity, string property, string value) => this._pendingKeys.Add(Poly.Runtime.KeyCodec.Canonical(entity, property, value));
+    public bool TryReserve(string entity, string property, string value) => this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     public void Record(string entity, string property, string value)
     {
-        this._pendingKeys.Add(Poly.Runtime.KeyCodec.Canonical(entity, property, value));
+        this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     }
     public void Release(string entity, string property, string value)
     {
-        this._pendingKeys.Remove(Poly.Runtime.KeyCodec.Canonical(entity, property, value));
+        this._pendingKeys.Remove(KeyCodec.Canonical(entity, property, value));
     }
 }

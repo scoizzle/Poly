@@ -1,4 +1,5 @@
 using Poly.DomainModeling.Analysis;
+using Poly.Interpretation;
 using Poly.DomainModeling.Ontology;
 
 using SN = Poly.AbstractSyntax.Nodes;
@@ -135,7 +136,9 @@ public sealed partial class DomainExpressionLoweringPass {
                         [.. bodyLowered.Statements, new Assignment(sawItem, new Constant(true)), onItem],
                         bodyLowered.Variables)),
             ];
-            return new LoweredExpression(statements, [result, sawItem], new SN.And(sawItem, result));
+            var allValue = new SN.And(sawItem, result);
+            return ExtractOrInlineQuantifier(
+                statements, [result, sawItem], allValue, TypeReference.To(typeof(bool)), "All", relationshipName);
         }
 
         Node[] loopStatements = [
@@ -144,7 +147,31 @@ public sealed partial class DomainExpressionLoweringPass {
             new ForEachLoop(item, collection,
                 new Block([.. bodyLowered.Statements, onItem], bodyLowered.Variables)),
         ];
-        return new LoweredExpression(loopStatements, [result], result);
+        var countType = kind == QuantifierKind.Count
+            ? TypeReference.To(typeof(long))
+            : TypeReference.To(typeof(bool));
+        var hint = kind switch {
+            QuantifierKind.Any => "Any",
+            QuantifierKind.None => "None",
+            _ => "Count",
+        };
+        return ExtractOrInlineQuantifier(loopStatements, [result], result, countType, hint, relationshipName);
+    }
+
+    private static bool ContainsReturn(Node node) =>
+        node is Return || node.AnyChild(ContainsReturn);
+
+    private LoweredExpression ExtractOrInlineQuantifier(
+        IReadOnlyList<Node> statements, IReadOnlyList<Variable> variables, Node value, Node returnType,
+        string kind, string relationshipName) {
+        if (_context.QuantifierHelpers is not { } helpers || _currentSubject is not ThisReference
+            || statements.Any(ContainsReturn))
+            return new LoweredExpression(statements, variables, value);
+        var name = helpers.NextName(kind, relationshipName);
+        var body = new Block([.. statements, new Return(value)], variables);
+        helpers.Methods.Add(new MethodDefinitionNode(
+            name, returnType, Body: body, AccessModifier: Poly.Introspection.AccessModifier.Private));
+        return LoweredExpression.Of(new Invoke(new Member(new ThisReference(), name)));
     }
 
     /// <summary>

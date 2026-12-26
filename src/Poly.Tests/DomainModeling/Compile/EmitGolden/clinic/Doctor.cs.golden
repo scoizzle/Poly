@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Clinic;
 
-internal class Doctor : Poly.Runtime.IActionScoped
+internal class Doctor : IActionScoped
 {
     private Doctor() { }
     private Doctor(string name, string licenseNo, Clinic.Schedule? schedule)
@@ -20,22 +20,22 @@ internal class Doctor : Poly.Runtime.IActionScoped
     public Clinic.Schedule? Schedule { get; private set; }
     internal void AttachSchedule(Clinic.Schedule child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Schedule = child;
     }
     internal DomainResult StartShift()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfStartShift();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -43,7 +43,7 @@ internal class Doctor : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -51,7 +51,7 @@ internal class Doctor : Poly.Runtime.IActionScoped
     {
         if (this.Schedule == null)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'StartShift' requires a linked 'schedule' on entity 'Doctor'.", "Doctor.schedule"));
+            return DomainResult.Failure(DomainFailure.Required("'StartShift' requires a linked 'schedule' on entity 'Doctor'.", "Doctor.schedule"));
         }
         var __invoke0 = this.Schedule.Open();
         if (!__invoke0.IsSuccess)
@@ -60,9 +60,9 @@ internal class Doctor : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Doctor> Create(Poly.Runtime.IStoragePort db, string? name = default, string? licenseNo = default, Clinic.Schedule? schedule = default)
+    internal static DomainResult<Doctor> Create(IStoragePort db, string? name = default, string? licenseNo = default, Clinic.Schedule? schedule = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -71,7 +71,7 @@ internal class Doctor : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -79,45 +79,45 @@ internal class Doctor : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Doctor> __BodyOfCreate(string? name, string? licenseNo, Clinic.Schedule? schedule, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Doctor> __BodyOfCreate(string? name, string? licenseNo, Clinic.Schedule? schedule, IStoragePort db)
     {
         if (name == null)
         {
-            return DomainResult<Doctor>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Doctor.Name"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Required("'Name' is required.", "Doctor.Name"));
         }
         var __name = name;
-        if (__name.Length < 3L)
+        if (__name.Length < 3)
         {
-            return DomainResult<Doctor>.Failure(Poly.Runtime.DomainFailure.Length("'Name' must be at least 3 characters.", "Doctor.Name"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Length("'Name' must be at least 3 characters.", "Doctor.Name"));
         }
-        if (__name.Length > 60L)
+        if (__name.Length > 60)
         {
-            return DomainResult<Doctor>.Failure(Poly.Runtime.DomainFailure.Length("'Name' must be at most 60 characters.", "Doctor.Name"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Length("'Name' must be at most 60 characters.", "Doctor.Name"));
         }
         if (licenseNo == null)
         {
-            return DomainResult<Doctor>.Failure(Poly.Runtime.DomainFailure.Required("'LicenseNo' is required.", "Doctor.LicenseNo"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Required("'LicenseNo' is required.", "Doctor.LicenseNo"));
         }
         var __licenseNo = licenseNo;
         if (!System.Text.RegularExpressions.Regex.IsMatch(__licenseNo, "^MD-[0-9]{6}\\z"))
         {
-            return DomainResult<Doctor>.Failure(Poly.Runtime.DomainFailure.Pattern("'LicenseNo' does not match the required pattern.", "Doctor.LicenseNo"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Pattern("'LicenseNo' does not match the required pattern.", "Doctor.LicenseNo"));
         }
         if (schedule == null)
         {
-            return DomainResult<Doctor>.Failure(Poly.Runtime.DomainFailure.Required("'schedule' is required.", "Doctor.schedule"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Required("'schedule' is required.", "Doctor.schedule"));
         }
         var __schedule = schedule;
         if (Doctor.ExistsWithLicenseNo(db, __licenseNo))
         {
-            return DomainResult<Doctor>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'LicenseNo' value is already used on another 'Doctor'.", "Doctor.LicenseNo"));
+            return DomainResult<Doctor>.Failure(DomainFailure.Unique("Unique constraint violated: 'LicenseNo' value is already used on another 'Doctor'.", "Doctor.LicenseNo"));
         }
         var __created = new Doctor(__name, __licenseNo, __schedule);
-        Poly.Runtime.ActionScope.Create(__created, "Doctor");
+        ActionScope.Create(__created, "Doctor");
         db.Record("Doctor", "LicenseNo", __licenseNo);
         return DomainResult<Doctor>.Success(__created);
     }
@@ -131,7 +131,7 @@ internal class Doctor : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Doctor"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Doctor"));
     }
     public object __Snapshot()
     {
@@ -148,5 +148,5 @@ internal class Doctor : Poly.Runtime.IActionScoped
         this.LicenseNo = (string)__saved[1]!;
         this.Schedule = (Clinic.Schedule?)__saved[2];
     }
-    public static bool ExistsWithLicenseNo(Poly.Runtime.IStoragePort db, string licenseNo) => db.Exists("Doctor", "LicenseNo", licenseNo);
+    public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => db.Exists("Doctor", "LicenseNo", licenseNo);
 }

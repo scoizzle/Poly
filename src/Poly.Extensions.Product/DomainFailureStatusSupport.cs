@@ -18,7 +18,7 @@ internal static class DomainFailureStatusSupport {
     internal static CompilationUnitNode Unit() =>
         new([], "Poly.Runtime", [Definition()], null);
 
-    internal static string Source() => new CSharpWriter().Write(Unit());
+    internal static string Source() => new CSharpWriter(name => name, "Poly.Runtime").Write(Unit());
 
     private static TypeDefinitionNode Definition() {
         var kind = new Parameter("kind", SupportType("DomainFailureKind"));
@@ -37,6 +37,8 @@ internal static class DomainFailureStatusSupport {
             (FailureKind.Arithmetic, 400),
             (FailureKind.Argument, 400),
             (FailureKind.Constraint, 400),
+            (FailureKind.MissingHandler, 500),
+            (FailureKind.MissingTarget, 500),
         };
         var body = new List<Node>();
         foreach (var (failureKind, status) in arms) {

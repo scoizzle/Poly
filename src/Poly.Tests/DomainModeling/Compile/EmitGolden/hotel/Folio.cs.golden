@@ -12,7 +12,7 @@ internal enum FolioStage
     Settled = 1
 }
 
-internal class Folio : Poly.Runtime.IActionScoped
+internal class Folio : IActionScoped
 {
     private Folio() { }
     private Folio(decimal balance, Hotel.Reservation? reservation)
@@ -26,22 +26,22 @@ internal class Folio : Poly.Runtime.IActionScoped
     public FolioStage CurrentStage { get; private set; }
     internal void AttachReservation(Hotel.Reservation child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Reservation = child;
     }
     internal DomainResult PostRoomNight(decimal amount)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfPostRoomNight(amount);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -49,7 +49,7 @@ internal class Folio : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -57,39 +57,39 @@ internal class Folio : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != FolioStage.Open)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'PostRoomNight' requires stage 'Open' on entity 'Folio'.", "Folio.PostRoomNight", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'PostRoomNight' requires stage 'Open' on entity 'Folio'.", "Folio.PostRoomNight", "Open"));
         }
         var __arithLeft0 = this.Balance;
         var __arithRight1 = amount;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostRoomNight"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostRoomNight"));
         }
         var __assignValue2 = __arithLeft0 + __arithRight1;
         if (__assignValue2 < 0m)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
+            return DomainResult.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
         }
         if (__assignValue2 > 1000000m)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
+            return DomainResult.Failure(DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
         }
         this.Balance = __assignValue2;
         return DomainResult.Success();
     }
     internal DomainResult PostCharge(long amount)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfPostCharge(amount);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -97,7 +97,7 @@ internal class Folio : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -105,39 +105,39 @@ internal class Folio : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != FolioStage.Open)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'PostCharge' requires stage 'Open' on entity 'Folio'.", "Folio.PostCharge", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'PostCharge' requires stage 'Open' on entity 'Folio'.", "Folio.PostCharge", "Open"));
         }
         var __arithLeft0 = this.Balance;
         var __arithRight1 = amount;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostCharge"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Folio.PostCharge"));
         }
         var __assignValue2 = __arithLeft0 + __arithRight1;
         if (__assignValue2 < 0m)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
+            return DomainResult.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
         }
         if (__assignValue2 > 1000000m)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
+            return DomainResult.Failure(DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
         }
         this.Balance = __assignValue2;
         return DomainResult.Success();
     }
     internal DomainResult Settle()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfSettle();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -145,7 +145,7 @@ internal class Folio : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -153,17 +153,17 @@ internal class Folio : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != FolioStage.Open)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
         }
         {
             var policyResult = this.__ResultOfHasBalance();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Folio.Settle", "HasBalance"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Folio.Settle"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
+                return DomainResult.Failure(DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
             }
         }
         this.Balance = 0L;
@@ -172,17 +172,17 @@ internal class Folio : Poly.Runtime.IActionScoped
     }
     internal DomainResult CloseEmpty()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCloseEmpty();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -190,7 +190,7 @@ internal class Folio : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -198,17 +198,17 @@ internal class Folio : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != FolioStage.Open)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open"));
         }
         {
             var policyResult = this.__ResultOfIsSettled();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Folio.CloseEmpty", "IsSettled"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Folio.CloseEmpty"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));
+                return DomainResult.Failure(DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));
             }
         }
         this.CurrentStage = FolioStage.Settled;
@@ -228,7 +228,7 @@ internal class Folio : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Folio> Create(decimal? balance = default, Hotel.Reservation? reservation = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -237,7 +237,7 @@ internal class Folio : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -245,7 +245,7 @@ internal class Folio : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -254,19 +254,19 @@ internal class Folio : Poly.Runtime.IActionScoped
         var __balance = (balance == null ? 0m : (decimal)balance);
         if (__balance < 0m)
         {
-            return DomainResult<Folio>.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
+            return DomainResult<Folio>.Failure(DomainFailure.Range("'Balance' must be >= 0.", "Folio.Balance"));
         }
         if (__balance > 1000000m)
         {
-            return DomainResult<Folio>.Failure(Poly.Runtime.DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
+            return DomainResult<Folio>.Failure(DomainFailure.Range("'Balance' must be <= 1000000.", "Folio.Balance"));
         }
         if (reservation == null)
         {
-            return DomainResult<Folio>.Failure(Poly.Runtime.DomainFailure.Required("'reservation' is required.", "Folio.reservation"));
+            return DomainResult<Folio>.Failure(DomainFailure.Required("'reservation' is required.", "Folio.reservation"));
         }
         var __reservation = reservation;
         var __created = new Folio(__balance, __reservation);
-        Poly.Runtime.ActionScope.Create(__created, "Folio");
+        ActionScope.Create(__created, "Folio");
         if (reservation != null)
         {
             reservation.AttachFolio(__created);

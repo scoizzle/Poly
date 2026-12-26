@@ -13,7 +13,7 @@ internal enum SectionStage
     Closed = 1
 }
 
-internal class Section : Poly.Runtime.IActionScoped
+internal class Section : IActionScoped
 {
     private List<Enrollment> _enrollments = new List<Enrollment>();
     private List<WaitOffer> _waitlist = new List<WaitOffer>();
@@ -57,17 +57,17 @@ internal class Section : Poly.Runtime.IActionScoped
     public SectionStage CurrentStage { get; private set; }
     internal void AttachCourse(University.Course child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Course = child;
     }
     internal void AttachInstructor(University.Instructor child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Instructor = child;
     }
     internal DomainResult AttachEnrollments(Enrollment child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._enrollments.Add(child);
         child.AttachSection(this);
         child.RegisterSectionEnrollmentsRegisteredSubscriber(this);
@@ -76,17 +76,17 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult<WaitOffer> CreateWaitlist(Student? student = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateWaitlist(student);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -94,7 +94,7 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -110,7 +110,7 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachWaitlist(WaitOffer child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._waitlist.Add(child);
         child.AttachSection(this);
         child.RegisterSectionWaitlistOfferedSubscriber(this);
@@ -119,17 +119,17 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult Close()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfClose();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -137,7 +137,7 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -145,17 +145,17 @@ internal class Section : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != SectionStage.Open)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Section'.", "Section.Close", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Section'.", "Section.Close", "Open"));
         }
         {
             var policyResult = this.__ResultOfHasInstructor();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Section.Close", "HasInstructor"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Section.Close"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Close' blocked by policy 'HasInstructor'.", "Section.Close", "HasInstructor"));
+                return DomainResult.Failure(DomainFailure.Policy("'Close' blocked by policy 'HasInstructor'.", "Section.Close", "HasInstructor"));
             }
         }
         this.CurrentStage = SectionStage.Closed;
@@ -163,17 +163,17 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult<WaitOffer> Queue(Student who)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfQueue(who);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -181,7 +181,7 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -189,7 +189,7 @@ internal class Section : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != SectionStage.Open)
         {
-            return DomainResult<WaitOffer>.Failure(Poly.Runtime.DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open"));
+            return DomainResult<WaitOffer>.Failure(DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open"));
         }
         var __create0 = this.CreateWaitlist(who);
         if (!__create0.IsSuccess)
@@ -201,17 +201,17 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult StaffLeave()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfStaffLeave();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -219,7 +219,7 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -227,22 +227,22 @@ internal class Section : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != SectionStage.Open)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'StaffLeave' requires stage 'Open' on entity 'Section'.", "Section.StaffLeave", "Open"));
+            return DomainResult.Failure(DomainFailure.Stage("'StaffLeave' requires stage 'Open' on entity 'Section'.", "Section.StaffLeave", "Open"));
         }
         {
             var policyResult = this.__ResultOfHasInstructor();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Section.StaffLeave", "HasInstructor"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Section.StaffLeave"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor"));
+                return DomainResult.Failure(DomainFailure.Policy("'StaffLeave' blocked by policy 'HasInstructor'.", "Section.StaffLeave", "HasInstructor"));
             }
         }
         if (this.Instructor == null)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'StaffLeave' requires a linked 'instructor' on entity 'Section'.", "Section.instructor"));
+            return DomainResult.Failure(DomainFailure.Required("'StaffLeave' requires a linked 'instructor' on entity 'Section'.", "Section.instructor"));
         }
         var __invoke0 = this.Instructor.GoOnLeave();
         if (!__invoke0.IsSuccess)
@@ -253,17 +253,17 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult Reopen()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReopen();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -271,7 +271,7 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -279,7 +279,7 @@ internal class Section : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != SectionStage.Closed)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Section'.", "Section.Reopen", "Closed"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Section'.", "Section.Reopen", "Closed"));
         }
         this.CurrentStage = SectionStage.Open;
         return DomainResult.Success();
@@ -298,7 +298,7 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult<bool> __ResultOfHasWaiters()
     {
-        Poly.Runtime.ActionScope.RequireCollection(this, "Waitlist", this.Waitlist.Count);
+        ActionScope.RequireCollection(this, "Waitlist", this.Waitlist.Count);
         return DomainResult<bool>.Success(this.Waitlist.Count > 0);
     }
     public bool HasWaiters()
@@ -308,24 +308,24 @@ internal class Section : Poly.Runtime.IActionScoped
     }
     internal DomainResult WhenEachEnrollmentRegistered()
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.SeatsTaken;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Section"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Section"));
         }
         this.SeatsTaken = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult WhenEachEnrollmentDropped()
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.SeatsTaken;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Section"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Section"));
         }
         this.SeatsTaken = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
@@ -344,12 +344,12 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         var __arithLeft0 = this.OfferedSeats;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Section"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Section"));
         }
         this.OfferedSeats = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
@@ -373,13 +373,13 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.WaitCleared = 1L;
         return DomainResult.Success();
     }
     internal static DomainResult<Section> Create(long? cap = default, long? seatsTaken = default, Term? offeringTerm = default, University.Course? course = default, University.Instructor? instructor = default, IEnumerable<Enrollment>? enrollments = default, IEnumerable<WaitOffer>? waitlist = default, long? offeredSeats = default, long? waitCleared = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -388,7 +388,7 @@ internal class Section : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -396,7 +396,7 @@ internal class Section : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -404,30 +404,30 @@ internal class Section : Poly.Runtime.IActionScoped
     {
         if (cap == null)
         {
-            return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Required("'Cap' is required.", "Section.Cap"));
+            return DomainResult<Section>.Failure(DomainFailure.Required("'Cap' is required.", "Section.Cap"));
         }
         var __cap = (long)cap;
         if (__cap < 1L)
         {
-            return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Range("'Cap' must be >= 1.", "Section.Cap"));
+            return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be >= 1.", "Section.Cap"));
         }
         if (__cap > 200L)
         {
-            return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Range("'Cap' must be <= 200.", "Section.Cap"));
+            return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be <= 200.", "Section.Cap"));
         }
         var __seatsTaken = (seatsTaken == null ? 0L : (long)seatsTaken);
         if (offeringTerm == null)
         {
-            return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Required("'OfferingTerm' is required.", "Section.OfferingTerm"));
+            return DomainResult<Section>.Failure(DomainFailure.Required("'OfferingTerm' is required.", "Section.OfferingTerm"));
         }
         var __offeringTerm = (Term)offeringTerm;
         if (__offeringTerm != Term.Fall && __offeringTerm != Term.Spring && __offeringTerm != Term.Summer)
         {
-            return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __offeringTerm, "' is not a valid member of Term for property 'OfferingTerm'."), "Section.OfferingTerm"));
+            return DomainResult<Section>.Failure(DomainFailure.Enum(string.Concat("'", __offeringTerm, "' is not a valid member of Term for property 'OfferingTerm'."), "Section.OfferingTerm"));
         }
         if (course == null)
         {
-            return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Required("'course' is required.", "Section.course"));
+            return DomainResult<Section>.Failure(DomainFailure.Required("'course' is required.", "Section.course"));
         }
         var __course = course;
         if (enrollments != null)
@@ -436,7 +436,7 @@ internal class Section : Poly.Runtime.IActionScoped
             {
                 if (__enrollmentsElement == null)
                 {
-                    return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Required("'enrollments' contains a null element.", "Section.enrollments"));
+                    return DomainResult<Section>.Failure(DomainFailure.Required("'enrollments' contains a null element.", "Section.enrollments"));
                 }
             }
         }
@@ -446,14 +446,14 @@ internal class Section : Poly.Runtime.IActionScoped
             {
                 if (__waitlistElement == null)
                 {
-                    return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Required("'waitlist' contains a null element.", "Section.waitlist"));
+                    return DomainResult<Section>.Failure(DomainFailure.Required("'waitlist' contains a null element.", "Section.waitlist"));
                 }
             }
         }
         var __offeredSeats = (offeredSeats == null ? 0L : (long)offeredSeats);
         var __waitCleared = (waitCleared == null ? 0L : (long)waitCleared);
         var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, enrollments, waitlist, __offeredSeats, __waitCleared);
-        Poly.Runtime.ActionScope.Create(__created, "Section");
+        ActionScope.Create(__created, "Section");
         __created.InitializeSubscriptions();
         if (enrollments != null)
         {
@@ -461,7 +461,7 @@ internal class Section : Poly.Runtime.IActionScoped
             {
                 if (__child.Section != null && __child.Section != __created)
                 {
-                    return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'enrollments': the child's 'section' is already set to another owner.", "Section.enrollments"));
+                    return DomainResult<Section>.Failure(DomainFailure.Link("Cannot add a link on 'enrollments': the child's 'section' is already set to another owner.", "Section.enrollments"));
                 }
                 __child.AttachSection(__created);
             }
@@ -472,7 +472,7 @@ internal class Section : Poly.Runtime.IActionScoped
             {
                 if (__child.Section != null && __child.Section != __created)
                 {
-                    return DomainResult<Section>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'waitlist': the child's 'section' is already set to another owner.", "Section.waitlist"));
+                    return DomainResult<Section>.Failure(DomainFailure.Link("Cannot add a link on 'waitlist': the child's 'section' is already set to another owner.", "Section.waitlist"));
                 }
                 __child.AttachSection(__created);
             }

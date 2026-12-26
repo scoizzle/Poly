@@ -38,6 +38,7 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
     private string? _sourceStageName;
     private readonly string? _lifecyclePropertyName;
     private readonly string? _lifecycleEnumTypeName;
+    private readonly IReadOnlySet<string>? _lifecycleAssignedStages;
     private readonly LoweringContext _context;
     /// <summary>Entity has entry/exit transitions: emit the shared loop-guard Note.</summary>
     private readonly bool _emitAutomaticStageGuard;
@@ -81,6 +82,7 @@ public sealed partial class EffectLoweringPass : EffectDispatch<Node> {
         _sourceStageName = context.SourceStageName;
         _lifecyclePropertyName = context.LifecyclePropertyName;
         _lifecycleEnumTypeName = context.LifecycleEnumTypeName;
+        _lifecycleAssignedStages = context.LifecycleAssignedStages;
         _emitAutomaticStageGuard = EffectHelpers.HasAutomaticTransitions(entity);
         IReadOnlyDictionary<string, Node>? parameters = context.Parameters;
         if (context.ActionParameterNames is { Count: > 0 }) {

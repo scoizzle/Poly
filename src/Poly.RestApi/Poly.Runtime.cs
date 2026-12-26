@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using Poly.Runtime;
 
 namespace Poly.Runtime;
 
@@ -24,7 +23,9 @@ public enum DomainFailureKind
     Argument = 10,
     Cascade = 11,
     Conflict = 12,
-    Constraint = 13
+    Constraint = 13,
+    MissingHandler = 14,
+    MissingTarget = 15
 }
 
 public interface IDomainResult
@@ -33,13 +34,13 @@ public interface IDomainResult
     {
         get => this.Error == null;
     }
-    public Poly.Runtime.DomainFailure? Error { get; }
+    public DomainFailure? Error { get; }
     public string? ErrorMessage { get; }
 }
 
 public sealed record DomainFailure
 {
-    private DomainFailure(Poly.Runtime.DomainFailureKind kind, string message, string? elementPath, string? guard)
+    private DomainFailure(DomainFailureKind kind, string message, string? elementPath, string? guard)
     {
         this.Kind = kind;
         ArgumentNullException.ThrowIfNull(message, nameof(message));
@@ -47,39 +48,49 @@ public sealed record DomainFailure
         this.ElementPath = (elementPath == null || elementPath.Length == 0 ? null : elementPath);
         this.Guard = guard;
     }
-    public Poly.Runtime.DomainFailureKind Kind { get; }
+    public DomainFailureKind Kind { get; }
     public string Message { get; }
     public string? ElementPath { get; }
     public string? Guard { get; }
-    public static Poly.Runtime.DomainFailure Required(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Required, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Range(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Range, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Length(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Length, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Pattern(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Pattern, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Enum(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Enum, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Unique(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Unique, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Stage(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Stage, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Policy(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Policy, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Link(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Link, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Arithmetic(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Arithmetic, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Argument(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Argument, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Cascade(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Cascade, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Conflict(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Conflict, message, elementPath, guard);
-    public static Poly.Runtime.DomainFailure Constraint(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Constraint, message, elementPath, guard);
-    public Poly.Runtime.DomainFailure At(string elementPath)
+    public static DomainFailure Required(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Required, message, elementPath, guard);
+    public static DomainFailure Range(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Range, message, elementPath, guard);
+    public static DomainFailure Length(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Length, message, elementPath, guard);
+    public static DomainFailure Pattern(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Pattern, message, elementPath, guard);
+    public static DomainFailure Enum(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Enum, message, elementPath, guard);
+    public static DomainFailure Unique(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Unique, message, elementPath, guard);
+    public static DomainFailure Stage(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Stage, message, elementPath, guard);
+    public static DomainFailure Policy(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Policy, message, elementPath, guard);
+    public static DomainFailure Link(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Link, message, elementPath, guard);
+    public static DomainFailure Arithmetic(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Arithmetic, message, elementPath, guard);
+    public static DomainFailure Argument(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Argument, message, elementPath, guard);
+    public static DomainFailure Cascade(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Cascade, message, elementPath, guard);
+    public static DomainFailure Conflict(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Conflict, message, elementPath, guard);
+    public static DomainFailure Constraint(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.Constraint, message, elementPath, guard);
+    public static DomainFailure MissingHandler(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.MissingHandler, message, elementPath, guard);
+    public static DomainFailure MissingTarget(string message, string? elementPath = null, string? guard = null) => new DomainFailure(DomainFailureKind.MissingTarget, message, elementPath, guard);
+    public DomainFailure At(string elementPath)
     {
         if (elementPath == null || elementPath.Length == 0)
         {
             throw new System.ArgumentException("An element path segment is required.", "elementPath");
         }
         var path = (string)(this.ElementPath == null || this.ElementPath.Length == 0 ? elementPath : elementPath + "." + this.ElementPath);
-        return new Poly.Runtime.DomainFailure(this.Kind, this.Message, path, this.Guard);
+        return new DomainFailure(this.Kind, this.Message, path, this.Guard);
+    }
+    public DomainFailure WithPath(string elementPath)
+    {
+        if (elementPath == null || elementPath.Length == 0)
+        {
+            throw new System.ArgumentException("An element path segment is required.", "elementPath");
+        }
+        return new DomainFailure(this.Kind, this.Message, elementPath, this.Guard);
     }
     public string Render() => this.Message;
 }
 
-public sealed record DomainResult : Poly.Runtime.IDomainResult
+public sealed record DomainResult : IDomainResult
 {
-    private DomainResult(Poly.Runtime.DomainFailure? error)
+    private DomainResult(DomainFailure? error)
     {
         this.Error = error;
     }
@@ -87,28 +98,28 @@ public sealed record DomainResult : Poly.Runtime.IDomainResult
     {
         get => this.Error == null;
     }
-    public Poly.Runtime.DomainFailure? Error { get; }
+    public DomainFailure? Error { get; }
     public string? ErrorMessage
     {
         get => (this.Error != null ? this.Error.Render() : null);
     }
-    public static Poly.Runtime.DomainResult Success() => new Poly.Runtime.DomainResult((Poly.Runtime.DomainFailure?)null);
-    public static Poly.Runtime.DomainResult Failure(Poly.Runtime.DomainFailure error)
+    public static DomainResult Success() => new DomainResult((DomainFailure?)null);
+    public static DomainResult Failure(DomainFailure error)
     {
         ArgumentNullException.ThrowIfNull(error, nameof(error));
-        return new Poly.Runtime.DomainResult(error);
+        return new DomainResult(error);
     }
-    public static Poly.Runtime.DomainResult Failure(string message)
+    public static DomainResult Failure(string message)
     {
         ArgumentNullException.ThrowIfNull(message, nameof(message));
-        return new Poly.Runtime.DomainResult(Poly.Runtime.DomainFailure.Constraint(message));
+        return new DomainResult(DomainFailure.Constraint(message));
     }
 }
 
-public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
+public sealed record DomainResult<T> : IDomainResult
 {
     private readonly T _value = default(T)!;
-    private DomainResult(T value, Poly.Runtime.DomainFailure? error)
+    private DomainResult(T value, DomainFailure? error)
     {
         this._value = value;
         this.Error = error;
@@ -117,7 +128,7 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
     {
         get => this.Error == null;
     }
-    public Poly.Runtime.DomainFailure? Error { get; }
+    public DomainFailure? Error { get; }
     public string? ErrorMessage
     {
         get => (this.Error != null ? this.Error.Render() : null);
@@ -126,16 +137,16 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
     {
         get => (this.IsSuccess ? this._value : throw new System.InvalidOperationException("A failed DomainResult has no Value."));
     }
-    public static Poly.Runtime.DomainResult<T> Success(T value) => new Poly.Runtime.DomainResult<T>(value, (Poly.Runtime.DomainFailure?)null);
-    public static Poly.Runtime.DomainResult<T> Failure(Poly.Runtime.DomainFailure error)
+    public static DomainResult<T> Success(T value) => new DomainResult<T>(value, (DomainFailure?)null);
+    public static DomainResult<T> Failure(DomainFailure error)
     {
         ArgumentNullException.ThrowIfNull(error, nameof(error));
-        return new Poly.Runtime.DomainResult<T>(default(T)!, error);
+        return new DomainResult<T>(default(T)!, error);
     }
-    public static Poly.Runtime.DomainResult<T> Failure(string message)
+    public static DomainResult<T> Failure(string message)
     {
         ArgumentNullException.ThrowIfNull(message, nameof(message));
-        return new Poly.Runtime.DomainResult<T>(default(T)!, Poly.Runtime.DomainFailure.Constraint(message));
+        return new DomainResult<T>(default(T)!, DomainFailure.Constraint(message));
     }
     public bool TryGetValue([MaybeNullWhen(false)] out T value)
     {
@@ -165,51 +176,51 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
 public static class ActionScope
 {
     private static readonly object Gate = new object();
-    private static readonly System.Threading.AsyncLocal<Poly.Runtime.Frame?> Ambient = new System.Threading.AsyncLocal<Poly.Runtime.Frame?>();
+    private static readonly System.Threading.AsyncLocal<Frame?> Ambient = new System.Threading.AsyncLocal<Frame?>();
     private static readonly object TouchMarker = new object();
     private static readonly object ConsumedMarker = new object();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingTouched = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, List<object>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, List<object>>();
-    static public IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstances
+    static public IReadOnlyList<CreatedInstance> CreatedInstances
     {
-        get => Poly.Runtime.ActionScope.CreatedInstancesCore();
+        get => ActionScope.CreatedInstancesCore();
     }
     static public bool HasOpenScope
     {
-        get => Poly.Runtime.ActionScope.HasOpenScopeCore();
+        get => ActionScope.HasOpenScopeCore();
     }
-    public static Poly.Runtime.ActionScopeToken Begin()
+    public static ActionScopeToken Begin()
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
-            var ambient = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
-            if (ambient != null && ambient.State == Poly.Runtime.Frame.StateRolledBack)
+            var ambient = (Frame?)ActionScope.Ambient.Value;
+            if (ambient != null && ambient.State == Frame.StateRolledBack)
             {
                 throw new System.InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
             }
-            if (ambient == null || ambient.State != Poly.Runtime.Frame.StateOpen)
+            if (ambient == null || ambient.State != Frame.StateOpen)
             {
-                var frame = (Poly.Runtime.Frame)new Poly.Runtime.Frame();
-                Poly.Runtime.ActionScope.Ambient.Value = frame;
-                return new Poly.Runtime.ActionScopeToken(frame, 0);
+                var frame = (Frame)new Frame();
+                ActionScope.Ambient.Value = frame;
+                return new ActionScopeToken(frame, 0);
             }
             var scopeId = (int)ambient.NextScopeId;
             ambient.NextScopeId = scopeId + 1;
             ambient.OpenScopes.Add(scopeId);
-            return new Poly.Runtime.ActionScopeToken(ambient, scopeId);
+            return new ActionScopeToken(ambient, scopeId);
         }
     }
     public static void Touch(object instance)
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
             ArgumentNullException.ThrowIfNull(instance, nameof(instance));
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            var frame = (Frame?)ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
-            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame.State != Frame.StateOpen)
             {
                 throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -217,7 +228,7 @@ public static class ActionScope
             {
                 return;
             }
-            if (instance is Poly.Runtime.IActionScoped @scoped)
+            if (instance is IActionScoped @scoped)
             {
                 var snapshot = (object)@scoped.__Snapshot();
                 frame.TouchedSet.Add(instance);
@@ -226,22 +237,22 @@ public static class ActionScope
             }
             else
             {
-                throw new System.ArgumentException("ActionScope.Touch cannot snapshot " + instance.GetType().FullName + ": an entity must implement Poly.Runtime.IActionScoped." + "", "instance");
+                throw new System.ArgumentException("ActionScope.Touch cannot snapshot " + instance.GetType().FullName + ": an entity must implement Poly.Runtime.IActionScoped.", "instance");
             }
         }
     }
     public static void RequireCollection(object instance, string navigation, int count)
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
             ArgumentNullException.ThrowIfNull(instance, nameof(instance));
             ArgumentNullException.ThrowIfNull(navigation, nameof(navigation));
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            var frame = (Frame?)ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
-            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame.State != Frame.StateOpen)
             {
                 throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -252,28 +263,28 @@ public static class ActionScope
     }
     public static bool PeekTouched(object instance)
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
             if (instance == null)
             {
                 return false;
             }
-            if (!Poly.Runtime.ActionScope.PendingTouched.TryGetValue(instance, out var marker))
+            if (!ActionScope.PendingTouched.TryGetValue(instance, out var marker))
             {
                 return false;
             }
-            return marker == Poly.Runtime.ActionScope.TouchMarker;
+            return marker == ActionScope.TouchMarker;
         }
     }
     public static IReadOnlyList<object> RequiredCollections(object instance)
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
             if (instance == null)
             {
                 return (IReadOnlyList<object>)new List<object>();
             }
-            if (Poly.Runtime.ActionScope.PendingRequired.TryGetValue(instance, out var list))
+            if (ActionScope.PendingRequired.TryGetValue(instance, out var list))
             {
                 return (IReadOnlyList<object>)list;
             }
@@ -282,50 +293,50 @@ public static class ActionScope
     }
     public static bool ConsumeTouched(object instance)
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
             if (instance == null)
             {
                 return false;
             }
             var touched = false;
-            if (Poly.Runtime.ActionScope.PendingTouched.TryGetValue(instance, out var marker))
+            if (ActionScope.PendingTouched.TryGetValue(instance, out var marker))
             {
-                touched = marker == Poly.Runtime.ActionScope.TouchMarker;
+                touched = marker == ActionScope.TouchMarker;
             }
-            Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(instance, Poly.Runtime.ActionScope.ConsumedMarker);
-            Poly.Runtime.ActionScope.PendingRequired.AddOrUpdate(instance, new List<object>());
+            ActionScope.PendingTouched.AddOrUpdate(instance, ActionScope.ConsumedMarker);
+            ActionScope.PendingRequired.AddOrUpdate(instance, new List<object>());
             return touched;
         }
     }
     public static void Create(object instance, string entity)
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
             ArgumentNullException.ThrowIfNull(instance, nameof(instance));
             ArgumentNullException.ThrowIfNull(entity, nameof(entity));
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            var frame = (Frame?)ActionScope.Ambient.Value;
             if (frame == null)
             {
                 return;
             }
-            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame.State != Frame.StateOpen)
             {
                 throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
-            frame.Created.Add(new Poly.Runtime.CreatedInstance(instance, entity));
+            frame.Created.Add(new CreatedInstance(instance, entity));
         }
     }
-    public static void Commit(Poly.Runtime.ActionScopeToken token)
+    public static void Commit(ActionScopeToken token)
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
-            var frame = (Poly.Runtime.Frame)Poly.Runtime.ActionScope.Resolve(token);
-            if (frame.State == Poly.Runtime.Frame.StateCommitted)
+            var frame = (Frame)ActionScope.Resolve(token);
+            if (frame.State == Frame.StateCommitted)
             {
                 throw new System.InvalidOperationException("The action scope is already committed.");
             }
-            if (frame.State == Poly.Runtime.Frame.StateRolledBack)
+            if (frame.State == Frame.StateRolledBack)
             {
                 throw new System.InvalidOperationException("The action scope was rolled back; it cannot be committed.");
             }
@@ -343,27 +354,27 @@ public static class ActionScope
             }
             foreach (var touched in frame.Touched)
             {
-                Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(touched, Poly.Runtime.ActionScope.TouchMarker);
+                ActionScope.PendingTouched.AddOrUpdate(touched, ActionScope.TouchMarker);
             }
-            Poly.Runtime.ActionScope.MarkRequired(frame);
-            frame.State = Poly.Runtime.Frame.StateCommitted;
-            Poly.Runtime.ActionScope.Close(frame);
+            ActionScope.MarkRequired(frame);
+            frame.State = Frame.StateCommitted;
+            ActionScope.Close(frame);
         }
     }
-    public static void Rollback(Poly.Runtime.ActionScopeToken token)
+    public static void Rollback(ActionScopeToken token)
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
-            var frame = (Poly.Runtime.Frame)Poly.Runtime.ActionScope.Resolve(token);
-            if (frame.State == Poly.Runtime.Frame.StateRolledBack)
+            var frame = (Frame)ActionScope.Resolve(token);
+            if (frame.State == Frame.StateRolledBack)
             {
                 if (token.ScopeId == 0)
                 {
-                    Poly.Runtime.ActionScope.Close(frame);
+                    ActionScope.Close(frame);
                 }
                 return;
             }
-            if (frame.State == Poly.Runtime.Frame.StateCommitted)
+            if (frame.State == Frame.StateCommitted)
             {
                 throw new System.InvalidOperationException("The action scope was committed; it cannot be rolled back.");
             }
@@ -373,7 +384,7 @@ public static class ActionScope
             {
                 try
                 {
-                    Poly.Runtime.ActionScope.Restore(frame.Touched[i], frame.Snapshots[i]);
+                    ActionScope.Restore(frame.Touched[i], frame.Snapshots[i]);
                 }
                 catch (System.Exception exception)
                 {
@@ -381,7 +392,7 @@ public static class ActionScope
                 }
                 i = i - 1;
             }
-            frame.State = Poly.Runtime.Frame.StateRolledBack;
+            frame.State = Frame.StateRolledBack;
             frame.Touched.Clear();
             frame.Snapshots.Clear();
             frame.TouchedSet.Clear();
@@ -391,7 +402,7 @@ public static class ActionScope
             frame.RequiredCounts.Clear();
             if (token.ScopeId == 0)
             {
-                Poly.Runtime.ActionScope.Close(frame);
+                ActionScope.Close(frame);
             }
             if (errors.Count > 0)
             {
@@ -399,7 +410,7 @@ public static class ActionScope
             }
         }
     }
-    private static Poly.Runtime.Frame Resolve(Poly.Runtime.ActionScopeToken token)
+    private static Frame Resolve(ActionScopeToken token)
     {
         if (token == null || token.Frame == null)
         {
@@ -407,50 +418,50 @@ public static class ActionScope
         }
         return token.Frame!;
     }
-    private static void Close(Poly.Runtime.Frame frame)
+    private static void Close(Frame frame)
     {
         frame.OpenScopes.Clear();
-        if (object.ReferenceEquals(Poly.Runtime.ActionScope.Ambient.Value, frame))
+        if (object.ReferenceEquals(ActionScope.Ambient.Value, frame))
         {
-            Poly.Runtime.ActionScope.Ambient.Value = null;
+            ActionScope.Ambient.Value = null;
         }
     }
     private static void Restore(object instance, object snapshot)
     {
-        if (instance is Poly.Runtime.IActionScoped @scoped)
+        if (instance is IActionScoped @scoped)
         {
             @scoped.__Restore(snapshot);
             return;
         }
         throw new System.InvalidOperationException("ActionScope cannot restore " + instance.GetType().FullName);
     }
-    private static IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstancesCore()
+    private static IReadOnlyList<CreatedInstance> CreatedInstancesCore()
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
-            if (frame == null || frame.State != Poly.Runtime.Frame.StateOpen)
+            var frame = (Frame?)ActionScope.Ambient.Value;
+            if (frame == null || frame.State != Frame.StateOpen)
             {
-                return new List<Poly.Runtime.CreatedInstance>();
+                return new List<CreatedInstance>();
             }
-            return new List<Poly.Runtime.CreatedInstance>(frame.Created);
+            return new List<CreatedInstance>(frame.Created);
         }
     }
     private static bool HasOpenScopeCore()
     {
-        lock (Poly.Runtime.ActionScope.Gate)
+        lock (ActionScope.Gate)
         {
-            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
-            return frame != null && frame.State == Poly.Runtime.Frame.StateOpen;
+            var frame = (Frame?)ActionScope.Ambient.Value;
+            return frame != null && frame.State == Frame.StateOpen;
         }
     }
-    private static void MarkRequired(Poly.Runtime.Frame frame)
+    private static void MarkRequired(Frame frame)
     {
         var requiredIndex = (int)0;
         while (requiredIndex < frame.RequiredInstances.Count)
         {
-            Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
-            Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCounts[requiredIndex]);
+            ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
+            ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCounts[requiredIndex]);
             requiredIndex = requiredIndex + 1;
         }
     }
@@ -493,7 +504,7 @@ internal sealed class Frame
         this.TouchedSet = new HashSet<object>(ReferenceEqualityComparer.Instance);
         this.Touched = new List<object>();
         this.Snapshots = new List<object>();
-        this.Created = new List<Poly.Runtime.CreatedInstance>();
+        this.Created = new List<CreatedInstance>();
         this.RequiredInstances = new List<object>();
         this.RequiredCollections = new List<object>();
         this.RequiredCounts = new List<object>();
@@ -506,7 +517,7 @@ internal sealed class Frame
     internal HashSet<object> TouchedSet { get; }
     internal List<object> Touched { get; }
     internal List<object> Snapshots { get; }
-    internal List<Poly.Runtime.CreatedInstance> Created { get; }
+    internal List<CreatedInstance> Created { get; }
     internal List<object> RequiredInstances { get; }
     internal List<object> RequiredCollections { get; }
     internal List<object> RequiredCounts { get; }
@@ -528,11 +539,11 @@ public static class KeyCodec
         var builder = new System.Text.StringBuilder();
         foreach (var part in parts)
         {
-            Poly.Runtime.KeyCodec.AppendPart(builder, part);
+            KeyCodec.AppendPart(builder, part);
         }
         return builder.ToString();
     }
-    public static string Canonical(string entity, string property, string value) => Poly.Runtime.KeyCodec.Canonical((object?)entity, property, value);
+    public static string Canonical(string entity, string property, string value) => KeyCodec.Canonical((object?)entity, property, value);
     private static void AppendPart(System.Text.StringBuilder builder, object? part)
     {
         if (part == null)
@@ -540,7 +551,7 @@ public static class KeyCodec
             builder.Append('~');
             return;
         }
-        var text = (string)Poly.Runtime.KeyCodec.Text(part);
+        var text = (string)KeyCodec.Text(part);
         builder.Append(text.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
         builder.Append(':');
         builder.Append(text);
@@ -567,7 +578,7 @@ public static class KeyCodec
     }
 }
 
-public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
+public sealed class InMemoryStoragePort : IStoragePort
 {
     private readonly object _gate;
     private readonly HashSet<string> _keys;
@@ -580,28 +591,28 @@ public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
     {
         lock (this._gate)
         {
-            return this._keys.Contains(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
+            return this._keys.Contains(InMemoryStoragePort.Key(entity, property, value));
         }
     }
     public bool TryReserve(string entity, string property, string value)
     {
         lock (this._gate)
         {
-            return this._keys.Add(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
+            return this._keys.Add(InMemoryStoragePort.Key(entity, property, value));
         }
     }
     public void Release(string entity, string property, string value)
     {
         lock (this._gate)
         {
-            this._keys.Remove(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
+            this._keys.Remove(InMemoryStoragePort.Key(entity, property, value));
         }
     }
     public void Record(string entity, string property, string value)
     {
         lock (this._gate)
         {
-            this._keys.Add(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
+            this._keys.Add(InMemoryStoragePort.Key(entity, property, value));
         }
     }
     private static string Key(string entity, string property, string value)
@@ -609,14 +620,14 @@ public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
         ArgumentNullException.ThrowIfNull(entity, nameof(entity));
         ArgumentNullException.ThrowIfNull(property, nameof(property));
         ArgumentNullException.ThrowIfNull(value, nameof(value));
-        return Poly.Runtime.KeyCodec.Canonical(entity, property, value);
+        return KeyCodec.Canonical(entity, property, value);
     }
 }
 
 public static class ArithmeticOverflow
 {
-    public static bool AddOverflows(long left, long right) => right > 0L && left > 9223372036854775807L - right || right < 0L && left < long.MinValue - right;
-    public static bool SubtractOverflows(long left, long right) => right > 0L && left < long.MinValue + right || right < 0L && left > 9223372036854775807L + right;
+    public static bool AddOverflows(long left, long right) => right > 0L && left > long.MaxValue - right || right < 0L && left < long.MinValue - right;
+    public static bool SubtractOverflows(long left, long right) => right > 0L && left < long.MinValue + right || right < 0L && left > long.MaxValue + right;
     public static bool MultiplyOverflows(long left, long right)
     {
         if (left == 0L || right == 0L)
@@ -633,22 +644,21 @@ public static class ArithmeticOverflow
         }
         if (right > 0L)
         {
-            return left > 9223372036854775807L / right || left < long.MinValue / right;
+            return left > long.MaxValue / right || left < long.MinValue / right;
         }
-        else
         {
-            return left > long.MinValue / right || left < 9223372036854775807L / right;
+            return left > long.MinValue / right || left < long.MaxValue / right;
         }
     }
     public static bool NegateOverflows(long value) => value == long.MinValue;
-    public static bool AddOverflows(decimal left, decimal right) => right > 0m && left > 79228162514264337593543950335m - right || right < 0m && left < -79228162514264337593543950335m - right;
-    public static bool SubtractOverflows(decimal left, decimal right) => right > 0m && left < -79228162514264337593543950335m + right || right < 0m && left > 79228162514264337593543950335m + right;
+    public static bool AddOverflows(decimal left, decimal right) => right > 0m && left > decimal.MaxValue - right || right < 0m && left < decimal.MinValue - right;
+    public static bool SubtractOverflows(decimal left, decimal right) => right > 0m && left < decimal.MinValue + right || right < 0m && left > decimal.MaxValue + right;
     public static bool MultiplyOverflows(decimal left, decimal right)
     {
         try
         {
             var __product = (decimal)(left * right);
-            return __product > 79228162514264337593543950335m || __product < -79228162514264337593543950335m;
+            return __product > decimal.MaxValue || __product < decimal.MinValue;
         }
         catch (System.OverflowException)
         {
@@ -660,7 +670,7 @@ public static class ArithmeticOverflow
         try
         {
             var __quotient = (decimal)(left / right);
-            return __quotient > 79228162514264337593543950335m || __quotient < -79228162514264337593543950335m;
+            return __quotient > decimal.MaxValue || __quotient < decimal.MinValue;
         }
         catch (System.OverflowException)
         {
@@ -671,14 +681,14 @@ public static class ArithmeticOverflow
             return false;
         }
     }
-    public static bool AddOverflows(long? left, long? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.AddOverflows(left.Value, right.Value);
-    public static bool SubtractOverflows(long? left, long? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.SubtractOverflows(left.Value, right.Value);
-    public static bool MultiplyOverflows(long? left, long? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(left.Value, right.Value);
-    public static bool NegateOverflows(long? value) => value.HasValue && Poly.Runtime.ArithmeticOverflow.NegateOverflows(value.Value);
-    public static bool AddOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.AddOverflows(left.Value, right.Value);
-    public static bool SubtractOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.SubtractOverflows(left.Value, right.Value);
-    public static bool MultiplyOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(left.Value, right.Value);
-    public static bool DivideOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && Poly.Runtime.ArithmeticOverflow.DivideOverflows(left.Value, right.Value);
+    public static bool AddOverflows(long? left, long? right) => left.HasValue && right.HasValue && ArithmeticOverflow.AddOverflows(left.Value, right.Value);
+    public static bool SubtractOverflows(long? left, long? right) => left.HasValue && right.HasValue && ArithmeticOverflow.SubtractOverflows(left.Value, right.Value);
+    public static bool MultiplyOverflows(long? left, long? right) => left.HasValue && right.HasValue && ArithmeticOverflow.MultiplyOverflows(left.Value, right.Value);
+    public static bool NegateOverflows(long? value) => value.HasValue && ArithmeticOverflow.NegateOverflows(value.Value);
+    public static bool AddOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && ArithmeticOverflow.AddOverflows(left.Value, right.Value);
+    public static bool SubtractOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && ArithmeticOverflow.SubtractOverflows(left.Value, right.Value);
+    public static bool MultiplyOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && ArithmeticOverflow.MultiplyOverflows(left.Value, right.Value);
+    public static bool DivideOverflows(decimal? left, decimal? right) => left.HasValue && right.HasValue && ArithmeticOverflow.DivideOverflows(left.Value, right.Value);
 }
 
 public static class DateTimeInstant

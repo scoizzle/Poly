@@ -6,63 +6,71 @@ namespace Poly.Runtime;
 
 public static class DomainFailureStatus
 {
-    public static int Http(Poly.Runtime.DomainFailureKind kind)
+    public static int Http(DomainFailureKind kind)
     {
-        if (kind == Poly.Runtime.DomainFailureKind.Link)
+        if (kind == DomainFailureKind.Link)
         {
             return 409;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Conflict)
+        if (kind == DomainFailureKind.Conflict)
         {
             return 409;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Unique)
+        if (kind == DomainFailureKind.Unique)
         {
             return 409;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Cascade)
+        if (kind == DomainFailureKind.Cascade)
         {
             return 500;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Required)
+        if (kind == DomainFailureKind.Required)
         {
             return 400;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Stage)
+        if (kind == DomainFailureKind.Stage)
         {
             return 409;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Policy)
+        if (kind == DomainFailureKind.Policy)
         {
             return 422;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Range)
+        if (kind == DomainFailureKind.Range)
         {
             return 400;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Length)
+        if (kind == DomainFailureKind.Length)
         {
             return 400;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Pattern)
+        if (kind == DomainFailureKind.Pattern)
         {
             return 400;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Enum)
+        if (kind == DomainFailureKind.Enum)
         {
             return 400;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Arithmetic)
+        if (kind == DomainFailureKind.Arithmetic)
         {
             return 400;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Argument)
+        if (kind == DomainFailureKind.Argument)
         {
             return 400;
         }
-        if (kind == Poly.Runtime.DomainFailureKind.Constraint)
+        if (kind == DomainFailureKind.Constraint)
         {
             return 400;
+        }
+        if (kind == DomainFailureKind.MissingHandler)
+        {
+            return 500;
+        }
+        if (kind == DomainFailureKind.MissingTarget)
+        {
+            return 500;
         }
         throw new System.ArgumentOutOfRangeException("kind", kind, "No HTTP status is defined for this domain failure kind.");
     }

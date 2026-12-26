@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class Book : Poly.Runtime.IActionScoped
+internal class Book : IActionScoped
 {
     private Book() { }
     private Book(string title, string author, string isbn, long pages, Library.Genre genre)
@@ -22,9 +22,9 @@ internal class Book : Poly.Runtime.IActionScoped
     public string ISBN { get; private set; } = default!;
     public long Pages { get; private set; }
     public Library.Genre Genre { get; private set; }
-    internal static DomainResult<Book> Create(Poly.Runtime.IStoragePort db, string? title = default, string? author = default, string? isbn = default, long? pages = default, Library.Genre? genre = default)
+    internal static DomainResult<Book> Create(IStoragePort db, string? title = default, string? author = default, string? isbn = default, long? pages = default, Library.Genre? genre = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -33,7 +33,7 @@ internal class Book : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -41,63 +41,63 @@ internal class Book : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Book> __BodyOfCreate(string? title, string? author, string? isbn, long? pages, Library.Genre? genre, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Book> __BodyOfCreate(string? title, string? author, string? isbn, long? pages, Library.Genre? genre, IStoragePort db)
     {
         if (title == null)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Required("'Title' is required.", "Book.Title"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Title' is required.", "Book.Title"));
         }
         var __title = title;
         if (author == null)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Required("'Author' is required.", "Book.Author"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Author' is required.", "Book.Author"));
         }
         var __author = author;
         if (isbn == null)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Required("'ISBN' is required.", "Book.ISBN"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'ISBN' is required.", "Book.ISBN"));
         }
         var __isbn = isbn;
-        if (__isbn.Length < 10L)
+        if (__isbn.Length < 10)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Length("'ISBN' must be at least 10 characters.", "Book.ISBN"));
+            return DomainResult<Book>.Failure(DomainFailure.Length("'ISBN' must be at least 10 characters.", "Book.ISBN"));
         }
-        if (__isbn.Length > 17L)
+        if (__isbn.Length > 17)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Length("'ISBN' must be at most 17 characters.", "Book.ISBN"));
+            return DomainResult<Book>.Failure(DomainFailure.Length("'ISBN' must be at most 17 characters.", "Book.ISBN"));
         }
         if (pages == null)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Required("'Pages' is required.", "Book.Pages"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Pages' is required.", "Book.Pages"));
         }
         var __pages = (long)pages;
         if (__pages < 1L)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Range("'Pages' must be >= 1.", "Book.Pages"));
+            return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be >= 1.", "Book.Pages"));
         }
         if (__pages > 10000L)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Range("'Pages' must be <= 10000.", "Book.Pages"));
+            return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be <= 10000.", "Book.Pages"));
         }
         if (genre == null)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Required("'Genre' is required.", "Book.Genre"));
+            return DomainResult<Book>.Failure(DomainFailure.Required("'Genre' is required.", "Book.Genre"));
         }
         var __genre = (Library.Genre)genre;
         if (__genre != Library.Genre.Fiction && __genre != Library.Genre.NonFiction && __genre != Library.Genre.Reference)
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre"));
+            return DomainResult<Book>.Failure(DomainFailure.Enum(string.Concat("'", __genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre"));
         }
         if (Book.ExistsWithISBN(db, __isbn))
         {
-            return DomainResult<Book>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN"));
+            return DomainResult<Book>.Failure(DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN"));
         }
         var __created = new Book(__title, __author, __isbn, __pages, __genre);
-        Poly.Runtime.ActionScope.Create(__created, "Book");
+        ActionScope.Create(__created, "Book");
         db.Record("Book", "ISBN", __isbn);
         return DomainResult<Book>.Success(__created);
     }
@@ -111,7 +111,7 @@ internal class Book : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Book"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Book"));
     }
     public object __Snapshot()
     {
@@ -132,5 +132,5 @@ internal class Book : Poly.Runtime.IActionScoped
         this.Pages = (long)__saved[3]!;
         this.Genre = (Library.Genre)__saved[4]!;
     }
-    public static bool ExistsWithISBN(Poly.Runtime.IStoragePort db, string isbn) => db.Exists("Book", "ISBN", isbn);
+    public static bool ExistsWithISBN(IStoragePort db, string isbn) => db.Exists("Book", "ISBN", isbn);
 }

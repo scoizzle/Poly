@@ -12,7 +12,7 @@ internal enum FineStage
     Paid = 1
 }
 
-internal class Fine : Poly.Runtime.IActionScoped
+internal class Fine : IActionScoped
 {
     private Fine() { }
     private Fine(long amount, string reason)
@@ -26,17 +26,17 @@ internal class Fine : Poly.Runtime.IActionScoped
     public FineStage CurrentStage { get; private set; }
     internal DomainResult Resolve()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfResolve();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -44,7 +44,7 @@ internal class Fine : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -52,14 +52,14 @@ internal class Fine : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != FineStage.Resolved)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Resolve' requires stage 'Resolved' on entity 'Fine'.", "Fine.Resolve", "Resolved"));
+            return DomainResult.Failure(DomainFailure.Stage("'Resolve' requires stage 'Resolved' on entity 'Fine'.", "Fine.Resolve", "Resolved"));
         }
         this.CurrentStage = FineStage.Paid;
         return DomainResult.Success();
     }
     internal static DomainResult<Fine> Create(long? amount = default, string? reason = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -68,7 +68,7 @@ internal class Fine : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -76,7 +76,7 @@ internal class Fine : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -85,19 +85,19 @@ internal class Fine : Poly.Runtime.IActionScoped
         var __amount = (amount == null ? 0L : (long)amount);
         if (__amount < 0L)
         {
-            return DomainResult<Fine>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be >= 0.", "Fine.Amount"));
+            return DomainResult<Fine>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Fine.Amount"));
         }
         if (__amount > 500L)
         {
-            return DomainResult<Fine>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be <= 500.", "Fine.Amount"));
+            return DomainResult<Fine>.Failure(DomainFailure.Range("'Amount' must be <= 500.", "Fine.Amount"));
         }
         if (reason == null)
         {
-            return DomainResult<Fine>.Failure(Poly.Runtime.DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
+            return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
         }
         var __reason = reason;
         var __created = new Fine(__amount, __reason);
-        Poly.Runtime.ActionScope.Create(__created, "Fine");
+        ActionScope.Create(__created, "Fine");
         return DomainResult<Fine>.Success(__created);
     }
     public object __Snapshot()

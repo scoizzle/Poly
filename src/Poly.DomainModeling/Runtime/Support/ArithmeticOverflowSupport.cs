@@ -41,9 +41,9 @@ internal static class ArithmeticOverflowSupport {
         var zero = new Constant(0L);
         return Method("AddOverflows", BoolType, [left, right], B(Ret(OrElse(
             AndAlso(new GreaterThan(right, zero),
-                new GreaterThan(left, new Subtract(new Constant(long.MaxValue), right))),
+                new GreaterThan(left, new Subtract(new Member(TypeReference.To(typeof(long)), "MaxValue"), right))),
             AndAlso(new LessThan(right, zero),
-                new LessThan(left, new Subtract(new Constant(long.MinValue), right)))))), isStatic: true);
+                new LessThan(left, new Subtract(new Member(TypeReference.To(typeof(long)), "MinValue"), right)))))), isStatic: true);
     }
 
     private static MethodDefinitionNode LongSubtract() {
@@ -52,9 +52,9 @@ internal static class ArithmeticOverflowSupport {
         var zero = new Constant(0L);
         return Method("SubtractOverflows", BoolType, [left, right], B(Ret(OrElse(
             AndAlso(new GreaterThan(right, zero),
-                new LessThan(left, new Add(new Constant(long.MinValue), right))),
+                new LessThan(left, new Add(new Member(TypeReference.To(typeof(long)), "MinValue"), right))),
             AndAlso(new LessThan(right, zero),
-                new GreaterThan(left, new Add(new Constant(long.MaxValue), right)))))), isStatic: true);
+                new GreaterThan(left, new Add(new Member(TypeReference.To(typeof(long)), "MaxValue"), right)))))), isStatic: true);
     }
 
     private static MethodDefinitionNode LongMultiply() {
@@ -62,8 +62,8 @@ internal static class ArithmeticOverflowSupport {
         var right = Param("right", LongType);
         var zero = new Constant(0L);
         var minusOne = new Constant(-1L);
-        var min = new Constant(long.MinValue);
-        var max = new Constant(long.MaxValue);
+        var min = new Member(TypeReference.To(typeof(long)), "MinValue");
+        var max = new Member(TypeReference.To(typeof(long)), "MaxValue");
         return Method("MultiplyOverflows", BoolType, [left, right], B(
             If(OrElse(Eq(left, zero), Eq(right, zero)), Ret(False)),
             If(Eq(right, minusOne), Ret(Eq(left, min))),
@@ -80,7 +80,7 @@ internal static class ArithmeticOverflowSupport {
     private static MethodDefinitionNode LongNegate() {
         var value = Param("value", LongType);
         return Method("NegateOverflows", BoolType, [value],
-            B(Ret(Eq(value, new Constant(long.MinValue)))), isStatic: true);
+            B(Ret(Eq(value, new Member(TypeReference.To(typeof(long)), "MinValue")))), isStatic: true);
     }
 
     private static MethodDefinitionNode DecimalAdd() {
@@ -89,9 +89,9 @@ internal static class ArithmeticOverflowSupport {
         var zero = new Constant(0m);
         return Method("AddOverflows", BoolType, [left, right], B(Ret(OrElse(
             AndAlso(new GreaterThan(right, zero),
-                new GreaterThan(left, new Subtract(new Constant(decimal.MaxValue), right))),
+                new GreaterThan(left, new Subtract(new Member(TypeReference.To(typeof(decimal)), "MaxValue"), right))),
             AndAlso(new LessThan(right, zero),
-                new LessThan(left, new Subtract(new Constant(decimal.MinValue), right)))))), isStatic: true);
+                new LessThan(left, new Subtract(new Member(TypeReference.To(typeof(decimal)), "MinValue"), right)))))), isStatic: true);
     }
 
     private static MethodDefinitionNode DecimalSubtract() {
@@ -100,9 +100,9 @@ internal static class ArithmeticOverflowSupport {
         var zero = new Constant(0m);
         return Method("SubtractOverflows", BoolType, [left, right], B(Ret(OrElse(
             AndAlso(new GreaterThan(right, zero),
-                new LessThan(left, new Add(new Constant(decimal.MinValue), right))),
+                new LessThan(left, new Add(new Member(TypeReference.To(typeof(decimal)), "MinValue"), right))),
             AndAlso(new LessThan(right, zero),
-                new GreaterThan(left, new Add(new Constant(decimal.MaxValue), right)))))), isStatic: true);
+                new GreaterThan(left, new Add(new Member(TypeReference.To(typeof(decimal)), "MaxValue"), right)))))), isStatic: true);
     }
 
     private static MethodDefinitionNode DecimalMultiply() {
@@ -113,8 +113,8 @@ internal static class ArithmeticOverflowSupport {
         var tryBlock = new Block([
             SetLocal(product, decimalType, new Multiply(left, right)),
             Ret(OrElse(
-                new GreaterThan(product, new Constant(decimal.MaxValue)),
-                new LessThan(product, new Constant(decimal.MinValue))))
+                new GreaterThan(product, new Member(TypeReference.To(typeof(decimal)), "MaxValue")),
+                new LessThan(product, new Member(TypeReference.To(typeof(decimal)), "MinValue"))))
         ], [product]);
         var catchClause = new CatchClause(TypeReference.To(typeof(OverflowException)), null, B(Ret(True)));
         return Method("MultiplyOverflows", BoolType, [left, right],
@@ -129,8 +129,8 @@ internal static class ArithmeticOverflowSupport {
         var tryBlock = new Block([
             SetLocal(quotient, decimalType, new Divide(left, right)),
             Ret(OrElse(
-                new GreaterThan(quotient, new Constant(decimal.MaxValue)),
-                new LessThan(quotient, new Constant(decimal.MinValue))))
+                new GreaterThan(quotient, new Member(TypeReference.To(typeof(decimal)), "MaxValue")),
+                new LessThan(quotient, new Member(TypeReference.To(typeof(decimal)), "MinValue"))))
         ], [quotient]);
         var overflowClause = new CatchClause(TypeReference.To(typeof(OverflowException)), null, B(Ret(True)));
         // A zero divisor is the caller's zero guard; this predicate still answers false rather than

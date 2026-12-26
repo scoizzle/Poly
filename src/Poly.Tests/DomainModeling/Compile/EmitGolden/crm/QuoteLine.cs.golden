@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class QuoteLine : Poly.Runtime.IActionScoped
+internal class QuoteLine : IActionScoped
 {
     private QuoteLine() { }
     private QuoteLine(long qty, decimal unitPrice, Crm.Product? product, Crm.Quote? quote)
@@ -22,17 +22,17 @@ internal class QuoteLine : Poly.Runtime.IActionScoped
     public Crm.Quote? Quote { get; private set; }
     internal void AttachProduct(Crm.Product child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Product = child;
     }
     internal void AttachQuote(Crm.Quote child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Quote = child;
     }
     internal static DomainResult<QuoteLine> Create(long? qty = default, decimal? unitPrice = default, Crm.Product? product = default, Crm.Quote? quote = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -41,7 +41,7 @@ internal class QuoteLine : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -49,7 +49,7 @@ internal class QuoteLine : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -57,42 +57,42 @@ internal class QuoteLine : Poly.Runtime.IActionScoped
     {
         if (qty == null)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Required("'Qty' is required.", "QuoteLine.Qty"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'Qty' is required.", "QuoteLine.Qty"));
         }
         var __qty = (long)qty;
         if (__qty < 1L)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Range("'Qty' must be >= 1.", "QuoteLine.Qty"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "QuoteLine.Qty"));
         }
         if (__qty > 10000L)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Range("'Qty' must be <= 10000.", "QuoteLine.Qty"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be <= 10000.", "QuoteLine.Qty"));
         }
         if (unitPrice == null)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Required("'UnitPrice' is required.", "QuoteLine.UnitPrice"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'UnitPrice' is required.", "QuoteLine.UnitPrice"));
         }
         var __unitPrice = (decimal)unitPrice;
         if (__unitPrice < 0m)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Range("'UnitPrice' must be >= 0.", "QuoteLine.UnitPrice"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "QuoteLine.UnitPrice"));
         }
         if (__unitPrice > 100000000m)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Range("'UnitPrice' must be <= 100000000.", "QuoteLine.UnitPrice"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000000.", "QuoteLine.UnitPrice"));
         }
         if (product == null)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Required("'product' is required.", "QuoteLine.product"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'product' is required.", "QuoteLine.product"));
         }
         var __product = product;
         if (quote == null)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Required("'quote' is required.", "QuoteLine.quote"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'quote' is required.", "QuoteLine.quote"));
         }
         var __quote = quote;
         var __created = new QuoteLine(__qty, __unitPrice, __product, __quote);
-        Poly.Runtime.ActionScope.Create(__created, "QuoteLine");
+        ActionScope.Create(__created, "QuoteLine");
         if (quote != null)
         {
             var __attach = quote.AttachLines(__created);

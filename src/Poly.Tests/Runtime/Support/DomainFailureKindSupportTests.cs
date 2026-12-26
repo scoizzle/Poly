@@ -23,6 +23,8 @@ public class DomainFailureKindSupportTests {
         ("Cascade", 11),
         ("Conflict", 12),
         ("Constraint", 13),
+        ("MissingHandler", 14),
+        ("MissingTarget", 15),
     ];
 
     [Test]

@@ -13,7 +13,7 @@ internal enum HallStage
     OutOfService = 1
 }
 
-internal class Hall : Poly.Runtime.IActionScoped
+internal class Hall : IActionScoped
 {
     private List<Section> _sections = new List<Section>();
     private readonly IReadOnlyList<Section> _sectionsView;
@@ -48,29 +48,29 @@ internal class Hall : Poly.Runtime.IActionScoped
     public HallStage CurrentStage { get; private set; }
     internal void AttachProperty(Hotel.Property child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Property = child;
     }
     internal DomainResult AttachSections(Section child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._sections.Add(child);
         child.AttachHall(this);
         return DomainResult.Success();
     }
     internal DomainResult Occupy()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfOccupy();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -78,7 +78,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -86,17 +86,17 @@ internal class Hall : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Occupy' requires stage 'InService' on entity 'Hall'.", "Hall.Occupy", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'Occupy' requires stage 'InService' on entity 'Hall'.", "Hall.Occupy", "InService"));
         }
         {
             var policyResult = this.__ResultOfCanBook();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Hall.Occupy", "CanBook"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Hall.Occupy"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Hall.Occupy", "CanBook"));
+                return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Hall.Occupy", "CanBook"));
             }
         }
         this.Occupied = true;
@@ -104,17 +104,17 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal DomainResult Vacate()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfVacate();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -122,7 +122,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -130,17 +130,17 @@ internal class Hall : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Vacate' requires stage 'InService' on entity 'Hall'.", "Hall.Vacate", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'Vacate' requires stage 'InService' on entity 'Hall'.", "Hall.Vacate", "InService"));
         }
         {
             var policyResult = this.__ResultOfIsOccupied();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Hall.Vacate", "IsOccupied"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Hall.Vacate"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Hall.Vacate", "IsOccupied"));
+                return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Hall.Vacate", "IsOccupied"));
             }
         }
         this.Occupied = false;
@@ -148,17 +148,17 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal DomainResult MarkChildBusy()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfMarkChildBusy();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -166,7 +166,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -174,30 +174,30 @@ internal class Hall : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'MarkChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.MarkChildBusy", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'MarkChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.MarkChildBusy", "InService"));
         }
         var __arithLeft0 = this.BusySections;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in addition", "Hall.MarkChildBusy"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Hall.MarkChildBusy"));
         }
         this.BusySections = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult ClearChildBusy()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfClearChildBusy();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -205,7 +205,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -213,30 +213,30 @@ internal class Hall : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'ClearChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.ClearChildBusy", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'ClearChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.ClearChildBusy", "InService"));
         }
         var __arithLeft0 = this.BusySections;
         var __arithRight1 = 1L;
-        if (Poly.Runtime.ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic("integer overflow in subtraction", "Hall.ClearChildBusy"));
+            return DomainResult.Failure(DomainFailure.Arithmetic("integer overflow in subtraction", "Hall.ClearChildBusy"));
         }
         this.BusySections = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
     internal DomainResult TakeOffline()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfTakeOffline();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -244,7 +244,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -252,28 +252,28 @@ internal class Hall : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != HallStage.InService)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'TakeOffline' requires stage 'InService' on entity 'Hall'.", "Hall.TakeOffline", "InService"));
+            return DomainResult.Failure(DomainFailure.Stage("'TakeOffline' requires stage 'InService' on entity 'Hall'.", "Hall.TakeOffline", "InService"));
         }
         {
             var policyResult = this.__ResultOfIsVacant();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Hall.TakeOffline", "IsVacant"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Hall.TakeOffline"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'TakeOffline' blocked by policy 'IsVacant'.", "Hall.TakeOffline", "IsVacant"));
+                return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'IsVacant'.", "Hall.TakeOffline", "IsVacant"));
             }
         }
         {
             var policyResult = this.__ResultOfChildrenFree();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "Hall.TakeOffline", "ChildrenFree"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("Hall.TakeOffline"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree"));
+                return DomainResult.Failure(DomainFailure.Policy("'TakeOffline' blocked by policy 'ChildrenFree'.", "Hall.TakeOffline", "ChildrenFree"));
             }
         }
         this.Offline = true;
@@ -282,17 +282,17 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal DomainResult ReturnToService()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReturnToService();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -300,7 +300,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -308,7 +308,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != HallStage.OutOfService)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService"));
+            return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService"));
         }
         this.Offline = false;
         this.CurrentStage = HallStage.InService;
@@ -340,7 +340,7 @@ internal class Hall : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Hall> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default, Hotel.Property? property = default, IEnumerable<Section>? sections = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -349,7 +349,7 @@ internal class Hall : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -357,7 +357,7 @@ internal class Hall : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -365,49 +365,49 @@ internal class Hall : Poly.Runtime.IActionScoped
     {
         if (name == null)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Hall.Name"));
+            return DomainResult<Hall>.Failure(DomainFailure.Required("'Name' is required.", "Hall.Name"));
         }
         var __name = name;
-        if (__name.Length < 1L)
+        if (__name.Length < 1)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Length("'Name' must be at least 1 characters.", "Hall.Name"));
+            return DomainResult<Hall>.Failure(DomainFailure.Length("'Name' must be at least 1 characters.", "Hall.Name"));
         }
-        if (__name.Length > 80L)
+        if (__name.Length > 80)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Length("'Name' must be at most 80 characters.", "Hall.Name"));
+            return DomainResult<Hall>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Hall.Name"));
         }
         if (capacity == null)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Required("'Capacity' is required.", "Hall.Capacity"));
+            return DomainResult<Hall>.Failure(DomainFailure.Required("'Capacity' is required.", "Hall.Capacity"));
         }
         var __capacity = (long)capacity;
         if (__capacity < 1L)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Range("'Capacity' must be >= 1.", "Hall.Capacity"));
+            return DomainResult<Hall>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Hall.Capacity"));
         }
         if (__capacity > 5000L)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Range("'Capacity' must be <= 5000.", "Hall.Capacity"));
+            return DomainResult<Hall>.Failure(DomainFailure.Range("'Capacity' must be <= 5000.", "Hall.Capacity"));
         }
         if (dayRate == null)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Required("'DayRate' is required.", "Hall.DayRate"));
+            return DomainResult<Hall>.Failure(DomainFailure.Required("'DayRate' is required.", "Hall.DayRate"));
         }
         var __dayRate = (decimal)dayRate;
         if (__dayRate < 0m)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Range("'DayRate' must be >= 0.", "Hall.DayRate"));
+            return DomainResult<Hall>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "Hall.DayRate"));
         }
         if (__dayRate > 100000m)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Range("'DayRate' must be <= 100000.", "Hall.DayRate"));
+            return DomainResult<Hall>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "Hall.DayRate"));
         }
         var __occupied = (occupied == null ? false : (bool)occupied);
         var __offline = (offline == null ? false : (bool)offline);
         var __busySections = (busySections == null ? 0L : (long)busySections);
         if (property == null)
         {
-            return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Required("'property' is required.", "Hall.property"));
+            return DomainResult<Hall>.Failure(DomainFailure.Required("'property' is required.", "Hall.property"));
         }
         var __property = property;
         if (sections != null)
@@ -416,12 +416,12 @@ internal class Hall : Poly.Runtime.IActionScoped
             {
                 if (__sectionsElement == null)
                 {
-                    return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Required("'sections' contains a null element.", "Hall.sections"));
+                    return DomainResult<Hall>.Failure(DomainFailure.Required("'sections' contains a null element.", "Hall.sections"));
                 }
             }
         }
         var __created = new Hall(__name, __capacity, __dayRate, __occupied, __offline, __busySections, __property, sections);
-        Poly.Runtime.ActionScope.Create(__created, "Hall");
+        ActionScope.Create(__created, "Hall");
         if (property != null)
         {
             var __attach = property.AttachHalls(__created);
@@ -436,7 +436,7 @@ internal class Hall : Poly.Runtime.IActionScoped
             {
                 if (__child.Hall != null && __child.Hall != __created)
                 {
-                    return DomainResult<Hall>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'sections': the child's 'hall' is already set to another owner.", "Hall.sections"));
+                    return DomainResult<Hall>.Failure(DomainFailure.Link("Cannot add a link on 'sections': the child's 'hall' is already set to another owner.", "Hall.sections"));
                 }
                 __child.AttachHall(__created);
             }

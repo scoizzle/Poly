@@ -8,10 +8,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Poly.Runtime;
 
 namespace Crm;
 
-internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
+internal class CrmDbContext : DbContext, IStoragePort
 {
     private readonly HashSet<string> _pendingKeys = new HashSet<string>();
     public CrmDbContext(DbContextOptions<CrmDbContext> options) : base(options)
@@ -229,8 +230,8 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
             {
                 continue;
             }
-            var touched = Poly.Runtime.ActionScope.PeekTouched(entry.Entity);
-            var @required = Poly.Runtime.ActionScope.RequiredCollections(entry.Entity);
+            var touched = ActionScope.PeekTouched(entry.Entity);
+            var @required = ActionScope.RequiredCollections(entry.Entity);
             if (entry.State != EntityState.Added)
             {
                 var requiredIndex = 0;
@@ -257,7 +258,7 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
                     requiredIndex = requiredIndex + 2;
                 }
             }
-            if (entry.State == EntityState.Modified || entry.State == EntityState.Unchanged && (entry.Entity == entity || touched))
+            if (entry.State == EntityState.Modified || entry.State == EntityState.Unchanged && touched || entry.Entity == entity && entry.State == EntityState.Unchanged)
             {
                 entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
             }
@@ -267,7 +268,7 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
     {
         foreach (var entry in this.ChangeTracker.Entries())
         {
-            Poly.Runtime.ActionScope.ConsumeTouched(entry.Entity);
+            ActionScope.ConsumeTouched(entry.Entity);
         }
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
@@ -315,7 +316,7 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
     }
     public bool Exists(string entity, string property, string value)
     {
-        if (this._pendingKeys.Contains(Poly.Runtime.KeyCodec.Canonical(entity, property, value)))
+        if (this._pendingKeys.Contains(KeyCodec.Canonical(entity, property, value)))
         {
             return true;
         }
@@ -345,13 +346,13 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
         }
         return false;
     }
-    public bool TryReserve(string entity, string property, string value) => this._pendingKeys.Add(Poly.Runtime.KeyCodec.Canonical(entity, property, value));
+    public bool TryReserve(string entity, string property, string value) => this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     public void Record(string entity, string property, string value)
     {
-        this._pendingKeys.Add(Poly.Runtime.KeyCodec.Canonical(entity, property, value));
+        this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     }
     public void Release(string entity, string property, string value)
     {
-        this._pendingKeys.Remove(Poly.Runtime.KeyCodec.Canonical(entity, property, value));
+        this._pendingKeys.Remove(KeyCodec.Canonical(entity, property, value));
     }
 }

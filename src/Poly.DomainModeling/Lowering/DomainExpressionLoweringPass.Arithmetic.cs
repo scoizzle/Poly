@@ -406,7 +406,8 @@ public sealed partial class DomainExpressionLoweringPass {
     }
 
     private string? ElementPath =>
-        _context.SourceEntityName is { } entity && _context.ActionName is { } action
+        _context.ActionPath
+        ?? (_context.SourceEntityName is { } entity && _context.ActionName is { } action
             ? $"{entity}.{action}"
-            : _context.SourceEntityName ?? _context.ActionName;
+            : _context.SourceEntityName ?? _context.ActionName);
 }

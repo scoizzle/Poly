@@ -15,7 +15,7 @@ internal enum QuoteStage
     Rejected = 3
 }
 
-internal class Quote : Poly.Runtime.IActionScoped
+internal class Quote : IActionScoped
 {
     private List<QuoteLine> _lines = new List<QuoteLine>();
     private readonly IReadOnlyList<QuoteLine> _linesView;
@@ -42,22 +42,22 @@ internal class Quote : Poly.Runtime.IActionScoped
     public QuoteStage CurrentStage { get; private set; }
     internal void AttachOpportunity(Crm.Opportunity child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Opportunity = child;
     }
     internal DomainResult<QuoteLine> CreateLines(long? qty = default, decimal? unitPrice = default, Product? product = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateLines(qty, unitPrice, product);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -65,7 +65,7 @@ internal class Quote : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -81,24 +81,24 @@ internal class Quote : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachLines(QuoteLine child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._lines.Add(child);
         child.AttachQuote(this);
         return DomainResult.Success();
     }
     internal DomainResult<QuoteLine> AddLine(Product sku, long qty)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfAddLine(sku, qty);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -106,7 +106,7 @@ internal class Quote : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -114,28 +114,28 @@ internal class Quote : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != QuoteStage.Draft)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Stage("'AddLine' requires stage 'Draft' on entity 'Quote'.", "Quote.AddLine", "Draft"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Stage("'AddLine' requires stage 'Draft' on entity 'Quote'.", "Quote.AddLine", "Draft"));
         }
         var __arithLeft2 = this.Amount;
         var __arithLeft0 = qty;
         var __arithRight1 = sku.ListPrice;
-        if (Poly.Runtime.ArithmeticOverflow.MultiplyOverflows(__arithLeft0, __arithRight1))
+        if (ArithmeticOverflow.MultiplyOverflows(__arithLeft0, __arithRight1))
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in multiplication", "Quote.AddLine"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Arithmetic("decimal overflow in multiplication", "Quote.AddLine"));
         }
         var __arithRight3 = __arithLeft0 * __arithRight1;
-        if (Poly.Runtime.ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
+        if (ArithmeticOverflow.AddOverflows(__arithLeft2, __arithRight3))
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Arithmetic("decimal overflow in addition", "Quote.AddLine"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Quote.AddLine"));
         }
         var __assignValue4 = __arithLeft2 + __arithRight3;
         if (__assignValue4 < 0m)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be >= 0.", "Quote.Amount"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Quote.Amount"));
         }
         if (__assignValue4 > 100000000m)
         {
-            return DomainResult<QuoteLine>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be <= 100000000.", "Quote.Amount"));
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Amount' must be <= 100000000.", "Quote.Amount"));
         }
         this.Amount = __assignValue4;
         var __create5 = this.CreateLines(qty, sku.ListPrice, sku);
@@ -148,17 +148,17 @@ internal class Quote : Poly.Runtime.IActionScoped
     }
     internal DomainResult Present()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfPresent();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -166,7 +166,7 @@ internal class Quote : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -174,24 +174,24 @@ internal class Quote : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != QuoteStage.Draft)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Present' requires stage 'Draft' on entity 'Quote'.", "Quote.Present", "Draft"));
+            return DomainResult.Failure(DomainFailure.Stage("'Present' requires stage 'Draft' on entity 'Quote'.", "Quote.Present", "Draft"));
         }
         this.CurrentStage = QuoteStage.Presented;
         return DomainResult.Success();
     }
     internal DomainResult Accept()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfAccept();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -199,7 +199,7 @@ internal class Quote : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -207,24 +207,24 @@ internal class Quote : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != QuoteStage.Presented)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Accept' requires stage 'Presented' on entity 'Quote'.", "Quote.Accept", "Presented"));
+            return DomainResult.Failure(DomainFailure.Stage("'Accept' requires stage 'Presented' on entity 'Quote'.", "Quote.Accept", "Presented"));
         }
         this.CurrentStage = QuoteStage.Accepted;
         return DomainResult.Success();
     }
     internal DomainResult Reject()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReject();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -232,7 +232,7 @@ internal class Quote : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -240,14 +240,14 @@ internal class Quote : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != QuoteStage.Presented)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reject' requires stage 'Presented' on entity 'Quote'.", "Quote.Reject", "Presented"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reject' requires stage 'Presented' on entity 'Quote'.", "Quote.Reject", "Presented"));
         }
         this.CurrentStage = QuoteStage.Rejected;
         return DomainResult.Success();
     }
     internal static DomainResult<Quote> Create(string? title = default, decimal? amount = default, Crm.Opportunity? opportunity = default, IEnumerable<QuoteLine>? lines = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -256,7 +256,7 @@ internal class Quote : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -264,7 +264,7 @@ internal class Quote : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -272,25 +272,25 @@ internal class Quote : Poly.Runtime.IActionScoped
     {
         if (title == null)
         {
-            return DomainResult<Quote>.Failure(Poly.Runtime.DomainFailure.Required("'Title' is required.", "Quote.Title"));
+            return DomainResult<Quote>.Failure(DomainFailure.Required("'Title' is required.", "Quote.Title"));
         }
         var __title = title;
         if (amount == null)
         {
-            return DomainResult<Quote>.Failure(Poly.Runtime.DomainFailure.Required("'Amount' is required.", "Quote.Amount"));
+            return DomainResult<Quote>.Failure(DomainFailure.Required("'Amount' is required.", "Quote.Amount"));
         }
         var __amount = (decimal)amount;
         if (__amount < 0m)
         {
-            return DomainResult<Quote>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be >= 0.", "Quote.Amount"));
+            return DomainResult<Quote>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Quote.Amount"));
         }
         if (__amount > 100000000m)
         {
-            return DomainResult<Quote>.Failure(Poly.Runtime.DomainFailure.Range("'Amount' must be <= 100000000.", "Quote.Amount"));
+            return DomainResult<Quote>.Failure(DomainFailure.Range("'Amount' must be <= 100000000.", "Quote.Amount"));
         }
         if (opportunity == null)
         {
-            return DomainResult<Quote>.Failure(Poly.Runtime.DomainFailure.Required("'opportunity' is required.", "Quote.opportunity"));
+            return DomainResult<Quote>.Failure(DomainFailure.Required("'opportunity' is required.", "Quote.opportunity"));
         }
         var __opportunity = opportunity;
         if (lines != null)
@@ -299,12 +299,12 @@ internal class Quote : Poly.Runtime.IActionScoped
             {
                 if (__linesElement == null)
                 {
-                    return DomainResult<Quote>.Failure(Poly.Runtime.DomainFailure.Required("'lines' contains a null element.", "Quote.lines"));
+                    return DomainResult<Quote>.Failure(DomainFailure.Required("'lines' contains a null element.", "Quote.lines"));
                 }
             }
         }
         var __created = new Quote(__title, __amount, __opportunity, lines);
-        Poly.Runtime.ActionScope.Create(__created, "Quote");
+        ActionScope.Create(__created, "Quote");
         if (opportunity != null)
         {
             var __attach = opportunity.AttachQuotes(__created);
@@ -319,7 +319,7 @@ internal class Quote : Poly.Runtime.IActionScoped
             {
                 if (__child.Quote != null && __child.Quote != __created)
                 {
-                    return DomainResult<Quote>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'lines': the child's 'quote' is already set to another owner.", "Quote.lines"));
+                    return DomainResult<Quote>.Failure(DomainFailure.Link("Cannot add a link on 'lines': the child's 'quote' is already set to another owner.", "Quote.lines"));
                 }
                 __child.AttachQuote(__created);
             }

@@ -154,7 +154,8 @@ public sealed partial class EffectLoweringPass {
                 && targetStage.OnEntryEffects.OfType<AssignEffect>().Any(ae =>
                     ae.Target is PropertyAccess pa
                     && string.Equals(pa.Name, _lifecyclePropertyName, StringComparison.Ordinal));
-            if (!entryAssignsLifecycle) {
+            var actionAlreadyAssigns = _lifecycleAssignedStages?.Contains(t.TargetStage.StageName) == true;
+            if (!entryAssignsLifecycle && !actionAlreadyAssigns) {
                 nodes.Add(new Assignment(
                     new Member(Subject, _lifecyclePropertyName),
                     new Member(new NamedTypeReference(_lifecycleEnumTypeName), t.TargetStage.StageName)));

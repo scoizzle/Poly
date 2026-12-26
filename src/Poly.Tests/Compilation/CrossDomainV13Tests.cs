@@ -431,7 +431,7 @@ public sealed class CrossDomainV13Tests {
     }
 
     [Test]
-    public async Task Simulator_FailedConsumerHandlerDoesNotRollBackProducer() {
+    public async Task Simulator_FailedConsumerHandlerRollsBackProducerAtomically() {
         const string realtimeFail = """
             domain Realtime
             uses authoring
@@ -458,16 +458,18 @@ public sealed class CrossDomainV13Tests {
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_3", ["revision"] = 9L },
         });
-        await Assert.That(accepted.Succeeded).IsTrue().Because(accepted.Message ?? "");
-        await Assert.That(accepted.Events.Count).IsEqualTo(1);
+        await Assert.That(accepted.Succeeded).IsFalse();
+        await Assert.That(accepted.Events).IsEmpty();
         await Assert.That(accepted.Deliveries.Count).IsEqualTo(1);
         await Assert.That(accepted.Deliveries[0].Succeeded).IsFalse();
         await Assert.That(accepted.Deliveries[0].Failure).IsNotNull();
-        // Producer state remains committed in the Accepted stage independent of consumer failure.
+        // A failed synchronous handler rolls the whole step back, producer included (#1578).
         var producerAfter = simulator.FindInstance("authoring", producer.InstanceId!)!;
-        await Assert.That(producerAfter.Stage).IsEqualTo("Accepted");
-        var producerInstance = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p4" });
-        await Assert.That(producerInstance.Succeeded).IsTrue();
+        await Assert.That(producerAfter.Stage).IsEqualTo("Open");
+        await Assert.That(simulator.RecordedEvents).IsEmpty();
+        // The entity is still fully usable after the rolled-back step.
+        var retry = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p4" });
+        await Assert.That(retry.Succeeded).IsTrue();
     }
 
     [Test]
@@ -749,7 +751,7 @@ public sealed class CrossDomainV13Tests {
         """;
 
     [Test]
-    public async Task Simulator_SynchronousFailure_StopsRemainingHandlersAndKeepsTheProducer() {
+    public async Task Simulator_SynchronousFailure_StopsRemainingHandlersAndRollsBackProducer() {
         const string failingAlpha = """
             domain Alpha
             uses authoring
@@ -782,7 +784,7 @@ public sealed class CrossDomainV13Tests {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 42L },
         });
 
-        await Assert.That(accepted.Succeeded).IsTrue().Because(accepted.Message ?? "");
+        await Assert.That(accepted.Succeeded).IsFalse();
         await Assert.That(accepted.HasDeliveryFailure).IsTrue();
         await Assert.That(accepted.Deliveries.Count).IsEqualTo(1);
         await Assert.That(accepted.Deliveries[0].ConsumerDomain).IsEqualTo("alpha");
@@ -790,7 +792,7 @@ public sealed class CrossDomainV13Tests {
         await Assert.That(accepted.Deliveries[0].Failure).IsNotNull();
         await Assert.That(simulator.FindInstance("zeta", zeta.InstanceId!)!.Properties["State"]).IsEqualTo("");
         await Assert.That(simulator.FindInstance("alpha", alpha.InstanceId!)!.Properties["State"]).IsEqualTo(0L);
-        await Assert.That(simulator.FindInstance("authoring", producer.InstanceId!)!.Stage).IsEqualTo("Accepted");
+        await Assert.That(simulator.FindInstance("authoring", producer.InstanceId!)!.Stage).IsEqualTo("Open");
     }
 
     [Test]
@@ -810,12 +812,13 @@ public sealed class CrossDomainV13Tests {
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 42L },
         });
+        await Assert.That(accepted.Succeeded).IsFalse();
         await Assert.That(accepted.HasDeliveryFailure).IsTrue();
         await Assert.That(accepted.Deliveries.Count).IsEqualTo(1);
         await Assert.That(accepted.Deliveries[0].ConsumerDomain).IsEqualTo("zeta");
         await Assert.That(accepted.Deliveries[0].Succeeded).IsFalse();
         await Assert.That(simulator.FindInstance("alpha", alpha.InstanceId!)!.Properties["State"]).IsEqualTo("");
-        await Assert.That(simulator.FindInstance("authoring", producer.InstanceId!)!.Stage).IsEqualTo("Accepted");
+        await Assert.That(simulator.FindInstance("authoring", producer.InstanceId!)!.Stage).IsEqualTo("Open");
     }
 
     [Test]
@@ -1112,7 +1115,7 @@ public sealed class CrossDomainV13Tests {
                     var context = new WorkspaceExecutionContext();
                     var order = new List<string>();
                     var payload = new ProposalAcceptedPayload { DocumentId = "doc_1", Revision = 42 };
-                    var alphaDispatcher = new AlphaAlphaAcceptedEventDispatcher(context) {
+                    var alphaDispatcher = new AlphaAcceptedEventDispatcher(context) {
                         BetaObserveAlphaAcceptedHandler = _ => {
                             order.Add("beta");
                             return ContractCallResult.Success();

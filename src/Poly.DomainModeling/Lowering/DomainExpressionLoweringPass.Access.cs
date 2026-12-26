@@ -20,7 +20,10 @@ public sealed partial class DomainExpressionLoweringPass {
         // policy method (#1549). This precedes the parameter table: a policy wins over a
         // same-named action parameter, matching the named `require` rule (analysis stamped the node).
         if (_analysis.GetMetadata<PolicyReferenceMetadata>(p) is { } policyReference)
-            return LowerPolicyCall(policyReference.Policy.Name);
+            return DomainModuleLowering.IsInfalliblePolicy(
+                policyReference.Owner, policyReference.Policy, _domain, _analysis)
+                ? LoweredExpression.Of(new Invoke(new Member(_currentSubject, policyReference.Policy.Name)))
+                : LowerPolicyCall(policyReference.Policy.Name);
 
         // Parameter-backed names (action parameters, peer binders, loop/function binders)
         // render as the bound parameter, never as a member of the current subject.
@@ -60,15 +63,9 @@ public sealed partial class DomainExpressionLoweringPass {
         };
         var failed = new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess"));
         if (_context.ActionResultType is { } resultType) {
-            Node failure;
-            if (_context.ActiveGuard is { } guard) {
-                var message = new Member(new NullForgiving(new Member(result, "Error")), "Message");
-                failure = FailureLowering.Return(resultType, new FailureLowering.Spec(
-                    FailureKind.Arithmetic, message, ElementPath, guard));
-            }
-            else {
-                failure = FailureLowering.Propagate(resultType, result);
-            }
+            var failure = _context.ActiveGuard is not null && ElementPath is { } guardPath
+                ? FailureLowering.PropagateWithPath(resultType, result, guardPath)
+                : FailureLowering.Propagate(resultType, result);
             statements.Add(new IfStatement(failed, new Block([failure])));
         }
         else if (_context.BoolPredicateFailsClosed) {

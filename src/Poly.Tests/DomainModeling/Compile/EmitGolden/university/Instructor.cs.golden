@@ -12,7 +12,7 @@ internal enum InstructorStage
     Leave = 1
 }
 
-internal class Instructor : Poly.Runtime.IActionScoped
+internal class Instructor : IActionScoped
 {
     private Instructor() { }
     private Instructor(string name, string email)
@@ -26,17 +26,17 @@ internal class Instructor : Poly.Runtime.IActionScoped
     public InstructorStage CurrentStage { get; private set; }
     internal DomainResult GoOnLeave()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfGoOnLeave();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -44,7 +44,7 @@ internal class Instructor : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -52,24 +52,24 @@ internal class Instructor : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != InstructorStage.Ready)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'GoOnLeave' requires stage 'Ready' on entity 'Instructor'.", "Instructor.GoOnLeave", "Ready"));
+            return DomainResult.Failure(DomainFailure.Stage("'GoOnLeave' requires stage 'Ready' on entity 'Instructor'.", "Instructor.GoOnLeave", "Ready"));
         }
         this.CurrentStage = InstructorStage.Leave;
         return DomainResult.Success();
     }
     internal DomainResult Return()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReturn();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -77,7 +77,7 @@ internal class Instructor : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -85,14 +85,14 @@ internal class Instructor : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != InstructorStage.Leave)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Return' requires stage 'Leave' on entity 'Instructor'.", "Instructor.Return", "Leave"));
+            return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Leave' on entity 'Instructor'.", "Instructor.Return", "Leave"));
         }
         this.CurrentStage = InstructorStage.Ready;
         return DomainResult.Success();
     }
-    internal static DomainResult<Instructor> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default)
+    internal static DomainResult<Instructor> Create(IStoragePort db, string? name = default, string? email = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -101,7 +101,7 @@ internal class Instructor : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -109,32 +109,32 @@ internal class Instructor : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Instructor> __BodyOfCreate(string? name, string? email, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Instructor> __BodyOfCreate(string? name, string? email, IStoragePort db)
     {
         if (name == null)
         {
-            return DomainResult<Instructor>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Instructor.Name"));
+            return DomainResult<Instructor>.Failure(DomainFailure.Required("'Name' is required.", "Instructor.Name"));
         }
         var __name = name;
         if (email == null)
         {
-            return DomainResult<Instructor>.Failure(Poly.Runtime.DomainFailure.Required("'Email' is required.", "Instructor.Email"));
+            return DomainResult<Instructor>.Failure(DomainFailure.Required("'Email' is required.", "Instructor.Email"));
         }
         var __email = email;
         if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Instructor>.Failure(Poly.Runtime.DomainFailure.Pattern("'Email' does not match the required pattern.", "Instructor.Email"));
+            return DomainResult<Instructor>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Instructor.Email"));
         }
         if (Instructor.ExistsWithEmail(db, __email))
         {
-            return DomainResult<Instructor>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Instructor'.", "Instructor.Email"));
+            return DomainResult<Instructor>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Instructor'.", "Instructor.Email"));
         }
         var __created = new Instructor(__name, __email);
-        Poly.Runtime.ActionScope.Create(__created, "Instructor");
+        ActionScope.Create(__created, "Instructor");
         db.Record("Instructor", "Email", __email);
         return DomainResult<Instructor>.Success(__created);
     }
@@ -148,7 +148,7 @@ internal class Instructor : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Instructor"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Instructor"));
     }
     public object __Snapshot()
     {
@@ -165,5 +165,5 @@ internal class Instructor : Poly.Runtime.IActionScoped
         this.Email = (string)__saved[1]!;
         this.CurrentStage = (InstructorStage)__saved[2]!;
     }
-    public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Instructor", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Instructor", "Email", email);
 }

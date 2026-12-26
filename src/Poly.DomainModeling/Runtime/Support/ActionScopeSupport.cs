@@ -233,10 +233,8 @@ internal static class ActionScopeSupport {
                 ], [snapshot]),
                 B(ThrowNew(typeof(ArgumentException),
                     new Add(
-                        new Add(
-                            new Add(new Constant("ActionScope.Touch cannot snapshot "), Prop(Call(instance, "GetType"), "FullName")),
-                            new Constant(": an entity must implement Poly.Runtime.IActionScoped.")),
-                        new Constant(string.Empty)),
+                        new Add(new Constant("ActionScope.Touch cannot snapshot "), Prop(Call(instance, "GetType"), "FullName")),
+                        new Constant(": an entity must implement Poly.Runtime.IActionScoped.")),
                     new Constant("instance"))))
         ], [frame]);
     }

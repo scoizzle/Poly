@@ -5,7 +5,6 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
-using Poly.Runtime;
 
 namespace Poly.Runtime;
 
@@ -24,7 +23,9 @@ public enum DomainFailureKind
     Argument = 10,
     Cascade = 11,
     Conflict = 12,
-    Constraint = 13
+    Constraint = 13,
+    MissingHandler = 14,
+    MissingTarget = 15
 }
 
 public interface IDomainResult
@@ -68,6 +69,8 @@ public sealed record DomainFailure
     public static Poly.Runtime.DomainFailure Cascade(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Cascade, message, elementPath, guard);
     public static Poly.Runtime.DomainFailure Conflict(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Conflict, message, elementPath, guard);
     public static Poly.Runtime.DomainFailure Constraint(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.Constraint, message, elementPath, guard);
+    public static Poly.Runtime.DomainFailure MissingHandler(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.MissingHandler, message, elementPath, guard);
+    public static Poly.Runtime.DomainFailure MissingTarget(string message, string? elementPath = null, string? guard = null) => new Poly.Runtime.DomainFailure(Poly.Runtime.DomainFailureKind.MissingTarget, message, elementPath, guard);
     public Poly.Runtime.DomainFailure At(string elementPath)
     {
         if (elementPath == null || elementPath.Length == 0)
@@ -76,6 +79,14 @@ public sealed record DomainFailure
         }
         var path = (string)(this.ElementPath == null || this.ElementPath.Length == 0 ? elementPath : elementPath + "." + this.ElementPath);
         return new Poly.Runtime.DomainFailure(this.Kind, this.Message, path, this.Guard);
+    }
+    public Poly.Runtime.DomainFailure WithPath(string elementPath)
+    {
+        if (elementPath == null || elementPath.Length == 0)
+        {
+            throw new System.ArgumentException("An element path segment is required.", "elementPath");
+        }
+        return new Poly.Runtime.DomainFailure(this.Kind, this.Message, elementPath, this.Guard);
     }
     public string Render() => this.Message;
 }
@@ -250,7 +261,7 @@ public static class ActionScope
             }
             else
             {
-                throw new System.ArgumentException("ActionScope.Touch cannot snapshot " + instance.GetType().FullName + ": an entity must implement Poly.Runtime.IActionScoped." + "", "instance");
+                throw new System.ArgumentException("ActionScope.Touch cannot snapshot " + instance.GetType().FullName + ": an entity must implement Poly.Runtime.IActionScoped.", "instance");
             }
         }
         finally
@@ -732,8 +743,8 @@ public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
 
 public static class ArithmeticOverflow
 {
-    public static bool AddOverflows(long left, long right) => right > 0L && left > 9223372036854775807L - right || right < 0L && left < long.MinValue - right;
-    public static bool SubtractOverflows(long left, long right) => right > 0L && left < long.MinValue + right || right < 0L && left > 9223372036854775807L + right;
+    public static bool AddOverflows(long left, long right) => right > 0L && left > long.MaxValue - right || right < 0L && left < long.MinValue - right;
+    public static bool SubtractOverflows(long left, long right) => right > 0L && left < long.MinValue + right || right < 0L && left > long.MaxValue + right;
     public static bool MultiplyOverflows(long left, long right)
     {
         if (left == 0L || right == 0L)
@@ -750,22 +761,22 @@ public static class ArithmeticOverflow
         }
         if (right > 0L)
         {
-            return left > 9223372036854775807L / right || left < long.MinValue / right;
+            return left > long.MaxValue / right || left < long.MinValue / right;
         }
         else
         {
-            return left > long.MinValue / right || left < 9223372036854775807L / right;
+            return left > long.MinValue / right || left < long.MaxValue / right;
         }
     }
     public static bool NegateOverflows(long value) => value == long.MinValue;
-    public static bool AddOverflows(decimal left, decimal right) => right > 0m && left > 79228162514264337593543950335m - right || right < 0m && left < -79228162514264337593543950335m - right;
-    public static bool SubtractOverflows(decimal left, decimal right) => right > 0m && left < -79228162514264337593543950335m + right || right < 0m && left > 79228162514264337593543950335m + right;
+    public static bool AddOverflows(decimal left, decimal right) => right > 0m && left > decimal.MaxValue - right || right < 0m && left < decimal.MinValue - right;
+    public static bool SubtractOverflows(decimal left, decimal right) => right > 0m && left < decimal.MinValue + right || right < 0m && left > decimal.MaxValue + right;
     public static bool MultiplyOverflows(decimal left, decimal right)
     {
         try
         {
             var __product = (decimal)(left * right);
-            return __product > 79228162514264337593543950335m || __product < -79228162514264337593543950335m;
+            return __product > decimal.MaxValue || __product < decimal.MinValue;
         }
         catch (System.OverflowException)
         {
@@ -777,7 +788,7 @@ public static class ArithmeticOverflow
         try
         {
             var __quotient = (decimal)(left / right);
-            return __quotient > 79228162514264337593543950335m || __quotient < -79228162514264337593543950335m;
+            return __quotient > decimal.MaxValue || __quotient < decimal.MinValue;
         }
         catch (System.OverflowException)
         {

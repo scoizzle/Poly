@@ -13,7 +13,7 @@ internal enum CampaignStage
     Ended = 1
 }
 
-internal class Campaign : Poly.Runtime.IActionScoped
+internal class Campaign : IActionScoped
 {
     private List<CampaignMember> _members = new List<CampaignMember>();
     private readonly IReadOnlyList<CampaignMember> _membersView;
@@ -36,17 +36,17 @@ internal class Campaign : Poly.Runtime.IActionScoped
     public CampaignStage CurrentStage { get; private set; }
     internal DomainResult<CampaignMember> CreateMembers(Contact? contact = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCreateMembers(contact);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -54,7 +54,7 @@ internal class Campaign : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -70,24 +70,24 @@ internal class Campaign : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachMembers(CampaignMember child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._members.Add(child);
         child.AttachCampaign(this);
         return DomainResult.Success();
     }
     internal DomainResult<CampaignMember> Enroll(Contact who)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfEnroll(who);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -95,7 +95,7 @@ internal class Campaign : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -103,7 +103,7 @@ internal class Campaign : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != CampaignStage.Active)
         {
-            return DomainResult<CampaignMember>.Failure(Poly.Runtime.DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));
+            return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));
         }
         var __create0 = this.CreateMembers(who);
         if (!__create0.IsSuccess)
@@ -115,17 +115,17 @@ internal class Campaign : Poly.Runtime.IActionScoped
     }
     internal DomainResult End()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfEnd();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -133,7 +133,7 @@ internal class Campaign : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -141,14 +141,14 @@ internal class Campaign : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != CampaignStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active"));
         }
         this.CurrentStage = CampaignStage.Ended;
         return DomainResult.Success();
     }
     internal static DomainResult<Campaign> Create(string? name = default, IEnumerable<CampaignMember>? members = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -157,7 +157,7 @@ internal class Campaign : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -165,7 +165,7 @@ internal class Campaign : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -173,7 +173,7 @@ internal class Campaign : Poly.Runtime.IActionScoped
     {
         if (name == null)
         {
-            return DomainResult<Campaign>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Campaign.Name"));
+            return DomainResult<Campaign>.Failure(DomainFailure.Required("'Name' is required.", "Campaign.Name"));
         }
         var __name = name;
         if (members != null)
@@ -182,19 +182,19 @@ internal class Campaign : Poly.Runtime.IActionScoped
             {
                 if (__membersElement == null)
                 {
-                    return DomainResult<Campaign>.Failure(Poly.Runtime.DomainFailure.Required("'members' contains a null element.", "Campaign.members"));
+                    return DomainResult<Campaign>.Failure(DomainFailure.Required("'members' contains a null element.", "Campaign.members"));
                 }
             }
         }
         var __created = new Campaign(__name, members);
-        Poly.Runtime.ActionScope.Create(__created, "Campaign");
+        ActionScope.Create(__created, "Campaign");
         if (members != null)
         {
             foreach (var __child in members)
             {
                 if (__child.Campaign != null && __child.Campaign != __created)
                 {
-                    return DomainResult<Campaign>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'members': the child's 'campaign' is already set to another owner.", "Campaign.members"));
+                    return DomainResult<Campaign>.Failure(DomainFailure.Link("Cannot add a link on 'members': the child's 'campaign' is already set to another owner.", "Campaign.members"));
                 }
                 __child.AttachCampaign(__created);
             }

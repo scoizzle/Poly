@@ -16,7 +16,7 @@ internal enum OrderStage
     Cancelled = 4
 }
 
-internal class Order : Poly.Runtime.IActionScoped
+internal class Order : IActionScoped
 {
     private List<OrderItem> _items = new List<OrderItem>();
     private readonly IReadOnlyList<OrderItem> _itemsView;
@@ -47,29 +47,29 @@ internal class Order : Poly.Runtime.IActionScoped
     public OrderStage CurrentStage { get; private set; }
     internal void AttachCustomer(Logistics.Customer child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Customer = child;
     }
     internal DomainResult AttachItems(OrderItem child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._items.Add(child);
         child.AttachOrder(this);
         return DomainResult.Success();
     }
     internal DomainResult Cancel(string reason)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCancel(reason);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -77,7 +77,7 @@ internal class Order : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -86,11 +86,11 @@ internal class Order : Poly.Runtime.IActionScoped
         var __assignValue0 = reason;
         if (__assignValue0 == null)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'CancelReason' is required.", "Order.CancelReason"));
+            return DomainResult.Failure(DomainFailure.Required("'CancelReason' is required.", "Order.CancelReason"));
         }
-        if (__assignValue0.Length > 200L)
+        if (__assignValue0.Length > 200)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
+            return DomainResult.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
         }
         this.CancelReason = __assignValue0;
         this.CurrentStage = OrderStage.Cancelled;
@@ -99,17 +99,17 @@ internal class Order : Poly.Runtime.IActionScoped
     }
     internal DomainResult ApplyDiscount(long amount)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfApplyDiscount(amount);
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -117,7 +117,7 @@ internal class Order : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -126,28 +126,28 @@ internal class Order : Poly.Runtime.IActionScoped
         var __assignValue0 = amount;
         if (__assignValue0 < 0m)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount"));
+            return DomainResult.Failure(DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount"));
         }
         if (__assignValue0 > 100m)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount"));
+            return DomainResult.Failure(DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount"));
         }
         this.Discount = __assignValue0;
         return DomainResult.Success();
     }
     internal DomainResult Pay()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfPay();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -155,7 +155,7 @@ internal class Order : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -163,7 +163,7 @@ internal class Order : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != OrderStage.Pending)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
+            return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
         }
         this.CurrentStage = OrderStage.Paid;
         this.State = OrderState.Paid;
@@ -171,17 +171,17 @@ internal class Order : Poly.Runtime.IActionScoped
     }
     internal DomainResult Ship()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfShip();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -189,7 +189,7 @@ internal class Order : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -197,7 +197,7 @@ internal class Order : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != OrderStage.Paid)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid"));
+            return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid"));
         }
         this.CurrentStage = OrderStage.Shipped;
         this.State = OrderState.Shipped;
@@ -211,7 +211,7 @@ internal class Order : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<Order> Create(decimal? total = default, decimal? discount = default, OrderState? state = default, Logistics.Customer? customer = default, IEnumerable<OrderItem>? items = default, string? cancelReason = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -220,7 +220,7 @@ internal class Order : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -228,7 +228,7 @@ internal class Order : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -236,38 +236,38 @@ internal class Order : Poly.Runtime.IActionScoped
     {
         if (total == null)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Required("'Total' is required.", "Order.Total"));
+            return DomainResult<Order>.Failure(DomainFailure.Required("'Total' is required.", "Order.Total"));
         }
         var __total = (decimal)total;
         if (__total < 0m)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Range("'Total' must be >= 0.", "Order.Total"));
+            return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be >= 0.", "Order.Total"));
         }
         if (__total > 100000m)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Range("'Total' must be <= 100000.", "Order.Total"));
+            return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be <= 100000.", "Order.Total"));
         }
         if (discount == null)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Required("'Discount' is required.", "Order.Discount"));
+            return DomainResult<Order>.Failure(DomainFailure.Required("'Discount' is required.", "Order.Discount"));
         }
         var __discount = (decimal)discount;
         if (__discount < 0m)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount"));
+            return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount"));
         }
         if (__discount > 100m)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount"));
+            return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount"));
         }
         var __state = (state == null ? OrderState.Pending : (OrderState)state);
         if (__state != OrderState.Pending && __state != OrderState.Paid && __state != OrderState.Shipped && __state != OrderState.Delivered && __state != OrderState.Cancelled)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of OrderState for property 'State'."), "Order.State"));
+            return DomainResult<Order>.Failure(DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of OrderState for property 'State'."), "Order.State"));
         }
         if (customer == null)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Required("'customer' is required.", "Order.customer"));
+            return DomainResult<Order>.Failure(DomainFailure.Required("'customer' is required.", "Order.customer"));
         }
         var __customer = customer;
         if (items != null)
@@ -276,21 +276,21 @@ internal class Order : Poly.Runtime.IActionScoped
             {
                 if (__itemsElement == null)
                 {
-                    return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Required("'items' contains a null element.", "Order.items"));
+                    return DomainResult<Order>.Failure(DomainFailure.Required("'items' contains a null element.", "Order.items"));
                 }
             }
         }
         if (cancelReason == null)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Required("'CancelReason' is required.", "Order.CancelReason"));
+            return DomainResult<Order>.Failure(DomainFailure.Required("'CancelReason' is required.", "Order.CancelReason"));
         }
         var __cancelReason = cancelReason;
-        if (__cancelReason.Length > 200L)
+        if (__cancelReason.Length > 200)
         {
-            return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
+            return DomainResult<Order>.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
         }
         var __created = new Order(__total, __discount, __state, __customer, items, __cancelReason);
-        Poly.Runtime.ActionScope.Create(__created, "Order");
+        ActionScope.Create(__created, "Order");
         if (customer != null)
         {
             var __attach = customer.AttachOrders(__created);
@@ -305,7 +305,7 @@ internal class Order : Poly.Runtime.IActionScoped
             {
                 if (__child.Order != null && __child.Order != __created)
                 {
-                    return DomainResult<Order>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'items': the child's 'order' is already set to another owner.", "Order.items"));
+                    return DomainResult<Order>.Failure(DomainFailure.Link("Cannot add a link on 'items': the child's 'order' is already set to another owner.", "Order.items"));
                 }
                 __child.AttachOrder(__created);
             }

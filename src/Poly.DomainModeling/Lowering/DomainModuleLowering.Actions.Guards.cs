@@ -18,9 +18,9 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static void EmitStagePolicyGuards(
         Action action, Entity entity, string? policyStageName, string? stageEnumTypeName,
-        List<Node> nodes, Func<FailureLowering.Spec, Node> failureReturn) =>
+        List<Node> nodes, Node resultType, Func<FailureLowering.Spec, Node> failureReturn) =>
         nodes.AddRange(StagePolicyGuards(action, entity, policyStageName, stageEnumTypeName,
-            subject: new ThisReference(), messageSuffix: null, failureReturn));
+            subject: new ThisReference(), messageSuffix: null, resultType: resultType, failureReturn));
 
     /// <summary>
     /// The stage <c>require</c> checks for one context, ready to prepend (an action's gate), to insert
@@ -34,7 +34,7 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static List<Node> StagePolicyGuards(
         Action? action, Entity entity, string? policyStageName, string? stageEnumTypeName,
-        Node subject, Func<Stage, string>? messageSuffix, Func<FailureLowering.Spec, Node> failureReturn) {
+        Node subject, Func<Stage, string>? messageSuffix, Node resultType, Func<FailureLowering.Spec, Node> failureReturn) {
         var name = action?.Name ?? "Create";
         var checks = new List<Node>();
         void EmitOne(Policy policy, Stage stage, List<Node> into) {
@@ -53,7 +53,7 @@ public sealed partial class DomainModuleLowering {
                 subject, realName, negated,
                 $"{entity.Name}.{name}",
                 $"'{name}' blocked by policy '{realName}'." + (messageSuffix?.Invoke(stage) ?? ""),
-                failureReturn));
+                resultType, failureReturn));
         }
 
         if (policyStageName is not null) {
@@ -93,17 +93,15 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static Node PolicyGuardBlock(
         Node subject, string policyName, bool negated, string elementPath, string refusalMessage,
-        Func<FailureLowering.Spec, Node> failureReturn) {
+        Node resultType, Func<FailureLowering.Spec, Node> failureReturn) {
         var result = new Variable("policyResult");
-        var errorMessage = new Member(new NullForgiving(new Member(result, "Error")), "Message");
-        var arithmeticFailure = failureReturn(new FailureLowering.Spec(
-            FailureKind.Arithmetic, errorMessage, elementPath, policyName));
         var policyFailure = failureReturn(new FailureLowering.Spec(
             FailureKind.Policy, new Constant(refusalMessage), elementPath, policyName));
         Node violation = negated ? new Member(result, "Value") : new Syntactic.Not(new Member(result, "Value"));
         return new Block([
             new Assignment(result, new Invoke(new Member(subject, PolicyResultMethodName(policyName)))),
-            new IfStatement(new Syntactic.Not(new Member(result, "IsSuccess")), new Block([arithmeticFailure])),
+            new IfStatement(new Syntactic.Not(new Member(result, "IsSuccess")),
+                new Block([FailureLowering.PropagateWithPath(resultType, result, elementPath)])),
             new IfStatement(violation, new Block([policyFailure])),
         ], [result]);
     }
@@ -213,10 +211,10 @@ public sealed partial class DomainModuleLowering {
                 new ThisReference(), realName, negated,
                 $"{entity.Name}.{action.Name}",
                 $"'{action.Name}' blocked by policy '{realName}'.",
-                FailureReturn));
+                actionResultType, FailureReturn));
         }
 
-        EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, nodes, FailureReturn);
+        EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, nodes, actionResultType, FailureReturn);
 
         // Append the effects body
         if (effectsBody is Block block) {
@@ -280,7 +278,7 @@ public sealed partial class DomainModuleLowering {
             nodes.InsertRange(nodes.Count - 1, StagePolicyGuards(
                 action, entity, postStageName, stageEnumTypeName, subject: new ThisReference(),
                 messageSuffix: stage => $" It would leave stage '{stage.Name}' invalid.",
-                failureReturn: FailureReturn));
+                resultType: actionResultType, failureReturn: FailureReturn));
         }
 
         // Block is a sequence; an empty action body is an empty block.
@@ -398,7 +396,8 @@ public sealed partial class DomainModuleLowering {
             ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis),
             ActionEntityName = entity.Name,
             ParameterEntityTypes = ActionParameterEntityTypes(action, domain),
-            ActiveGuard = guardText
+            ActiveGuard = guardText,
+            ActionPath = $"{entity.Name}.{action.Name}"
         };
         return new DomainExpressionLoweringPass(context).LowerCondition(expression, new ThisReference());
     }

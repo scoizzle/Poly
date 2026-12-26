@@ -12,7 +12,7 @@ internal enum ContactStage
     Inactive = 1
 }
 
-internal class Contact : Poly.Runtime.IActionScoped
+internal class Contact : IActionScoped
 {
     private Contact() { }
     private Contact(string name, string email, Crm.Account? account)
@@ -28,22 +28,22 @@ internal class Contact : Poly.Runtime.IActionScoped
     public ContactStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Account = child;
     }
     internal DomainResult Retire()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfRetire();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -51,7 +51,7 @@ internal class Contact : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -59,24 +59,24 @@ internal class Contact : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != ContactStage.Active)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Retire' requires stage 'Active' on entity 'Contact'.", "Contact.Retire", "Active"));
+            return DomainResult.Failure(DomainFailure.Stage("'Retire' requires stage 'Active' on entity 'Contact'.", "Contact.Retire", "Active"));
         }
         this.CurrentStage = ContactStage.Inactive;
         return DomainResult.Success();
     }
     internal DomainResult Reactivate()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReactivate();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -84,7 +84,7 @@ internal class Contact : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -92,14 +92,14 @@ internal class Contact : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != ContactStage.Inactive)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Reactivate' requires stage 'Inactive' on entity 'Contact'.", "Contact.Reactivate", "Inactive"));
+            return DomainResult.Failure(DomainFailure.Stage("'Reactivate' requires stage 'Inactive' on entity 'Contact'.", "Contact.Reactivate", "Inactive"));
         }
         this.CurrentStage = ContactStage.Active;
         return DomainResult.Success();
     }
-    internal static DomainResult<Contact> Create(Poly.Runtime.IStoragePort db, string? name = default, string? email = default, Crm.Account? account = default)
+    internal static DomainResult<Contact> Create(IStoragePort db, string? name = default, string? email = default, Crm.Account? account = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -108,7 +108,7 @@ internal class Contact : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -116,37 +116,37 @@ internal class Contact : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Contact> __BodyOfCreate(string? name, string? email, Crm.Account? account, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Contact> __BodyOfCreate(string? name, string? email, Crm.Account? account, IStoragePort db)
     {
         if (name == null)
         {
-            return DomainResult<Contact>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Contact.Name"));
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'Name' is required.", "Contact.Name"));
         }
         var __name = name;
         if (email == null)
         {
-            return DomainResult<Contact>.Failure(Poly.Runtime.DomainFailure.Required("'Email' is required.", "Contact.Email"));
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'Email' is required.", "Contact.Email"));
         }
         var __email = email;
         if (!System.Text.RegularExpressions.Regex.IsMatch(__email, "^[^@]+@[^@]+\\z"))
         {
-            return DomainResult<Contact>.Failure(Poly.Runtime.DomainFailure.Pattern("'Email' does not match the required pattern.", "Contact.Email"));
+            return DomainResult<Contact>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "Contact.Email"));
         }
         if (account == null)
         {
-            return DomainResult<Contact>.Failure(Poly.Runtime.DomainFailure.Required("'account' is required.", "Contact.account"));
+            return DomainResult<Contact>.Failure(DomainFailure.Required("'account' is required.", "Contact.account"));
         }
         var __account = account;
         if (Contact.ExistsWithEmail(db, __email))
         {
-            return DomainResult<Contact>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Contact'.", "Contact.Email"));
+            return DomainResult<Contact>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Contact'.", "Contact.Email"));
         }
         var __created = new Contact(__name, __email, __account);
-        Poly.Runtime.ActionScope.Create(__created, "Contact");
+        ActionScope.Create(__created, "Contact");
         if (account != null)
         {
             var __attach = account.AttachContacts(__created);
@@ -168,7 +168,7 @@ internal class Contact : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Contact"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Contact"));
     }
     public object __Snapshot()
     {
@@ -187,5 +187,5 @@ internal class Contact : Poly.Runtime.IActionScoped
         this.Account = (Crm.Account?)__saved[2];
         this.CurrentStage = (ContactStage)__saved[3]!;
     }
-    public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Contact", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Contact", "Email", email);
 }

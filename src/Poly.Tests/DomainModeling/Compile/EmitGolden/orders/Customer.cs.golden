@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Logistics;
 
-internal class Customer : Poly.Runtime.IActionScoped
+internal class Customer : IActionScoped
 {
     private List<Order> _orders = new List<Order>();
     private readonly IReadOnlyList<Order> _ordersView;
@@ -32,24 +32,24 @@ internal class Customer : Poly.Runtime.IActionScoped
     }
     internal DomainResult AttachOrders(Order child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this._orders.Add(child);
         child.AttachCustomer(this);
         return DomainResult.Success();
     }
     internal DomainResult ShipAll()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfShipAll();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -57,13 +57,13 @@ internal class Customer : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
     private DomainResult __BodyOfShipAll()
     {
-        Poly.Runtime.ActionScope.RequireCollection(this, "Orders", this.Orders.Count);
+        ActionScope.RequireCollection(this, "Orders", this.Orders.Count);
         foreach (var __target0 in new List<Order>(this.Orders))
         {
             if (!__target0.IsPaid())
@@ -80,17 +80,17 @@ internal class Customer : Poly.Runtime.IActionScoped
     }
     internal DomainResult CancelPending()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCancelPending();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -98,13 +98,13 @@ internal class Customer : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
     private DomainResult __BodyOfCancelPending()
     {
-        Poly.Runtime.ActionScope.RequireCollection(this, "Orders", this.Orders.Count);
+        ActionScope.RequireCollection(this, "Orders", this.Orders.Count);
         foreach (var __target0 in new List<Order>(this.Orders))
         {
             if (__target0.CurrentStage != OrderStage.Pending)
@@ -119,9 +119,9 @@ internal class Customer : Poly.Runtime.IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Customer> Create(Poly.Runtime.IStoragePort db, string? email = default, string? name = default, string? tier = default, IEnumerable<Order>? orders = default)
+    internal static DomainResult<Customer> Create(IStoragePort db, string? email = default, string? name = default, string? tier = default, IEnumerable<Order>? orders = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -130,7 +130,7 @@ internal class Customer : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -138,29 +138,29 @@ internal class Customer : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
-    private static DomainResult<Customer> __BodyOfCreate(string? email, string? name, string? tier, IEnumerable<Order>? orders, Poly.Runtime.IStoragePort db)
+    private static DomainResult<Customer> __BodyOfCreate(string? email, string? name, string? tier, IEnumerable<Order>? orders, IStoragePort db)
     {
         if (email == null)
         {
-            return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Required("'Email' is required.", "Customer.Email"));
+            return DomainResult<Customer>.Failure(DomainFailure.Required("'Email' is required.", "Customer.Email"));
         }
         var __email = email;
         if (name == null)
         {
-            return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Required("'Name' is required.", "Customer.Name"));
+            return DomainResult<Customer>.Failure(DomainFailure.Required("'Name' is required.", "Customer.Name"));
         }
         var __name = name;
-        if (__name.Length < 2L)
+        if (__name.Length < 2)
         {
-            return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Length("'Name' must be at least 2 characters.", "Customer.Name"));
+            return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at least 2 characters.", "Customer.Name"));
         }
-        if (__name.Length > 100L)
+        if (__name.Length > 100)
         {
-            return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Length("'Name' must be at most 100 characters.", "Customer.Name"));
+            return DomainResult<Customer>.Failure(DomainFailure.Length("'Name' must be at most 100 characters.", "Customer.Name"));
         }
         var __tier = (tier == null ? "standard" : tier);
         if (orders != null)
@@ -169,23 +169,23 @@ internal class Customer : Poly.Runtime.IActionScoped
             {
                 if (__ordersElement == null)
                 {
-                    return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Required("'orders' contains a null element.", "Customer.orders"));
+                    return DomainResult<Customer>.Failure(DomainFailure.Required("'orders' contains a null element.", "Customer.orders"));
                 }
             }
         }
         if (Customer.ExistsWithEmail(db, __email))
         {
-            return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Customer'.", "Customer.Email"));
+            return DomainResult<Customer>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Customer'.", "Customer.Email"));
         }
         var __created = new Customer(__email, __name, __tier, orders);
-        Poly.Runtime.ActionScope.Create(__created, "Customer");
+        ActionScope.Create(__created, "Customer");
         if (orders != null)
         {
             foreach (var __child in orders)
             {
                 if (__child.Customer != null && __child.Customer != __created)
                 {
-                    return DomainResult<Customer>.Failure(Poly.Runtime.DomainFailure.Link("Cannot add a link on 'orders': the child's 'customer' is already set to another owner.", "Customer.orders"));
+                    return DomainResult<Customer>.Failure(DomainFailure.Link("Cannot add a link on 'orders': the child's 'customer' is already set to another owner.", "Customer.orders"));
                 }
                 __child.AttachCustomer(__created);
             }
@@ -203,7 +203,7 @@ internal class Customer : Poly.Runtime.IActionScoped
         {
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Constraint("A unique assign needs the storage port.", "Customer"));
+        return DomainResult.Failure(DomainFailure.Constraint("A unique assign needs the storage port.", "Customer"));
     }
     public object __Snapshot()
     {
@@ -226,5 +226,5 @@ internal class Customer : Poly.Runtime.IActionScoped
             this._orders.Add(__item3);
         }
     }
-    public static bool ExistsWithEmail(Poly.Runtime.IStoragePort db, string email) => db.Exists("Customer", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Customer", "Email", email);
 }

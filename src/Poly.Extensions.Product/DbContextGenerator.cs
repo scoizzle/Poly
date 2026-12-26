@@ -280,6 +280,7 @@ public sealed partial class DbContextGenerator {
     /// </summary>
     private MethodDefinitionNode BumpVersionsMethod() {
         var entryParam = new Parameter("entry");
+        var workspace = Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(_domain);
         var entityParam = new Parameter("entity",
             new OptionalTypeReference(TypeReference.To(typeof(object))),
             new Constant(null!));
@@ -308,19 +309,19 @@ public sealed partial class DbContextGenerator {
             new Invoke(
                 new Member(new TypeReference("Poly.Runtime.ActionScope"), "PeekTouched"),
                 new Member(entryParam, "Entity")));
-        var routeEntityUnchanged = new Poly.AbstractSyntax.Nodes.And(
-            new Equal(new Member(entryParam, "Entity"), entityParam),
-            new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")));
-        var touchedUnchanged = new Poly.AbstractSyntax.Nodes.And(
-            touchedVar,
-            new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")));
-        var bumpThisRow = new Poly.AbstractSyntax.Nodes.Or(
-            new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Modified")),
-            new Poly.AbstractSyntax.Nodes.And(
-                new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")),
-                new Poly.AbstractSyntax.Nodes.Or(
-                    new Equal(new Member(entryParam, "Entity"), entityParam),
-                    touchedVar)));
+        var modified = new Equal(
+            new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Modified"));
+        var unchanged = new Equal(
+            new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged"));
+        Node bumpThisRow = new Poly.AbstractSyntax.Nodes.Or(
+            modified,
+            new Poly.AbstractSyntax.Nodes.And(unchanged, touchedVar));
+        if (!workspace) {
+            var routeEntityUnchanged = new Poly.AbstractSyntax.Nodes.And(
+                new Equal(new Member(entryParam, "Entity"), entityParam),
+                unchanged);
+            bumpThisRow = new Poly.AbstractSyntax.Nodes.Or(bumpThisRow, routeEntityUnchanged);
+        }
         var requiredList = new Variable("required");
         var requiredIndex = new Variable("requiredIndex");
         var navigation = new Variable("navigation");
@@ -392,7 +393,7 @@ public sealed partial class DbContextGenerator {
         return new MethodDefinitionNode(
             "BumpVersions",
             new TypeReference("void"),
-            Parameters: [entityParam],
+            Parameters: workspace ? null : [entityParam],
             Body: new Block([
                 new Invoke(new Member(new Member(new ThisReference(), "ChangeTracker"), "DetectChanges")),
                 new ForEachLoop(

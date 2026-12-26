@@ -17,7 +17,7 @@ internal enum EventHoldStage
     Cancelled = 4
 }
 
-internal class EventHold : Poly.Runtime.IActionScoped
+internal class EventHold : IActionScoped
 {
     private List<Hotel.Guest>? _guestEventsReleasedSubscribers;
     private int _notifyDepth;
@@ -45,32 +45,32 @@ internal class EventHold : Poly.Runtime.IActionScoped
     public EventHoldStage CurrentStage { get; private set; }
     internal void AttachGuest(Hotel.Guest child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Guest = child;
     }
     internal void AttachHall(Hotel.Hall child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Hall = child;
     }
     internal void AttachSection(Hotel.Section child)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         this.Section = child;
     }
     internal DomainResult Confirm()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfConfirm();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -78,7 +78,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -86,28 +86,28 @@ internal class EventHold : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EventHoldStage.Requested)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested"));
+            return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested"));
         }
         {
             var policyResult = this.__ResultOfDatesValid();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "EventHold.Confirm", "DatesValid"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.Confirm"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "EventHold.Confirm", "DatesValid"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "EventHold.Confirm", "DatesValid"));
             }
         }
         {
             var policyResult = this.__ResultOfPartyFits();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "EventHold.Confirm", "PartyFits"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.Confirm"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "EventHold.Confirm", "PartyFits"));
+                return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "EventHold.Confirm", "PartyFits"));
             }
         }
         this.CurrentStage = EventHoldStage.Confirmed;
@@ -115,17 +115,17 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfCancel();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -133,7 +133,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -144,21 +144,21 @@ internal class EventHold : Poly.Runtime.IActionScoped
             this.CurrentStage = EventHoldStage.Cancelled;
             return DomainResult.Success();
         }
-        return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'EventHold'.", "EventHold.Cancel"));
+        return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'EventHold'.", "EventHold.Cancel"));
     }
     internal DomainResult StartHall()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfStartHall();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -166,7 +166,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -174,22 +174,22 @@ internal class EventHold : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'StartHall' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartHall", "Confirmed"));
+            return DomainResult.Failure(DomainFailure.Stage("'StartHall' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartHall", "Confirmed"));
         }
         {
             var policyResult = this.__ResultOfHasSection();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "EventHold.StartHall", "HasSection"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.StartHall"));
             }
             if (policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'StartHall' blocked by policy 'HasSection'.", "EventHold.StartHall", "HasSection"));
+                return DomainResult.Failure(DomainFailure.Policy("'StartHall' blocked by policy 'HasSection'.", "EventHold.StartHall", "HasSection"));
             }
         }
         if (this.Hall == null)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'StartHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
+            return DomainResult.Failure(DomainFailure.Required("'StartHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
         }
         var __invoke0 = this.Hall.Occupy();
         if (!__invoke0.IsSuccess)
@@ -201,17 +201,17 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult StartSection()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfStartSection();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -219,7 +219,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -227,22 +227,22 @@ internal class EventHold : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed"));
+            return DomainResult.Failure(DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed"));
         }
         {
             var policyResult = this.__ResultOfHasSection();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "EventHold.StartSection", "HasSection"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.StartSection"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'StartSection' blocked by policy 'HasSection'.", "EventHold.StartSection", "HasSection"));
+                return DomainResult.Failure(DomainFailure.Policy("'StartSection' blocked by policy 'HasSection'.", "EventHold.StartSection", "HasSection"));
             }
         }
         if (this.Section == null)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'StartSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
+            return DomainResult.Failure(DomainFailure.Required("'StartSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
         }
         var __invoke0 = this.Section.Occupy();
         if (!__invoke0.IsSuccess)
@@ -254,17 +254,17 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult ReleaseHall()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReleaseHall();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -272,7 +272,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -280,22 +280,22 @@ internal class EventHold : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EventHoldStage.InUse)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'ReleaseHall' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseHall", "InUse"));
+            return DomainResult.Failure(DomainFailure.Stage("'ReleaseHall' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseHall", "InUse"));
         }
         {
             var policyResult = this.__ResultOfHasSection();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "EventHold.ReleaseHall", "HasSection"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.ReleaseHall"));
             }
             if (policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection"));
+                return DomainResult.Failure(DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection"));
             }
         }
         if (this.Hall == null)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'ReleaseHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
+            return DomainResult.Failure(DomainFailure.Required("'ReleaseHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
         }
         var __invoke0 = this.Hall.Vacate();
         if (!__invoke0.IsSuccess)
@@ -312,17 +312,17 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal DomainResult ReleaseSection()
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            Poly.Runtime.ActionScope.Touch(this);
+            ActionScope.Touch(this);
             var __result = this.__BodyOfReleaseSection();
             if (!__result.IsSuccess)
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -330,7 +330,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -338,22 +338,22 @@ internal class EventHold : Poly.Runtime.IActionScoped
     {
         if (this.CurrentStage != EventHoldStage.InUse)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'ReleaseSection' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseSection", "InUse"));
+            return DomainResult.Failure(DomainFailure.Stage("'ReleaseSection' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseSection", "InUse"));
         }
         {
             var policyResult = this.__ResultOfHasSection();
             if (!policyResult.IsSuccess)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Arithmetic(policyResult.Error!.Message, "EventHold.ReleaseSection", "HasSection"));
+                return DomainResult.Failure(policyResult.Error!.WithPath("EventHold.ReleaseSection"));
             }
             if (!policyResult.Value)
             {
-                return DomainResult.Failure(Poly.Runtime.DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection"));
+                return DomainResult.Failure(DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection"));
             }
         }
         if (this.Section == null)
         {
-            return DomainResult.Failure(Poly.Runtime.DomainFailure.Required("'ReleaseSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
+            return DomainResult.Failure(DomainFailure.Required("'ReleaseSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
         }
         var __invoke0 = this.Section.Vacate();
         if (!__invoke0.IsSuccess)
@@ -388,7 +388,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal void RegisterGuestEventsReleasedSubscriber(Hotel.Guest subscriber)
     {
-        Poly.Runtime.ActionScope.Touch(this);
+        ActionScope.Touch(this);
         if (this._guestEventsReleasedSubscribers == null)
         {
             this._guestEventsReleasedSubscribers = new List<Hotel.Guest>();
@@ -424,7 +424,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
     }
     internal static DomainResult<EventHold> Create(long? headcount = default, long? capacity = default, decimal? dayRate = default, DateOnly? startDate = default, DateOnly? endDate = default, Hotel.Guest? guest = default, Hotel.Hall? hall = default, Hotel.Section? section = default)
     {
-        var __scope = (Poly.Runtime.ActionScopeToken)Poly.Runtime.ActionScope.Begin();
+        var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
@@ -433,7 +433,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
             {
                 return __result;
             }
-            Poly.Runtime.ActionScope.Commit(__scope);
+            ActionScope.Commit(__scope);
             __done = true;
             return __result;
         }
@@ -441,7 +441,7 @@ internal class EventHold : Poly.Runtime.IActionScoped
         {
             if (!__done)
             {
-                Poly.Runtime.ActionScope.Rollback(__scope);
+                ActionScope.Rollback(__scope);
             }
         }
     }
@@ -449,65 +449,65 @@ internal class EventHold : Poly.Runtime.IActionScoped
     {
         if (headcount == null)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Required("'Headcount' is required.", "EventHold.Headcount"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'Headcount' is required.", "EventHold.Headcount"));
         }
         var __headcount = (long)headcount;
         if (__headcount < 1L)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Range("'Headcount' must be >= 1.", "EventHold.Headcount"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be >= 1.", "EventHold.Headcount"));
         }
         if (__headcount > 5000L)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Range("'Headcount' must be <= 5000.", "EventHold.Headcount"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be <= 5000.", "EventHold.Headcount"));
         }
         if (capacity == null)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Required("'Capacity' is required.", "EventHold.Capacity"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'Capacity' is required.", "EventHold.Capacity"));
         }
         var __capacity = (long)capacity;
         if (__capacity < 1L)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Range("'Capacity' must be >= 1.", "EventHold.Capacity"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "EventHold.Capacity"));
         }
         if (__capacity > 5000L)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Range("'Capacity' must be <= 5000.", "EventHold.Capacity"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be <= 5000.", "EventHold.Capacity"));
         }
         if (dayRate == null)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Required("'DayRate' is required.", "EventHold.DayRate"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'DayRate' is required.", "EventHold.DayRate"));
         }
         var __dayRate = (decimal)dayRate;
         if (__dayRate < 0m)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Range("'DayRate' must be >= 0.", "EventHold.DayRate"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "EventHold.DayRate"));
         }
         if (__dayRate > 100000m)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Range("'DayRate' must be <= 100000.", "EventHold.DayRate"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "EventHold.DayRate"));
         }
         if (startDate == null)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Required("'StartDate' is required.", "EventHold.StartDate"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'StartDate' is required.", "EventHold.StartDate"));
         }
         var __startDate = (DateOnly)startDate;
         if (endDate == null)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Required("'EndDate' is required.", "EventHold.EndDate"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'EndDate' is required.", "EventHold.EndDate"));
         }
         var __endDate = (DateOnly)endDate;
         if (guest == null)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Required("'guest' is required.", "EventHold.guest"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'guest' is required.", "EventHold.guest"));
         }
         var __guest = guest;
         if (hall == null)
         {
-            return DomainResult<EventHold>.Failure(Poly.Runtime.DomainFailure.Required("'hall' is required.", "EventHold.hall"));
+            return DomainResult<EventHold>.Failure(DomainFailure.Required("'hall' is required.", "EventHold.hall"));
         }
         var __hall = hall;
         var __created = new EventHold(__headcount, __capacity, __dayRate, __startDate, __endDate, __guest, __hall, section);
-        Poly.Runtime.ActionScope.Create(__created, "EventHold");
+        ActionScope.Create(__created, "EventHold");
         if (guest != null)
         {
             var __attach = guest.AttachEvents(__created);

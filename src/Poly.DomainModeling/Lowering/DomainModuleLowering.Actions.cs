@@ -102,7 +102,7 @@ public sealed partial class DomainModuleLowering {
             prologue: dispatch.Prologue,
             success: dispatch.Success,
             extraLocals: dispatch.Locals,
-            requireScope: !IsReadOnlyAction(action));
+            requireScope: !IsReadOnlyAction(action) || dispatch.Success.Count > 0);
     }
 
     internal const string ActionBodyPrefix = "__BodyOf";
@@ -143,23 +143,24 @@ public sealed partial class DomainModuleLowering {
         var tryNodes = new List<Node>();
         if (requireScope && !isStatic)
             tryNodes.Add(TouchThis());
-        if (prologue is not null)
+        if (prologue is { Count: > 0 })
             tryNodes.AddRange(prologue);
         tryNodes.Add(new Assignment(result, call));
         tryNodes.Add(new IfStatement(
             new Poly.AbstractSyntax.Nodes.Not(new Member(result, "IsSuccess")),
             new Block([new Return(result)])));
+        // Contract event delivery runs inside the action scope, before commit: a failed handler
+        // returns its failure and leaves __done false, so the finally rolls the producer and any
+        // touched consumer back atomically (#1578).
+        if (success is { Count: > 0 })
+            tryNodes.AddRange(success);
         if (requireScope)
             tryNodes.Add(ActionScopeCall("Commit", scope));
         if (requireScope)
             tryNodes.Add(new Assignment(done, new Constant(true)));
-        // Contract event delivery after the producer commit: a failed handler returns its failure
-        // to the caller but never rolls the producer back, as on the simulator (#1548, #1553).
-        if (success is not null)
-            tryNodes.AddRange(success);
         tryNodes.Add(new Return(result));
         var tryLocals = new List<Node> { result };
-        if (extraLocals is not null)
+        if (extraLocals is { Count: > 0 })
             tryLocals.AddRange(extraLocals);
         if (requireScope) {
             var wrapper = new Block([
@@ -181,7 +182,9 @@ public sealed partial class DomainModuleLowering {
                 IsStatic: isStatic,
                 AccessModifier: access));
         }
-        else if (prologue is null && success is null && extraLocals is null) {
+        else if ((prologue is null || prologue.Count == 0)
+            && (success is null || success.Count == 0)
+            && (extraLocals is null || extraLocals.Count == 0)) {
             methods.Add(new MethodDefinitionNode(
                 name,
                 returnType,
@@ -388,10 +391,11 @@ public sealed partial class DomainModuleLowering {
             DomainAccess.Demote(
                 ActionGroupAccess(domain, variants), domain,
                 [.. representative.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),
-            prologue: dispatch.Prologue,
-            success: dispatch.Success,
-            extraLocals: dispatch.Locals,
-            requireScope: !variants.All(variant => IsReadOnlyAction(variant.Action)));
+            prologue: dispatch.Prologue.Count == 0 ? null : dispatch.Prologue,
+            success: dispatch.Success.Count == 0 ? null : dispatch.Success,
+            extraLocals: dispatch.Locals.Count == 0 ? null : dispatch.Locals,
+            requireScope: !variants.All(variant => IsReadOnlyAction(variant.Action))
+                || dispatch.Success.Count > 0);
         var representativePath = LoweringSourceLocations.Path(domain, representative);
         var representativeLocation = LoweringSourceLocations.ForAction(representative);
         provenance?.AddMethod(entity.Name, representative.Name, representativePath, representativeLocation);
@@ -411,6 +415,9 @@ public sealed partial class DomainModuleLowering {
         if (action.Effects.Count == 0) return null;
         var enumProps = GetEnumPropertyNames(entity, domain, analysis);
         var esm = analysis.GetStructure(entity);
+        var lifecycleStages = esm?.LifecyclePropertyName is { } lifecycleProperty
+            ? LifecycleStagesAssignedBy(action.Effects, lifecycleProperty)
+            : null;
         Node actionResultType = methodResultType ?? (isVoid
             ? new NamedTypeReference("DomainResult")
             : new NamedTypeReference("DomainResult",
@@ -432,7 +439,9 @@ public sealed partial class DomainModuleLowering {
             Names: names) {
             ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis),
             ActionEntityName = entity.Name,
-            ParameterEntityTypes = ActionParameterEntityTypes(action, domain)
+            ParameterEntityTypes = ActionParameterEntityTypes(action, domain),
+            ActionPath = $"{entity.Name}.{action.Name}",
+            LifecycleAssignedStages = lifecycleStages
         };
         var effectPass = new EffectLoweringPass(entity, context);
         return effectPass.LowerActionBody(action.Effects);
@@ -452,6 +461,25 @@ public sealed partial class DomainModuleLowering {
     /// <summary>
     /// Policy method body: quantifier loops (if any) sit immediately before <c>return</c> of the value.
     /// </summary>
+    private static IReadOnlySet<string>? LifecycleStagesAssignedBy(
+        IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects, string lifecycleProperty) {
+        HashSet<string>? stages = null;
+        foreach (var effect in effects) {
+            if (effect is not Poly.DomainModeling.Ontology.Effects.AssignEffect assign
+                || assign.Target is not PropertyAccess target
+                || !string.Equals(target.Name, lifecycleProperty, StringComparison.Ordinal))
+                continue;
+            var stage = assign.Value switch {
+                PropertyAccess member => member.Name,
+                Literal { Value: string text } => text,
+                _ => null,
+            };
+            if (stage is not null)
+                (stages ??= new HashSet<string>(StringComparer.Ordinal)).Add(stage);
+        }
+        return stages;
+    }
+
     internal static Node? LowerExpressionToMethodBody(
         DomainExpression expr, Entity entity, Domain domain,
         INodeMetadataProvider analysis) {
@@ -478,7 +506,8 @@ public sealed partial class DomainModuleLowering {
     /// collapsing to <c>false</c>, so guards (including <c>require not P</c>) can fail closed.</summary>
     internal static Block LowerPolicyResultToMethodBody(
         DomainExpression expr, Entity entity, Domain domain,
-        INodeMetadataProvider analysis, string policyName) {
+        INodeMetadataProvider analysis, string policyName,
+        QuantifierHelperSink? quantifierHelpers = null) {
         var enumProps = GetEnumPropertyNames(entity, domain, analysis);
         var resultType = BoolResultType();
         var context = new LoweringContext(
@@ -492,7 +521,9 @@ public sealed partial class DomainModuleLowering {
             PropertyTypeResolver: EffectLoweringPass.BuildPropertyTypeResolver(entity),
             ActionResultType: resultType,
             SourceEntityName: entity.Name) {
-            ActiveGuard = policyName
+            ActiveGuard = policyName,
+            ActionPath = $"{entity.Name}.{policyName}",
+            QuantifierHelpers = quantifierHelpers
         };
         var pass = new DomainExpressionLoweringPass(context);
         var lowered = pass.LowerCondition(expr, new ThisReference());

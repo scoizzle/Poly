@@ -18,13 +18,13 @@ internal class Warehouse : IActionScoped
     }
     private Warehouse(string code, string name, string zip, long capacity, long safetyStock, TruckStatus status)
     {
+        this._trucks = new List<Truck>();
         this.Code = code;
         this.Name = name;
         this.Zip = zip;
         this.Capacity = capacity;
         this.SafetyStock = safetyStock;
         this.Status = status;
-        this._trucks = new List<Truck>();
         this._trucksView = this._trucks.AsReadOnly();
     }
     public string Code { get; private set; } = default!;
@@ -303,10 +303,7 @@ internal class Warehouse : IActionScoped
         this.SafetyStock = __state.Slot4;
         this.Status = __state.Slot5;
         this._trucks.Clear();
-        foreach (var __item in __state.Slot6)
-        {
-            this._trucks.Add(__item);
-        }
+        this._trucks.AddRange(__state.Slot6);
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => ActionScope.Exists(db, "Fleet.Warehouse", "Code", code);
     private sealed record __WarehouseSnapshotState(string Slot0, string Slot1, string Slot2, long Slot3, long Slot4, TruckStatus Slot5, List<Truck> Slot6);

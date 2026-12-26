@@ -190,6 +190,12 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
     private Entity? EntityOf(string? name) =>
         name is null ? null : _domain.Types.OfType<Entity>().FirstOrDefault(e => string.Equals(e.Name, name, StringComparison.Ordinal));
 
+    /// <summary>True when <paramref name="relationshipName"/> is a required to-one on <paramref name="entityName"/>;
+    /// the generated property is non-nullable, so path reads need no hop null check (#1600).</summary>
+    private bool IsRequiredToOne(string? entityName, string relationshipName) =>
+        EntityOf(entityName)?.Navigations.FirstOrDefault(n =>
+            string.Equals(n.Name, relationshipName, StringComparison.Ordinal))?.IsRequiredToOne() == true;
+
     private bool IsOptionalMember(string? entityName, string member) =>
         EntityOf(entityName)?.Properties.FirstOrDefault(p => string.Equals(p.Name, member, StringComparison.Ordinal))
             is { } property && !EntityStructureAnalyzer.IsRequired(property);

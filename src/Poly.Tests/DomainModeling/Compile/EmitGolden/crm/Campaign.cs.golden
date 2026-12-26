@@ -23,8 +23,8 @@ internal class Campaign : IActionScoped
     }
     private Campaign(string name)
     {
-        this.Name = name;
         this._members = new List<CampaignMember>();
+        this.Name = name;
         this.CurrentStage = CampaignStage.Active;
         this._membersView = this._members.AsReadOnly();
     }
@@ -189,10 +189,7 @@ internal class Campaign : IActionScoped
         this.Name = __state.Slot0;
         this.CurrentStage = __state.Slot1;
         this._members.Clear();
-        foreach (var __item in __state.Slot2)
-        {
-            this._members.Add(__item);
-        }
+        this._members.AddRange(__state.Slot2);
     }
     private sealed record __CampaignSnapshotState(string Slot0, CampaignStage Slot1, List<CampaignMember> Slot2);
 

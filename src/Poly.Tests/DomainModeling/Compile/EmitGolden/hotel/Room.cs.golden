@@ -21,8 +21,9 @@ internal class Room : IActionScoped
     {
         this._staysView = this._stays.AsReadOnly();
     }
-    private Room(string number, long floor, decimal nightlyRate, long maxOccupancy, bool occupied, bool dirty, bool offline, Hotel.Property? property, Hotel.RoomType? roomType)
+    private Room(string number, long floor, decimal nightlyRate, long maxOccupancy, bool occupied, bool dirty, bool offline, Hotel.Property property, Hotel.RoomType roomType)
     {
+        this._stays = new List<Reservation>();
         this.Number = number;
         this.Floor = floor;
         this.NightlyRate = nightlyRate;
@@ -32,7 +33,6 @@ internal class Room : IActionScoped
         this.Offline = offline;
         this.Property = property;
         this.RoomType = roomType;
-        this._stays = new List<Reservation>();
         this.CurrentStage = RoomStage.InService;
         this._staysView = this._stays.AsReadOnly();
     }
@@ -43,8 +43,8 @@ internal class Room : IActionScoped
     public bool Occupied { get; private set; }
     public bool Dirty { get; private set; }
     public bool Offline { get; private set; }
-    public Hotel.Property? Property { get; private set; }
-    public Hotel.RoomType? RoomType { get; private set; }
+    public Hotel.Property Property { get; private set; } = null!;
+    public Hotel.RoomType RoomType { get; private set; } = null!;
     public IReadOnlyList<Reservation> Stays
     {
         get => this._staysView;
@@ -349,12 +349,9 @@ internal class Room : IActionScoped
         this.RoomType = __state.Slot8;
         this.CurrentStage = __state.Slot9;
         this._stays.Clear();
-        foreach (var __item in __state.Slot10)
-        {
-            this._stays.Add(__item);
-        }
+        this._stays.AddRange(__state.Slot10);
     }
     public static bool ExistsWithNumber(IStoragePort db, string number) => ActionScope.Exists(db, "Hotel.Room", "Number", number);
-    private sealed record __RoomSnapshotState(string Slot0, long Slot1, decimal Slot2, long Slot3, bool Slot4, bool Slot5, bool Slot6, Hotel.Property? Slot7, Hotel.RoomType? Slot8, RoomStage Slot9, List<Reservation> Slot10);
+    private sealed record __RoomSnapshotState(string Slot0, long Slot1, decimal Slot2, long Slot3, bool Slot4, bool Slot5, bool Slot6, Hotel.Property Slot7, Hotel.RoomType Slot8, RoomStage Slot9, List<Reservation> Slot10);
 
 }

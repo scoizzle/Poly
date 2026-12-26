@@ -103,8 +103,11 @@ public sealed partial class DomainExpressionLoweringPass {
             }
             else {
                 var member = new Member(current, ResolveNavName(next.RelationshipName));
-                guards.Add(new NotEqual(member, new Constant(null!)));
-                throughHop = true;
+                var requiredHop = IsRequiredToOne(entityName, next.RelationshipName);
+                if (!requiredHop) {
+                    guards.Add(new NotEqual(member, new Constant(null!)));
+                    throughHop = true;
+                }
                 current = member;
                 entityName = meta?.TargetEntityName
                     ?? EntityOf(entityName)?.Navigations

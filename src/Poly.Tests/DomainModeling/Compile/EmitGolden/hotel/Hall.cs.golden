@@ -21,8 +21,9 @@ internal class Hall : IActionScoped
     {
         this._sectionsView = this._sections.AsReadOnly();
     }
-    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property? property)
+    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property property)
     {
+        this._sections = new List<Section>();
         this.Name = name;
         this.Capacity = capacity;
         this.DayRate = dayRate;
@@ -30,7 +31,6 @@ internal class Hall : IActionScoped
         this.Offline = offline;
         this.BusySections = busySections;
         this.Property = property;
-        this._sections = new List<Section>();
         this.CurrentStage = HallStage.InService;
         this._sectionsView = this._sections.AsReadOnly();
     }
@@ -40,7 +40,7 @@ internal class Hall : IActionScoped
     public bool Occupied { get; private set; }
     public bool Offline { get; private set; }
     public long BusySections { get; private set; }
-    public Hotel.Property? Property { get; private set; }
+    public Hotel.Property Property { get; private set; } = null!;
     public IReadOnlyList<Section> Sections
     {
         get => this._sectionsView;
@@ -398,11 +398,8 @@ internal class Hall : IActionScoped
         this.Property = __state.Slot6;
         this.CurrentStage = __state.Slot7;
         this._sections.Clear();
-        foreach (var __item in __state.Slot8)
-        {
-            this._sections.Add(__item);
-        }
+        this._sections.AddRange(__state.Slot8);
     }
-    private sealed record __HallSnapshotState(string Slot0, long Slot1, decimal Slot2, bool Slot3, bool Slot4, long Slot5, Hotel.Property? Slot6, HallStage Slot7, List<Section> Slot8);
+    private sealed record __HallSnapshotState(string Slot0, long Slot1, decimal Slot2, bool Slot3, bool Slot4, long Slot5, Hotel.Property Slot6, HallStage Slot7, List<Section> Slot8);
 
 }

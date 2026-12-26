@@ -9,13 +9,13 @@ namespace Crm;
 internal class CampaignMember : IActionScoped
 {
     private CampaignMember() { }
-    private CampaignMember(Crm.Contact? contact, Crm.Campaign? campaign)
+    private CampaignMember(Crm.Contact contact, Crm.Campaign campaign)
     {
         this.Contact = contact;
         this.Campaign = campaign;
     }
-    public Crm.Contact? Contact { get; private set; }
-    public Crm.Campaign? Campaign { get; private set; }
+    public Crm.Contact Contact { get; private set; } = null!;
+    public Crm.Campaign Campaign { get; private set; } = null!;
     internal void AttachContact(Crm.Contact child)
     {
         ActionScope.Touch(this);
@@ -73,6 +73,6 @@ internal class CampaignMember : IActionScoped
         this.Contact = __state.Slot0;
         this.Campaign = __state.Slot1;
     }
-    private sealed record __CampaignMemberSnapshotState(Crm.Contact? Slot0, Crm.Campaign? Slot1);
+    private sealed record __CampaignMemberSnapshotState(Crm.Contact Slot0, Crm.Campaign Slot1);
 
 }

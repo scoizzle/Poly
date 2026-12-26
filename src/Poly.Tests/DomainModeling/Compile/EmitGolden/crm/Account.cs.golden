@@ -30,6 +30,9 @@ internal class Account : IActionScoped
     }
     private Account(string name, Crm.Industry industry, Account? parent, long wonCount, decimal openPipeline, Site? hq, long closedTickets)
     {
+        this._contacts = new List<Contact>();
+        this._opportunities = new List<Opportunity>();
+        this._tickets = new List<Ticket>();
         this.Name = name;
         this.Industry = industry;
         this.Parent = parent;
@@ -37,9 +40,6 @@ internal class Account : IActionScoped
         this.OpenPipeline = openPipeline;
         this.Hq = hq;
         this.ClosedTickets = closedTickets;
-        this._contacts = new List<Contact>();
-        this._opportunities = new List<Opportunity>();
-        this._tickets = new List<Ticket>();
         this.CurrentStage = AccountStage.Open;
         this._contactsView = this._contacts.AsReadOnly();
         this._opportunitiesView = this._opportunities.AsReadOnly();
@@ -510,7 +510,14 @@ internal class Account : IActionScoped
         return DomainResult.Success();
     }
     public bool HasHq() => this.Hq != null;
-    public bool IsUrban() => this.Hq != null && this.Hq.City == "Metropolis";
+    public bool IsUrban()
+    {
+        if (this.Hq != null)
+        {
+            ActionScope.RequireVersion(this.Hq);
+        }
+        return this.Hq != null && this.Hq.City == "Metropolis";
+    }
     internal DomainResult WhenEachOpportunityWon()
     {
         ActionScope.Touch(this);
@@ -650,20 +657,11 @@ internal class Account : IActionScoped
         this.Hq = __state.Slot6;
         this.CurrentStage = __state.Slot7;
         this._contacts.Clear();
-        foreach (var __item in __state.Slot8)
-        {
-            this._contacts.Add(__item);
-        }
+        this._contacts.AddRange(__state.Slot8);
         this._opportunities.Clear();
-        foreach (var __item in __state.Slot9)
-        {
-            this._opportunities.Add(__item);
-        }
+        this._opportunities.AddRange(__state.Slot9);
         this._tickets.Clear();
-        foreach (var __item in __state.Slot10)
-        {
-            this._tickets.Add(__item);
-        }
+        this._tickets.AddRange(__state.Slot10);
     }
     private sealed record __AccountSnapshotState(string Slot0, Crm.Industry Slot1, long Slot2, decimal Slot3, long Slot4, Account? Slot5, Site? Slot6, AccountStage Slot7, List<Contact> Slot8, List<Opportunity> Slot9, List<Ticket> Slot10);
 

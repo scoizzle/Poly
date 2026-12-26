@@ -122,6 +122,12 @@ public class OverloadSweepTests {
         ("System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].RemoveAt(System.Int32)",
          "#1589: ActionScope releases a pending unique-key reservation by removing its frame entry; "
          + "support-scaffold-only single-overload member"),
+        ("System.Decimal.Multiply(System.Decimal,System.Decimal)",
+         "#1600: ArithmeticOverflow detects decimal multiplication overflow by calling the platform operation "
+         + "inside its catch, replacing dead MaxValue/MinValue comparisons; support-scaffold-only single-overload member"),
+        ("System.Decimal.Divide(System.Decimal,System.Decimal)",
+         "#1600: ArithmeticOverflow detects decimal division overflow by calling the platform operation "
+         + "inside its catch, replacing dead MaxValue/MinValue comparisons; support-scaffold-only single-overload member"),
     ];
 
     /// <summary>

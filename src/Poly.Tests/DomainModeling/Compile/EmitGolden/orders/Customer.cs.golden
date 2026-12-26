@@ -17,10 +17,10 @@ internal class Customer : IActionScoped
     }
     private Customer(string email, string name, string tier)
     {
+        this._orders = new List<Order>();
         this.Email = email;
         this.Name = name;
         this.Tier = tier;
-        this._orders = new List<Order>();
         this._ordersView = this._orders.AsReadOnly();
     }
     public string Email { get; private set; } = default!;
@@ -33,6 +33,7 @@ internal class Customer : IActionScoped
     internal DomainResult AttachOrders(Order child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._orders.Add(child);
         child.AttachCustomer(this);
         return DomainResult.Success();
@@ -180,10 +181,7 @@ internal class Customer : IActionScoped
         this.Name = __state.Slot1;
         this.Tier = __state.Slot2;
         this._orders.Clear();
-        foreach (var __item in __state.Slot3)
-        {
-            this._orders.Add(__item);
-        }
+        this._orders.AddRange(__state.Slot3);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Logistics.Customer", "Email", email);
     private sealed record __CustomerSnapshotState(string Slot0, string Slot1, string Slot2, List<Order> Slot3);

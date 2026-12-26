@@ -21,14 +21,14 @@ internal class WaitOffer : IActionScoped
     private List<University.Section>? _sectionWaitlistCancelledSubscribers;
     private int _notifyDepth;
     private WaitOffer() { }
-    private WaitOffer(University.Student? student, University.Section? section)
+    private WaitOffer(University.Student student, University.Section section)
     {
         this.Student = student;
         this.Section = section;
         this.CurrentStage = WaitOfferStage.Queued;
     }
-    public University.Student? Student { get; private set; }
-    public University.Section? Section { get; private set; }
+    public University.Student Student { get; private set; } = null!;
+    public University.Section Section { get; private set; } = null!;
     public WaitOfferStage CurrentStage { get; private set; }
     internal void AttachStudent(University.Student child)
     {
@@ -262,10 +262,7 @@ internal class WaitOffer : IActionScoped
                 this._sectionWaitlistOfferedSubscribers = new List<University.Section>();
             }
             this._sectionWaitlistOfferedSubscribers.Clear();
-            foreach (var __item in __state.Slot3!)
-            {
-                this._sectionWaitlistOfferedSubscribers.Add(__item);
-            }
+            this._sectionWaitlistOfferedSubscribers.AddRange(__state.Slot3!);
         }
         if (__state.Slot4 == null)
         {
@@ -278,13 +275,10 @@ internal class WaitOffer : IActionScoped
                 this._sectionWaitlistCancelledSubscribers = new List<University.Section>();
             }
             this._sectionWaitlistCancelledSubscribers.Clear();
-            foreach (var __item in __state.Slot4!)
-            {
-                this._sectionWaitlistCancelledSubscribers.Add(__item);
-            }
+            this._sectionWaitlistCancelledSubscribers.AddRange(__state.Slot4!);
         }
         this._notifyDepth = __state.Slot5;
     }
-    private sealed record __WaitOfferSnapshotState(University.Student? Slot0, University.Section? Slot1, WaitOfferStage Slot2, List<University.Section>? Slot3, List<University.Section>? Slot4, int Slot5);
+    private sealed record __WaitOfferSnapshotState(University.Student Slot0, University.Section Slot1, WaitOfferStage Slot2, List<University.Section>? Slot3, List<University.Section>? Slot4, int Slot5);
 
 }

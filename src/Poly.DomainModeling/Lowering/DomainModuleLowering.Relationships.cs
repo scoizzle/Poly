@@ -34,6 +34,8 @@ public sealed partial class DomainModuleLowering {
         var child = new Parameter("child", targetType);
         var resultType = new NamedTypeReference("DomainResult");
         var body = new List<Node> { TouchThis() };
+        if (ConcurrencyDependencyFacts.For(domain).IsGuardedCollection(entity.Name, rel.Name))
+            body.Add(ActionScopeCall("RequireVersion", new ThisReference()));
         if (rel.SourceOwnsTarget && ownerNav is not null) {
             var owner = new Member(child, ToPascalCase(ownerNav.Name));
             body.Add(new IfStatement(
@@ -258,17 +260,22 @@ public sealed partial class DomainModuleLowering {
             }
             else {
                 // Singular nav: property with private setter (constructor param).
-                // Navs are optional references (set at link/create time, may be null
-                // at EF materialization) — emit nullable so the generated code has
-                // no non-nullable-uninitialized warnings (CS8618).
+                // A required to-one is created non-null, so it is typed non-nullable with
+                // the EF-materialization `null!` initializer; an optional/owned to-one stays
+                // nullable because an unlinked hop can be absent (#936, #1600).
+                var required = rel.IsRequiredToOne();
                 if (EffectHelpers.CreatesIn(entity, rel.Name))
                     AddCreateSingularNavMethod(entity, rel, domain, subscriberSubs, methods, metadata);
                 AddAttachSingularNavMethod(entity, rel, subscriberSubs, methods);
                 props.Add(new PropertyDefinitionNode(
-                    pascalName, new OptionalTypeReference(targetType),
+                    pascalName, required ? targetType : new OptionalTypeReference(targetType),
                     Getter: new PropertyGetterDefinitionNode(),
                     Setter: new PropertySetterDefinitionNode(
                         AccessModifier: AccessModifier.Private),
+                    Initializer: required
+                        ? new Syntactic.PropertyInitializerDefinitionNode(
+                            new Syntactic.NullForgiving(new Syntactic.Constant(null)))
+                        : null,
                     AccessModifier: DomainAccess.NavigationAccess(entity, targetType, domain)
                 ));
             }

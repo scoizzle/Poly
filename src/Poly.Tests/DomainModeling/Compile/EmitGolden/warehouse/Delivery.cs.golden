@@ -9,7 +9,7 @@ namespace Fleet;
 internal class Delivery : IActionScoped
 {
     private Delivery() { }
-    private Delivery(string reference, long weight, Fleet.Truck? truck, string notes)
+    private Delivery(string reference, long weight, Fleet.Truck truck, string notes)
     {
         this.Reference = reference;
         this.Weight = weight;
@@ -19,7 +19,7 @@ internal class Delivery : IActionScoped
     public string Reference { get; private set; } = default!;
     public long Weight { get; private set; }
     public string Notes { get; private set; } = default!;
-    public Fleet.Truck? Truck { get; private set; }
+    public Fleet.Truck Truck { get; private set; } = null!;
     internal void AttachTruck(Fleet.Truck child)
     {
         ActionScope.Touch(this);
@@ -134,6 +134,6 @@ internal class Delivery : IActionScoped
         this.Notes = __state.Slot2;
         this.Truck = __state.Slot3;
     }
-    private sealed record __DeliverySnapshotState(string Slot0, long Slot1, string Slot2, Fleet.Truck? Slot3);
+    private sealed record __DeliverySnapshotState(string Slot0, long Slot1, string Slot2, Fleet.Truck Slot3);
 
 }

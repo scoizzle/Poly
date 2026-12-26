@@ -2887,8 +2887,17 @@ public sealed class CSharpWriter {
             var afterIndex = index + identifier.Length;
             var after = afterIndex == text.Length
                 || !(char.IsLetterOrDigit(text[afterIndex]) || text[afterIndex] == '_');
-            if (before && after)
+            if (before && after) {
+                // An enum member or member name (`List = 0, List,`) is not a type use.
+                var next = afterIndex;
+                while (next < text.Length && char.IsWhiteSpace(text[next]))
+                    next++;
+                if (next < text.Length && (text[next] == '=' || text[next] == ',' || text[next] == '}')) {
+                    index = afterIndex - 1;
+                    continue;
+                }
                 return true;
+            }
         }
         return false;
     }

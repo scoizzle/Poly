@@ -9,7 +9,7 @@ namespace Logistics;
 internal class OrderItem : IActionScoped
 {
     private OrderItem() { }
-    private OrderItem(string sku, long qty, Logistics.Order? order)
+    private OrderItem(string sku, long qty, Logistics.Order order)
     {
         this.Sku = sku;
         this.Qty = qty;
@@ -17,7 +17,7 @@ internal class OrderItem : IActionScoped
     }
     public string Sku { get; private set; } = default!;
     public long Qty { get; private set; }
-    public Logistics.Order? Order { get; private set; }
+    public Logistics.Order Order { get; private set; } = null!;
     internal void AttachOrder(Logistics.Order child)
     {
         ActionScope.Touch(this);
@@ -88,6 +88,6 @@ internal class OrderItem : IActionScoped
         this.Qty = __state.Slot1;
         this.Order = __state.Slot2;
     }
-    private sealed record __OrderItemSnapshotState(string Slot0, long Slot1, Logistics.Order? Slot2);
+    private sealed record __OrderItemSnapshotState(string Slot0, long Slot1, Logistics.Order Slot2);
 
 }

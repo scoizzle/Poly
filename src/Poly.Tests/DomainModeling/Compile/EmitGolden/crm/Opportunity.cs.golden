@@ -37,16 +37,16 @@ internal class Opportunity : IActionScoped
         this._linesView = this._lines.AsReadOnly();
         this._quotesView = this._quotes.AsReadOnly();
     }
-    private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Account? account, Crm.Contact? contact)
+    private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Account account, Crm.Contact? contact)
     {
+        this._activities = new List<Activity>();
+        this._lines = new List<Line>();
+        this._quotes = new List<Quote>();
         this.Title = title;
         this.Amount = amount;
         this.CloseBy = closeBy;
         this.Account = account;
         this.Contact = contact;
-        this._activities = new List<Activity>();
-        this._lines = new List<Line>();
-        this._quotes = new List<Quote>();
         this.CurrentStage = OpportunityStage.Qualify;
         this._activitiesView = this._activities.AsReadOnly();
         this._linesView = this._lines.AsReadOnly();
@@ -56,7 +56,7 @@ internal class Opportunity : IActionScoped
     public decimal Amount { get; private set; }
     public DateOnly CloseBy { get; private set; }
     public long Probability { get; private set; }
-    public Crm.Account? Account { get; private set; }
+    public Crm.Account Account { get; private set; } = null!;
     public Crm.Contact? Contact { get; private set; }
     public IReadOnlyList<Activity> Activities
     {
@@ -107,6 +107,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult<Activity> __BodyOfCreateActivities(string? subject, DateOnly? dueOn)
     {
+        ActionScope.RequireVersion(this);
         var __activityResult = Activity.Create(subject, dueOn, this);
         if (!__activityResult.IsSuccess)
         {
@@ -118,6 +119,7 @@ internal class Opportunity : IActionScoped
     internal DomainResult AttachActivities(Activity child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._activities.Add(child);
         child.AttachOpportunity(this);
         return DomainResult.Success();
@@ -148,6 +150,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult<Line> __BodyOfCreateLines(long? qty, decimal? unitPrice, Product? product)
     {
+        ActionScope.RequireVersion(this);
         var __lineResult = Line.Create(qty, unitPrice, product, this);
         if (!__lineResult.IsSuccess)
         {
@@ -159,6 +162,7 @@ internal class Opportunity : IActionScoped
     internal DomainResult AttachLines(Line child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._lines.Add(child);
         child.AttachOpportunity(this);
         return DomainResult.Success();
@@ -876,20 +880,11 @@ internal class Opportunity : IActionScoped
         this.Contact = __state.Slot5;
         this.CurrentStage = __state.Slot6;
         this._activities.Clear();
-        foreach (var __item in __state.Slot7)
-        {
-            this._activities.Add(__item);
-        }
+        this._activities.AddRange(__state.Slot7);
         this._lines.Clear();
-        foreach (var __item in __state.Slot8)
-        {
-            this._lines.Add(__item);
-        }
+        this._lines.AddRange(__state.Slot8);
         this._quotes.Clear();
-        foreach (var __item in __state.Slot9)
-        {
-            this._quotes.Add(__item);
-        }
+        this._quotes.AddRange(__state.Slot9);
         if (__state.Slot10 == null)
         {
             this._accountOpportunitiesWonSubscribers = null;
@@ -901,10 +896,7 @@ internal class Opportunity : IActionScoped
                 this._accountOpportunitiesWonSubscribers = new List<Crm.Account>();
             }
             this._accountOpportunitiesWonSubscribers.Clear();
-            foreach (var __item in __state.Slot10!)
-            {
-                this._accountOpportunitiesWonSubscribers.Add(__item);
-            }
+            this._accountOpportunitiesWonSubscribers.AddRange(__state.Slot10!);
         }
         if (__state.Slot11 == null)
         {
@@ -917,10 +909,7 @@ internal class Opportunity : IActionScoped
                 this._accountOpportunitiesProposeSubscribers = new List<Crm.Account>();
             }
             this._accountOpportunitiesProposeSubscribers.Clear();
-            foreach (var __item in __state.Slot11!)
-            {
-                this._accountOpportunitiesProposeSubscribers.Add(__item);
-            }
+            this._accountOpportunitiesProposeSubscribers.AddRange(__state.Slot11!);
         }
         if (__state.Slot12 == null)
         {
@@ -933,10 +922,7 @@ internal class Opportunity : IActionScoped
                 this._accountOpportunitiesLostSubscribers = new List<Crm.Account>();
             }
             this._accountOpportunitiesLostSubscribers.Clear();
-            foreach (var __item in __state.Slot12!)
-            {
-                this._accountOpportunitiesLostSubscribers.Add(__item);
-            }
+            this._accountOpportunitiesLostSubscribers.AddRange(__state.Slot12!);
         }
         if (__state.Slot13 == null)
         {
@@ -949,14 +935,11 @@ internal class Opportunity : IActionScoped
                 this.__pendingStageNotifications = new List<string>();
             }
             this.__pendingStageNotifications.Clear();
-            foreach (var __item in __state.Slot13!)
-            {
-                this.__pendingStageNotifications.Add(__item);
-            }
+            this.__pendingStageNotifications.AddRange(__state.Slot13!);
         }
         this.__deferringStageNotifications = __state.Slot14;
         this._notifyDepth = __state.Slot15;
     }
-    private sealed record __OpportunitySnapshotState(string Slot0, decimal Slot1, DateOnly Slot2, long Slot3, Crm.Account? Slot4, Crm.Contact? Slot5, OpportunityStage Slot6, List<Activity> Slot7, List<Line> Slot8, List<Quote> Slot9, List<Crm.Account>? Slot10, List<Crm.Account>? Slot11, List<Crm.Account>? Slot12, List<string>? Slot13, bool Slot14, int Slot15);
+    private sealed record __OpportunitySnapshotState(string Slot0, decimal Slot1, DateOnly Slot2, long Slot3, Crm.Account Slot4, Crm.Contact? Slot5, OpportunityStage Slot6, List<Activity> Slot7, List<Line> Slot8, List<Quote> Slot9, List<Crm.Account>? Slot10, List<Crm.Account>? Slot11, List<Crm.Account>? Slot12, List<string>? Slot13, bool Slot14, int Slot15);
 
 }

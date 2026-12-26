@@ -20,12 +20,12 @@ public class Order : IActionScoped
 {
     private readonly List<OrderLine> _lines = new List<OrderLine>();
     private readonly IReadOnlyList<OrderLine> _linesView;
-    private Order(string reference, ServiceLevel level, Fulfillment.Customer? customer)
+    private Order(string reference, ServiceLevel level, Fulfillment.Customer customer)
     {
+        this._lines = new List<OrderLine>();
         this.Reference = reference;
         this.Level = level;
         this.Customer = customer;
-        this._lines = new List<OrderLine>();
         this.CurrentStage = OrderStage.Draft;
         this._linesView = this._lines.AsReadOnly();
     }
@@ -36,7 +36,7 @@ public class Order : IActionScoped
     public decimal Shipping { get; private set; }
     public decimal Total { get; private set; }
     public string? Tracking { get; private set; }
-    public Fulfillment.Customer? Customer { get; private set; }
+    public Fulfillment.Customer Customer { get; private set; } = null!;
     public IReadOnlyList<OrderLine> Lines
     {
         get => this._linesView;
@@ -73,6 +73,7 @@ public class Order : IActionScoped
     }
     private DomainResult<OrderLine> __BodyOfCreateLines(long? quantity, decimal? unitPrice, StockItem? item)
     {
+        ActionScope.RequireVersion(this);
         var __orderLineResult = OrderLine.Create(quantity, unitPrice, item, this);
         if (!__orderLineResult.IsSuccess)
         {
@@ -84,6 +85,7 @@ public class Order : IActionScoped
     internal DomainResult AttachLines(OrderLine child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         if (child.Order != null && child.Order != this)
         {
             return DomainResult.Failure(DomainFailure.Link("Cannot add a link on 'lines': the owned 'OrderLine' already has an owner ('Order'), so another 'Order' cannot own it.", "Order.lines"));
@@ -636,20 +638,14 @@ public class Order : IActionScoped
     public bool HasLines() => this.__CountLines0() > 0L;
     internal DomainResult<bool> __ResultOfWithinCredit()
     {
-        decimal __arithLeft0 = default(decimal);
-        decimal __arithRight1 = default(decimal);
-        bool __present2 = false;
-        if (this.Customer != null)
+        ActionScope.RequireVersion(this.Customer);
+        var __arithLeft0 = this.Customer.Owed;
+        var __arithRight1 = this.Total;
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            __present2 = true;
-            __arithLeft0 = this.Customer.Owed;
-            __arithRight1 = this.Total;
-            if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
-            {
-                return DomainResult<bool>.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Order.WithinCredit", "WithinCredit"));
-            }
+            return DomainResult<bool>.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Order.WithinCredit", "WithinCredit"));
         }
-        return DomainResult<bool>.Success(__present2 && this.Customer != null && __arithLeft0 + __arithRight1 <= this.Customer.CreditLimit);
+        return DomainResult<bool>.Success(__arithLeft0 + __arithRight1 <= this.Customer.CreditLimit);
     }
     public bool WithinCredit()
     {
@@ -777,11 +773,8 @@ public class Order : IActionScoped
         this.Customer = __state.Slot7;
         this.CurrentStage = __state.Slot8;
         this._lines.Clear();
-        foreach (var __item in __state.Slot9)
-        {
-            this._lines.Add(__item);
-        }
+        this._lines.AddRange(__state.Slot9);
     }
-    private sealed record __OrderSnapshotState(string Slot0, ServiceLevel Slot1, decimal Slot2, decimal Slot3, decimal Slot4, decimal Slot5, string? Slot6, Fulfillment.Customer? Slot7, OrderStage Slot8, List<OrderLine> Slot9);
+    private sealed record __OrderSnapshotState(string Slot0, ServiceLevel Slot1, decimal Slot2, decimal Slot3, decimal Slot4, decimal Slot5, string? Slot6, Fulfillment.Customer Slot7, OrderStage Slot8, List<OrderLine> Slot9);
 
 }

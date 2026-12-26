@@ -25,14 +25,14 @@ internal class Order : IActionScoped
     {
         this._itemsView = this._items.AsReadOnly();
     }
-    private Order(decimal total, decimal discount, OrderState state, Logistics.Customer? customer, string cancelReason)
+    private Order(decimal total, decimal discount, OrderState state, Logistics.Customer customer, string cancelReason)
     {
+        this._items = new List<OrderItem>();
         this.Total = total;
         this.Discount = discount;
         this.State = state;
         this.Customer = customer;
         this.CancelReason = cancelReason;
-        this._items = new List<OrderItem>();
         this.CurrentStage = OrderStage.Pending;
         this._itemsView = this._items.AsReadOnly();
     }
@@ -40,7 +40,7 @@ internal class Order : IActionScoped
     public decimal Discount { get; private set; }
     public OrderState State { get; private set; }
     public string CancelReason { get; private set; } = default!;
-    public Logistics.Customer? Customer { get; private set; }
+    public Logistics.Customer Customer { get; private set; } = null!;
     public IReadOnlyList<OrderItem> Items
     {
         get => this._itemsView;
@@ -293,11 +293,8 @@ internal class Order : IActionScoped
         this.Customer = __state.Slot4;
         this.CurrentStage = __state.Slot5;
         this._items.Clear();
-        foreach (var __item in __state.Slot6)
-        {
-            this._items.Add(__item);
-        }
+        this._items.AddRange(__state.Slot6);
     }
-    private sealed record __OrderSnapshotState(decimal Slot0, decimal Slot1, OrderState Slot2, string Slot3, Logistics.Customer? Slot4, OrderStage Slot5, List<OrderItem> Slot6);
+    private sealed record __OrderSnapshotState(decimal Slot0, decimal Slot1, OrderState Slot2, string Slot3, Logistics.Customer Slot4, OrderStage Slot5, List<OrderItem> Slot6);
 
 }

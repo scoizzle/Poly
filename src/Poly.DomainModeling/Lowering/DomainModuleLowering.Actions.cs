@@ -546,7 +546,9 @@ public sealed partial class DomainModuleLowering {
         var pass = new DomainExpressionLoweringPass(context);
         var lowered = pass.LowerCondition(expr, new ThisReference());
         var body = lowered.Before(new Return(lowered.Value));
-        return body is Block ? body : new Block([body]);
+        var block = body as Block ?? new Block([body]);
+        var versions = ConcurrencyDependencyFacts.For(domain).CrossEntityVersionStatements(entity, expr);
+        return versions.Count == 0 ? block : new Block([.. versions, .. block.Nodes], block.Variables);
     }
 
     /// <summary>The internal <c>DomainResult&lt;bool&gt;</c> policy body (#1549): arithmetic failures and
@@ -577,6 +579,8 @@ public sealed partial class DomainModuleLowering {
         var lowered = pass.LowerCondition(expr, new ThisReference());
         var success = new Invoke(new Member(resultType, "Success"), lowered.Value);
         var body = lowered.Before(new Return(success));
-        return body as Block ?? new Block([body]);
+        var block = body as Block ?? new Block([body]);
+        var versions = ConcurrencyDependencyFacts.For(domain).CrossEntityVersionStatements(entity, expr);
+        return versions.Count == 0 ? block : new Block([.. versions, .. block.Nodes], block.Variables);
     }
 }

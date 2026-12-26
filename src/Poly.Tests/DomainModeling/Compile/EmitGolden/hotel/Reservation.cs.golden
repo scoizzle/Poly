@@ -27,7 +27,7 @@ internal class Reservation : IActionScoped
     private List<Hotel.Guest>? _guestReservationsDepartedSubscribers;
     private int _notifyDepth;
     private Reservation() { }
-    private Reservation(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Folio? folio, Hotel.Guest? guest, Hotel.Room? room)
+    private Reservation(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Folio? folio, Hotel.Guest guest, Hotel.Room room)
     {
         this.PartySize = partySize;
         this.Nights = nights;
@@ -47,8 +47,8 @@ internal class Reservation : IActionScoped
     public DateOnly CheckInDate { get; private set; }
     public DateOnly CheckOutDate { get; private set; }
     public Hotel.Folio? Folio { get; private set; }
-    public Hotel.Guest? Guest { get; private set; }
-    public Hotel.Room? Room { get; private set; }
+    public Hotel.Guest Guest { get; private set; } = null!;
+    public Hotel.Room Room { get; private set; } = null!;
     public ReservationStage CurrentStage { get; private set; }
     internal DomainResult<Hotel.Folio> CreateFolio(decimal? balance = default)
     {
@@ -385,8 +385,19 @@ internal class Reservation : IActionScoped
     }
     public bool DatesValid() => this.CheckOutDate > this.CheckInDate;
     public bool PartyFits() => this.PartySize <= this.MaxOccupancy;
-    public bool RoomReady() => this.Room != null && !this.Room.Occupied && !this.Room.Dirty && !this.Room.Offline;
-    public bool BillSettled() => this.Folio != null && this.Folio.Balance == 0L;
+    public bool RoomReady()
+    {
+        ActionScope.RequireVersion(this.Room);
+        return !this.Room.Occupied && !this.Room.Dirty && !this.Room.Offline;
+    }
+    public bool BillSettled()
+    {
+        if (this.Folio != null)
+        {
+            ActionScope.RequireVersion(this.Folio);
+        }
+        return this.Folio != null && this.Folio.Balance == 0L;
+    }
     public bool HasFolio() => this.Folio != null;
     internal void RegisterRoomStaysInHouseSubscriber(Hotel.Room subscriber)
     {
@@ -706,10 +717,7 @@ internal class Reservation : IActionScoped
                 this._roomStaysInHouseSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysInHouseSubscribers.Clear();
-            foreach (var __item in __state.Slot10!)
-            {
-                this._roomStaysInHouseSubscribers.Add(__item);
-            }
+            this._roomStaysInHouseSubscribers.AddRange(__state.Slot10!);
         }
         if (__state.Slot11 == null)
         {
@@ -722,10 +730,7 @@ internal class Reservation : IActionScoped
                 this._roomStaysDepartedSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysDepartedSubscribers.Clear();
-            foreach (var __item in __state.Slot11!)
-            {
-                this._roomStaysDepartedSubscribers.Add(__item);
-            }
+            this._roomStaysDepartedSubscribers.AddRange(__state.Slot11!);
         }
         if (__state.Slot12 == null)
         {
@@ -738,10 +743,7 @@ internal class Reservation : IActionScoped
                 this._roomStaysCancelledSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysCancelledSubscribers.Clear();
-            foreach (var __item in __state.Slot12!)
-            {
-                this._roomStaysCancelledSubscribers.Add(__item);
-            }
+            this._roomStaysCancelledSubscribers.AddRange(__state.Slot12!);
         }
         if (__state.Slot13 == null)
         {
@@ -754,10 +756,7 @@ internal class Reservation : IActionScoped
                 this._roomStaysNoShowSubscribers = new List<Hotel.Room>();
             }
             this._roomStaysNoShowSubscribers.Clear();
-            foreach (var __item in __state.Slot13!)
-            {
-                this._roomStaysNoShowSubscribers.Add(__item);
-            }
+            this._roomStaysNoShowSubscribers.AddRange(__state.Slot13!);
         }
         if (__state.Slot14 == null)
         {
@@ -770,13 +769,10 @@ internal class Reservation : IActionScoped
                 this._guestReservationsDepartedSubscribers = new List<Hotel.Guest>();
             }
             this._guestReservationsDepartedSubscribers.Clear();
-            foreach (var __item in __state.Slot14!)
-            {
-                this._guestReservationsDepartedSubscribers.Add(__item);
-            }
+            this._guestReservationsDepartedSubscribers.AddRange(__state.Slot14!);
         }
         this._notifyDepth = __state.Slot15;
     }
-    private sealed record __ReservationSnapshotState(long Slot0, long Slot1, decimal Slot2, long Slot3, DateOnly Slot4, DateOnly Slot5, Hotel.Folio? Slot6, Hotel.Guest? Slot7, Hotel.Room? Slot8, ReservationStage Slot9, List<Hotel.Room>? Slot10, List<Hotel.Room>? Slot11, List<Hotel.Room>? Slot12, List<Hotel.Room>? Slot13, List<Hotel.Guest>? Slot14, int Slot15);
+    private sealed record __ReservationSnapshotState(long Slot0, long Slot1, decimal Slot2, long Slot3, DateOnly Slot4, DateOnly Slot5, Hotel.Folio? Slot6, Hotel.Guest Slot7, Hotel.Room Slot8, ReservationStage Slot9, List<Hotel.Room>? Slot10, List<Hotel.Room>? Slot11, List<Hotel.Room>? Slot12, List<Hotel.Room>? Slot13, List<Hotel.Guest>? Slot14, int Slot15);
 
 }

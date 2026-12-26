@@ -185,7 +185,7 @@ internal class LibraryDbContext : DbContext, IStoragePort
         {
             this.BumpVersions();
             {
-                var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+                var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
                 this.ClearTouchedMarkers();
                 return saved;
             }

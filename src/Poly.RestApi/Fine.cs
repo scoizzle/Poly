@@ -19,7 +19,7 @@ internal class Fine : IActionScoped
     private List<Library.Patron>? _patronFinesResolvedSubscribers;
     private int _notifyDepth;
     private Fine() { }
-    private Fine(long amount, string reason, DateTime dateIssued, Library.Patron? patron)
+    private Fine(long amount, string reason, DateTime dateIssued, Library.Patron patron)
     {
         this.Amount = amount;
         this.Reason = reason;
@@ -31,7 +31,7 @@ internal class Fine : IActionScoped
     public string Reason { get; private set; } = default!;
     public DateTime DateIssued { get; private set; }
     public bool? Paid { get; private set; }
-    public Library.Patron? Patron { get; private set; }
+    public Library.Patron Patron { get; private set; } = null!;
     public FineStage CurrentStage { get; private set; }
     internal void AttachPatron(Library.Patron child)
     {
@@ -244,13 +244,10 @@ internal class Fine : IActionScoped
                 this._patronFinesResolvedSubscribers = new List<Library.Patron>();
             }
             this._patronFinesResolvedSubscribers.Clear();
-            foreach (var __item in __state.Slot6!)
-            {
-                this._patronFinesResolvedSubscribers.Add(__item);
-            }
+            this._patronFinesResolvedSubscribers.AddRange(__state.Slot6!);
         }
         this._notifyDepth = __state.Slot7;
     }
-    private sealed record __FineSnapshotState(long Slot0, string Slot1, DateTime Slot2, bool? Slot3, Library.Patron? Slot4, FineStage Slot5, List<Library.Patron>? Slot6, int Slot7);
+    private sealed record __FineSnapshotState(long Slot0, string Slot1, DateTime Slot2, bool? Slot3, Library.Patron Slot4, FineStage Slot5, List<Library.Patron>? Slot6, int Slot7);
 
 }

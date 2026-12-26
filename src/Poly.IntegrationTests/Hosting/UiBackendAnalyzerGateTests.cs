@@ -24,10 +24,17 @@ public class UiBackendAnalyzerGateTests {
         dotnet_diagnostic.IDE0004.severity = warning
         dotnet_diagnostic.IDE0005.severity = warning
         dotnet_diagnostic.CA1508.severity = warning
+        dotnet_diagnostic.CA2007.severity = warning
+        dotnet_diagnostic.IDE0044.severity = warning
         dotnet_diagnostic.CA1822.severity = none
+        dotnet_diagnostic.CS1591.severity = none
+        dotnet_diagnostic.CS1573.severity = none
+        [**/obj/**/*.cs]
+        generated_code = true
         """;
 
-    private static readonly string[] GateCodes = ["CA1508", "IDE0051", "IDE0060", "IDE0004"];
+    private static readonly string[] GateCodes =
+        ["CA1508", "CA2007", "IDE0044", "IDE0051", "IDE0060", "IDE0004", "IDE0005", "IDE0059"];
 
     private static bool IsDomainFile(string relativePath) =>
         !relativePath.StartsWith("Contracts/", StringComparison.Ordinal)
@@ -57,6 +64,7 @@ public class UiBackendAnalyzerGateTests {
             "-p:UseSharedCompilation=false",
             "-p:EnforceCodeStyleInBuild=true",
             "-p:AnalysisLevel=latest",
+            "-p:GenerateDocumentationFile=true",
             "-p:NuGetAudit=false",
         ]) {
             Env = PolyProcess.Children.Env(null),

@@ -2020,6 +2020,7 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
     private readonly ITypeConstructor _ctor;
     private readonly ITypeConstructor _copy;
     private readonly ITypeMethod _add;
+    private readonly ITypeMethod _addRange;
     private readonly ITypeMethod _toArray;
 
     internal AstCollectionTypeDefinition(ITypeDefinition element, CollectionKind kind) {
@@ -2037,6 +2038,7 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
         // new List<T>(items ?? new List<T>()) on a printed entity constructor.
         _copy = new AstCollectionCopyConstructor(this);
         _add = new AstCollectionAddMethod(this);
+        _addRange = new AstCollectionAddRangeMethod(this);
         _toArray = new AstCollectionToArrayMethod(this);
     }
 
@@ -2058,8 +2060,10 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
             members.Add(_ctor);
             members.Add(_copy);
             members.Add(_add);
-            if (Kind != CollectionKind.Array)
+            if (Kind != CollectionKind.Array) {
+                members.Add(_addRange);
                 members.Add(_toArray);
+            }
             return members;
         }
     }
@@ -2074,7 +2078,7 @@ public sealed class AstCollectionTypeDefinition : ITypeDefinition, IClrTypeDefin
             return properties;
         }
     }
-    public IEnumerable<ITypeMethod> Methods => Kind == CollectionKind.Array ? [_add] : [_add, _toArray];
+    public IEnumerable<ITypeMethod> Methods => Kind == CollectionKind.Array ? [_add] : [_add, _addRange, _toArray];
     public IEnumerable<ITypeConstructor> Constructors => [_ctor, _copy];
     public IEnumerable<ITypeOperator> Operators => [];
     IEnumerable<ITypeConversion> ITypeDefinition.Conversions => [];
@@ -2148,6 +2152,24 @@ internal sealed class AstCollectionAddMethod(AstCollectionTypeDefinition declari
         DeclaredTypeVocabulary.Object(declaring.System, $"'{declaring.Name}' Add")));
 
     public string Name => "Add";
+    public ITypeDefinition MemberTypeDefinition => _returnType.Value;
+    public ITypeDefinition DeclaringTypeDefinition => declaring;
+    public MemberKind Kind => MemberKind.Method;
+    public IEnumerable<IParameter> Parameters => [_parameter.Value];
+    public AccessModifier AccessModifier => AccessModifier.Public;
+    public LifetimeModifier LifetimeModifier => LifetimeModifier.Instance;
+    public bool IsStatic => false;
+    public Mutability Mutability => Mutability.Mutable;
+}
+
+/// <summary><c>AddRange(items)</c> on a synthetic collection type: appends every element of another
+/// synthetic collection of the same element type, the in-place restore shape.</summary>
+internal sealed class AstCollectionAddRangeMethod(AstCollectionTypeDefinition declaring) : ITypeMethod {
+    private readonly Lazy<ITypeDefinition> _returnType =
+        new(() => DeclaredTypeVocabulary.Void(declaring.System, $"'{declaring.Name}' AddRange"));
+    private readonly Lazy<IParameter> _parameter = new(() => new AstCollectionSourceParameter(declaring));
+
+    public string Name => "AddRange";
     public ITypeDefinition MemberTypeDefinition => _returnType.Value;
     public ITypeDefinition DeclaringTypeDefinition => declaring;
     public MemberKind Kind => MemberKind.Method;

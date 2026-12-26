@@ -50,15 +50,18 @@ public sealed class ProjectOutput {
     };
 
     private readonly IReadOnlyList<(string Path, string Text)> _writes;
+    private readonly bool _removeEmptyDirectory;
 
     private ProjectOutput(
         string directory, string? projectFile, DomainSession session,
-        IReadOnlyList<(string, string)> writes, IReadOnlyList<string> removed) {
+        IReadOnlyList<(string, string)> writes, IReadOnlyList<string> removed,
+        bool removeEmptyDirectory = false) {
         Directory = directory;
         ProjectFile = projectFile;
         Session = session;
         _writes = writes;
         RemovedFiles = removed;
+        _removeEmptyDirectory = removeEmptyDirectory;
     }
 
     /// <summary>The document's own directory under the output directory.</summary>
@@ -142,15 +145,29 @@ public sealed class ProjectOutput {
                         outputs[typesIndex] = outputs[typesIndex] with { Text = scaffoldingText };
                 }
                 if (workspace.ContractAliases.Count > 0) {
-                    outputs.Add(new OutputFile(
-                        ContributedFile.Type, "GlobalUsings.cs",
-                        WorkspaceCSharpGenerator.ContractAliasSource(workspace.ContractAliases)));
+                    var usedAliases = UsedContractAliases(workspace.ContractAliases, outputs);
+                    if (usedAliases.Count > 0) {
+                        outputs.Add(new OutputFile(
+                            ContributedFile.Type, "GlobalUsings.cs",
+                            WorkspaceCSharpGenerator.ContractAliasSource(usedAliases)));
+                    }
                 }
             }
             projectReferences = workspace.ProjectReferences;
         }
         if (outputs.Find(output => !IsPlainFileName(output.Name)) is { } misplaced)
             throw new ArgumentException($"'{misplaced.Name}' is not a plain file name.", nameof(files));
+        if (outputs.Count == 0 && workspace is not null) {
+            // A public-enum-only domain (Kernel) emits no project of its own; remove any files an
+            // earlier build owned there instead of leaving a stale empty project behind (#1600).
+            var stale = owned.Values.SelectMany(names => names).Distinct(StringComparer.Ordinal)
+                .Select(name => Path.Combine(directory, name))
+                .Where(path => new FileInfo(path) is { Exists: true, LinkTarget: null })
+                .ToList();
+            if (new FileInfo(manifestPath) is { Exists: true, LinkTarget: null })
+                stale.Add(manifestPath);
+            return new ProjectOutput(directory, null, session, [], stale, removeEmptyDirectory: true);
+        }
         string? projectFile = null;
         if (outputs.Any(output => output.Name.EndsWith(".cs", StringComparison.Ordinal))) {
             var project = new OutputFile(ContributedFile.Type, $"{name}.csproj",
@@ -178,6 +195,114 @@ public sealed class ProjectOutput {
         if (writes.FirstOrDefault(write => new FileInfo(write.Item1).LinkTarget is not null).Item1 is { } link)
             return new ProjectOutputRefusal($"'{link}' is a link, and writing through it would change a file outside the build. Remove it and build again.");
         return new ProjectOutput(directory, projectFile, session, writes, removed);
+    }
+
+    /// <summary>The contract aliases whose simple name is actually referenced by a generated source file.
+    /// An unused alias would be an IDE0005 warning in the workspace build (#1600).</summary>
+    private static IReadOnlyDictionary<string, string> UsedContractAliases(
+        IReadOnlyDictionary<string, string> aliases, IReadOnlyList<OutputFile> outputs) {
+        var used = new Dictionary<string, string>(StringComparer.Ordinal);
+        var sources = outputs
+            .Where(output => output.Name.EndsWith(".cs", StringComparison.Ordinal)
+                && !string.Equals(output.Name, "GlobalUsings.cs", StringComparison.Ordinal))
+            .Select(output => output.Text)
+            .ToList();
+        foreach (var (name, target) in aliases) {
+            if (sources.Any(source => ReferencesIdentifier(source, name)))
+                used[name] = target;
+        }
+        return used;
+    }
+
+    private static bool ReferencesIdentifier(string source, string identifier) {
+        var index = 0;
+        while (index < source.Length) {
+            var c = source[index];
+            if (c == '/' && index + 1 < source.Length && source[index + 1] == '/') {
+                var end = source.IndexOf('\n', index);
+                index = end < 0 ? source.Length : end;
+                continue;
+            }
+            if (c == '/' && index + 1 < source.Length && source[index + 1] == '*') {
+                var end = source.IndexOf("*/", index + 2, StringComparison.Ordinal);
+                index = end < 0 ? source.Length : end + 2;
+                continue;
+            }
+            if (c == '"' || c == '\'') {
+                var verbatim = c == '"' && index > 0 && source[index - 1] == '@';
+                index++;
+                while (index < source.Length) {
+                    var current = source[index++];
+                    if (verbatim && current == '"') {
+                        if (index < source.Length && source[index] == '"') {
+                            index++;
+                            continue;
+                        }
+                        break;
+                    }
+                    if (!verbatim && current == '\\' && index < source.Length) {
+                        index++;
+                        continue;
+                    }
+                    if (!verbatim && current == c)
+                        break;
+                }
+                continue;
+            }
+            if (char.IsLetter(c) || c == '_') {
+                var start = index;
+                index++;
+                while (index < source.Length && (char.IsLetterOrDigit(source[index]) || source[index] == '_'))
+                    index++;
+                if (index - start == identifier.Length
+                    && string.CompareOrdinal(source, start, identifier, 0, identifier.Length) == 0
+                    && IsTypeReferenceOccurrence(source, start, index))
+                    return true;
+                continue;
+            }
+            index++;
+        }
+        return false;
+    }
+
+    /// <summary>True when the token at [start, end) is used as a type, not as a member/property name or
+    /// after a dot. Generated property names (for example an <c>ActorKind</c> property) can collide with a
+    /// contract alias; ignoring those keeps an unused alias out of <c>GlobalUsings.cs</c> (IDE0005).</summary>
+    private static bool IsTypeReferenceOccurrence(string source, int start, int end) {
+        var before = start - 1;
+        while (before >= 0 && char.IsWhiteSpace(source[before]))
+            before--;
+        if (before >= 0 && source[before] == '.')
+            return false;
+        if (before >= 0 && (char.IsLetterOrDigit(source[before]) || source[before] == '_')) {
+            var wordStart = before;
+            while (wordStart >= 0 && (char.IsLetterOrDigit(source[wordStart]) || source[wordStart] == '_'))
+                wordStart--;
+            var previousWord = source[(wordStart + 1)..(before + 1)];
+            if (previousWord is not ("public" or "private" or "internal" or "protected" or "static"
+                or "readonly" or "const" or "required" or "new" or "return" or "await" or "in"
+                or "out" or "ref" or "params" or "this" or "base" or "if" or "else" or "while"
+                or "foreach" or "for" or "do" or "using" or "namespace" or "class" or "record"
+                or "struct" or "interface" or "enum" or "is" or "as" or "not" or "and" or "or"
+                or "switch" or "case" or "when" or "throw" or "var" or "default" or "typeof"
+                or "sizeof" or "nameof" or "checked" or "unchecked" or "lock" or "fixed"
+                or "stackalloc" or "goto" or "yield" or "select" or "from" or "where" or "let"
+                or "join" or "on" or "equals" or "by" or "ascending" or "descending" or "group"
+                or "into" or "with" or "init" or "get" or "set" or "add" or "remove" or "alias"
+                or "global" or "managed" or "unmanaged" or "file" or "scoped"
+                or "operator" or "implicit" or "explicit" or "sealed" or "abstract" or "virtual"
+                or "override" or "async" or "partial" or "extern" or "unsafe" or "volatile"
+                or "bool" or "byte" or "sbyte" or "char" or "decimal" or "double" or "float"
+                or "int" or "uint" or "long" or "ulong" or "short" or "ushort" or "object"
+                or "string" or "void"))
+                return false;
+        }
+        var after = end;
+        while (after < source.Length && char.IsWhiteSpace(source[after]))
+            after++;
+        if (after < source.Length && source[after] is '{' or '=' or ';' or '(')
+            return false;
+        return true;
     }
 
     /// <summary>
@@ -276,11 +401,18 @@ public sealed class ProjectOutput {
     /// case-insensitive file system <c>line.cs</c> and the <c>Line.cs</c> that replaces it are one file.
     /// </summary>
     public void Write() {
-        System.IO.Directory.CreateDirectory(Directory);
+        if (_writes.Count > 0 || !_removeEmptyDirectory)
+            System.IO.Directory.CreateDirectory(Directory);
         foreach (var path in RemovedFiles)
             File.Delete(path);
         foreach (var (path, text) in _writes)
             File.WriteAllText(path, text);
+        if (_removeEmptyDirectory && System.IO.Directory.Exists(Directory)
+            && !System.IO.Directory.EnumerateFileSystemEntries(Directory).Any()) {
+            try { System.IO.Directory.Delete(Directory); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     /// <summary>

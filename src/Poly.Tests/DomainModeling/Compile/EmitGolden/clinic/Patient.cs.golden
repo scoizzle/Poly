@@ -17,8 +17,8 @@ internal class Patient : IActionScoped
     }
     private Patient(string name)
     {
-        this.Name = name;
         this._visits = new List<Visit>();
+        this.Name = name;
         this._visitsView = this._visits.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
@@ -29,6 +29,7 @@ internal class Patient : IActionScoped
     internal DomainResult AttachVisits(Visit child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._visits.Add(child);
         child.AttachPatient(this);
         return DomainResult.Success();
@@ -114,10 +115,7 @@ internal class Patient : IActionScoped
         __PatientSnapshotState __state = (__PatientSnapshotState)state;
         this.Name = __state.Slot0;
         this._visits.Clear();
-        foreach (var __item in __state.Slot1)
-        {
-            this._visits.Add(__item);
-        }
+        this._visits.AddRange(__state.Slot1);
     }
     private sealed record __PatientSnapshotState(string Slot0, List<Visit> Slot1);
 

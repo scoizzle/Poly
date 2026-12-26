@@ -228,17 +228,36 @@ public sealed partial class DomainModuleLowering {
                     policy.Expression, action, entity, domain, analysis, methodNames, actionResultType, guardText,
                     quantifierHelpers);
                 lowered = SimplifyEstablishedNullGuards(lowered, establishedNullGuards);
+                if (lowered.Value is Constant { Value: true })
+                    continue;
                 if (lowered.Statements.Any(node => ReadsSubjectState(node))
                     || ReadsSubjectState(lowered.Value))
                     nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
+                var parameterEntityTypes = action.Parameters
+                    .Where(parameter => domain.Types.OfType<Entity>().Any(candidate =>
+                        string.Equals(candidate.Name, parameter.Type.TypeName, StringComparison.Ordinal)))
+                    .ToDictionary(
+                        parameter => parameter.Name,
+                        parameter => (EntityName: parameter.Type.TypeName,
+                            Required: Poly.DomainModeling.Analysis.EntityStructureAnalyzer.IsRequired(parameter)),
+                        StringComparer.Ordinal);
+                nodes.AddRange(ConcurrencyDependencyFacts.For(domain).CrossEntityVersionStatements(
+                    entity, policy.Expression,
+                    action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal),
+                    parameterEntityTypes));
                 nodes.AddRange(lowered.Statements);
                 locals.AddRange(lowered.Variables);
+                var guardFailure = FailureReturn(new FailureLowering.Spec(
+                    FailureKind.Policy,
+                    new Constant($"'{action.Name}' blocked by guard '{guardText}'."),
+                    $"{entity.Name}.{action.Name}", guardText));
+                if (lowered.Value is Constant { Value: false }) {
+                    nodes.Add(guardFailure);
+                    return new Block(nodes, locals);
+                }
                 nodes.Add(new IfStatement(
                     new Syntactic.Not(lowered.Value),
-                    new Block([FailureReturn(new FailureLowering.Spec(
-                        FailureKind.Policy,
-                        new Constant($"'{action.Name}' blocked by guard '{guardText}'."),
-                        $"{entity.Name}.{action.Name}", guardText))])));
+                    new Block([guardFailure])));
                 continue;
             }
             var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);

@@ -13,7 +13,7 @@ public enum OrderLineStage
 
 public class OrderLine : IActionScoped
 {
-    private OrderLine(long quantity, decimal unitPrice, StockItem? item, Fulfillment.Order? order)
+    private OrderLine(long quantity, decimal unitPrice, StockItem item, Fulfillment.Order order)
     {
         this.Quantity = quantity;
         this.UnitPrice = unitPrice;
@@ -24,8 +24,8 @@ public class OrderLine : IActionScoped
     public long Quantity { get; private set; }
     public decimal UnitPrice { get; private set; }
     public decimal Amount { get; private set; }
-    public StockItem? Item { get; private set; }
-    public Fulfillment.Order? Order { get; private set; }
+    public StockItem Item { get; private set; } = null!;
+    public Fulfillment.Order Order { get; private set; } = null!;
     public OrderLineStage CurrentStage { get; private set; }
     internal void AttachItem(StockItem child)
     {
@@ -322,8 +322,16 @@ public class OrderLine : IActionScoped
     public bool QuantityInRange() => this.Quantity >= 1L && this.Quantity <= 10000L;
     public bool UnitPriceInRange() => this.UnitPrice >= 0L && this.UnitPrice <= 100000L;
     public bool AmountInRange() => this.Amount >= 0L && this.Amount <= 1000000000L;
-    public bool StockAvailable() => this.Item != null && this.Quantity <= this.Item.Available;
-    public bool StockReserved() => this.Item != null && this.Quantity <= this.Item.Reserved;
+    public bool StockAvailable()
+    {
+        ActionScope.RequireVersion(this.Item);
+        return this.Quantity <= this.Item.Available;
+    }
+    public bool StockReserved()
+    {
+        ActionScope.RequireVersion(this.Item);
+        return this.Quantity <= this.Item.Reserved;
+    }
     private DomainResult __EnterInitialStage()
     {
         ActionScope.Touch(this);
@@ -335,6 +343,7 @@ public class OrderLine : IActionScoped
                 {
                     return DomainResult.Failure(DomainFailure.Arithmetic("decimal overflow in multiplication", "OrderLine"));
                 }
+                ActionScope.RequireVersion(this.Order);
                 this.Amount = __arithLeft0 * __arithRight1;
             }
         }
@@ -433,6 +442,6 @@ public class OrderLine : IActionScoped
         this.Order = __state.Slot4;
         this.CurrentStage = __state.Slot5;
     }
-    private sealed record __OrderLineSnapshotState(long Slot0, decimal Slot1, decimal Slot2, StockItem? Slot3, Fulfillment.Order? Slot4, OrderLineStage Slot5);
+    private sealed record __OrderLineSnapshotState(long Slot0, decimal Slot1, decimal Slot2, StockItem Slot3, Fulfillment.Order Slot4, OrderLineStage Slot5);
 
 }

@@ -28,6 +28,8 @@ internal class Patron : IActionScoped
     }
     private Patron(string name, string email, DateOnly memberSince, PatronStatus status, long maxItems, long currentBorrowCount, long outstandingFines)
     {
+        this._loans = new List<Loan>();
+        this._fines = new List<Fine>();
         this.Name = name;
         this.Email = email;
         this.MemberSince = memberSince;
@@ -35,8 +37,6 @@ internal class Patron : IActionScoped
         this.MaxItems = maxItems;
         this.CurrentBorrowCount = currentBorrowCount;
         this.OutstandingFines = outstandingFines;
-        this._loans = new List<Loan>();
-        this._fines = new List<Fine>();
         this.CurrentStage = PatronStage.Active;
         this._loansView = this._loans.AsReadOnly();
         this._finesView = this._fines.AsReadOnly();
@@ -83,6 +83,7 @@ internal class Patron : IActionScoped
     }
     private DomainResult<Loan> __BodyOfCreateLoans(DateTime? dueDate, long? timesRenewed, Book? book)
     {
+        ActionScope.RequireVersion(this);
         var __loanResult = Loan.Create(dueDate, timesRenewed, book, this);
         if (!__loanResult.IsSuccess)
         {
@@ -99,6 +100,7 @@ internal class Patron : IActionScoped
     internal DomainResult AttachLoans(Loan child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._loans.Add(child);
         child.AttachBorrower(this);
         child.RegisterPatronLoansOverdueSubscriber(this);
@@ -487,15 +489,9 @@ internal class Patron : IActionScoped
         this.OutstandingFines = __state.Slot6;
         this.CurrentStage = __state.Slot7;
         this._loans.Clear();
-        foreach (var __item in __state.Slot8)
-        {
-            this._loans.Add(__item);
-        }
+        this._loans.AddRange(__state.Slot8);
         this._fines.Clear();
-        foreach (var __item in __state.Slot9)
-        {
-            this._fines.Add(__item);
-        }
+        this._fines.AddRange(__state.Slot9);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Library.Patron", "Email", email);
     private sealed record __PatronSnapshotState(string Slot0, string Slot1, DateOnly Slot2, PatronStatus Slot3, long Slot4, long Slot5, long Slot6, PatronStage Slot7, List<Loan> Slot8, List<Fine> Slot9);

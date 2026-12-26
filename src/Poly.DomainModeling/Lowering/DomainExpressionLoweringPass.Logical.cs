@@ -83,6 +83,12 @@ public sealed partial class DomainExpressionLoweringPass {
             loweredLeft = new Constant(leftInt);
         }
 
+        // Text.Length is in [0, int.MaxValue]. A bound outside that range is unconditionally
+        // true or false, so `Length(x) >= 0` from length(0, N) emits no dead guard (#1600).
+        if (FoldLengthComparison(leftOperand, loweredLeft, c.Kind, loweredRight, out var foldedLength)
+            || FoldLengthComparison(rightOperand, loweredRight, InvertComparison(c.Kind), loweredLeft, out foldedLength))
+            return LoweredExpression.Combine([left, right], new Constant(foldedLength));
+
         // Simplify boolean comparisons: boolProp == true  → boolProp
         //                            boolProp == false → !boolProp
         // An optional Boolean keeps the lifted comparison: `Flag is false` is false when Flag is absent.
@@ -247,7 +253,12 @@ public sealed partial class DomainExpressionLoweringPass {
 
     protected override LoweredExpression Not(Not n) {
         var operand = RouteCondition(n.Operand);
-        return operand with { Value = new SN.Not(operand.Value) };
+        var value = operand.Value switch {
+            Constant { Value: true } => new Constant(false),
+            Constant { Value: false } => new Constant(true),
+            _ => (Node)new SN.Not(operand.Value),
+        };
+        return operand with { Value = value };
     }
 
     /// <summary>
@@ -307,6 +318,64 @@ public sealed partial class DomainExpressionLoweringPass {
         TypeDefinitionReference { TypeDefinition.Name: "Int64" or "long" or "System.Int64" } => true,
         _ => false,
     };
+
+    private static bool IsLengthBuiltin(DomainExpression operand) =>
+        operand is FunctionCall { Name: "Length", Arguments.Count: 1 };
+
+    private static ComparisonKind InvertComparison(ComparisonKind kind) => kind switch {
+        ComparisonKind.LessThan => ComparisonKind.GreaterThan,
+        ComparisonKind.LessThanOrEqual => ComparisonKind.GreaterThanOrEqual,
+        ComparisonKind.GreaterThan => ComparisonKind.LessThan,
+        ComparisonKind.GreaterThanOrEqual => ComparisonKind.LessThanOrEqual,
+        _ => kind,
+    };
+
+    private static bool FoldLengthComparison(
+        DomainExpression lengthOperand, Node loweredLength, ComparisonKind kind, Node loweredBound, out bool alwaysTrue) {
+        alwaysTrue = false;
+        if (!IsLengthBuiltin(lengthOperand)
+            || loweredLength is not SN.Member { MemberName: "Length" })
+            return false;
+        decimal bound;
+        switch (loweredBound) {
+            case Constant { Value: int i }: bound = i; break;
+            case Constant { Value: long l }: bound = l; break;
+            case Constant { Value: decimal m }: bound = m; break;
+            case Constant { Value: short sh }: bound = sh; break;
+            case Constant { Value: byte b }: bound = b; break;
+            case Constant { Value: double d } when d == Math.Floor(d): bound = (decimal)d; break;
+            default:
+                return false;
+        }
+        const decimal min = 0m;
+        const decimal max = int.MaxValue;
+        switch (kind) {
+            case ComparisonKind.GreaterThanOrEqual:
+                if (bound <= min) { alwaysTrue = true; return true; }
+                if (bound > max) { alwaysTrue = false; return true; }
+                return false;
+            case ComparisonKind.GreaterThan:
+                if (bound < min) { alwaysTrue = true; return true; }
+                if (bound >= max) { alwaysTrue = false; return true; }
+                return false;
+            case ComparisonKind.LessThanOrEqual:
+                if (bound >= max) { alwaysTrue = true; return true; }
+                if (bound < min) { alwaysTrue = false; return true; }
+                return false;
+            case ComparisonKind.LessThan:
+                if (bound > max) { alwaysTrue = true; return true; }
+                if (bound <= min) { alwaysTrue = false; return true; }
+                return false;
+            case ComparisonKind.Equal:
+                if (bound < min || bound > max) { alwaysTrue = false; return true; }
+                return false;
+            case ComparisonKind.NotEqual:
+                if (bound < min || bound > max) { alwaysTrue = true; return true; }
+                return false;
+            default:
+                return false;
+        }
+    }
 
     private static bool TryIntRange(Node node, out int value) {
         switch (node) {

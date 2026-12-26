@@ -16,7 +16,7 @@ internal enum ActivityStage
 internal class Activity : IActionScoped
 {
     private Activity() { }
-    private Activity(string subject, DateOnly dueOn, Crm.Opportunity? opportunity)
+    private Activity(string subject, DateOnly dueOn, Crm.Opportunity opportunity)
     {
         this.Subject = subject;
         this.DueOn = dueOn;
@@ -25,7 +25,7 @@ internal class Activity : IActionScoped
     }
     public string Subject { get; private set; } = default!;
     public DateOnly DueOn { get; private set; }
-    public Crm.Opportunity? Opportunity { get; private set; }
+    public Crm.Opportunity Opportunity { get; private set; } = null!;
     public ActivityStage CurrentStage { get; private set; }
     internal void AttachOpportunity(Crm.Opportunity child)
     {
@@ -150,6 +150,6 @@ internal class Activity : IActionScoped
         this.Opportunity = __state.Slot2;
         this.CurrentStage = __state.Slot3;
     }
-    private sealed record __ActivitySnapshotState(string Slot0, DateOnly Slot1, Crm.Opportunity? Slot2, ActivityStage Slot3);
+    private sealed record __ActivitySnapshotState(string Slot0, DateOnly Slot1, Crm.Opportunity Slot2, ActivityStage Slot3);
 
 }

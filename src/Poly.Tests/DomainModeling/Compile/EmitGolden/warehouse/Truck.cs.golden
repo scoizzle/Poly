@@ -23,14 +23,14 @@ internal class Truck : IActionScoped
     {
         this._deliveriesView = this._deliveries.AsReadOnly();
     }
-    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse? warehouse)
+    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse warehouse)
     {
+        this._deliveries = new List<Delivery>();
         this.Vin = vin;
         this.MaxLoad = maxLoad;
         this.CurrentLoad = currentLoad;
         this.Status = status;
         this.Warehouse = warehouse;
-        this._deliveries = new List<Delivery>();
         this.CurrentStage = TruckStage.Idle;
         this._deliveriesView = this._deliveries.AsReadOnly();
     }
@@ -38,7 +38,7 @@ internal class Truck : IActionScoped
     public long MaxLoad { get; private set; }
     public long CurrentLoad { get; private set; }
     public TruckStatus Status { get; private set; }
-    public Fleet.Warehouse? Warehouse { get; private set; }
+    public Fleet.Warehouse Warehouse { get; private set; } = null!;
     public IReadOnlyList<Delivery> Deliveries
     {
         get => this._deliveriesView;
@@ -226,12 +226,9 @@ internal class Truck : IActionScoped
         this.Warehouse = __state.Slot4;
         this.CurrentStage = __state.Slot5;
         this._deliveries.Clear();
-        foreach (var __item in __state.Slot6)
-        {
-            this._deliveries.Add(__item);
-        }
+        this._deliveries.AddRange(__state.Slot6);
     }
     public static bool ExistsWithVin(IStoragePort db, string vin) => ActionScope.Exists(db, "Fleet.Truck", "Vin", vin);
-    private sealed record __TruckSnapshotState(string Slot0, long Slot1, long Slot2, TruckStatus Slot3, Fleet.Warehouse? Slot4, TruckStage Slot5, List<Delivery> Slot6);
+    private sealed record __TruckSnapshotState(string Slot0, long Slot1, long Slot2, TruckStatus Slot3, Fleet.Warehouse Slot4, TruckStage Slot5, List<Delivery> Slot6);
 
 }

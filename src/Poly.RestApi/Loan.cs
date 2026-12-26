@@ -23,7 +23,7 @@ internal class Loan : IActionScoped
     private bool __deferringStageNotifications;
     private int _notifyDepth;
     private Loan() { }
-    private Loan(DateTime dueDate, long timesRenewed, Library.Book? book, Patron? borrower)
+    private Loan(DateTime dueDate, long timesRenewed, Library.Book book, Patron borrower)
     {
         this.DueDate = dueDate;
         this.TimesRenewed = timesRenewed;
@@ -36,8 +36,8 @@ internal class Loan : IActionScoped
     public DateTime DueDate { get; private set; }
     public DateTime? ReturnedAt { get; private set; }
     public long TimesRenewed { get; private set; }
-    public Library.Book? Book { get; private set; }
-    public Patron? Borrower { get; private set; }
+    public Library.Book Book { get; private set; } = null!;
+    public Patron Borrower { get; private set; } = null!;
     public LoanStage CurrentStage { get; private set; }
     internal void AttachBook(Library.Book child)
     {
@@ -122,6 +122,7 @@ internal class Loan : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
         }
         this.CurrentStage = LoanStage.Overdue;
+        ActionScope.RequireVersion(this.Borrower);
         this.Status = "Overdue";
         var __notify0 = this.NotifyOverdueSubscribers();
         if (!__notify0.IsSuccess)
@@ -160,6 +161,7 @@ internal class Loan : IActionScoped
         if (this.CurrentStage == LoanStage.Active || this.CurrentStage == LoanStage.Overdue)
         {
             this.ReturnedAt = DateTime.UtcNow;
+            ActionScope.RequireVersion(this.Borrower);
             this.Status = "Returned";
             this.CurrentStage = LoanStage.Returned;
             var __notify0 = this.NotifyReturnedSubscribers();
@@ -298,7 +300,10 @@ internal class Loan : IActionScoped
         this.__deferringStageNotifications = true;
         try
         {
-            this.Status = "Active";
+            {
+                ActionScope.RequireVersion(this.Borrower);
+                this.Status = "Active";
+            }
             this.CheckedOutAt = DateTime.UtcNow;
         }
         finally
@@ -390,10 +395,7 @@ internal class Loan : IActionScoped
                 this._patronLoansOverdueSubscribers = new List<Patron>();
             }
             this._patronLoansOverdueSubscribers.Clear();
-            foreach (var __item in __state.Slot8!)
-            {
-                this._patronLoansOverdueSubscribers.Add(__item);
-            }
+            this._patronLoansOverdueSubscribers.AddRange(__state.Slot8!);
         }
         if (__state.Slot9 == null)
         {
@@ -406,10 +408,7 @@ internal class Loan : IActionScoped
                 this._patronLoansReturnedSubscribers = new List<Patron>();
             }
             this._patronLoansReturnedSubscribers.Clear();
-            foreach (var __item in __state.Slot9!)
-            {
-                this._patronLoansReturnedSubscribers.Add(__item);
-            }
+            this._patronLoansReturnedSubscribers.AddRange(__state.Slot9!);
         }
         if (__state.Slot10 == null)
         {
@@ -422,14 +421,11 @@ internal class Loan : IActionScoped
                 this.__pendingStageNotifications = new List<string>();
             }
             this.__pendingStageNotifications.Clear();
-            foreach (var __item in __state.Slot10!)
-            {
-                this.__pendingStageNotifications.Add(__item);
-            }
+            this.__pendingStageNotifications.AddRange(__state.Slot10!);
         }
         this.__deferringStageNotifications = __state.Slot11;
         this._notifyDepth = __state.Slot12;
     }
-    private sealed record __LoanSnapshotState(string? Slot0, DateTime Slot1, DateTime Slot2, DateTime? Slot3, long Slot4, Library.Book? Slot5, Patron? Slot6, LoanStage Slot7, List<Patron>? Slot8, List<Patron>? Slot9, List<string>? Slot10, bool Slot11, int Slot12);
+    private sealed record __LoanSnapshotState(string? Slot0, DateTime Slot1, DateTime Slot2, DateTime? Slot3, long Slot4, Library.Book Slot5, Patron Slot6, LoanStage Slot7, List<Patron>? Slot8, List<Patron>? Slot9, List<string>? Slot10, bool Slot11, int Slot12);
 
 }

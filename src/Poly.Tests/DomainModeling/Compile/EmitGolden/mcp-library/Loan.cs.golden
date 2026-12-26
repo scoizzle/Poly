@@ -20,7 +20,7 @@ internal class Loan : IActionScoped
     private List<Library.Patron>? _patronLoansOverdueSubscribers;
     private int _notifyDepth;
     private Loan() { }
-    private Loan(Library.Book? book, Library.Patron? patron, long amount)
+    private Loan(Library.Book book, Library.Patron patron, long amount)
     {
         this.Book = book;
         this.Patron = patron;
@@ -28,8 +28,8 @@ internal class Loan : IActionScoped
         this.CurrentStage = LoanStage.Active;
     }
     public long Amount { get; private set; }
-    public Library.Book? Book { get; private set; }
-    public Library.Patron? Patron { get; private set; }
+    public Library.Book Book { get; private set; } = null!;
+    public Library.Patron Patron { get; private set; } = null!;
     public LoanStage CurrentStage { get; private set; }
     internal void AttachBook(Library.Book child)
     {
@@ -232,13 +232,10 @@ internal class Loan : IActionScoped
                 this._patronLoansOverdueSubscribers = new List<Library.Patron>();
             }
             this._patronLoansOverdueSubscribers.Clear();
-            foreach (var __item in __state.Slot4!)
-            {
-                this._patronLoansOverdueSubscribers.Add(__item);
-            }
+            this._patronLoansOverdueSubscribers.AddRange(__state.Slot4!);
         }
         this._notifyDepth = __state.Slot5;
     }
-    private sealed record __LoanSnapshotState(long Slot0, Library.Book? Slot1, Library.Patron? Slot2, LoanStage Slot3, List<Library.Patron>? Slot4, int Slot5);
+    private sealed record __LoanSnapshotState(long Slot0, Library.Book Slot1, Library.Patron Slot2, LoanStage Slot3, List<Library.Patron>? Slot4, int Slot5);
 
 }

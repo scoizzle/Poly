@@ -121,6 +121,8 @@ public sealed partial class DomainModuleLowering {
         }
 
         var bodyNodes = new List<Node>();
+        if (ConcurrencyDependencyFacts.For(domain).IsGuardedCollection(entity.Name, rel.Name))
+            bodyNodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
         var localResult = new Variable($"__{DomainTypeMapping.ToCamelCase(targetTypeName)}Result");
         var local = new Variable($"__{DomainTypeMapping.ToCamelCase(targetTypeName)}");
         var locals = new List<Node> { localResult, local };
@@ -566,10 +568,10 @@ public sealed partial class DomainModuleLowering {
     /// </summary>
     private static Parameter ConstructorParameter(CreateSlot slot, Domain domain, INodeMetadataProvider metadata) {
         var type = SlotValueType(slot, domain, metadata);
+        var optional = slot.Kind == CreateSlotKind.Optional
+            || slot.Shape == CreateSlotShape.Collection;
         return new Parameter(DomainTypeMapping.ToCamelCase(slot.Name),
-            slot.Kind == CreateSlotKind.Optional || slot.Shape != CreateSlotShape.Scalar
-                ? new OptionalTypeReference(type)
-                : type);
+            optional ? new OptionalTypeReference(type) : type);
     }
 
     /// <summary>The constructor's assignment of one slot: a property, a singular navigation, or a collection field.</summary>
@@ -631,9 +633,18 @@ public sealed partial class DomainModuleLowering {
         var ctorArgs = new List<Node>();
         var constraintChecks = new List<Node>();
         var slotLocals = new List<Node>();
-        // The constructor is pure assignment: the parameters and the initial stage. The initial stage's entry effects
-        // can fail, so they run in the result-returning __EnterInitialStage, which Create calls (L-04a, #825).
+        // Collection navigations are not create slots (#526): the constructor still starts each backing
+        // list empty so the VM and EF materialization observe the same non-null navigation.
         var bodyNodes = new List<Node>();
+        foreach (var rel in entity.Navigations.Where(rel =>
+                     rel.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)) {
+            var pascalName = ToPascalCase(rel.Name);
+            var fieldName = $"_{DomainTypeMapping.ToCamelCase(pascalName)}";
+            var listType = new NamedTypeReference("List",
+                TypeArguments: [new NamedTypeReference(rel.Target.TypeName)]);
+            bodyNodes.Add(new Assignment(
+                new Member(new ThisReference(), fieldName), new New(listType)));
+        }
         foreach (var slot in esm.CreateSlots) {
             if (slot.Kind == CreateSlotKind.Generated) {
                 var generatedParam = ConstructorParameter(slot, domain, metadata);
@@ -664,17 +675,6 @@ public sealed partial class DomainModuleLowering {
             ctorParams.Add(ctorParam);
             bodyNodes.Add(ConstructorAssignment(slot, ctorParam));
             ctorArgs.Add(AppendCreateSlot(entity, domain, metadata, slot, parameter, constraintChecks, slotLocals));
-        }
-        // Collection navigations are not create slots (#526): the constructor still starts each backing
-        // list empty so the VM and EF materialization observe the same non-null navigation.
-        foreach (var rel in entity.Navigations.Where(rel =>
-                     rel.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)) {
-            var pascalName = ToPascalCase(rel.Name);
-            var fieldName = $"_{DomainTypeMapping.ToCamelCase(pascalName)}";
-            var listType = new NamedTypeReference("List",
-                TypeArguments: [new NamedTypeReference(rel.Target.TypeName)]);
-            bodyNodes.Add(new Assignment(
-                new Member(new ThisReference(), fieldName), new New(listType)));
         }
 
         MethodDefinitionNode? entryMethod = null;

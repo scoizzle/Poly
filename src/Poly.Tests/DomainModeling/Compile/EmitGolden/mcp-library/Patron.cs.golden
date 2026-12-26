@@ -20,10 +20,10 @@ internal class Patron : IActionScoped
     }
     private Patron(string name, string status)
     {
-        this.Name = name;
-        this.Status = status;
         this._loans = new List<Loan>();
         this._fines = new List<Fine>();
+        this.Name = name;
+        this.Status = status;
         this._loansView = this._loans.AsReadOnly();
         this._finesView = this._fines.AsReadOnly();
     }
@@ -222,15 +222,9 @@ internal class Patron : IActionScoped
         this.Name = __state.Slot0;
         this.Status = __state.Slot1;
         this._loans.Clear();
-        foreach (var __item in __state.Slot2)
-        {
-            this._loans.Add(__item);
-        }
+        this._loans.AddRange(__state.Slot2);
         this._fines.Clear();
-        foreach (var __item in __state.Slot3)
-        {
-            this._fines.Add(__item);
-        }
+        this._fines.AddRange(__state.Slot3);
     }
     private sealed record __PatronSnapshotState(string Slot0, string Slot1, List<Loan> Slot2, List<Fine> Slot3);
 

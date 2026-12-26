@@ -240,8 +240,9 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(runtime).DoesNotContain("System.Threading.Monitor.Enter");
         await Assert.That(runtime).Contains("lock (ActionScope.Gate)");
         await Assert.That(runtime).DoesNotContain("System.Collections.Generic.List<");
-        await Assert.That(runtime).Contains("internal const int StateOpen = 0;");
-        await Assert.That(runtime).DoesNotContain("static readonly int StateOpen");
+        await Assert.That(runtime).Contains("internal enum FrameState");
+        await Assert.That(runtime).Contains("FrameState.Open");
+        await Assert.That(runtime).DoesNotContain("StateOpen");
 
         var dbContext = Source("PagesDbContext.cs");
         await Assert.That(dbContext).Contains("modelBuilder.Entity<Page>(b => {");

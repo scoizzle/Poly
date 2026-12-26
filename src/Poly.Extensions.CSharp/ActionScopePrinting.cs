@@ -69,18 +69,15 @@ internal static class ActionScopePrinting {
                                     new Equal(Field(name), new Constant(null)),
                                     new Assignment(Field(name), new New(listType))),
                                 ClearList(Field(name)),
-                                new ForEachLoop(new Variable("__item"),
-                                    new NullForgiving(StateSlot(i)),
-                                    new Invoke(new Member(Field(name), "Add"), new Variable("__item"))))));
+                                new Invoke(new Member(Field(name), "AddRange"),
+                                    new NullForgiving(StateSlot(i))))));
                         break;
                     }
                 case { } element: {
                         var listType = new NamedTypeReference("List", TypeArguments: [element]);
                         snapshotArgs.Add(new New(listType, Field(name)));
                         restore.Add(ClearList(Field(name)));
-                        restore.Add(new ForEachLoop(new Variable("__item"),
-                            StateSlot(i),
-                            new Invoke(new Member(Field(name), "Add"), new Variable("__item"))));
+                        restore.Add(new Invoke(new Member(Field(name), "AddRange"), StateSlot(i)));
                         break;
                     }
                 default: {

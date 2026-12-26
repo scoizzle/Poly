@@ -20,14 +20,14 @@ internal class Ticket : IActionScoped
     private List<Crm.Account>? _accountTicketsClosedSubscribers;
     private int _notifyDepth;
     private Ticket() { }
-    private Ticket(string subject, Crm.Account? account)
+    private Ticket(string subject, Crm.Account account)
     {
         this.Subject = subject;
         this.Account = account;
         this.CurrentStage = TicketStage.New;
     }
     public string Subject { get; private set; } = default!;
-    public Crm.Account? Account { get; private set; }
+    public Crm.Account Account { get; private set; } = null!;
     public TicketStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {
@@ -214,13 +214,10 @@ internal class Ticket : IActionScoped
                 this._accountTicketsClosedSubscribers = new List<Crm.Account>();
             }
             this._accountTicketsClosedSubscribers.Clear();
-            foreach (var __item in __state.Slot3!)
-            {
-                this._accountTicketsClosedSubscribers.Add(__item);
-            }
+            this._accountTicketsClosedSubscribers.AddRange(__state.Slot3!);
         }
         this._notifyDepth = __state.Slot4;
     }
-    private sealed record __TicketSnapshotState(string Slot0, Crm.Account? Slot1, TicketStage Slot2, List<Crm.Account>? Slot3, int Slot4);
+    private sealed record __TicketSnapshotState(string Slot0, Crm.Account Slot1, TicketStage Slot2, List<Crm.Account>? Slot3, int Slot4);
 
 }

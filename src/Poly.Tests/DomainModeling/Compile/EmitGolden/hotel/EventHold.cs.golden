@@ -22,7 +22,7 @@ internal class EventHold : IActionScoped
     private List<Hotel.Guest>? _guestEventsReleasedSubscribers;
     private int _notifyDepth;
     private EventHold() { }
-    private EventHold(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest? guest, Hotel.Hall? hall, Hotel.Section? section)
+    private EventHold(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section)
     {
         this.Headcount = headcount;
         this.Capacity = capacity;
@@ -39,8 +39,8 @@ internal class EventHold : IActionScoped
     public decimal DayRate { get; private set; }
     public DateOnly StartDate { get; private set; }
     public DateOnly EndDate { get; private set; }
-    public Hotel.Guest? Guest { get; private set; }
-    public Hotel.Hall? Hall { get; private set; }
+    public Hotel.Guest Guest { get; private set; } = null!;
+    public Hotel.Hall Hall { get; private set; } = null!;
     public Hotel.Section? Section { get; private set; }
     public EventHoldStage CurrentStage { get; private set; }
     internal void AttachGuest(Hotel.Guest child)
@@ -515,13 +515,10 @@ internal class EventHold : IActionScoped
                 this._guestEventsReleasedSubscribers = new List<Hotel.Guest>();
             }
             this._guestEventsReleasedSubscribers.Clear();
-            foreach (var __item in __state.Slot9!)
-            {
-                this._guestEventsReleasedSubscribers.Add(__item);
-            }
+            this._guestEventsReleasedSubscribers.AddRange(__state.Slot9!);
         }
         this._notifyDepth = __state.Slot10;
     }
-    private sealed record __EventHoldSnapshotState(long Slot0, long Slot1, decimal Slot2, DateOnly Slot3, DateOnly Slot4, Hotel.Guest? Slot5, Hotel.Hall? Slot6, Hotel.Section? Slot7, EventHoldStage Slot8, List<Hotel.Guest>? Slot9, int Slot10);
+    private sealed record __EventHoldSnapshotState(long Slot0, long Slot1, decimal Slot2, DateOnly Slot3, DateOnly Slot4, Hotel.Guest Slot5, Hotel.Hall Slot6, Hotel.Section? Slot7, EventHoldStage Slot8, List<Hotel.Guest>? Slot9, int Slot10);
 
 }

@@ -30,10 +30,7 @@ public enum DomainFailureKind
 
 public interface IDomainResult
 {
-    sealed public bool IsSuccess
-    {
-        get => this.Error == null;
-    }
+    public bool IsSuccess { get; }
     public DomainFailure? Error { get; }
     public string? ErrorMessage { get; }
 }
@@ -196,11 +193,11 @@ public static class ActionScope
         lock (ActionScope.Gate)
         {
             Frame? ambient = ActionScope.Ambient.Value;
-            if (ambient != null && ambient.State == Frame.StateRolledBack)
+            if (ambient != null && ambient.State == FrameState.RolledBack)
             {
                 throw new InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
             }
-            if (ambient == null || ambient.State != Frame.StateOpen)
+            if (ambient == null || ambient.State != FrameState.Open)
             {
                 Frame frame = new Frame();
                 ActionScope.Ambient.Value = frame;
@@ -222,7 +219,7 @@ public static class ActionScope
             {
                 return;
             }
-            if (frame.State != Frame.StateOpen)
+            if (frame.State != FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -254,7 +251,7 @@ public static class ActionScope
             {
                 return;
             }
-            if (frame.State != Frame.StateOpen)
+            if (frame.State != FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -324,7 +321,7 @@ public static class ActionScope
             {
                 return;
             }
-            if (frame.State != Frame.StateOpen)
+            if (frame.State != FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -336,11 +333,11 @@ public static class ActionScope
         lock (ActionScope.Gate)
         {
             Frame frame = ActionScope.Resolve(token);
-            if (frame.State == Frame.StateCommitted)
+            if (frame.State == FrameState.Committed)
             {
                 throw new InvalidOperationException("The action scope is already committed.");
             }
-            if (frame.State == Frame.StateRolledBack)
+            if (frame.State == FrameState.RolledBack)
             {
                 throw new InvalidOperationException("The action scope was rolled back; it cannot be committed.");
             }
@@ -376,7 +373,7 @@ public static class ActionScope
                 }
             }
             ActionScope.MarkRequired(frame);
-            frame.State = Frame.StateCommitted;
+            frame.State = FrameState.Committed;
             ActionScope.Close(frame);
         }
     }
@@ -385,7 +382,7 @@ public static class ActionScope
         lock (ActionScope.Gate)
         {
             Frame frame = ActionScope.Resolve(token);
-            if (frame.State == Frame.StateRolledBack)
+            if (frame.State == FrameState.RolledBack)
             {
                 if (token.ScopeId == 0)
                 {
@@ -393,7 +390,7 @@ public static class ActionScope
                 }
                 return;
             }
-            if (frame.State == Frame.StateCommitted)
+            if (frame.State == FrameState.Committed)
             {
                 throw new InvalidOperationException("The action scope was committed; it cannot be rolled back.");
             }
@@ -411,7 +408,7 @@ public static class ActionScope
                 }
                 i = i - 1;
             }
-            frame.State = Frame.StateRolledBack;
+            frame.State = FrameState.RolledBack;
             frame.Touched.Clear();
             frame.Snapshots.Clear();
             frame.TouchedSet.Clear();
@@ -461,7 +458,7 @@ public static class ActionScope
         lock (ActionScope.Gate)
         {
             Frame? frame = ActionScope.Ambient.Value;
-            if (frame == null || frame.State != Frame.StateOpen)
+            if (frame == null || frame.State != FrameState.Open)
             {
                 return new List<CreatedInstance>();
             }
@@ -473,7 +470,7 @@ public static class ActionScope
         lock (ActionScope.Gate)
         {
             Frame? frame = ActionScope.Ambient.Value;
-            return frame != null && frame.State == Frame.StateOpen;
+            return frame != null && frame.State == FrameState.Open;
         }
     }
     private static void MarkRequired(Frame frame)
@@ -496,7 +493,7 @@ public static class ActionScope
             {
                 return;
             }
-            if (frame.State != Frame.StateOpen)
+            if (frame.State != FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -527,7 +524,7 @@ public static class ActionScope
         Frame? frame = ActionScope.Ambient.Value;
         var matched = false;
         var result = false;
-        if (frame != null && frame.State == Frame.StateOpen)
+        if (frame != null && frame.State == FrameState.Open)
         {
             lock (ActionScope.Gate)
             {
@@ -561,7 +558,7 @@ public static class ActionScope
                 port.Record(entity, property, value);
                 return;
             }
-            if (frame.State != Frame.StateOpen)
+            if (frame.State != FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -596,7 +593,7 @@ public static class ActionScope
                 port.Release(entity, property, value);
                 return;
             }
-            if (frame.State != Frame.StateOpen)
+            if (frame.State != FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -652,11 +649,15 @@ public sealed record CreatedInstance(object Instance, string Entity);
 
 public sealed record PendingReservation(IStoragePort Port, string Entity, string Property, string Value, bool Added);
 
+internal enum FrameState
+{
+    Open = 0,
+    Committed = 1,
+    RolledBack = 2
+}
+
 internal sealed class Frame
 {
-    internal const int StateOpen = 0;
-    internal const int StateCommitted = 1;
-    internal const int StateRolledBack = 2;
     internal Frame()
     {
         this.OpenScopes = new HashSet<int>();
@@ -671,9 +672,9 @@ internal sealed class Frame
         this.RequiredCollections = new List<object>();
         this.RequiredCounts = new List<object>();
         this.NextScopeId = 1;
-        this.State = 0;
+        this.State = FrameState.Open;
     }
-    internal int State { get; set; }
+    internal FrameState State { get; set; }
     internal int NextScopeId { get; set; }
     internal HashSet<int> OpenScopes { get; }
     internal HashSet<object> TouchedSet { get; }
@@ -821,8 +822,8 @@ public static class ArithmeticOverflow
     {
         try
         {
-            decimal __product = left * right;
-            return __product > decimal.MaxValue || __product < decimal.MinValue;
+            decimal.Multiply(left, right);
+            return false;
         }
         catch (System.OverflowException)
         {
@@ -833,8 +834,8 @@ public static class ArithmeticOverflow
     {
         try
         {
-            decimal __quotient = left / right;
-            return __quotient > decimal.MaxValue || __quotient < decimal.MinValue;
+            decimal.Divide(left, right);
+            return false;
         }
         catch (System.OverflowException)
         {

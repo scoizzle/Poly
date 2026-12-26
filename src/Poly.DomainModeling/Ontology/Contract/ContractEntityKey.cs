@@ -16,10 +16,15 @@ public sealed record ContractEntityKey(string Entity, IReadOnlyList<ContractKeyF
     public string ReferenceTypeName => Entity + "Ref";
 
     /// <summary>The key schema as a payload-only value record for the consumer's type catalog and lowered module.</summary>
-    public ValueType ToReferenceValueType() => new(
+    public ValueType ToReferenceValueType() {
+        if (KeyFields.Count == 0)
+            throw new InvalidOperationException(
+                $"Contract entity '{Entity}' has no key schema and cannot produce a reference type.");
+        return new ValueType(
         ReferenceTypeName,
-        [.. KeyFields.Select(field => new Property(field.Name, new DomainTypeReference(field.TypeName), []))],
-        []) {
-        Visibility = Visibility.Public,
-    };
+            [.. KeyFields.Select(field => new Property(field.Name, new DomainTypeReference(field.TypeName), []))],
+            []) {
+            Visibility = Visibility.Public,
+        };
+    }
 }

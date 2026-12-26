@@ -36,7 +36,7 @@ public sealed partial class DomainResolver {
                 FinishValueType(changes, name, visibility);
                 break;
             case "enum":
-                ParseEnumTypeAfterKind(changes, name, visibility);
+                ParseEnumType(changes, name, visibility);
                 break;
             default:
                 throw Error($"Unknown marked top-level row '{match.PatternName}'.");
@@ -102,17 +102,20 @@ public sealed partial class DomainResolver {
     }
 
     /// <summary>
-    /// Parses a top-level enum type declaration: <c>Name: enum { Member1, Member2 }</c>.
+    /// Parses a top-level enum type declaration: <c>Name: enum { Member1, Member2 }</c> or
+    /// <c>public enum Name { Member1, Member2 }</c>. The marked form's grammar row already
+    /// consumed its head and passes <paramref name="declaredName"/>.
     /// </summary>
-    private void ParseEnumType(List<DomainChange> changes) {
-        var name = ExpectIdentifier(TokenKind.Identifier, "enum type name");
-        Expect(TokenKind.Colon);
-        Expect(TokenKind.Enum);
-        ParseEnumTypeAfterKind(changes, name, Visibility.Internal);
-    }
-
-    /// <summary>Parses an enum body after its head (<c>Name: enum</c> or <c>public enum Name</c>).</summary>
-    private void ParseEnumTypeAfterKind(List<DomainChange> changes, string name, Visibility visibility) {
+    private void ParseEnumType(List<DomainChange> changes, string? declaredName = null, Visibility visibility = Visibility.Internal) {
+        string name;
+        if (declaredName is null) {
+            name = ExpectIdentifier(TokenKind.Identifier, "enum type name");
+            Expect(TokenKind.Colon);
+            Expect(TokenKind.Enum);
+        }
+        else {
+            name = declaredName;
+        }
         var typeFacets = new List<Facet>();
         var typeTermKeywords = new HashSet<string>(StringComparer.Ordinal);
         while (TryParseRegisteredAnnotation(FacetTargets.DomainType, out var headerFacet)) {

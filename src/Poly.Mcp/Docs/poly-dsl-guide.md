@@ -352,8 +352,8 @@ entity's `key(...)` schema (names and types) as key-based `<Entity>Ref` payload 
 use an `<Entity>Ref` in a value-type payload or action parameter, and store the underlying key scalar
 when persistence needs it. Naming the sibling entity itself as a type, stored property, navigation,
 ownership or quantifier is `DMCON020`; a stored contract value type or reference type stays `DMCON001`.
-A public action with no mutating effects exports as a read-only query operation: the endpoint records
-the action's declared result type, when any, and the read-only flag. Sibling entities are never merged
+A public action with no mutating effects exports as a read-only query operation; a bind to a mutating
+producer operation is refused (`DMCON021`). Sibling entities are never merged
 into the consumer's `Domain.Types` or generated `DbContext`.
 
 A `bind` attaches the parent action to the endpoint. A library loaded by `uses` may

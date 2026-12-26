@@ -5170,8 +5170,6 @@ Poly.DomainModeling.Ontology.Contract.ContractEntityKey.ContractEntityKey(string
 Poly.DomainModeling.Ontology.Contract.ContractEntityKey.ReferenceTypeName.get -> string!
 Poly.DomainModeling.Ontology.Contract.ContractEntityKey.ToReferenceValueType() -> Poly.DomainModeling.Ontology.ValueType!
 Poly.DomainModeling.Ontology.Contract.ContractKeyField.ContractKeyField(string! Name, string! TypeName) -> void
-Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ResultType.get -> Poly.DomainModeling.Ontology.DomainTypeReference?
-Poly.DomainModeling.Ontology.Contract.ContractEndpoint.ResultType.init -> void
 Poly.DomainModeling.Ontology.Contract.ContractEndpoint.IsReadOnlyQuery.get -> bool
 Poly.DomainModeling.Ontology.Contract.ContractEndpoint.IsReadOnlyQuery.init -> void
 Poly.DomainModeling.Ontology.Contract.ContractKeyField

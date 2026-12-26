@@ -24,14 +24,9 @@ public sealed record ContractEndpoint(
     public IReadOnlyList<Policy> Preconditions { get; init; } = [];
 
     /// <summary>
-    /// The producer action's declared result type, when it has one. Contract endpoints keep the
-    /// existing payload shape and surface a read-only query's result when the action declares it.
-    /// </summary>
-    public DomainTypeReference? ResultType { get; init; }
-
-    /// <summary>
     /// True when the exported producer action has no mutating effects: a read-only query operation.
-    /// Consumer binds see the flag; mutating commands stay out of the v1.2 read-only query surface.
+    /// v1.2 binds only read-only query operations; a mutating producer action is marked false and a
+    /// bind to it is refused. Hand-authored surfaces default true (their body is not in the AST).
     /// </summary>
-    public bool IsReadOnlyQuery { get; init; }
+    public bool IsReadOnlyQuery { get; init; } = true;
 }

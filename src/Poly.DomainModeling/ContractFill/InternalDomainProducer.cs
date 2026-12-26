@@ -46,7 +46,8 @@ public sealed class InternalDomainProducer {
     /// surface of <paramref name="source"/> while preserving the hand-authored body. The
     /// declared contract's identity (name, source kind/identifier, version) is kept; only
     /// its <see cref="ImportedContract.Types"/>, <see cref="ImportedContract.Enums"/>,
-    /// <see cref="ImportedContract.Entities"/>, and <see cref="ImportedContract.Endpoints"/>
+    /// <see cref="ImportedContract.Entities"/>, <see cref="ImportedContract.EntityKeys"/>, and
+    /// <see cref="ImportedContract.Endpoints"/>
     /// are grown. Hand-authored members win by name — the producer fills gaps, it never
     /// duplicates an authored entry. Duplicate names that result from a genuine clash (e.g. a
     /// parent value type with the same name) are left for <c>ContractIntegrationAnalyzer</c>
@@ -61,6 +62,7 @@ public sealed class InternalDomainProducer {
             Types = MergeUniqueBy(declared.Types, produced.Types, static t => t.Name),
             Enums = MergeUniqueBy(declared.Enums, produced.Enums, static e => e.Name),
             Entities = MergeUniqueBy(declared.Entities, produced.Entities, static n => n),
+            EntityKeys = MergeUniqueBy(declared.EntityKeys, produced.EntityKeys, static k => k.Entity),
             Endpoints = MergeUniqueBy(declared.Endpoints, produced.Endpoints, static e => e.Name)
         };
     }
@@ -79,7 +81,11 @@ public sealed class InternalDomainProducer {
         var endpoints = ProjectEndpoints(source);
         var entityKeys = CollectEntityKeys(source);
         var (types, enums) = CollectSurfaceTypes(source, endpoints, entityKeys);
-        var entities = entityKeys.Select(entityKey => entityKey.Entity).ToList();
+        var entities = source.Types.OfType<Entity>()
+            .Where(e => e.Visibility == Visibility.Public)
+            .Select(e => e.Name)
+            .OrderBy(n => n, StringComparer.Ordinal)
+            .ToList();
 
         return new ImportedContract(
             ContractNameFrom(source.Name),
@@ -147,9 +153,6 @@ public sealed class InternalDomainProducer {
                     new DomainTypeReference(payloadType)) {
                     SourceName = representative.Name,
                     Preconditions = preconditions,
-                    ResultType = representative.Result.Members.Count > 0
-                        ? new DomainTypeReference(representative.Result.Members[0].Type.TypeName)
-                        : null,
                     IsReadOnlyQuery = IsReadOnly(representative.Effects),
                 });
             }
@@ -205,16 +208,17 @@ public sealed class InternalDomainProducer {
             .Concat(action.Policies.Where(PolicyNegation.IsMarker));
 
     /// <summary>
-    /// Walks the surface from the endpoint payloads through exported value-type properties.
-    /// A value type is exported only when it is public; an enum has no visibility mark, so it
-    /// is exported whenever the surface reaches it. Primitives and contract ACL types stay
-    /// name-only references (the ACL type belongs to its contract).
+    /// Key schemas of the public entities that declare <c>key(...)</c>. A keyless public entity
+    /// stays in <see cref="ImportedContract.Entities"/> by name only and exposes no
+    /// <c>&lt;Entity&gt;Ref</c> payload type: a key-based reference with no key is refused.
     /// </summary>
     private static IReadOnlyList<ContractEntityKey> CollectEntityKeys(Domain source) {
         var keys = new List<ContractEntityKey>();
         foreach (var entity in source.Types.OfType<Entity>()
             .Where(e => e.Visibility == Visibility.Public)
             .OrderBy(e => e.Name, StringComparer.Ordinal)) {
+            if (entity.KeyProperties.Count == 0)
+                continue;
             var fields = new List<ContractKeyField>();
             foreach (var key in entity.KeyProperties) {
                 var property = entity.Properties.FirstOrDefault(candidate =>
@@ -235,9 +239,22 @@ public sealed class InternalDomainProducer {
                 && IsReadOnly(conditional.ElseEffects ?? []),
             CompositeEffect composite => IsReadOnly(composite.Effects),
             ForEachEffect loop => IsReadOnly(loop.Body),
-            _ => false,
+            AssignEffect => false,
+            CreateEntityInstance => false,
+            CreateEntityInRelationshipEffect => false,
+            LinkEffect => false,
+            UnlinkEffect => false,
+            StageTransitionEffect => false,
+            InvokeActionEffect => false,
+            ForEachInvokeEffect => false,
         });
 
+    /// <summary>
+    /// Walks the surface from the endpoint payloads and exported key schemas through exported
+    /// value-type properties. A value type is exported only when it is public; a public enum is
+    /// exported always, and an unmarked enum whenever the surface reaches it. Primitives and
+    /// contract ACL types stay name-only references (the ACL type belongs to its contract).
+    /// </summary>
     private static (IReadOnlyList<ValueType> Types, IReadOnlyList<EnumType> Enums) CollectSurfaceTypes(
         Domain source,
         IReadOnlyList<ContractEndpoint> endpoints,

@@ -226,11 +226,13 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
 
         if (!lookup.Types.TryGetValue(typeReference.TypeName, out var type)) {
             if (FindImportedEntity(lookup.Domain, typeReference.TypeName) is { } imported) {
+                var hint = imported.Key is { KeyFields.Count: > 0 } key
+                    ? $"use '{key.ReferenceTypeName}' in a payload or action parameter, store the underlying key scalar, and query through a bound operation"
+                    : "it has no key schema, so no reference payload type is exported; store its key scalar and query through a bound operation";
                 context.ReportError(
                     reportNode,
                     $"{usage} names imported entity '{typeReference.TypeName}' from contract '{imported.Contract}' " +
-                    $"as a type. Cross-domain entities are read-only references: use '{imported.Key.ReferenceTypeName}' " +
-                    $"in a payload or action parameter, store the underlying key scalar, and query through a bound operation.",
+                    $"as a type. Cross-domain entities are read-only references: {hint}.",
                     DomainModelDiagnosticCodes.ImportedEntityReadOnlyReference);
                 return;
             }
@@ -244,12 +246,14 @@ internal sealed class DomainCatalogPass : INodeAnalyzer {
         context.SetMetadata(typeReference, new ResolvedTypeReferenceMetadata(type));
     }
 
-    private static (string Contract, ContractEntityKey Key)? FindImportedEntity(Domain domain, string typeName) {
+    private static (string Contract, ContractEntityKey? Key)? FindImportedEntity(Domain domain, string typeName) {
         foreach (var contract in domain.ImportedContracts) {
-            foreach (var key in contract.EntityKeys) {
-                if (string.Equals(key.Entity, typeName, StringComparison.Ordinal))
-                    return (contract.Name, key);
-            }
+            var key = contract.EntityKeys.FirstOrDefault(candidate =>
+                string.Equals(candidate.Entity, typeName, StringComparison.Ordinal));
+            if (key is not null)
+                return (contract.Name, key);
+            if (contract.Entities.Contains(typeName, StringComparer.Ordinal))
+                return (contract.Name, null);
         }
         return null;
     }

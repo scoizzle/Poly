@@ -9,6 +9,7 @@ using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Runtime;
 using Poly.Extensions.Dsl;
 using Poly.Extensions.Product;
+using Poly.DomainModeling.Queries;
 
 namespace Poly.Tests.Compilation;
 
@@ -224,7 +225,6 @@ public sealed class CrossDomainV12Tests {
               Id: Text
               Total: Number
               public action Record (request: UsageCharge) {
-                assign Total to Total
               }
             }
             """;
@@ -337,7 +337,6 @@ public sealed class CrossDomainV12Tests {
               Id: Text
               Count: Number
               public action Record (request: VerdictReport) {
-                assign Count to Count
               }
             }
             """;
@@ -619,6 +618,165 @@ public sealed class CrossDomainV12Tests {
         await Assert.That(contract.EntityKeys.Single().ReferenceTypeName).IsEqualTo("OracleFactRef");
         await Assert.That(contract.Endpoints.Single(e => e.Name == "View").IsReadOnlyQuery).IsTrue();
         await Assert.That(doc.Domain.Types.OfType<EnumType>().Select(e => e.Name)).IsEmpty();
+    }
+
+    [Test]
+    public async Task KeylessPublicEntity_StaysNameOnlyAndHasNoReferencePayloadType() {
+        const string authoring = """
+            domain Authoring
+            public entity Note {
+              Title: Text
+            }
+            """;
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Q: value { N: NoteRef }
+            """;
+        const string direct = """
+            domain Consumer
+            uses authoring
+
+            Q: value { N: Note }
+            """;
+
+        var contract = SurfaceOf(authoring);
+        await Assert.That(contract.Entities).Contains("Note");
+        await Assert.That(contract.EntityKeys).IsEmpty();
+
+        var withRef = Compile(("authoring.poly", authoring), ("consumer.poly", consumer));
+        var refDoc = File(withRef, "consumer.poly");
+        await Assert.That(refDoc.Succeeded).IsFalse();
+        await Assert.That(refDoc.Diagnostics.Any(d => d.IsError && d.Message.Contains("NoteRef"))).IsTrue();
+
+        var withEntity = Compile(("authoring.poly", authoring), ("direct.poly", direct));
+        var directDoc = File(withEntity, "direct.poly");
+        await Assert.That(directDoc.Succeeded).IsFalse();
+        await Assert.That(directDoc.Diagnostics.Any(d =>
+            d.Code == "DMCON020" && d.IsError && d.Message.Contains("no key schema"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Consumer_LocalEntityClashingWithImportedEntity_IsDmcon001() {
+        const string authoring = """
+            domain Authoring
+            public entity Document key(Id) {
+              Id: Text
+            }
+            """;
+        const string consumer = """
+            domain Decomposition
+            uses authoring
+
+            Document: entity { Title: Text }
+            Q: value { D: DocumentRef }
+            """;
+
+        var result = Compile(("authoring.poly", authoring), ("decomposition.poly", consumer));
+        var doc = File(result, "decomposition.poly");
+        await Assert.That(doc.Succeeded).IsFalse();
+        await Assert.That(doc.Diagnostics.Any(d =>
+            d.Code == "DMCON001" && d.IsError && d.Message.Contains("Document") && d.Message.Contains("clashes"))).IsTrue();
+    }
+
+    [Test]
+    public async Task Consumer_BindingMutatingProducerOperation_IsRefusedAsNotReadOnly() {
+        const string billing = """
+            domain Billing
+            public value UsageCharge {
+              Quantity: Number
+            }
+            public entity Ledger key(Id) {
+              Id: Text
+              Total: Number
+              public action Record (request: UsageCharge) {
+                assign Total to Total
+              }
+              public action Read (request: UsageCharge) {
+              }
+            }
+            """;
+        const string consumer = """
+            domain Mcp
+            uses billing
+
+            Quota: entity {
+              Id: Text
+              Record: action (request: UsageCharge) { }
+              Read: action (request: UsageCharge) { }
+            }
+            Record: bind Billing Record to Record request
+            Read: bind Billing Read to Read request
+            """;
+
+        var result = Compile(("billing.poly", billing), ("mcp.poly", consumer));
+        var mcp = File(result, "mcp.poly");
+        await Assert.That(mcp.Succeeded).IsFalse();
+        await Assert.That(mcp.Diagnostics.Any(d =>
+            d.Code == "DMCON021" && d.IsError && d.Message.Contains("Record"))).IsTrue();
+        await Assert.That(mcp.Diagnostics.Any(d =>
+            d.Code == "DMCON021" && d.Message.Contains("Read"))).IsFalse();
+    }
+
+    [Test]
+    public async Task Consumer_ReadOnlyClassification_HandlesConditionalAndLoopBodies() {
+        const string billing = """
+            domain Billing
+            public value UsageCharge {
+              Quantity: Number
+            }
+            public entity Ledger key(Id) {
+              Id: Text
+              Total: Number
+              Kids: many Kid
+              public action ConditionalMutation (request: UsageCharge) {
+                if (Total > 0) { assign Total to Total }
+              }
+              public action LoopMutation (request: UsageCharge) {
+                for k in Kids { assign Total to Total }
+              }
+              public action ConditionalRead (request: UsageCharge) {
+                if (Total > 0) { }
+              }
+            }
+            public entity Kid { N: Number }
+            """;
+
+        var contract = SurfaceOf(billing);
+        await Assert.That(contract.Endpoints.Single(e => e.Name == "ConditionalMutation").IsReadOnlyQuery).IsFalse();
+        await Assert.That(contract.Endpoints.Single(e => e.Name == "LoopMutation").IsReadOnlyQuery).IsFalse();
+        await Assert.That(contract.Endpoints.Single(e => e.Name == "ConditionalRead").IsReadOnlyQuery).IsTrue();
+    }
+
+    [Test]
+    public async Task Consumer_LinkedDataExport_UsesOwnersIriAndOnlyReferencedImportedTypes() {
+        const string billing = """
+            domain Billing
+            public enum Meter { Documents, Writes }
+            public enum UnusedMeter { A, B }
+            public entity Ledger key(Id) {
+              Id: Text
+              Meter: Meter
+            }
+            """;
+        const string mcp = """
+            domain Mcp
+            uses billing
+            Quota: entity {
+              Id: Text
+              Meter: Meter
+            }
+            """;
+
+        var result = Compile(("billing.poly", billing), ("mcp.poly", mcp));
+        var mcpDocument = File(result, "mcp.poly");
+        await Assert.That(mcpDocument.Succeeded).IsTrue().Because(
+            string.Join("; ", result.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
+        var jsonLd = JsonLdExporter.Export(mcpDocument.Domain!);
+        await Assert.That(jsonLd).Contains("urn:poly:Billing/Meter");
+        await Assert.That(jsonLd).DoesNotContain("urn:poly:Mcp/Meter");
+        await Assert.That(jsonLd).DoesNotContain("UnusedMeter");
     }
 
     [Test]

@@ -277,6 +277,12 @@ internal static class DomainModelDiagnosticCodes {
     public const string ImportedEntityReadOnlyReference = "DMCON020";
 
     /// <summary>
+    /// #1518 v1.2: a bind targets a producer operation that mutates state. v1.2 exposes only
+    /// read-only query operations across a sibling contract; mutating commands are v2.
+    /// </summary>
+    public const string ContractOperationNotReadOnly = "DMCON021";
+
+    /// <summary>
     /// #684 C-05: a constraint no loaded library compiles. <c>unique</c> is the one
     /// shipped record: its guard is the storage port, so a document that lists
     /// <c>uses</c> without <c>persistence</c> or a vendor library would have it

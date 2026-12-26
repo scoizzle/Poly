@@ -16,11 +16,22 @@ internal static class DomainIris {
     /// <summary>One IRI per named domain type (entity, value type, enum), ordinal-keyed.</summary>
     public static Dictionary<string, string> Types(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
-        return DomainExportOrder.Types(domain)
-            .ToDictionary(
-                t => t.Name,
-                t => TermFacets.Read(t.Facets)?.Iri ?? $"urn:poly:{domain.Name}/{t.Name}",
-                StringComparer.Ordinal);
+        var iris = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var type in domain.Types.Where(t => t is Entity or ValueType or EnumType))
+            iris[type.Name] = TermFacets.Read(type.Facets)?.Iri ?? $"urn:poly:{domain.Name}/{type.Name}";
+        foreach (var type in DomainExportOrder.Types(domain)) {
+            if (iris.ContainsKey(type.Name))
+                continue;
+            var owner = domain.ImportedContracts.FirstOrDefault(contract =>
+                contract.Types.Any(t => string.Equals(t.Name, type.Name, StringComparison.Ordinal))
+                || contract.Enums.Any(e => string.Equals(e.Name, type.Name, StringComparison.Ordinal))
+                || contract.EntityKeys.Any(key => string.Equals(key.ReferenceTypeName, type.Name, StringComparison.Ordinal)));
+            var ownerName = owner is null
+                ? domain.Name
+                : string.IsNullOrWhiteSpace(owner.SourceIdentifier) ? owner.Name : owner.SourceIdentifier;
+            iris[type.Name] = TermFacets.Read(type.Facets)?.Iri ?? $"urn:poly:{ownerName}/{type.Name}";
+        }
+        return iris;
     }
 
     public static string Property(Domain domain, string typeName, Property property) =>

@@ -53,8 +53,6 @@ internal static class ContractSurfaceFingerprint {
             var sourceName = endpoint.SourceName ?? endpoint.Name;
             lines.Add(
                 $"endpoint|{sourceName}|{endpoint.Direction}|{endpoint.Kind}|{endpoint.PayloadType.TypeName}");
-            if (endpoint.ResultType is { } resultType)
-                lines.Add($"endpointresult|{sourceName}|{resultType.TypeName}");
             foreach (var precondition in endpoint.Preconditions
                          .Select(p => $"{p.Name}|{StructuralExpressionPrinter.PrintExpression(p.Expression)}")
                          .OrderBy(p => p, StringComparer.Ordinal)) {

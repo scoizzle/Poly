@@ -44,18 +44,21 @@ E	off:T:Entities:ParseEntityAfterKind#18:kw	Entities:ParseEntityAfterKind#18	-	d
 E	off:T:Entities:ParseEntityAfterKind#18:str	Entities:ParseEntityAfterKind#18	-	domain A\nS: enum { A, B }\nX: entity iri("http://e.org/x") label("x") initial(Draft) key(Code, Other) {\n  Code: Text length(3, 5) pattern("^a$") unique\n  Other: Number range(-5, 10) default(1) equals(1)\n  St: S optional\n  Tx: Text label("t") iri("http://e.org/p")\n  Kids: many owned Y via parent\n  One: one Y\n  Bare: Y\n  Own: owned Y optional\n  Draft: stage require P, Q {\n    entry { assign Other to 2 }\n    exit { transition to Done }\n    when any Kids Draft, Done as k { }\n    public action Pub { }\n    Go: action (p: Number) -> Number { }\n    LegacyGo(p: Number): action { }\n  }\n  Done: stage { }\n  P: policy { Other > 1 }\n  Q: policy { Other > 2 }\n  public action Run (p: Text) require P { }\n  Act: action require not Q { }\n  Leg(p: Number): "q\\"r" { }	GrammarException @25:19 off=-1 len=0 :: Expected action after 'Leg(...)', got 'q"r'
 E	off:T:Entities:ParseKeyClause#5:kw	Entities:ParseKeyClause#5	-	domain A\nuses temporal\nS: enum { A iri("http://e.org/a"), B }\nX: entity iri("http://e.org/x") key(Code to  {	GrammarException @4:42 off=-1 len=0 :: Expected ',' or ')' in 'key(...)', got 'to'
 E	off:T:Core:ParseCommaList#3:kw	Core:ParseCommaList#3	-	domain A\nfunction Twice(a: Number to : Number = a * 2	GrammarException @2:26 off=-1 len=0 :: Expected ',' or ')' in function 'Twice' parameter list, got 'to'
-E	pub:1	table:marked-top/entity#3	-	domain A\npublic "value" X	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' after 'public', got 'value' (StringLiteral)
-E	pub:2	table:marked-top/entity#3	-	domain A\npublic "str"	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' after 'public', got 'str' (StringLiteral)
-E	pub:3	table:marked-top/entity#3	-	domain A\npublic 5	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' after 'public', got '5' (Number)
-E	pub:4	table:marked-top/entity#3	-	domain A\npublic {	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' after 'public', got '{' (LBrace)
-E	pub:5	table:marked-top/entity#3	-	domain A\npublic action	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' after 'public', got 'action' (Action)
+E	pub:1	table:marked-top/entity#3	-	domain A\npublic "value" X	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got 'value' (StringLiteral)
+E	pub:2	table:marked-top/entity#3	-	domain A\npublic "str"	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got 'str' (StringLiteral)
+E	pub:3	table:marked-top/entity#3	-	domain A\npublic 5	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got '5' (Number)
+E	pub:4	table:marked-top/entity#3	-	domain A\npublic {	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got '{' (LBrace)
+E	pub:5	table:marked-top/entity#3	-	domain A\npublic action	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got 'action' (Action)
 E	pub:6	table:marked-top/entity#4	-	domain A\npublic entity {	GrammarException @2:15 off=-1 len=0 :: Expected entity name, got '{'
 E	pub:7	table:marked-top/value#4	-	domain A\npublic value 5	GrammarException @2:14 off=-1 len=0 :: Expected value type name, got '5'
-E	pub:8	table:marked-top/entity#3	-	domain A\nX: entity {\n  N: Text\n}\n\npublic\n	GrammarException @7:1 off=-1 len=0 :: Expected 'entity' or 'value' after 'public', got '' (EndOfFile)
+E	pub:8	table:marked-top/entity#3	-	domain A\nX: entity {\n  N: Text\n}\n\npublic\n	GrammarException @7:1 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got '' (EndOfFile)
+E	label:table:marked-top/enum#4	table:marked-top/enum#4	-	domain A\npublic enum 5	GrammarException @2:13 off=-1 len=0 :: Expected enum type name, got '5'
+E	pair:marked-top:entity/enum	table:marked-top/entity#3	-	domain A\npublic	GrammarException @2:7 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got '' (EndOfFile)
+E	pair:marked-top:value/enum	table:marked-top/entity#3	-	domain A\npublic	GrammarException @2:7 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got '' (EndOfFile)
 E	match:top:1	Core:ResolveOnParseStack#4	-	domain A\nX 5	GrammarException @2:1 off=-1 len=0 :: Expected 'entity', 'enum', 'value', 'contract', 'function', or 'bind' definition, got 'X'
 E	match:top:2	Core:ResolveOnParseStack#4	-	domain A\nX: 5	GrammarException @2:1 off=-1 len=0 :: Expected 'entity', 'enum', 'value', 'contract', 'function', or 'bind' definition, got 'X'
 E	match:top:3	TopLevel:ParseEnumType#4	-	domain A\nX: enum 5	GrammarException @2:9 off=-1 len=0 :: Expected LBrace, got '5' (Number)
-E	match:marked-top:1	table:marked-top/entity#3	-	domain A\npublic X	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' after 'public', got 'X' (Identifier)
+E	match:marked-top:1	table:marked-top/entity#3	-	domain A\npublic X	GrammarException @2:8 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got 'X' (Identifier)
 E	match:marked-top:2	table:marked-top/value#4	-	domain A\npublic value "V"	GrammarException @2:14 off=-1 len=0 :: Expected value type name, got 'V'
 E	match:entity-body:1	Entities:ParseEntityAfterKind#31	-	domain A\nX: entity {\n  public 5\n}	GrammarException @3:3 off=-1 len=0 :: Expected property, stage, action, or policy, got 'public'
 E	match:entity-body:2	Entities:ParseEntityAfterKind#31	-	domain A\nX: entity {\n  public action 5\n}	GrammarException @3:3 off=-1 len=0 :: Expected property, stage, action, or policy, got 'public'
@@ -272,7 +275,7 @@ E	kind:plain:Exit	Types:ParseTypeName#3	-	domain A\nfunction F(a: exit	GrammarEx
 E	kind:plain:As	Types:ParseTypeName#3	-	domain A\nfunction F(a: as	GrammarException @2:15 off=-1 len=0 :: Expected a type name, got 'as'
 E	kind:plain:Public	Types:ParseTypeName#3	-	domain A\nfunction F(a: public	GrammarException @2:15 off=-1 len=0 :: Expected a type name, got 'public'
 E	pair:top:enum/entity	TopLevel:ParseEnumType#4	-	domain A\nzz : enum	GrammarException @2:10 off=-1 len=0 :: Expected LBrace, got '' (EndOfFile)
-E	pair:marked-top:entity/value	table:marked-top/entity#3	-	domain A\npublic	GrammarException @2:7 off=-1 len=0 :: Expected 'entity' or 'value' after 'public', got '' (EndOfFile)
+E	pair:marked-top:entity/value	table:marked-top/entity#3	-	domain A\npublic	GrammarException @2:7 off=-1 len=0 :: Expected 'entity' or 'value' or 'enum' after 'public', got '' (EndOfFile)
 E	pair:entity-body:stage/action	Stages:ParseStage#3	-	domain A\nX: entity {\n  zz : stage	GrammarException @3:13 off=-1 len=0 :: Expected LBrace, got '' (EndOfFile)
 E	pair:entity-body:stage/policy	Stages:ParseStage#3	-	domain A\nX: entity {\n  zz : stage	GrammarException @3:13 off=-1 len=0 :: Expected LBrace, got '' (EndOfFile)
 E	pair:entity-body:stage/typed-line	Stages:ParseStage#3	-	domain A\nX: entity {\n  zz : stage	GrammarException @3:13 off=-1 len=0 :: Expected LBrace, got '' (EndOfFile)

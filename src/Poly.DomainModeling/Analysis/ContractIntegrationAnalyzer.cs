@@ -240,6 +240,17 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                     seen[vt.Name] = $"contract '{contract.Name}' value type '{vt.Name}'";
                 }
             }
+            foreach (var importedEntity in contract.Entities) {
+                if (seen.TryGetValue(importedEntity, out var prior)) {
+                    context.ReportError(
+                        contract,
+                        $"Entity '{importedEntity}' on contract '{contract.Name}' clashes with {prior}.",
+                        DomainModelDiagnosticCodes.ContractIntegration);
+                }
+                else {
+                    seen[importedEntity] = $"contract '{contract.Name}' entity '{importedEntity}'";
+                }
+            }
             foreach (var importedEnum in contract.Enums) {
                 if (seen.TryGetValue(importedEnum.Name, out var prior)) {
                     context.ReportError(
@@ -506,6 +517,13 @@ internal sealed class ContractIntegrationAnalyzer : INodeAnalyzer {
                 payloadOwner,
                 $"Contract '{contract.Name}' endpoint '{payloadOwner.Name}' payload type '{payloadOwner.PayloadType.TypeName}' is not a primitive or a value type on that contract (or the parent domain).",
                 DomainModelDiagnosticCodes.ContractIntegration);
+        }
+
+        if (classified.Endpoint is { Kind: ContractEndpointKind.Operation, IsReadOnlyQuery: false } mutating) {
+            context.ReportError(
+                binding,
+                $"Contract binding '{binding.Name}' targets operation '{mutating.Name}' on contract '{contract.Name}', which mutates producer state. The v1.2 cross-domain surface is read-only: bind a read-only query operation (one with no mutating effects); mutating sync commands are not supported yet.",
+                DomainModelDiagnosticCodes.ContractOperationNotReadOnly);
         }
 
         foreach (var map in binding.FieldMaps) {

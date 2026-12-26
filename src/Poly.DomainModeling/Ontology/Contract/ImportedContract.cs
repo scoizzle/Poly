@@ -40,9 +40,9 @@ public sealed record ImportedContract(
     public IReadOnlyList<ContractEntityKey> EntityKeys { get; init; } = [];
 
     /// <summary>
-    /// Enums named by the public surface. Enums carry no visibility mark; they are exported
-    /// when a public signature (or an exported value type) reaches them, so a consumer can
-    /// resolve the payload. Not a node, so not in <see cref="Children"/>.
+    /// Enums named by the public surface. A <c>public enum</c> is exported even without a
+    /// signature; an unmarked enum is exported when a public signature (or an exported value
+    /// type, or a public entity key schema) reaches it. Not a node, so not in <see cref="Children"/>.
     /// </summary>
     public IReadOnlyList<EnumType> Enums { get; init; } = [];
 

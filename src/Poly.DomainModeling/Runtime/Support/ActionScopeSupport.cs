@@ -86,6 +86,9 @@ internal static class ActionScopeSupport {
         var scopeId = new Variable("scopeId");
         return new Block([
             SetLocal(ambient, Optional(N("Frame")), AmbientValue),
+            If(AndAlso(IsNotNull(ambient), Eq(Prop(ambient, "State"), TypeMember(N("Frame"), "StateRolledBack"))),
+                ThrowNew(typeof(InvalidOperationException),
+                    new Constant("The ambient action scope was rolled back; roll back its root token before beginning again."))),
             If(
                 OrElse(IsNull(ambient), Neq(Prop(ambient, "State"), TypeMember(N("Frame"), "StateOpen"))),
                 new Block([
@@ -193,7 +196,10 @@ internal static class ActionScopeSupport {
         var exception = new Variable("exception");
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
-            If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateRolledBack")), Ret()),
+            If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateRolledBack")),
+                B(
+                    If(Eq(Prop(token, "ScopeId"), new Constant(0)), B(Call(N("ActionScope"), "Close", frame))),
+                    Ret())),
             If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope was committed; it cannot be rolled back."))),
             Set(errors, new New(ListOf(ExcType))),
@@ -212,7 +218,7 @@ internal static class ActionScopeSupport {
             Call(Prop(frame, "Snapshots"), "Clear"),
             Call(Prop(frame, "TouchedSet"), "Clear"),
             Call(Prop(frame, "Created"), "Clear"),
-            Call(N("ActionScope"), "Close", frame),
+            If(Eq(Prop(token, "ScopeId"), new Constant(0)), B(Call(N("ActionScope"), "Close", frame))),
             If(new GreaterThan(Prop(errors, "Count"), new Constant(0)),
                 ThrowNew(typeof(AggregateException),
                     new Constant("ActionScope.Rollback could not restore every touched object."), errors))

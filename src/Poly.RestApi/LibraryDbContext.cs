@@ -12,7 +12,10 @@ namespace Library;
 internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
 {
     private readonly HashSet<string> _pendingKeys = new HashSet<string>();
-    public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options) { }
+    public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options)
+    {
+        ChangeTracker.Tracked += OnEntityTracked;
+    }
     public DbSet<Book> Books
     {
         get => Set<Book>();
@@ -107,6 +110,10 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
     }
     public void BumpVersions(object entity)
     {
+        this.BumpVersionsCore(entity);
+    }
+    private void BumpVersionsCore(object? entity)
+    {
         this.ChangeTracker.DetectChanges();
         foreach (var entry in this.ChangeTracker.Entries())
         {
@@ -117,6 +124,38 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
             if (entry.State == EntityState.Modified || entry.Entity == entity && entry.State == EntityState.Unchanged)
             {
                 entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
+            }
+        }
+    }
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        this.BumpVersionsCore(null);
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+    public override System.Threading.Tasks.Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, System.Threading.CancellationToken cancellationToken = default)
+    {
+        this.BumpVersionsCore(null);
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+    private void OnEntityTracked(object? sender, Microsoft.EntityFrameworkCore.ChangeTracking.EntityTrackedEventArgs e)
+    {
+        if (e.Entry.Entity is Patron __tracked0)
+        {
+            __tracked0.InitializeSubscriptions();
+        }
+        if (e.Entry.Entity is Loan __tracked1)
+        {
+            if (__tracked1.Borrower != null)
+            {
+                __tracked1.RegisterPatronLoansOverdueSubscriber(__tracked1.Borrower);
+                __tracked1.RegisterPatronLoansReturnedSubscriber(__tracked1.Borrower);
+            }
+        }
+        if (e.Entry.Entity is Fine __tracked2)
+        {
+            if (__tracked2.Patron != null)
+            {
+                __tracked2.RegisterPatronFinesResolvedSubscriber(__tracked2.Patron);
             }
         }
     }

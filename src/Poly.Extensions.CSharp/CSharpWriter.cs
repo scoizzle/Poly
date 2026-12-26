@@ -1344,15 +1344,57 @@ public sealed class CSharpWriter {
     /// <summary>An assignment in statement position. At the top level an undeclared name's first
     /// assignment is its declaration (<c>var x = v;</c>); anywhere else it is the assignment it is.</summary>
     private string AssignmentStatementText(Assignment assign) {
-        if (assign.Destination is Variable dest && _fuseUndeclaredName && !DeclaredHere(dest.Name)) {
+        if (!assign.IsCompound && assign.Destination is Variable dest && _fuseUndeclaredName && !DeclaredHere(dest.Name)) {
             MarkDeclared(dest.Name);
             return FusedDeclarationText(dest, dest.Name, assign.Value);
         }
         return Render("statement", "expr-stmt", Expr(assign));
     }
 
-    private string AssignmentText(Assignment assign) =>
-        Render("expr-assignment", "assign", Expr(assign.Destination), " = " + Expr(assign.Value));
+    private string AssignmentText(Assignment assign) {
+        if (!assign.IsCompound)
+            return Render("expr-assignment", "assign", Expr(assign.Destination), " = " + Expr(assign.Value));
+        if (assign.Value is not BinaryOperation binary)
+            throw UnprintableError(assign, "a compound assignment requires a binary operation over its destination");
+        if (!SameAssignmentTarget(binary.LeftHandValue, assign.Destination))
+            throw UnprintableError(assign, "a compound assignment's left operand must match its destination");
+        if (CompoundAssignmentOperator(binary) is not { } op)
+            throw UnprintableError(binary, "no compound assignment form for this operator");
+        return Render("expr-assignment", "assign", Expr(assign.Destination), " " + op + "= " + Expr(binary.RightHandValue));
+    }
+
+    private static string? CompoundAssignmentOperator(BinaryOperation value) => value switch {
+        Add => "+",
+        Subtract => "-",
+        Multiply => "*",
+        Divide => "/",
+        Modulo => "%",
+        BitwiseAnd => "&",
+        BitwiseOr => "|",
+        BitwiseXor => "^",
+        ShiftLeft => "<<",
+        ShiftRight => ">>",
+        _ => null,
+    };
+
+    private static bool SameAssignmentTarget(Node left, Node destination) {
+        if (ReferenceEquals(left, destination))
+            return true;
+        return (left, destination) switch {
+            (Variable a, Variable b) => string.Equals(a.Name, b.Name, StringComparison.Ordinal),
+            (Parameter a, Parameter b) => string.Equals(a.Name, b.Name, StringComparison.Ordinal),
+            (ThisReference, ThisReference) => true,
+            (Constant a, Constant b) => Equals(a.Value, b.Value),
+            (TypeReference a, TypeReference b) => string.Equals(a.TypeName, b.TypeName, StringComparison.Ordinal),
+            (NamedTypeReference a, NamedTypeReference b) => string.Equals(a.FullName, b.FullName, StringComparison.Ordinal),
+            (Member a, Member b) => string.Equals(a.MemberName, b.MemberName, StringComparison.Ordinal)
+                && SameAssignmentTarget(a.Value, b.Value),
+            (IndexAccess a, IndexAccess b) => a.Arguments.Length == b.Arguments.Length
+                && SameAssignmentTarget(a.Value, b.Value)
+                && a.Arguments.Zip(b.Arguments).All(pair => SameAssignmentTarget(pair.First, pair.Second)),
+            _ => false,
+        };
+    }
 
     private string MemberAccessText(Member member) {
         if (member.Value is ParameterReference)

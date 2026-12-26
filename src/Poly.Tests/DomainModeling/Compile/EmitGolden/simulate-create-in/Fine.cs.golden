@@ -8,7 +8,7 @@ namespace SimulateCreateIn;
 
 internal class Fine : IActionScoped
 {
-    private Fine(long amount, string reason, SimulateCreateIn.Patron? patron)
+    private Fine(long amount, string reason, SimulateCreateIn.Patron patron)
     {
         this.Amount = amount;
         this.Reason = reason;
@@ -16,7 +16,7 @@ internal class Fine : IActionScoped
     }
     public long Amount { get; private set; }
     public string Reason { get; private set; } = default!;
-    public SimulateCreateIn.Patron? Patron { get; private set; }
+    public SimulateCreateIn.Patron Patron { get; private set; } = null!;
     internal void AttachPatron(SimulateCreateIn.Patron child)
     {
         ActionScope.Touch(this);
@@ -88,6 +88,6 @@ internal class Fine : IActionScoped
         var __saved = (object?[])state;
         this.Amount = (long)__saved[0]!;
         this.Reason = (string)__saved[1]!;
-        this.Patron = (SimulateCreateIn.Patron?)__saved[2];
+        this.Patron = (SimulateCreateIn.Patron)__saved[2]!;
     }
 }

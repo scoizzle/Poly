@@ -9,7 +9,7 @@ namespace Logistics;
 
 internal class Customer : IActionScoped
 {
-    private List<Order> _orders = new List<Order>();
+    private readonly List<Order> _orders = new List<Order>();
     private readonly IReadOnlyList<Order> _ordersView;
     private Customer()
     {
@@ -17,10 +17,10 @@ internal class Customer : IActionScoped
     }
     private Customer(string email, string name, string tier)
     {
+        this._orders = new List<Order>();
         this.Email = email;
         this.Name = name;
         this.Tier = tier;
-        this._orders = new List<Order>();
         this._ordersView = this._orders.AsReadOnly();
     }
     public string Email { get; private set; } = default!;
@@ -33,6 +33,7 @@ internal class Customer : IActionScoped
     internal DomainResult AttachOrders(Order child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._orders.Add(child);
         child.AttachCustomer(this);
         return DomainResult.Success();
@@ -188,10 +189,7 @@ internal class Customer : IActionScoped
         this.Name = (string)__saved[1]!;
         this.Tier = (string)__saved[2]!;
         this._orders.Clear();
-        foreach (var __item3 in (List<Order>)__saved[3]!)
-        {
-            this._orders.Add(__item3);
-        }
+        this._orders.AddRange((List<Order>)__saved[3]!);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Logistics.Customer", "Email", email);
 }

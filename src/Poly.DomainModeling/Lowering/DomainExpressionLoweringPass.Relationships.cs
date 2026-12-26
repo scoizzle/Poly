@@ -67,17 +67,22 @@ public sealed partial class DomainExpressionLoweringPass {
             // the hop is unlinked (#936). The condition answers that absence itself: a comparison's `!=` is
             // true, an ordering false, `is null` true. No `hop != null &&` wrapper, which would answer false
             // for every operator. Statements (a quantifier leaf) keep the fail-closed shape: false while unlinked.
-            var hopGuard = new NotEqual(relMember, new Constant(null));
-            Node hopPresence = _subjectPresence is null
-                ? hopGuard
-                : new SN.And(_subjectPresence, hopGuard);
+            // A required to-one is non-nullable, so it needs no null check or wrapper.
+            Node? hopGuard = IsRequiredToOne(_context.SourceEntityName, rn.RelationshipName)
+                ? null
+                : new NotEqual(relMember, new Constant(null));
+            Node? hopPresence = hopGuard is null
+                ? _subjectPresence
+                : _subjectPresence is null
+                    ? hopGuard
+                    : new SN.And(_subjectPresence, hopGuard);
             var condition = LowerAgainstEntity(
                 ResolveRelationshipTarget(rn.RelationshipName),
                 rn.TargetProperty,
                 relMember,
                 condition: true,
                 subjectPresence: hopPresence);
-            if (condition.Statements.Count == 0)
+            if (condition.Statements.Count == 0 || hopPresence is null)
                 return condition;
             // The enclosing `if (hopPresence)` already proves the hop, so the nested condition
             // must not repeat the same null check inside its value.
@@ -152,8 +157,11 @@ public sealed partial class DomainExpressionLoweringPass {
             }
             else {
                 var member = new Member(current, ResolveNavName(navigation.RelationshipName));
-                guards.Add(new NotEqual(member, new Constant(null!)));
-                throughHop = true;
+                var requiredHop = IsRequiredToOne(entityName, navigation.RelationshipName);
+                if (!requiredHop) {
+                    guards.Add(new NotEqual(member, new Constant(null!)));
+                    throughHop = true;
+                }
                 current = member;
                 entityName = meta?.TargetEntityName
                     ?? EntityOf(entityName)?.Navigations

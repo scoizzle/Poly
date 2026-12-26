@@ -22,7 +22,7 @@ internal class EventHold : IActionScoped
     private List<Hotel.Guest>? _guestEventsReleasedSubscribers;
     private int _notifyDepth;
     private EventHold() { }
-    private EventHold(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest? guest, Hotel.Hall? hall, Hotel.Section? section)
+    private EventHold(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section)
     {
         this.Headcount = headcount;
         this.Capacity = capacity;
@@ -39,8 +39,8 @@ internal class EventHold : IActionScoped
     public decimal DayRate { get; private set; }
     public DateOnly StartDate { get; private set; }
     public DateOnly EndDate { get; private set; }
-    public Hotel.Guest? Guest { get; private set; }
-    public Hotel.Hall? Hall { get; private set; }
+    public Hotel.Guest Guest { get; private set; } = null!;
+    public Hotel.Hall Hall { get; private set; } = null!;
     public Hotel.Section? Section { get; private set; }
     public EventHoldStage CurrentStage { get; private set; }
     internal void AttachGuest(Hotel.Guest child)
@@ -515,8 +515,8 @@ internal class EventHold : IActionScoped
         this.DayRate = (decimal)__saved[2]!;
         this.StartDate = (DateOnly)__saved[3]!;
         this.EndDate = (DateOnly)__saved[4]!;
-        this.Guest = (Hotel.Guest?)__saved[5];
-        this.Hall = (Hotel.Hall?)__saved[6];
+        this.Guest = (Hotel.Guest)__saved[5]!;
+        this.Hall = (Hotel.Hall)__saved[6]!;
         this.Section = (Hotel.Section?)__saved[7];
         this.CurrentStage = (EventHoldStage)__saved[8]!;
         if (__saved[9] == null)

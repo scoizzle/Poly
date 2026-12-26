@@ -9,7 +9,7 @@ namespace Hotel;
 internal class Section : IActionScoped
 {
     private Section() { }
-    private Section(string name, long capacity, decimal dayRate, bool occupied, Hotel.Hall? hall)
+    private Section(string name, long capacity, decimal dayRate, bool occupied, Hotel.Hall hall)
     {
         this.Name = name;
         this.Capacity = capacity;
@@ -21,7 +21,7 @@ internal class Section : IActionScoped
     public long Capacity { get; private set; }
     public decimal DayRate { get; private set; }
     public bool Occupied { get; private set; }
-    public Hotel.Hall? Hall { get; private set; }
+    public Hotel.Hall Hall { get; private set; } = null!;
     internal void AttachHall(Hotel.Hall child)
     {
         ActionScope.Touch(this);
@@ -126,7 +126,11 @@ internal class Section : IActionScoped
     }
     public bool IsVacant() => !this.Occupied;
     public bool IsOccupied() => this.Occupied;
-    public bool ParentFree() => this.Hall != null && !this.Hall.Occupied && !this.Hall.Offline;
+    public bool ParentFree()
+    {
+        ActionScope.RequireVersion(this.Hall);
+        return !this.Hall.Occupied && !this.Hall.Offline;
+    }
     public bool CanBook() => !this.Occupied;
     internal static DomainResult<Section> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, Hotel.Hall? hall = default)
     {
@@ -220,6 +224,6 @@ internal class Section : IActionScoped
         this.Capacity = (long)__saved[1]!;
         this.DayRate = (decimal)__saved[2]!;
         this.Occupied = (bool)__saved[3]!;
-        this.Hall = (Hotel.Hall?)__saved[4];
+        this.Hall = (Hotel.Hall)__saved[4]!;
     }
 }

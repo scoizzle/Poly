@@ -235,11 +235,11 @@ public sealed partial class DomainModuleLowering {
                     }
                 case { } element: {
                         var listType = new NamedTypeReference("List", TypeArguments: [element]);
-                        var item = new Variable($"__item{i}");
                         snapshot.Add(new Assignment(Slot(snapshotArray), new New(listType, Field(name))));
                         restore.Add(ClearList(Field(name)));
-                        restore.Add(new ForEachLoop(item, new TypeCast(SavedValue(), listType),
-                            new Invoke(new Member(Field(name), "Add"), item)));
+                        restore.Add(new Invoke(
+                            new Member(Field(name), "AddRange"),
+                            new TypeCast(SavedValue(), listType)));
                         break;
                     }
                 default: {

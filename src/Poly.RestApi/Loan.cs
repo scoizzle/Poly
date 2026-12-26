@@ -23,7 +23,7 @@ internal class Loan : IActionScoped
     private bool __deferringStageNotifications;
     private int _notifyDepth;
     private Loan() { }
-    private Loan(DateTime dueDate, long timesRenewed, Library.Book? book, Patron? borrower)
+    private Loan(DateTime dueDate, long timesRenewed, Library.Book book, Patron borrower)
     {
         this.DueDate = dueDate;
         this.TimesRenewed = timesRenewed;
@@ -36,8 +36,8 @@ internal class Loan : IActionScoped
     public DateTime DueDate { get; private set; }
     public DateTime? ReturnedAt { get; private set; }
     public long TimesRenewed { get; private set; }
-    public Library.Book? Book { get; private set; }
-    public Patron? Borrower { get; private set; }
+    public Library.Book Book { get; private set; } = null!;
+    public Patron Borrower { get; private set; } = null!;
     public LoanStage CurrentStage { get; private set; }
     internal void AttachBook(Library.Book child)
     {
@@ -122,6 +122,7 @@ internal class Loan : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
         }
         this.CurrentStage = LoanStage.Overdue;
+        ActionScope.RequireVersion(this.Borrower);
         this.Status = "Overdue";
         var __notify0 = this.NotifyOverdueSubscribers();
         if (!__notify0.IsSuccess)
@@ -160,6 +161,7 @@ internal class Loan : IActionScoped
         if (this.CurrentStage == LoanStage.Active || this.CurrentStage == LoanStage.Overdue)
         {
             this.ReturnedAt = DateTime.UtcNow;
+            ActionScope.RequireVersion(this.Borrower);
             this.Status = "Returned";
             this.CurrentStage = LoanStage.Returned;
             var __notify0 = this.NotifyReturnedSubscribers();
@@ -298,7 +300,10 @@ internal class Loan : IActionScoped
         this.__deferringStageNotifications = true;
         try
         {
-            this.Status = "Active";
+            {
+                ActionScope.RequireVersion(this.Borrower);
+                this.Status = "Active";
+            }
             this.CheckedOutAt = DateTime.UtcNow;
         }
         finally
@@ -393,8 +398,8 @@ internal class Loan : IActionScoped
         this.DueDate = (DateTime)__saved[2]!;
         this.ReturnedAt = (DateTime?)__saved[3];
         this.TimesRenewed = (long)__saved[4]!;
-        this.Book = (Library.Book?)__saved[5];
-        this.Borrower = (Patron?)__saved[6];
+        this.Book = (Library.Book)__saved[5]!;
+        this.Borrower = (Patron)__saved[6]!;
         this.CurrentStage = (LoanStage)__saved[7]!;
         if (__saved[8] == null)
         {

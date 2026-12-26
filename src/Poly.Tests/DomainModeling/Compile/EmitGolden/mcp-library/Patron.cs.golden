@@ -9,8 +9,8 @@ namespace Library;
 
 internal class Patron : IActionScoped
 {
-    private List<Loan> _loans = new List<Loan>();
-    private List<Fine> _fines = new List<Fine>();
+    private readonly List<Loan> _loans = new List<Loan>();
+    private readonly List<Fine> _fines = new List<Fine>();
     private readonly IReadOnlyList<Loan> _loansView;
     private readonly IReadOnlyList<Fine> _finesView;
     private Patron()
@@ -20,10 +20,10 @@ internal class Patron : IActionScoped
     }
     private Patron(string name, string status)
     {
-        this.Name = name;
-        this.Status = status;
         this._loans = new List<Loan>();
         this._fines = new List<Fine>();
+        this.Name = name;
+        this.Status = status;
         this._loansView = this._loans.AsReadOnly();
         this._finesView = this._fines.AsReadOnly();
     }
@@ -230,14 +230,8 @@ internal class Patron : IActionScoped
         this.Name = (string)__saved[0]!;
         this.Status = (string)__saved[1]!;
         this._loans.Clear();
-        foreach (var __item2 in (List<Loan>)__saved[2]!)
-        {
-            this._loans.Add(__item2);
-        }
+        this._loans.AddRange((List<Loan>)__saved[2]!);
         this._fines.Clear();
-        foreach (var __item3 in (List<Fine>)__saved[3]!)
-        {
-            this._fines.Add(__item3);
-        }
+        this._fines.AddRange((List<Fine>)__saved[3]!);
     }
 }

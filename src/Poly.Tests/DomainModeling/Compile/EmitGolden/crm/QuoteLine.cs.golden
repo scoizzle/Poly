@@ -9,7 +9,7 @@ namespace Crm;
 internal class QuoteLine : IActionScoped
 {
     private QuoteLine() { }
-    private QuoteLine(long qty, decimal unitPrice, Crm.Product? product, Crm.Quote? quote)
+    private QuoteLine(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
     {
         this.Qty = qty;
         this.UnitPrice = unitPrice;
@@ -18,8 +18,8 @@ internal class QuoteLine : IActionScoped
     }
     public long Qty { get; private set; }
     public decimal UnitPrice { get; private set; }
-    public Crm.Product? Product { get; private set; }
-    public Crm.Quote? Quote { get; private set; }
+    public Crm.Product Product { get; private set; } = null!;
+    public Crm.Quote Quote { get; private set; } = null!;
     internal void AttachProduct(Crm.Product child)
     {
         ActionScope.Touch(this);
@@ -110,7 +110,7 @@ internal class QuoteLine : IActionScoped
         var __saved = (object?[])state;
         this.Qty = (long)__saved[0]!;
         this.UnitPrice = (decimal)__saved[1]!;
-        this.Product = (Crm.Product?)__saved[2];
-        this.Quote = (Crm.Quote?)__saved[3];
+        this.Product = (Crm.Product)__saved[2]!;
+        this.Quote = (Crm.Quote)__saved[3]!;
     }
 }

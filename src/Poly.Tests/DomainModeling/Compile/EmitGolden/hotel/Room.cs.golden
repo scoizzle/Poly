@@ -15,14 +15,15 @@ internal enum RoomStage
 
 internal class Room : IActionScoped
 {
-    private List<Reservation> _stays = new List<Reservation>();
+    private readonly List<Reservation> _stays = new List<Reservation>();
     private readonly IReadOnlyList<Reservation> _staysView;
     private Room()
     {
         this._staysView = this._stays.AsReadOnly();
     }
-    private Room(string number, long floor, decimal nightlyRate, long maxOccupancy, bool occupied, bool dirty, bool offline, Hotel.Property? property, Hotel.RoomType? roomType)
+    private Room(string number, long floor, decimal nightlyRate, long maxOccupancy, bool occupied, bool dirty, bool offline, Hotel.Property property, Hotel.RoomType roomType)
     {
+        this._stays = new List<Reservation>();
         this.Number = number;
         this.Floor = floor;
         this.NightlyRate = nightlyRate;
@@ -32,7 +33,6 @@ internal class Room : IActionScoped
         this.Offline = offline;
         this.Property = property;
         this.RoomType = roomType;
-        this._stays = new List<Reservation>();
         this.CurrentStage = RoomStage.InService;
         this._staysView = this._stays.AsReadOnly();
     }
@@ -43,8 +43,8 @@ internal class Room : IActionScoped
     public bool Occupied { get; private set; }
     public bool Dirty { get; private set; }
     public bool Offline { get; private set; }
-    public Hotel.Property? Property { get; private set; }
-    public Hotel.RoomType? RoomType { get; private set; }
+    public Hotel.Property Property { get; private set; } = null!;
+    public Hotel.RoomType RoomType { get; private set; } = null!;
     public IReadOnlyList<Reservation> Stays
     {
         get => this._staysView;
@@ -360,14 +360,11 @@ internal class Room : IActionScoped
         this.Occupied = (bool)__saved[4]!;
         this.Dirty = (bool)__saved[5]!;
         this.Offline = (bool)__saved[6]!;
-        this.Property = (Hotel.Property?)__saved[7];
-        this.RoomType = (Hotel.RoomType?)__saved[8];
+        this.Property = (Hotel.Property)__saved[7]!;
+        this.RoomType = (Hotel.RoomType)__saved[8]!;
         this.CurrentStage = (RoomStage)__saved[9]!;
         this._stays.Clear();
-        foreach (var __item10 in (List<Reservation>)__saved[10]!)
-        {
-            this._stays.Add(__item10);
-        }
+        this._stays.AddRange((List<Reservation>)__saved[10]!);
     }
     public static bool ExistsWithNumber(IStoragePort db, string number) => ActionScope.Exists(db, "Hotel.Room", "Number", number);
 }

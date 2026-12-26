@@ -16,7 +16,7 @@ internal enum StudentStage
 
 internal class Student : IActionScoped
 {
-    private List<Enrollment> _enrollments = new List<Enrollment>();
+    private readonly List<Enrollment> _enrollments = new List<Enrollment>();
     private readonly IReadOnlyList<Enrollment> _enrollmentsView;
     private Student()
     {
@@ -24,6 +24,7 @@ internal class Student : IActionScoped
     }
     private Student(string name, string email, long maxCredits, long openCredits, long holds, long completions, long lastGrade)
     {
+        this._enrollments = new List<Enrollment>();
         this.Name = name;
         this.Email = email;
         this.MaxCredits = maxCredits;
@@ -31,7 +32,6 @@ internal class Student : IActionScoped
         this.Holds = holds;
         this.Completions = completions;
         this.LastGrade = lastGrade;
-        this._enrollments = new List<Enrollment>();
         this.CurrentStage = StudentStage.Active;
         this._enrollmentsView = this._enrollments.AsReadOnly();
     }
@@ -73,6 +73,7 @@ internal class Student : IActionScoped
     }
     private DomainResult<Enrollment> __BodyOfCreateEnrollments(DateOnly? enrolledOn, DateOnly? dueDate, long? grade, Section? section)
     {
+        ActionScope.RequireVersion(this);
         var __enrollmentResult = Enrollment.Create(enrolledOn, dueDate, grade, section, this);
         if (!__enrollmentResult.IsSuccess)
         {
@@ -84,6 +85,7 @@ internal class Student : IActionScoped
     internal DomainResult AttachEnrollments(Enrollment child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._enrollments.Add(child);
         child.AttachStudent(this);
         child.RegisterStudentEnrollmentsDroppedSubscriber(this);
@@ -537,10 +539,7 @@ internal class Student : IActionScoped
         this.LastGrade = (long)__saved[6]!;
         this.CurrentStage = (StudentStage)__saved[7]!;
         this._enrollments.Clear();
-        foreach (var __item8 in (List<Enrollment>)__saved[8]!)
-        {
-            this._enrollments.Add(__item8);
-        }
+        this._enrollments.AddRange((List<Enrollment>)__saved[8]!);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "University.Student", "Email", email);
 }

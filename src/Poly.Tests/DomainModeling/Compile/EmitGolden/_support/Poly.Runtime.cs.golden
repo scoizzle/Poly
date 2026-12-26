@@ -30,10 +30,7 @@ public enum DomainFailureKind
 
 public interface IDomainResult
 {
-    sealed public bool IsSuccess
-    {
-        get => this.Error == null;
-    }
+    public bool IsSuccess { get; }
     public Poly.Runtime.DomainFailure? Error { get; }
     public string? ErrorMessage { get; }
 }
@@ -212,11 +209,11 @@ public static class ActionScope
         try
         {
             Poly.Runtime.Frame? ambient = Poly.Runtime.ActionScope.Ambient.Value;
-            if (ambient != null && ambient.State == Poly.Runtime.Frame.StateRolledBack)
+            if (ambient != null && ambient.State == Poly.Runtime.FrameState.RolledBack)
             {
                 throw new InvalidOperationException("The ambient action scope was rolled back; roll back its root token before beginning again.");
             }
-            if (ambient == null || ambient.State != Poly.Runtime.Frame.StateOpen)
+            if (ambient == null || ambient.State != Poly.Runtime.FrameState.Open)
             {
                 Poly.Runtime.Frame frame = new Poly.Runtime.Frame();
                 Poly.Runtime.ActionScope.Ambient.Value = frame;
@@ -246,7 +243,7 @@ public static class ActionScope
             {
                 return;
             }
-            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame.State != Poly.Runtime.FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -289,7 +286,7 @@ public static class ActionScope
             {
                 return;
             }
-            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame.State != Poly.Runtime.FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -385,7 +382,7 @@ public static class ActionScope
             {
                 return;
             }
-            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame.State != Poly.Runtime.FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -402,11 +399,11 @@ public static class ActionScope
         try
         {
             Poly.Runtime.Frame frame = Poly.Runtime.ActionScope.Resolve(token);
-            if (frame.State == Poly.Runtime.Frame.StateCommitted)
+            if (frame.State == Poly.Runtime.FrameState.Committed)
             {
                 throw new InvalidOperationException("The action scope is already committed.");
             }
-            if (frame.State == Poly.Runtime.Frame.StateRolledBack)
+            if (frame.State == Poly.Runtime.FrameState.RolledBack)
             {
                 throw new InvalidOperationException("The action scope was rolled back; it cannot be committed.");
             }
@@ -442,7 +439,7 @@ public static class ActionScope
                 }
             }
             Poly.Runtime.ActionScope.MarkRequired(frame);
-            frame.State = Poly.Runtime.Frame.StateCommitted;
+            frame.State = Poly.Runtime.FrameState.Committed;
             Poly.Runtime.ActionScope.Close(frame);
         }
         finally
@@ -456,7 +453,7 @@ public static class ActionScope
         try
         {
             Poly.Runtime.Frame frame = Poly.Runtime.ActionScope.Resolve(token);
-            if (frame.State == Poly.Runtime.Frame.StateRolledBack)
+            if (frame.State == Poly.Runtime.FrameState.RolledBack)
             {
                 if (token.ScopeId == 0)
                 {
@@ -464,7 +461,7 @@ public static class ActionScope
                 }
                 return;
             }
-            if (frame.State == Poly.Runtime.Frame.StateCommitted)
+            if (frame.State == Poly.Runtime.FrameState.Committed)
             {
                 throw new InvalidOperationException("The action scope was committed; it cannot be rolled back.");
             }
@@ -482,7 +479,7 @@ public static class ActionScope
                 }
                 i = i - 1;
             }
-            frame.State = Poly.Runtime.Frame.StateRolledBack;
+            frame.State = Poly.Runtime.FrameState.RolledBack;
             frame.Touched.Clear();
             frame.Snapshots.Clear();
             frame.TouchedSet.Clear();
@@ -537,7 +534,7 @@ public static class ActionScope
         try
         {
             Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            if (frame == null || frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame == null || frame.State != Poly.Runtime.FrameState.Open)
             {
                 return new List<Poly.Runtime.CreatedInstance>();
             }
@@ -554,7 +551,7 @@ public static class ActionScope
         try
         {
             Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
-            return frame != null && frame.State == Poly.Runtime.Frame.StateOpen;
+            return frame != null && frame.State == Poly.Runtime.FrameState.Open;
         }
         finally
         {
@@ -585,7 +582,7 @@ public static class ActionScope
             {
                 return;
             }
-            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame.State != Poly.Runtime.FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -637,7 +634,7 @@ public static class ActionScope
         Poly.Runtime.Frame? frame = Poly.Runtime.ActionScope.Ambient.Value;
         var matched = false;
         var result = false;
-        if (frame != null && frame.State == Poly.Runtime.Frame.StateOpen)
+        if (frame != null && frame.State == Poly.Runtime.FrameState.Open)
         {
             {
                 System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
@@ -691,7 +688,7 @@ public static class ActionScope
                 port.Record(entity, property, value);
                 return;
             }
-            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame.State != Poly.Runtime.FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -743,7 +740,7 @@ public static class ActionScope
                 port.Release(entity, property, value);
                 return;
             }
-            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            if (frame.State != Poly.Runtime.FrameState.Open)
             {
                 throw new InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
@@ -803,11 +800,15 @@ public sealed record CreatedInstance(object Instance, string Entity);
 
 public sealed record PendingReservation(Poly.Runtime.IStoragePort Port, string Entity, string Property, string Value, bool Added);
 
+internal enum FrameState
+{
+    Open = 0,
+    Committed = 1,
+    RolledBack = 2
+}
+
 internal sealed class Frame
 {
-    internal const int StateOpen = 0;
-    internal const int StateCommitted = 1;
-    internal const int StateRolledBack = 2;
     internal Frame()
     {
         this.OpenScopes = new System.Collections.Generic.HashSet<int>();
@@ -822,9 +823,9 @@ internal sealed class Frame
         this.RequiredCollections = new System.Collections.Generic.List<object>();
         this.RequiredCounts = new System.Collections.Generic.List<object>();
         this.NextScopeId = 1;
-        this.State = 0;
+        this.State = Poly.Runtime.FrameState.Open;
     }
-    internal int State { get; set; }
+    internal Poly.Runtime.FrameState State { get; set; }
     internal int NextScopeId { get; set; }
     internal System.Collections.Generic.HashSet<int> OpenScopes { get; }
     internal System.Collections.Generic.HashSet<object> TouchedSet { get; }
@@ -1005,8 +1006,8 @@ public static class ArithmeticOverflow
     {
         try
         {
-            decimal __product = left * right;
-            return __product > decimal.MaxValue || __product < decimal.MinValue;
+            decimal.Multiply(left, right);
+            return false;
         }
         catch (System.OverflowException)
         {
@@ -1017,8 +1018,8 @@ public static class ArithmeticOverflow
     {
         try
         {
-            decimal __quotient = left / right;
-            return __quotient > decimal.MaxValue || __quotient < decimal.MinValue;
+            decimal.Divide(left, right);
+            return false;
         }
         catch (System.OverflowException)
         {

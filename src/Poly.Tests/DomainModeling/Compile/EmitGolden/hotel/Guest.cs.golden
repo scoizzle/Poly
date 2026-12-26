@@ -16,8 +16,8 @@ internal enum GuestStage
 
 internal class Guest : IActionScoped
 {
-    private List<EventHold> _events = new List<EventHold>();
-    private List<Reservation> _reservations = new List<Reservation>();
+    private readonly List<EventHold> _events = new List<EventHold>();
+    private readonly List<Reservation> _reservations = new List<Reservation>();
     private readonly IReadOnlyList<EventHold> _eventsView;
     private readonly IReadOnlyList<Reservation> _reservationsView;
     private Guest()
@@ -27,14 +27,14 @@ internal class Guest : IActionScoped
     }
     private Guest(string name, string email, string phone, long stayCount, long nightCount, long eventCount)
     {
+        this._events = new List<EventHold>();
+        this._reservations = new List<Reservation>();
         this.Name = name;
         this.Email = email;
         this.Phone = phone;
         this.StayCount = stayCount;
         this.NightCount = nightCount;
         this.EventCount = eventCount;
-        this._events = new List<EventHold>();
-        this._reservations = new List<Reservation>();
         this.CurrentStage = GuestStage.Active;
         this._eventsView = this._events.AsReadOnly();
         this._reservationsView = this._reservations.AsReadOnly();
@@ -80,6 +80,7 @@ internal class Guest : IActionScoped
     }
     private DomainResult<EventHold> __BodyOfCreateEvents(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Hall? hall, Section? section)
     {
+        ActionScope.RequireVersion(this);
         var __eventHoldResult = EventHold.Create(headcount, capacity, dayRate, startDate, endDate, this, hall, section);
         if (!__eventHoldResult.IsSuccess)
         {
@@ -91,6 +92,7 @@ internal class Guest : IActionScoped
     internal DomainResult AttachEvents(EventHold child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._events.Add(child);
         child.AttachGuest(this);
         child.RegisterGuestEventsReleasedSubscriber(this);
@@ -122,6 +124,7 @@ internal class Guest : IActionScoped
     }
     private DomainResult<Reservation> __BodyOfCreateReservations(long? partySize, long? nights, decimal? nightlyRate, long? maxOccupancy, DateOnly? checkInDate, DateOnly? checkOutDate, Folio? folio, Room? room)
     {
+        ActionScope.RequireVersion(this);
         var __reservationResult = Reservation.Create(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, folio, this, room);
         if (!__reservationResult.IsSuccess)
         {
@@ -133,6 +136,7 @@ internal class Guest : IActionScoped
     internal DomainResult AttachReservations(Reservation child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._reservations.Add(child);
         child.AttachGuest(this);
         child.RegisterGuestReservationsDepartedSubscriber(this);
@@ -467,15 +471,9 @@ internal class Guest : IActionScoped
         this.EventCount = (long)__saved[5]!;
         this.CurrentStage = (GuestStage)__saved[6]!;
         this._events.Clear();
-        foreach (var __item7 in (List<EventHold>)__saved[7]!)
-        {
-            this._events.Add(__item7);
-        }
+        this._events.AddRange((List<EventHold>)__saved[7]!);
         this._reservations.Clear();
-        foreach (var __item8 in (List<Reservation>)__saved[8]!)
-        {
-            this._reservations.Add(__item8);
-        }
+        this._reservations.AddRange((List<Reservation>)__saved[8]!);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Hotel.Guest", "Email", email);
 }

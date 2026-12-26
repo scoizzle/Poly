@@ -108,14 +108,12 @@ internal static class ArithmeticOverflowSupport {
     private static MethodDefinitionNode DecimalMultiply() {
         var left = Param("left", TypeReference.To(typeof(decimal)));
         var right = Param("right", TypeReference.To(typeof(decimal)));
-        var decimalType = TypeReference.To(typeof(decimal));
-        var product = new Variable("__product") { DeclaredType = decimalType };
+        // Decimal arithmetic raises OverflowException instead of wrapping; the result
+        // itself cannot exceed the type's range, so the operation is the whole check.
         var tryBlock = new Block([
-            SetLocal(product, decimalType, new Multiply(left, right)),
-            Ret(OrElse(
-                new GreaterThan(product, new Member(TypeReference.To(typeof(decimal)), "MaxValue")),
-                new LessThan(product, new Member(TypeReference.To(typeof(decimal)), "MinValue"))))
-        ], [product]);
+            new Invoke(new Member(TypeReference.To(typeof(decimal)), "Multiply"), left, right),
+            Ret(False)
+        ]);
         var catchClause = new CatchClause(TypeReference.To(typeof(OverflowException)), null, B(Ret(True)));
         return Method("MultiplyOverflows", BoolType, [left, right],
             B(new TryCatchFinally(tryBlock, [catchClause])), isStatic: true);
@@ -124,14 +122,10 @@ internal static class ArithmeticOverflowSupport {
     private static MethodDefinitionNode DecimalDivide() {
         var left = Param("left", TypeReference.To(typeof(decimal)));
         var right = Param("right", TypeReference.To(typeof(decimal)));
-        var decimalType = TypeReference.To(typeof(decimal));
-        var quotient = new Variable("__quotient") { DeclaredType = decimalType };
         var tryBlock = new Block([
-            SetLocal(quotient, decimalType, new Divide(left, right)),
-            Ret(OrElse(
-                new GreaterThan(quotient, new Member(TypeReference.To(typeof(decimal)), "MaxValue")),
-                new LessThan(quotient, new Member(TypeReference.To(typeof(decimal)), "MinValue"))))
-        ], [quotient]);
+            new Invoke(new Member(TypeReference.To(typeof(decimal)), "Divide"), left, right),
+            Ret(False)
+        ]);
         var overflowClause = new CatchClause(TypeReference.To(typeof(OverflowException)), null, B(Ret(True)));
         // A zero divisor is the caller's zero guard; this predicate still answers false rather than
         // letting DivideByZeroException escape if it is ever reached with one.

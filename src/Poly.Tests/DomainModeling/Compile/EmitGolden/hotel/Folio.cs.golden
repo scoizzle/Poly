@@ -15,14 +15,14 @@ internal enum FolioStage
 internal class Folio : IActionScoped
 {
     private Folio() { }
-    private Folio(decimal balance, Hotel.Reservation? reservation)
+    private Folio(decimal balance, Hotel.Reservation reservation)
     {
         this.Balance = balance;
         this.Reservation = reservation;
         this.CurrentStage = FolioStage.Open;
     }
     public decimal Balance { get; private set; }
-    public Hotel.Reservation? Reservation { get; private set; }
+    public Hotel.Reservation Reservation { get; private set; } = null!;
     public FolioStage CurrentStage { get; private set; }
     internal void AttachReservation(Hotel.Reservation child)
     {
@@ -268,7 +268,7 @@ internal class Folio : IActionScoped
     {
         var __saved = (object?[])state;
         this.Balance = (decimal)__saved[0]!;
-        this.Reservation = (Hotel.Reservation?)__saved[1];
+        this.Reservation = (Hotel.Reservation)__saved[1]!;
         this.CurrentStage = (FolioStage)__saved[2]!;
     }
 }

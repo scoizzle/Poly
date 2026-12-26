@@ -203,6 +203,15 @@ public sealed partial class DomainExpressionLoweringPass {
     /// pass's local-name generator so names stay unique.
     /// </summary>
     private LoweredExpression LowerQuantifierBody(
-        string relationshipName, DomainExpression body, Variable item) =>
-        LowerAgainstEntity(ResolveRelationshipTarget(relationshipName), body, item, condition: true);
+        string relationshipName, DomainExpression body, Variable item) {
+        var lowered = LowerAgainstEntity(ResolveRelationshipTarget(relationshipName), body, item, condition: true);
+        var targetEntity = EntityOf(ResolveRelationshipTarget(relationshipName));
+        if (targetEntity is null)
+            return lowered;
+        var versions = ConcurrencyDependencyFacts.For(_domain)
+            .QuantifierReadVersionStatements(targetEntity, body, item);
+        return versions.Count == 0
+            ? lowered
+            : lowered with { Statements = [.. versions, .. lowered.Statements] };
+    }
 }

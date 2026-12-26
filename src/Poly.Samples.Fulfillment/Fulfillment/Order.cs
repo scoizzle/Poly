@@ -18,14 +18,14 @@ public enum OrderStage
 
 public class Order : IActionScoped
 {
-    private List<OrderLine> _lines = new List<OrderLine>();
+    private readonly List<OrderLine> _lines = new List<OrderLine>();
     private readonly IReadOnlyList<OrderLine> _linesView;
-    private Order(string reference, ServiceLevel level, Fulfillment.Customer? customer)
+    private Order(string reference, ServiceLevel level, Fulfillment.Customer customer)
     {
+        this._lines = new List<OrderLine>();
         this.Reference = reference;
         this.Level = level;
         this.Customer = customer;
-        this._lines = new List<OrderLine>();
         this.CurrentStage = OrderStage.Draft;
         this._linesView = this._lines.AsReadOnly();
     }
@@ -36,7 +36,7 @@ public class Order : IActionScoped
     public decimal Shipping { get; private set; }
     public decimal Total { get; private set; }
     public string? Tracking { get; private set; }
-    public Fulfillment.Customer? Customer { get; private set; }
+    public Fulfillment.Customer Customer { get; private set; } = null!;
     public IReadOnlyList<OrderLine> Lines
     {
         get => this._linesView;
@@ -73,6 +73,7 @@ public class Order : IActionScoped
     }
     private DomainResult<OrderLine> __BodyOfCreateLines(long? quantity, decimal? unitPrice, StockItem? item)
     {
+        ActionScope.RequireVersion(this);
         var __orderLineResult = OrderLine.Create(quantity, unitPrice, item, this);
         if (!__orderLineResult.IsSuccess)
         {
@@ -84,6 +85,7 @@ public class Order : IActionScoped
     internal DomainResult AttachLines(OrderLine child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         if (child.Order != null && child.Order != this)
         {
             return DomainResult.Failure(DomainFailure.Link("Cannot add a link on 'lines': the owned 'OrderLine' already has an owner ('Order'), so another 'Order' cannot own it.", "Order.lines"));
@@ -636,20 +638,14 @@ public class Order : IActionScoped
     public bool HasLines() => this.__CountLines0() > 0L;
     internal DomainResult<bool> __ResultOfWithinCredit()
     {
-        decimal __arithLeft0 = default(decimal);
-        decimal __arithRight1 = default(decimal);
-        bool __present2 = false;
-        if (this.Customer != null)
+        ActionScope.RequireVersion(this.Customer);
+        var __arithLeft0 = this.Customer.Owed;
+        var __arithRight1 = this.Total;
+        if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
         {
-            __present2 = true;
-            __arithLeft0 = this.Customer.Owed;
-            __arithRight1 = this.Total;
-            if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
-            {
-                return DomainResult<bool>.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Order.WithinCredit", "WithinCredit"));
-            }
+            return DomainResult<bool>.Failure(DomainFailure.Arithmetic("decimal overflow in addition", "Order.WithinCredit", "WithinCredit"));
         }
-        return DomainResult<bool>.Success(__present2 && this.Customer != null && __arithLeft0 + __arithRight1 <= this.Customer.CreditLimit);
+        return DomainResult<bool>.Success(__arithLeft0 + __arithRight1 <= this.Customer.CreditLimit);
     }
     public bool WithinCredit()
     {
@@ -788,12 +784,9 @@ public class Order : IActionScoped
         this.Shipping = (decimal)__saved[4]!;
         this.Total = (decimal)__saved[5]!;
         this.Tracking = (string?)__saved[6];
-        this.Customer = (Fulfillment.Customer?)__saved[7];
+        this.Customer = (Fulfillment.Customer)__saved[7]!;
         this.CurrentStage = (OrderStage)__saved[8]!;
         this._lines.Clear();
-        foreach (var __item9 in (List<OrderLine>)__saved[9]!)
-        {
-            this._lines.Add(__item9);
-        }
+        this._lines.AddRange((List<OrderLine>)__saved[9]!);
     }
 }

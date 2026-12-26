@@ -10,7 +10,7 @@ namespace Fleet;
 
 internal class Warehouse : IActionScoped
 {
-    private List<Truck> _trucks = new List<Truck>();
+    private readonly List<Truck> _trucks = new List<Truck>();
     private readonly IReadOnlyList<Truck> _trucksView;
     private Warehouse()
     {
@@ -18,13 +18,13 @@ internal class Warehouse : IActionScoped
     }
     private Warehouse(string code, string name, string zip, long capacity, long safetyStock, TruckStatus status)
     {
+        this._trucks = new List<Truck>();
         this.Code = code;
         this.Name = name;
         this.Zip = zip;
         this.Capacity = capacity;
         this.SafetyStock = safetyStock;
         this.Status = status;
-        this._trucks = new List<Truck>();
         this._trucksView = this._trucks.AsReadOnly();
     }
     public string Code { get; private set; } = default!;
@@ -314,10 +314,7 @@ internal class Warehouse : IActionScoped
         this.SafetyStock = (long)__saved[4]!;
         this.Status = (TruckStatus)__saved[5]!;
         this._trucks.Clear();
-        foreach (var __item6 in (List<Truck>)__saved[6]!)
-        {
-            this._trucks.Add(__item6);
-        }
+        this._trucks.AddRange((List<Truck>)__saved[6]!);
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => ActionScope.Exists(db, "Fleet.Warehouse", "Code", code);
 }

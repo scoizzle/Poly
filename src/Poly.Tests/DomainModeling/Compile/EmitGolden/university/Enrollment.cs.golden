@@ -24,7 +24,7 @@ internal class Enrollment : IActionScoped
     private List<University.Section>? _sectionEnrollmentsDroppedSubscribers;
     private int _notifyDepth;
     private Enrollment() { }
-    private Enrollment(DateOnly enrolledOn, DateOnly dueDate, long grade, University.Section? section, University.Student? student)
+    private Enrollment(DateOnly enrolledOn, DateOnly dueDate, long grade, University.Section section, University.Student student)
     {
         this.EnrolledOn = enrolledOn;
         this.DueDate = dueDate;
@@ -36,8 +36,8 @@ internal class Enrollment : IActionScoped
     public DateOnly EnrolledOn { get; private set; }
     public DateOnly DueDate { get; private set; }
     public long Grade { get; private set; }
-    public University.Section? Section { get; private set; }
-    public University.Student? Student { get; private set; }
+    public University.Section Section { get; private set; } = null!;
+    public University.Student Student { get; private set; } = null!;
     public EnrollmentStage CurrentStage { get; private set; }
     internal void AttachSection(University.Section child)
     {
@@ -168,19 +168,23 @@ internal class Enrollment : IActionScoped
         }
         if (score >= 70L)
         {
-            var __assignValue0 = score;
-            if (__assignValue0 < 0L)
+            ActionScope.RequireVersion(this.Student);
             {
-                return DomainResult.Failure(DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade"));
+                var __assignValue0 = score;
+                if (__assignValue0 < 0L)
+                {
+                    return DomainResult.Failure(DomainFailure.Range("'Grade' must be >= 0.", "Enrollment.Grade"));
+                }
+                if (__assignValue0 > 100L)
+                {
+                    return DomainResult.Failure(DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade"));
+                }
+                this.Grade = __assignValue0;
             }
-            if (__assignValue0 > 100L)
-            {
-                return DomainResult.Failure(DomainFailure.Range("'Grade' must be <= 100.", "Enrollment.Grade"));
-            }
-            this.Grade = __assignValue0;
         }
         else
         {
+            ActionScope.RequireVersion(this.Student);
             this.Grade = 0L;
         }
         return DomainResult.Success();
@@ -263,7 +267,11 @@ internal class Enrollment : IActionScoped
         }
         return DomainResult.Success();
     }
-    public bool SectionFull() => this.Section != null && this.Section.SeatsTaken >= 1L;
+    public bool SectionFull()
+    {
+        ActionScope.RequireVersion(this.Section);
+        return this.Section.SeatsTaken >= 1L;
+    }
     public bool IsPassing() => this.Grade >= 70L;
     internal void RegisterStudentEnrollmentsDroppedSubscriber(University.Student subscriber)
     {
@@ -489,8 +497,8 @@ internal class Enrollment : IActionScoped
         this.EnrolledOn = (DateOnly)__saved[0]!;
         this.DueDate = (DateOnly)__saved[1]!;
         this.Grade = (long)__saved[2]!;
-        this.Section = (University.Section?)__saved[3];
-        this.Student = (University.Student?)__saved[4];
+        this.Section = (University.Section)__saved[3]!;
+        this.Student = (University.Student)__saved[4]!;
         this.CurrentStage = (EnrollmentStage)__saved[5]!;
         if (__saved[6] == null)
         {

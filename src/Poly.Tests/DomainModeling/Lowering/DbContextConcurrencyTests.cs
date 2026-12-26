@@ -70,6 +70,170 @@ public class DbContextConcurrencyTests {
         }
         """;
 
+    private const string WriteSkewCutoverFixture = """
+        domain Cutover
+        uses sqlite
+
+        CutoverPlan: entity key(Id) {
+          Id: Text unique prefixed("cutover_")
+          parityLinked: Boolean default(false)
+          problems: many CutoverProblem
+          slices: many CutoverSlice
+          IsComplete: policy { count problems == 0 }
+          EvaluateSlice: action (sliceNameText: Text) -> CutoverSlice
+            require parityLinked
+            require Length(sliceNameText) > 0
+          {
+            if (count problems > 0) {
+              create in slices { name: sliceNameText  mayMove: false  reason: "problems" }
+            } else {
+              create in slices { name: sliceNameText  mayMove: true  reason: "" }
+            }
+          }
+          AddProblem: action (kind: Text, subjectText: Text) -> CutoverProblem
+            require Length(subjectText) > 0
+          {
+            create in problems { kind: kind  subject: subjectText }
+          }
+        }
+
+        CutoverProblem: entity key(Id) {
+          Id: Text unique prefixed("cprob_")
+          kind: Text
+          subject: Text
+          plan: CutoverPlan
+        }
+
+        CutoverSlice: entity key(Id) {
+          Id: Text unique prefixed("slice_")
+          name: Text
+          mayMove: Boolean default(false)
+          reason: Text length(0, 256) default("")
+          plan: CutoverPlan
+        }
+        """;
+
+    private const string WriteSkewStorageFixture = """
+        domain DurableStorage
+        uses sqlite
+
+        Shard: entity key(Id) {
+          Id: Text unique prefixed("shrd_")
+          tenantId: Text
+          deleted: Boolean default(false)
+          documents: many ShardDocument
+          deletions: many TenantDeletion
+          NotDeleted: policy { not deleted }
+          DeleteTenant: action (acknowledgedUnreadable: Boolean) -> TenantDeletion
+            require NotDeleted
+            require acknowledgedUnreadable or count documents where unreadable == true == 0
+          {
+            assign deleted to true
+            create in deletions {
+              tenantRef: tenantId
+              acknowledged: acknowledgedUnreadable
+            }
+          }
+        }
+
+        ShardDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+          documentId: Text unique
+          unreadable: Boolean default(false)
+          blocked: Boolean default(false)
+          blockedReason: Text length(0, 1024) default("")
+          shard: Shard
+          NotBlocked: policy { not blocked }
+          FailLoad: action (reasonText: Text)
+            require NotBlocked
+            require shard NotDeleted
+          {
+            assign blocked to true
+            assign blockedReason to reasonText
+            assign unreadable to true
+          }
+        }
+
+        TenantDeletion: entity key(Id) {
+          Id: Text unique prefixed("tdel_")
+          tenantRef: Text
+          acknowledged: Boolean default(false)
+          shard: Shard
+        }
+        """;
+
+    private const string WriteSkewGuardPathsFixture = """
+        domain Paths
+        uses sqlite
+
+        Folder: entity key(Id) {
+          Id: Text unique prefixed("fld_")
+          locked: Boolean default(false)
+          parent: Folder optional
+          NotLocked: policy { not locked }
+          Lock: action require NotLocked { assign locked to true }
+          Rename: action (nameText: Text) require parent NotLocked { assign locked to false }
+        }
+
+        Org: entity key(Id) {
+          Id: Text unique prefixed("org_")
+          suspended: Boolean default(false)
+          Active: policy { not suspended }
+          Suspend: action require Active { assign suspended to true }
+        }
+
+        Team: entity key(Id) {
+          Id: Text unique prefixed("team_")
+          org: Org
+        }
+
+        Member: entity key(Id) {
+          Id: Text unique prefixed("mem_")
+          team: Team
+          posts: Number default(0)
+          Post: action require team org Active { assign posts to posts + 1 }
+        }
+
+        Basket: entity key(Id) {
+          Id: Text unique prefixed("bsk_")
+          lines: many Line
+          closed: Boolean default(false)
+          Close: action require none lines where product discontinued == true { assign closed to true }
+        }
+
+        Product: entity key(Id) {
+          Id: Text unique prefixed("prd_")
+          discontinued: Boolean default(false)
+          Discontinue: action { assign discontinued to true }
+        }
+
+        Line: entity key(Id) {
+          Id: Text unique prefixed("ln_")
+          basket: Basket
+          product: Product
+        }
+        """;
+
+    private const string WriteSkewChildPolicyFixture = """
+        domain PolicySkew
+        uses sqlite
+
+        Shard: entity key(Id) {
+          Id: Text unique prefixed("shrd_")
+          deleted: Boolean default(false)
+          documents: many ShardDocument
+          DeleteTenant: action require none documents where IsUnreadable { assign deleted to true }
+        }
+
+        ShardDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+          unreadable: Boolean default(false)
+          shard: Shard
+          IsUnreadable: policy { unreadable }
+          FailLoad: action { assign unreadable to true }
+        }
+        """;
+
     private const string StageGateFixture = """
         domain Contracts
         uses sqlite
@@ -323,5 +487,154 @@ public class DbContextConcurrencyTests {
         await Assert.That(exception).IsNotNull();
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Claims")).IsEqualTo("0");
         await Assert.That(Scalar(model, "SELECT Version FROM Contracts")).IsEqualTo("1");
+    }
+
+    /// <summary>#1597: AddProblem appends to Problems, which EvaluateSlice reads in a guard/branch.
+    /// Both actions must register a Version dependency on the plan so the second save conflicts.</summary>
+    [Test]
+    public async Task TwoContexts_CutoverEvaluateSlice_AndAddProblem_SecondSaveThrowsConcurrency() {
+        using var model = EfModel.Create(WriteSkewCutoverFixture, "CutoverWriteSkew").EnsureSchema();
+        var plan = GeneratedEntity.Create(model, "CutoverPlan", ("parityLinked", true));
+        model.Db.Add(plan);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstPlan = GeneratedEntity.LoadSingle(model, first, "CutoverPlan");
+        var secondPlan = GeneratedEntity.LoadSingle(model, second, "CutoverPlan");
+
+        GeneratedEntity.Invoke(model, firstPlan, "EvaluateSlice", ("sliceNameText", "s"));
+        GeneratedEntity.Invoke(model, secondPlan, "AddProblem", ("kind", "Duplicate"), ("subjectText", "T1"));
+
+        await second.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT Version FROM CutoverPlans WHERE PolyId = 1")).IsEqualTo("1");
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CutoverProblems")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CutoverSlices")).IsEqualTo("0");
+    }
+
+    /// <summary>#1597: DeleteTenant reads Documents[].Unreadable while FailLoad mutates Unreadable; both
+    /// sides must depend on the Shard version so deleting a tenant and failing a load cannot both commit.</summary>
+    [Test]
+    public async Task TwoContexts_ShardDeleteTenant_AndShardDocumentFailLoad_SecondSaveThrowsConcurrency() {
+        using var model = EfModel.Create(WriteSkewStorageFixture, "StorageWriteSkew").EnsureSchema();
+        var shard = GeneratedEntity.Create(model, "Shard", ("Id", "s1"), ("tenantId", "t1"));
+        var document = GeneratedEntity.Create(model, "ShardDocument", ("documentId", "d1"), ("shard", shard));
+        model.Db.AddRange(shard, document);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstShard = GeneratedEntity.LoadWithInclude(model, first, "Shard", "Documents");
+        var secondDocument = GeneratedEntity.LoadWithInclude(model, second, "ShardDocument", "Shard");
+
+        GeneratedEntity.Invoke(model, firstShard, "DeleteTenant", ("acknowledgedUnreadable", false));
+        GeneratedEntity.Invoke(model, secondDocument, "FailLoad", ("reasonText", "boom"));
+
+        await first.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT Version FROM Shards WHERE PolyId = 1")).IsEqualTo("1");
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+        await Assert.That(Scalar(model, "SELECT unreadable FROM ShardDocuments WHERE PolyId = 1")).IsEqualTo("0");
+    }
+
+    /// <summary>#1597 review finding 1: a guard reading another instance of the same entity type
+    /// (Folder.parent.NotLocked) registers the parent dependency too.</summary>
+    [Test]
+    public async Task TwoContexts_SameTypeParentGuardRename_ConflictsWithParentLock() {
+        using var model = EfModel.Create(WriteSkewGuardPathsFixture, "PathsSelfGuard").EnsureSchema();
+        var parent = GeneratedEntity.Create(model, "Folder");
+        var child = GeneratedEntity.Create(model, "Folder", ("parent", parent));
+        model.Db.AddRange(parent, child);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstChild = GeneratedEntity.LoadAllWithInclude(model, first, "Folder", "Parent")
+            .Single(folder => GeneratedEntity.Property(folder, "Parent") is not null);
+        var secondParent = GeneratedEntity.LoadAllWithInclude(model, second, "Folder", "Parent")
+            .Single(folder => GeneratedEntity.Property(folder, "Parent") is null);
+
+        GeneratedEntity.Invoke(model, firstChild, "Rename", ("nameText", "n"));
+        GeneratedEntity.Invoke(model, secondParent, "Lock");
+        await second.SaveChangesAsync();
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+    }
+
+    /// <summary>#1597 review finding 2: a multi-hop guard read (team org Active) registers the final
+    /// entity dependency and conflicts with a concurrent suspension.</summary>
+    [Test]
+    public async Task TwoContexts_TwoHopGuardPost_ConflictsWithOrgSuspend() {
+        using var model = EfModel.Create(WriteSkewGuardPathsFixture, "PathsTwoHopGuard").EnsureSchema();
+        var org = GeneratedEntity.Create(model, "Org");
+        var team = GeneratedEntity.Create(model, "Team", ("org", org));
+        var member = GeneratedEntity.Create(model, "Member", ("team", team));
+        model.Db.AddRange(org, team, member);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstMember = GeneratedEntity.LoadWithIncludeChain(model, first, "Member", "Team.Org");
+        var secondOrg = GeneratedEntity.LoadSingle(model, second, "Org");
+
+        GeneratedEntity.Invoke(model, firstMember, "Post");
+        GeneratedEntity.Invoke(model, secondOrg, "Suspend");
+        await second.SaveChangesAsync();
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+    }
+
+    /// <summary>#1597 review finding 3: a quantifier that reads through a child's navigation
+    /// (line.product.discontinued) registers each child read and conflicts with the product mutation.</summary>
+    [Test]
+    public async Task TwoContexts_QuantifierThroughChildNavigationClose_ConflictsWithProductDiscontinue() {
+        using var model = EfModel.Create(WriteSkewGuardPathsFixture, "PathsQuantifierGuard").EnsureSchema();
+        var basket = GeneratedEntity.Create(model, "Basket");
+        var product = GeneratedEntity.Create(model, "Product");
+        var line = GeneratedEntity.Create(model, "Line", ("basket", basket), ("product", product));
+        model.Db.AddRange(basket, product, line);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstBasket = GeneratedEntity.LoadWithIncludeChain(model, first, "Basket", "Lines.Product");
+        var secondProduct = GeneratedEntity.LoadSingle(model, second, "Product");
+
+        GeneratedEntity.Invoke(model, firstBasket, "Close");
+        GeneratedEntity.Invoke(model, secondProduct, "Discontinue");
+        await second.SaveChangesAsync();
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+    }
+
+    /// <summary>#1597 review finding 7: a quantifier calling a child policy (IsUnreadable) tracks the
+    /// property that policy reads; saving FailLoad first still conflicts with DeleteTenant second.</summary>
+    [Test]
+    public async Task TwoContexts_ChildPolicyQuantifierFailLoadFirst_DeleteTenantSecond_Conflicts() {
+        using var model = EfModel.Create(WriteSkewChildPolicyFixture, "PolicySkewChildGuard").EnsureSchema();
+        var shard = GeneratedEntity.Create(model, "Shard");
+        var document = GeneratedEntity.Create(model, "ShardDocument", ("shard", shard));
+        model.Db.AddRange(shard, document);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstShard = GeneratedEntity.LoadWithInclude(model, first, "Shard", "Documents");
+        var secondDocument = GeneratedEntity.LoadWithInclude(model, second, "ShardDocument", "Shard");
+
+        GeneratedEntity.Invoke(model, firstShard, "DeleteTenant");
+        GeneratedEntity.Invoke(model, secondDocument, "FailLoad");
+        await second.SaveChangesAsync();
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+        await Assert.That(Scalar(model, "SELECT deleted FROM Shards WHERE PolyId = 1")).IsEqualTo("0");
     }
 }

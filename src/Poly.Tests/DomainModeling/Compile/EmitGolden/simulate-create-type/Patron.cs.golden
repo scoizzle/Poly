@@ -9,12 +9,12 @@ namespace SimulateCreateType;
 
 internal class Patron : IActionScoped
 {
-    private List<Fine> _fines = new List<Fine>();
+    private readonly List<Fine> _fines = new List<Fine>();
     private readonly IReadOnlyList<Fine> _finesView;
     private Patron(string name)
     {
-        this.Name = name;
         this._fines = new List<Fine>();
+        this.Name = name;
         this._finesView = this._fines.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
@@ -25,6 +25,7 @@ internal class Patron : IActionScoped
     internal DomainResult AttachFines(Fine child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._fines.Add(child);
         child.AttachPatron(this);
         return DomainResult.Success();
@@ -117,9 +118,6 @@ internal class Patron : IActionScoped
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
         this._fines.Clear();
-        foreach (var __item1 in (List<Fine>)__saved[1]!)
-        {
-            this._fines.Add(__item1);
-        }
+        this._fines.AddRange((List<Fine>)__saved[1]!);
     }
 }

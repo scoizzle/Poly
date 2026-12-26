@@ -19,7 +19,7 @@ internal class Fine : IActionScoped
     private List<Library.Patron>? _patronFinesResolvedSubscribers;
     private int _notifyDepth;
     private Fine() { }
-    private Fine(long amount, string reason, DateTime dateIssued, Library.Patron? patron)
+    private Fine(long amount, string reason, DateTime dateIssued, Library.Patron patron)
     {
         this.Amount = amount;
         this.Reason = reason;
@@ -31,7 +31,7 @@ internal class Fine : IActionScoped
     public string Reason { get; private set; } = default!;
     public DateTime DateIssued { get; private set; }
     public bool? Paid { get; private set; }
-    public Library.Patron? Patron { get; private set; }
+    public Library.Patron Patron { get; private set; } = null!;
     public FineStage CurrentStage { get; private set; }
     internal void AttachPatron(Library.Patron child)
     {
@@ -243,7 +243,7 @@ internal class Fine : IActionScoped
         this.Reason = (string)__saved[1]!;
         this.DateIssued = (DateTime)__saved[2]!;
         this.Paid = (bool?)__saved[3];
-        this.Patron = (Library.Patron?)__saved[4];
+        this.Patron = (Library.Patron)__saved[4]!;
         this.CurrentStage = (FineStage)__saved[5]!;
         if (__saved[6] == null)
         {

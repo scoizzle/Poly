@@ -16,8 +16,8 @@ internal enum SectionStage
 
 internal class Section : IActionScoped
 {
-    private List<Enrollment> _enrollments = new List<Enrollment>();
-    private List<WaitOffer> _waitlist = new List<WaitOffer>();
+    private readonly List<Enrollment> _enrollments = new List<Enrollment>();
+    private readonly List<WaitOffer> _waitlist = new List<WaitOffer>();
     private readonly IReadOnlyList<Enrollment> _enrollmentsView;
     private readonly IReadOnlyList<WaitOffer> _waitlistView;
     private Section()
@@ -25,8 +25,10 @@ internal class Section : IActionScoped
         this._enrollmentsView = this._enrollments.AsReadOnly();
         this._waitlistView = this._waitlist.AsReadOnly();
     }
-    private Section(long cap, long seatsTaken, Term offeringTerm, University.Course? course, University.Instructor? instructor, long offeredSeats, long waitCleared)
+    private Section(long cap, long seatsTaken, Term offeringTerm, University.Course course, University.Instructor? instructor, long offeredSeats, long waitCleared)
     {
+        this._enrollments = new List<Enrollment>();
+        this._waitlist = new List<WaitOffer>();
         this.Cap = cap;
         this.SeatsTaken = seatsTaken;
         this.OfferingTerm = offeringTerm;
@@ -34,8 +36,6 @@ internal class Section : IActionScoped
         this.Instructor = instructor;
         this.OfferedSeats = offeredSeats;
         this.WaitCleared = waitCleared;
-        this._enrollments = new List<Enrollment>();
-        this._waitlist = new List<WaitOffer>();
         this.CurrentStage = SectionStage.Open;
         this._enrollmentsView = this._enrollments.AsReadOnly();
         this._waitlistView = this._waitlist.AsReadOnly();
@@ -45,7 +45,7 @@ internal class Section : IActionScoped
     public Term OfferingTerm { get; private set; }
     public long OfferedSeats { get; private set; }
     public long WaitCleared { get; private set; }
-    public University.Course? Course { get; private set; }
+    public University.Course Course { get; private set; } = null!;
     public University.Instructor? Instructor { get; private set; }
     public IReadOnlyList<Enrollment> Enrollments
     {
@@ -101,6 +101,7 @@ internal class Section : IActionScoped
     }
     private DomainResult<WaitOffer> __BodyOfCreateWaitlist(Student? student)
     {
+        ActionScope.RequireVersion(this);
         var __waitOfferResult = WaitOffer.Create(student, this);
         if (!__waitOfferResult.IsSuccess)
         {
@@ -112,6 +113,7 @@ internal class Section : IActionScoped
     internal DomainResult AttachWaitlist(WaitOffer child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._waitlist.Add(child);
         child.AttachSection(this);
         child.RegisterSectionWaitlistOfferedSubscriber(this);
@@ -462,18 +464,12 @@ internal class Section : IActionScoped
         this.OfferingTerm = (Term)__saved[2]!;
         this.OfferedSeats = (long)__saved[3]!;
         this.WaitCleared = (long)__saved[4]!;
-        this.Course = (University.Course?)__saved[5];
+        this.Course = (University.Course)__saved[5]!;
         this.Instructor = (University.Instructor?)__saved[6];
         this.CurrentStage = (SectionStage)__saved[7]!;
         this._enrollments.Clear();
-        foreach (var __item8 in (List<Enrollment>)__saved[8]!)
-        {
-            this._enrollments.Add(__item8);
-        }
+        this._enrollments.AddRange((List<Enrollment>)__saved[8]!);
         this._waitlist.Clear();
-        foreach (var __item9 in (List<WaitOffer>)__saved[9]!)
-        {
-            this._waitlist.Add(__item9);
-        }
+        this._waitlist.AddRange((List<WaitOffer>)__saved[9]!);
     }
 }

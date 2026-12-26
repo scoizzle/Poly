@@ -758,7 +758,7 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).Contains("public override int SaveChanges(bool acceptAllChangesOnSuccess)");
         await Assert.That(rendered).Contains("public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)");
         await Assert.That(rendered).Contains("var saved = base.SaveChanges(acceptAllChangesOnSuccess);");
-        await Assert.That(rendered).Contains("var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);");
+        await Assert.That(rendered).Contains("var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);");
         await Assert.That(rendered).Contains("public void BumpVersions(object? entity = null)");
         await Assert.That(rendered).DoesNotContain("BumpVersionsCore");
         await Assert.That(rendered).Contains("this.BumpVersions();");

@@ -21,14 +21,14 @@ internal class WaitOffer : IActionScoped
     private List<University.Section>? _sectionWaitlistCancelledSubscribers;
     private int _notifyDepth;
     private WaitOffer() { }
-    private WaitOffer(University.Student? student, University.Section? section)
+    private WaitOffer(University.Student student, University.Section section)
     {
         this.Student = student;
         this.Section = section;
         this.CurrentStage = WaitOfferStage.Queued;
     }
-    public University.Student? Student { get; private set; }
-    public University.Section? Section { get; private set; }
+    public University.Student Student { get; private set; } = null!;
+    public University.Section Section { get; private set; } = null!;
     public WaitOfferStage CurrentStage { get; private set; }
     internal void AttachStudent(University.Student child)
     {
@@ -258,8 +258,8 @@ internal class WaitOffer : IActionScoped
     public void __Restore(object state)
     {
         var __saved = (object?[])state;
-        this.Student = (University.Student?)__saved[0];
-        this.Section = (University.Section?)__saved[1];
+        this.Student = (University.Student)__saved[0]!;
+        this.Section = (University.Section)__saved[1]!;
         this.CurrentStage = (WaitOfferStage)__saved[2]!;
         if (__saved[3] == null)
         {

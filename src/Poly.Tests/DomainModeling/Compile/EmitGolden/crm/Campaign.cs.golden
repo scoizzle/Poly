@@ -15,7 +15,7 @@ internal enum CampaignStage
 
 internal class Campaign : IActionScoped
 {
-    private List<CampaignMember> _members = new List<CampaignMember>();
+    private readonly List<CampaignMember> _members = new List<CampaignMember>();
     private readonly IReadOnlyList<CampaignMember> _membersView;
     private Campaign()
     {
@@ -23,8 +23,8 @@ internal class Campaign : IActionScoped
     }
     private Campaign(string name)
     {
-        this.Name = name;
         this._members = new List<CampaignMember>();
+        this.Name = name;
         this.CurrentStage = CampaignStage.Active;
         this._membersView = this._members.AsReadOnly();
     }
@@ -196,9 +196,6 @@ internal class Campaign : IActionScoped
         this.Name = (string)__saved[0]!;
         this.CurrentStage = (CampaignStage)__saved[1]!;
         this._members.Clear();
-        foreach (var __item2 in (List<CampaignMember>)__saved[2]!)
-        {
-            this._members.Add(__item2);
-        }
+        this._members.AddRange((List<CampaignMember>)__saved[2]!);
     }
 }

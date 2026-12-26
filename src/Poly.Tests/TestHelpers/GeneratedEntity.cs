@@ -97,6 +97,20 @@ public static class GeneratedEntity {
     public static IReadOnlyList<object> LoadAllWithInclude(EfModel model, DbContext db, string entityName, string navigation) =>
         LoadAllWithInclude(model, db, entityName, navigation, noTracking: false);
 
+    /// <summary>Loads one entity with one or more include paths (dotted paths such as <c>Lines.Product</c>).</summary>
+    public static object LoadWithIncludeChain(EfModel model, DbContext db, string entityName, params string[] includes) {
+        var entityType = Type(model, entityName);
+        object query = Set(model, db, entityType);
+        var include = typeof(EntityFrameworkQueryableExtensions).GetMethods(BindingFlags.Static | BindingFlags.Public)
+            .Single(method => method.Name == "Include" && method.IsGenericMethodDefinition
+                && method.GetParameters().Length == 2
+                && method.GetParameters()[1].ParameterType == typeof(string))
+            .MakeGenericMethod(entityType);
+        foreach (var path in includes)
+            query = include.Invoke(null, [query, path])!;
+        return ((IEnumerable)query).Cast<object>().Single();
+    }
+
     public static object LoadWithIncludeNoTracking(EfModel model, DbContext db, string entityName, string navigation) =>
         LoadAllWithIncludeNoTracking(model, db, entityName, navigation).Single();
 

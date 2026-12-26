@@ -17,20 +17,20 @@ internal enum TruckStage
 
 internal class Truck : IActionScoped
 {
-    private List<Delivery> _deliveries = new List<Delivery>();
+    private readonly List<Delivery> _deliveries = new List<Delivery>();
     private readonly IReadOnlyList<Delivery> _deliveriesView;
     private Truck()
     {
         this._deliveriesView = this._deliveries.AsReadOnly();
     }
-    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse? warehouse)
+    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse warehouse)
     {
+        this._deliveries = new List<Delivery>();
         this.Vin = vin;
         this.MaxLoad = maxLoad;
         this.CurrentLoad = currentLoad;
         this.Status = status;
         this.Warehouse = warehouse;
-        this._deliveries = new List<Delivery>();
         this.CurrentStage = TruckStage.Idle;
         this._deliveriesView = this._deliveries.AsReadOnly();
     }
@@ -38,7 +38,7 @@ internal class Truck : IActionScoped
     public long MaxLoad { get; private set; }
     public long CurrentLoad { get; private set; }
     public TruckStatus Status { get; private set; }
-    public Fleet.Warehouse? Warehouse { get; private set; }
+    public Fleet.Warehouse Warehouse { get; private set; } = null!;
     public IReadOnlyList<Delivery> Deliveries
     {
         get => this._deliveriesView;
@@ -234,13 +234,10 @@ internal class Truck : IActionScoped
         this.MaxLoad = (long)__saved[1]!;
         this.CurrentLoad = (long)__saved[2]!;
         this.Status = (TruckStatus)__saved[3]!;
-        this.Warehouse = (Fleet.Warehouse?)__saved[4];
+        this.Warehouse = (Fleet.Warehouse)__saved[4]!;
         this.CurrentStage = (TruckStage)__saved[5]!;
         this._deliveries.Clear();
-        foreach (var __item6 in (List<Delivery>)__saved[6]!)
-        {
-            this._deliveries.Add(__item6);
-        }
+        this._deliveries.AddRange((List<Delivery>)__saved[6]!);
     }
     public static bool ExistsWithVin(IStoragePort db, string vin) => ActionScope.Exists(db, "Fleet.Truck", "Vin", vin);
 }

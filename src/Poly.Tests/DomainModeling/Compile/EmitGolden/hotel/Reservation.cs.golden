@@ -27,7 +27,7 @@ internal class Reservation : IActionScoped
     private List<Hotel.Guest>? _guestReservationsDepartedSubscribers;
     private int _notifyDepth;
     private Reservation() { }
-    private Reservation(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Folio? folio, Hotel.Guest? guest, Hotel.Room? room)
+    private Reservation(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Folio? folio, Hotel.Guest guest, Hotel.Room room)
     {
         this.PartySize = partySize;
         this.Nights = nights;
@@ -47,8 +47,8 @@ internal class Reservation : IActionScoped
     public DateOnly CheckInDate { get; private set; }
     public DateOnly CheckOutDate { get; private set; }
     public Hotel.Folio? Folio { get; private set; }
-    public Hotel.Guest? Guest { get; private set; }
-    public Hotel.Room? Room { get; private set; }
+    public Hotel.Guest Guest { get; private set; } = null!;
+    public Hotel.Room Room { get; private set; } = null!;
     public ReservationStage CurrentStage { get; private set; }
     internal DomainResult<Hotel.Folio> CreateFolio(decimal? balance = default)
     {
@@ -385,8 +385,19 @@ internal class Reservation : IActionScoped
     }
     public bool DatesValid() => this.CheckOutDate > this.CheckInDate;
     public bool PartyFits() => this.PartySize <= this.MaxOccupancy;
-    public bool RoomReady() => this.Room != null && !this.Room.Occupied && !this.Room.Dirty && !this.Room.Offline;
-    public bool BillSettled() => this.Folio != null && this.Folio.Balance == 0L;
+    public bool RoomReady()
+    {
+        ActionScope.RequireVersion(this.Room);
+        return !this.Room.Occupied && !this.Room.Dirty && !this.Room.Offline;
+    }
+    public bool BillSettled()
+    {
+        if (this.Folio != null)
+        {
+            ActionScope.RequireVersion(this.Folio);
+        }
+        return this.Folio != null && this.Folio.Balance == 0L;
+    }
     public bool HasFolio() => this.Folio != null;
     internal void RegisterRoomStaysInHouseSubscriber(Hotel.Room subscriber)
     {
@@ -712,8 +723,8 @@ internal class Reservation : IActionScoped
         this.CheckInDate = (DateOnly)__saved[4]!;
         this.CheckOutDate = (DateOnly)__saved[5]!;
         this.Folio = (Hotel.Folio?)__saved[6];
-        this.Guest = (Hotel.Guest?)__saved[7];
-        this.Room = (Hotel.Room?)__saved[8];
+        this.Guest = (Hotel.Guest)__saved[7]!;
+        this.Room = (Hotel.Room)__saved[8]!;
         this.CurrentStage = (ReservationStage)__saved[9]!;
         if (__saved[10] == null)
         {

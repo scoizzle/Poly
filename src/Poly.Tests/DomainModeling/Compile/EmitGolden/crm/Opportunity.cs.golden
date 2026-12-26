@@ -19,9 +19,9 @@ internal enum OpportunityStage
 
 internal class Opportunity : IActionScoped
 {
-    private List<Activity> _activities = new List<Activity>();
-    private List<Line> _lines = new List<Line>();
-    private List<Quote> _quotes = new List<Quote>();
+    private readonly List<Activity> _activities = new List<Activity>();
+    private readonly List<Line> _lines = new List<Line>();
+    private readonly List<Quote> _quotes = new List<Quote>();
     private List<Crm.Account>? _accountOpportunitiesWonSubscribers;
     private List<Crm.Account>? _accountOpportunitiesProposeSubscribers;
     private List<Crm.Account>? _accountOpportunitiesLostSubscribers;
@@ -37,16 +37,16 @@ internal class Opportunity : IActionScoped
         this._linesView = this._lines.AsReadOnly();
         this._quotesView = this._quotes.AsReadOnly();
     }
-    private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Account? account, Crm.Contact? contact)
+    private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Account account, Crm.Contact? contact)
     {
+        this._activities = new List<Activity>();
+        this._lines = new List<Line>();
+        this._quotes = new List<Quote>();
         this.Title = title;
         this.Amount = amount;
         this.CloseBy = closeBy;
         this.Account = account;
         this.Contact = contact;
-        this._activities = new List<Activity>();
-        this._lines = new List<Line>();
-        this._quotes = new List<Quote>();
         this.CurrentStage = OpportunityStage.Qualify;
         this._activitiesView = this._activities.AsReadOnly();
         this._linesView = this._lines.AsReadOnly();
@@ -56,7 +56,7 @@ internal class Opportunity : IActionScoped
     public decimal Amount { get; private set; }
     public DateOnly CloseBy { get; private set; }
     public long Probability { get; private set; }
-    public Crm.Account? Account { get; private set; }
+    public Crm.Account Account { get; private set; } = null!;
     public Crm.Contact? Contact { get; private set; }
     public IReadOnlyList<Activity> Activities
     {
@@ -107,6 +107,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult<Activity> __BodyOfCreateActivities(string? subject, DateOnly? dueOn)
     {
+        ActionScope.RequireVersion(this);
         var __activityResult = Activity.Create(subject, dueOn, this);
         if (!__activityResult.IsSuccess)
         {
@@ -118,6 +119,7 @@ internal class Opportunity : IActionScoped
     internal DomainResult AttachActivities(Activity child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._activities.Add(child);
         child.AttachOpportunity(this);
         return DomainResult.Success();
@@ -148,6 +150,7 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult<Line> __BodyOfCreateLines(long? qty, decimal? unitPrice, Product? product)
     {
+        ActionScope.RequireVersion(this);
         var __lineResult = Line.Create(qty, unitPrice, product, this);
         if (!__lineResult.IsSuccess)
         {
@@ -159,6 +162,7 @@ internal class Opportunity : IActionScoped
     internal DomainResult AttachLines(Line child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._lines.Add(child);
         child.AttachOpportunity(this);
         return DomainResult.Success();
@@ -892,24 +896,15 @@ internal class Opportunity : IActionScoped
         this.Amount = (decimal)__saved[1]!;
         this.CloseBy = (DateOnly)__saved[2]!;
         this.Probability = (long)__saved[3]!;
-        this.Account = (Crm.Account?)__saved[4];
+        this.Account = (Crm.Account)__saved[4]!;
         this.Contact = (Crm.Contact?)__saved[5];
         this.CurrentStage = (OpportunityStage)__saved[6]!;
         this._activities.Clear();
-        foreach (var __item7 in (List<Activity>)__saved[7]!)
-        {
-            this._activities.Add(__item7);
-        }
+        this._activities.AddRange((List<Activity>)__saved[7]!);
         this._lines.Clear();
-        foreach (var __item8 in (List<Line>)__saved[8]!)
-        {
-            this._lines.Add(__item8);
-        }
+        this._lines.AddRange((List<Line>)__saved[8]!);
         this._quotes.Clear();
-        foreach (var __item9 in (List<Quote>)__saved[9]!)
-        {
-            this._quotes.Add(__item9);
-        }
+        this._quotes.AddRange((List<Quote>)__saved[9]!);
         if (__saved[10] == null)
         {
             this._accountOpportunitiesWonSubscribers = null;

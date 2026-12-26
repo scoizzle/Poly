@@ -19,7 +19,7 @@ internal enum VisitStage
 internal class Visit : IActionScoped
 {
     private Visit() { }
-    private Visit(string reason, VisitState state, Clinic.Patient? patient, Doctor? primaryDoctor)
+    private Visit(string reason, VisitState state, Clinic.Patient patient, Doctor primaryDoctor)
     {
         this.Reason = reason;
         this.State = state;
@@ -29,8 +29,8 @@ internal class Visit : IActionScoped
     }
     public string Reason { get; private set; } = default!;
     public VisitState State { get; private set; }
-    public Clinic.Patient? Patient { get; private set; }
-    public Doctor? PrimaryDoctor { get; private set; }
+    public Clinic.Patient Patient { get; private set; } = null!;
+    public Doctor PrimaryDoctor { get; private set; } = null!;
     public VisitStage CurrentStage { get; private set; }
     internal void AttachPatient(Clinic.Patient child)
     {
@@ -180,8 +180,8 @@ internal class Visit : IActionScoped
         var __saved = (object?[])state;
         this.Reason = (string)__saved[0]!;
         this.State = (VisitState)__saved[1]!;
-        this.Patient = (Clinic.Patient?)__saved[2];
-        this.PrimaryDoctor = (Doctor?)__saved[3];
+        this.Patient = (Clinic.Patient)__saved[2]!;
+        this.PrimaryDoctor = (Doctor)__saved[3]!;
         this.CurrentStage = (VisitStage)__saved[4]!;
     }
 }

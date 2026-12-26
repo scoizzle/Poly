@@ -15,7 +15,7 @@ internal enum ContactStage
 internal class Contact : IActionScoped
 {
     private Contact() { }
-    private Contact(string name, string email, Crm.Account? account)
+    private Contact(string name, string email, Crm.Account account)
     {
         this.Name = name;
         this.Email = email;
@@ -24,7 +24,7 @@ internal class Contact : IActionScoped
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
-    public Crm.Account? Account { get; private set; }
+    public Crm.Account Account { get; private set; } = null!;
     public ContactStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {
@@ -167,7 +167,7 @@ internal class Contact : IActionScoped
         var __saved = (object?[])state;
         this.Name = (string)__saved[0]!;
         this.Email = (string)__saved[1]!;
-        this.Account = (Crm.Account?)__saved[2];
+        this.Account = (Crm.Account)__saved[2]!;
         this.CurrentStage = (ContactStage)__saved[3]!;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Crm.Contact", "Email", email);

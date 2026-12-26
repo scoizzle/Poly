@@ -23,6 +23,7 @@ internal static class ActionScopeSupport {
         yield return IActionScoped();
         yield return CreatedInstance();
         yield return PendingReservation();
+        yield return FrameState();
         yield return Frame();
     }
 
@@ -161,7 +162,7 @@ internal static class ActionScopeSupport {
             RequireNotNull(navigation, "navigation"),
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(IsNull(frame), B(Ret())),
-            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+            If(Neq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
             Call(Prop(frame, "VersionSet"), "Add", instance),
@@ -178,7 +179,7 @@ internal static class ActionScopeSupport {
             RequireNotNull(instance, "instance"),
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(IsNull(frame), B(Ret())),
-            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+            If(Neq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
             Call(Prop(frame, "VersionSet"), "Add", instance)
@@ -271,7 +272,7 @@ internal static class ActionScopeSupport {
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             Set(matched, False),
             Set(result, False),
-            If(AndAlso(IsNotNull(frame), Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen"))),
+            If(AndAlso(IsNotNull(frame), Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open"))),
                 B(Locked(Gate, new ForEachLoop(reservation, Prop(frame, "Reservations"),
                     B(If(ReservationMatches(reservation, port, entity, property, value),
                         B(
@@ -297,7 +298,7 @@ internal static class ActionScopeSupport {
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(IsNull(frame),
                 B(Call(port, "Record", entity, property, value), Ret())),
-            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+            If(Neq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
             Set(index, new Constant(0)),
@@ -334,7 +335,7 @@ internal static class ActionScopeSupport {
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(IsNull(frame),
                 B(Call(port, "Release", entity, property, value), Ret())),
-            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+            If(Neq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
             Set(index, new Constant(0)),
@@ -363,11 +364,11 @@ internal static class ActionScopeSupport {
         var scopeId = new Variable("scopeId") { DeclaredType = IntType };
         return new Block([
             SetLocal(ambient, Optional(N("Frame")), AmbientValue),
-            If(AndAlso(IsNotNull(ambient), Eq(Prop(ambient, "State"), TypeMember(N("Frame"), "StateRolledBack"))),
+            If(AndAlso(IsNotNull(ambient), Eq(Prop(ambient, "State"), TypeMember(N("FrameState"), "RolledBack"))),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope was rolled back; roll back its root token before beginning again."))),
             If(
-                OrElse(IsNull(ambient), Neq(Prop(ambient, "State"), TypeMember(N("Frame"), "StateOpen"))),
+                OrElse(IsNull(ambient), Neq(Prop(ambient, "State"), TypeMember(N("FrameState"), "Open"))),
                 new Block([
                     SetLocal(frame, N("Frame"), new New(N("Frame"))),
                     Set(AmbientValue, frame),
@@ -389,7 +390,7 @@ internal static class ActionScopeSupport {
             RequireNotNull(instance, "instance"),
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(IsNull(frame), B(Ret())),
-            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+            If(Neq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
             If(Call(Prop(frame, "TouchedSet"), "Contains", instance), B(Ret())),
@@ -417,7 +418,7 @@ internal static class ActionScopeSupport {
             RequireNotNull(entity, "entity"),
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(IsNull(frame), B(Ret())),
-            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+            If(Neq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
             Call(Prop(frame, "Created"), "Add", new New(N("CreatedInstance"), instance, entity))
@@ -429,7 +430,7 @@ internal static class ActionScopeSupport {
         return new Block([
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
             If(
-                OrElse(IsNull(frame), Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen"))),
+                OrElse(IsNull(frame), Neq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open"))),
                 Ret(new New(SyntaxListOf(N("CreatedInstance"))))),
             Ret(Prop(frame, "Created"))
         ], [frame]);
@@ -439,7 +440,7 @@ internal static class ActionScopeSupport {
         var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
         return new Block([
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
-            Ret(AndAlso(IsNotNull(frame), Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen"))))
+            Ret(AndAlso(IsNotNull(frame), Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open"))))
         ], [frame]);
     }
 
@@ -450,9 +451,9 @@ internal static class ActionScopeSupport {
         var instance = new Variable("instance");
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
-            If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
+            If(Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "Committed")),
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope is already committed."))),
-            If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateRolledBack")),
+            If(Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "RolledBack")),
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope was rolled back; it cannot be committed."))),
             If(Neq(Prop(token, "ScopeId"), new Constant(0)), B(
                 If(NotExpr(Call(Prop(frame, "OpenScopes"), "Remove", Prop(token, "ScopeId"))),
@@ -477,7 +478,7 @@ internal static class ActionScopeSupport {
                         Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Property"),
                         Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Value")))))),
             Call(N("ActionScope"), "MarkRequired", frame),
-            Set(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
+            Set(Prop(frame, "State"), TypeMember(N("FrameState"), "Committed")),
             Call(N("ActionScope"), "Close", frame)
         ], [frame]);
     }
@@ -490,11 +491,11 @@ internal static class ActionScopeSupport {
         var exception = new Variable("exception");
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
-            If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateRolledBack")),
+            If(Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "RolledBack")),
                 B(
                     If(Eq(Prop(token, "ScopeId"), new Constant(0)), B(Call(N("ActionScope"), "Close", frame))),
                     Ret())),
-            If(Eq(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
+            If(Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "Committed")),
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope was committed; it cannot be rolled back."))),
             Set(errors, new New(ListOf(ExcType))),
             Set(i, new Subtract(Prop(Prop(frame, "Touched"), "Count"), new Constant(1))),
@@ -507,7 +508,7 @@ internal static class ActionScopeSupport {
                             new IndexAccess(Prop(frame, "Snapshots"), i))),
                         [new CatchClause(ExcType, "exception", B(Call(errors, "Add", exception)))]),
                     Set(i, new Subtract(i, new Constant(1))))),
-            Set(Prop(frame, "State"), TypeMember(N("Frame"), "StateRolledBack")),
+            Set(Prop(frame, "State"), TypeMember(N("FrameState"), "RolledBack")),
             Call(Prop(frame, "Touched"), "Clear"),
             Call(Prop(frame, "Snapshots"), "Clear"),
             Call(Prop(frame, "TouchedSet"), "Clear"),
@@ -629,13 +630,13 @@ internal static class ActionScopeSupport {
             Set(Prop(new ThisReference(), "RequiredCollections"), new New(objects)),
             Set(Prop(new ThisReference(), "RequiredCounts"), new New(objects)),
             Set(Prop(new ThisReference(), "NextScopeId"), new Constant(1)),
-            Set(Prop(new ThisReference(), "State"), new Constant(0)));
+            Set(Prop(new ThisReference(), "State"), TypeMember(N("FrameState"), "Open")));
         return new TypeDefinitionNode(
             "Frame",
             RuntimeNamespace,
             Constructors: [Ctor(null, ctorBody, AccessModifier.Internal)],
             Properties: [
-                AutoProperty("State", IntType, hasSetter: true, access: AccessModifier.Internal),
+                AutoProperty("State", N("FrameState"), hasSetter: true, access: AccessModifier.Internal),
                 AutoProperty("NextScopeId", IntType, hasSetter: true, access: AccessModifier.Internal),
                 AutoProperty("OpenScopes", openScopes, access: AccessModifier.Internal),
                 AutoProperty("TouchedSet", objectSet, access: AccessModifier.Internal),
@@ -648,11 +649,17 @@ internal static class ActionScopeSupport {
                 AutoProperty("RequiredCollections", objects, access: AccessModifier.Internal),
                 AutoProperty("RequiredCounts", objects, access: AccessModifier.Internal),
             ],
-            Fields: [
-                Field("StateOpen", IntType, new Constant(0), isStatic: true, access: AccessModifier.Internal, isConst: true),
-                Field("StateCommitted", IntType, new Constant(1), isStatic: true, access: AccessModifier.Internal, isConst: true),
-                Field("StateRolledBack", IntType, new Constant(2), isStatic: true, access: AccessModifier.Internal, isConst: true),
-            ],
             AccessModifier: AccessModifier.Internal) { IsSealed = true };
     }
+
+    private static TypeDefinitionNode FrameState() => new(
+        "FrameState",
+        RuntimeNamespace,
+        Fields: new[] { "Open", "Committed", "RolledBack" }
+            .Select(member => new FieldDefinitionNode(
+                member, new NamedTypeReference("FrameState"), DefaultValue: new Constant(member),
+                IsStatic: true, IsConst: true, AccessModifier: AccessModifier.Public))
+            .ToList(),
+        Form: TypeDeclarationForm.Enum,
+        AccessModifier: AccessModifier.Internal);
 }

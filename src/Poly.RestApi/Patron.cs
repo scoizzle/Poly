@@ -17,8 +17,8 @@ internal enum PatronStage
 
 internal class Patron : IActionScoped
 {
-    private List<Loan> _loans = new List<Loan>();
-    private List<Fine> _fines = new List<Fine>();
+    private readonly List<Loan> _loans = new List<Loan>();
+    private readonly List<Fine> _fines = new List<Fine>();
     private readonly IReadOnlyList<Loan> _loansView;
     private readonly IReadOnlyList<Fine> _finesView;
     private Patron()
@@ -28,6 +28,8 @@ internal class Patron : IActionScoped
     }
     private Patron(string name, string email, DateOnly memberSince, PatronStatus status, long maxItems, long currentBorrowCount, long outstandingFines)
     {
+        this._loans = new List<Loan>();
+        this._fines = new List<Fine>();
         this.Name = name;
         this.Email = email;
         this.MemberSince = memberSince;
@@ -35,8 +37,6 @@ internal class Patron : IActionScoped
         this.MaxItems = maxItems;
         this.CurrentBorrowCount = currentBorrowCount;
         this.OutstandingFines = outstandingFines;
-        this._loans = new List<Loan>();
-        this._fines = new List<Fine>();
         this.CurrentStage = PatronStage.Active;
         this._loansView = this._loans.AsReadOnly();
         this._finesView = this._fines.AsReadOnly();
@@ -83,6 +83,7 @@ internal class Patron : IActionScoped
     }
     private DomainResult<Loan> __BodyOfCreateLoans(DateTime? dueDate, long? timesRenewed, Book? book)
     {
+        ActionScope.RequireVersion(this);
         var __loanResult = Loan.Create(dueDate, timesRenewed, book, this);
         if (!__loanResult.IsSuccess)
         {
@@ -99,6 +100,7 @@ internal class Patron : IActionScoped
     internal DomainResult AttachLoans(Loan child)
     {
         ActionScope.Touch(this);
+        ActionScope.RequireVersion(this);
         this._loans.Add(child);
         child.AttachBorrower(this);
         child.RegisterPatronLoansOverdueSubscriber(this);
@@ -501,15 +503,9 @@ internal class Patron : IActionScoped
         this.OutstandingFines = (long)__saved[6]!;
         this.CurrentStage = (PatronStage)__saved[7]!;
         this._loans.Clear();
-        foreach (var __item8 in (List<Loan>)__saved[8]!)
-        {
-            this._loans.Add(__item8);
-        }
+        this._loans.AddRange((List<Loan>)__saved[8]!);
         this._fines.Clear();
-        foreach (var __item9 in (List<Fine>)__saved[9]!)
-        {
-            this._fines.Add(__item9);
-        }
+        this._fines.AddRange((List<Fine>)__saved[9]!);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Library.Patron", "Email", email);
 }

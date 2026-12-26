@@ -16,9 +16,9 @@ internal enum AccountStage
 
 internal class Account : IActionScoped
 {
-    private List<Contact> _contacts = new List<Contact>();
-    private List<Opportunity> _opportunities = new List<Opportunity>();
-    private List<Ticket> _tickets = new List<Ticket>();
+    private readonly List<Contact> _contacts = new List<Contact>();
+    private readonly List<Opportunity> _opportunities = new List<Opportunity>();
+    private readonly List<Ticket> _tickets = new List<Ticket>();
     private readonly IReadOnlyList<Contact> _contactsView;
     private readonly IReadOnlyList<Opportunity> _opportunitiesView;
     private readonly IReadOnlyList<Ticket> _ticketsView;
@@ -30,6 +30,9 @@ internal class Account : IActionScoped
     }
     private Account(string name, Crm.Industry industry, Account? parent, long wonCount, decimal openPipeline, Site? hq, long closedTickets)
     {
+        this._contacts = new List<Contact>();
+        this._opportunities = new List<Opportunity>();
+        this._tickets = new List<Ticket>();
         this.Name = name;
         this.Industry = industry;
         this.Parent = parent;
@@ -37,9 +40,6 @@ internal class Account : IActionScoped
         this.OpenPipeline = openPipeline;
         this.Hq = hq;
         this.ClosedTickets = closedTickets;
-        this._contacts = new List<Contact>();
-        this._opportunities = new List<Opportunity>();
-        this._tickets = new List<Ticket>();
         this.CurrentStage = AccountStage.Open;
         this._contactsView = this._contacts.AsReadOnly();
         this._opportunitiesView = this._opportunities.AsReadOnly();
@@ -510,7 +510,14 @@ internal class Account : IActionScoped
         return DomainResult.Success();
     }
     public bool HasHq() => this.Hq != null;
-    public bool IsUrban() => this.Hq != null && this.Hq.City == "Metropolis";
+    public bool IsUrban()
+    {
+        if (this.Hq != null)
+        {
+            ActionScope.RequireVersion(this.Hq);
+        }
+        return this.Hq != null && this.Hq.City == "Metropolis";
+    }
     internal DomainResult WhenEachOpportunityWon()
     {
         ActionScope.Touch(this);
@@ -665,19 +672,10 @@ internal class Account : IActionScoped
         this.Hq = (Site?)__saved[6];
         this.CurrentStage = (AccountStage)__saved[7]!;
         this._contacts.Clear();
-        foreach (var __item8 in (List<Contact>)__saved[8]!)
-        {
-            this._contacts.Add(__item8);
-        }
+        this._contacts.AddRange((List<Contact>)__saved[8]!);
         this._opportunities.Clear();
-        foreach (var __item9 in (List<Opportunity>)__saved[9]!)
-        {
-            this._opportunities.Add(__item9);
-        }
+        this._opportunities.AddRange((List<Opportunity>)__saved[9]!);
         this._tickets.Clear();
-        foreach (var __item10 in (List<Ticket>)__saved[10]!)
-        {
-            this._tickets.Add(__item10);
-        }
+        this._tickets.AddRange((List<Ticket>)__saved[10]!);
     }
 }

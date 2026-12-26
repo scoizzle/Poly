@@ -30,14 +30,13 @@ internal static class DomainResultSupport {
         Call(N(type), name, arguments);
 
     private static TypeDefinitionNode IDomainResult() {
-        var error = new PropertyDefinitionNode("IsSuccess", BoolType,
-            Getter: new PropertyGetterDefinitionNode(ErrorIsNull)) { IsSealed = true };
         return new TypeDefinitionNode(
             "IDomainResult",
             RuntimeNamespace,
             Form: TypeDeclarationForm.Interface,
             Properties: [
-                error,
+                new PropertyDefinitionNode("IsSuccess", BoolType,
+                    Getter: new PropertyGetterDefinitionNode()),
                 new PropertyDefinitionNode("Error", Optional(N("DomainFailure")),
                     Getter: new PropertyGetterDefinitionNode()),
                 new PropertyDefinitionNode("ErrorMessage", Optional(StrType),

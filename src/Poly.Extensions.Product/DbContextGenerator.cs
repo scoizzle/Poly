@@ -494,9 +494,11 @@ public sealed partial class DbContextGenerator {
             new Default());
         var saved = new Variable("saved");
         var baseSave = new Assignment(saved, new Await(new Invoke(
-            new Member(new BaseConstructorInvocationNode([]), "SaveChangesAsync"),
-            new Parameter("acceptAllChangesOnSuccess"),
-            new Parameter("cancellationToken"))));
+            new Member(new Invoke(
+                new Member(new BaseConstructorInvocationNode([]), "SaveChangesAsync"),
+                new Parameter("acceptAllChangesOnSuccess"),
+                new Parameter("cancellationToken")), "ConfigureAwait"),
+            new Constant(false))));
         var bodyNodes = new List<Node>();
         if (_implementsStoragePort) {
             var inner = new List<Node> {

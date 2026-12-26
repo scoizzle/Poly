@@ -150,7 +150,7 @@ public sealed class TypeShadowingEmitTests {
         await Assert.That(document).Contains("IReadOnlyList<Authoring.Revision>");
         // Non-colliding sibling references stay short and idiomatic.
         var revision = files.Single(file => file.FileName == "Revision.cs").Source;
-        await Assert.That(revision).Contains("(Document?)");
+        await Assert.That(revision).Contains("(Document)__saved[1]!");
         await Assert.That(revision).DoesNotContain("Authoring.Document");
         await Assert.That(revision).DoesNotContain("global::");
     }

@@ -15,14 +15,15 @@ internal enum HallStage
 
 internal class Hall : IActionScoped
 {
-    private List<Section> _sections = new List<Section>();
+    private readonly List<Section> _sections = new List<Section>();
     private readonly IReadOnlyList<Section> _sectionsView;
     private Hall()
     {
         this._sectionsView = this._sections.AsReadOnly();
     }
-    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property? property)
+    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property property)
     {
+        this._sections = new List<Section>();
         this.Name = name;
         this.Capacity = capacity;
         this.DayRate = dayRate;
@@ -30,7 +31,6 @@ internal class Hall : IActionScoped
         this.Offline = offline;
         this.BusySections = busySections;
         this.Property = property;
-        this._sections = new List<Section>();
         this.CurrentStage = HallStage.InService;
         this._sectionsView = this._sections.AsReadOnly();
     }
@@ -40,7 +40,7 @@ internal class Hall : IActionScoped
     public bool Occupied { get; private set; }
     public bool Offline { get; private set; }
     public long BusySections { get; private set; }
-    public Hotel.Property? Property { get; private set; }
+    public Hotel.Property Property { get; private set; } = null!;
     public IReadOnlyList<Section> Sections
     {
         get => this._sectionsView;
@@ -408,12 +408,9 @@ internal class Hall : IActionScoped
         this.Occupied = (bool)__saved[3]!;
         this.Offline = (bool)__saved[4]!;
         this.BusySections = (long)__saved[5]!;
-        this.Property = (Hotel.Property?)__saved[6];
+        this.Property = (Hotel.Property)__saved[6]!;
         this.CurrentStage = (HallStage)__saved[7]!;
         this._sections.Clear();
-        foreach (var __item8 in (List<Section>)__saved[8]!)
-        {
-            this._sections.Add(__item8);
-        }
+        this._sections.AddRange((List<Section>)__saved[8]!);
     }
 }

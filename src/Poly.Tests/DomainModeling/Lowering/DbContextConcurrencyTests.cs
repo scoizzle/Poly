@@ -81,6 +81,7 @@ public class DbContextConcurrencyTests {
           Id: Text unique
           Closed: Boolean default(false)
           Open: policy { not Closed }
+          Close: action { assign Closed to true }
           entries: many Entry
           AddEntry: action (code: Text) require Open {
             create in entries { Code: code }

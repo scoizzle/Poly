@@ -78,6 +78,71 @@ public sealed class GeneratedPersistenceIntegrationTests {
         }
         """;
 
+    private const string SingularInverseNotifyPersistenceFixture = """
+        domain S
+        uses persistence
+
+        Document: entity {
+          Revision: Number default(1)
+          proposals: many Proposal
+          receipts: many Receipt
+          Propose: action (note: Text) -> Proposal {
+            create in proposals { Note: note }
+          }
+          AddReceipt: action {
+            create in receipts { Code: "r" }
+          }
+          when proposals Accepted as p {
+            invoke AddReceipt
+            assign Revision to Revision + 1
+          }
+        }
+
+        Proposal: entity {
+          Note: Text optional
+          document: Document
+          Open: stage {
+            Accept: action { transition to Accepted }
+          }
+          Accepted: stage { }
+        }
+
+        Receipt: entity { Code: Text unique default("r") }
+        """;
+
+    private const string CollectionInverseNotifyPersistenceFixture = """
+        domain C
+        uses persistence
+
+        Document: entity {
+          proposals: many Proposal
+          Add: action (note: Text) -> Proposal {
+            create in proposals { Note: note }
+          }
+          Open: stage {
+            Close: action { transition to Closed }
+          }
+          Closed: stage { }
+        }
+
+        Proposal: entity {
+          Count: Number default(0)
+          Note: Text optional
+          receipts: many Receipt
+          AddReceipt: action {
+            create in receipts { Code: "r" }
+            assign Count to Count + 1
+          }
+          document: Document via proposals
+          when document Closed {
+            invoke AddReceipt
+            assign Note to "closed"
+          }
+        }
+
+        Receipt: entity { Code: Text unique default("r") }
+        """;
+
     private const string ProviderNeutralFixture = """
         domain Limits
         uses persistence
@@ -162,6 +227,55 @@ public sealed class GeneratedPersistenceIntegrationTests {
             .Because(string.Join("\n", subscriptions.Take(10)));
         await Assert.That(oneWay.Count).IsEqualTo(0)
             .Because(string.Join("\n", oneWay.Take(10)));
+    }
+
+    [Test]
+    public async Task InverseNavigationNotify_HandlerWithContributedPersistencePort_CompilesAndRuns() {
+        // #1572: the handler assigns a unique property, so persistence contributes `db` through the notify
+        // dispatcher's pattern-bound subscriber variable and the generated C# must compile clean and run under EF.
+        var singularErrors = WarningsAsErrors(SingularInverseNotifyPersistenceFixture, "SingularInverseNotify");
+        var collectionErrors = WarningsAsErrors(CollectionInverseNotifyPersistenceFixture, "CollectionInverseNotify");
+        await Assert.That(singularErrors.Count).IsEqualTo(0)
+            .Because(string.Join("\n", singularErrors.Take(10)));
+        await Assert.That(collectionErrors.Count).IsEqualTo(0)
+            .Because(string.Join("\n", collectionErrors.Take(10)));
+
+        using (var model = EfModel.Create(SingularInverseNotifyPersistenceFixture, "SingularInverseNotify").EnsureSchema()) {
+            var document = GeneratedEntity.Create(model, "Document");
+            GeneratedEntity.Invoke(model, document, "Propose", ("note", "n"));
+            model.Db.Add(document);
+            await model.Db.SaveChangesAsync();
+            model.Db.ChangeTracker.Clear();
+
+            using var context = model.NewContext();
+            var proposal = GeneratedEntity.LoadWithIncludeNoTracking(model, context, "Proposal", "Document");
+            var subscriber = GeneratedEntity.Property(proposal, "Document")!;
+            GeneratedEntity.Invoke(model, proposal, "Accept");
+
+            await Assert.That(LongProperty(subscriber, "Revision")).IsEqualTo(2L);
+            var receipts = ((IEnumerable)GeneratedEntity.Property(subscriber, "Receipts")!).Cast<object>().ToList();
+            await Assert.That(receipts.Count).IsEqualTo(1);
+            await Assert.That(TextProperty(receipts[0], "Code")).IsEqualTo("r");
+        }
+
+        using (var model = EfModel.Create(CollectionInverseNotifyPersistenceFixture, "CollectionInverseNotify").EnsureSchema()) {
+            var document = GeneratedEntity.Create(model, "Document");
+            GeneratedEntity.Invoke(model, document, "Add", ("note", "open"));
+            model.Db.Add(document);
+            await model.Db.SaveChangesAsync();
+            model.Db.ChangeTracker.Clear();
+
+            using var context = model.NewContext();
+            var loaded = GeneratedEntity.LoadWithIncludeNoTracking(model, context, "Document", "Proposals");
+            var proposal = SingleChild(loaded, "Proposals");
+            GeneratedEntity.Invoke(model, loaded, "Close");
+
+            await Assert.That(TextProperty(proposal, "Note")).IsEqualTo("closed");
+            await Assert.That(LongProperty(proposal, "Count")).IsEqualTo(1L);
+            var receipts = ((IEnumerable)GeneratedEntity.Property(proposal, "Receipts")!).Cast<object>().ToList();
+            await Assert.That(receipts.Count).IsEqualTo(1);
+            await Assert.That(TextProperty(receipts[0], "Code")).IsEqualTo("r");
+        }
     }
 
     [Test]

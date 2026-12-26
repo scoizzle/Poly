@@ -366,7 +366,7 @@ internal static class ContributedMethods {
                 // A method parameter has its signature type (`db.Record(...)` in __BodyOfCreate, #1519): a call on a
                 // parameter of a non-module type (such as the storage port) cannot thread a module action of that name.
                 Parameter parameter => ParameterTypeName(methods, enclosing, enclosingMethod, parameter),
-                _ => LoopVariableElementType(member.Value, enclosing, enclosingMethod, module, methods)
+                _ => BoundVariableType(member.Value, enclosing, enclosingMethod, module, methods)
             };
             if (resolved is "")
                 return [];
@@ -460,13 +460,14 @@ internal static class ContributedMethods {
     };
 
     /// <summary>
-    /// The element type of a loop variable the enclosing method declares over a field on this type. A subscription
-    /// dispatcher calls every handler on its registry list's loop variable (<c>sub.Handler(…)</c>), so a handler that
-    /// needs a contributed parameter must resolve the loop's element type (#830). A create-in's unwrapped factory local
-    /// resolves to the factory's type (<see cref="CreatedLocalType"/>). Every other receiver — a local, a parameter, a
-    /// call result — stays unresolved, and the call is refused rather than guessed.
+    /// The declared type of a variable the enclosing method binds from a collection loop or a pattern. A subscription
+    /// dispatcher calls every handler on its subscriber variable (<c>sub.Handler(…)</c>), bound either by a
+    /// <c>ForEachLoop</c> over a navigation property/field or by an <c>IsPattern</c> declaration (#830, #1556, #1572),
+    /// so a handler that needs a contributed parameter must resolve that binding's type. A create-in's unwrapped
+    /// factory local resolves to the factory's type (<see cref="CreatedLocalType"/>). Every other receiver — a local,
+    /// a parameter, a call result — stays unresolved, and the call is refused rather than guessed.
     /// </summary>
-    private static string? LoopVariableElementType(
+    private static string? BoundVariableType(
         Node receiver,
         int enclosing,
         string enclosingMethod,
@@ -476,17 +477,125 @@ internal static class ContributedMethods {
             return null;
         var body = methods[enclosing]
             .FirstOrDefault(m => string.Equals(m.Name, enclosingMethod, StringComparison.Ordinal))?.Body;
+        if (body is null)
+            return null;
         // A create-in body unwraps its factory's result into a local (`var __child = __childResult.Value;` after
         // `var __childResult = Child.Create(…)`) and calls the child's notify and replay methods on it (#630). That
-        // local's type is the factory's type, stated in the tree; it is the one local besides a loop variable that resolves.
-        if (body is not null && CreatedLocalType(body, variable.Name) is { } created)
+        // local's type is the factory's type, stated in the tree; it is the one local besides a binding that resolves.
+        if (CreatedLocalType(body, variable.Name) is { } created)
             return created;
-        var loop = body is null ? null : FindLoop(body, variable.Name);
-        if (loop?.Collection is not Member { Value: ThisReference } collection)
-            return null;
-        var field = module[enclosing].Fields?
-            .FirstOrDefault(f => string.Equals(f.Name, collection.MemberName, StringComparison.Ordinal));
-        return field is null ? null : CollectionElementType(field.FieldType);
+        if (FindLoop(body, variable.Name) is { } loop) {
+            if (loop.Collection is not Member { Value: ThisReference } collection)
+                return null;
+            return CollectionElementType(DeclaredType(module[enclosing], collection.MemberName));
+        }
+        return PatternBindingType(body, variable.Name, enclosing, enclosingMethod, module, methods);
+    }
+
+    /// <summary>The type of a variable bound by an <c>IsPattern</c>, switch case, or switch expression arm in the method body.</summary>
+    private static string? PatternBindingType(
+        Node node,
+        string variableName,
+        int enclosing,
+        string enclosingMethod,
+        IReadOnlyList<TypeDefinitionNode> module,
+        List<List<MethodDefinitionNode>> methods) {
+        switch (node) {
+            case IsPattern isPattern when PatternBinds(isPattern.Pattern, variableName):
+                return ResolvePatternVariable(
+                    isPattern.Pattern, variableName,
+                    ExpressionTypeName(isPattern.Operand, enclosing, enclosingMethod, module, methods), module);
+            case SwitchStatement statement:
+                var statementSubject = ExpressionTypeName(statement.Value, enclosing, enclosingMethod, module, methods);
+                foreach (var switchCase in statement.Cases) {
+                    if (switchCase.Pattern is Pattern pattern && PatternBinds(pattern, variableName))
+                        return ResolvePatternVariable(pattern, variableName, statementSubject, module);
+                }
+                break;
+            case SwitchExpression expression:
+                var expressionSubject = ExpressionTypeName(expression.Subject, enclosing, enclosingMethod, module, methods);
+                foreach (var arm in expression.Arms) {
+                    if (PatternBinds(arm.Pattern, variableName))
+                        return ResolvePatternVariable(arm.Pattern, variableName, expressionSubject, module);
+                }
+                break;
+        }
+        foreach (var child in node.Children) {
+            if (PatternBindingType(child, variableName, enclosing, enclosingMethod, module, methods) is { } found)
+                return found;
+        }
+        return null;
+    }
+
+    /// <summary>The type of an expression whose declared module type is stated in the tree.</summary>
+    private static string? ExpressionTypeName(
+        Node expression,
+        int enclosing,
+        string enclosingMethod,
+        IReadOnlyList<TypeDefinitionNode> module,
+        List<List<MethodDefinitionNode>> methods) => expression switch {
+            Member { Value: ThisReference } own => ReceiverTypeName(DeclaredType(module[enclosing], own.MemberName)),
+            Parameter parameter => ParameterTypeName(methods, enclosing, enclosingMethod, parameter),
+            TypeDefinitionReference primitive when Poly.Introspection.CommonLanguageRuntime.ClrBuiltInRules.IsPrimitive(primitive.TypeDefinition) => null,
+            NamedTypeReference named => ReceiverTypeName(named),
+            TypeReference type => ReceiverTypeName(type),
+            TypeCast cast => ReceiverTypeName(cast.TargetTypeReference),
+            Variable variable => BoundVariableType(variable, enclosing, enclosingMethod, module, methods),
+            _ => null,
+        };
+
+    private static bool PatternBinds(Pattern pattern, string variableName) => pattern switch {
+        TypePattern typePattern => string.Equals(typePattern.VariableName, variableName, StringComparison.Ordinal),
+        VarPattern varPattern => string.Equals(varPattern.VariableName, variableName, StringComparison.Ordinal),
+        PropertyPattern propertyPattern => string.Equals(propertyPattern.VariableName, variableName, StringComparison.Ordinal)
+            || propertyPattern.Properties.Any(property => PatternBinds(property.Pattern, variableName)),
+        LogicalPattern logical => PatternBinds(logical.Left, variableName)
+            || (logical.Right is not null && PatternBinds(logical.Right, variableName)),
+        ListPattern list => list.Elements.Any(element => PatternBinds(element, variableName)),
+        SlicePattern slice => string.Equals(slice.VariableName, variableName, StringComparison.Ordinal),
+        _ => false,
+    };
+
+    private static string? ResolvePatternVariable(
+        Pattern pattern,
+        string variableName,
+        string? subjectType,
+        IReadOnlyList<TypeDefinitionNode> module) => pattern switch {
+        TypePattern typePattern when string.Equals(typePattern.VariableName, variableName, StringComparison.Ordinal) =>
+            ReceiverTypeName(typePattern.TargetTypeReference),
+        VarPattern varPattern when string.Equals(varPattern.VariableName, variableName, StringComparison.Ordinal) =>
+            subjectType,
+        PropertyPattern propertyPattern => ResolvePropertyPatternVariable(propertyPattern, variableName, subjectType, module),
+        LogicalPattern logical =>
+            ResolvePatternVariable(logical.Left, variableName, subjectType, module)
+            ?? (logical.Right is null ? null : ResolvePatternVariable(logical.Right, variableName, subjectType, module)),
+        ListPattern list =>
+            list.Elements.Select(element => ResolvePatternVariable(element, variableName, subjectType, module))
+                .FirstOrDefault(type => type is not null),
+        _ => null,
+    };
+
+    private static string? ResolvePropertyPatternVariable(
+        PropertyPattern pattern,
+        string variableName,
+        string? subjectType,
+        IReadOnlyList<TypeDefinitionNode> module) {
+        var effectiveSubject = pattern.TargetTypeReference is { } declared
+            ? ReceiverTypeName(declared)
+            : subjectType;
+        if (string.Equals(pattern.VariableName, variableName, StringComparison.Ordinal))
+            return effectiveSubject;
+        foreach (var property in pattern.Properties) {
+            if (!PatternBinds(property.Pattern, variableName))
+                continue;
+            var propertyType = effectiveSubject is null
+                ? null
+                : module.FirstOrDefault(type => string.Equals(type.Name, effectiveSubject, StringComparison.Ordinal)) is { } owner
+                    ? ReceiverTypeName(DeclaredType(owner, property.Name))
+                    : null;
+            return ResolvePatternVariable(property.Pattern, variableName, propertyType, module);
+        }
+        return null;
     }
 
     /// <summary>The type <c>T</c> of a local assigned <c>r.Value</c> where <c>r</c> is assigned <c>T.Create(…)</c>, else null.</summary>
@@ -524,10 +633,13 @@ internal static class ContributedMethods {
         return null;
     }
 
-    /// <summary>The element type name of a field declared as <c>List&lt;T&gt;</c>, else null.</summary>
-    private static string? CollectionElementType(Node type) => type switch {
+    /// <summary>The element type name of a field/property declared as a collection of <c>T</c>, else null.</summary>
+    private static string? CollectionElementType(Node? type) => type switch {
         OptionalTypeReference optional => CollectionElementType(optional.InnerType),
-        NamedTypeReference { TypeName: "List", TypeArguments: [NamedTypeReference element] } => element.TypeName,
+        NamedTypeReference {
+            TypeName: "List" or "IReadOnlyList" or "IReadOnlyCollection" or "ICollection" or "IEnumerable",
+            TypeArguments: [NamedTypeReference element]
+        } => element.TypeName,
         _ => null
     };
 
@@ -565,6 +677,15 @@ internal static class ContributedMethods {
         var rewritten = node switch {
             Block block => RewriteBlock(block, Map),
             IfStatement ifStatement => RewriteIf(ifStatement, Map),
+            IsPattern isPattern => RewriteIsPattern(isPattern, Map),
+            ConstantPattern constant => RewriteConstantPattern(constant, Map),
+            RelationalPattern relational => RewriteRelationalPattern(relational, Map),
+            TypePattern typePattern => ReferenceEquals(Map(typePattern.TargetTypeReference), typePattern.TargetTypeReference)
+                ? typePattern
+                : new TypePattern(Map(typePattern.TargetTypeReference), typePattern.VariableName),
+            LogicalPattern logical => RewriteLogicalPattern(logical, Map),
+            PropertyPattern property => RewritePropertyPattern(property, Map),
+            ListPattern list => RewriteListPattern(list, Map),
             Return ret => ret.Value is null ? ret : ReferenceEquals(Map(ret.Value), ret.Value) ? ret : new Return(Map(ret.Value)),
             Assignment assignment => RewriteAssignment(assignment, Map),
             Invoke invoke => RewriteInvoke(invoke, enclosing, enclosingMethod, signature, module, methods, threaded, threadedMethods, Map),
@@ -670,6 +791,60 @@ internal static class ContributedMethods {
         if (ReferenceEquals(nodes, block.Nodes) && ReferenceEquals(variables, block.Variables))
             return block;
         return new Block(nodes, variables);
+    }
+
+    private static ConstantPattern RewriteConstantPattern(ConstantPattern constant, Func<Node, Node> map) {
+        var value = map(constant.Value);
+        return ReferenceEquals(value, constant.Value) ? constant : new ConstantPattern(value);
+    }
+
+    private static RelationalPattern RewriteRelationalPattern(RelationalPattern relational, Func<Node, Node> map) {
+        var value = map(relational.Value);
+        return ReferenceEquals(value, relational.Value)
+            ? relational
+            : new RelationalPattern(relational.Operator, value);
+    }
+
+    private static IsPattern RewriteIsPattern(IsPattern isPattern, Func<Node, Node> map) {
+        var operand = map(isPattern.Operand);
+        var pattern = (Pattern)map(isPattern.Pattern);
+        if (ReferenceEquals(operand, isPattern.Operand) && ReferenceEquals(pattern, isPattern.Pattern))
+            return isPattern;
+        return new IsPattern(operand, pattern);
+    }
+
+    private static LogicalPattern RewriteLogicalPattern(LogicalPattern logical, Func<Node, Node> map) {
+        var left = (Pattern)map(logical.Left);
+        var right = logical.Right is null ? null : (Pattern)map(logical.Right);
+        if (ReferenceEquals(left, logical.Left) && ReferenceEquals(right, logical.Right))
+            return logical;
+        return new LogicalPattern(logical.Kind, left, right);
+    }
+
+    private static PropertyPattern RewritePropertyPattern(PropertyPattern property, Func<Node, Node> map) {
+        var targetType = property.TargetTypeReference is null ? null : map(property.TargetTypeReference);
+        List<PatternProperty>? properties = null;
+        for (var i = 0; i < property.Properties.Count; i++) {
+            var member = property.Properties[i];
+            var pattern = (Pattern)map(member.Pattern);
+            if (ReferenceEquals(pattern, member.Pattern))
+                continue;
+            properties ??= [.. property.Properties];
+            properties[i] = new PatternProperty(member.Name, pattern);
+        }
+        if (ReferenceEquals(targetType, property.TargetTypeReference) && properties is null)
+            return property;
+        return new PropertyPattern(targetType, property.VariableName, properties ?? property.Properties);
+    }
+
+    private static ListPattern RewriteListPattern(ListPattern list, Func<Node, Node> map) {
+        Pattern[] elements = new Pattern[list.Elements.Count];
+        var same = true;
+        for (var i = 0; i < elements.Length; i++) {
+            elements[i] = (Pattern)map(list.Elements[i]);
+            same &= ReferenceEquals(elements[i], list.Elements[i]);
+        }
+        return same ? list : new ListPattern(elements);
     }
 
     private static IfStatement RewriteIf(IfStatement statement, Func<Node, Node> map) {

@@ -103,7 +103,6 @@ internal class Room : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'TakeOutOfService' requires stage 'InService' on entity 'Room'.", "Room.TakeOutOfService", "InService"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.IsVacant())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'TakeOutOfService' blocked by policy 'IsVacant'.", "Room.TakeOutOfService", "IsVacant"));

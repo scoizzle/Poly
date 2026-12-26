@@ -60,14 +60,12 @@ public class StockItem : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Active' on entity 'StockItem'.", "StockItem.Reserve", "Active"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.AvailableInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'.", "StockItem.Reserve", "AvailableInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.ReservedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'.", "StockItem.Reserve", "ReservedInRange"));
@@ -90,14 +88,12 @@ public class StockItem : IActionScoped
         if (this.CurrentStage == StockItemStage.Active)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.AvailableInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "AvailableInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.ReservedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Reserve' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Reserve", "ReservedInRange"));
@@ -138,14 +134,12 @@ public class StockItem : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Active' on entity 'StockItem'.", "StockItem.Release", "Active"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.AvailableInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'.", "StockItem.Release", "AvailableInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.ReservedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'.", "StockItem.Release", "ReservedInRange"));
@@ -168,14 +162,12 @@ public class StockItem : IActionScoped
         if (this.CurrentStage == StockItemStage.Active)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.AvailableInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "AvailableInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.ReservedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Release' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Release", "ReservedInRange"));
@@ -216,14 +208,12 @@ public class StockItem : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Active' on entity 'StockItem'.", "StockItem.Withdraw", "Active"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.AvailableInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'.", "StockItem.Withdraw", "AvailableInRange"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.ReservedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange"));
@@ -239,14 +229,12 @@ public class StockItem : IActionScoped
         if (this.CurrentStage == StockItemStage.Active)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.AvailableInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'AvailableInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "AvailableInRange"));
                 }
             }
             {
-                ActionScope.RequireVersion(this);
                 if (!this.ReservedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'. It would leave stage 'Active' invalid.", "StockItem.Withdraw", "ReservedInRange"));

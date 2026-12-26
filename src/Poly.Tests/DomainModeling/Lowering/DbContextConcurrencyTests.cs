@@ -257,6 +257,70 @@ public class DbContextConcurrencyTests {
         }
         """;
 
+    private const string AppendOnlyInvoiceFixture = """
+        domain BillingAppend
+        uses sqlite
+
+        Invoice: entity {
+          periodStart: DateTime
+          periodEnd: DateTime
+          lines: many InvoiceLine
+          PeriodOrdered: policy { periodStart <= periodEnd }
+          AddLine: action (segStart: DateTime, segEnd: DateTime, quantity: Number) -> InvoiceLine
+            require PeriodOrdered
+            require segStart < segEnd
+            require segStart >= periodStart
+            require segEnd <= periodEnd
+            require quantity >= 0
+          {
+            create in lines { segmentStart: segStart  segmentEnd: segEnd  quantity: quantity }
+          }
+        }
+
+        InvoiceLine: entity {
+          segmentStart: DateTime
+          segmentEnd: DateTime
+          quantity: Number
+          invoice: Invoice
+          SegmentOrdered: policy { segmentStart < segmentEnd }
+        }
+        """;
+
+    private const string DraftSubmitFixture = """
+        domain DecompositionSkew
+        uses sqlite
+
+        Run: entity {
+          draftSuccess: Boolean default(false)
+          polyText: Text length(0, 1000) default("")
+          submissions: many Submission
+          DraftErrorFree: policy { not draftSuccess or Length(polyText) > 0 }
+          RecordDraft: action (succeeded: Boolean, text: Text)
+            require Length(text) <= 1000
+            require not succeeded or Length(text) > 0
+          {
+            assign draftSuccess to succeeded
+            assign polyText to text
+          }
+          Submit: action (rebuiltText: Text) -> Submission
+            require Length(rebuiltText) <= 1000
+          {
+            if (not draftSuccess or Length(polyText) == 0) {
+              create in submissions { outcome: "failed" }
+            } else if (rebuiltText != polyText) {
+              create in submissions { outcome: "mismatch" }
+            } else {
+              create in submissions { outcome: "submitted" }
+            }
+          }
+        }
+
+        Submission: entity {
+          outcome: Text
+          run: Run
+        }
+        """;
+
     private const string StageGateFixture = """
         domain Contracts
         uses sqlite
@@ -711,4 +775,62 @@ public class DbContextConcurrencyTests {
         await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("1");
     }
 
+
+    /// <summary>#1597 follow-up: a pure append-only action whose guards read only immutable construction
+    /// fields (and a policy over them) must not bump the parent's concurrency token, so two concurrent
+    /// line appends both save.</summary>
+    [Test]
+    public async Task TwoContexts_AppendOnlyInvoiceAddLine_GuardsReadImmutableFields_BothSave() {
+        using var model = EfModel.Create(AppendOnlyInvoiceFixture, "BillingAppendOnly").EnsureSchema();
+        var start = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 1, 31, 0, 0, 0, DateTimeKind.Utc);
+        var invoice = GeneratedEntity.Create(model, "Invoice", ("periodStart", start), ("periodEnd", end));
+        model.Db.Add(invoice);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstInvoice = GeneratedEntity.LoadWithInclude(model, first, "Invoice", "Lines");
+        var secondInvoice = GeneratedEntity.LoadWithInclude(model, second, "Invoice", "Lines");
+        var segStart = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        var segEnd = new DateTime(2026, 1, 3, 0, 0, 0, DateTimeKind.Utc);
+
+        GeneratedEntity.Invoke(model, firstInvoice, "AddLine", ("segStart", segStart), ("segEnd", segEnd), ("quantity", 1L));
+        GeneratedEntity.Invoke(model, secondInvoice, "AddLine", ("segStart", segStart), ("segEnd", segEnd), ("quantity", 2L));
+
+        await first.SaveChangesAsync();
+        await second.SaveChangesAsync();
+
+        await Assert.That(Scalar(model, "SELECT Version FROM Invoices")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM InvoiceLines")).IsEqualTo("2");
+    }
+
+    /// <summary>#1597 follow-up: an action whose body condition reads its own mutable draft state
+    /// (Submit reading draftSuccess/polyText) registers the receiver's version, so it conflicts with
+    /// a concurrent RecordDraft instead of writing a submission from stale state.</summary>
+    [Test]
+    public async Task TwoContexts_SubmitReadingMutableDraftState_ConflictsWithRecordDraft() {
+        using var model = EfModel.Create(DraftSubmitFixture, "DecompositionSubmitSkew").EnsureSchema();
+        var run = GeneratedEntity.Create(model, "Run");
+        model.Db.Add(run);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstRun = GeneratedEntity.LoadWithInclude(model, first, "Run", "Submissions");
+        var secondRun = GeneratedEntity.LoadWithInclude(model, second, "Run", "Submissions");
+
+        GeneratedEntity.Invoke(model, firstRun, "Submit", ("rebuiltText", "draft-text"));
+        GeneratedEntity.Invoke(model, secondRun, "RecordDraft", ("succeeded", true), ("text", "draft-text"));
+
+        await second.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT Version FROM Runs")).IsEqualTo("1");
+
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Submissions")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT draftSuccess FROM Runs")).IsEqualTo("1");
+    }
 }

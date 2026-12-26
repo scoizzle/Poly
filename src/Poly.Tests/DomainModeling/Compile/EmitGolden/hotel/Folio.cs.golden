@@ -159,7 +159,6 @@ internal class Folio : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasBalance())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
@@ -201,7 +200,6 @@ internal class Folio : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'CloseEmpty' requires stage 'Open' on entity 'Folio'.", "Folio.CloseEmpty", "Open"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.IsSettled())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));

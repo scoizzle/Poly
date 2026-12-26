@@ -504,7 +504,6 @@ internal class Opportunity : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Commit' requires stage 'Propose' on entity 'Opportunity'.", "Opportunity.Commit", "Propose"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasLines())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines"));

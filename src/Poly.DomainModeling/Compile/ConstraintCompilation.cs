@@ -195,15 +195,24 @@ internal static class ConstraintCompilation {
     }
 
     /// <summary>
-    /// The factory's body method when the factory is a scoped wrapper (L-04b), else the factory itself: the wrapper has
-    /// no top-level construction or return, and the library's guard and record belong around the construction. A library
-    /// that names the method with <c>Named("Create")</c> gets the wrapper, outside the scope.
+    /// Every construction factory body: the public <c>Create</c> body and, for an entity with
+    /// action-initialized state, the internal <c>__CreateWithState</c> body that declared
+    /// actions call. Both paths construct the entity, so both carry the constraint guard and
+    /// record and both take the compelled parameters (a unique key created through a parent
+    /// action must fail closed like one created at the root). The public factory's wrapper
+    /// carries no construction statements itself; a library naming <c>Named("Create")</c>
+    /// still reaches only the wrapper.
     /// </summary>
     private static IEnumerable<string> CreateAnchor(IReadOnlyList<MethodDefinitionNode> methods) {
         var body = DomainModuleLowering.ActionBodyPrefix + "Create";
-        return methods.Any(m => string.Equals(m.Name, body, StringComparison.Ordinal))
-            ? [body]
-            : methods.Where(m => string.Equals(m.Name, "Create", StringComparison.Ordinal)).Select(m => m.Name);
+        var actionStateBody = DomainModuleLowering.ActionBodyPrefix
+            + DomainModuleLowering.ActionStateCreateMethodName;
+        if (methods.Any(m => string.Equals(m.Name, actionStateBody, StringComparison.Ordinal)))
+            yield return actionStateBody;
+        if (methods.Any(m => string.Equals(m.Name, body, StringComparison.Ordinal)))
+            yield return body;
+        else if (methods.Any(m => string.Equals(m.Name, "Create", StringComparison.Ordinal)))
+            yield return "Create";
     }
 
     private static void ValidateParameters(

@@ -53,15 +53,14 @@ internal class Section : IActionScoped
     }
     private DomainResult __BodyOfOccupy()
     {
+        ActionScope.RequireVersion(this);
         {
-            ActionScope.RequireVersion(this);
             if (!this.CanBook())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'CanBook'.", "Section.Occupy", "CanBook"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.ParentFree())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Occupy' blocked by policy 'ParentFree'.", "Section.Occupy", "ParentFree"));
@@ -105,8 +104,8 @@ internal class Section : IActionScoped
     }
     private DomainResult __BodyOfVacate()
     {
+        ActionScope.RequireVersion(this);
         {
-            ActionScope.RequireVersion(this);
             if (!this.IsOccupied())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Vacate' blocked by policy 'IsOccupied'.", "Section.Vacate", "IsOccupied"));

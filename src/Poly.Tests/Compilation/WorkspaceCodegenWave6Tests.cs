@@ -8,11 +8,355 @@ using Poly.Tests.TestHelpers;
 namespace Poly.Tests.Compilation;
 
 /// <summary>
+/// Wave 6A regressions: construction-invariant policies enforced through both Create factories
+/// while plain predicates stay predicate methods, unreachable child-creation diagnostics, and
+/// global unique keys on children created through parent actions (in-memory generated code and
+/// the workspace simulator).
+/// </summary>
+public sealed class WorkspaceCodegenWave6Tests {
+    private const string Invariants = """
+        domain Invariants
+
+        Mode: enum { Alpha, Beta }
+
+        RuleSet: entity key(Id) {
+          Id: Text default("rule")
+          startLine: Number range(1,)
+          endLine: Number range(1,)
+          sha: Text
+          flag: Boolean default(false)
+          value: Text optional
+          mode: Mode default(Alpha)
+          other: Mode default(Alpha)
+          done: Boolean default(false)
+
+          LinesOrdered: policy { startLine <= endLine }
+          ShaLength: policy { Length(sha) == 40 or Length(sha) == 64 }
+          FlagImpliesValue: policy { not flag or value is not null }
+          Pair: policy { mode is Alpha and other is Alpha }
+          Available: policy { done }
+
+          Complete: action { assign done to true }
+        }
+
+        Bundle: entity key(Id) {
+          Id: Text default("bundle")
+          items: many Item
+          AddItem: action (startLine: Number, endLine: Number, sha: Text) -> Item
+          {
+            create in items { startLine: startLine  endLine: endLine  sha: sha }
+          }
+        }
+
+        Item: entity key(Id) {
+          Id: Text default("item")
+          startLine: Number
+          endLine: Number
+          sha: Text
+          done: Boolean default(false)
+          bundle: Bundle
+
+          LinesOrdered: policy { startLine <= endLine }
+          ShaLength: policy { Length(sha) == 40 or Length(sha) == 64 }
+          Available: policy { done }
+
+          Finish: action { assign done to true }
+        }
+        """;
+
+    private const string Shards = """
+        domain Shards
+
+        Shard: entity key(Id) {
+          Id: Text unique prefixed("shrd_")
+          documents: many ShardDocument
+          AddDocument: action (documentIdText: Text) -> ShardDocument
+            require Length(documentIdText) > 0
+          {
+            create in documents { documentId: documentIdText }
+          }
+        }
+
+        ShardDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+          documentId: Text unique length(1, 128)
+          formatVersion: Number range(1,) default(1)
+          blocked: Boolean default(false)
+          blockedReason: Text length(0, 1024) default("")
+          shard: Shard
+
+          Block: action (reasonText: Text) {
+            assign blocked to true
+            assign blockedReason to reasonText
+          }
+        }
+        """;
+
+    private const string CreatableAuthoring = """
+        domain Authoring
+
+        Tenant: entity key(Id) {
+          Id: Text unique prefixed("ten_")
+          Name: Text
+          projects: many Project
+          OpenProject: action (nameText: Text) -> Project
+          {
+            create in projects { Name: nameText }
+          }
+        }
+
+        Project: entity key(Id) {
+          Id: Text unique prefixed("proj_")
+          Name: Text
+          tenant: Tenant
+        }
+        """;
+
+    private const string UncreatableAuthoring = """
+        domain Authoring
+
+        Tenant: entity key(Id) {
+          Id: Text unique prefixed("ten_")
+          Name: Text
+          projects: many Project
+        }
+
+        Project: entity key(Id) {
+          Id: Text unique prefixed("proj_")
+          Name: Text
+          tenant: Tenant
+        }
+        """;
+
+    private static WorkspaceCompiler Workspace() =>
+        HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
+
+    private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
+        var compiled = Workspace().Compile(
+            [.. documents.Select(document => new WorkspaceDocument(document.File, document.Source))]);
+        if (!compiled.Succeeded)
+            throw new InvalidOperationException(string.Join("; ",
+                compiled.Diagnostics.Where(diagnostic => diagnostic.IsError).Select(d => $"{d.Code}: {d.Message}")));
+        return compiled;
+    }
+
+    private static string FileOf(WorkspaceCompileResult compiled, string domain, string fileName) =>
+        compiled.Documents.Single(unit => unit.DomainName == domain)
+            .Files.Single(file => file.FileName == fileName).Source;
+
+    private static (Assembly Assembly, Dictionary<string, string> Files) CompileWorkspaceAssembly(
+        WorkspaceCompileResult compiled, string probeSource) {
+        var directory = HostingTestSupport.TempDir();
+        var aliasesByDomain = WorkspaceCSharpGenerator.ContractAliasesByDomain(compiled.Documents);
+        var files = new List<(string FileName, string Source)>();
+        var mergedAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var unit in compiled.Documents) {
+            var domainName = unit.DomainName!;
+            var aliases = aliasesByDomain[domainName];
+            foreach (var (name, target) in aliases)
+                mergedAliases.TryAdd(name, target);
+            var plan = ProjectOutput.Plan(
+                unit,
+                directory,
+                projectReferences: null,
+                workspace: new WorkspaceDomainProjection(
+                    ["../Poly.Runtime/Poly.Runtime.csproj", "../Contracts/Contracts.csproj"],
+                    aliases.Keys.ToHashSet(StringComparer.Ordinal),
+                    aliases));
+            var output = plan switch {
+                ProjectOutput planned => planned,
+                ProjectOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
+                _ => throw new InvalidOperationException("Unexpected output plan."),
+            };
+            output.Write();
+            foreach (var path in output.WrittenFiles.Where(path =>
+                path.EndsWith(".cs", StringComparison.Ordinal)
+                && !string.Equals(Path.GetFileName(path), "GlobalUsings.cs", StringComparison.Ordinal)))
+                files.Add(($"{domainName}/{Path.GetFileName(path)}", File.ReadAllText(path)));
+        }
+        if (mergedAliases.Count > 0)
+            files.Add(("GlobalUsings.cs", WorkspaceCSharpGenerator.ContractAliasSource(mergedAliases)));
+        var workspace = WorkspaceOutput.Plan(compiled.Documents, directory) switch {
+            WorkspaceOutput planned => planned,
+            WorkspaceOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
+            _ => throw new InvalidOperationException("Unexpected workspace plan."),
+        };
+        workspace.Write();
+        foreach (var path in workspace.WrittenFiles.Where(path => path.EndsWith(".cs", StringComparison.Ordinal)))
+            files.Add((Path.GetRelativePath(directory, path), File.ReadAllText(path)));
+        files.Add(("Wave6Probe.cs", probeSource));
+        var assembly = ExportedCSharp.CompileAndLoad(files);
+        var texts = files
+            .GroupBy(file => file.FileName, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Last().Source, StringComparer.Ordinal);
+        return (assembly, texts);
+    }
+
+    private static string RunProbe(Assembly assembly) =>
+        assembly.GetType("Wave6Probe.Probe")!.GetMethod("Run")!.Invoke(null, null) as string ?? "";
+
+    [Test]
+    public async Task ConstructionInvariants_EnforcedInBothCreateFactories_WhilePredicatesStayQueries() {
+        var compiled = Compile(("invariants.poly", Invariants));
+        var ruleSet = FileOf(compiled, "Invariants", "RuleSet.cs");
+        await Assert.That(ruleSet.Split("blocked by policy 'LinesOrdered'").Length - 1).IsEqualTo(2);
+        await Assert.That(ruleSet).Contains("blocked by policy 'ShaLength'");
+        await Assert.That(ruleSet).Contains("blocked by policy 'FlagImpliesValue'");
+        await Assert.That(ruleSet).Contains("blocked by policy 'Pair'");
+        await Assert.That(ruleSet).Contains("public bool Available()");
+        await Assert.That(ruleSet).DoesNotContain("blocked by policy 'Available'");
+
+        const string probe = """
+            using System;
+            using Invariants;
+            using Poly.Runtime;
+
+            namespace Wave6Probe;
+            public static class Probe
+            {
+                private static string ExpectFailure<T>(DomainResult<T> result, string policy)
+                {
+                    if (result.IsSuccess)
+                        return $"expected {policy} failure";
+                    if (result.Error?.Kind != DomainFailureKind.Policy || result.Error.Guard != policy)
+                        return $"wrong failure: kind={result.Error?.Kind} guard={result.Error?.Guard}";
+                    return "";
+                }
+
+                public static string Run()
+                {
+                    var sha40 = new string('a', 40);
+                    var sha41 = new string('a', 41);
+                    var valid = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40);
+                    if (!valid.IsSuccess)
+                        return "valid RuleSet rejected: " + valid.ErrorMessage;
+
+                    var lineFailure = RuleSet.Create(startLine: 5L, endLine: 1L, sha: sha40);
+                    var e1 = ExpectFailure(lineFailure, "LinesOrdered");
+                    if (e1.Length > 0) return "lines: " + e1;
+
+                    var shaFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha41);
+                    var e2 = ExpectFailure(shaFailure, "ShaLength");
+                    if (e2.Length > 0) return "sha: " + e2;
+
+                    var implicationFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true);
+                    var e3 = ExpectFailure(implicationFailure, "FlagImpliesValue");
+                    if (e3.Length > 0) return "implication: " + e3;
+
+                    var implicationOk = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true, value: "x");
+                    if (!implicationOk.IsSuccess)
+                        return "valid flag/value rejected: " + implicationOk.ErrorMessage;
+
+                    var pairFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, mode: Mode.Beta);
+                    var e4 = ExpectFailure(pairFailure, "Pair");
+                    if (e4.Length > 0) return "pair: " + e4;
+
+                    var bundle = Bundle.Create(id: "b1");
+                    if (!bundle.IsSuccess)
+                        return "bundle create failed: " + bundle.ErrorMessage;
+                    var goodItem = bundle.Value.AddItem(1L, 2L, sha40);
+                    if (!goodItem.IsSuccess)
+                        return "predicate wrongly blocked action create: " + goodItem.ErrorMessage;
+                    var badItem = bundle.Value.AddItem(5L, 1L, sha40);
+                    if (badItem.IsSuccess || badItem.Error?.Kind != DomainFailureKind.Policy
+                        || badItem.Error.Guard != "LinesOrdered")
+                        return $"action create policy failure wrong: {badItem.Error?.Kind}/{badItem.Error?.Guard}";
+                    var badSha = bundle.Value.AddItem(1L, 2L, sha41);
+                    if (badSha.IsSuccess || badSha.Error?.Kind != DomainFailureKind.Policy
+                        || badSha.Error.Guard != "ShaLength")
+                        return $"action create sha failure wrong: {badSha.Error?.Kind}/{badSha.Error?.Guard}";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["Invariants/Item.cs"]).Contains("blocked by policy 'LinesOrdered'");
+        await Assert.That(files["Invariants/Item.cs"]).DoesNotContain("blocked by policy 'Available'");
+    }
+
+    [Test]
+    public async Task UncreatableChild_WarnsOnlyWithoutCreatingAction_AndClearsWithCreateInAction() {
+        var broken = Compile(("authoring.poly", UncreatableAuthoring));
+        var warning = broken.Diagnostics.Single(diagnostic => diagnostic.Code == "DMSTR012");
+        await Assert.That(warning.Severity).IsEqualTo(Severities.Warning);
+        await Assert.That(warning.Message).Contains("Project");
+        await Assert.That(warning.Message).Contains("Tenant");
+
+        var fixedCompiled = Compile(("authoring.poly", CreatableAuthoring));
+        await Assert.That(fixedCompiled.Diagnostics.Any(diagnostic => diagnostic.Code == "DMSTR012")).IsFalse();
+    }
+
+    [Test]
+    public async Task ChildUniqueKey_IsEnforcedAtActionStateFactory_InMemoryAndSimulator() {
+        var compiled = Compile(("shards.poly", Shards));
+        var documentSource = FileOf(compiled, "Shards", "ShardDocument.cs");
+        await Assert.That(documentSource).Contains("__BodyOf__CreateWithState");
+        await Assert.That(documentSource.Split("ExistsWithDocumentId(db, __documentId)").Length - 1).IsEqualTo(2);
+        await Assert.That(documentSource.Split("ActionScope.Record(db, \"Shards.ShardDocument\", \"documentId\", __documentId)").Length - 1).IsEqualTo(2);
+
+        const string probe = """
+            using System;
+            using Poly.Runtime;
+            using Shards;
+
+            namespace Wave6Probe;
+            public static class Probe
+            {
+                private static string ExpectDuplicate<T>(DomainResult<T> result)
+                {
+                    if (result.IsSuccess)
+                        return "duplicate child key accepted";
+                    if (result.Error?.Kind != DomainFailureKind.Unique)
+                        return $"wrong failure: kind={result.Error?.Kind} message={result.ErrorMessage}";
+                    return "";
+                }
+
+                public static string Run()
+                {
+                    var port = new InMemoryStoragePort();
+                    var first = Shard.Create(port);
+                    var second = Shard.Create(port);
+                    if (!first.IsSuccess || !second.IsSuccess)
+                        return $"shard create failed: {first.ErrorMessage}/{second.ErrorMessage}";
+                    var created = first.Value.AddDocument("doc-global", port);
+                    if (!created.IsSuccess)
+                        return "first child create failed: " + created.ErrorMessage;
+                    var duplicate = second.Value.AddDocument("doc-global", port);
+                    var failure = ExpectDuplicate(duplicate);
+                    if (failure.Length > 0)
+                        return failure;
+                    if (second.Value.Documents.Count != 0)
+                        return "duplicate child stayed attached";
+                    var sameParentDuplicate = first.Value.AddDocument("doc-global", port);
+                    var sameParentFailure = ExpectDuplicate(sameParentDuplicate);
+                    return sameParentFailure.Length == 0 ? "ok" : sameParentFailure;
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var firstShard = simulator.Create("shards", "Shard");
+        var secondShard = simulator.Create("shards", "Shard");
+        await Assert.That(firstShard.Succeeded).IsTrue();
+        await Assert.That(secondShard.Succeeded).IsTrue();
+        var args = new Dictionary<string, object?> { ["documentIdText"] = "doc-sim" };
+        var createdStep = simulator.Invoke("shards", firstShard.InstanceId!, "AddDocument", args);
+        await Assert.That(createdStep.Succeeded).IsTrue().Because(createdStep.Message ?? "");
+        var duplicateStep = simulator.Invoke("shards", secondShard.InstanceId!, "AddDocument", args);
+        await Assert.That(duplicateStep.Succeeded).IsFalse();
+        await Assert.That(duplicateStep.Failure?.Kind).IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.Unique);
+    }
+}
+
+/// <summary>
 /// Wave 6B workspace contract-port/handler hardening (#1564 / Audit H2): cross-domain seams are
 /// compile-time method parameters threaded through callers, never public mutable properties on
 /// generated EF entities; unwired null ports/handlers still fail closed and roll back.
 /// </summary>
-public sealed class WorkspaceCodegenWave6Tests {
+public sealed class WorkspaceCodegenWave6ContractTests {
     private const string Billing = """
         domain Billing
 

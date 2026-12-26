@@ -56,7 +56,6 @@ public class Customer : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Charge' requires stage 'Active' on entity 'Customer'.", "Customer.Charge", "Active"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.OwedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'.", "Customer.Charge", "OwedInRange"));
@@ -72,7 +71,6 @@ public class Customer : IActionScoped
         if (this.CurrentStage == CustomerStage.Active)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.OwedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Charge", "OwedInRange"));
@@ -113,7 +111,6 @@ public class Customer : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Refund' requires stage 'Active' on entity 'Customer'.", "Customer.Refund", "Active"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.OwedInRange())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'.", "Customer.Refund", "OwedInRange"));
@@ -129,7 +126,6 @@ public class Customer : IActionScoped
         if (this.CurrentStage == CustomerStage.Active)
         {
             {
-                ActionScope.RequireVersion(this);
                 if (!this.OwedInRange())
                 {
                     return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'. It would leave stage 'Active' invalid.", "Customer.Refund", "OwedInRange"));

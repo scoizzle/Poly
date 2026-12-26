@@ -132,14 +132,12 @@ internal class Reservation : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'Reservation'.", "Reservation.Confirm", "Requested"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.DatesValid())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'DatesValid'.", "Reservation.Confirm", "DatesValid"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.PartyFits())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "Reservation.Confirm", "PartyFits"));
@@ -219,7 +217,6 @@ internal class Reservation : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.CheckIn", "Confirmed"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.RoomReady())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'CheckIn' blocked by policy 'RoomReady'.", "Reservation.CheckIn", "RoomReady"));
@@ -313,7 +310,6 @@ internal class Reservation : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'PostStayCharge' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.PostStayCharge", "InHouse"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasFolio())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'PostStayCharge' blocked by policy 'HasFolio'.", "Reservation.PostStayCharge", "HasFolio"));
@@ -362,14 +358,12 @@ internal class Reservation : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'CheckOut' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.CheckOut", "InHouse"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.HasFolio())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'HasFolio'.", "Reservation.CheckOut", "HasFolio"));
             }
         }
         {
-            ActionScope.RequireVersion(this);
             if (!this.BillSettled())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'BillSettled'.", "Reservation.CheckOut", "BillSettled"));

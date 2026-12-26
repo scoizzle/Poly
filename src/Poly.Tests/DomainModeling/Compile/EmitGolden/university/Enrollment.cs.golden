@@ -81,7 +81,6 @@ internal class Enrollment : IActionScoped
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Pending' on entity 'Enrollment'.", "Enrollment.Confirm", "Pending"));
         }
         {
-            ActionScope.RequireVersion(this);
             if (this.SectionFull())
             {
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'SectionFull'.", "Enrollment.Confirm", "SectionFull"));

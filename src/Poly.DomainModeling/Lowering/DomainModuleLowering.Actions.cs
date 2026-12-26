@@ -258,7 +258,7 @@ public sealed partial class DomainModuleLowering {
         string? loweringSourceStage, string? guardSourceStage, Domain domain,
         INodeMetadataProvider analysis, bool isVoid, LocalNames? names = null,
         ContractSplicePlan? splice = null, Node? methodResultType = null,
-        QuantifierHelperSink? quantifierHelpers = null) {
+        QuantifierHelperSink? quantifierHelpers = null, bool hasOuterVersion = false) {
         var paramNames = new HashSet<string>(
             action.Parameters.Select(p => p.Name), StringComparer.Ordinal);
         // One local-name source for the guards and the effects body when a guard is present: both lower into
@@ -270,7 +270,7 @@ public sealed partial class DomainModuleLowering {
         effectsBody = SpliceContractBody(domain, entity, action, effectsBody, isVoid, analysis, splice, names);
         return BuildActionBodyWithGuards(action, entity, effectsBody, domain,
             guardSourceStage, stageEnumTypeName, isVoid, analysis, loweringSourceStage, methodResultType,
-            methodNames, quantifierHelpers);
+            methodNames, quantifierHelpers, hasOuterVersion);
     }
 
     private static void AddStageDispatchedActionMethod(Entity entity,
@@ -382,7 +382,7 @@ public sealed partial class DomainModuleLowering {
                 postTransitionNotifyStages, previousStageNotifyStages,
                 loweringSourceStage: group.Stages[0], guardSourceStage: null,
                 domain, analysis, IsVoidAction(group.Action), names, splice, ResultOverride(group.Action),
-                quantifierHelpers);
+                quantifierHelpers, hasOuterVersion: true);
             provenance?.AnchorSubtree(
                 branchBody,
                 LoweringSourceLocations.Path(domain, group.Action),
@@ -400,7 +400,7 @@ public sealed partial class DomainModuleLowering {
                 postTransitionNotifyStages, previousStageNotifyStages,
                 loweringSourceStage: null, guardSourceStage: null,
                 domain, analysis, IsVoidAction(entityLevel), names, splice, ResultOverride(entityLevel),
-                quantifierHelpers);
+                quantifierHelpers, hasOuterVersion: true);
             provenance?.AnchorNodes(
                 tail.Nodes,
                 LoweringSourceLocations.Path(domain, entityLevel),

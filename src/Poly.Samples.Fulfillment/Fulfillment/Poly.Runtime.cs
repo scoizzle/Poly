@@ -166,6 +166,10 @@ public static class ActionScope
 {
     private static readonly object Gate = new object();
     private static readonly System.Threading.AsyncLocal<Poly.Runtime.Frame?> Ambient = new System.Threading.AsyncLocal<Poly.Runtime.Frame?>();
+    private static readonly object TouchMarker = new object();
+    private static readonly object ConsumedMarker = new object();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingTouched = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, List<object>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, List<object>>();
     static public IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstances
     {
         get => Poly.Runtime.ActionScope.CreatedInstancesCore();
@@ -226,6 +230,74 @@ public static class ActionScope
             }
         }
     }
+    public static void RequireCollection(object instance, string navigation, int count)
+    {
+        lock (Poly.Runtime.ActionScope.Gate)
+        {
+            ArgumentNullException.ThrowIfNull(instance, nameof(instance));
+            ArgumentNullException.ThrowIfNull(navigation, nameof(navigation));
+            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            if (frame == null)
+            {
+                return;
+            }
+            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            {
+                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+            }
+            frame.RequiredInstances.Add(instance);
+            frame.RequiredCollections.Add(navigation);
+            frame.RequiredCounts.Add(count);
+        }
+    }
+    public static bool PeekTouched(object instance)
+    {
+        lock (Poly.Runtime.ActionScope.Gate)
+        {
+            if (instance == null)
+            {
+                return false;
+            }
+            if (!Poly.Runtime.ActionScope.PendingTouched.TryGetValue(instance, out var marker))
+            {
+                return false;
+            }
+            return marker == Poly.Runtime.ActionScope.TouchMarker;
+        }
+    }
+    public static IReadOnlyList<object> RequiredCollections(object instance)
+    {
+        lock (Poly.Runtime.ActionScope.Gate)
+        {
+            if (instance == null)
+            {
+                return (IReadOnlyList<object>)new List<object>();
+            }
+            if (Poly.Runtime.ActionScope.PendingRequired.TryGetValue(instance, out var list))
+            {
+                return (IReadOnlyList<object>)list;
+            }
+            return (IReadOnlyList<object>)new List<object>();
+        }
+    }
+    public static bool ConsumeTouched(object instance)
+    {
+        lock (Poly.Runtime.ActionScope.Gate)
+        {
+            if (instance == null)
+            {
+                return false;
+            }
+            var touched = false;
+            if (Poly.Runtime.ActionScope.PendingTouched.TryGetValue(instance, out var marker))
+            {
+                touched = marker == Poly.Runtime.ActionScope.TouchMarker;
+            }
+            Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(instance, Poly.Runtime.ActionScope.ConsumedMarker);
+            Poly.Runtime.ActionScope.PendingRequired.AddOrUpdate(instance, new List<object>());
+            return touched;
+        }
+    }
     public static void Create(object instance, string entity)
     {
         lock (Poly.Runtime.ActionScope.Gate)
@@ -269,6 +341,11 @@ public static class ActionScope
             {
                 throw new System.InvalidOperationException("A nested action scope is still open; the root cannot commit.");
             }
+            foreach (var touched in frame.Touched)
+            {
+                Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(touched, Poly.Runtime.ActionScope.TouchMarker);
+            }
+            Poly.Runtime.ActionScope.MarkRequired(frame);
             frame.State = Poly.Runtime.Frame.StateCommitted;
             Poly.Runtime.ActionScope.Close(frame);
         }
@@ -309,6 +386,9 @@ public static class ActionScope
             frame.Snapshots.Clear();
             frame.TouchedSet.Clear();
             frame.Created.Clear();
+            frame.RequiredInstances.Clear();
+            frame.RequiredCollections.Clear();
+            frame.RequiredCounts.Clear();
             if (token.ScopeId == 0)
             {
                 Poly.Runtime.ActionScope.Close(frame);
@@ -364,6 +444,16 @@ public static class ActionScope
             return frame != null && frame.State == Poly.Runtime.Frame.StateOpen;
         }
     }
+    private static void MarkRequired(Poly.Runtime.Frame frame)
+    {
+        var requiredIndex = (int)0;
+        while (requiredIndex < frame.RequiredInstances.Count)
+        {
+            Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
+            Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCounts[requiredIndex]);
+            requiredIndex = requiredIndex + 1;
+        }
+    }
 }
 
 public sealed class ActionScopeToken
@@ -404,6 +494,9 @@ internal sealed class Frame
         this.Touched = new List<object>();
         this.Snapshots = new List<object>();
         this.Created = new List<Poly.Runtime.CreatedInstance>();
+        this.RequiredInstances = new List<object>();
+        this.RequiredCollections = new List<object>();
+        this.RequiredCounts = new List<object>();
         this.NextScopeId = 1;
         this.State = 0;
     }
@@ -414,6 +507,9 @@ internal sealed class Frame
     internal List<object> Touched { get; }
     internal List<object> Snapshots { get; }
     internal List<Poly.Runtime.CreatedInstance> Created { get; }
+    internal List<object> RequiredInstances { get; }
+    internal List<object> RequiredCollections { get; }
+    internal List<object> RequiredCounts { get; }
 }
 
 public interface IStoragePort

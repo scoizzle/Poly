@@ -431,6 +431,7 @@ public sealed partial class DomainModuleLowering {
             ActionResultType: actionResultType,
             Names: names) {
             ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis),
+            ActionEntityName = entity.Name,
             ParameterEntityTypes = ActionParameterEntityTypes(action, domain)
         };
         var effectPass = new EffectLoweringPass(entity, context);

@@ -25,8 +25,14 @@ internal static class ActionScopeSupport {
 
     private static TypeDefinitionNode ActionScope() {
         var ambientType = Clr("System.Threading.AsyncLocal", Optional(N("Frame")));
+        var pendingType = Clr("System.Runtime.CompilerServices.ConditionalWeakTable", ObjType, ObjType);
+        var requiredType = Clr("System.Runtime.CompilerServices.ConditionalWeakTable", ObjType, ListOf(ObjType));
         var gate = Field("Gate", ObjType, new New(ObjType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
         var ambient = Field("Ambient", ambientType, new New(ambientType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
+        var touchMarker = Field("TouchMarker", ObjType, new New(ObjType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
+        var consumedMarker = Field("ConsumedMarker", ObjType, new New(ObjType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
+        var pendingTouched = Field("PendingTouched", pendingType, new New(pendingType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
+        var pendingRequired = Field("PendingRequired", requiredType, new New(requiredType), isStatic: true, isReadOnly: true, access: AccessModifier.Private);
 
         var begin = Method("Begin", N("ActionScopeToken"),
             body: Locked(Gate, BeginBody()),
@@ -34,6 +40,22 @@ internal static class ActionScopeSupport {
         var touch = Method("Touch", VoidType,
             [Param("instance", ObjType)],
             Locked(Gate, TouchBody()),
+            isStatic: true);
+        var requireCollection = Method("RequireCollection", VoidType,
+            [Param("instance", ObjType), Param("navigation", StrType), Param("count", IntType)],
+            Locked(Gate, RequireCollectionBody()),
+            isStatic: true);
+        var peekTouched = Method("PeekTouched", BoolType,
+            [Param("instance", ObjType)],
+            Locked(Gate, PeekTouchedBody()),
+            isStatic: true);
+        var requiredCollections = Method("RequiredCollections", IReadOnlyListOf(ObjType),
+            [Param("instance", ObjType)],
+            Locked(Gate, RequiredCollectionsBody()),
+            isStatic: true);
+        var consumeTouched = Method("ConsumeTouched", BoolType,
+            [Param("instance", ObjType)],
+            Locked(Gate, ConsumeTouchedBody()),
             isStatic: true);
         var create = Method("Create", VoidType,
             [Param("instance", ObjType), Param("entity", StrType)],
@@ -71,13 +93,99 @@ internal static class ActionScopeSupport {
         var hasOpenCore = Method("HasOpenScopeCore", BoolType,
             body: Locked(Gate, HasOpenScopeBody()),
             isStatic: true, access: AccessModifier.Private);
+        var markRequired = Method("MarkRequired", VoidType,
+            [Param("frame", N("Frame"))],
+            MarkRequiredBody(),
+            isStatic: true, access: AccessModifier.Private);
 
         return new TypeDefinitionNode(
             "ActionScope",
             RuntimeNamespace,
             Properties: [createdInstances, hasOpenScope],
-            Methods: [begin, touch, create, commit, rollback, resolve, close, restore, createdCore, hasOpenCore],
-            Fields: [gate, ambient]) { IsStatic = true };
+            Methods: [begin, touch, requireCollection, peekTouched, requiredCollections, consumeTouched,
+                create, commit, rollback, resolve, close, restore, createdCore, hasOpenCore, markRequired],
+            Fields: [gate, ambient, touchMarker, consumedMarker, pendingTouched, pendingRequired]) { IsStatic = true };
+    }
+
+    private static Node MarkRequiredBody() {
+        var frame = new Parameter("frame", N("Frame"));
+        var index = new Variable("requiredIndex");
+        Node Required() => Call(TypeMember(N("ActionScope"), "PendingRequired"),
+            "GetOrCreateValue", new IndexAccess(Prop(frame, "RequiredInstances"), index));
+        return new Block([
+            Set(index, Cast(new Constant(0), IntType)),
+            new WhileLoop(
+                new LessThan(index, Prop(Prop(frame, "RequiredInstances"), "Count")),
+                B(
+                    Call(Required(), "Add", new IndexAccess(Prop(frame, "RequiredCollections"), index)),
+                    Call(Required(), "Add", new IndexAccess(Prop(frame, "RequiredCounts"), index)),
+                    Set(index, new Add(index, new Constant(1)))))
+        ], [index]);
+    }
+
+    private static Node RequireCollectionBody() {
+        var instance = new Parameter("instance", ObjType);
+        var navigation = new Parameter("navigation", StrType);
+        var count = new Parameter("count", IntType);
+        var frame = new Variable("frame");
+        return new Block([
+            RequireNotNull(instance, "instance"),
+            RequireNotNull(navigation, "navigation"),
+            SetLocal(frame, Optional(N("Frame")), AmbientValue),
+            If(IsNull(frame), B(Ret())),
+            If(Neq(Prop(frame, "State"), TypeMember(N("Frame"), "StateOpen")),
+                ThrowNew(typeof(InvalidOperationException),
+                    new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
+            Call(Prop(frame, "RequiredInstances"), "Add", instance),
+            Call(Prop(frame, "RequiredCollections"), "Add", navigation),
+            Call(Prop(frame, "RequiredCounts"), "Add", count)
+        ], [frame]);
+    }
+
+    private static Node PeekTouchedBody() {
+        var instance = new Parameter("instance", ObjType);
+        var markerOut = new Variable("marker") { IsOut = true, OutVar = true };
+        var marker = new Variable("marker");
+        var pending = TypeMember(N("ActionScope"), "PendingTouched");
+        return new Block([
+            If(IsNull(instance), B(Ret(False))),
+            If(NotExpr(Call(pending, "TryGetValue", instance, markerOut)), B(Ret(False))),
+            Ret(Eq(marker, TypeMember(N("ActionScope"), "TouchMarker")))
+        ], [markerOut]);
+    }
+
+    private static Node RequiredCollectionsBody() {
+        var instance = new Parameter("instance", ObjType);
+        var listOut = new Variable("list") { IsOut = true, OutVar = true };
+        var list = new Variable("list");
+        var listType = IReadOnlyListOf(ObjType);
+        var freshType = ListOf(ObjType);
+        var pending = TypeMember(N("ActionScope"), "PendingRequired");
+        return new Block([
+            If(IsNull(instance), B(Ret(new TypeCast(new New(freshType), listType)))),
+            If(Call(pending, "TryGetValue", instance, listOut),
+                B(Ret(new TypeCast(list, listType)))),
+            Ret(new TypeCast(new New(freshType), listType))
+        ], [listOut]);
+    }
+
+    // Consumed entries are marked rather than removed: ConditionalWeakTable.Remove has two overloads, and every
+    // new support-scaffold CLR call site is pinned to a single-overload member in the overload sweep.
+    private static Node ConsumeTouchedBody() {
+        var instance = new Parameter("instance", ObjType);
+        var markerOut = new Variable("marker") { IsOut = true, OutVar = true };
+        var marker = new Variable("marker");
+        var touched = new Variable("touched");
+        var pending = TypeMember(N("ActionScope"), "PendingTouched");
+        return new Block([
+            If(IsNull(instance), B(Ret(False))),
+            Set(touched, False),
+            If(Call(pending, "TryGetValue", instance, markerOut),
+                B(Set(touched, Eq(marker, TypeMember(N("ActionScope"), "TouchMarker"))))),
+            Call(pending, "AddOrUpdate", instance, TypeMember(N("ActionScope"), "ConsumedMarker")),
+            Call(TypeMember(N("ActionScope"), "PendingRequired"), "AddOrUpdate", instance, new New(ListOf(ObjType))),
+            Ret(touched)
+        ], [markerOut, touched]);
     }
 
     private static Node BeginBody() {
@@ -183,6 +291,10 @@ internal static class ActionScopeSupport {
                 Ret())),
             If(new GreaterThan(Prop(Prop(frame, "OpenScopes"), "Count"), new Constant(1)),
                 ThrowNew(typeof(InvalidOperationException), new Constant("A nested action scope is still open; the root cannot commit."))),
+            new ForEachLoop(new Variable("touched"), Prop(frame, "Touched"), B(
+                Call(TypeMember(N("ActionScope"), "PendingTouched"), "AddOrUpdate",
+                    new Variable("touched"), TypeMember(N("ActionScope"), "TouchMarker")))),
+            Call(N("ActionScope"), "MarkRequired", frame),
             Set(Prop(frame, "State"), TypeMember(N("Frame"), "StateCommitted")),
             Call(N("ActionScope"), "Close", frame)
         ], [frame]);
@@ -218,6 +330,9 @@ internal static class ActionScopeSupport {
             Call(Prop(frame, "Snapshots"), "Clear"),
             Call(Prop(frame, "TouchedSet"), "Clear"),
             Call(Prop(frame, "Created"), "Clear"),
+            Call(Prop(frame, "RequiredInstances"), "Clear"),
+            Call(Prop(frame, "RequiredCollections"), "Clear"),
+            Call(Prop(frame, "RequiredCounts"), "Clear"),
             If(Eq(Prop(token, "ScopeId"), new Constant(0)), B(Call(N("ActionScope"), "Close", frame))),
             If(new GreaterThan(Prop(errors, "Count"), new Constant(0)),
                 ThrowNew(typeof(AggregateException),
@@ -307,6 +422,9 @@ internal static class ActionScopeSupport {
             Set(Prop(new ThisReference(), "Touched"), new New(objects)),
             Set(Prop(new ThisReference(), "Snapshots"), new New(objects)),
             Set(Prop(new ThisReference(), "Created"), new New(created)),
+            Set(Prop(new ThisReference(), "RequiredInstances"), new New(objects)),
+            Set(Prop(new ThisReference(), "RequiredCollections"), new New(objects)),
+            Set(Prop(new ThisReference(), "RequiredCounts"), new New(objects)),
             Set(Prop(new ThisReference(), "NextScopeId"), new Constant(1)),
             Set(Prop(new ThisReference(), "State"), new Constant(0)));
         return new TypeDefinitionNode(
@@ -321,6 +439,9 @@ internal static class ActionScopeSupport {
                 AutoProperty("Touched", objects, access: AccessModifier.Internal),
                 AutoProperty("Snapshots", objects, access: AccessModifier.Internal),
                 AutoProperty("Created", created, access: AccessModifier.Internal),
+                AutoProperty("RequiredInstances", objects, access: AccessModifier.Internal),
+                AutoProperty("RequiredCollections", objects, access: AccessModifier.Internal),
+                AutoProperty("RequiredCounts", objects, access: AccessModifier.Internal),
             ],
             Fields: [
                 Field("StateOpen", IntType, new Constant(0), isStatic: true, access: AccessModifier.Internal, isConst: true),

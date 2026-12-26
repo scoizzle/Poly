@@ -25,6 +25,24 @@ public class DbContextConcurrencyTests {
         }
         """;
 
+    private const string ChildAddFixture = """
+        domain Billing
+        uses sqlite
+
+        Meter: enum { Documents, Writes }
+        Tenant: entity {
+          Code: Text unique
+          entitlements: many Entitlement
+          GrantEntitlement: action (meter: Meter, limit: Number) require none entitlements where Meter is meter {
+            create in entitlements { Meter: meter  Limit: limit }
+          }
+        }
+        Entitlement: entity {
+          Meter: Meter
+          Limit: Number
+        }
+        """;
+
     private static long StateVersion(DbContext db, object entity) =>
         (long)db.Entry(entity).Property(DbContextGenerator.VersionProperty).CurrentValue!;
 
@@ -131,5 +149,60 @@ public class DbContextConcurrencyTests {
         context.Remove(document);
         await context.SaveChangesAsync();
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Documents")).IsEqualTo("0");
+    }
+
+    /// <summary>#1579: a collection-guard action only adds a child; the root is touched by the action scope and
+    /// must still advance its concurrency token, so two concurrent child adds cannot both commit.</summary>
+    [Test]
+    public async Task TwoContexts_AddChildThroughCollectionGuard_SecondSaveThrowsConcurrencyAndInvariantHolds() {
+        using var model = EfModel.Create(ChildAddFixture, "BillingChildAdd").EnsureSchema();
+        var tenant = GeneratedEntity.Create(model, "Tenant", ("Code", "t1"));
+        model.Db.Add(tenant);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var meterType = model.Assembly.GetTypes().Single(t => t.Name == "Meter");
+        var documents = Enum.Parse(meterType, "Documents");
+        using var first = model.NewContext();
+        using var second = model.NewContext();
+        var firstTenant = GeneratedEntity.LoadWithInclude(model, first, "Tenant", "Entitlements");
+        var secondTenant = GeneratedEntity.LoadWithInclude(model, second, "Tenant", "Entitlements");
+
+        GeneratedEntity.Invoke(model, firstTenant, "GrantEntitlement", ("meter", documents), ("limit", 10L));
+        GeneratedEntity.Invoke(model, secondTenant, "GrantEntitlement", ("meter", documents), ("limit", 99L));
+
+        await first.SaveChangesAsync();
+        await Assert.That(StateVersion(first, firstTenant)).IsEqualTo(1L);
+        await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 1")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entitlements")).IsEqualTo("1");
+
+        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
+        await Assert.That(exception).IsNotNull();
+        await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 1")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entitlements")).IsEqualTo("1");
+    }
+
+    /// <summary>#1579: the save-time bump consumes the action-scope touch marker, so a later unrelated save in the
+    /// same context does not advance the root's token again.</summary>
+    [Test]
+    public async Task TouchedRoot_BumpsOnce_AndMarkerIsConsumed() {
+        using var model = EfModel.Create(ChildAddFixture, "BillingChildAddOnce").EnsureSchema();
+        var tenant = GeneratedEntity.Create(model, "Tenant", ("Code", "t1"));
+        model.Db.Add(tenant);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var meterType = model.Assembly.GetTypes().Single(t => t.Name == "Meter");
+        var documents = Enum.Parse(meterType, "Documents");
+        using var context = model.NewContext();
+        var loaded = GeneratedEntity.LoadWithInclude(model, context, "Tenant", "Entitlements");
+        GeneratedEntity.Invoke(model, loaded, "GrantEntitlement", ("meter", documents), ("limit", 10L));
+        await context.SaveChangesAsync();
+        await Assert.That(StateVersion(context, loaded)).IsEqualTo(1L);
+
+        // No action ran since; SaveChanges must not bump the root again.
+        await context.SaveChangesAsync();
+        await Assert.That(StateVersion(context, loaded)).IsEqualTo(1L);
+        await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 1")).IsEqualTo("1");
     }
 }

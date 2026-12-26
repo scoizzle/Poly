@@ -63,6 +63,7 @@ internal class Customer : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfShipAll()
     {
+        Poly.Runtime.ActionScope.RequireCollection(this, "Orders", this.Orders.Count);
         foreach (var __target0 in new List<Order>(this.Orders))
         {
             if (!__target0.IsPaid())
@@ -103,6 +104,7 @@ internal class Customer : Poly.Runtime.IActionScoped
     }
     private DomainResult __BodyOfCancelPending()
     {
+        Poly.Runtime.ActionScope.RequireCollection(this, "Orders", this.Orders.Count);
         foreach (var __target0 in new List<Order>(this.Orders))
         {
             if (__target0.CurrentStage != OrderStage.Pending)

@@ -39,6 +39,8 @@ public sealed partial class DbContextGenerator {
     private readonly Dictionary<string, List<SubscriptionWatcher>> _watchersByTarget;
     private readonly Dictionary<string, List<SubscriptionWatcher>> _oneWayWatchersBySubscriber;
     private readonly IReadOnlyList<SubscriptionWatcher> _watchers;
+    private readonly HashSet<string> _referencedNavigationNames;
+    private readonly HashSet<(string Entity, string Navigation)> _autoIncludeCollections;
 
     private sealed record SubscriptionWatcher(
         Entity Subscriber,
@@ -123,6 +125,8 @@ public sealed partial class DbContextGenerator {
                 _oneWayWatchersBySubscriber[watcher.Subscriber.Name] = subscriberWatchers = [];
             subscriberWatchers.Add(watcher);
         }
+        _referencedNavigationNames = CollectReferencedNavigationNames();
+        _autoIncludeCollections = SelectAutoIncludeCollections();
     }
 
     private static IEnumerable<StageSubscription> SubscriptionsOf(Entity entity) =>
@@ -185,6 +189,7 @@ public sealed partial class DbContextGenerator {
         var methods = new List<MethodDefinitionNode> {
             onModelCreatingMethod,
             BumpVersionsMethod(),
+            ClearTouchedMarkersMethod(),
             SaveChangesMethod(),
             SaveChangesAsyncMethod(),
         };
@@ -268,9 +273,10 @@ public sealed partial class DbContextGenerator {
     /// token is set to <c>(long)OriginalValue + 1</c>, so calling it twice before a save leaves the same value and a
     /// sequential save refreshes <c>OriginalValue</c>; a non-null <paramref name="entity"/> also bumps that route
     /// entity while it is <c>Unchanged</c>, so two actions on one aggregate serialise on that row even when the
-    /// action changed none of its columns. Added rows keep their initial 0 and deleted rows are never bumped. A row
-    /// that lost the race updates nothing and EF raises <c>DbUpdateConcurrencyException</c>, which the route answers
-    /// as 409.
+    /// action changed none of its columns. A root touched by a committed action scope bumps even when only its child
+    /// collection changed (#1579), so collection guards are covered by optimistic concurrency. Added rows keep their
+    /// initial 0 and deleted rows are never bumped. A row that lost the race updates nothing and EF raises
+    /// <c>DbUpdateConcurrencyException</c>, which the route answers as 409.
     /// </summary>
     private MethodDefinitionNode BumpVersionsMethod() {
         var entryParam = new Parameter("entry");
@@ -296,12 +302,92 @@ public sealed partial class DbContextGenerator {
         var noToken = new Equal(
             new Invoke(new Member(new Member(entryParam, "Metadata"), "FindProperty"), new Constant(_versionProperty)),
             new Constant(null!));
+        var touchedVar = new Variable("touched");
+        var peekTouched = new Assignment(
+            touchedVar,
+            new Invoke(
+                new Member(new TypeReference("Poly.Runtime.ActionScope"), "PeekTouched"),
+                new Member(entryParam, "Entity")));
         var routeEntityUnchanged = new Poly.AbstractSyntax.Nodes.And(
             new Equal(new Member(entryParam, "Entity"), entityParam),
             new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")));
+        var touchedUnchanged = new Poly.AbstractSyntax.Nodes.And(
+            touchedVar,
+            new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")));
         var bumpThisRow = new Poly.AbstractSyntax.Nodes.Or(
             new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Modified")),
-            routeEntityUnchanged);
+            new Poly.AbstractSyntax.Nodes.And(
+                new Equal(new Member(entryParam, "State"), new Member(new TypeReference("EntityState"), "Unchanged")),
+                new Poly.AbstractSyntax.Nodes.Or(
+                    new Equal(new Member(entryParam, "Entity"), entityParam),
+                    touchedVar)));
+        var requiredList = new Variable("required");
+        var requiredIndex = new Variable("requiredIndex");
+        var navigation = new Variable("navigation");
+        var navigationName = new TypeCast(navigation, TypeReference.To(typeof(string)));
+        var recordedCount = new Variable("recordedCount");
+        var collectionEntry = new Variable("collection");
+        var persisted = new Variable("persisted");
+        var item = new Variable("item");
+        var collectionOfItem = new Invoke(new Member(new ThisReference(), "Entry"), item);
+        var isStored = new NotEqual(
+            new Member(collectionOfItem, "State"),
+            new Member(new TypeReference("EntityState"), "Added"));
+        var items = new Variable("items");
+        var persistedCheck = new IfStatement(
+            new TypeIs(new Member(collectionEntry, "CurrentValue"), new TypeReference("System.Collections.IEnumerable")) {
+                VariableName = items.Name,
+            },
+            new Block([
+                new ForEachLoop(
+                    item,
+                    items,
+                    new Block([
+                        new IfStatement(
+                            isStored,
+                            new Block([
+                                new Assignment(persisted, new Poly.AbstractSyntax.Nodes.Add(persisted, new Constant(1))),
+                            ])),
+                    ])),
+            ]));
+        var staleCheck = new IfStatement(
+            new Poly.AbstractSyntax.Nodes.Or(
+                new Poly.AbstractSyntax.Nodes.Not(new Member(collectionEntry, "IsLoaded")),
+                new GreaterThan(persisted, recordedCount)),
+            new Block([
+                new ThrowStatement(new New(
+                    new TypeReference("System.InvalidOperationException"),
+                    new Poly.AbstractSyntax.Nodes.Add(
+                        new Poly.AbstractSyntax.Nodes.Add(new Constant("A collection guard read navigation '"), navigationName),
+                        new Constant("' while it was not loaded or its stored rows changed; load the collection before saving.")))),
+            ]));
+        var requiredScan = new Block([
+            new Assignment(requiredIndex, new Constant(0)),
+            new WhileLoop(
+                new LessThan(requiredIndex, new Member(requiredList, "Count")),
+                new Block([
+                    new Assignment(navigation, new IndexAccess(requiredList, requiredIndex)),
+                    new Assignment(recordedCount, new TypeCast(new IndexAccess(requiredList,
+                        new Poly.AbstractSyntax.Nodes.Add(requiredIndex, new Constant(1))),
+                        TypeReference.To(typeof(int)))),
+                    new Assignment(collectionEntry, new Invoke(
+                        new Member(new Invoke(new Member(new ThisReference(), "Entry"), new Member(entryParam, "Entity")),
+                            "Collection"),
+                        navigationName)),
+                    new Assignment(persisted, new Constant(0)),
+                    persistedCheck,
+                    staleCheck,
+                    new Assignment(requiredIndex, new Poly.AbstractSyntax.Nodes.Add(requiredIndex, new Constant(2))),
+                ], [navigation, recordedCount, collectionEntry, persisted])),
+        ], [requiredIndex]);
+        var requiredListAssignment = new Assignment(requiredList, new Invoke(
+            new Member(new TypeReference("Poly.Runtime.ActionScope"), "RequiredCollections"),
+            new Member(entryParam, "Entity")));
+        var requiredChecks = new IfStatement(
+            new NotEqual(
+                new Member(entryParam, "State"),
+                new Member(new TypeReference("EntityState"), "Added")),
+            requiredScan);
 
         return new MethodDefinitionNode(
             "BumpVersions",
@@ -314,12 +400,35 @@ public sealed partial class DbContextGenerator {
                     new Invoke(new Member(new Member(new ThisReference(), "ChangeTracker"), "Entries")),
                     new Block([
                         new IfStatement(noToken, new Block(new ContinueStatement())),
+                        peekTouched,
+                        requiredListAssignment,
+                        requiredChecks,
                         new IfStatement(bumpThisRow, new Block(bump)),
-                    ])),
+                    ], [touchedVar, requiredList])),
             ]),
             AccessModifier: Poly.DomainModeling.Lowering.DomainAccess.WorkspaceDomainApi(_domain)
                 ? AccessModifier.Private
                 : AccessModifier.Public);
+    }
+
+    /// <summary>Clears the action-scope touch and required-collection markers after a save succeeds, so a failed save
+    /// keeps them pending for its retry (#1579/#1580).</summary>
+    private MethodDefinitionNode ClearTouchedMarkersMethod() {
+        var entry = new Variable("entry");
+        return new MethodDefinitionNode(
+            "ClearTouchedMarkers",
+            new TypeReference("void"),
+            Body: new Block([
+                new ForEachLoop(
+                    entry,
+                    new Invoke(new Member(new Member(new ThisReference(), "ChangeTracker"), "Entries")),
+                    new Block([
+                        new Invoke(
+                            new Member(new TypeReference("Poly.Runtime.ActionScope"), "ConsumeTouched"),
+                            new Member(entry, "Entity")),
+                    ])),
+            ]),
+            AccessModifier: AccessModifier.Private);
     }
 
     /// <summary>
@@ -329,16 +438,19 @@ public sealed partial class DbContextGenerator {
     /// </summary>
     private MethodDefinitionNode SaveChangesMethod() {
         var acceptParam = new Parameter("acceptAllChangesOnSuccess", TypeReference.To(typeof(bool)));
+        var saved = new Variable("saved");
         return new MethodDefinitionNode(
             "SaveChanges",
             TypeReference.To(typeof(int)),
             Parameters: [acceptParam],
             Body: new Block([
                 new Invoke(new Member(new ThisReference(), "BumpVersions")),
-                new Return(new Invoke(
+                new Assignment(saved, new Invoke(
                     new Member(new BaseConstructorInvocationNode([]), "SaveChanges"),
                     new Parameter("acceptAllChangesOnSuccess"))),
-            ]),
+                new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")),
+                new Return(saved),
+            ], [saved]),
             IsOverride: true);
     }
 
@@ -352,6 +464,7 @@ public sealed partial class DbContextGenerator {
             "cancellationToken",
             new NamedTypeReference("CancellationToken"),
             new Default());
+        var saved = new Variable("saved");
         return new MethodDefinitionNode(
             "SaveChangesAsync",
             new NamedTypeReference("Task",
@@ -359,12 +472,15 @@ public sealed partial class DbContextGenerator {
             Parameters: [acceptParam, cancellationParam],
             Body: new Block([
                 new Invoke(new Member(new ThisReference(), "BumpVersions")),
-                new Return(new Invoke(
+                new Assignment(saved, new Await(new Invoke(
                     new Member(new BaseConstructorInvocationNode([]), "SaveChangesAsync"),
                     new Parameter("acceptAllChangesOnSuccess"),
-                    new Parameter("cancellationToken"))),
-            ]),
-            IsOverride: true);
+                    new Parameter("cancellationToken")))),
+                new Invoke(new Member(new ThisReference(), "ClearTouchedMarkers")),
+                new Return(saved),
+            ], [saved]),
+            IsOverride: true,
+            IsAsync: true);
     }
 
     /// <summary>

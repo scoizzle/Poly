@@ -197,7 +197,11 @@ internal class Property : Poly.Runtime.IActionScoped
         this.CurrentStage = PropertyStage.Open;
         return DomainResult.Success();
     }
-    internal DomainResult<bool> __ResultOfHasHalls() => DomainResult<bool>.Success(this.Halls.Count > 0);
+    internal DomainResult<bool> __ResultOfHasHalls()
+    {
+        Poly.Runtime.ActionScope.RequireCollection(this, "Halls", this.Halls.Count);
+        return DomainResult<bool>.Success(this.Halls.Count > 0);
+    }
     public bool HasHalls()
     {
         var result = this.__ResultOfHasHalls();

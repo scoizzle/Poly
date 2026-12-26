@@ -176,6 +176,7 @@ internal class Student : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'DropRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropRegistered", "Active"));
         }
+        Poly.Runtime.ActionScope.RequireCollection(this, "Enrollments", this.Enrollments.Count);
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (__target0.CurrentStage != EnrollmentStage.Registered)
@@ -257,6 +258,7 @@ internal class Student : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CompleteRegistered' requires stage 'Active' on entity 'Student'.", "Student.CompleteRegistered", "Active"));
         }
+        Poly.Runtime.ActionScope.RequireCollection(this, "Enrollments", this.Enrollments.Count);
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (__target0.CurrentStage != EnrollmentStage.Registered)
@@ -301,6 +303,7 @@ internal class Student : Poly.Runtime.IActionScoped
         {
             return DomainResult.Failure(Poly.Runtime.DomainFailure.Stage("'CompletePassing' requires stage 'Active' on entity 'Student'.", "Student.CompletePassing", "Active"));
         }
+        Poly.Runtime.ActionScope.RequireCollection(this, "Enrollments", this.Enrollments.Count);
         foreach (var __target0 in new List<Enrollment>(this.Enrollments))
         {
             if (!__target0.IsPassing())
@@ -394,7 +397,11 @@ internal class Student : Poly.Runtime.IActionScoped
         var result = this.__ResultOfAtLimit();
         return result.IsSuccess && result.Value;
     }
-    internal DomainResult<bool> __ResultOfHasLoad() => DomainResult<bool>.Success(this.Enrollments.Count > 0);
+    internal DomainResult<bool> __ResultOfHasLoad()
+    {
+        Poly.Runtime.ActionScope.RequireCollection(this, "Enrollments", this.Enrollments.Count);
+        return DomainResult<bool>.Success(this.Enrollments.Count > 0);
+    }
     public bool HasLoad()
     {
         var result = this.__ResultOfHasLoad();

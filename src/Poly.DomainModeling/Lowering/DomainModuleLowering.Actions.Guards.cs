@@ -396,6 +396,7 @@ public sealed partial class DomainModuleLowering {
             SourceEntityName: entity.Name,
             Names: names) {
             ActionEnumParameterNames = GetEnumParameterNames(action, domain, analysis),
+            ActionEntityName = entity.Name,
             ParameterEntityTypes = ActionParameterEntityTypes(action, domain),
             ActiveGuard = guardText
         };

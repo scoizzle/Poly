@@ -14,7 +14,7 @@ internal class LibraryDbContext : DbContext, Poly.Runtime.IStoragePort
     private readonly HashSet<string> _pendingKeys = new HashSet<string>();
     public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options)
     {
-        this.ChangeTracker.Tracked += this.OnEntityTracked;
+        ChangeTracker.Tracked += OnEntityTracked;
     }
     public DbSet<Book> Books
     {

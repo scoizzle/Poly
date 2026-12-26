@@ -46,6 +46,7 @@ public sealed partial class DbContextGenerator {
         Relationship Relationship,
         string? InversePropertyName,
         bool InverseIsCollection,
+        bool SubscriberIsCollection,
         IReadOnlyList<string> RegisterMethods,
         string? TrackedFieldName);
 
@@ -101,7 +102,8 @@ public sealed partial class DbContextGenerator {
                 .ToList();
             watchers.Add(new SubscriptionWatcher(
                 group.Subscriber, group.Target, group.Relationship,
-                inversePropertyName, inverseIsCollection, registerMethods, trackedFieldName));
+                inversePropertyName, inverseIsCollection, navigation?.IsCollection ?? true,
+                registerMethods, trackedFieldName));
         }
         _watchers = watchers;
         _subscriberNames = watchers.Select(w => w.Subscriber.Name).ToHashSet(StringComparer.Ordinal);
@@ -366,13 +368,11 @@ public sealed partial class DbContextGenerator {
     /// Subscribes the context to <c>ChangeTracker.Tracked</c> from its constructor.
     /// </summary>
     private static Node SubscribeTrackedMethod() {
-        var tracked = new Member(new Member(new ThisReference(), "ChangeTracker"), "Tracked");
+        var tracked = new Member(new Variable("ChangeTracker"), "Tracked");
         return new Block([
             new Assignment(
                 tracked,
-                new Poly.AbstractSyntax.Nodes.Add(
-                    tracked,
-                    new Member(new ThisReference(), "OnEntityTracked"))) {
+                new Poly.AbstractSyntax.Nodes.Add(tracked, new Variable("OnEntityTracked"))) {
                 IsCompound = true,
             },
         ]);
@@ -470,20 +470,34 @@ public sealed partial class DbContextGenerator {
                 new Member(new Variable(trackedVariable), name),
                 [oneWaySubscriber]))
             .ToList();
-        var membership = new ForEachLoop(
-            linked,
-            new Member(oneWaySubscriber, navigation),
-            new Block([
-                new IfStatement(
-                    new Invoke(
-                        new Member(new TypeReference("object"), "ReferenceEquals"),
-                        [linked, new Variable(trackedVariable)]),
-                    new Block([.. registerCalls, new BreakStatement()])),
-            ]));
-        nodes.Add(new ForEachLoop(
-            oneWaySubscriber,
-            new Member(new ThisReference(), watcher.TrackedFieldName!),
-            new Block([membership])));
+        if (watcher.SubscriberIsCollection) {
+            var membership = new ForEachLoop(
+                linked,
+                new Member(oneWaySubscriber, navigation),
+                new Block([
+                    new IfStatement(
+                        new Invoke(
+                            new Member(new TypeReference("object"), "ReferenceEquals"),
+                            [linked, new Variable(trackedVariable)]),
+                        new Block([.. registerCalls, new BreakStatement()])),
+                ]));
+            nodes.Add(new ForEachLoop(
+                oneWaySubscriber,
+                new Member(new ThisReference(), watcher.TrackedFieldName!),
+                new Block([membership])));
+        }
+        else {
+            nodes.Add(new ForEachLoop(
+                oneWaySubscriber,
+                new Member(new ThisReference(), watcher.TrackedFieldName!),
+                new Block([
+                    new IfStatement(
+                        new Invoke(
+                            new Member(new TypeReference("object"), "ReferenceEquals"),
+                            [new Member(oneWaySubscriber, navigation), new Variable(trackedVariable)]),
+                        new Block(registerCalls)),
+                ])));
+        }
         return nodes;
     }
 }

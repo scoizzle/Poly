@@ -721,7 +721,7 @@ public class DbContextGeneratorTests {
             """);
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
 
-        await Assert.That(rendered).Contains("this.ChangeTracker.Tracked += this.OnEntityTracked;");
+        await Assert.That(rendered).Contains("ChangeTracker.Tracked += OnEntityTracked;");
         await Assert.That(rendered).Contains("private void OnEntityTracked(object? sender, Microsoft.EntityFrameworkCore.ChangeTracking.EntityTrackedEventArgs e)");
         await Assert.That(rendered).Contains("if (e.Entry.Entity is Document __tracked0)");
         await Assert.That(rendered).Contains("__tracked0.InitializeSubscriptions();");

@@ -13,7 +13,7 @@ internal class CrmDbContext : DbContext, Poly.Runtime.IStoragePort
     private readonly HashSet<string> _pendingKeys = new HashSet<string>();
     public CrmDbContext(DbContextOptions<CrmDbContext> options) : base(options)
     {
-        this.ChangeTracker.Tracked += this.OnEntityTracked;
+        ChangeTracker.Tracked += OnEntityTracked;
     }
     public DbSet<Site> Sites
     {

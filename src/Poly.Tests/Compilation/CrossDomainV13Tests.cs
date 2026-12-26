@@ -1055,7 +1055,10 @@ public sealed class CrossDomainV13Tests {
                 }
             }
             """;
-        var files = plan.Files.Select(file => (FileName: file.RelativePath, Source: file.Text)).ToList();
+        var files = plan.Files
+            .Where(file => file.RelativePath != "Host/WorkspaceIntegration.cs")
+            .Select(file => (FileName: file.RelativePath, Source: file.Text))
+            .ToList();
         files.Add(("Probe.cs", probe));
         var assembly = ExportedCSharp.CompileAndLoad([.. files]);
         var result = assembly.GetType("Probe.Probe")!.GetMethod("Run")!.Invoke(null, null);
@@ -1126,7 +1129,10 @@ public sealed class CrossDomainV13Tests {
                 }
             }
             """;
-        var files = plan.Files.Select(file => (FileName: file.RelativePath, Source: file.Text)).ToList();
+        var files = plan.Files
+            .Where(file => file.RelativePath != "Host/WorkspaceIntegration.cs")
+            .Select(file => (FileName: file.RelativePath, Source: file.Text))
+            .ToList();
         files.Add(("Probe.cs", probe));
         var assembly = ExportedCSharp.CompileAndLoad([.. files]);
         var result = assembly.GetType("ProbeCascade.Probe")!.GetMethod("Run")!.Invoke(null, null);

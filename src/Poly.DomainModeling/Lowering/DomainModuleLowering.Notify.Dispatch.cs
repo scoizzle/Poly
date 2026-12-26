@@ -349,7 +349,7 @@ public sealed partial class DomainModuleLowering {
                     "InitializeSubscriptions",
                     new TypeReference("void"),
                     Body: body,
-                    AccessModifier: AccessModifier.Internal
+                    AccessModifier: DomainAccess.ForDomainHook(domain)
                 ));
                 var path = LoweringSourceLocations.Path(domain, entity);
                 var location = LoweringSourceLocations.Own(entity);

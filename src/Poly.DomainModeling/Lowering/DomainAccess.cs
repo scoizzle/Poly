@@ -1,3 +1,4 @@
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 
 using Action = Poly.DomainModeling.Ontology.Action;
@@ -15,14 +16,23 @@ namespace Poly.DomainModeling.Lowering;
 /// host clamp: L-22's minimal seam, which P-17 replaces with the final host shape.
 /// </summary>
 public static class DomainAccess {
-    internal static AccessModifier ForEntity(Entity entity) => Of(entity.Visibility);
+    /// <summary>True when this domain is a generated workspace project whose host/owning service references it.</summary>
+    public static bool WorkspaceDomainApi(Domain domain) =>
+        RuntimeAnalysisCache.BoundSession(domain)?.Options.WorkspaceDomainApi == true;
 
-    internal static AccessModifier ForValue(ValueType valueType) => Of(valueType.Visibility);
+    internal static AccessModifier ForEntity(Domain domain, Entity entity) =>
+        WorkspaceDomainApi(domain) ? AccessModifier.Public : Of(entity.Visibility);
 
-    internal static AccessModifier ForAction(Action action) => Of(action.Visibility);
+    internal static AccessModifier ForValue(Domain domain, ValueType valueType) =>
+        WorkspaceDomainApi(domain) ? AccessModifier.Public : Of(valueType.Visibility);
+
+    internal static AccessModifier ForAction(Domain domain, Action action) =>
+        WorkspaceDomainApi(domain) ? AccessModifier.Public : Of(action.Visibility);
 
     /// <summary>A type the host generates (DbContext, DTOs): internal iff any named domain type is internal.</summary>
     public static AccessModifier ForInfrastructure(Domain domain, IEnumerable<string> domainTypeNames) {
+        if (WorkspaceDomainApi(domain))
+            return AccessModifier.Public;
         var names = domainTypeNames.ToHashSet(StringComparer.Ordinal);
         return domain.Types.Any(t => names.Contains(t.Name) && IsInternal(t))
             ? AccessModifier.Internal
@@ -31,18 +41,25 @@ public static class DomainAccess {
 
     /// <summary>Internal when any of the types is (or wraps) an internal domain entity or value type.</summary>
     internal static AccessModifier Demote(AccessModifier declared, Domain domain, params Node?[] types) =>
-        declared == AccessModifier.Public && types.Any(t => t is not null && ExposesInternal(t, domain))
+        declared == AccessModifier.Public
+        && !WorkspaceDomainApi(domain)
+        && types.Any(t => t is not null && ExposesInternal(t, domain))
             ? AccessModifier.Internal
             : declared;
+
+    /// <summary>The post-load subscription hook: public in a workspace domain project, internal in a single domain.</summary>
+    internal static AccessModifier ForDomainHook(Domain domain) =>
+        WorkspaceDomainApi(domain) ? AccessModifier.Public : AccessModifier.Internal;
 
     /// <summary>
     /// A navigation stays <c>public</c> on every owner but a public one, where it is <c>internal</c> when its
     /// target is not public (L-22b): the public surface stays closed, and the pack maps the navigation explicitly.
+    /// A workspace domain project exposes its whole domain API publicly.
     /// </summary>
     public static AccessModifier NavigationAccess(Entity owner, Node target, Domain domain) =>
-        ForEntity(owner) == AccessModifier.Public
-            ? Demote(AccessModifier.Public, domain, target)
-            : AccessModifier.Public;
+        WorkspaceDomainApi(domain) || ForEntity(domain, owner) != AccessModifier.Public
+            ? AccessModifier.Public
+            : Demote(AccessModifier.Public, domain, target);
 
     internal static bool ExposesInternal(Node type, Domain domain) => type switch {
         NamedTypeReference named =>

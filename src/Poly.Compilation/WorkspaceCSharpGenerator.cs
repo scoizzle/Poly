@@ -4,6 +4,7 @@ using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.ContractFill;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
+using Poly.Extensions.CSharp;
 
 namespace Poly.Compilation;
 
@@ -45,20 +46,9 @@ public static class WorkspaceCSharpGenerator {
             .Select(unit => new DomainEntry(unit.Domain!, unit.Domain!.Name.ToLowerInvariant()))
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
-        var surfaces = new Dictionary<string, ImportedContract>(StringComparer.Ordinal);
-        var domainSurfaces = new Dictionary<string, ImportedContract>(StringComparer.Ordinal);
-        foreach (var entry in domains) {
-            try {
-                var producer = new InternalDomainProducer();
-                var surface = producer.Produce(entry.Domain);
-                surfaces[surface.Name] = surface;
-                domainSurfaces[entry.Domain.Name] = surface;
-            }
-            catch (InvalidOperationException) {
-                // An unexportable domain is not used as a sibling; it still gets its own project
-                // and contributes no cross-domain contract surface.
-            }
-        }
+        var surfaceIndex = BuildSurfaceIndex(domains);
+        var surfaces = surfaceIndex.ByContract;
+        var domainSurfaces = surfaceIndex.ByDomain;
 
         var files = new List<WorkspaceGeneratedFile>();
         var contracts = new StringBuilder();
@@ -155,6 +145,8 @@ public static class WorkspaceCSharpGenerator {
         contracts.AppendLine("        }");
         contracts.AppendLine("    }");
         contracts.AppendLine("}");
+        files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.cs", CSharpEmit.RuntimeSource()));
+        files.Add(new WorkspaceGeneratedFile("Poly.Runtime/Poly.Runtime.csproj", RuntimeProject()));
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.cs", contracts.ToString()));
         files.Add(new WorkspaceGeneratedFile("Contracts/Contracts.csproj", ContractsProject()));
 
@@ -170,14 +162,27 @@ public static class WorkspaceCSharpGenerator {
 
         var host = new StringBuilder();
         EmitHost(host, domains, surfaces);
+        var integration = new StringBuilder();
+        EmitHostIntegration(integration, domains, surfaces);
         files.Add(new WorkspaceGeneratedFile("Host/Host.csproj", HostProject(domains)));
         files.Add(new WorkspaceGeneratedFile("Host/WorkspaceHost.cs", host.ToString()));
+        files.Add(new WorkspaceGeneratedFile("Host/WorkspaceIntegration.cs", integration.ToString()));
         files.Add(new WorkspaceGeneratedFile("PolyWorkspace.slnx", Solution(domains)));
 
         return new WorkspaceCSharpPlan(files, consumerDomains);
     }
 
     private static string ContractsProject() =>
+        "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
+        + "  <PropertyGroup>\n"
+        + "    <TargetFramework>net11.0</TargetFramework>\n"
+        + "    <Nullable>enable</Nullable>\n"
+        + "    <ImplicitUsings>disable</ImplicitUsings>\n"
+        + "    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>\n"
+        + "  </PropertyGroup>\n"
+        + "</Project>\n";
+
+    private static string RuntimeProject() =>
         "<Project Sdk=\"Microsoft.NET.Sdk\">\n"
         + "  <PropertyGroup>\n"
         + "    <TargetFramework>net11.0</TargetFramework>\n"
@@ -197,6 +202,7 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    <ManagePackageVersionsCentrally>false</ManagePackageVersionsCentrally>");
         sb.AppendLine("  </PropertyGroup>");
         sb.AppendLine("  <ItemGroup>");
+        sb.AppendLine("    <ProjectReference Include=\"../Poly.Runtime/Poly.Runtime.csproj\" />");
         sb.AppendLine("    <ProjectReference Include=\"../Contracts/Contracts.csproj\" />");
         foreach (var entry in domains)
             sb.AppendLine($"    <ProjectReference Include=\"../{Escape(entry.Domain.Name)}/{Escape(entry.Domain.Name)}.csproj\" />");
@@ -208,6 +214,7 @@ public static class WorkspaceCSharpGenerator {
     private static string Solution(IReadOnlyList<DomainEntry> domains) {
         var sb = new StringBuilder();
         sb.AppendLine("<Solution>");
+        sb.AppendLine("  <Project Path=\"Poly.Runtime/Poly.Runtime.csproj\" />");
         sb.AppendLine("  <Project Path=\"Contracts/Contracts.csproj\" />");
         sb.AppendLine("  <Project Path=\"Host/Host.csproj\" />");
         foreach (var entry in domains)
@@ -239,9 +246,23 @@ public static class WorkspaceCSharpGenerator {
         }
         foreach (var valueType in surface.Types.OrderBy(t => t.Name, StringComparer.Ordinal)) {
             sb.Append("public sealed record ").Append(Escape(valueType.Name)).AppendLine(" {");
-            foreach (var property in valueType.Properties)
-                sb.Append("    public ").Append(MapType(property.Type.TypeName, surface.Name)).Append(' ').Append(Escape(property.Name))
-                    .AppendLine(" { get; init; } = default!;");
+            foreach (var property in valueType.Properties) {
+                var mapped = MapType(property.Type.TypeName, surface.Name);
+                var isEnum = surface.Enums.Any(candidate =>
+                    string.Equals(candidate.Name, property.Type.TypeName, StringComparison.Ordinal));
+                var isValuePrimitive = property.Type.TypeName is
+                    "Number" or "Int64" or "Int" or "Int32" or "Boolean" or "Bool"
+                    or "Decimal" or "Float" or "Double" or "Float32" or "Float64"
+                    or "Uuid" or "Guid" or "Date" or "Time" or "DateTime" or "Timestamp"
+                    or "Duration" or "TimeSpan";
+                sb.Append("    public ").Append(mapped);
+                if (isEnum)
+                    sb.Append('?');
+                sb.Append(' ').Append(Escape(property.Name)).Append(" { get; init; }");
+                if (!isEnum && !isValuePrimitive)
+                    sb.Append(" = default!;");
+                sb.AppendLine();
+            }
             sb.AppendLine("}");
             sb.AppendLine();
         }
@@ -262,12 +283,87 @@ public static class WorkspaceCSharpGenerator {
         return sb.ToString();
     }
 
+    /// <summary>
+    /// For every workspace domain, the contract-owned type names (keyed by bare type name) and the
+    /// fully qualified <c>Contracts</c> type each maps to. A workspace domain project emits a
+    /// project-wide using alias for each and omits the duplicate local declaration.
+    /// </summary>
+    public static IReadOnlyDictionary<string, IReadOnlyDictionary<string, string>> ContractAliasesByDomain(
+        IReadOnlyList<CompileResult> workspaceUnits) {
+        ArgumentNullException.ThrowIfNull(workspaceUnits);
+        var domains = workspaceUnits
+            .Where(unit => unit.Domain is not null)
+            .Select(unit => new DomainEntry(unit.Domain!, unit.Domain!.Name.ToLowerInvariant()))
+            .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
+            .ToList();
+        var surfaceIndex = BuildSurfaceIndex(domains);
+        var surfaces = surfaceIndex.ByContract;
+        var domainSurfaces = surfaceIndex.ByDomain;
+        var result = new Dictionary<string, IReadOnlyDictionary<string, string>>(StringComparer.Ordinal);
+        foreach (var entry in domains) {
+            var aliases = new Dictionary<string, string>(StringComparer.Ordinal);
+            void AddSurface(ImportedContract surface) {
+                var ns = $"global::Poly.Generated.{Escape(OwnerNamespace(surface.Name))}";
+                foreach (var enumType in surface.Enums)
+                    aliases.TryAdd(enumType.Name, $"{ns}.{Escape(enumType.Name)}");
+                foreach (var valueType in surface.Types)
+                    aliases.TryAdd(valueType.Name, $"{ns}.{Escape(valueType.Name)}");
+                foreach (var key in surface.EntityKeys)
+                    aliases.TryAdd(key.ReferenceTypeName, $"{ns}.{Escape(key.ReferenceTypeName)}");
+            }
+            if (domainSurfaces.TryGetValue(entry.Domain.Name, out var own))
+                AddSurface(own);
+            foreach (var contract in entry.Domain.ImportedContracts.OrderBy(c => c.Name, StringComparer.Ordinal)) {
+                if (surfaces.TryGetValue(contract.Name, out var owner))
+                    AddSurface(owner);
+            }
+            result[entry.Domain.Name] = aliases;
+        }
+        return result;
+    }
+
+    /// <summary>The project-wide using-alias file a workspace domain emits for its contract-owned types.</summary>
+    public static string ContractAliasSource(IReadOnlyDictionary<string, string> aliases) {
+        ArgumentNullException.ThrowIfNull(aliases);
+        var sb = new StringBuilder();
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine();
+        sb.AppendLine("#nullable enable");
+        sb.AppendLine();
+        foreach (var (name, target) in aliases.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            sb.Append("global using ").Append(Escape(name)).Append(" = ").Append(target).AppendLine(";");
+        return sb.ToString();
+    }
+
+    private sealed record SurfaceIndex(
+        Dictionary<string, ImportedContract> ByContract,
+        Dictionary<string, ImportedContract> ByDomain);
+
+    private static SurfaceIndex BuildSurfaceIndex(IReadOnlyList<DomainEntry> domains) {
+        var byContract = new Dictionary<string, ImportedContract>(StringComparer.Ordinal);
+        var byDomain = new Dictionary<string, ImportedContract>(StringComparer.Ordinal);
+        foreach (var entry in domains) {
+            try {
+                var surface = new InternalDomainProducer().Produce(entry.Domain);
+                byContract[surface.Name] = surface;
+                byDomain[entry.Domain.Name] = surface;
+            }
+            catch (InvalidOperationException) {
+                // An unexportable domain contributes no cross-domain surface; it still gets its own project.
+            }
+        }
+        return new SurfaceIndex(byContract, byDomain);
+    }
+
     private sealed record EventBindingEntry(
         DomainEntry Consumer,
         ContractBinding Binding,
         string OwnerName,
         ContractEndpoint Endpoint,
-        string PayloadType);
+        string PayloadType,
+        string ProducerNamespace,
+        string ProducerDomainId,
+        IReadOnlyList<(string Name, string TypeName)> PayloadProperties);
 
     private static void EmitHost(
         StringBuilder sb,
@@ -298,7 +394,7 @@ public static class WorkspaceCSharpGenerator {
                     continue;
                 var className = $"{Escape(domain.Name)}{Escape(OwnerNamespace(contract.Name))}OperationAdapter";
                 var interfaceName = $"global::Poly.Generated.{OwnerNamespace(contract.Name)}.I{Escape(OwnerNamespace(contract.Name))}Operations";
-                sb.Append("public sealed class ").Append(className).Append(" : ").AppendLine(interfaceName).AppendLine(" {");
+                sb.Append("public sealed partial class ").Append(className).Append(" : ").AppendLine(interfaceName).AppendLine(" {");
                 sb.AppendLine("    public global::Poly.Generated.Contracts.WorkspaceExecutionContext ExecutionContext { get; init; } = global::Poly.Generated.Contracts.WorkspaceExecutionContext.InContext;");
                 foreach (var endpoint in operations) {
                     var payload = MapType(endpoint.PayloadType.TypeName, contract.Name);
@@ -324,29 +420,13 @@ public static class WorkspaceCSharpGenerator {
         // surface exports a matching event endpoint. Each dispatcher runs every bound handler
         // synchronously in the caller's execution context (or a supplied shared storage/transaction
         // boundary) in deterministic consumer/binding order and returns the first failure.
-        var eventBindings = new List<EventBindingEntry>();
-        foreach (var entry in domains) {
-            var domain = entry.Domain;
-            foreach (var binding in domain.ContractBindings) {
-                var contract = domain.ImportedContracts.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
-                if (contract is null || !surfaces.TryGetValue(contract.Name, out var ownerSurface))
-                    continue;
-                var endpoint = ownerSurface.Endpoints.FirstOrDefault(candidate =>
-                    string.Equals(candidate.Name, binding.EndpointName, StringComparison.Ordinal)
-                    || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal));
-                if (endpoint is null || endpoint.Kind != ContractEndpointKind.Event)
-                    continue;
-                var payload = MapType(endpoint.PayloadType.TypeName, contract.Name);
-                eventBindings.Add(new EventBindingEntry(entry, binding, OwnerNamespace(contract.Name), endpoint, payload));
-            }
-        }
-
+        var eventBindings = BuildEventBindings(domains, surfaces);
         foreach (var item in eventBindings) {
             var payload = item.PayloadType;
             var className = $"{Escape(item.Consumer.Domain.Name)}{Escape(item.Binding.Name)}EventHandler";
-            sb.Append("public sealed class ").Append(className)
-                .Append(" : global::Poly.Generated.Contracts.IEventContractHandler<").Append(payload).AppendLine("> {");
+            sb.Append("public sealed partial class ").Append(className)
+                .Append(" : global::Poly.Generated.Contracts.IEventContractHandler<").Append(payload)
+                .AppendLine("> {");
             sb.Append("    private readonly System.Func<global::Poly.Generated.Contracts.EventEnvelope<").Append(payload)
                 .Append(">, global::Poly.Generated.Contracts.ContractCallResult> _handle;").AppendLine();
             sb.Append("    public ").Append(className).Append("(System.Func<global::Poly.Generated.Contracts.EventEnvelope<").Append(payload)
@@ -370,7 +450,7 @@ public static class WorkspaceCSharpGenerator {
             var payload = group.Key.PayloadType;
             var dispatcherName = $"{Escape(group.Key.OwnerName)}{Escape(group.Key.Name)}EventDispatcher";
             var handlers = group.ToList();
-            sb.Append("public sealed class ").Append(dispatcherName).AppendLine(" {");
+            sb.Append("public sealed partial class ").Append(dispatcherName).AppendLine(" {");
             foreach (var item in handlers) {
                 var handlerProperty = $"{Escape(item.Consumer.Domain.Name)}{Escape(item.Binding.Name)}Handler";
                 sb.Append("    public global::Poly.Generated.Contracts.IEventContractHandler<").Append(payload)
@@ -404,6 +484,301 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("}");
             sb.AppendLine();
         }
+    }
+
+    private static void EmitHostIntegration(
+        StringBuilder sb,
+        IReadOnlyList<DomainEntry> domains,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        sb.AppendLine("// <auto-generated/>");
+        sb.AppendLine();
+        sb.AppendLine("#nullable enable");
+        sb.AppendLine();
+        sb.AppendLine("using System;");
+        sb.AppendLine();
+        sb.AppendLine("namespace Poly.Generated.Host;");
+        sb.AppendLine();
+        EmitContractResultsHelper(sb);
+        sb.AppendLine();
+
+        foreach (var entry in domains) {
+            var domain = entry.Domain;
+            foreach (var contract in domain.ImportedContracts.OrderBy(c => c.Name, StringComparer.Ordinal)) {
+                if (!surfaces.TryGetValue(contract.Name, out var ownerSurface))
+                    continue;
+                var operations = ownerSurface.Endpoints
+                    .Where(endpoint => endpoint.Kind == ContractEndpointKind.Operation)
+                    .OrderBy(endpoint => endpoint.Name, StringComparer.Ordinal)
+                    .ToList();
+                if (operations.Count == 0)
+                    continue;
+                var className = $"{Escape(domain.Name)}{Escape(OwnerNamespace(contract.Name))}OperationAdapter";
+                EmitOperationAdapterTargetConstructors(sb, entry, contract, operations, className);
+            }
+        }
+
+        // Provider implementations of each exported operation contract: each method invokes
+        // the real provider-domain entity action through its public API. A request resolver
+        // selects the target instance by key per call; Target remains the single-instance shortcut.
+        foreach (var entry in domains) {
+            var surface = surfaces.Values.FirstOrDefault(candidate =>
+                string.Equals(candidate.SourceIdentifier, entry.Domain.Name, StringComparison.Ordinal)
+                && candidate.Endpoints.Any(endpoint => endpoint.Kind == ContractEndpointKind.Operation));
+            if (surface is null)
+                continue;
+            var operations = surface.Endpoints
+                .Where(endpoint => endpoint.Kind == ContractEndpointKind.Operation)
+                .OrderBy(endpoint => endpoint.Name, StringComparer.Ordinal)
+                .ToList();
+            var owner = OwnerNamespace(surface.Name);
+            var className = $"{Escape(owner)}ContractOperations";
+            sb.Append("public sealed class ").Append(className)
+                .Append(" : global::Poly.Generated.").Append(owner).Append(".I").Append(Escape(owner))
+                .AppendLine("Operations {");
+            foreach (var endpoint in operations) {
+                var payload = MapType(endpoint.PayloadType.TypeName, surface.Name);
+                var methodName = MethodName(endpoint.Name);
+                var targetField = $"{methodName}Target";
+                var resolverField = $"{methodName}TargetResolver";
+                var targetEntity = entry.Domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, endpoint.TargetEntity, StringComparison.Ordinal));
+                if (targetEntity is not null) {
+                    var targetType = $"global::{Escape(entry.Domain.Name)}.{Escape(targetEntity.Name)}";
+                    sb.Append("    public ").Append(targetType).Append("? ").Append(targetField).AppendLine(" { get; init; }");
+                    sb.Append("    public System.Func<").Append(payload).Append(", ").Append(targetType)
+                        .Append("?>? ").Append(resolverField).AppendLine(" { get; init; }");
+                }
+                sb.Append("    public global::Poly.Generated.Contracts.ContractCallResult ")
+                    .Append(methodName).Append('(').Append(payload).AppendLine(" request) {");
+                if (targetEntity is null) {
+                    sb.Append("        return global::Poly.Generated.Contracts.ContractCallResult.Failure(\"No target entity for ")
+                        .Append(surface.Name).Append('.').Append(endpoint.Name).AppendLine("\", \"MissingTarget\");");
+                }
+                else {
+                    var actionName = endpoint.SourceName ?? endpoint.Name;
+                    sb.Append("        var target = ").Append(resolverField).Append(" is { } resolve ? resolve(request) : ")
+                        .Append(targetField).AppendLine(";");
+                    sb.AppendLine("        if (target is null) {");
+                    sb.Append("            return global::Poly.Generated.Contracts.ContractCallResult.Failure(\"No target registered for ")
+                        .Append(surface.Name).Append('.').Append(endpoint.Name).AppendLine("\", \"MissingTarget\");");
+                    sb.AppendLine("        }");
+                    sb.Append("        return WorkspaceContractResults.FromDomainResult(target.")
+                        .Append(Escape(actionName)).AppendLine("(request));");
+                }
+                sb.AppendLine("    }");
+            }
+            sb.AppendLine("}");
+            sb.AppendLine();
+        }
+
+        var eventBindings = BuildEventBindings(domains, surfaces);
+        foreach (var item in eventBindings) {
+            var payload = item.PayloadType;
+            var className = $"{Escape(item.Consumer.Domain.Name)}{Escape(item.Binding.Name)}EventHandler";
+            var domainInterface = $"global::{Escape(item.ProducerNamespace)}.I{Escape(item.Endpoint.Name)}Handler";
+            sb.Append("public sealed partial class ").Append(className)
+                .Append(" : ").AppendLine(domainInterface).AppendLine(" {");
+            EmitEventHandlerTargetConstructor(sb, item, className);
+            EmitEventHandlerDomainHandle(sb, item, payload, "Handle(envelope)");
+            sb.AppendLine("}");
+            sb.AppendLine();
+        }
+
+        foreach (var group in eventBindings
+            .GroupBy(item => (item.OwnerName, item.Endpoint.Name, item.PayloadType))
+            .OrderBy(group => group.Key.OwnerName, StringComparer.Ordinal)
+            .ThenBy(group => group.Key.Name, StringComparer.Ordinal)) {
+            var payload = group.Key.PayloadType;
+            var dispatcherName = $"{Escape(group.Key.OwnerName)}{Escape(group.Key.Name)}EventDispatcher";
+            var first = group.First();
+            var ownerInterface = $"global::{Escape(first.ProducerNamespace)}.I{Escape(first.Endpoint.Name)}Handler";
+            sb.Append("public sealed partial class ").Append(dispatcherName)
+                .Append(" : ").AppendLine(ownerInterface).AppendLine(" {");
+            EmitEventHandlerDomainHandle(sb, first, payload, "Dispatch(envelope)");
+            if (first.Endpoint.ObservableEntity is { Length: > 0 } entityName) {
+                sb.Append("    public void AttachTo(global::").Append(Escape(first.ProducerNamespace)).Append('.')
+                    .Append(Escape(entityName)).AppendLine(" target) {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(target);");
+                sb.Append("        target.").Append(Escape(first.Endpoint.Name)).AppendLine("Handler = this;");
+                sb.AppendLine("    }");
+            }
+            sb.AppendLine("}");
+            sb.AppendLine();
+        }
+    }
+
+    private static List<EventBindingEntry> BuildEventBindings(
+        IReadOnlyList<DomainEntry> domains,
+        IReadOnlyDictionary<string, ImportedContract> surfaces) {
+        var eventBindings = new List<EventBindingEntry>();
+        foreach (var entry in domains) {
+            var domain = entry.Domain;
+            foreach (var binding in domain.ContractBindings) {
+                var contract = domain.ImportedContracts.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
+                if (contract is null || !surfaces.TryGetValue(contract.Name, out var ownerSurface))
+                    continue;
+                var endpoint = ownerSurface.Endpoints.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, binding.EndpointName, StringComparison.Ordinal)
+                    || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal));
+                if (endpoint is null || endpoint.Kind != ContractEndpointKind.Event)
+                    continue;
+                var producer = domains.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Domain.Name, ownerSurface.SourceIdentifier, StringComparison.Ordinal))
+                    ?? entry;
+                var payload = MapType(endpoint.PayloadType.TypeName, contract.Name);
+                var payloadValue = ownerSurface.Types.FirstOrDefault(type =>
+                    string.Equals(type.Name, endpoint.PayloadType.TypeName, StringComparison.Ordinal));
+                var payloadProperties = payloadValue is null
+                    ? []
+                    : payloadValue.Properties
+                        .Select(property => (property.Name, property.Type.TypeName))
+                        .ToList();
+                eventBindings.Add(new EventBindingEntry(
+                    entry, binding, OwnerNamespace(contract.Name), endpoint, payload,
+                    producer.Domain.Name, producer.Id, payloadProperties));
+            }
+        }
+        return eventBindings;
+    }
+
+    private static void EmitContractResultsHelper(StringBuilder sb) {
+        sb.AppendLine("internal static class WorkspaceContractResults {");
+        sb.AppendLine("    public static global::Poly.Generated.Contracts.ContractCallResult FromDomainResult(global::Poly.Runtime.IDomainResult result) {");
+        sb.AppendLine("        ArgumentNullException.ThrowIfNull(result);");
+        sb.AppendLine("        return result.IsSuccess");
+        sb.AppendLine("            ? global::Poly.Generated.Contracts.ContractCallResult.Success()");
+        sb.AppendLine("            : global::Poly.Generated.Contracts.ContractCallResult.Failure(");
+        sb.AppendLine("                result.ErrorMessage ?? result.Error?.Message ?? \"Domain operation failed.\",");
+        sb.AppendLine("                result.Error?.Kind.ToString(), result.Error?.ElementPath, result.Error?.Guard);");
+        sb.AppendLine("    }");
+        sb.AppendLine();
+        sb.AppendLine("    public static global::Poly.Runtime.DomainResult ToDomainResult(global::Poly.Generated.Contracts.ContractCallResult result) {");
+        sb.AppendLine("        ArgumentNullException.ThrowIfNull(result);");
+        sb.AppendLine("        if (result.Succeeded)");
+        sb.AppendLine("            return global::Poly.Runtime.DomainResult.Success();");
+        sb.AppendLine("        // Unknown contract failure kinds (for example transport MissingHandler) fall back to Constraint.");
+        sb.AppendLine("        var kind = global::System.Enum.TryParse<global::Poly.Runtime.DomainFailureKind>(result.ErrorKind, ignoreCase: false, out var parsed)");
+        sb.AppendLine("            ? parsed : global::Poly.Runtime.DomainFailureKind.Constraint;");
+        sb.AppendLine("        var message = result.ErrorMessage ?? \"Contract operation failed.\";");
+        sb.AppendLine("        var error = kind switch {");
+        foreach (var kind in Enum.GetValues<Poly.DomainModeling.Lowering.FailureKind>()) {
+            var name = kind.ToString();
+            sb.Append("            global::Poly.Runtime.DomainFailureKind.").Append(name)
+                .Append(" => global::Poly.Runtime.DomainFailure.").Append(name)
+                .AppendLine("(message, result.ElementPath, result.Guard),");
+        }
+        sb.AppendLine("            _ => global::Poly.Runtime.DomainFailure.Constraint(message, result.ElementPath, result.Guard),");
+        sb.AppendLine("        };");
+        sb.AppendLine("        return global::Poly.Runtime.DomainResult.Failure(error);");
+        sb.AppendLine("    }");
+        sb.AppendLine("}");
+    }
+
+    private static void EmitOperationAdapterTargetConstructors(
+        StringBuilder sb,
+        DomainEntry consumer,
+        ImportedContract contract,
+        IReadOnlyList<ContractEndpoint> operations,
+        string className) {
+        var bound = new List<(string Entity, string Action, string Endpoint)>();
+        foreach (var binding in consumer.Domain.ContractBindings) {
+            if (!string.Equals(binding.ContractName, contract.Name, StringComparison.Ordinal))
+                continue;
+            var endpoint = operations.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, binding.EndpointName, StringComparison.Ordinal)
+                || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal));
+            if (endpoint is null)
+                continue;
+            var target = FindAction(consumer.Domain, binding.ActionName);
+            if (target is null || target.Value.Action.Parameters.Count != 1)
+                continue;
+            var parameterType = target.Value.Action.Parameters[0].Type.TypeName;
+            if (!string.Equals(parameterType, endpoint.PayloadType.TypeName, StringComparison.Ordinal))
+                continue;
+            bound.Add((target.Value.Entity.Name, target.Value.Action.Name, endpoint.Name));
+        }
+        if (bound.Count == 0)
+            return;
+        sb.Append("public sealed partial class ").Append(className).AppendLine(" {");
+        sb.Append("    public ").Append(className).AppendLine("() { }");
+        foreach (var group in bound.GroupBy(item => item.Entity, StringComparer.Ordinal)) {
+            var items = group.DistinctBy(item => (item.Endpoint, item.Action)).ToList();
+            sb.Append("    public ").Append(className).Append("(global::").Append(Escape(consumer.Domain.Name)).Append('.')
+                .Append(Escape(group.Key)).AppendLine(" target) {");
+            sb.AppendLine("        ArgumentNullException.ThrowIfNull(target);");
+            foreach (var item in items) {
+                sb.Append("        ").Append(MethodName(item.Endpoint))
+                    .Append("Handler = request => WorkspaceContractResults.FromDomainResult(target.")
+                    .Append(Escape(item.Action)).AppendLine("(request));");
+            }
+            sb.AppendLine("    }");
+        }
+        sb.AppendLine("}");
+        sb.AppendLine();
+    }
+
+    private static void EmitEventHandlerTargetConstructor(
+        StringBuilder sb, EventBindingEntry item, string className) {
+        var target = FindAction(item.Consumer.Domain, item.Binding.ActionName);
+        if (target is null || target.Value.Action.Parameters.Count != 1)
+            return;
+        var parameterType = target.Value.Action.Parameters[0].Type.TypeName;
+        if (!string.Equals(parameterType, item.Endpoint.PayloadType.TypeName, StringComparison.Ordinal))
+            return;
+        sb.Append("    public ").Append(className).Append("(global::").Append(Escape(item.Consumer.Domain.Name)).Append('.')
+            .Append(Escape(target.Value.Entity.Name)).AppendLine(" target) {");
+        sb.AppendLine("        ArgumentNullException.ThrowIfNull(target);");
+        sb.Append("        _handle = envelope => WorkspaceContractResults.FromDomainResult(target.")
+            .Append(Escape(target.Value.Action.Name)).AppendLine("(envelope.Payload));");
+        sb.AppendLine("    }");
+    }
+
+    private static void EmitEventHandlerDomainHandle(
+        StringBuilder sb, EventBindingEntry item, string payload, string dispatchCall) {
+        var parameters = item.PayloadProperties
+            .Select(property => (property.Name, Type: MapType(property.TypeName, item.OwnerName)))
+            .ToList();
+        sb.Append("    public global::Poly.Runtime.DomainResult Handle(");
+        sb.Append(string.Join(", ", parameters.Select(parameter =>
+            parameter.Type + " " + Escape(parameter.Name))));
+        sb.AppendLine(") {");
+        sb.Append("        var payload = new ").Append(payload);
+        if (parameters.Count == 0) {
+            sb.AppendLine("();");
+        }
+        else {
+            sb.AppendLine(" {");
+            foreach (var parameter in parameters)
+                sb.Append("            ").Append(Escape(parameter.Name)).Append(" = ")
+                    .Append(Escape(parameter.Name)).AppendLine(",");
+            sb.AppendLine("        };");
+        }
+        sb.Append("        var envelope = new global::Poly.Generated.Contracts.EventEnvelope<").Append(payload)
+            .AppendLine(">(");
+        sb.AppendLine("            global::System.Guid.NewGuid().ToString(\"N\"),");
+        sb.Append("            \"").Append(item.ProducerDomainId).AppendLine("\",");
+        sb.Append("            \"").Append(item.Endpoint.Name).AppendLine("\",");
+        sb.AppendLine("            global::System.Guid.NewGuid().ToString(\"N\"),");
+        sb.AppendLine("            payload);");
+        sb.Append("        return WorkspaceContractResults.ToDomainResult(").Append(dispatchCall).AppendLine(");");
+        sb.AppendLine("    }");
+    }
+
+    private static (Entity Entity, Poly.DomainModeling.Ontology.Action Action)? FindAction(Domain domain, string actionName) {
+        foreach (var entity in domain.Types.OfType<Entity>().OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+            var action = entity.Actions.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, actionName, StringComparison.Ordinal));
+            if (action is not null)
+                return (entity, action);
+            foreach (var stage in entity.Stages) {
+                action = stage.Actions.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, actionName, StringComparison.Ordinal));
+                if (action is not null)
+                    return (entity, action);
+            }
+        }
+        return null;
     }
 
     private static string MapType(string typeName, string owner) => typeName switch {

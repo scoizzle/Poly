@@ -49,7 +49,11 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(File.Exists(Path.Combine(output, "Billing", "Ledger.cs"))).IsTrue();
         await Assert.That(File.Exists(Path.Combine(output, "Mcp", "Meter.cs"))).IsTrue();
         await Assert.That(await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "Poly.Types.cs")))
-            .Contains("ChargeRequest");
+            .DoesNotContain("record ChargeRequest");
+        await Assert.That(await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "GlobalUsings.cs")))
+            .Contains("ChargeRequest = global::Poly.Generated.Billing.ChargeRequest");
+        await Assert.That(await File.ReadAllTextAsync(Path.Combine(output, "Contracts", "Billing.cs")))
+            .Contains("public sealed record ChargeRequest");
     }
 
     [Test]
@@ -97,8 +101,14 @@ public class PolyWorkspaceProcessTests {
 
         await EmittedProjectTests.SdkBuild(Path.Combine(output, "Mcp"));
         var types = await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "Poly.Types.cs"));
-        await Assert.That(types).Contains("public enum Meter");
-        await Assert.That(types).Contains("public record EntitlementRef");
+        await Assert.That(types).DoesNotContain("public enum Meter");
+        await Assert.That(types).DoesNotContain("public record EntitlementRef");
+        var aliases = await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "GlobalUsings.cs"));
+        await Assert.That(aliases).Contains("Meter = global::Poly.Generated.Billing.Meter");
+        await Assert.That(aliases).Contains("EntitlementRef = global::Poly.Generated.Billing.EntitlementRef");
+        var contract = await File.ReadAllTextAsync(Path.Combine(output, "Contracts", "Billing.cs"));
+        await Assert.That(contract).Contains("public enum Meter");
+        await Assert.That(contract).Contains("public sealed record EntitlementRef");
     }
 
     [Test]
@@ -364,6 +374,134 @@ public class PolyWorkspaceProcessTests {
             }
             """);
 
+        var run = await PolyProcess.RunAsync(new ChildSpec("run",
+            ["--project", Path.Combine(harness, "Harness.csproj"), "-nodeReuse:false", "--property:UseSharedCompilation=false"]) {
+            Env = PolyProcess.Children.Env(null),
+            Timeout = TimeSpan.FromMinutes(4),
+        });
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
+        await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task Build_DirectoryWorkspace_SingleRuntime_TypedHostOperationsAndEvents_FromExternalCaller() {
+        var directory = HostingTestSupport.TempDir();
+        await File.WriteAllTextAsync(Path.Combine(directory, "authoring.poly"),
+            V13Authoring.Replace("domain Authoring\n", "domain Authoring\nuses sqlite\n"));
+        await File.WriteAllTextAsync(Path.Combine(directory, "realtime.poly"), V13Realtime);
+        await File.WriteAllTextAsync(Path.Combine(directory, "billing.poly"), V13Billing);
+        await File.WriteAllTextAsync(Path.Combine(directory, "mcp.poly"), V13Mcp);
+        var output = Path.Combine(directory, "out");
+
+        var build = await Poly("build", directory, "--out", output);
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+
+        // #1547: exactly one shared runtime project/source, referenced by every generated project.
+        await Assert.That(File.Exists(Path.Combine(output, "Poly.Runtime", "Poly.Runtime.csproj"))).IsTrue();
+        await Assert.That(File.Exists(Path.Combine(output, "Poly.Runtime", "Poly.Runtime.cs"))).IsTrue();
+        foreach (var domain in new[] { "Authoring", "Realtime", "Billing", "Mcp" }) {
+            var project = await File.ReadAllTextAsync(Path.Combine(output, domain, $"{domain}.csproj"));
+            await Assert.That(project).Contains("../Poly.Runtime/Poly.Runtime.csproj");
+            await Assert.That(project).Contains("../Contracts/Contracts.csproj");
+            await Assert.That(File.Exists(Path.Combine(output, domain, "Poly.Runtime.cs"))).IsFalse();
+        }
+
+        // #1545/#1547: the whole PolyWorkspace.slnx builds with warnings as errors and no CS0433.
+        var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
+            [output, "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            Env = PolyProcess.Children.Env(null),
+            Timeout = TimeSpan.FromMinutes(4),
+        });
+        await Assert.That(solutionBuild.ExitCode).IsEqualTo(0).Because(solutionBuild.Stdout + solutionBuild.Stderr);
+        await Assert.That(solutionBuild.Stdout + solutionBuild.Stderr).DoesNotContain("CS0433");
+
+        // #1546/#1545: an external host referencing only Host creates entities, runs a typed
+        // provider operation through Contracts, invokes a bound consumer action through Host,
+        // and propagates a producer action's contract event synchronously to the consumer entity.
+        var harness = Path.Combine(directory, "Harness");
+        Directory.CreateDirectory(harness);
+        await File.WriteAllTextAsync(Path.Combine(harness, "Harness.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>disable</ImplicitUsings>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../out/Host/Host.csproj" />
+              </ItemGroup>
+            </Project>
+            """);
+        await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), """
+            using System;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Authoring;
+            using Poly.Generated.Billing;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+            using Authoring;
+            using Billing;
+            using Mcp;
+            using Realtime;
+
+            internal static class Program {
+                private static int Main() {
+                    // #1547: a caller seeing only Host resolves one Poly.Runtime type family.
+                    if (!DomainResult.Success().IsSuccess) return 1;
+
+                    // #1546: factories, entities, actions and DbContexts are public, and the event
+                    // hook property does not leak into the EF model.
+                    if (!typeof(AuthoringDbContext).IsPublic) return 2;
+                    using (var context = new AuthoringDbContext(
+                        new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite("Data Source=:memory:").Options)) {
+                        if (context.Model.FindEntityType(typeof(Proposal)) is null) return 13;
+                    }
+                    var proposal = Proposal.Create("p1");
+                    if (!proposal.IsSuccess) return 3;
+                    var feed = DocumentFeed.Create("f1", 0);
+                    if (!feed.IsSuccess) return 4;
+
+                    // #1545: producer event -> generated dispatcher -> bound consumer handler action.
+                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
+                        RealtimeObserveProposalAcceptedHandler =
+                            new RealtimeObserveProposalAcceptedEventHandler(feed.Value!),
+                    };
+                    dispatcher.AttachTo(proposal.Value!);
+                    var accepted = proposal.Value!.Accept(new ProposalAcceptedPayload {
+                        documentId = "doc_1",
+                        revision = 42,
+                    });
+                    if (!accepted.IsSuccess) return 5;
+                    if (feed.Value!.Revision != 7) return 6;
+
+                    // #1545: typed provider operation through Contracts and bound consumer action via Host.
+                    var entitlement = Entitlement.Create("e1", 10);
+                    if (!entitlement.IsSuccess) return 7;
+                    var quota = Quota.Create("q1", 0);
+                    if (!quota.IsSuccess) return 8;
+                    var request = new UsageCharge { Meter = Meter.Documents, Quantity = 3 };
+                    var provider = new BillingContractOperations { ViewTargetResolver = _ => entitlement.Value };
+                    if (!provider.View(request).Succeeded) return 9;
+                    var missingProvider = new BillingContractOperations {
+                        ViewTarget = entitlement.Value!,
+                        ViewTargetResolver = _ => null,
+                    };
+                    var missingTarget = missingProvider.View(request);
+                    if (missingTarget.Succeeded || missingTarget.ErrorKind != "MissingTarget") return 14;
+                    var consumer = new McpBillingOperationAdapter(quota.Value!);
+                    if (!consumer.View(request).Succeeded) return 10;
+                    if (quota.Value!.LastLimit != 5) return 11;
+
+                    // Required enum field is nullable on the contract type too, so omission fails closed.
+                    var missingMeter = consumer.View(new UsageCharge { Quantity = 1 });
+                    if (missingMeter.Succeeded) return 12;
+                    Console.WriteLine("ok");
+                    return 0;
+                }
+            }
+            """);
         var run = await PolyProcess.RunAsync(new ChildSpec("run",
             ["--project", Path.Combine(harness, "Harness.csproj"), "-nodeReuse:false", "--property:UseSharedCompilation=false"]) {
             Env = PolyProcess.Children.Env(null),

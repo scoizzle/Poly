@@ -64,7 +64,7 @@ public sealed class GeneratedCSharpQualityTests {
         // The check is reachable: "" passes the null guard and fails the length bound.
         var empty = ExportedCSharp.InvokeCreate(type, ("title", ""), ("body", "b"));
         await Assert.That(IsSuccess(empty)).IsFalse();
-        await Assert.That(ErrorMessage(empty)).Contains("'Title' must be at least 1 characters.");
+        await Assert.That(ErrorMessage(empty)).Contains("'Title' must be at least 1 character.");
         var filled = ExportedCSharp.InvokeCreate(type, ("title", "t"), ("body", "b"));
         await Assert.That(IsSuccess(filled)).IsTrue();
     }

@@ -165,7 +165,7 @@ public sealed class WorkspaceCodegenIntegrationTests {
         await Assert.That(integration).Contains("global::Billing.Entitlement target)");
         await Assert.That(integration).DoesNotContain("global::Mcp.Quota target)");
         await Assert.That(integration).Contains("public RealtimeObserveProposalAcceptedEventHandler(global::Realtime.DocumentFeed target)");
-        await Assert.That(integration).Contains("public void AttachTo(global::Authoring.Proposal target)");
+        await Assert.That(integration).DoesNotContain("AttachTo(");
         await Assert.That(integration).Contains("global::Authoring.IProposalAcceptedHandler");
         await Assert.That(integration).Contains("Handle(string documentId, long revision)");
 
@@ -173,7 +173,8 @@ public sealed class WorkspaceCodegenIntegrationTests {
         await Assert.That(authoring.Files.Single(file => file.FileName == "Poly.Types.cs").Source)
             .Contains("public interface IProposalAcceptedHandler");
         var proposal = authoring.Files.Single(file => file.FileName == "Proposal.cs").Source;
-        await Assert.That(proposal).Contains("public IProposalAcceptedHandler? ProposalAcceptedHandler { get; set; }");
+        await Assert.That(proposal).DoesNotContain("ProposalAcceptedHandler { get; set; }");
+        await Assert.That(proposal).Contains("IProposalAcceptedHandler? proposalAcceptedHandler");
         await Assert.That(proposal).Contains("__handler0.Handle(request.DocumentId, request.Revision)");
     }
 

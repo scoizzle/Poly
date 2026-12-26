@@ -21,6 +21,7 @@ internal static class ConstraintCompilation {
         AnalysisResult analysis,
         IReadOnlyList<IConstraintCompiler> compilers) {
         var contributions = Compile(module, domain, analysis, compilers);
+        contributions.AddRange(DomainModuleLowering.WorkspaceContractContributions(module, domain));
         var applied = contributions.Count == 0
             ? new ContributedMethods.AppliedModule(module, [])
             : ContributedMethods.Apply(module, contributions);

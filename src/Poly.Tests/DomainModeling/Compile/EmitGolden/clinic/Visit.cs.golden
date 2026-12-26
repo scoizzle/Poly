@@ -107,13 +107,13 @@ internal class Visit : IActionScoped
         this.State = VisitState.CheckedIn;
         return DomainResult.Success();
     }
-    internal static DomainResult<Visit> Create(string? reason = default, VisitState? state = default, Clinic.Patient? patient = default, Doctor? primaryDoctor = default)
+    internal static DomainResult<Visit> Create(string reason, Clinic.Patient patient, Doctor primaryDoctor, VisitState? state = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Visit.__BodyOfCreate(reason, state, patient, primaryDoctor);
+            var __result = Visit.__BodyOfCreate(reason, patient, primaryDoctor, state);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -130,7 +130,7 @@ internal class Visit : IActionScoped
             }
         }
     }
-    private static DomainResult<Visit> __BodyOfCreate(string? reason, VisitState? state, Clinic.Patient? patient, Doctor? primaryDoctor)
+    private static DomainResult<Visit> __BodyOfCreate(string reason, Clinic.Patient patient, Doctor primaryDoctor, VisitState? state)
     {
         if (reason == null)
         {

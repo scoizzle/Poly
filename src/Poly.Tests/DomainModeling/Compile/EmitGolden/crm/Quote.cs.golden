@@ -45,7 +45,7 @@ internal class Quote : IActionScoped
         ActionScope.Touch(this);
         this.Opportunity = child;
     }
-    internal DomainResult<QuoteLine> CreateLines(long? qty = default, decimal? unitPrice = default, Product? product = default)
+    internal DomainResult<QuoteLine> CreateLines(long? qty, decimal? unitPrice, Product product)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -69,7 +69,7 @@ internal class Quote : IActionScoped
             }
         }
     }
-    private DomainResult<QuoteLine> __BodyOfCreateLines(long? qty, decimal? unitPrice, Product? product)
+    private DomainResult<QuoteLine> __BodyOfCreateLines(long? qty, decimal? unitPrice, Product product)
     {
         var __quoteLineResult = QuoteLine.Create(qty, unitPrice, product, this);
         if (!__quoteLineResult.IsSuccess)
@@ -112,6 +112,10 @@ internal class Quote : IActionScoped
     }
     private DomainResult<QuoteLine> __BodyOfAddLine(Product sku, long qty)
     {
+        if (sku == null)
+        {
+            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'sku' is required.", "Quote.AddLine"));
+        }
         ActionScope.RequireVersion(this);
         if (this.CurrentStage != QuoteStage.Draft)
         {
@@ -249,7 +253,7 @@ internal class Quote : IActionScoped
         this.CurrentStage = QuoteStage.Rejected;
         return DomainResult.Success();
     }
-    internal static DomainResult<Quote> Create(string? title = default, decimal? amount = default, Crm.Opportunity? opportunity = default)
+    internal static DomainResult<Quote> Create(string title, decimal? amount, Crm.Opportunity opportunity)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -272,7 +276,7 @@ internal class Quote : IActionScoped
             }
         }
     }
-    private static DomainResult<Quote> __BodyOfCreate(string? title, decimal? amount, Crm.Opportunity? opportunity)
+    private static DomainResult<Quote> __BodyOfCreate(string title, decimal? amount, Crm.Opportunity opportunity)
     {
         if (title == null)
         {
@@ -302,7 +306,7 @@ internal class Quote : IActionScoped
         opportunity.AttachQuotes(__created);
         return DomainResult<Quote>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __QuoteSnapshotState(this.Title, this.Amount, this.Opportunity, this.CurrentStage, new List<QuoteLine>(this._lines));
+    object IActionScoped.__Snapshot() => new __QuoteSnapshotState(this.Title, this.Amount, this.Opportunity, this.CurrentStage, this._lines.Count);
     void IActionScoped.__Restore(object state)
     {
         __QuoteSnapshotState __state = (__QuoteSnapshotState)state;
@@ -310,9 +314,11 @@ internal class Quote : IActionScoped
         this.Amount = __state.Slot1;
         this.Opportunity = __state.Slot2;
         this.CurrentStage = __state.Slot3;
-        this._lines.Clear();
-        this._lines.AddRange(__state.Slot4);
+        if (this._lines.Count > __state.Slot4)
+        {
+            this._lines.RemoveRange(__state.Slot4, this._lines.Count - __state.Slot4);
+        }
     }
-    private sealed record __QuoteSnapshotState(string Slot0, decimal Slot1, Crm.Opportunity Slot2, QuoteStage Slot3, List<QuoteLine> Slot4);
+    private sealed record __QuoteSnapshotState(string Slot0, decimal Slot1, Crm.Opportunity Slot2, QuoteStage Slot3, int Slot4);
 
 }

@@ -34,7 +34,7 @@ internal class Campaign : IActionScoped
         get => this._membersView;
     }
     public CampaignStage CurrentStage { get; private set; }
-    internal DomainResult<CampaignMember> CreateMembers(Contact? contact = default)
+    internal DomainResult<CampaignMember> CreateMembers(Contact contact)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -58,7 +58,7 @@ internal class Campaign : IActionScoped
             }
         }
     }
-    private DomainResult<CampaignMember> __BodyOfCreateMembers(Contact? contact)
+    private DomainResult<CampaignMember> __BodyOfCreateMembers(Contact contact)
     {
         var __campaignMemberResult = CampaignMember.Create(contact, this);
         if (!__campaignMemberResult.IsSuccess)
@@ -148,7 +148,7 @@ internal class Campaign : IActionScoped
         this.CurrentStage = CampaignStage.Ended;
         return DomainResult.Success();
     }
-    internal static DomainResult<Campaign> Create(string? name = default)
+    internal static DomainResult<Campaign> Create(string name)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -171,7 +171,7 @@ internal class Campaign : IActionScoped
             }
         }
     }
-    private static DomainResult<Campaign> __BodyOfCreate(string? name)
+    private static DomainResult<Campaign> __BodyOfCreate(string name)
     {
         if (name == null)
         {
@@ -182,15 +182,17 @@ internal class Campaign : IActionScoped
         ActionScope.Create(__created, "Campaign");
         return DomainResult<Campaign>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __CampaignSnapshotState(this.Name, this.CurrentStage, new List<CampaignMember>(this._members));
+    object IActionScoped.__Snapshot() => new __CampaignSnapshotState(this.Name, this.CurrentStage, this._members.Count);
     void IActionScoped.__Restore(object state)
     {
         __CampaignSnapshotState __state = (__CampaignSnapshotState)state;
         this.Name = __state.Slot0;
         this.CurrentStage = __state.Slot1;
-        this._members.Clear();
-        this._members.AddRange(__state.Slot2);
+        if (this._members.Count > __state.Slot2)
+        {
+            this._members.RemoveRange(__state.Slot2, this._members.Count - __state.Slot2);
+        }
     }
-    private sealed record __CampaignSnapshotState(string Slot0, CampaignStage Slot1, List<CampaignMember> Slot2);
+    private sealed record __CampaignSnapshotState(string Slot0, CampaignStage Slot1, int Slot2);
 
 }

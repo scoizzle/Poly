@@ -75,7 +75,7 @@ internal class Patient : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Patient> Create(string? name = default)
+    internal static DomainResult<Patient> Create(string name)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -98,7 +98,7 @@ internal class Patient : IActionScoped
             }
         }
     }
-    private static DomainResult<Patient> __BodyOfCreate(string? name)
+    private static DomainResult<Patient> __BodyOfCreate(string name)
     {
         if (name == null)
         {
@@ -109,14 +109,16 @@ internal class Patient : IActionScoped
         ActionScope.Create(__created, "Patient");
         return DomainResult<Patient>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __PatientSnapshotState(this.Name, new List<Visit>(this._visits));
+    object IActionScoped.__Snapshot() => new __PatientSnapshotState(this.Name, this._visits.Count);
     void IActionScoped.__Restore(object state)
     {
         __PatientSnapshotState __state = (__PatientSnapshotState)state;
         this.Name = __state.Slot0;
-        this._visits.Clear();
-        this._visits.AddRange(__state.Slot1);
+        if (this._visits.Count > __state.Slot1)
+        {
+            this._visits.RemoveRange(__state.Slot1, this._visits.Count - __state.Slot1);
+        }
     }
-    private sealed record __PatientSnapshotState(string Slot0, List<Visit> Slot1);
+    private sealed record __PatientSnapshotState(string Slot0, int Slot1);
 
 }

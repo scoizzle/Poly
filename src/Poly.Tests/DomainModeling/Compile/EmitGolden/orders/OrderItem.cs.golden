@@ -23,7 +23,7 @@ internal class OrderItem : IActionScoped
         ActionScope.Touch(this);
         this.Order = child;
     }
-    internal static DomainResult<OrderItem> Create(string? sku = default, long? qty = default, Logistics.Order? order = default)
+    internal static DomainResult<OrderItem> Create(string sku, long? qty, Logistics.Order order)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -46,7 +46,7 @@ internal class OrderItem : IActionScoped
             }
         }
     }
-    private static DomainResult<OrderItem> __BodyOfCreate(string? sku, long? qty, Logistics.Order? order)
+    private static DomainResult<OrderItem> __BodyOfCreate(string sku, long? qty, Logistics.Order order)
     {
         if (sku == null)
         {

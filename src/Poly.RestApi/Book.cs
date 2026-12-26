@@ -23,7 +23,7 @@ internal class Book : IActionScoped
     public string ISBN { get; private set; } = default!;
     public long Pages { get; private set; }
     public Library.Genre Genre { get; private set; }
-    internal static DomainResult<Book> Create(IStoragePort db, string? title = default, string? author = default, string? isbn = default, long? pages = default, Library.Genre? genre = default)
+    internal static DomainResult<Book> Create(string title, string author, string isbn, long? pages, Library.Genre? genre, IStoragePort db)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -46,7 +46,7 @@ internal class Book : IActionScoped
             }
         }
     }
-    private static DomainResult<Book> __BodyOfCreate(string? title, string? author, string? isbn, long? pages, Library.Genre? genre, IStoragePort db)
+    private static DomainResult<Book> __BodyOfCreate(string title, string author, string isbn, long? pages, Library.Genre? genre, IStoragePort db)
     {
         if (title == null)
         {

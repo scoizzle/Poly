@@ -30,7 +30,7 @@ internal class QuoteLine : IActionScoped
         ActionScope.Touch(this);
         this.Quote = child;
     }
-    internal static DomainResult<QuoteLine> Create(long? qty = default, decimal? unitPrice = default, Crm.Product? product = default, Crm.Quote? quote = default)
+    internal static DomainResult<QuoteLine> Create(long? qty, decimal? unitPrice, Crm.Product product, Crm.Quote quote)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -53,7 +53,7 @@ internal class QuoteLine : IActionScoped
             }
         }
     }
-    private static DomainResult<QuoteLine> __BodyOfCreate(long? qty, decimal? unitPrice, Crm.Product? product, Crm.Quote? quote)
+    private static DomainResult<QuoteLine> __BodyOfCreate(long? qty, decimal? unitPrice, Crm.Product product, Crm.Quote quote)
     {
         if (qty == null)
         {

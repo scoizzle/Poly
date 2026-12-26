@@ -1,4 +1,6 @@
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Meaning;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.Interpretation;
@@ -12,8 +14,8 @@ using ValueType = Poly.DomainModeling.Ontology.ValueType;
 namespace Poly.DomainModeling.Lowering;
 
 // Contract events in a generated workspace domain project: each exported event gets a typed
-// handler interface and a hook property on the producing entity, and the producing action
-// dispatches the payload through that hook inside its action scope before it commits.
+// handler interface and a handler parameter threaded into the producing action, which dispatches
+// the payload through that parameter inside its action scope before it commits.
 public sealed partial class DomainModuleLowering {
     private sealed record ContractEventHook(
         ContractEventDeclaration Declaration,
@@ -21,6 +23,10 @@ public sealed partial class DomainModuleLowering {
         ContractEventObservableKind Kind,
         string HandlerInterface,
         string HandlerProperty);
+
+    private static string EventHandlerParameterName(string handlerProperty, IReadOnlySet<string> reserved) =>
+        WorkspaceOperationPorts.UniqueParameterName(
+            DomainTypeMapping.ToCamelCase(handlerProperty), reserved, "Handler");
 
     internal enum ContractEventPayloadSourceKind {
         Parameter,
@@ -80,6 +86,17 @@ public sealed partial class DomainModuleLowering {
             .SelectMany(contract => contract.Types)
             .FirstOrDefault(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
     }
+
+
+    /// <summary>
+    /// A module-only declaration for an imported contract's operation interface so the threaded port
+    /// parameter resolves in the lowered module; workspace printing aliases the contract-owned name
+    /// from the Contracts project and filters this declaration out of Poly.Types.cs.
+    /// </summary>
+    internal static TypeDefinitionNode BuildContractOperationInterface(ImportedContract contract) =>
+        new($"I{contract.Name}Operations",
+            Form: TypeDeclarationForm.Interface,
+            AccessModifier: Poly.Introspection.AccessModifier.Public);
 
     internal static TypeDefinitionNode BuildContractEventHandlerInterface(
         Domain domain, INodeMetadataProvider metadata, ContractEventDeclaration declaration) {
@@ -225,7 +242,9 @@ public sealed partial class DomainModuleLowering {
             };
             var eventResult = new Variable($"__eventResult{index}");
             var arguments = BuildEventArgumentExpressions(domain, entity, action, hook, parameters, subject);
-            var handlerMember = new Member(subject, hook.HandlerProperty);
+            var handlerName = HandlerParameterName(hook, action);
+            var handlerMember = new Parameter(
+                handlerName, new OptionalTypeReference(new NamedTypeReference(hook.HandlerInterface)));
             var dispatch = new List<Node> {
                 new Assignment(handler, handlerMember),
             };
@@ -296,15 +315,101 @@ public sealed partial class DomainModuleLowering {
         return arguments;
     }
 
-    /// <summary>Adds the public hook properties for an entity's contract events after the action-scope snapshot.</summary>
-    private static void AddContractEventHookProperties(
-        List<PropertyDefinitionNode> props, IReadOnlyList<ContractEventHook> hooks) {
-        foreach (var hook in hooks) {
-            props.Add(new PropertyDefinitionNode(
-                hook.HandlerProperty,
-                new OptionalTypeReference(new NamedTypeReference(hook.HandlerInterface)),
-                Getter: new PropertyGetterDefinitionNode(),
-                Setter: new PropertySetterDefinitionNode()));
+    private static string HandlerParameterName(ContractEventHook hook, Action action) {
+        var reserved = new HashSet<string>(
+            action.Parameters.Select(parameter => parameter.Name), StringComparer.Ordinal) { "db" };
+        return EventHandlerParameterName(hook.HandlerProperty, reserved);
+    }
+
+    /// <summary>
+    /// Contributed parameters for workspace cross-domain seams: each bound operation port and each
+    /// contract-event handler is a method parameter threaded through its callers, never mutable entity
+    /// state. An unwired null handler/port is refused by the generated action body.
+    /// </summary>
+    internal static IReadOnlyList<MethodContribution> WorkspaceContractContributions(
+        IReadOnlyList<TypeDefinitionNode> module, Domain domain) {
+        if (!DomainAccess.WorkspaceDomainApi(domain))
+            return [];
+        var contributions = new List<MethodContribution>();
+        var portNames = WorkspaceOperationPorts.PortNames(domain);
+        foreach (var entity in domain.Types.OfType<Entity>().OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+            var type = module.FirstOrDefault(candidate => string.Equals(candidate.Name, entity.Name, StringComparison.Ordinal));
+            if (type is null)
+                continue;
+            foreach (var binding in domain.ContractBindings.OrderBy(candidate => candidate.Name, StringComparer.Ordinal)) {
+                var contract = domain.ImportedContracts.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, binding.ContractName, StringComparison.Ordinal));
+                if (contract is null)
+                    continue;
+                var endpoint = contract.Endpoints.FirstOrDefault(candidate =>
+                    candidate.Kind is ContractEndpointKind.Operation
+                    && (string.Equals(candidate.Name, binding.EndpointName, StringComparison.Ordinal)
+                        || string.Equals(candidate.SourceName ?? candidate.Name, binding.EndpointName, StringComparison.Ordinal)));
+                if (endpoint is null)
+                    continue;
+                var target = FindAction(domain, binding.ActionName);
+                if (target is null || !string.Equals(target.Value.Entity.Name, entity.Name, StringComparison.Ordinal))
+                    continue;
+                var method = type.Methods?.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, OperationBindMethodName(binding.Name), StringComparison.Ordinal));
+                if (method is null)
+                    continue;
+                if (!portNames.TryGetValue((entity.Name, contract.Name), out var portName))
+                    continue;
+                var reserved = method.Parameters?.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal) ?? [];
+                reserved.Add("db");
+                var parameterName = WorkspaceOperationPorts.UniqueParameterName(
+                    DomainTypeMapping.ToCamelCase(portName), reserved, "Port");
+                contributions.Add(new MethodContribution(
+                    "workspace.port." + contract.Name,
+                    entity.Name,
+                    method.Name,
+                    ContributionPlacement.Start,
+                    [new ContributedParameter(
+                        parameterName,
+                        new OptionalTypeReference(new NamedTypeReference($"I{contract.Name}Operations")),
+                        ThreadToCallers: true)],
+                    Provenance: $"{entity.Name}.{method.Name} operation port {contract.Name}"));
+            }
+
+            var hooks = ContractEventHooks(domain, entity);
+            if (hooks.Count == 0)
+                continue;
+            var variants = new List<Action>();
+            variants.AddRange(entity.Actions);
+            foreach (var stage in entity.Stages)
+                variants.AddRange(stage.Actions);
+            foreach (var group in variants.GroupBy(action => action.Name, StringComparer.Ordinal)) {
+                var method = type.Methods?.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, group.Key, StringComparison.Ordinal));
+                if (method is null)
+                    continue;
+                var representative = group.First();
+                var actionHooks = HooksForAction(hooks, group.Key, [.. group]);
+                if (actionHooks.Count == 0)
+                    continue;
+                var reserved = group.SelectMany(action => action.Parameters)
+                    .Select(parameter => parameter.Name)
+                    .ToHashSet(StringComparer.Ordinal);
+                reserved.Add("db");
+                var parameters = new List<ContributedParameter>();
+                foreach (var hook in actionHooks) {
+                    var parameterName = EventHandlerParameterName(hook.HandlerProperty, reserved);
+                    reserved.Add(parameterName);
+                    parameters.Add(new ContributedParameter(
+                        parameterName,
+                        new OptionalTypeReference(new NamedTypeReference(hook.HandlerInterface)),
+                        ThreadToCallers: true));
+                }
+                contributions.Add(new MethodContribution(
+                    "workspace.handler." + entity.Name,
+                    entity.Name,
+                    method.Name,
+                    ContributionPlacement.Start,
+                    parameters,
+                    Provenance: $"{entity.Name}.{group.Key} contract event handler"));
+            }
         }
+        return contributions;
     }
 }

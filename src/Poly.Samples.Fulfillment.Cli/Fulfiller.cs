@@ -37,9 +37,9 @@ internal static class Fulfiller {
     public static Result Run(Request request) {
         var rejections = new List<SetupRejection>();
         var customers = CreateAll(request.Customers, "customers", rejections,
-            customer => Customer.Create(customer.Code, customer.CreditLimit, customer.Owed));
+            customer => Customer.Create(customer.Code!, customer.CreditLimit, customer.Owed));
         var stock = CreateAll(request.Stock, "stock", rejections,
-            item => StockItem.Create(item.Sku, item.UnitPrice, item.Available, reorderPoint: item.ReorderPoint));
+            item => StockItem.Create(item.Sku!, item.UnitPrice, item.Available, reorderPoint: item.ReorderPoint));
 
         var orders = new List<object>();
         if (rejections.Count == 0) {
@@ -70,7 +70,7 @@ internal static class Fulfiller {
 
     private static object Process(OrderRequest request, Dictionary<string, Customer> customers, Dictionary<string, StockItem> stock) {
         var customer = request.Customer is null ? null : customers[request.Customer];
-        var created = Order.Create(request.Reference, request.Level, customer: customer);
+        var created = Order.Create(request.Reference!, customer!, request.Level);
         if (Rejection.Of("create", created.Error) is { } refused)
             return new UncreatedOrderResult(request.Reference, refused);
 

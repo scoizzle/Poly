@@ -38,10 +38,13 @@ public sealed partial class DomainModuleLowering {
             body.Add(ActionScopeCall("RequireVersion", new ThisReference()));
         if (rel.SourceOwnsTarget && ownerNav is not null) {
             var owner = new Member(child, ToPascalCase(ownerNav.Name));
-            body.Add(new IfStatement(
-                new Syntactic.And(
+            Node ownerConflict = ownerNav.IsRequiredToOne()
+                ? new NotEqual(owner, new ThisReference())
+                : new Syntactic.And(
                     new NotEqual(owner, new Constant(null)),
-                    new NotEqual(owner, new ThisReference())),
+                    new NotEqual(owner, new ThisReference()));
+            body.Add(new IfStatement(
+                ownerConflict,
                 new Block([FailureLowering.Return(resultType, new FailureLowering.Spec(
                     FailureKind.Link,
                     new Constant(Relationship.OwnerViolationMessage(

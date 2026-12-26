@@ -210,13 +210,13 @@ internal class Folio : IActionScoped
     }
     public bool HasBalance() => this.Balance > 0L;
     public bool IsSettled() => this.Balance == 0L;
-    internal static DomainResult<Folio> Create(decimal? balance = default, Hotel.Reservation? reservation = default)
+    internal static DomainResult<Folio> Create(Hotel.Reservation reservation, decimal? balance = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Folio.__BodyOfCreate(balance, reservation);
+            var __result = Folio.__BodyOfCreate(reservation, balance);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -233,7 +233,7 @@ internal class Folio : IActionScoped
             }
         }
     }
-    private static DomainResult<Folio> __BodyOfCreate(decimal? balance, Hotel.Reservation? reservation)
+    private static DomainResult<Folio> __BodyOfCreate(Hotel.Reservation reservation, decimal? balance)
     {
         var __balance = balance ?? 0m;
         if (__balance < 0m)

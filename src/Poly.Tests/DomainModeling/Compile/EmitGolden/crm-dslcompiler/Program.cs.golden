@@ -70,7 +70,7 @@ app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db) => {
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Sku' contains '/', which no route can read back; use a key without '/'");
     }
-    var productResult = Crm.Product.Create(db, dto.Sku, dto.Name, dto.ListPrice);
+    var productResult = Crm.Product.Create(dto.Sku!, dto.Name!, dto.ListPrice, db);
     if (!productResult.IsSuccess)
     {
         return Problem(productResult.Error!);
@@ -115,7 +115,7 @@ app.MapPost("/api/leads", async (LeadDto dto, CrmDbContext db) => {
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Email' contains '/', which no route can read back; use a key without '/'");
     }
-    var leadResult = Crm.Lead.Create(db, dto.Name, dto.Email, dto.Company, null);
+    var leadResult = Crm.Lead.Create(dto.Name!, dto.Email!, dto.Company!, db, null);
     if (!leadResult.IsSuccess)
     {
         return Problem(leadResult.Error!);
@@ -164,7 +164,7 @@ app.MapGet("/api/accounts/{id}", async (int id, CrmDbContext db) => {
 });
 
 app.MapPost("/api/accounts", async (AccountDto dto, CrmDbContext db) => {
-    var accountResult = Crm.Account.Create(dto.Name, dto.Industry, null, dto.WonCount, dto.OpenPipeline, null, dto.ClosedTickets);
+    var accountResult = Crm.Account.Create(dto.Name!, dto.Industry, null, dto.WonCount, dto.OpenPipeline, null, dto.ClosedTickets);
     if (!accountResult.IsSuccess)
     {
         return Problem(accountResult.Error!);
@@ -195,7 +195,7 @@ app.MapGet("/api/campaigns/{id}", async (int id, CrmDbContext db) => {
 });
 
 app.MapPost("/api/campaigns", async (CampaignDto dto, CrmDbContext db) => {
-    var campaignResult = Crm.Campaign.Create(dto.Name);
+    var campaignResult = Crm.Campaign.Create(dto.Name!);
     if (!campaignResult.IsSuccess)
     {
         return Problem(campaignResult.Error!);
@@ -1878,12 +1878,12 @@ static async System.Threading.Tasks.Task SeedAsync(CrmDbContext db)
     {
         return;
     }
-    var productResult = Crm.Product.Create(db, "XXXXXXXX", "Sample", 1);
+    var productResult = Crm.Product.Create("XXXXXXXX", "Sample", 1, db);
     if (productResult.IsSuccess)
     {
         db.Add(productResult.Value);
     }
-    var leadResult = Crm.Lead.Create(db, "Sample", "user@test.com", "Sample", null);
+    var leadResult = Crm.Lead.Create("Sample", "user@test.com", "Sample", db, null);
     if (leadResult.IsSuccess)
     {
         db.Add(leadResult.Value);

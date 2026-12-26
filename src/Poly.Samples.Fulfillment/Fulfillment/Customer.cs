@@ -135,7 +135,7 @@ public class Customer : IActionScoped
         return DomainResult.Success();
     }
     public bool OwedInRange() => this.Owed >= 0L && this.Owed <= 1000000L;
-    public static DomainResult<Customer> Create(string? code = default, decimal? creditLimit = default, decimal? owed = default)
+    public static DomainResult<Customer> Create(string code, decimal? creditLimit, decimal? owed = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -158,7 +158,7 @@ public class Customer : IActionScoped
             }
         }
     }
-    private static DomainResult<Customer> __BodyOfCreate(string? code, decimal? creditLimit, decimal? owed)
+    private static DomainResult<Customer> __BodyOfCreate(string code, decimal? creditLimit, decimal? owed)
     {
         if (code == null)
         {
@@ -167,7 +167,7 @@ public class Customer : IActionScoped
         var __code = code;
         if (__code.Length < 1)
         {
-            return DomainResult<Customer>.Failure(DomainFailure.Length("'Code' must be at least 1 characters.", "Customer.Code"));
+            return DomainResult<Customer>.Failure(DomainFailure.Length("'Code' must be at least 1 character.", "Customer.Code"));
         }
         if (__code.Length > 20)
         {

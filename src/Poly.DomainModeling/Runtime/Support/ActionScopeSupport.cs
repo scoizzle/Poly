@@ -111,6 +111,10 @@ internal static class ActionScopeSupport {
             [Param("frame", N("Frame"))],
             CloseBody(),
             isStatic: true, access: AccessModifier.Private);
+        var merge = Method("MergeInto", VoidType,
+            [Param("child", N("Frame")), Param("parent", N("Frame"))],
+            MergeIntoBody(),
+            isStatic: true, access: AccessModifier.Private);
         var restore = Method("Restore", VoidType,
             [Param("instance", ObjType), Param("snapshot", ObjType)],
             RestoreBody(),
@@ -131,7 +135,7 @@ internal static class ActionScopeSupport {
             RuntimeNamespace,
             Properties: [createdInstances, hasOpenScope],
             Methods: [begin, touch, requireCollection, peekTouched, requiredCollections, consumeTouched,
-                create, commit, rollback, resolve, close, restore, createdCore, hasOpenCore, markRequired,
+                create, commit, rollback, resolve, close, merge, restore, createdCore, hasOpenCore, markRequired,
                 requireVersion, peekVersion, portExists, portRecord, portRelease],
             Fields: [gate, ambient, touchMarker, consumedMarker, pendingTouched, pendingVersion, pendingRequired]) { IsStatic = true };
     }
@@ -261,26 +265,25 @@ internal static class ActionScopeSupport {
         var property = new Parameter("property", StrType);
         var value = new Parameter("value", StrType);
         var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
-        var reservation = new Variable("reservation") { DeclaredType = N("PendingReservation") };
-        var matched = new Variable("matched");
-        var result = new Variable("result");
+        var scan = new Variable("scan") { DeclaredType = Optional(N("Frame")) };
+        var reservation = new Variable("reservation");
+        Node Reservations(Node scope) => Prop(scope, "Reservations");
         return new Block([
             RequireNotNull(port, "port"),
             RequireNotNull(entity, "entity"),
             RequireNotNull(property, "property"),
             RequireNotNull(value, "value"),
             SetLocal(frame, Optional(N("Frame")), AmbientValue),
-            Set(matched, False),
-            Set(result, False),
+            SetLocal(scan, Optional(N("Frame")), frame),
             If(AndAlso(IsNotNull(frame), Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open"))),
-                B(Locked(Gate, new ForEachLoop(reservation, Prop(frame, "Reservations"),
-                    B(If(ReservationMatches(reservation, port, entity, property, value),
-                        B(
-                            Set(matched, True),
-                            Set(result, Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Added"))))))))),
-            If(matched, B(Ret(result))),
+                B(new WhileLoop(IsNotNull(scan),
+                    B(
+                        new ForEachLoop(reservation, Reservations(scan),
+                            B(If(ReservationMatches(reservation, port, entity, property, value),
+                                B(Ret(Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Added")))))),
+                        Set(scan, Prop(scan, "Parent")))))),
             Ret(Call(port, "Exists", entity, property, value))
-        ], [frame, matched, result]);
+        ], [frame, scan]);
     }
 
     private static Node PortRecordBody() {
@@ -289,6 +292,7 @@ internal static class ActionScopeSupport {
         var property = new Parameter("property", StrType);
         var value = new Parameter("value", StrType);
         var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
+        var scan = new Variable("scan") { DeclaredType = Optional(N("Frame")) };
         var index = new Variable("index") { DeclaredType = IntType };
         return new Block([
             RequireNotNull(port, "port"),
@@ -301,23 +305,28 @@ internal static class ActionScopeSupport {
             If(Neq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
-            Set(index, new Constant(0)),
-            Set(index, TypeOnlyCast(new Poly.AbstractSyntax.Nodes.Subtract(
-                Prop(Prop(frame, "Reservations"), "Count"), new Constant(1)), IntType)),
-            new WhileLoop(
-                new GreaterThanOrEqual(index, new Constant(0)),
+            SetLocal(scan, Optional(N("Frame")), frame),
+            new WhileLoop(IsNotNull(scan),
                 B(
-                    If(ReservationMatches(new IndexAccess(Prop(frame, "Reservations"), index),
-                            port, entity, property, value),
+                    Set(index, TypeOnlyCast(new Poly.AbstractSyntax.Nodes.Subtract(
+                        Prop(Prop(scan, "Reservations"), "Count"), new Constant(1)), IntType)),
+                    new WhileLoop(
+                        new GreaterThanOrEqual(index, new Constant(0)),
                         B(
-                            If(Prop(TypeOnlyCast(new IndexAccess(Prop(frame, "Reservations"), index),
-                                    N("PendingReservation")), "Added"),
-                                B(Ret())),
-                            Call(Prop(frame, "Reservations"), "RemoveAt", index))),
-                    Set(index, new Poly.AbstractSyntax.Nodes.Subtract(index, new Constant(1))))),
+                            If(ReservationMatches(new IndexAccess(Prop(scan, "Reservations"), index),
+                                    port, entity, property, value),
+                                B(
+                                    If(Prop(TypeOnlyCast(new IndexAccess(Prop(scan, "Reservations"), index),
+                                            N("PendingReservation")), "Added"),
+                                        B(Ret())),
+                                    Call(Prop(frame, "Reservations"), "Add",
+                                        new New(N("PendingReservation"), port, entity, property, value, True)),
+                                    Ret())),
+                            Set(index, new Poly.AbstractSyntax.Nodes.Subtract(index, new Constant(1))))),
+                    Set(scan, Prop(scan, "Parent")))),
             Call(Prop(frame, "Reservations"), "Add",
                 new New(N("PendingReservation"), port, entity, property, value, True))
-        ], [frame, index]);
+        ], [frame, scan, index]);
     }
 
     private static Node PortReleaseBody() {
@@ -326,6 +335,7 @@ internal static class ActionScopeSupport {
         var property = new Parameter("property", StrType);
         var value = new Parameter("value", StrType);
         var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
+        var scan = new Variable("scan") { DeclaredType = Optional(N("Frame")) };
         var index = new Variable("index") { DeclaredType = IntType };
         return new Block([
             RequireNotNull(port, "port"),
@@ -338,29 +348,33 @@ internal static class ActionScopeSupport {
             If(Neq(Prop(frame, "State"), TypeMember(N("FrameState"), "Open")),
                 ThrowNew(typeof(InvalidOperationException),
                     new Constant("The ambient action scope is closed; the flow is holding a leaked frame."))),
-            Set(index, new Constant(0)),
-            Set(index, TypeOnlyCast(new Poly.AbstractSyntax.Nodes.Subtract(
-                Prop(Prop(frame, "Reservations"), "Count"), new Constant(1)), IntType)),
-            new WhileLoop(
-                new GreaterThanOrEqual(index, new Constant(0)),
+            SetLocal(scan, Optional(N("Frame")), frame),
+            new WhileLoop(IsNotNull(scan),
                 B(
-                    If(ReservationMatches(new IndexAccess(Prop(frame, "Reservations"), index),
-                            port, entity, property, value),
+                    Set(index, TypeOnlyCast(new Poly.AbstractSyntax.Nodes.Subtract(
+                        Prop(Prop(scan, "Reservations"), "Count"), new Constant(1)), IntType)),
+                    new WhileLoop(
+                        new GreaterThanOrEqual(index, new Constant(0)),
                         B(
-                            If(Prop(TypeOnlyCast(new IndexAccess(Prop(frame, "Reservations"), index),
-                                    N("PendingReservation")), "Added"),
-                                B(Call(Prop(frame, "Reservations"), "RemoveAt", index)),
-                                B(Ret())))),
-                    Set(index, new Poly.AbstractSyntax.Nodes.Subtract(index, new Constant(1))))),
+                            If(ReservationMatches(new IndexAccess(Prop(scan, "Reservations"), index),
+                                    port, entity, property, value),
+                                B(
+                                    If(Prop(TypeOnlyCast(new IndexAccess(Prop(scan, "Reservations"), index),
+                                            N("PendingReservation")), "Added"),
+                                        B(Call(Prop(frame, "Reservations"), "Add",
+                                            new New(N("PendingReservation"), port, entity, property, value, False)))),
+                                    Ret())),
+                            Set(index, new Poly.AbstractSyntax.Nodes.Subtract(index, new Constant(1))))),
+                    Set(scan, Prop(scan, "Parent")))),
             If(Call(port, "Exists", entity, property, value),
                 B(Call(Prop(frame, "Reservations"), "Add",
                     new New(N("PendingReservation"), port, entity, property, value, False))))
-        ], [frame, index]);
+        ], [frame, scan, index]);
     }
 
     private static Node BeginBody() {
         var ambient = new Variable("ambient") { DeclaredType = Optional(N("Frame")) };
-        var frame = new Variable("frame") { DeclaredType = N("Frame") };
+        var frame = new Variable("frame") { DeclaredType = Optional(N("Frame")) };
         var scopeId = new Variable("scopeId") { DeclaredType = IntType };
         return new Block([
             SetLocal(ambient, Optional(N("Frame")), AmbientValue),
@@ -370,15 +384,17 @@ internal static class ActionScopeSupport {
             If(
                 OrElse(IsNull(ambient), Neq(Prop(ambient, "State"), TypeMember(N("FrameState"), "Open"))),
                 new Block([
-                    SetLocal(frame, N("Frame"), new New(N("Frame"))),
+                    SetLocal(frame, Optional(N("Frame")), new New(N("Frame"), Null)),
                     Set(AmbientValue, frame),
                     Ret(new New(N("ActionScopeToken"), frame, new Constant(0)))
-                ], [frame])),
+                ])),
             SetLocal(scopeId, IntType, Prop(ambient, "NextScopeId")),
             Set(Prop(ambient, "NextScopeId"), new Add(scopeId, new Constant(1))),
             Call(Prop(ambient, "OpenScopes"), "Add", scopeId),
-            Ret(new New(N("ActionScopeToken"), ambient, scopeId))
-        ], [ambient, scopeId]);
+            SetLocal(frame, Optional(N("Frame")), new New(N("Frame"), ambient)),
+            Set(AmbientValue, frame),
+            Ret(new New(N("ActionScopeToken"), frame, scopeId))
+        ], [ambient, frame, scopeId]);
     }
 
     private static Node TouchBody() {
@@ -447,7 +463,7 @@ internal static class ActionScopeSupport {
     private static Node CommitBody() {
         var token = new Parameter("token", N("ActionScopeToken"));
         var frame = new Variable("frame") { DeclaredType = N("Frame") };
-        var reservation = new Variable("reservation") { DeclaredType = N("PendingReservation") };
+        var reservation = new Variable("reservation");
         var instance = new Variable("instance");
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
@@ -455,19 +471,22 @@ internal static class ActionScopeSupport {
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope is already committed."))),
             If(Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "RolledBack")),
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope was rolled back; it cannot be committed."))),
-            If(Neq(Prop(token, "ScopeId"), new Constant(0)), B(
-                If(NotExpr(Call(Prop(frame, "OpenScopes"), "Remove", Prop(token, "ScopeId"))),
+            If(IsNotNull(Prop(frame, "Parent")), B(
+                If(NotExpr(Call(Prop(new NullForgiving(Prop(frame, "Parent")), "OpenScopes"), "Remove", Prop(token, "ScopeId"))),
                     ThrowNew(typeof(InvalidOperationException), new Constant("The nested action scope is already complete."))),
+                Call(N("ActionScope"), "MergeInto", frame, new NullForgiving(Prop(frame, "Parent"))),
+                Set(Prop(frame, "State"), TypeMember(N("FrameState"), "Committed")),
+                Call(N("ActionScope"), "Close", frame),
                 Ret())),
             If(new GreaterThan(Prop(Prop(frame, "OpenScopes"), "Count"), new Constant(1)),
                 ThrowNew(typeof(InvalidOperationException), new Constant("A nested action scope is still open; the root cannot commit."))),
             new ForEachLoop(new Variable("touched"), Prop(frame, "Touched"), B(
                 Call(TypeMember(N("ActionScope"), "PendingTouched"), "AddOrUpdate",
                     new Variable("touched"), TypeMember(N("ActionScope"), "TouchMarker")))),
-            new ForEachLoop(instance, Prop(frame, "VersionSet"), B(
+            new ForEachLoop(new Variable("instance"), Prop(frame, "VersionSet"), B(
                 Call(TypeMember(N("ActionScope"), "PendingVersion"), "AddOrUpdate",
                     instance, TypeMember(N("ActionScope"), "TouchMarker")))),
-            new ForEachLoop(reservation, Prop(frame, "Reservations"), B(
+            new ForEachLoop(new Variable("reservation"), Prop(frame, "Reservations"), B(
                 If(Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Added"),
                     B(Call(Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Port"), "Record",
                         Prop(TypeOnlyCast(reservation, N("PendingReservation")), "Entity"),
@@ -492,13 +511,11 @@ internal static class ActionScopeSupport {
         return new Block([
             SetLocal(frame, N("Frame"), Call(N("ActionScope"), "Resolve", token)),
             If(Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "RolledBack")),
-                B(
-                    If(Eq(Prop(token, "ScopeId"), new Constant(0)), B(Call(N("ActionScope"), "Close", frame))),
-                    Ret())),
+                B(Ret())),
             If(Eq(Prop(frame, "State"), TypeMember(N("FrameState"), "Committed")),
                 ThrowNew(typeof(InvalidOperationException), new Constant("The action scope was committed; it cannot be rolled back."))),
             Set(errors, new New(ListOf(ExcType))),
-            Set(i, new Subtract(Prop(Prop(frame, "Touched"), "Count"), new Constant(1))),
+            Set(i, new Poly.AbstractSyntax.Nodes.Subtract(Prop(Prop(frame, "Touched"), "Count"), new Constant(1))),
             new WhileLoop(
                 new GreaterThanOrEqual(i, new Constant(0)),
                 B(
@@ -507,7 +524,7 @@ internal static class ActionScopeSupport {
                             new IndexAccess(Prop(frame, "Touched"), i),
                             new IndexAccess(Prop(frame, "Snapshots"), i))),
                         [new CatchClause(ExcType, "exception", B(Call(errors, "Add", exception)))]),
-                    Set(i, new Subtract(i, new Constant(1))))),
+                    Set(i, new Poly.AbstractSyntax.Nodes.Subtract(i, new Constant(1))))),
             Set(Prop(frame, "State"), TypeMember(N("FrameState"), "RolledBack")),
             Call(Prop(frame, "Touched"), "Clear"),
             Call(Prop(frame, "Snapshots"), "Clear"),
@@ -518,7 +535,9 @@ internal static class ActionScopeSupport {
             Call(Prop(frame, "RequiredCounts"), "Clear"),
             Call(Prop(frame, "Reservations"), "Clear"),
             Call(Prop(frame, "VersionSet"), "Clear"),
-            If(Eq(Prop(token, "ScopeId"), new Constant(0)), B(Call(N("ActionScope"), "Close", frame))),
+            If(IsNotNull(Prop(frame, "Parent")),
+                Call(Prop(new NullForgiving(Prop(frame, "Parent")), "OpenScopes"), "Remove", Prop(token, "ScopeId"))),
+            Call(N("ActionScope"), "Close", frame),
             If(new GreaterThan(Prop(errors, "Count"), new Constant(0)),
                 ThrowNew(typeof(AggregateException),
                     new Constant("ActionScope.Rollback could not restore every touched object."), errors))
@@ -539,7 +558,47 @@ internal static class ActionScopeSupport {
         return B(
             Call(Prop(frame, "OpenScopes"), "Clear"),
             If(StaticCall(typeof(object), "ReferenceEquals", AmbientValue, frame),
-                Set(AmbientValue, Null)));
+                Set(AmbientValue, Prop(frame, "Parent"))));
+    }
+
+    private static Node MergeIntoBody() {
+        var child = new Parameter("child", N("Frame"));
+        var parent = new Parameter("parent", N("Frame"));
+        var i = new Variable("i") { DeclaredType = IntType };
+        var version = new Variable("version");
+        var created = new Variable("created");
+        var reservation = new Variable("reservation");
+        Node Child(string name) => Prop(child, name);
+        Node Parent(string name) => Prop(parent, name);
+        return new Block([
+            Set(i, new Constant(0)),
+            new WhileLoop(
+                new LessThan(i, Prop(Child("Touched"), "Count")),
+                B(
+                    If(Call(Parent("TouchedSet"), "Add", new IndexAccess(Child("Touched"), i)),
+                        B(
+                            Call(Parent("Touched"), "Add", new IndexAccess(Child("Touched"), i)),
+                            Call(Parent("Snapshots"), "Add",
+                                new IndexAccess(Child("Snapshots"), i)))),
+                    Set(i, new Add(i, new Constant(1))))),
+            new ForEachLoop(version, Child("VersionSet"), B(
+                Call(Parent("VersionSet"), "Add", version))),
+            new ForEachLoop(created, Child("Created"), B(
+                Call(Parent("Created"), "Add", created))),
+            new ForEachLoop(reservation, Child("Reservations"), B(
+                Call(Parent("Reservations"), "Add", reservation))),
+            Set(i, new Constant(0)),
+            new WhileLoop(
+                new LessThan(i, Prop(Child("RequiredInstances"), "Count")),
+                B(
+                    Call(Parent("RequiredInstances"), "Add",
+                        new IndexAccess(Child("RequiredInstances"), i)),
+                    Call(Parent("RequiredCollections"), "Add",
+                        new IndexAccess(Child("RequiredCollections"), i)),
+                    Call(Parent("RequiredCounts"), "Add",
+                        new IndexAccess(Child("RequiredCounts"), i)),
+                    Set(i, new Add(i, new Constant(1)))))
+        ], [i]);
     }
 
     private static Node RestoreBody() {
@@ -554,7 +613,7 @@ internal static class ActionScopeSupport {
     }
 
     private static TypeDefinitionNode ActionScopeToken() {
-        var frameCtorParam = Param("frame", N("Frame"));
+        var frameCtorParam = Param("frame", Optional(N("Frame")));
         var scopeIdCtorParam = Param("scopeId", IntType);
         return new TypeDefinitionNode(
             "ActionScopeToken",
@@ -608,12 +667,15 @@ internal static class ActionScopeSupport {
         AccessModifier: AccessModifier.Public) { IsSealed = true };
 
     private static TypeDefinitionNode Frame() {
-        var openScopes = Clr("System.Collections.Generic.HashSet", IntType);
         var objectSet = Clr("System.Collections.Generic.HashSet", ObjType);
         var objects = ListOf(ObjType);
         var created = ListOf(N("CreatedInstance"));
         var reservations = ListOf(N("PendingReservation"));
+        var parent = Param("parent", Optional(N("Frame")));
+        var openScopes = Clr("System.Collections.Generic.HashSet", IntType);
         var ctorBody = B(
+            Set(Prop(new ThisReference(), "Parent"), parent),
+            Set(Prop(new ThisReference(), "NextScopeId"), new Constant(1)),
             Set(Prop(new ThisReference(), "OpenScopes"), new New(openScopes)),
             Call(Prop(new ThisReference(), "OpenScopes"), "Add", new Constant(0)),
             Set(Prop(new ThisReference(), "TouchedSet"),
@@ -629,16 +691,16 @@ internal static class ActionScopeSupport {
             Set(Prop(new ThisReference(), "RequiredInstances"), new New(objects)),
             Set(Prop(new ThisReference(), "RequiredCollections"), new New(objects)),
             Set(Prop(new ThisReference(), "RequiredCounts"), new New(objects)),
-            Set(Prop(new ThisReference(), "NextScopeId"), new Constant(1)),
             Set(Prop(new ThisReference(), "State"), TypeMember(N("FrameState"), "Open")));
         return new TypeDefinitionNode(
             "Frame",
             RuntimeNamespace,
-            Constructors: [Ctor(null, ctorBody, AccessModifier.Internal)],
+            Constructors: [Ctor([parent], ctorBody, AccessModifier.Internal)],
             Properties: [
-                AutoProperty("State", N("FrameState"), hasSetter: true, access: AccessModifier.Internal),
+                AutoProperty("Parent", Optional(N("Frame")), access: AccessModifier.Internal),
                 AutoProperty("NextScopeId", IntType, hasSetter: true, access: AccessModifier.Internal),
                 AutoProperty("OpenScopes", openScopes, access: AccessModifier.Internal),
+                AutoProperty("State", N("FrameState"), hasSetter: true, access: AccessModifier.Internal),
                 AutoProperty("TouchedSet", objectSet, access: AccessModifier.Internal),
                 AutoProperty("VersionSet", objectSet, access: AccessModifier.Internal),
                 AutoProperty("Touched", objects, access: AccessModifier.Internal),

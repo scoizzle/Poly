@@ -465,6 +465,21 @@ public sealed partial class DomainModuleLowering {
             ? new NamedTypeReference("DomainResult")
             : new NamedTypeReference("DomainResult",
                 TypeArguments: [MapDomainTypeRef(action.Result.Members[0].Type, domain, analysis)]));
+        var parameterGuards = ParameterGuardFactsExtractor.FromAction(action, domain);
+        var entryGuarded = action.Parameters
+            .Where(parameter => NeedsRequiredReferenceEntryGuard(action, parameter, domain, analysis))
+            .Select(parameter => parameter.Name)
+            .ToList();
+        if (entryGuarded.Count > 0) {
+            var merged = parameterGuards is null
+                ? new Dictionary<string, ParameterGuardFacts>(StringComparer.Ordinal)
+                : new Dictionary<string, ParameterGuardFacts>(parameterGuards, StringComparer.Ordinal);
+            foreach (var name in entryGuarded) {
+                var current = merged.GetValueOrDefault(name) ?? new ParameterGuardFacts();
+                merged[name] = current with { NonNull = true };
+            }
+            parameterGuards = merged;
+        }
         var context = new LoweringContext(
             new ThisReference(),
             analysis,
@@ -485,7 +500,7 @@ public sealed partial class DomainModuleLowering {
             ParameterEntityTypes = ActionParameterEntityTypes(action, domain),
             ActionPath = $"{entity.Name}.{action.Name}",
             LifecycleAssignedStages = lifecycleStages,
-            ParameterGuards = ParameterGuardFactsExtractor.FromAction(action, domain)
+            ParameterGuards = parameterGuards
         };
         var effectPass = new EffectLoweringPass(entity, context);
         return effectPass.LowerActionBody(action.Effects);

@@ -45,7 +45,7 @@ internal class Schedule : IActionScoped
         this.State = "open";
         return DomainResult.Success();
     }
-    internal static DomainResult<Schedule> Create(string? day = default, string? state = default)
+    internal static DomainResult<Schedule> Create(string day, string state)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -68,7 +68,7 @@ internal class Schedule : IActionScoped
             }
         }
     }
-    private static DomainResult<Schedule> __BodyOfCreate(string? day, string? state)
+    private static DomainResult<Schedule> __BodyOfCreate(string day, string state)
     {
         if (day == null)
         {

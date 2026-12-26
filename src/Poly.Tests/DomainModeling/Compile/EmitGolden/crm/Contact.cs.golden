@@ -99,7 +99,7 @@ internal class Contact : IActionScoped
         this.CurrentStage = ContactStage.Active;
         return DomainResult.Success();
     }
-    internal static DomainResult<Contact> Create(IStoragePort db, string? name = default, string? email = default, Crm.Account? account = default)
+    internal static DomainResult<Contact> Create(string name, string email, Crm.Account account, IStoragePort db)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -122,7 +122,7 @@ internal class Contact : IActionScoped
             }
         }
     }
-    private static DomainResult<Contact> __BodyOfCreate(string? name, string? email, Crm.Account? account, IStoragePort db)
+    private static DomainResult<Contact> __BodyOfCreate(string name, string email, Crm.Account account, IStoragePort db)
     {
         if (name == null)
         {

@@ -16,7 +16,7 @@ internal class Site : IActionScoped
     }
     public string City { get; private set; } = default!;
     public string Region { get; private set; } = default!;
-    internal static DomainResult<Site> Create(string? city = default, string? region = default)
+    internal static DomainResult<Site> Create(string city, string region)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -39,7 +39,7 @@ internal class Site : IActionScoped
             }
         }
     }
-    private static DomainResult<Site> __BodyOfCreate(string? city, string? region)
+    private static DomainResult<Site> __BodyOfCreate(string city, string region)
     {
         if (city == null)
         {

@@ -191,7 +191,7 @@ internal class WaitOffer : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<WaitOffer> Create(University.Student? student = default, University.Section? section = default)
+    internal static DomainResult<WaitOffer> Create(University.Student student, University.Section section)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -214,7 +214,7 @@ internal class WaitOffer : IActionScoped
             }
         }
     }
-    private static DomainResult<WaitOffer> __BodyOfCreate(University.Student? student, University.Section? section)
+    private static DomainResult<WaitOffer> __BodyOfCreate(University.Student student, University.Section section)
     {
         if (student == null)
         {
@@ -244,14 +244,14 @@ internal class WaitOffer : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __WaitOfferSnapshotState(this.Student, this.Section, this.CurrentStage, (this._sectionWaitlistOfferedSubscribers == null ? null : new List<University.Section>(this._sectionWaitlistOfferedSubscribers)), (this._sectionWaitlistCancelledSubscribers == null ? null : new List<University.Section>(this._sectionWaitlistCancelledSubscribers)), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __WaitOfferSnapshotState(this.Student, this.Section, this.CurrentStage, (this._sectionWaitlistOfferedSubscribers == null ? -1 : this._sectionWaitlistOfferedSubscribers.Count), (this._sectionWaitlistCancelledSubscribers == null ? -1 : this._sectionWaitlistCancelledSubscribers.Count), this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __WaitOfferSnapshotState __state = (__WaitOfferSnapshotState)state;
         this.Student = __state.Slot0;
         this.Section = __state.Slot1;
         this.CurrentStage = __state.Slot2;
-        if (__state.Slot3 == null)
+        if (__state.Slot3 == -1)
         {
             this._sectionWaitlistOfferedSubscribers = null;
         }
@@ -261,10 +261,12 @@ internal class WaitOffer : IActionScoped
             {
                 this._sectionWaitlistOfferedSubscribers = new List<University.Section>();
             }
-            this._sectionWaitlistOfferedSubscribers.Clear();
-            this._sectionWaitlistOfferedSubscribers.AddRange(__state.Slot3!);
+            if (this._sectionWaitlistOfferedSubscribers.Count > __state.Slot3)
+            {
+                this._sectionWaitlistOfferedSubscribers.RemoveRange(__state.Slot3, this._sectionWaitlistOfferedSubscribers.Count - __state.Slot3);
+            }
         }
-        if (__state.Slot4 == null)
+        if (__state.Slot4 == -1)
         {
             this._sectionWaitlistCancelledSubscribers = null;
         }
@@ -274,11 +276,13 @@ internal class WaitOffer : IActionScoped
             {
                 this._sectionWaitlistCancelledSubscribers = new List<University.Section>();
             }
-            this._sectionWaitlistCancelledSubscribers.Clear();
-            this._sectionWaitlistCancelledSubscribers.AddRange(__state.Slot4!);
+            if (this._sectionWaitlistCancelledSubscribers.Count > __state.Slot4)
+            {
+                this._sectionWaitlistCancelledSubscribers.RemoveRange(__state.Slot4, this._sectionWaitlistCancelledSubscribers.Count - __state.Slot4);
+            }
         }
         this._notifyDepth = __state.Slot5;
     }
-    private sealed record __WaitOfferSnapshotState(University.Student Slot0, University.Section Slot1, WaitOfferStage Slot2, List<University.Section>? Slot3, List<University.Section>? Slot4, int Slot5);
+    private sealed record __WaitOfferSnapshotState(University.Student Slot0, University.Section Slot1, WaitOfferStage Slot2, int Slot3, int Slot4, int Slot5);
 
 }

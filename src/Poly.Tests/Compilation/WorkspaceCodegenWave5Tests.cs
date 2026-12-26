@@ -559,7 +559,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                     using (var db = new AuthoringDbContext(authoringOptions))
                     {
                         var loaded = db.Set<Proposal>().Single();
-                        var unwired = loaded.Accept(new ProposalAcceptedPayload { DocumentId = "doc_1" });
+                        var unwired = loaded.Accept(new ProposalAcceptedPayload { DocumentId = "doc_1" }, null);
                         if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                             return $"unwired Proposal.Accept did not fail MissingHandler: {unwired.Error?.Kind}";
                         if (loaded.Accepted || loaded.CurrentStage != ProposalStage.Open)
@@ -572,8 +572,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                         if (reloaded.Accepted || reloaded.CurrentStage != ProposalStage.Open)
                             return "unwired Proposal.Accept was persisted";
                         var handler = new AcceptHandler();
-                        reloaded.ProposalAcceptedHandler = handler;
-                        var wired = reloaded.Accept(new ProposalAcceptedPayload { DocumentId = "doc_1" });
+                        var wired = reloaded.Accept(new ProposalAcceptedPayload { DocumentId = "doc_1" }, handler);
                         if (!wired.IsSuccess)
                             return $"wired Proposal.Accept failed: {wired.ErrorMessage}";
                         if (handler.Calls != 1 || handler.Seen != "doc_1")
@@ -595,7 +594,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                     using (var db = new DecompositionDbContext(decompositionOptions))
                     {
                         var loaded = db.Set<DecompositionRun>().Single();
-                        var unwired = loaded.PublishDraft("draft");
+                        var unwired = loaded.PublishDraft("draft", null);
                         if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                             return $"unwired PublishDraft did not fail MissingHandler: {unwired.Error?.Kind}";
                         if (loaded.Published)
@@ -608,8 +607,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                         if (reloaded.Published)
                             return "unwired PublishDraft was persisted";
                         var handler = new DraftHandler();
-                        reloaded.DraftRecordedHandler = handler;
-                        var wired = reloaded.PublishDraft("draft");
+                        var wired = reloaded.PublishDraft("draft", handler);
                         if (!wired.IsSuccess)
                             return $"wired PublishDraft failed: {wired.ErrorMessage}";
                         if (handler.Calls != 1 || handler.Seen != "draft" || !reloaded.Published)
@@ -629,7 +627,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                     using (var db = new ParityDbContext(parityOptions))
                     {
                         var loaded = db.Set<ParityReport>().Single();
-                        var unwired = loaded.Complete("r42");
+                        var unwired = loaded.Complete("r42", null);
                         if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                             return $"unwired Complete did not fail MissingHandler: {unwired.Error?.Kind}";
                         if (loaded.Completed)
@@ -642,8 +640,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                         if (reloaded.Completed)
                             return "unwired Complete was persisted";
                         var handler = new ParityHandler();
-                        reloaded.ParityCompletedHandler = handler;
-                        var wired = reloaded.Complete("r42");
+                        var wired = reloaded.Complete("r42", handler);
                         if (!wired.IsSuccess)
                             return $"wired Complete failed: {wired.ErrorMessage}";
                         if (handler.Calls != 1 || handler.Seen != "r42" || !reloaded.Completed)
@@ -722,8 +719,8 @@ public sealed class WorkspaceCodegenWave5Tests {
         await Assert.That(log).DoesNotContain("documentRef.Length >= 0");
         await Assert.That(log).DoesNotContain("Length(documentRef) >= 0");
         await Assert.That(log).Contains("private readonly List<Entry> _entries = new List<Entry>();");
-        await Assert.That(log).Contains("this._entries.Clear();");
-        await Assert.That(log).Contains("this._entries.AddRange(__state.Slot1);");
+        await Assert.That(log).DoesNotContain("this._entries.Clear();");
+        await Assert.That(log).Contains("this._entries.RemoveRange(__state.Slot1");
         await Assert.That(log).DoesNotContain("foreach (var __item");
     }
 

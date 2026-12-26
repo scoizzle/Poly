@@ -120,7 +120,7 @@ internal class Customer : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Customer> Create(IStoragePort db, string? email = default, string? name = default, string? tier = default)
+    internal static DomainResult<Customer> Create(string email, string name, IStoragePort db, string? tier = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -143,7 +143,7 @@ internal class Customer : IActionScoped
             }
         }
     }
-    private static DomainResult<Customer> __BodyOfCreate(string? email, string? name, string? tier, IStoragePort db)
+    private static DomainResult<Customer> __BodyOfCreate(string email, string name, string? tier, IStoragePort db)
     {
         if (email == null)
         {
@@ -173,17 +173,19 @@ internal class Customer : IActionScoped
         ActionScope.Record(db, "Logistics.Customer", "Email", __email);
         return DomainResult<Customer>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __CustomerSnapshotState(this.Email, this.Name, this.Tier, new List<Order>(this._orders));
+    object IActionScoped.__Snapshot() => new __CustomerSnapshotState(this.Email, this.Name, this.Tier, this._orders.Count);
     void IActionScoped.__Restore(object state)
     {
         __CustomerSnapshotState __state = (__CustomerSnapshotState)state;
         this.Email = __state.Slot0;
         this.Name = __state.Slot1;
         this.Tier = __state.Slot2;
-        this._orders.Clear();
-        this._orders.AddRange(__state.Slot3);
+        if (this._orders.Count > __state.Slot3)
+        {
+            this._orders.RemoveRange(__state.Slot3, this._orders.Count - __state.Slot3);
+        }
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Logistics.Customer", "Email", email);
-    private sealed record __CustomerSnapshotState(string Slot0, string Slot1, string Slot2, List<Order> Slot3);
+    private sealed record __CustomerSnapshotState(string Slot0, string Slot1, string Slot2, int Slot3);
 
 }

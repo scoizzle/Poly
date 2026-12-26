@@ -207,13 +207,13 @@ internal class Order : IActionScoped
         return DomainResult.Success();
     }
     public bool IsPaid() => this.State == OrderState.Paid;
-    internal static DomainResult<Order> Create(decimal? total = default, decimal? discount = default, OrderState? state = default, Logistics.Customer? customer = default, string? cancelReason = default)
+    internal static DomainResult<Order> Create(decimal? total, decimal? discount, Logistics.Customer customer, string cancelReason, OrderState? state = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Order.__BodyOfCreate(total, discount, state, customer, cancelReason);
+            var __result = Order.__BodyOfCreate(total, discount, customer, cancelReason, state);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -230,7 +230,7 @@ internal class Order : IActionScoped
             }
         }
     }
-    private static DomainResult<Order> __BodyOfCreate(decimal? total, decimal? discount, OrderState? state, Logistics.Customer? customer, string? cancelReason)
+    private static DomainResult<Order> __BodyOfCreate(decimal? total, decimal? discount, Logistics.Customer customer, string cancelReason, OrderState? state)
     {
         if (total == null)
         {
@@ -282,7 +282,7 @@ internal class Order : IActionScoped
         customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __OrderSnapshotState(this.Total, this.Discount, this.State, this.CancelReason, this.Customer, this.CurrentStage, new List<OrderItem>(this._items));
+    object IActionScoped.__Snapshot() => new __OrderSnapshotState(this.Total, this.Discount, this.State, this.CancelReason, this.Customer, this.CurrentStage, this._items.Count);
     void IActionScoped.__Restore(object state)
     {
         __OrderSnapshotState __state = (__OrderSnapshotState)state;
@@ -292,9 +292,11 @@ internal class Order : IActionScoped
         this.CancelReason = __state.Slot3;
         this.Customer = __state.Slot4;
         this.CurrentStage = __state.Slot5;
-        this._items.Clear();
-        this._items.AddRange(__state.Slot6);
+        if (this._items.Count > __state.Slot6)
+        {
+            this._items.RemoveRange(__state.Slot6, this._items.Count - __state.Slot6);
+        }
     }
-    private sealed record __OrderSnapshotState(decimal Slot0, decimal Slot1, OrderState Slot2, string Slot3, Logistics.Customer Slot4, OrderStage Slot5, List<OrderItem> Slot6);
+    private sealed record __OrderSnapshotState(decimal Slot0, decimal Slot1, OrderState Slot2, string Slot3, Logistics.Customer Slot4, OrderStage Slot5, int Slot6);
 
 }

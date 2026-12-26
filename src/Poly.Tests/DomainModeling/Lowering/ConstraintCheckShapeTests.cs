@@ -185,6 +185,7 @@ public class ConstraintCheckShapeTests {
             """);
         var create = PrintCreate(domain, analysis, "Tag");
 
+        await Assert.That(create).Contains("Create(Kind? choice)");
         await Assert.That(create).Contains("if (choice == null)");
         await Assert.That(create).DoesNotContain("(object)");
         await Assert.That(create).Contains("(Kind)choice");

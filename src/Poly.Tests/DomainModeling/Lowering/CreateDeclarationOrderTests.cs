@@ -179,10 +179,10 @@ public sealed class CreateDeclarationOrderTests {
         await Assert.That(outcome.Instance.Bag["Reserved"]).IsEqualTo(3L);
     }
 
-    // ── L-08b: every Create parameter is `T? x = default`, in declaration order ──
+    // ── required root inputs are non-nullable with no default; optional/defaulted stay T? x = default ──
 
     [Test]
-    public async Task Create_SignatureIsDeclarationOrderAllOptional() {
+    public async Task Create_SignatureRequiredNonNullable_OptionalAndDefaultedOmitted() {
         var (domain, analysis) = EvolvedDomain.FromDsl("""
             domain Shop
             Owner: entity { Name: Text }
@@ -202,7 +202,14 @@ public sealed class CreateDeclarationOrderTests {
         var nullability = new NullabilityInfoContext();
 
         await Assert.That(parameters.Select(p => p.Name!)).IsEquivalentTo(["name", "owner", "age", "nick", "legs"], CollectionOrdering.Matching);
-        foreach (var parameter in parameters) {
+        foreach (var parameter in parameters.Take(3)) {
+            await Assert.That(parameter.HasDefaultValue).IsFalse().Because($"required '{parameter.Name}' needs a caller value");
+            var nullable = Nullable.GetUnderlyingType(parameter.ParameterType) is not null
+                || (!parameter.ParameterType.IsValueType && nullability.Create(parameter).WriteState == NullabilityState.Nullable);
+            var expectedNullable = parameter.Name is "age";
+            await Assert.That(nullable).IsEqualTo(expectedNullable).Because($"'{parameter.Name}' nullability");
+        }
+        foreach (var parameter in parameters.Skip(3)) {
             await Assert.That(parameter.HasDefaultValue && parameter.DefaultValue is null).IsTrue()
                 .Because($"'{parameter.Name}' defaults to default");
             var nullable = Nullable.GetUnderlyingType(parameter.ParameterType) is not null

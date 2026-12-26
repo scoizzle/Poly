@@ -47,7 +47,7 @@ public class Order : IActionScoped
         ActionScope.Touch(this);
         this.Customer = child;
     }
-    internal DomainResult<OrderLine> CreateLines(long? quantity = default, decimal? unitPrice = default, StockItem? item = default)
+    internal DomainResult<OrderLine> CreateLines(long? quantity, decimal? unitPrice, StockItem item)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -71,7 +71,7 @@ public class Order : IActionScoped
             }
         }
     }
-    private DomainResult<OrderLine> __BodyOfCreateLines(long? quantity, decimal? unitPrice, StockItem? item)
+    private DomainResult<OrderLine> __BodyOfCreateLines(long? quantity, decimal? unitPrice, StockItem item)
     {
         ActionScope.RequireVersion(this);
         var __orderLineResult = OrderLine.Create(quantity, unitPrice, item, this);
@@ -86,7 +86,7 @@ public class Order : IActionScoped
     {
         ActionScope.Touch(this);
         ActionScope.RequireVersion(this);
-        if (child.Order != null && child.Order != this)
+        if (child.Order != this)
         {
             return DomainResult.Failure(DomainFailure.Link("Cannot add a link on 'lines': the owned 'OrderLine' already has an owner ('Order'), so another 'Order' cannot own it.", "Order.lines"));
         }
@@ -120,6 +120,10 @@ public class Order : IActionScoped
     }
     private DomainResult __BodyOfAddLine(StockItem item, long quantity)
     {
+        if (item == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'item' is required.", "Order.AddLine"));
+        }
         ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Draft)
         {
@@ -641,13 +645,13 @@ public class Order : IActionScoped
         }
         return DomainResult.Success();
     }
-    public static DomainResult<Order> Create(string? reference = default, ServiceLevel? level = default, Fulfillment.Customer? customer = default)
+    public static DomainResult<Order> Create(string reference, Fulfillment.Customer customer, ServiceLevel? level = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Order.__BodyOfCreate(reference, level, customer);
+            var __result = Order.__BodyOfCreate(reference, customer, level);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -664,7 +668,7 @@ public class Order : IActionScoped
             }
         }
     }
-    private static DomainResult<Order> __BodyOfCreate(string? reference, ServiceLevel? level, Fulfillment.Customer? customer)
+    private static DomainResult<Order> __BodyOfCreate(string reference, Fulfillment.Customer customer, ServiceLevel? level)
     {
         if (reference == null)
         {
@@ -673,7 +677,7 @@ public class Order : IActionScoped
         var __reference = reference;
         if (__reference.Length < 1)
         {
-            return DomainResult<Order>.Failure(DomainFailure.Length("'Reference' must be at least 1 characters.", "Order.Reference"));
+            return DomainResult<Order>.Failure(DomainFailure.Length("'Reference' must be at least 1 character.", "Order.Reference"));
         }
         if (__reference.Length > 20)
         {
@@ -728,7 +732,7 @@ public class Order : IActionScoped
         }
         return DomainResult<Order>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __OrderSnapshotState(this.Reference, this.Level, this.Subtotal, this.Discount, this.Shipping, this.Total, this.Tracking, this.Customer, this.CurrentStage, new List<OrderLine>(this._lines));
+    object IActionScoped.__Snapshot() => new __OrderSnapshotState(this.Reference, this.Level, this.Subtotal, this.Discount, this.Shipping, this.Total, this.Tracking, this.Customer, this.CurrentStage, this._lines.Count);
     void IActionScoped.__Restore(object state)
     {
         __OrderSnapshotState __state = (__OrderSnapshotState)state;
@@ -741,9 +745,11 @@ public class Order : IActionScoped
         this.Tracking = __state.Slot6;
         this.Customer = __state.Slot7;
         this.CurrentStage = __state.Slot8;
-        this._lines.Clear();
-        this._lines.AddRange(__state.Slot9);
+        if (this._lines.Count > __state.Slot9)
+        {
+            this._lines.RemoveRange(__state.Slot9, this._lines.Count - __state.Slot9);
+        }
     }
-    private sealed record __OrderSnapshotState(string Slot0, ServiceLevel Slot1, decimal Slot2, decimal Slot3, decimal Slot4, decimal Slot5, string? Slot6, Fulfillment.Customer Slot7, OrderStage Slot8, List<OrderLine> Slot9);
+    private sealed record __OrderSnapshotState(string Slot0, ServiceLevel Slot1, decimal Slot2, decimal Slot3, decimal Slot4, decimal Slot5, string? Slot6, Fulfillment.Customer Slot7, OrderStage Slot8, int Slot9);
 
 }

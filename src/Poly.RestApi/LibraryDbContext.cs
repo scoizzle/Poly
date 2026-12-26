@@ -156,6 +156,34 @@ internal class LibraryDbContext : DbContext, IStoragePort
             }
         }
     }
+    private void UnbumpVersions()
+    {
+        foreach (var entry in this.ChangeTracker.Entries())
+        {
+            if (entry.Metadata.FindProperty("Version") == null)
+            {
+                continue;
+            }
+            entry.Property("Version").CurrentValue = entry.Property("Version").OriginalValue;
+            if (entry.State == EntityState.Modified)
+            {
+                bool differs = false;
+                foreach (var property in entry.Properties)
+                {
+                    if (!object.Equals(property.CurrentValue, property.OriginalValue))
+                    {
+                        differs = true;
+                        break;
+                    }
+                }
+                if (!differs)
+                {
+                    entry.State = EntityState.Unchanged;
+                }
+            }
+        }
+        this.ChangeTracker.DetectChanges();
+    }
     private void ClearTouchedMarkers()
     {
         foreach (var entry in this.ChangeTracker.Entries())
@@ -171,12 +199,14 @@ internal class LibraryDbContext : DbContext, IStoragePort
             {
                 var saved = base.SaveChanges(acceptAllChangesOnSuccess);
                 this.ClearTouchedMarkers();
+                this.ClearPendingKeys();
                 return saved;
             }
         }
-        finally
+        catch
         {
-            this.ClearPendingKeys();
+            this.UnbumpVersions();
+            throw;
         }
     }
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
@@ -187,12 +217,14 @@ internal class LibraryDbContext : DbContext, IStoragePort
             {
                 var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
                 this.ClearTouchedMarkers();
+                this.ClearPendingKeys();
                 return saved;
             }
         }
-        finally
+        catch
         {
-            this.ClearPendingKeys();
+            this.UnbumpVersions();
+            throw;
         }
     }
     private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)

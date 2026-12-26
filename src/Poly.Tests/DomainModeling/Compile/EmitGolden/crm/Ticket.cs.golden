@@ -143,7 +143,7 @@ internal class Ticket : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Ticket> Create(string? subject = default, Crm.Account? account = default)
+    internal static DomainResult<Ticket> Create(string subject, Crm.Account account)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -166,7 +166,7 @@ internal class Ticket : IActionScoped
             }
         }
     }
-    private static DomainResult<Ticket> __BodyOfCreate(string? subject, Crm.Account? account)
+    private static DomainResult<Ticket> __BodyOfCreate(string subject, Crm.Account account)
     {
         if (subject == null)
         {
@@ -196,14 +196,14 @@ internal class Ticket : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __TicketSnapshotState(this.Subject, this.Account, this.CurrentStage, (this._accountTicketsClosedSubscribers == null ? null : new List<Crm.Account>(this._accountTicketsClosedSubscribers)), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __TicketSnapshotState(this.Subject, this.Account, this.CurrentStage, (this._accountTicketsClosedSubscribers == null ? -1 : this._accountTicketsClosedSubscribers.Count), this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __TicketSnapshotState __state = (__TicketSnapshotState)state;
         this.Subject = __state.Slot0;
         this.Account = __state.Slot1;
         this.CurrentStage = __state.Slot2;
-        if (__state.Slot3 == null)
+        if (__state.Slot3 == -1)
         {
             this._accountTicketsClosedSubscribers = null;
         }
@@ -213,11 +213,13 @@ internal class Ticket : IActionScoped
             {
                 this._accountTicketsClosedSubscribers = new List<Crm.Account>();
             }
-            this._accountTicketsClosedSubscribers.Clear();
-            this._accountTicketsClosedSubscribers.AddRange(__state.Slot3!);
+            if (this._accountTicketsClosedSubscribers.Count > __state.Slot3)
+            {
+                this._accountTicketsClosedSubscribers.RemoveRange(__state.Slot3, this._accountTicketsClosedSubscribers.Count - __state.Slot3);
+            }
         }
         this._notifyDepth = __state.Slot4;
     }
-    private sealed record __TicketSnapshotState(string Slot0, Crm.Account Slot1, TicketStage Slot2, List<Crm.Account>? Slot3, int Slot4);
+    private sealed record __TicketSnapshotState(string Slot0, Crm.Account Slot1, TicketStage Slot2, int Slot3, int Slot4);
 
 }

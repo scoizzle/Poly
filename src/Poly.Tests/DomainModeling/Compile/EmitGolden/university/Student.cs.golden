@@ -47,14 +47,14 @@ internal class Student : IActionScoped
         get => this._enrollmentsView;
     }
     public StudentStage CurrentStage { get; private set; }
-    internal DomainResult<Enrollment> CreateEnrollments(DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default, Section? section = default)
+    internal DomainResult<Enrollment> CreateEnrollments(Section section, DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
             ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateEnrollments(enrolledOn, dueDate, grade, section);
+            var __result = this.__BodyOfCreateEnrollments(section, enrolledOn, dueDate, grade);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -71,10 +71,10 @@ internal class Student : IActionScoped
             }
         }
     }
-    private DomainResult<Enrollment> __BodyOfCreateEnrollments(DateOnly? enrolledOn, DateOnly? dueDate, long? grade, Section? section)
+    private DomainResult<Enrollment> __BodyOfCreateEnrollments(Section section, DateOnly? enrolledOn, DateOnly? dueDate, long? grade)
     {
         ActionScope.RequireVersion(this);
-        var __enrollmentResult = Enrollment.Create(enrolledOn, dueDate, grade, section, this);
+        var __enrollmentResult = Enrollment.Create(section, this, enrolledOn, dueDate, grade);
         if (!__enrollmentResult.IsSuccess)
         {
             return DomainResult<Enrollment>.Failure(__enrollmentResult.Error!);
@@ -136,7 +136,7 @@ internal class Student : IActionScoped
             return DomainResult<Enrollment>.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Student.Enroll"));
         }
         this.OpenCredits = __arithLeft0 + __arithRight1;
-        var __create2 = this.CreateEnrollments(null, null, null, offering);
+        var __create2 = this.CreateEnrollments(offering);
         if (!__create2.IsSuccess)
         {
             return DomainResult<Enrollment>.Failure(__create2.Error!.At("Student.Enroll"));
@@ -439,7 +439,7 @@ internal class Student : IActionScoped
         this.LastGrade = done.Grade;
         return DomainResult.Success();
     }
-    internal static DomainResult<Student> Create(IStoragePort db, string? name = default, string? email = default, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default)
+    internal static DomainResult<Student> Create(string name, string email, IStoragePort db, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -462,7 +462,7 @@ internal class Student : IActionScoped
             }
         }
     }
-    private static DomainResult<Student> __BodyOfCreate(string? name, string? email, long? maxCredits, long? openCredits, long? holds, long? completions, long? lastGrade, IStoragePort db)
+    private static DomainResult<Student> __BodyOfCreate(string name, string email, long? maxCredits, long? openCredits, long? holds, long? completions, long? lastGrade, IStoragePort db)
     {
         if (name == null)
         {
@@ -512,7 +512,7 @@ internal class Student : IActionScoped
             target.RegisterStudentEnrollmentsCompletedSubscriber(this);
         }
     }
-    object IActionScoped.__Snapshot() => new __StudentSnapshotState(this.Name, this.Email, this.MaxCredits, this.OpenCredits, this.Holds, this.Completions, this.LastGrade, this.CurrentStage, new List<Enrollment>(this._enrollments));
+    object IActionScoped.__Snapshot() => new __StudentSnapshotState(this.Name, this.Email, this.MaxCredits, this.OpenCredits, this.Holds, this.Completions, this.LastGrade, this.CurrentStage, this._enrollments.Count);
     void IActionScoped.__Restore(object state)
     {
         __StudentSnapshotState __state = (__StudentSnapshotState)state;
@@ -524,10 +524,12 @@ internal class Student : IActionScoped
         this.Completions = __state.Slot5;
         this.LastGrade = __state.Slot6;
         this.CurrentStage = __state.Slot7;
-        this._enrollments.Clear();
-        this._enrollments.AddRange(__state.Slot8);
+        if (this._enrollments.Count > __state.Slot8)
+        {
+            this._enrollments.RemoveRange(__state.Slot8, this._enrollments.Count - __state.Slot8);
+        }
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "University.Student", "Email", email);
-    private sealed record __StudentSnapshotState(string Slot0, string Slot1, long Slot2, long Slot3, long Slot4, long Slot5, long Slot6, StudentStage Slot7, List<Enrollment> Slot8);
+    private sealed record __StudentSnapshotState(string Slot0, string Slot1, long Slot2, long Slot3, long Slot4, long Slot5, long Slot6, StudentStage Slot7, int Slot8);
 
 }

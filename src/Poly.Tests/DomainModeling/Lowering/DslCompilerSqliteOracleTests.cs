@@ -255,7 +255,7 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(result.Success).IsTrue();
 
         var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(prog).Contains("Box.Create(dto.Name)");
+        await Assert.That(prog).Contains("Box.Create(dto.Name!)");
         await Assert.That(prog).Contains("Box.Create(\"Sample\")");
     }
 
@@ -290,7 +290,7 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(titleAt).IsLessThan(genreAt)
             .Because("DTO members follow declaration order (Title before Genre)");
         // POST endpoint passes the DTO members into Book.Create in the same order.
-        await Assert.That(prog).Contains("Book.Create(dto.Title, dto.Genre)");
+        await Assert.That(prog).Contains("Book.Create(dto.Title!, dto.Genre)");
     }
 
     [Test]

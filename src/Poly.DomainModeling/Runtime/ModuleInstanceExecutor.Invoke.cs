@@ -46,14 +46,20 @@ public sealed partial class ModuleInstanceExecutor {
                         continue;
                     }
                     known.Add(parameter.Name);
+                    var declared = action.Parameters.FirstOrDefault(p =>
+                        string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
+                    if (declared is null) {
+                        // A threaded contract port or event handler is a host seam, not authored DSL input;
+                        // absent means unwired, which the generated action body refuses fail-closed.
+                        callArgs[i] = TryValue(supplied, parameter.Name, out var seamValue) ? seamValue : null;
+                        continue;
+                    }
                     if (!TryValue(supplied, parameter.Name, out var raw))
                         throw HostArgument(
                             $"Missing argument '{parameter.Name}' for action '{actionName}'.",
                             $"{target.EntityName}.{actionName}");
-                    var declared = action.Parameters.FirstOrDefault(p =>
-                        string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
                     callArgs[i] = CoerceValue(
-                        parameter, declared?.Type.TypeName, raw, $"Argument '{parameter.Name}'",
+                        parameter, declared.Type.TypeName, raw, $"Argument '{parameter.Name}'",
                         $"{target.EntityName}.{actionName}");
                 }
                 foreach (var key in supplied.Keys) {

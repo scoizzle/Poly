@@ -1,3 +1,6 @@
+using System.Collections;
+using System.Reflection;
+
 using Microsoft.EntityFrameworkCore;
 
 using Poly.Extensions.Product;
@@ -67,6 +70,27 @@ public class DbContextConcurrencyTests {
         }
         AuditEntry: entity {
           Message: Text
+        }
+        """;
+
+    private const string FailedSaveRecoveryFixture = """
+        domain Recovery
+        uses sqlite
+
+        Ledger: entity key(Id) {
+          Id: Text unique
+          Closed: Boolean default(false)
+          Open: policy { not Closed }
+          Close: action { assign Closed to true }
+          entries: many Entry
+          AddEntry: action (code: Text) require Open {
+            create in entries { Code: code }
+          }
+        }
+
+        Entry: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          Code: Text unique
         }
         """;
 
@@ -327,6 +351,9 @@ public class DbContextConcurrencyTests {
         model.Db.ChangeTracker.Clear();
         return model;
     }
+
+    private static string? TextPropertyForRecovery(object entity, string name) =>
+        GeneratedEntity.Property(entity, name) as string;
 
     private static long StateVersion(DbContext db, object entity) =>
         (long)db.Entry(entity).Property(DbContextGenerator.VersionProperty).CurrentValue!;
@@ -701,6 +728,54 @@ public class DbContextConcurrencyTests {
         await Assert.That(exception).IsNotNull();
         await Assert.That(Scalar(model, "SELECT deleted FROM Shards WHERE PolyId = 1")).IsEqualTo("0");
     }
+    [Test]
+    public async Task FailedSaveChangesAsync_RestoresUnchangedTouchedRoot_AndKeepsPendingReservationForRetry() {
+        using var model = EfModel.Create(FailedSaveRecoveryFixture, "Wave6FailedSaveUnit").EnsureSchema();
+        var l1 = GeneratedEntity.Create(model, "Ledger", ("Id", "l1"));
+        var l2 = GeneratedEntity.Create(model, "Ledger", ("Id", "l2"));
+        model.Db.AddRange(l1, l2);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        static object InvokeAddEntry(object entity, DbContext db, string code) {
+            var method = entity.GetType().GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+                .Single(candidate => candidate.Name == "AddEntry");
+            var arguments = method.GetParameters().Select(parameter =>
+                parameter.Name == "code" ? (object?)code
+                : parameter.ParameterType.IsInstanceOfType(db) ? db
+                : throw new InvalidOperationException($"Unexpected parameter '{parameter.Name}'.")).ToArray();
+            return method.Invoke(entity, arguments)!;
+        }
+
+        using var first = model.NewContext();
+        using var other = model.NewContext();
+        var firstLedger = GeneratedEntity.LoadAllWithInclude(model, first, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l1");
+        var otherLedger = GeneratedEntity.LoadAllWithInclude(model, other, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l2");
+
+        InvokeAddEntry(firstLedger, first, "dup");
+        InvokeAddEntry(otherLedger, other, "dup");
+        await other.SaveChangesAsync();
+        await Assert.ThrowsAsync<DbUpdateException>(() => first.SaveChangesAsync());
+
+        await Assert.That(first.Entry(firstLedger).State).IsEqualTo(EntityState.Unchanged);
+        await Assert.That(StateVersion(first, firstLedger)).IsEqualTo(0L);
+
+        var duplicate = GeneratedEntity.Type(model, "Entry");
+        var duplicateCreate = duplicate.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            .Single(method => method.Name == "Create" && method.GetParameters().Length >= 2);
+        var args = duplicateCreate.GetParameters().Select(parameter =>
+            parameter.Name == "code" ? (object?)"dup" : parameter.ParameterType.IsInstanceOfType(first) ? first : null).ToArray();
+        var refused = duplicateCreate.Invoke(null, args)!;
+        await Assert.That((bool)refused.GetType().GetProperty("IsSuccess")!.GetValue(refused)!).IsFalse();
+
+        var otherEntry = ((IEnumerable)GeneratedEntity.Property(otherLedger, "Entries")!).Cast<object>().Single();
+        other.Remove(otherEntry);
+        await other.SaveChangesAsync();
+        await first.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE Code = 'dup'")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("1");
+    }
+
 
     /// <summary>#1597 follow-up: a pure append-only action whose guards read only immutable construction
     /// fields (and a policy over them) must not bump the parent's concurrency token, so two concurrent

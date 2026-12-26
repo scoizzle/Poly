@@ -18,7 +18,7 @@ internal class RoomType : IActionScoped
     public string Name { get; private set; } = default!;
     public decimal NightlyRate { get; private set; }
     public long MaxOccupancy { get; private set; }
-    internal static DomainResult<RoomType> Create(string? name = default, decimal? nightlyRate = default, long? maxOccupancy = default)
+    internal static DomainResult<RoomType> Create(string name, decimal? nightlyRate, long? maxOccupancy)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -41,7 +41,7 @@ internal class RoomType : IActionScoped
             }
         }
     }
-    private static DomainResult<RoomType> __BodyOfCreate(string? name, decimal? nightlyRate, long? maxOccupancy)
+    private static DomainResult<RoomType> __BodyOfCreate(string name, decimal? nightlyRate, long? maxOccupancy)
     {
         if (name == null)
         {
@@ -50,7 +50,7 @@ internal class RoomType : IActionScoped
         var __name = name;
         if (__name.Length < 1)
         {
-            return DomainResult<RoomType>.Failure(DomainFailure.Length("'Name' must be at least 1 characters.", "RoomType.Name"));
+            return DomainResult<RoomType>.Failure(DomainFailure.Length("'Name' must be at least 1 character.", "RoomType.Name"));
         }
         if (__name.Length > 40)
         {

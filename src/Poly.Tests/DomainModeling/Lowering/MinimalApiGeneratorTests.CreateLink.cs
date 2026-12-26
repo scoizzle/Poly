@@ -27,7 +27,7 @@ public partial class MinimalApiGeneratorTests {
         // reaches Create, which answers Required.
         await Assert.That(host).Contains("if (dto.CourseId != null && course == null)");
         await Assert.That(host).Contains("return StatusProblem(404, \"Not Found\", \"Course not found\");");
-        await Assert.That(host).Contains("Uni.Section.Create(db, dto.Cap, dto.Code, course)");
+        await Assert.That(host).Contains("Uni.Section.Create(dto.Cap, dto.Code!, course!, db)");
         // Not seeded: the seed passes no link, so the section's create would only fail.
         await Assert.That(Regex.Matches(host, @"Section\.Create\(").Count).IsEqualTo(1);
     }
@@ -48,7 +48,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(host).Contains("public string? DestinationId { get; init; }");
         await Assert.That(host).Contains("var airport = (dto.OriginId == null ? null : await db.Airports.FirstOrDefaultAsync(e => e.Code == dto.OriginId));");
         await Assert.That(host).Contains("var airport2 = (dto.DestinationId == null ? null : await db.Airports.FirstOrDefaultAsync(e => e.Code == dto.DestinationId));");
-        await Assert.That(host).Contains("Flights.Route.Create(db, dto.Code, airport, airport2)");
+        await Assert.That(host).Contains("Flights.Route.Create(dto.Code!, airport!, airport2!, db)");
     }
 
     [Test]

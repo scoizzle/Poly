@@ -81,7 +81,7 @@ public sealed partial class DomainModuleLowering {
         // signature. Self-relationship slots are filled here too.
         var filledName = CreateInWiring.FilledNavigationName(metadata, entity.Name, rel.Name);
 
-        foreach (var slot in CreateSlotsOf(targetEntity, metadata)) {
+        foreach (var slot in OrderedCreateSlots(CreateSlotsOf(targetEntity, metadata))) {
             if (slot.Kind == CreateSlotKind.Generated)
                 continue;
             if (slot is { IsSelfNavigation: true, Shape: not CreateSlotShape.Scalar }) {
@@ -296,7 +296,7 @@ public sealed partial class DomainModuleLowering {
         Entity source, string relationshipName, Entity target, INodeMetadataProvider analysis) {
         var slots = new List<CreateSlot>();
         var filledName = CreateInWiring.FilledNavigationName(analysis, source.Name, relationshipName);
-        foreach (var slot in CreateSlotsOf(target, analysis)) {
+        foreach (var slot in OrderedCreateSlots(CreateSlotsOf(target, analysis))) {
             if (slot.Kind == CreateSlotKind.Generated)
                 continue;
             if (slot is { IsSelfNavigation: true, Shape: not CreateSlotShape.Scalar })
@@ -318,6 +318,13 @@ public sealed partial class DomainModuleLowering {
         RequireStructure(entity, analysis).CreateSlots;
 
     /// <summary>
+    /// Create factory parameters and their positional call arguments: every required slot precedes the
+    /// optional/defaulted ones (C# optional parameters must trail), preserving declaration order within each group.
+    /// </summary>
+    internal static IReadOnlyList<CreateSlot> OrderedCreateSlots(IEnumerable<CreateSlot> slots) =>
+        [.. slots.OrderBy(slot => slot.Kind == CreateSlotKind.Required ? 0 : 1)];
+
+    /// <summary>
     /// The published structure bag for <paramref name="entity"/>. A missing bag is a
     /// lowering fault: it throws rather than recomputing requiredness or entry assignment.
     /// </summary>
@@ -337,10 +344,19 @@ public sealed partial class DomainModuleLowering {
             ? new NamedTypeReference("IEnumerable", TypeArguments: [new NamedTypeReference(slot.Type.TypeName)])
             : MapDomainTypeRef(slot.Type, domain, metadata);
 
-    /// <summary>A <c>Create</c> (or <c>Create{Nav}</c>) parameter: <c>T? x = default</c>.</summary>
-    internal static Parameter CreateSlotParameter(CreateSlot slot, Domain domain, INodeMetadataProvider metadata) =>
-        new(DomainTypeMapping.ToCamelCase(slot.Name), new OptionalTypeReference(SlotValueType(slot, domain, metadata)),
+    /// <summary>A <c>Create</c> (or <c>Create{Nav}</c>) parameter: a required slot is non-nullable with no
+    /// default (where no default exists); an optional or defaulted slot stays <c>T? x = default</c>.</summary>
+    internal static Parameter CreateSlotParameter(CreateSlot slot, Domain domain, INodeMetadataProvider metadata) {
+        var type = SlotValueType(slot, domain, metadata);
+        if (slot.Kind == CreateSlotKind.Required) {
+            if (!RuntimeAnalysisCache.IsNonNullableValueType(domain, slot.Type.TypeName)
+                && !TryResolveEnumType(domain, metadata, slot.Type.TypeName, out _))
+                return new(DomainTypeMapping.ToCamelCase(slot.Name), type);
+            return new(DomainTypeMapping.ToCamelCase(slot.Name), new OptionalTypeReference(type));
+        }
+        return new(DomainTypeMapping.ToCamelCase(slot.Name), new OptionalTypeReference(type),
             DefaultValue: new Syntactic.Default());
+    }
 
     /// <summary>
     /// The reserved local a Required or Defaulted slot's value lives in once its guard
@@ -372,6 +388,13 @@ public sealed partial class DomainModuleLowering {
             ? parameter
             : new Variable(EffectiveLocalName(property.Name));
 
+    /// <summary>True when a runtime null can reach the slot parameter: every reference-shaped slot,
+    /// but not a non-nullable CLR value type or enum (whose null test would be an always-false guard).</summary>
+    private static bool SlotCanBeNull(CreateSlot slot, Domain domain, INodeMetadataProvider analysis) =>
+        slot.Shape == CreateSlotShape.Collection
+        || (!RuntimeAnalysisCache.IsNonNullableValueType(domain, slot.Type.TypeName)
+            && !TryResolveEnumType(domain, analysis, slot.Type.TypeName, out _));
+
     /// <summary>
     /// True when the slot's C# type is a value type (a number, Boolean, a temporal type,
     /// a Guid or an enum), whose <c>T?</c> is <c>Nullable&lt;T&gt;</c> and hands off by cast.
@@ -387,7 +410,9 @@ public sealed partial class DomainModuleLowering {
     /// No <c>??</c> on a value type: the VM's coalesce cannot produce a <c>bool</c>.
     /// </summary>
     private static Node HandOff(CreateSlot slot, Parameter parameter, Node valueType, Domain domain) =>
-        HoldsClrValueType(slot, domain) ? new TypeCast(parameter, valueType) : parameter;
+        HoldsClrValueType(slot, domain) && parameter.TypeReference is OptionalTypeReference
+            ? new TypeCast(parameter, valueType)
+            : parameter;
 
     /// <summary>
     /// A Defaulted slot's authored default, lowered: a runtime value (<c>now</c>, <c>today</c>,
@@ -443,7 +468,8 @@ public sealed partial class DomainModuleLowering {
         if (slot.Shape == CreateSlotShape.Collection)
             checks.Add(NullElementGuard(entity, slot));
         Node value = parameter;
-        if (slot.Kind == CreateSlotKind.Required)
+        if (slot.Kind == CreateSlotKind.Required
+            && (parameter.TypeReference is OptionalTypeReference || SlotCanBeNull(slot, domain, analysis)))
             checks.Add(Guard(ConstraintCheckWriter.RequiredSlotCheck(slot, parameter)));
         if (slot.Kind is CreateSlotKind.Required or CreateSlotKind.Defaulted) {
             var local = new Variable(EffectiveLocalName(slot.Name));
@@ -629,6 +655,7 @@ public sealed partial class DomainModuleLowering {
         // parameter (`T? x = default`), the constructor parameter and assignment,
         // and the slot's guard, effective value and checks.
         var createParams = new List<Parameter>();
+        var createParamKinds = new List<(Parameter Parameter, CreateSlotKind Kind)>();
         var ctorParams = new List<Parameter>();
         var ctorArgs = new List<Node>();
         var constraintChecks = new List<Node>();
@@ -660,6 +687,7 @@ public sealed partial class DomainModuleLowering {
                 if (actionStateFactory) {
                     var actionParameter = CreateSlotParameter(slot, domain, metadata);
                     createParams.Add(actionParameter);
+                    createParamKinds.Add((actionParameter, slot.Kind));
                     var effectiveSlot = slot with { Kind = CreateSlotKind.Defaulted };
                     ctorArgs.Add(AppendCreateSlot(entity, domain, metadata, effectiveSlot,
                         actionParameter, constraintChecks, slotLocals));
@@ -671,11 +699,17 @@ public sealed partial class DomainModuleLowering {
             }
             var parameter = CreateSlotParameter(slot, domain, metadata);
             createParams.Add(parameter);
+            createParamKinds.Add((parameter, slot.Kind));
             var ctorParam = ConstructorParameter(slot, domain, metadata);
             ctorParams.Add(ctorParam);
             bodyNodes.Add(ConstructorAssignment(slot, ctorParam));
             ctorArgs.Add(AppendCreateSlot(entity, domain, metadata, slot, parameter, constraintChecks, slotLocals));
         }
+
+        if (createParamKinds.Count > 0)
+            createParams = [.. createParamKinds
+                .OrderBy(entry => entry.Kind == CreateSlotKind.Required ? 0 : 1)
+                .Select(entry => entry.Parameter)];
 
         MethodDefinitionNode? entryMethod = null;
         if (esm.HasStages) {
@@ -928,9 +962,11 @@ public sealed partial class DomainModuleLowering {
                 new Block([
                     new ForEachLoop(child, paramRef, new Block([
                         new IfStatement(
-                            new Syntactic.And(
-                                new NotEqual(new Member(child, ToPascalCase(childInverse.Name)), new Constant(null)),
-                                new NotEqual(new Member(child, ToPascalCase(childInverse.Name)), createdLocal)),
+                            childInverse.IsRequiredToOne()
+                                ? new NotEqual(new Member(child, ToPascalCase(childInverse.Name)), createdLocal)
+                                : new Syntactic.And(
+                                    new NotEqual(new Member(child, ToPascalCase(childInverse.Name)), new Constant(null)),
+                                    new NotEqual(new Member(child, ToPascalCase(childInverse.Name)), createdLocal)),
                             new Block([
                                 FailureLowering.Return(createResultType, new FailureLowering.Spec(
                                     FailureKind.Link,

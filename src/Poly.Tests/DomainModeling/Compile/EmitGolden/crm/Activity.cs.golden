@@ -100,13 +100,13 @@ internal class Activity : IActionScoped
         this.CurrentStage = ActivityStage.Done;
         return DomainResult.Success();
     }
-    internal static DomainResult<Activity> Create(string? subject = default, DateOnly? dueOn = default, Crm.Opportunity? opportunity = default)
+    internal static DomainResult<Activity> Create(string subject, Crm.Opportunity opportunity, DateOnly? dueOn = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Activity.__BodyOfCreate(subject, dueOn, opportunity);
+            var __result = Activity.__BodyOfCreate(subject, opportunity, dueOn);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -123,7 +123,7 @@ internal class Activity : IActionScoped
             }
         }
     }
-    private static DomainResult<Activity> __BodyOfCreate(string? subject, DateOnly? dueOn, Crm.Opportunity? opportunity)
+    private static DomainResult<Activity> __BodyOfCreate(string subject, Crm.Opportunity opportunity, DateOnly? dueOn)
     {
         if (subject == null)
         {

@@ -93,25 +93,6 @@ public sealed partial class DbContextGenerator {
         foreach (var col in store.Columns)
             bodyNodes.Add(BuildColumnConfigNode(bParam, col));
 
-        // Workspace contract-event hooks are host wiring, not persisted state: EF would
-        // otherwise pick the public interface property up as a navigation and fail to map it.
-        if (DomainAccess.WorkspaceDomainApi(_domain)) {
-            foreach (var declaration in _domain.ContractEvents.Where(candidate =>
-                string.Equals(candidate.EntityName, entity.Name, StringComparison.Ordinal))) {
-                var xParam = new Parameter("x");
-                bodyNodes.Add(new Invoke(
-                    new Member(bParam, "Ignore"),
-                    new Lambda([xParam], new Member(xParam, $"{declaration.Name}Handler"))));
-            }
-            // Injected operation ports are host wiring, not persisted state (#1576, #1588).
-            foreach (var portProperty in WorkspaceOperationPorts.ForEntity(_domain, entity.Name)) {
-                var xParam = new Parameter("x");
-                bodyNodes.Add(new Invoke(
-                    new Member(bParam, "Ignore"),
-                    new Lambda([xParam], new Member(xParam, portProperty))));
-            }
-        }
-
         foreach (var col in store.Columns.Where(c => c.IsUnique)) {
             var xParam = new Parameter("x");
             var index = new Invoke(

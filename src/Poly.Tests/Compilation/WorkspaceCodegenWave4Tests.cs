@@ -305,15 +305,14 @@ public sealed class WorkspaceCodegenWave4Tests {
                     using (var verify = new McpDbContext(options))
                     {
                         var loaded = verify.QuotaMeters.Single();
-                        var unwired = loaded.DelegateUsage(1);
+                        var unwired = loaded.DelegateUsage(1, null);
                         if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                             return $"unwired DelegateUsage did not fail MissingHandler: {unwired.Error?.Kind}";
                         if (verify.Model.FindEntityType(typeof(QuotaMeter))!.FindProperty("BillingOperations") is not null)
                             return "injected BillingOperations port was mapped as a column";
-                        loaded.BillingOperations = new BillingOperationsAdapter(
+                        var wired = loaded.DelegateUsage(2, new BillingOperationsAdapter(
                             new WorkspaceExecutionContext(),
-                            Must(Entitlement.Create(id: "e1", limit: 10, used: 1)));
-                        var wired = loaded.DelegateUsage(2);
+                            Must(Entitlement.Create(id: "e1", limit: 10, used: 1))));
                         if (!wired.IsSuccess)
                             return $"wired DelegateUsage failed: {wired.ErrorMessage}";
                     }
@@ -357,23 +356,23 @@ public sealed class WorkspaceCodegenWave4Tests {
 
                     // #1589: rollback releases the frame's unique-key reservation so a retry succeeds.
                     var rollback = ActionScope.Begin();
-                    var first = Billing.Tenant.Create(db, id: "ten_rb");
+                    var first = Billing.Tenant.Create(id: "ten_rb", db: db);
                     if (!first.IsSuccess)
                         return $"first create failed: {first.ErrorMessage}";
                     ActionScope.Rollback(rollback);
-                    var retry = Billing.Tenant.Create(db, id: "ten_rb");
+                    var retry = Billing.Tenant.Create(id: "ten_rb", db: db);
                     if (!retry.IsSuccess)
                         return $"retry after rollback refused: {retry.ErrorMessage}";
                     db.Tenants.Add(retry.Value);
                     db.SaveChanges();
 
-                    // #1589: failed SaveChanges (sync) clears pending keys; a same-context retry succeeds.
-                    var makePending = Billing.Tenant.Create(db, id: "ten_fail");
+                    // #1589: failed SaveChanges preserves pending keys; retrying after the blocker clears succeeds.
+                    var makePending = Billing.Tenant.Create(id: "ten_fail", db: db);
                     if (!makePending.IsSuccess)
                         return $"sync pending create failed: {makePending.ErrorMessage}";
                     var pending = makePending.Value;
                     using var other = new BillingDbContext(options);
-                    var makeBlocker = Billing.Tenant.Create(other, id: "ten_fail");
+                    var makeBlocker = Billing.Tenant.Create(id: "ten_fail", db: other);
                     if (!makeBlocker.IsSuccess)
                         return $"sync blocker create failed: {makeBlocker.ErrorMessage}";
                     var blocker = makeBlocker.Value;
@@ -385,22 +384,22 @@ public sealed class WorkspaceCodegenWave4Tests {
                     catch (DbUpdateException) { failed = true; }
                     if (!failed)
                         return "SaveChanges did not fail";
-                    db.Entry(pending).State = EntityState.Detached;
+                    if (Billing.Tenant.Create(id: "ten_fail", db: db).IsSuccess)
+                        return "failed SaveChanges dropped the pending unique reservation";
                     other.Tenants.Remove(blocker);
                     other.SaveChanges();
-                    var retriedResult = Billing.Tenant.Create(db, id: "ten_fail");
-                    if (!retriedResult.IsSuccess)
-                        return $"retry after failed SaveChanges refused: {retriedResult.ErrorMessage}";
-                    db.Tenants.Add(retriedResult.Value);
                     db.SaveChanges();
+                    db.ChangeTracker.Clear();
+                    if (Billing.Tenant.Create(id: "ten_fail", db: db).IsSuccess)
+                        return "saved duplicate bypassed the unique guard";
 
-                    // #1589: failed SaveChangesAsync clears pending keys too.
-                    var makeAsyncPending = Billing.Tenant.Create(db, id: "ten_fail_async");
+                    // #1589: failed SaveChangesAsync preserves pending keys too; retry succeeds after the blocker clears.
+                    var makeAsyncPending = Billing.Tenant.Create(id: "ten_fail_async", db: db);
                     if (!makeAsyncPending.IsSuccess)
                         return $"async pending create failed: {makeAsyncPending.ErrorMessage}";
                     var asyncPending = makeAsyncPending.Value;
                     using var otherAsync = new BillingDbContext(options);
-                    var makeAsyncBlocker = Billing.Tenant.Create(otherAsync, id: "ten_fail_async");
+                    var makeAsyncBlocker = Billing.Tenant.Create(id: "ten_fail_async", db: otherAsync);
                     if (!makeAsyncBlocker.IsSuccess)
                         return $"async blocker create failed: {makeAsyncBlocker.ErrorMessage}";
                     var asyncBlocker = makeAsyncBlocker.Value;
@@ -412,14 +411,14 @@ public sealed class WorkspaceCodegenWave4Tests {
                     catch (DbUpdateException) { asyncFailed = true; }
                     if (!asyncFailed)
                         return "SaveChangesAsync did not fail";
-                    db.Entry(asyncPending).State = EntityState.Detached;
+                    if (Billing.Tenant.Create(id: "ten_fail_async", db: db).IsSuccess)
+                        return "failed SaveChangesAsync dropped the pending unique reservation";
                     otherAsync.Tenants.Remove(asyncBlocker);
                     otherAsync.SaveChangesAsync().GetAwaiter().GetResult();
-                    var asyncRetried = Billing.Tenant.Create(db, id: "ten_fail_async");
-                    if (!asyncRetried.IsSuccess)
-                        return $"retry after failed SaveChangesAsync refused: {asyncRetried.ErrorMessage}";
-                    db.Tenants.Add(asyncRetried.Value);
                     db.SaveChangesAsync().GetAwaiter().GetResult();
+                    db.ChangeTracker.Clear();
+                    if (Billing.Tenant.Create(id: "ten_fail_async", db: db).IsSuccess)
+                        return "saved async duplicate bypassed the unique guard";
 
                     // #1589: unknown entity/property fails closed with ArgumentException and prints the runtime value.
                     foreach (var call in new Action[] {
@@ -454,27 +453,27 @@ public sealed class WorkspaceCodegenWave4Tests {
 
                     // #1589: a frame release followed by a re-record of the same key must not delete the port key on rollback.
                     var registryPort = new InMemoryStoragePort();
-                    var original = Registry.Widget.Create(registryPort, code: "X");
+                    var original = Registry.Widget.Create(code: "X", db: registryPort);
                     if (!original.IsSuccess)
                         return $"registry create failed: {original.ErrorMessage}";
                     var registryToken = ActionScope.Begin();
                     var renamed = original.Value.Relabel(code: "Y", db: registryPort);
                     if (!renamed.IsSuccess)
                         return $"registry rename failed: {renamed.ErrorMessage}";
-                    var inFrameDuplicate = Registry.Widget.Create(registryPort, code: "X");
+                    var inFrameDuplicate = Registry.Widget.Create(code: "X", db: registryPort);
                     if (!inFrameDuplicate.IsSuccess)
                         return $"in-frame reuse failed: {inFrameDuplicate.ErrorMessage}";
                     ActionScope.Rollback(registryToken);
-                    if (Registry.Widget.Create(registryPort, code: "X").IsSuccess)
+                    if (Registry.Widget.Create(code: "X", db: registryPort).IsSuccess)
                         return "rollback deleted a committed InMemoryStoragePort key";
 
                     // #1589: the shared InMemoryStoragePort distinguishes same-named entities by domain.
                     var shared = new InMemoryStoragePort();
-                    if (!Billing.Tenant.Create(shared, id: "shared_1").IsSuccess)
+                    if (!Billing.Tenant.Create(id: "shared_1", db: shared).IsSuccess)
                         return "Billing.Tenant create failed on shared port";
-                    if (!Mcp.Tenant.Create(shared, id: "shared_1").IsSuccess)
+                    if (!Mcp.Tenant.Create(id: "shared_1", db: shared).IsSuccess)
                         return "Mcp.Tenant collided with Billing.Tenant on shared port";
-                    if (Billing.Tenant.Create(shared, id: "shared_1").IsSuccess)
+                    if (Billing.Tenant.Create(id: "shared_1", db: shared).IsSuccess)
                         return "Billing.Tenant duplicate was accepted on shared port";
 
                     return "ok";

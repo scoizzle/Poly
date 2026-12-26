@@ -67,7 +67,7 @@ public class ActionScopeNestedFailureIntegrationTests {
     }
 
     [Test]
-    public async Task Printed_NestedFailurePoisonsRoot_LaterActionThrows_AndRootRollbackRecovers() {
+    public async Task Printed_NestedFailureRollsBackOnlyNested_OuterContinuesAndRollsBack() {
         var module = PrintedModule.For(Dsl);
         var assembly = module.Assembly.Value;
         var doc = ExportedCSharp.CreateEntity(assembly, "Doc");
@@ -78,19 +78,14 @@ public class ActionScopeNestedFailureIntegrationTests {
         await Assert.That(Read(doc, "Rev")).IsEqualTo(1L);
 
         await Assert.That(IsSuccess(InvokeAction(doc, "Apply", "never"))).IsFalse();
-        await Assert.That(Read(doc, "Title")).IsEqualTo("v1");
-        await Assert.That(Read(doc, "Rev")).IsEqualTo(0L);
-        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
-
-        var blocked = Capture(() => InvokeAction(doc, "Apply", "v3"));
-        await Assert.That(blocked).IsNotNull();
-        await Assert.That(blocked!.GetType().Name).IsEqualTo("InvalidOperationException");
-        await Assert.That(Read(doc, "Title")).IsEqualTo("v1");
-        await Assert.That(Read(doc, "Rev")).IsEqualTo(0L);
-        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
+        await Assert.That(Read(doc, "Title")).IsEqualTo("v2");
+        await Assert.That(Read(doc, "Rev")).IsEqualTo(1L);
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsTrue();
 
         PrintedSupport.ActionScopeCall(assembly, "Rollback", root);
         await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
+        await Assert.That(Read(doc, "Title")).IsEqualTo("v1");
+        await Assert.That(Read(doc, "Rev")).IsEqualTo(0L);
 
         await Assert.That(IsSuccess(InvokeAction(doc, "Apply", "v3"))).IsTrue();
         await Assert.That(Read(doc, "Title")).IsEqualTo("v3");
@@ -99,30 +94,30 @@ public class ActionScopeNestedFailureIntegrationTests {
     }
 
     [Test]
-    public async Task Printed_HandlerFailurePoisonsRoot_LaterActionThrows_AndRootRollbackRecovers() {
+    public async Task Printed_HandlerFailureRollsBackNested_OuterContinuesAndRollsBack() {
         var module = PrintedModule.For(HandlerDsl);
         var assembly = module.Assembly.Value;
         var owner = ExportedCSharp.CreateEntity(assembly, "Owner");
+        var root = PrintedSupport.ActionScopeCall(assembly, "Begin")!;
         await Assert.That(IsSuccess(InvokeAction(owner, "Add"))).IsTrue();
         await Assert.That(((ICollection)Read(owner, "Items")!).Count).IsEqualTo(1);
 
-        var root = PrintedSupport.ActionScopeCall(assembly, "Begin")!;
         await Assert.That(IsSuccess(InvokeAction(owner, "Run"))).IsFalse();
         await Assert.That(Read(owner, "Count")).IsEqualTo(0L);
         await Assert.That(Read(owner, "Flag")).IsEqualTo("");
-        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
+        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsTrue();
 
-        var blocked = Capture(() => InvokeAction(owner, "Mark"));
-        await Assert.That(blocked).IsNotNull();
-        await Assert.That(blocked!.GetType().Name).IsEqualTo("InvalidOperationException");
-        await Assert.That(Read(owner, "Flag")).IsEqualTo("");
-        await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
+        await Assert.That(IsSuccess(InvokeAction(owner, "Mark"))).IsTrue();
+        await Assert.That(Read(owner, "Flag")).IsEqualTo("ok");
 
         PrintedSupport.ActionScopeCall(assembly, "Rollback", root);
         await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
+        await Assert.That(Read(owner, "Flag")).IsEqualTo("");
+        await Assert.That(Read(owner, "Count")).IsEqualTo(0L);
 
         await Assert.That(IsSuccess(InvokeAction(owner, "Mark"))).IsTrue();
         await Assert.That(Read(owner, "Flag")).IsEqualTo("ok");
         await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
+
 }

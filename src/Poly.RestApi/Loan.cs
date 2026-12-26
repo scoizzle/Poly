@@ -312,13 +312,13 @@ internal class Loan : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Loan> Create(DateTime? dueDate = default, long? timesRenewed = default, Library.Book? book = default, Patron? borrower = default)
+    internal static DomainResult<Loan> Create(Library.Book book, Patron borrower, DateTime? dueDate = default, long? timesRenewed = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Loan.__BodyOfCreate(dueDate, timesRenewed, book, borrower);
+            var __result = Loan.__BodyOfCreate(book, borrower, dueDate, timesRenewed);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -335,7 +335,7 @@ internal class Loan : IActionScoped
             }
         }
     }
-    private static DomainResult<Loan> __BodyOfCreate(DateTime? dueDate, long? timesRenewed, Library.Book? book, Patron? borrower)
+    private static DomainResult<Loan> __BodyOfCreate(Library.Book book, Patron borrower, DateTime? dueDate, long? timesRenewed)
     {
         var __dueDate = dueDate ?? DateTime.UtcNow;
         var __timesRenewed = timesRenewed ?? 0L;
@@ -372,7 +372,7 @@ internal class Loan : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Status, this.CheckedOutAt, this.DueDate, this.ReturnedAt, this.TimesRenewed, this.Book, this.Borrower, this.CurrentStage, (this._patronLoansOverdueSubscribers == null ? null : new List<Patron>(this._patronLoansOverdueSubscribers)), (this._patronLoansReturnedSubscribers == null ? null : new List<Patron>(this._patronLoansReturnedSubscribers)), (this.__pendingStageNotifications == null ? null : new List<string>(this.__pendingStageNotifications)), this.__deferringStageNotifications, this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Status, this.CheckedOutAt, this.DueDate, this.ReturnedAt, this.TimesRenewed, this.Book, this.Borrower, this.CurrentStage, (this._patronLoansOverdueSubscribers == null ? -1 : this._patronLoansOverdueSubscribers.Count), (this._patronLoansReturnedSubscribers == null ? -1 : this._patronLoansReturnedSubscribers.Count), (this.__pendingStageNotifications == null ? -1 : this.__pendingStageNotifications.Count), this.__deferringStageNotifications, this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __LoanSnapshotState __state = (__LoanSnapshotState)state;
@@ -384,7 +384,7 @@ internal class Loan : IActionScoped
         this.Book = __state.Slot5;
         this.Borrower = __state.Slot6;
         this.CurrentStage = __state.Slot7;
-        if (__state.Slot8 == null)
+        if (__state.Slot8 == -1)
         {
             this._patronLoansOverdueSubscribers = null;
         }
@@ -394,10 +394,12 @@ internal class Loan : IActionScoped
             {
                 this._patronLoansOverdueSubscribers = new List<Patron>();
             }
-            this._patronLoansOverdueSubscribers.Clear();
-            this._patronLoansOverdueSubscribers.AddRange(__state.Slot8!);
+            if (this._patronLoansOverdueSubscribers.Count > __state.Slot8)
+            {
+                this._patronLoansOverdueSubscribers.RemoveRange(__state.Slot8, this._patronLoansOverdueSubscribers.Count - __state.Slot8);
+            }
         }
-        if (__state.Slot9 == null)
+        if (__state.Slot9 == -1)
         {
             this._patronLoansReturnedSubscribers = null;
         }
@@ -407,10 +409,12 @@ internal class Loan : IActionScoped
             {
                 this._patronLoansReturnedSubscribers = new List<Patron>();
             }
-            this._patronLoansReturnedSubscribers.Clear();
-            this._patronLoansReturnedSubscribers.AddRange(__state.Slot9!);
+            if (this._patronLoansReturnedSubscribers.Count > __state.Slot9)
+            {
+                this._patronLoansReturnedSubscribers.RemoveRange(__state.Slot9, this._patronLoansReturnedSubscribers.Count - __state.Slot9);
+            }
         }
-        if (__state.Slot10 == null)
+        if (__state.Slot10 == -1)
         {
             this.__pendingStageNotifications = null;
         }
@@ -420,12 +424,14 @@ internal class Loan : IActionScoped
             {
                 this.__pendingStageNotifications = new List<string>();
             }
-            this.__pendingStageNotifications.Clear();
-            this.__pendingStageNotifications.AddRange(__state.Slot10!);
+            if (this.__pendingStageNotifications.Count > __state.Slot10)
+            {
+                this.__pendingStageNotifications.RemoveRange(__state.Slot10, this.__pendingStageNotifications.Count - __state.Slot10);
+            }
         }
         this.__deferringStageNotifications = __state.Slot11;
         this._notifyDepth = __state.Slot12;
     }
-    private sealed record __LoanSnapshotState(string? Slot0, DateTime Slot1, DateTime Slot2, DateTime? Slot3, long Slot4, Library.Book Slot5, Patron Slot6, LoanStage Slot7, List<Patron>? Slot8, List<Patron>? Slot9, List<string>? Slot10, bool Slot11, int Slot12);
+    private sealed record __LoanSnapshotState(string? Slot0, DateTime Slot1, DateTime Slot2, DateTime? Slot3, long Slot4, Library.Book Slot5, Patron Slot6, LoanStage Slot7, int Slot8, int Slot9, int Slot10, bool Slot11, int Slot12);
 
 }

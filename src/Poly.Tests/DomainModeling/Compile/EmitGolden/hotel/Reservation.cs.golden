@@ -126,11 +126,13 @@ internal class Reservation : IActionScoped
     }
     private DomainResult __BodyOfConfirm()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.Requested)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'Reservation'.", "Reservation.Confirm", "Requested"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfDatesValid();
             if (!policyResult.IsSuccess)
             {
@@ -142,6 +144,7 @@ internal class Reservation : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfPartyFits();
             if (!policyResult.IsSuccess)
             {
@@ -181,6 +184,7 @@ internal class Reservation : IActionScoped
     }
     private DomainResult __BodyOfCancel()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage == ReservationStage.Requested || this.CurrentStage == ReservationStage.Confirmed)
         {
             this.CurrentStage = ReservationStage.Cancelled;
@@ -219,11 +223,13 @@ internal class Reservation : IActionScoped
     }
     private DomainResult __BodyOfCheckIn()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.CheckIn", "Confirmed"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfRoomReady();
             if (!policyResult.IsSuccess)
             {
@@ -277,6 +283,7 @@ internal class Reservation : IActionScoped
     }
     private DomainResult __BodyOfMarkNoShow()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkNoShow' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.MarkNoShow", "Confirmed"));
@@ -315,11 +322,13 @@ internal class Reservation : IActionScoped
     }
     private DomainResult __BodyOfPostStayCharge()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.InHouse)
         {
             return DomainResult.Failure(DomainFailure.Stage("'PostStayCharge' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.PostStayCharge", "InHouse"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasFolio();
             if (!policyResult.IsSuccess)
             {
@@ -367,11 +376,13 @@ internal class Reservation : IActionScoped
     }
     private DomainResult __BodyOfCheckOut()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.InHouse)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CheckOut' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.CheckOut", "InHouse"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasFolio();
             if (!policyResult.IsSuccess)
             {
@@ -383,6 +394,7 @@ internal class Reservation : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfBillSettled();
             if (!policyResult.IsSuccess)
             {

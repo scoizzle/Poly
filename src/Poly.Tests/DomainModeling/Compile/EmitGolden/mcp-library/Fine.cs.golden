@@ -50,6 +50,7 @@ internal class Fine : IActionScoped
     }
     private DomainResult __BodyOfResolve()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != FineStage.Resolved)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Resolve' requires stage 'Resolved' on entity 'Fine'.", "Fine.Resolve", "Resolved"));

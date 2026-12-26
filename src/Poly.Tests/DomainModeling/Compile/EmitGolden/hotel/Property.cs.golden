@@ -24,12 +24,12 @@ internal class Property : IActionScoped
         this._hallsView = this._halls.AsReadOnly();
         this._roomsView = this._rooms.AsReadOnly();
     }
-    private Property(string name, string city, IEnumerable<Hall>? halls, IEnumerable<Room>? rooms)
+    private Property(string name, string city)
     {
         this.Name = name;
         this.City = city;
-        this._halls = new List<Hall>(halls ?? new List<Hall>());
-        this._rooms = new List<Room>(rooms ?? new List<Room>());
+        this._halls = new List<Hall>();
+        this._rooms = new List<Room>();
         this.CurrentStage = PropertyStage.Open;
         this._hallsView = this._halls.AsReadOnly();
         this._roomsView = this._rooms.AsReadOnly();
@@ -71,7 +71,7 @@ internal class Property : IActionScoped
     }
     private DomainResult<Hall> __BodyOfCreateHalls(string? name, long? capacity, decimal? dayRate, bool? occupied, bool? offline, long? busySections)
     {
-        var __hallResult = Hall.Create(name, capacity, dayRate, occupied, offline, busySections, this, new List<Section>());
+        var __hallResult = Hall.Create(name, capacity, dayRate, occupied, offline, busySections, this);
         if (!__hallResult.IsSuccess)
         {
             return DomainResult<Hall>.Failure(__hallResult.Error!);
@@ -119,6 +119,7 @@ internal class Property : IActionScoped
     }
     private DomainResult<Hall> __BodyOfAddHall(string name, long seats, long rate)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PropertyStage.Open)
         {
             return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open"));
@@ -157,6 +158,7 @@ internal class Property : IActionScoped
     }
     private DomainResult __BodyOfClose()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PropertyStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Property'.", "Property.Close", "Open"));
@@ -190,6 +192,7 @@ internal class Property : IActionScoped
     }
     private DomainResult __BodyOfReopen()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PropertyStage.Closed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Property'.", "Property.Reopen", "Closed"));
@@ -207,13 +210,13 @@ internal class Property : IActionScoped
         var result = this.__ResultOfHasHalls();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Property> Create(string? name = default, string? city = default, IEnumerable<Hall>? halls = default, IEnumerable<Room>? rooms = default)
+    internal static DomainResult<Property> Create(string? name = default, string? city = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Property.__BodyOfCreate(name, city, halls, rooms);
+            var __result = Property.__BodyOfCreate(name, city);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -230,7 +233,7 @@ internal class Property : IActionScoped
             }
         }
     }
-    private static DomainResult<Property> __BodyOfCreate(string? name, string? city, IEnumerable<Hall>? halls, IEnumerable<Room>? rooms)
+    private static DomainResult<Property> __BodyOfCreate(string? name, string? city)
     {
         if (name == null)
         {
@@ -258,50 +261,8 @@ internal class Property : IActionScoped
         {
             return DomainResult<Property>.Failure(DomainFailure.Length("'City' must be at most 60 characters.", "Property.City"));
         }
-        if (halls != null)
-        {
-            foreach (var __hallsElement in halls)
-            {
-                if (__hallsElement == null)
-                {
-                    return DomainResult<Property>.Failure(DomainFailure.Required("'halls' contains a null element.", "Property.halls"));
-                }
-            }
-        }
-        if (rooms != null)
-        {
-            foreach (var __roomsElement in rooms)
-            {
-                if (__roomsElement == null)
-                {
-                    return DomainResult<Property>.Failure(DomainFailure.Required("'rooms' contains a null element.", "Property.rooms"));
-                }
-            }
-        }
-        var __created = new Property(__name, __city, halls, rooms);
+        var __created = new Property(__name, __city);
         ActionScope.Create(__created, "Property");
-        if (halls != null)
-        {
-            foreach (var __child in halls)
-            {
-                if (__child.Property != null && __child.Property != __created)
-                {
-                    return DomainResult<Property>.Failure(DomainFailure.Link("Cannot add a link on 'halls': the child's 'property' is already set to another owner.", "Property.halls"));
-                }
-                __child.AttachProperty(__created);
-            }
-        }
-        if (rooms != null)
-        {
-            foreach (var __child in rooms)
-            {
-                if (__child.Property != null && __child.Property != __created)
-                {
-                    return DomainResult<Property>.Failure(DomainFailure.Link("Cannot add a link on 'rooms': the child's 'property' is already set to another owner.", "Property.rooms"));
-                }
-                __child.AttachProperty(__created);
-            }
-        }
         return DomainResult<Property>.Success(__created);
     }
     public object __Snapshot()

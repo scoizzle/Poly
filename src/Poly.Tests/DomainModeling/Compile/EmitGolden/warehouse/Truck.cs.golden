@@ -22,14 +22,14 @@ internal class Truck : IActionScoped
     {
         this._deliveriesView = this._deliveries.AsReadOnly();
     }
-    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse? warehouse, IEnumerable<Delivery>? deliveries)
+    private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse? warehouse)
     {
         this.Vin = vin;
         this.MaxLoad = maxLoad;
         this.CurrentLoad = currentLoad;
         this.Status = status;
         this.Warehouse = warehouse;
-        this._deliveries = new List<Delivery>(deliveries ?? new List<Delivery>());
+        this._deliveries = new List<Delivery>();
         this.CurrentStage = TruckStage.Idle;
         this._deliveriesView = this._deliveries.AsReadOnly();
     }
@@ -135,13 +135,13 @@ internal class Truck : IActionScoped
         var result = this.__ResultOfIsOverloaded();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Truck> Create(IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default, Fleet.Warehouse? warehouse = default, IEnumerable<Delivery>? deliveries = default)
+    internal static DomainResult<Truck> Create(IStoragePort db, string? vin = default, long? maxLoad = default, long? currentLoad = default, TruckStatus? status = default, Fleet.Warehouse? warehouse = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Truck.__BodyOfCreate(vin, maxLoad, currentLoad, status, warehouse, deliveries, db);
+            var __result = Truck.__BodyOfCreate(vin, maxLoad, currentLoad, status, warehouse, db);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -158,7 +158,7 @@ internal class Truck : IActionScoped
             }
         }
     }
-    private static DomainResult<Truck> __BodyOfCreate(string? vin, long? maxLoad, long? currentLoad, TruckStatus? status, Fleet.Warehouse? warehouse, IEnumerable<Delivery>? deliveries, IStoragePort db)
+    private static DomainResult<Truck> __BodyOfCreate(string? vin, long? maxLoad, long? currentLoad, TruckStatus? status, Fleet.Warehouse? warehouse, IStoragePort db)
     {
         if (vin == null)
         {
@@ -209,21 +209,11 @@ internal class Truck : IActionScoped
             return DomainResult<Truck>.Failure(DomainFailure.Required("'warehouse' is required.", "Truck.warehouse"));
         }
         var __warehouse = warehouse;
-        if (deliveries != null)
-        {
-            foreach (var __deliveriesElement in deliveries)
-            {
-                if (__deliveriesElement == null)
-                {
-                    return DomainResult<Truck>.Failure(DomainFailure.Required("'deliveries' contains a null element.", "Truck.deliveries"));
-                }
-            }
-        }
         if (Truck.ExistsWithVin(db, __vin))
         {
             return DomainResult<Truck>.Failure(DomainFailure.Unique("Unique constraint violated: 'Vin' value is already used on another 'Truck'.", "Truck.Vin"));
         }
-        var __created = new Truck(__vin, __maxLoad, __currentLoad, __status, __warehouse, deliveries);
+        var __created = new Truck(__vin, __maxLoad, __currentLoad, __status, __warehouse);
         ActionScope.Create(__created, "Truck");
         if (warehouse != null)
         {
@@ -233,18 +223,7 @@ internal class Truck : IActionScoped
                 return DomainResult<Truck>.Failure(__attach.Error!);
             }
         }
-        if (deliveries != null)
-        {
-            foreach (var __child in deliveries)
-            {
-                if (__child.Truck != null && __child.Truck != __created)
-                {
-                    return DomainResult<Truck>.Failure(DomainFailure.Link("Cannot add a link on 'deliveries': the child's 'truck' is already set to another owner.", "Truck.deliveries"));
-                }
-                __child.AttachTruck(__created);
-            }
-        }
-        db.Record("Truck", "Vin", __vin);
+        ActionScope.Record(db, "Fleet.Truck", "Vin", __vin);
         return DomainResult<Truck>.Success(__created);
     }
     private DomainResult EnsureUnique(string propertyName, object value)
@@ -286,5 +265,5 @@ internal class Truck : IActionScoped
             this._deliveries.Add(__item6);
         }
     }
-    public static bool ExistsWithVin(IStoragePort db, string vin) => db.Exists("Truck", "Vin", vin);
+    public static bool ExistsWithVin(IStoragePort db, string vin) => ActionScope.Exists(db, "Fleet.Truck", "Vin", vin);
 }

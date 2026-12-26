@@ -195,6 +195,7 @@ public static class ActionScope
     private static readonly object TouchMarker = new object();
     private static readonly object ConsumedMarker = new object();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingTouched = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingVersion = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<object>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<object>>();
     static public IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstances
     {
@@ -291,6 +292,7 @@ public static class ActionScope
             {
                 throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
             }
+            frame.VersionSet.Add(instance);
             frame.RequiredInstances.Add(instance);
             frame.RequiredCollections.Add(navigation);
             frame.RequiredCounts.Add(count);
@@ -355,6 +357,7 @@ public static class ActionScope
                 touched = marker == Poly.Runtime.ActionScope.TouchMarker;
             }
             Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(instance, Poly.Runtime.ActionScope.ConsumedMarker);
+            Poly.Runtime.ActionScope.PendingVersion.AddOrUpdate(instance, Poly.Runtime.ActionScope.ConsumedMarker);
             Poly.Runtime.ActionScope.PendingRequired.AddOrUpdate(instance, new System.Collections.Generic.List<object>());
             return touched;
         }
@@ -422,6 +425,21 @@ public static class ActionScope
             {
                 Poly.Runtime.ActionScope.PendingTouched.AddOrUpdate(touched, Poly.Runtime.ActionScope.TouchMarker);
             }
+            foreach (var instance in frame.VersionSet)
+            {
+                Poly.Runtime.ActionScope.PendingVersion.AddOrUpdate(instance, Poly.Runtime.ActionScope.TouchMarker);
+            }
+            foreach (var reservation in frame.Reservations)
+            {
+                if (((Poly.Runtime.PendingReservation)reservation).Added)
+                {
+                    ((Poly.Runtime.PendingReservation)reservation).Port.Record(((Poly.Runtime.PendingReservation)reservation).Entity, ((Poly.Runtime.PendingReservation)reservation).Property, ((Poly.Runtime.PendingReservation)reservation).Value);
+                }
+                else
+                {
+                    ((Poly.Runtime.PendingReservation)reservation).Port.Release(((Poly.Runtime.PendingReservation)reservation).Entity, ((Poly.Runtime.PendingReservation)reservation).Property, ((Poly.Runtime.PendingReservation)reservation).Value);
+                }
+            }
             Poly.Runtime.ActionScope.MarkRequired(frame);
             frame.State = Poly.Runtime.Frame.StateCommitted;
             Poly.Runtime.ActionScope.Close(frame);
@@ -471,6 +489,8 @@ public static class ActionScope
             frame.RequiredInstances.Clear();
             frame.RequiredCollections.Clear();
             frame.RequiredCounts.Clear();
+            frame.Reservations.Clear();
+            frame.VersionSet.Clear();
             if (token.ScopeId == 0)
             {
                 Poly.Runtime.ActionScope.Close(frame);
@@ -550,6 +570,209 @@ public static class ActionScope
             requiredIndex = requiredIndex + 1;
         }
     }
+    public static void RequireVersion(object instance)
+    {
+        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
+        try
+        {
+            if (instance == null)
+            {
+                throw new System.ArgumentNullException("instance");
+            }
+            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            if (frame == null)
+            {
+                return;
+            }
+            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            {
+                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+            }
+            frame.VersionSet.Add(instance);
+        }
+        finally
+        {
+            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+        }
+    }
+    public static bool PeekVersion(object instance)
+    {
+        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
+        try
+        {
+            if (instance == null)
+            {
+                return false;
+            }
+            if (!Poly.Runtime.ActionScope.PendingVersion.TryGetValue(instance, out var marker))
+            {
+                return false;
+            }
+            return marker == Poly.Runtime.ActionScope.TouchMarker;
+        }
+        finally
+        {
+            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+        }
+    }
+    public static bool Exists(Poly.Runtime.IStoragePort port, string entity, string property, string value)
+    {
+        if (port == null)
+        {
+            throw new System.ArgumentNullException("port");
+        }
+        if (entity == null)
+        {
+            throw new System.ArgumentNullException("entity");
+        }
+        if (property == null)
+        {
+            throw new System.ArgumentNullException("property");
+        }
+        if (value == null)
+        {
+            throw new System.ArgumentNullException("value");
+        }
+        var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+        var matched = false;
+        var result = false;
+        if (frame != null && frame.State == Poly.Runtime.Frame.StateOpen)
+        {
+            {
+                System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
+                try
+                {
+                    foreach (var reservation in frame.Reservations)
+                    {
+                        if (object.ReferenceEquals(((Poly.Runtime.PendingReservation)reservation).Port, port) && (((Poly.Runtime.PendingReservation)reservation).Entity == entity && (((Poly.Runtime.PendingReservation)reservation).Property == property && ((Poly.Runtime.PendingReservation)reservation).Value == value)))
+                        {
+                            matched = true;
+                            result = ((Poly.Runtime.PendingReservation)reservation).Added;
+                        }
+                    }
+                }
+                finally
+                {
+                    System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+                }
+            }
+        }
+        if (matched)
+        {
+            return result;
+        }
+        return port.Exists(entity, property, value);
+    }
+    public static void Record(Poly.Runtime.IStoragePort port, string entity, string property, string value)
+    {
+        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
+        try
+        {
+            if (port == null)
+            {
+                throw new System.ArgumentNullException("port");
+            }
+            if (entity == null)
+            {
+                throw new System.ArgumentNullException("entity");
+            }
+            if (property == null)
+            {
+                throw new System.ArgumentNullException("property");
+            }
+            if (value == null)
+            {
+                throw new System.ArgumentNullException("value");
+            }
+            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            if (frame == null)
+            {
+                port.Record(entity, property, value);
+                return;
+            }
+            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            {
+                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+            }
+            var index = 0;
+            index = (int)(frame.Reservations.Count - 1);
+            while (index >= 0)
+            {
+                if (object.ReferenceEquals(((Poly.Runtime.PendingReservation)frame.Reservations[index]).Port, port) && (((Poly.Runtime.PendingReservation)frame.Reservations[index]).Entity == entity && (((Poly.Runtime.PendingReservation)frame.Reservations[index]).Property == property && ((Poly.Runtime.PendingReservation)frame.Reservations[index]).Value == value)))
+                {
+                    if (((Poly.Runtime.PendingReservation)frame.Reservations[index]).Added)
+                    {
+                        return;
+                    }
+                    frame.Reservations.RemoveAt(index);
+                }
+                index = index - 1;
+            }
+            frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, true));
+        }
+        finally
+        {
+            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+        }
+    }
+    public static void Release(Poly.Runtime.IStoragePort port, string entity, string property, string value)
+    {
+        System.Threading.Monitor.Enter(Poly.Runtime.ActionScope.Gate);
+        try
+        {
+            if (port == null)
+            {
+                throw new System.ArgumentNullException("port");
+            }
+            if (entity == null)
+            {
+                throw new System.ArgumentNullException("entity");
+            }
+            if (property == null)
+            {
+                throw new System.ArgumentNullException("property");
+            }
+            if (value == null)
+            {
+                throw new System.ArgumentNullException("value");
+            }
+            var frame = (Poly.Runtime.Frame?)Poly.Runtime.ActionScope.Ambient.Value;
+            if (frame == null)
+            {
+                port.Release(entity, property, value);
+                return;
+            }
+            if (frame.State != Poly.Runtime.Frame.StateOpen)
+            {
+                throw new System.InvalidOperationException("The ambient action scope is closed; the flow is holding a leaked frame.");
+            }
+            var index = 0;
+            index = (int)(frame.Reservations.Count - 1);
+            while (index >= 0)
+            {
+                if (object.ReferenceEquals(((Poly.Runtime.PendingReservation)frame.Reservations[index]).Port, port) && (((Poly.Runtime.PendingReservation)frame.Reservations[index]).Entity == entity && (((Poly.Runtime.PendingReservation)frame.Reservations[index]).Property == property && ((Poly.Runtime.PendingReservation)frame.Reservations[index]).Value == value)))
+                {
+                    if (((Poly.Runtime.PendingReservation)frame.Reservations[index]).Added)
+                    {
+                        frame.Reservations.RemoveAt(index);
+                    }
+                    else
+                    {
+                        return;
+                    }
+                }
+                index = index - 1;
+            }
+            if (port.Exists(entity, property, value))
+            {
+                frame.Reservations.Add(new Poly.Runtime.PendingReservation(port, entity, property, value, false));
+            }
+        }
+        finally
+        {
+            System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.Gate);
+        }
+    }
 }
 
 public sealed class ActionScopeToken
@@ -577,6 +800,8 @@ public interface IActionScoped
 
 public sealed record CreatedInstance(object Instance, string Entity);
 
+public sealed record PendingReservation(Poly.Runtime.IStoragePort Port, string Entity, string Property, string Value, bool Added);
+
 internal sealed class Frame
 {
     internal const int StateOpen = 0;
@@ -587,9 +812,11 @@ internal sealed class Frame
         this.OpenScopes = new System.Collections.Generic.HashSet<int>();
         this.OpenScopes.Add(0);
         this.TouchedSet = new System.Collections.Generic.HashSet<object>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+        this.VersionSet = new System.Collections.Generic.HashSet<object>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
         this.Touched = new System.Collections.Generic.List<object>();
         this.Snapshots = new System.Collections.Generic.List<object>();
         this.Created = new System.Collections.Generic.List<Poly.Runtime.CreatedInstance>();
+        this.Reservations = new System.Collections.Generic.List<Poly.Runtime.PendingReservation>();
         this.RequiredInstances = new System.Collections.Generic.List<object>();
         this.RequiredCollections = new System.Collections.Generic.List<object>();
         this.RequiredCounts = new System.Collections.Generic.List<object>();
@@ -600,9 +827,11 @@ internal sealed class Frame
     internal int NextScopeId { get; set; }
     internal System.Collections.Generic.HashSet<int> OpenScopes { get; }
     internal System.Collections.Generic.HashSet<object> TouchedSet { get; }
+    internal System.Collections.Generic.HashSet<object> VersionSet { get; }
     internal System.Collections.Generic.List<object> Touched { get; }
     internal System.Collections.Generic.List<object> Snapshots { get; }
     internal System.Collections.Generic.List<Poly.Runtime.CreatedInstance> Created { get; }
+    internal System.Collections.Generic.List<Poly.Runtime.PendingReservation> Reservations { get; }
     internal System.Collections.Generic.List<object> RequiredInstances { get; }
     internal System.Collections.Generic.List<object> RequiredCollections { get; }
     internal System.Collections.Generic.List<object> RequiredCounts { get; }

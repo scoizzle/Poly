@@ -5252,3 +5252,6 @@ Poly.DomainModeling.Lowering.FailureKind.MissingTarget = 15 -> Poly.DomainModeli
 Poly.DomainModeling.Runtime.ModuleExecutorSnapshot
 Poly.DomainModeling.Runtime.ModuleInstanceExecutor.CaptureSnapshot() -> Poly.DomainModeling.Runtime.ModuleExecutorSnapshot!
 Poly.DomainModeling.Runtime.ModuleInstanceExecutor.RestoreSnapshot(Poly.DomainModeling.Runtime.ModuleExecutorSnapshot! snapshot) -> void
+Poly.DomainModeling.Lowering.WorkspaceOperationPorts
+static Poly.DomainModeling.Lowering.WorkspaceOperationPorts.PortNames(Poly.DomainModeling.Ontology.Domain! domain) -> System.Collections.Generic.IReadOnlyDictionary<(string! Entity, string! Contract), string!>!
+static Poly.DomainModeling.Lowering.WorkspaceOperationPorts.ForEntity(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> System.Collections.Generic.IReadOnlyList<string!>!

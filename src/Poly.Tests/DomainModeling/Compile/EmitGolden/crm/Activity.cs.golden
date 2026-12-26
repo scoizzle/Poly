@@ -58,6 +58,7 @@ internal class Activity : IActionScoped
     }
     private DomainResult __BodyOfSnooze()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ActivityStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Snooze' requires stage 'Open' on entity 'Activity'.", "Activity.Snooze", "Open"));
@@ -91,6 +92,7 @@ internal class Activity : IActionScoped
     }
     private DomainResult __BodyOfComplete()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ActivityStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Open' on entity 'Activity'.", "Activity.Complete", "Open"));

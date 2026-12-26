@@ -37,13 +37,15 @@ public class CreateCollectionInverseParityTests {
     }
 
     [Test]
-    public async Task CreateWithACollectionArgument_RefusesAChildWithAnotherOwner() {
+    public async Task PublicCreate_StartsTheCollectionEmpty_AndDoesNotRepointAChild() {
+        // #526: the public Create factory no longer accepts a child collection, so an existing child
+        // keeps its prior manager and the new employee starts with no reports on both hosts.
         var scenario = ParityScenario.FromDsl(OrgChart, "ParityCreateCollectionSecondOwner");
 
         var (simulate, printed) = scenario.Run(side => {
             var kid = side.Create("Employee", ("Email", "kid@x.com"));
-            side.Create("Employee", ("Email", "first@x.com"), ("reports", new[] { kid }));
-            side.Create("Employee", ("Email", "second@x.com"), ("reports", new[] { kid }));
+            side.Create("Employee", ("Email", "first@x.com"));
+            side.Create("Employee", ("Email", "second@x.com"));
             side.Use(kid);
         });
 
@@ -51,9 +53,9 @@ public class CreateCollectionInverseParityTests {
         foreach (var outcomes in new[] { simulate, printed }) {
             await Assert.That(outcomes[1].Success).IsTrue()
                 .Because($"create failed: {outcomes[1].ExceptionType} {outcomes[1].Message}");
-            await Assert.That(outcomes[2].Success).IsFalse()
-                .Because("a child already owned by another manager is not re-pointed");
-            await Assert.That(outcomes[3].State["manager"]).IsEqualTo("1");
+            await Assert.That(outcomes[2].Success).IsTrue();
+            await Assert.That(outcomes[2].State["reports"]).IsEqualTo("0");
+            await Assert.That(outcomes[3].State["manager"]).IsEqualTo("0");
         }
     }
 }

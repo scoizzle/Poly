@@ -96,6 +96,7 @@ internal class Visit : IActionScoped
     }
     private DomainResult __BodyOfCheckIn()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != VisitStage.Scheduled)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Scheduled' on entity 'Visit'.", "Visit.CheckIn", "Scheduled"));

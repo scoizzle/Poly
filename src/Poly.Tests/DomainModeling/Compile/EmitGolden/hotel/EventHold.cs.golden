@@ -84,11 +84,13 @@ internal class EventHold : IActionScoped
     }
     private DomainResult __BodyOfConfirm()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.Requested)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfDatesValid();
             if (!policyResult.IsSuccess)
             {
@@ -100,6 +102,7 @@ internal class EventHold : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfPartyFits();
             if (!policyResult.IsSuccess)
             {
@@ -139,6 +142,7 @@ internal class EventHold : IActionScoped
     }
     private DomainResult __BodyOfCancel()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage == EventHoldStage.Requested || this.CurrentStage == EventHoldStage.Confirmed)
         {
             this.CurrentStage = EventHoldStage.Cancelled;
@@ -172,11 +176,13 @@ internal class EventHold : IActionScoped
     }
     private DomainResult __BodyOfStartHall()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'StartHall' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartHall", "Confirmed"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasSection();
             if (!policyResult.IsSuccess)
             {
@@ -225,11 +231,13 @@ internal class EventHold : IActionScoped
     }
     private DomainResult __BodyOfStartSection()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasSection();
             if (!policyResult.IsSuccess)
             {
@@ -278,11 +286,13 @@ internal class EventHold : IActionScoped
     }
     private DomainResult __BodyOfReleaseHall()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.InUse)
         {
             return DomainResult.Failure(DomainFailure.Stage("'ReleaseHall' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseHall", "InUse"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasSection();
             if (!policyResult.IsSuccess)
             {
@@ -336,11 +346,13 @@ internal class EventHold : IActionScoped
     }
     private DomainResult __BodyOfReleaseSection()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != EventHoldStage.InUse)
         {
             return DomainResult.Failure(DomainFailure.Stage("'ReleaseSection' requires stage 'InUse' on entity 'EventHold'.", "EventHold.ReleaseSection", "InUse"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasSection();
             if (!policyResult.IsSuccess)
             {

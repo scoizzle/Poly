@@ -164,7 +164,7 @@ app.MapGet("/api/accounts/{id}", async (int id, CrmDbContext db) => {
 });
 
 app.MapPost("/api/accounts", async (AccountDto dto, CrmDbContext db) => {
-    var accountResult = Crm.Account.Create(dto.Name, dto.Industry, null, dto.WonCount, dto.OpenPipeline, null, null, null, null, dto.ClosedTickets);
+    var accountResult = Crm.Account.Create(dto.Name, dto.Industry, null, dto.WonCount, dto.OpenPipeline, null, dto.ClosedTickets);
     if (!accountResult.IsSuccess)
     {
         return Problem(accountResult.Error!);
@@ -195,7 +195,7 @@ app.MapGet("/api/campaigns/{id}", async (int id, CrmDbContext db) => {
 });
 
 app.MapPost("/api/campaigns", async (CampaignDto dto, CrmDbContext db) => {
-    var campaignResult = Crm.Campaign.Create(dto.Name, null);
+    var campaignResult = Crm.Campaign.Create(dto.Name);
     if (!campaignResult.IsSuccess)
     {
         return Problem(campaignResult.Error!);
@@ -1888,12 +1888,12 @@ static async System.Threading.Tasks.Task SeedAsync(CrmDbContext db)
     {
         db.Add(leadResult.Value);
     }
-    var accountResult = Crm.Account.Create("Sample", Crm.Industry.Technology, null, null, null, null, null, null, null, null);
+    var accountResult = Crm.Account.Create("Sample", Crm.Industry.Technology, null, null, null, null, null);
     if (accountResult.IsSuccess)
     {
         db.Add(accountResult.Value);
     }
-    var campaignResult = Crm.Campaign.Create("Sample", null);
+    var campaignResult = Crm.Campaign.Create("Sample");
     if (campaignResult.IsSuccess)
     {
         db.Add(campaignResult.Value);

@@ -50,11 +50,13 @@ public class Customer : IActionScoped
     }
     private DomainResult __BodyOfCharge(decimal amount)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != CustomerStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Charge' requires stage 'Active' on entity 'Customer'.", "Customer.Charge", "Active"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfOwedInRange();
             if (!policyResult.IsSuccess)
             {
@@ -75,6 +77,7 @@ public class Customer : IActionScoped
         if (this.CurrentStage == CustomerStage.Active)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfOwedInRange();
                 if (!policyResult.IsSuccess)
                 {
@@ -114,11 +117,13 @@ public class Customer : IActionScoped
     }
     private DomainResult __BodyOfRefund(decimal amount)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != CustomerStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Refund' requires stage 'Active' on entity 'Customer'.", "Customer.Refund", "Active"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfOwedInRange();
             if (!policyResult.IsSuccess)
             {
@@ -139,6 +144,7 @@ public class Customer : IActionScoped
         if (this.CurrentStage == CustomerStage.Active)
         {
             {
+                ActionScope.RequireVersion(this);
                 var policyResult = this.__ResultOfOwedInRange();
                 if (!policyResult.IsSuccess)
                 {

@@ -24,7 +24,8 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
         // The factory wires both sides of each pair (#572). Only a navigation the factory does not
         // declare falls back to a link after the create.
         bool IsNavigation(string name) => model.Navigations.Any(n =>
-            string.Equals(n.Name, name, StringComparison.Ordinal));
+            string.Equals(n.Name, name, StringComparison.Ordinal)
+            && n.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne);
         var passedAsParameter = values
             .Where(v => LinksOf(v.Value) is not null && IsNavigation(v.Name))
             .Select(v => v.Name).ToHashSet(StringComparer.Ordinal);
@@ -44,13 +45,18 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
         // property the entry effects own; the printed constructor accepts it, the
         // module factory does not. Drop those keys and create again: the message names the
         // property either way (`Unknown property 'X'`, or the entry-assigned 'X').
+        var deferred = new List<(string Name, object? Value)>();
         while (!outcome.Succeeded && outcome.Error is { } err) {
             var unknown = System.Text.RegularExpressions.Regex.Match(err, "Unknown property '([^']+)'");
-            if (!unknown.Success)
-                unknown = System.Text.RegularExpressions.Regex.Match(
-                    err, "Property '([^']+)' for entity '[^']+' is set by the entry effect");
-            if (!unknown.Success || !properties.Remove(unknown.Groups[1].Value))
+            var entryAssigned = System.Text.RegularExpressions.Regex.Match(
+                err, "Property '([^']+)' for entity '[^']+' is set by the entry effect");
+            var match = unknown.Success ? unknown : entryAssigned;
+            if (!match.Success || !properties.Remove(match.Groups[1].Value, out var dropped))
                 break;
+            // A property the public Create factory no longer accepts (#526 derived state) is set through the
+            // host property door after creation, matching the printed-side helper's setter.
+            if (unknown.Success)
+                deferred.Add((match.Groups[1].Value, dropped));
             outcome = _exec.Create(model.Name, properties);
         }
         if (!outcome.Succeeded || outcome.Instance is null) {
@@ -58,6 +64,10 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
             return (false, outcome.Error, null);
         }
         var instance = outcome.Instance;
+        foreach (var (name, value) in deferred) {
+            if (value is not null)
+                _exec.SetProperty(instance, name, value is ModuleInstance linked ? linked : value);
+        }
         foreach (var (name, value) in values) {
             var links = LinksOf(value);
             if (links is null || passedAsParameter.Contains(name))

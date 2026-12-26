@@ -24,14 +24,14 @@ internal class Order : IActionScoped
     {
         this._itemsView = this._items.AsReadOnly();
     }
-    private Order(decimal total, decimal discount, OrderState state, Logistics.Customer? customer, IEnumerable<OrderItem>? items, string cancelReason)
+    private Order(decimal total, decimal discount, OrderState state, Logistics.Customer? customer, string cancelReason)
     {
         this.Total = total;
         this.Discount = discount;
         this.State = state;
         this.Customer = customer;
-        this._items = new List<OrderItem>(items ?? new List<OrderItem>());
         this.CancelReason = cancelReason;
+        this._items = new List<OrderItem>();
         this.CurrentStage = OrderStage.Pending;
         this._itemsView = this._items.AsReadOnly();
     }
@@ -161,6 +161,7 @@ internal class Order : IActionScoped
     }
     private DomainResult __BodyOfPay()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Pending)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
@@ -195,6 +196,7 @@ internal class Order : IActionScoped
     }
     private DomainResult __BodyOfShip()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Paid)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid"));
@@ -209,13 +211,13 @@ internal class Order : IActionScoped
         var result = this.__ResultOfIsPaid();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Order> Create(decimal? total = default, decimal? discount = default, OrderState? state = default, Logistics.Customer? customer = default, IEnumerable<OrderItem>? items = default, string? cancelReason = default)
+    internal static DomainResult<Order> Create(decimal? total = default, decimal? discount = default, OrderState? state = default, Logistics.Customer? customer = default, string? cancelReason = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Order.__BodyOfCreate(total, discount, state, customer, items, cancelReason);
+            var __result = Order.__BodyOfCreate(total, discount, state, customer, cancelReason);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -232,7 +234,7 @@ internal class Order : IActionScoped
             }
         }
     }
-    private static DomainResult<Order> __BodyOfCreate(decimal? total, decimal? discount, OrderState? state, Logistics.Customer? customer, IEnumerable<OrderItem>? items, string? cancelReason)
+    private static DomainResult<Order> __BodyOfCreate(decimal? total, decimal? discount, OrderState? state, Logistics.Customer? customer, string? cancelReason)
     {
         if (total == null)
         {
@@ -270,16 +272,6 @@ internal class Order : IActionScoped
             return DomainResult<Order>.Failure(DomainFailure.Required("'customer' is required.", "Order.customer"));
         }
         var __customer = customer;
-        if (items != null)
-        {
-            foreach (var __itemsElement in items)
-            {
-                if (__itemsElement == null)
-                {
-                    return DomainResult<Order>.Failure(DomainFailure.Required("'items' contains a null element.", "Order.items"));
-                }
-            }
-        }
         if (cancelReason == null)
         {
             return DomainResult<Order>.Failure(DomainFailure.Required("'CancelReason' is required.", "Order.CancelReason"));
@@ -289,7 +281,7 @@ internal class Order : IActionScoped
         {
             return DomainResult<Order>.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
         }
-        var __created = new Order(__total, __discount, __state, __customer, items, __cancelReason);
+        var __created = new Order(__total, __discount, __state, __customer, __cancelReason);
         ActionScope.Create(__created, "Order");
         if (customer != null)
         {
@@ -297,17 +289,6 @@ internal class Order : IActionScoped
             if (!__attach.IsSuccess)
             {
                 return DomainResult<Order>.Failure(__attach.Error!);
-            }
-        }
-        if (items != null)
-        {
-            foreach (var __child in items)
-            {
-                if (__child.Order != null && __child.Order != __created)
-                {
-                    return DomainResult<Order>.Failure(DomainFailure.Link("Cannot add a link on 'items': the child's 'order' is already set to another owner.", "Order.items"));
-                }
-                __child.AttachOrder(__created);
             }
         }
         return DomainResult<Order>.Success(__created);

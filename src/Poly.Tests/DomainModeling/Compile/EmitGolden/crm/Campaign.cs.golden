@@ -21,10 +21,10 @@ internal class Campaign : IActionScoped
     {
         this._membersView = this._members.AsReadOnly();
     }
-    private Campaign(string name, IEnumerable<CampaignMember>? members)
+    private Campaign(string name)
     {
         this.Name = name;
-        this._members = new List<CampaignMember>(members ?? new List<CampaignMember>());
+        this._members = new List<CampaignMember>();
         this.CurrentStage = CampaignStage.Active;
         this._membersView = this._members.AsReadOnly();
     }
@@ -101,6 +101,7 @@ internal class Campaign : IActionScoped
     }
     private DomainResult<CampaignMember> __BodyOfEnroll(Contact who)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != CampaignStage.Active)
         {
             return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));
@@ -139,6 +140,7 @@ internal class Campaign : IActionScoped
     }
     private DomainResult __BodyOfEnd()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != CampaignStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active"));
@@ -146,13 +148,13 @@ internal class Campaign : IActionScoped
         this.CurrentStage = CampaignStage.Ended;
         return DomainResult.Success();
     }
-    internal static DomainResult<Campaign> Create(string? name = default, IEnumerable<CampaignMember>? members = default)
+    internal static DomainResult<Campaign> Create(string? name = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Campaign.__BodyOfCreate(name, members);
+            var __result = Campaign.__BodyOfCreate(name);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -169,36 +171,15 @@ internal class Campaign : IActionScoped
             }
         }
     }
-    private static DomainResult<Campaign> __BodyOfCreate(string? name, IEnumerable<CampaignMember>? members)
+    private static DomainResult<Campaign> __BodyOfCreate(string? name)
     {
         if (name == null)
         {
             return DomainResult<Campaign>.Failure(DomainFailure.Required("'Name' is required.", "Campaign.Name"));
         }
         var __name = name;
-        if (members != null)
-        {
-            foreach (var __membersElement in members)
-            {
-                if (__membersElement == null)
-                {
-                    return DomainResult<Campaign>.Failure(DomainFailure.Required("'members' contains a null element.", "Campaign.members"));
-                }
-            }
-        }
-        var __created = new Campaign(__name, members);
+        var __created = new Campaign(__name);
         ActionScope.Create(__created, "Campaign");
-        if (members != null)
-        {
-            foreach (var __child in members)
-            {
-                if (__child.Campaign != null && __child.Campaign != __created)
-                {
-                    return DomainResult<Campaign>.Failure(DomainFailure.Link("Cannot add a link on 'members': the child's 'campaign' is already set to another owner.", "Campaign.members"));
-                }
-                __child.AttachCampaign(__created);
-            }
-        }
         return DomainResult<Campaign>.Success(__created);
     }
     public object __Snapshot()

@@ -26,7 +26,7 @@ internal class Patron : IActionScoped
         this._loansView = this._loans.AsReadOnly();
         this._finesView = this._fines.AsReadOnly();
     }
-    private Patron(string name, string email, DateOnly memberSince, PatronStatus status, long maxItems, long currentBorrowCount, long outstandingFines, IEnumerable<Loan>? loans, IEnumerable<Fine>? fines)
+    private Patron(string name, string email, DateOnly memberSince, PatronStatus status, long maxItems, long currentBorrowCount, long outstandingFines)
     {
         this.Name = name;
         this.Email = email;
@@ -35,8 +35,8 @@ internal class Patron : IActionScoped
         this.MaxItems = maxItems;
         this.CurrentBorrowCount = currentBorrowCount;
         this.OutstandingFines = outstandingFines;
-        this._loans = new List<Loan>(loans ?? new List<Loan>());
-        this._fines = new List<Fine>(fines ?? new List<Fine>());
+        this._loans = new List<Loan>();
+        this._fines = new List<Fine>();
         this.CurrentStage = PatronStage.Active;
         this._loansView = this._loans.AsReadOnly();
         this._finesView = this._fines.AsReadOnly();
@@ -57,14 +57,14 @@ internal class Patron : IActionScoped
         get => this._finesView;
     }
     public PatronStage CurrentStage { get; private set; }
-    internal DomainResult<Loan> CreateLoans(DateTime? dueDate = default, DateTime? returnedAt = default, long? timesRenewed = default, Book? book = default)
+    internal DomainResult<Loan> CreateLoans(DateTime? dueDate = default, long? timesRenewed = default, Book? book = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
             ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateLoans(dueDate, returnedAt, timesRenewed, book);
+            var __result = this.__BodyOfCreateLoans(dueDate, timesRenewed, book);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -81,9 +81,9 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private DomainResult<Loan> __BodyOfCreateLoans(DateTime? dueDate, DateTime? returnedAt, long? timesRenewed, Book? book)
+    private DomainResult<Loan> __BodyOfCreateLoans(DateTime? dueDate, long? timesRenewed, Book? book)
     {
-        var __loanResult = Loan.Create(dueDate, returnedAt, timesRenewed, book, this);
+        var __loanResult = Loan.Create(dueDate, timesRenewed, book, this);
         if (!__loanResult.IsSuccess)
         {
             return DomainResult<Loan>.Failure(__loanResult.Error!);
@@ -105,14 +105,14 @@ internal class Patron : IActionScoped
         child.RegisterPatronLoansReturnedSubscriber(this);
         return DomainResult.Success();
     }
-    internal DomainResult<Fine> CreateFines(long? amount = default, string? reason = default, DateTime? dateIssued = default, bool? paid = default)
+    internal DomainResult<Fine> CreateFines(long? amount = default, string? reason = default, DateTime? dateIssued = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
             ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateFines(amount, reason, dateIssued, paid);
+            var __result = this.__BodyOfCreateFines(amount, reason, dateIssued);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -129,9 +129,9 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private DomainResult<Fine> __BodyOfCreateFines(long? amount, string? reason, DateTime? dateIssued, bool? paid)
+    private DomainResult<Fine> __BodyOfCreateFines(long? amount, string? reason, DateTime? dateIssued)
     {
-        var __fineResult = Fine.Create(amount, reason, dateIssued, paid, this);
+        var __fineResult = Fine.Create(amount, reason, dateIssued, this);
         if (!__fineResult.IsSuccess)
         {
             return DomainResult<Fine>.Failure(__fineResult.Error!);
@@ -173,11 +173,13 @@ internal class Patron : IActionScoped
     }
     private DomainResult<Loan> __BodyOfCheckOut(Book book)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PatronStage.Active)
         {
             return DomainResult<Loan>.Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfGoodStanding();
             if (!policyResult.IsSuccess)
             {
@@ -189,6 +191,7 @@ internal class Patron : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfAtLimit();
             if (!policyResult.IsSuccess)
             {
@@ -200,6 +203,7 @@ internal class Patron : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasFines();
             if (!policyResult.IsSuccess)
             {
@@ -217,7 +221,7 @@ internal class Patron : IActionScoped
             return DomainResult<Loan>.Failure(DomainFailure.Arithmetic("integer overflow in addition", "Patron.CheckOut"));
         }
         this.CurrentBorrowCount = __arithLeft0 + __arithRight1;
-        var __create2 = this.CreateLoans((DateTime?)null, (DateTime?)null, (long?)null, book);
+        var __create2 = this.CreateLoans((DateTime?)null, (long?)null, book);
         if (!__create2.IsSuccess)
         {
             return DomainResult<Loan>.Failure(__create2.Error!.At("Patron.CheckOut"));
@@ -251,6 +255,7 @@ internal class Patron : IActionScoped
     }
     private DomainResult __BodyOfSuspend()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PatronStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Patron'.", "Patron.Suspend", "Active"));
@@ -287,6 +292,7 @@ internal class Patron : IActionScoped
     }
     private DomainResult __BodyOfCloseAccount()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PatronStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CloseAccount' requires stage 'Active' on entity 'Patron'.", "Patron.CloseAccount", "Active"));
@@ -321,11 +327,13 @@ internal class Patron : IActionScoped
     }
     private DomainResult __BodyOfReinstate()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PatronStage.Suspended)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Patron'.", "Patron.Reinstate", "Suspended"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfHasOverdueLoans();
             if (!policyResult.IsSuccess)
             {
@@ -426,13 +434,13 @@ internal class Patron : IActionScoped
         this.OutstandingFines = __arithLeft0 - __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Patron> Create(IStoragePort db, string? name = default, string? email = default, DateOnly? memberSince = default, PatronStatus? status = default, long? maxItems = default, long? currentBorrowCount = default, long? outstandingFines = default, IEnumerable<Loan>? loans = default, IEnumerable<Fine>? fines = default)
+    internal static DomainResult<Patron> Create(IStoragePort db, string? name = default, string? email = default, DateOnly? memberSince = default, PatronStatus? status = default, long? maxItems = default, long? currentBorrowCount = default, long? outstandingFines = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Patron.__BodyOfCreate(name, email, memberSince, status, maxItems, currentBorrowCount, outstandingFines, loans, fines, db);
+            var __result = Patron.__BodyOfCreate(name, email, memberSince, status, maxItems, currentBorrowCount, outstandingFines, db);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -449,7 +457,7 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private static DomainResult<Patron> __BodyOfCreate(string? name, string? email, DateOnly? memberSince, PatronStatus? status, long? maxItems, long? currentBorrowCount, long? outstandingFines, IEnumerable<Loan>? loans, IEnumerable<Fine>? fines, IStoragePort db)
+    private static DomainResult<Patron> __BodyOfCreate(string? name, string? email, DateOnly? memberSince, PatronStatus? status, long? maxItems, long? currentBorrowCount, long? outstandingFines, IStoragePort db)
     {
         if (name == null)
         {
@@ -486,56 +494,14 @@ internal class Patron : IActionScoped
         }
         var __currentBorrowCount = (currentBorrowCount == null ? 0L : (long)currentBorrowCount);
         var __outstandingFines = (outstandingFines == null ? 0L : (long)outstandingFines);
-        if (loans != null)
-        {
-            foreach (var __loansElement in loans)
-            {
-                if (__loansElement == null)
-                {
-                    return DomainResult<Patron>.Failure(DomainFailure.Required("'loans' contains a null element.", "Patron.loans"));
-                }
-            }
-        }
-        if (fines != null)
-        {
-            foreach (var __finesElement in fines)
-            {
-                if (__finesElement == null)
-                {
-                    return DomainResult<Patron>.Failure(DomainFailure.Required("'fines' contains a null element.", "Patron.fines"));
-                }
-            }
-        }
         if (Patron.ExistsWithEmail(db, __email))
         {
             return DomainResult<Patron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
         }
-        var __created = new Patron(__name, __email, __memberSince, __status, __maxItems, __currentBorrowCount, __outstandingFines, loans, fines);
+        var __created = new Patron(__name, __email, __memberSince, __status, __maxItems, __currentBorrowCount, __outstandingFines);
         ActionScope.Create(__created, "Patron");
         __created.InitializeSubscriptions();
-        if (loans != null)
-        {
-            foreach (var __child in loans)
-            {
-                if (__child.Borrower != null && __child.Borrower != __created)
-                {
-                    return DomainResult<Patron>.Failure(DomainFailure.Link("Cannot add a link on 'loans': the child's 'borrower' is already set to another owner.", "Patron.loans"));
-                }
-                __child.AttachBorrower(__created);
-            }
-        }
-        if (fines != null)
-        {
-            foreach (var __child in fines)
-            {
-                if (__child.Patron != null && __child.Patron != __created)
-                {
-                    return DomainResult<Patron>.Failure(DomainFailure.Link("Cannot add a link on 'fines': the child's 'patron' is already set to another owner.", "Patron.fines"));
-                }
-                __child.AttachPatron(__created);
-            }
-        }
-        db.Record("Patron", "Email", __email);
+        ActionScope.Record(db, "Library.Patron", "Email", __email);
         return DomainResult<Patron>.Success(__created);
     }
     internal void InitializeSubscriptions()
@@ -602,5 +568,5 @@ internal class Patron : IActionScoped
             this._fines.Add(__item9);
         }
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Patron", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Library.Patron", "Email", email);
 }

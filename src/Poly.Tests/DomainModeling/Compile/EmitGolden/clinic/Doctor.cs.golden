@@ -118,7 +118,7 @@ internal class Doctor : IActionScoped
         }
         var __created = new Doctor(__name, __licenseNo, __schedule);
         ActionScope.Create(__created, "Doctor");
-        db.Record("Doctor", "LicenseNo", __licenseNo);
+        ActionScope.Record(db, "Clinic.Doctor", "LicenseNo", __licenseNo);
         return DomainResult<Doctor>.Success(__created);
     }
     private DomainResult EnsureUnique(string propertyName, object value)
@@ -148,5 +148,5 @@ internal class Doctor : IActionScoped
         this.LicenseNo = (string)__saved[1]!;
         this.Schedule = (Clinic.Schedule?)__saved[2];
     }
-    public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => db.Exists("Doctor", "LicenseNo", licenseNo);
+    public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => ActionScope.Exists(db, "Clinic.Doctor", "LicenseNo", licenseNo);
 }

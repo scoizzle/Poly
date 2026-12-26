@@ -122,7 +122,7 @@ internal class LibraryDbContext : DbContext, IStoragePort
             {
                 continue;
             }
-            var touched = ActionScope.PeekTouched(entry.Entity);
+            var touched = ActionScope.PeekVersion(entry.Entity);
             var @required = ActionScope.RequiredCollections(entry.Entity);
             if (entry.State != EntityState.Added)
             {
@@ -165,17 +165,37 @@ internal class LibraryDbContext : DbContext, IStoragePort
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        this.BumpVersions();
-        var saved = base.SaveChanges(acceptAllChangesOnSuccess);
-        this.ClearTouchedMarkers();
-        return saved;
+        var saved = 0;
+        try
+        {
+            this.BumpVersions();
+            {
+                saved = base.SaveChanges(acceptAllChangesOnSuccess);
+                this.ClearTouchedMarkers();
+                return saved;
+            }
+        }
+        finally
+        {
+            this.ClearPendingKeys();
+        }
     }
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        this.BumpVersions();
-        var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
-        this.ClearTouchedMarkers();
-        return saved;
+        var saved = 0;
+        try
+        {
+            this.BumpVersions();
+            {
+                saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+                this.ClearTouchedMarkers();
+                return saved;
+            }
+        }
+        finally
+        {
+            this.ClearPendingKeys();
+        }
     }
     private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
     {
@@ -205,45 +225,106 @@ internal class LibraryDbContext : DbContext, IStoragePort
             break;
         }
     }
+    private void ValidateKey(string entity, string property)
+    {
+        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
+        ArgumentNullException.ThrowIfNull(property, nameof(property));
+        if (entity == "Library.Book")
+        {
+            if (property == "ISBN")
+            {
+                return;
+            }
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Book'.", "property");
+        }
+        if (entity == "Library.Fine")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Fine'.", "property");
+        }
+        if (entity == "Library.Loan")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Loan'.", "property");
+        }
+        if (entity == "Library.Patron")
+        {
+            if (property == "Email")
+            {
+                return;
+            }
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Patron'.", "property");
+        }
+        if (entity == "Library.PremiumPatron")
+        {
+            if (property == "Email")
+            {
+                return;
+            }
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'PremiumPatron'.", "property");
+        }
+        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
+    }
     public bool Exists(string entity, string property, string value)
     {
         if (this._pendingKeys.Contains(KeyCodec.Canonical(entity, property, value)))
         {
             return true;
         }
-        if (entity == "Book")
+        this.ValidateKey(entity, property);
+        if (entity == "Library.Book")
         {
             if (property == "ISBN")
             {
                 return this.Books.Any(e => e.ISBN == value);
             }
-            return false;
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Book'.", "property");
         }
-        if (entity == "Patron")
+        if (entity == "Library.Fine")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Fine'.", "property");
+        }
+        if (entity == "Library.Loan")
+        {
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Loan'.", "property");
+        }
+        if (entity == "Library.Patron")
         {
             if (property == "Email")
             {
                 return this.Patrons.Any(e => e.Email == value);
             }
-            return false;
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Patron'.", "property");
         }
-        if (entity == "PremiumPatron")
+        if (entity == "Library.PremiumPatron")
         {
             if (property == "Email")
             {
                 return this.PremiumPatrons.Any(e => e.Email == value);
             }
+            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'PremiumPatron'.", "property");
+        }
+        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
+    }
+    public bool TryReserve(string entity, string property, string value)
+    {
+        this.ValidateKey(entity, property);
+        if (this.Exists(entity, property, value))
+        {
             return false;
         }
-        return false;
+        return this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     }
-    public bool TryReserve(string entity, string property, string value) => this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     public void Record(string entity, string property, string value)
     {
+        this.ValidateKey(entity, property);
         this._pendingKeys.Add(KeyCodec.Canonical(entity, property, value));
     }
     public void Release(string entity, string property, string value)
     {
+        this.ValidateKey(entity, property);
         this._pendingKeys.Remove(KeyCodec.Canonical(entity, property, value));
+    }
+    private void ClearPendingKeys()
+    {
+        this._pendingKeys.Clear();
     }
 }

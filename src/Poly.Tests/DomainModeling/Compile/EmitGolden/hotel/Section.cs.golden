@@ -54,6 +54,7 @@ internal class Section : IActionScoped
     private DomainResult __BodyOfOccupy()
     {
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfCanBook();
             if (!policyResult.IsSuccess)
             {
@@ -65,6 +66,7 @@ internal class Section : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfParentFree();
             if (!policyResult.IsSuccess)
             {
@@ -114,6 +116,7 @@ internal class Section : IActionScoped
     private DomainResult __BodyOfVacate()
     {
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfIsOccupied();
             if (!policyResult.IsSuccess)
             {

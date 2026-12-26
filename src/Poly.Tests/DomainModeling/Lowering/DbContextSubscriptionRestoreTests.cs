@@ -117,6 +117,24 @@ public class DbContextSubscriptionRestoreTests {
     }
 
     [Test]
+    public async Task TrackedEntity_LoadedInsideSuppressedScope_DoesNotBumpVersion() {
+        using var model = SeedAuthoring(proposals: 1, "AuthoringTrackingNoBump");
+        using var context = model.NewContext();
+        var token = PrintedSupport.ActionScopeCall(model.Assembly, "Begin")!;
+        var document = GeneratedEntity.LoadWithInclude(model, context, "Document", "Proposals");
+        PrintedSupport.ActionScopeCall(model.Assembly, "Commit", token);
+        await context.SaveChangesAsync();
+
+        using var command = model.Connection.CreateCommand();
+        command.CommandText = "SELECT Version FROM Documents WHERE Id = 1";
+        await Assert.That(Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture))
+            .IsEqualTo(0L);
+        command.CommandText = "SELECT Version FROM Proposals WHERE Id = 1";
+        await Assert.That(Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture))
+            .IsEqualTo(0L);
+    }
+
+    [Test]
     public async Task GeneratedCode_CompilesWithWarningsAsErrors() {
         var authoring = EfModel.WarningsAsErrors(AuthoringFixture, "Authoring");
         var oneWay = EfModel.WarningsAsErrors(OneWayFixture, "Watch");

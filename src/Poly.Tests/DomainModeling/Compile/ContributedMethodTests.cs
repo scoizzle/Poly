@@ -151,7 +151,7 @@ public class ContributedMethodTests {
             ["db"] = seen
         });
         await Assert.That(first.Succeeded).IsTrue();
-        await Assert.That(seen.Exists("Widget", "Code", "A")).IsTrue();
+        await Assert.That(seen.Exists("Lab.Widget", "Code", "A")).IsTrue();
         await Assert.That(first.CreatedChildren.Count).IsEqualTo(1);
 
         var duplicate = exec.Invoke(lot, "Issue", new Dictionary<string, object?> {
@@ -393,11 +393,12 @@ public class ContributedMethodTests {
                 catalog: new CatalogIndex(session.ArtifactCatalog))
             .Generate("LabDbContext");
 
-        // L-08b: the port sits before the first `= default`, the first slot; a non-Required slot is null.
+        // L-08b: the port sits before the first `= default`, the first slot; collection slots are not public
+        // create parameters (#526), so no trailing null collection argument is emitted.
         await Assert.That(source.Contains(
-            "Lab.Widget.Create(db, dto.Code, null)", StringComparison.Ordinal)).IsTrue();
+            "Lab.Widget.Create(db, dto.Code)", StringComparison.Ordinal)).IsTrue();
         await Assert.That(source.Contains(
-            "Lab.Widget.Create(db, \"Sample\", null)", StringComparison.Ordinal)).IsTrue();
+            "Lab.Widget.Create(db, \"Sample\")", StringComparison.Ordinal)).IsTrue();
     }
 
     [Test]

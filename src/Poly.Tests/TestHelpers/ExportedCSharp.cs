@@ -132,7 +132,10 @@ public static class ExportedCSharp {
             .ToArray();
     }
 
-    /// <summary>Calls the widest static Create (any accessibility) by named args; returns the DomainResult.</summary>
+    /// <summary>Calls the widest static Create (any accessibility) by named args; returns the DomainResult.
+    /// Named arguments the public factory no longer takes (collection navigations, #526) are applied through
+    /// the generated internal <c>Attach{Nav}</c>/setter after a successful create, so tests can still build
+    /// aggregate fixtures without the public factory accepting unvalidated children.</summary>
     public static object InvokeCreate(Type type, params (string Name, object? Value)[] named) {
         var create = type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
             .Where(m => m.Name == "Create")
@@ -140,17 +143,60 @@ public static class ExportedCSharp {
             .First();
         var parameters = create.GetParameters();
         var callArgs = new object?[parameters.Length];
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < parameters.Length; i++) {
             var match = named.FirstOrDefault(n =>
                 string.Equals(n.Name, parameters[i].Name, StringComparison.OrdinalIgnoreCase));
-            if (match.Name is not null)
+            if (match.Name is not null) {
                 callArgs[i] = PrintedSupport.AdaptArgument(parameters[i].ParameterType, match.Value);
+                used.Add(match.Name);
+            }
             else if (parameters[i].HasDefaultValue)
                 callArgs[i] = parameters[i].DefaultValue;
             else
                 callArgs[i] = null;
         }
-        return create.Invoke(null, callArgs)!;
+        var result = create.Invoke(null, callArgs)!;
+        var okProperty = result.GetType().GetProperty("IsSuccess");
+        if (okProperty is null || !(bool)okProperty.GetValue(result)!)
+            return result;
+        var instance = result.GetType().GetProperty("Value")!.GetValue(result)!;
+        foreach (var extra in named) {
+            if (used.Contains(extra.Name) || extra.Value is null)
+                continue;
+            ApplyCreateExtra(instance, extra.Name, extra.Value, ref result);
+        }
+        return result;
+    }
+
+    private static void ApplyCreateExtra(object instance, string name, object value, ref object result) {
+        var type = instance.GetType();
+        var attachName = "Attach" + char.ToUpperInvariant(name[0]) + name[1..];
+        var attach = type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            .FirstOrDefault(m => string.Equals(m.Name, attachName, StringComparison.Ordinal)
+                && m.GetParameters().Length == 1);
+        var isCollection = value is System.Collections.IEnumerable and not string;
+        var items = isCollection
+            ? ((System.Collections.IEnumerable)value).Cast<object?>().ToArray()
+            : [value];
+        if (attach is null) {
+            var property = type.GetProperty(name, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.IgnoreCase);
+            var setter = property?.GetSetMethod(nonPublic: true);
+            if (setter is null)
+                return;
+            setter.Invoke(instance, [PrintedSupport.AdaptArgument(setter.GetParameters()[0].ParameterType, value)]);
+            return;
+        }
+        var parameterType = attach.GetParameters()[0].ParameterType;
+        foreach (var item in items) {
+            if (item is null)
+                continue;
+            var applied = attach.Invoke(instance, [PrintedSupport.AdaptArgument(parameterType, item)]);
+            if (applied is not null
+                && applied.GetType().GetProperty("IsSuccess") is { } appliedOk
+                && !(bool)appliedOk.GetValue(applied)!)
+                result = applied;
+        }
     }
 
     /// <summary>Calls the widest static Create by named args and unwraps Value.</summary>

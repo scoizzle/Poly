@@ -57,6 +57,7 @@ internal class Contact : IActionScoped
     }
     private DomainResult __BodyOfRetire()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ContactStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Retire' requires stage 'Active' on entity 'Contact'.", "Contact.Retire", "Active"));
@@ -90,6 +91,7 @@ internal class Contact : IActionScoped
     }
     private DomainResult __BodyOfReactivate()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ContactStage.Inactive)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reactivate' requires stage 'Inactive' on entity 'Contact'.", "Contact.Reactivate", "Inactive"));
@@ -155,7 +157,7 @@ internal class Contact : IActionScoped
                 return DomainResult<Contact>.Failure(__attach.Error!);
             }
         }
-        db.Record("Contact", "Email", __email);
+        ActionScope.Record(db, "Crm.Contact", "Email", __email);
         return DomainResult<Contact>.Success(__created);
     }
     private DomainResult EnsureUnique(string propertyName, object value)
@@ -187,5 +189,5 @@ internal class Contact : IActionScoped
         this.Account = (Crm.Account?)__saved[2];
         this.CurrentStage = (ContactStage)__saved[3]!;
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Contact", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Crm.Contact", "Email", email);
 }

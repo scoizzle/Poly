@@ -119,6 +119,9 @@ public class OverloadSweepTests {
         ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]], System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].GetOrCreateValue(System.Object)",
          "#1580: ActionScope commit records guard-read collection navigations per entity in the support scaffold's "
          + "ConditionalWeakTable; support-scaffold-only single-overload member"),
+        ("System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].RemoveAt(System.Int32)",
+         "#1589: ActionScope releases a pending unique-key reservation by removing its frame entry; "
+         + "support-scaffold-only single-overload member"),
     ];
 
     /// <summary>

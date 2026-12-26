@@ -643,18 +643,16 @@ public class AtomicityParityTests {
         }
         """;
 
-    // PINNED, removed by X-04 (the storage journal hook, `ActionScope.Begin(db)` and the port rolled back to its mark):
-    // the wrapper opens its scope with no journal, so a rolled-back action restores the entity's Code but not the
-    // storage port. The unique assign recorded the new key and released the old one before the later assign failed,
-    // so after the rollback the new key stays reserved and the old one, which the entity holds again, is free.
+    // X-04: the action scope records the unique-port reservations in its frame, so a rolled-back action
+    // restores the keys too: the new key is released and the old key, which the entity holds again, stays held.
     [Test]
-    public async Task Unique_WhenTheActionRollsBack_LeavesTheNewKeyReserved_UntilX04() {
+    public async Task Unique_WhenTheActionRollsBack_RestoresTheReservedKeys() {
         var (_, assembly) = Print(UniqueDsl, "AtomicityUnique");
         var port = new RecordingStoragePort();
         var type = assembly.GetType("Tag")!;
         var tag = Unwrap(ExportedCSharp.InvokeCreate(type, ("code", "old"), ("db", port)));
         var rename = type.GetMethods(PrintedMembers.Any).Single(m => m.Name == "Rename");
-        await Assert.That(port.Exists("Tag", "Code", "old")).IsTrue();
+        await Assert.That(port.Exists("U.Tag", "Code", "old")).IsTrue();
 
         var result = rename.Invoke(tag, [.. rename.GetParameters()
             .Select(p => p.ParameterType.FullName == "Poly.Runtime.IStoragePort"
@@ -663,8 +661,8 @@ public class AtomicityParityTests {
 
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsFalse();
         await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("old");
-        await Assert.That(port.Exists("Tag", "Code", "new")).IsTrue().Because("X-04 releases it");
-        await Assert.That(port.Exists("Tag", "Code", "old")).IsFalse().Because("X-04 records it again");
+        await Assert.That(port.Exists("U.Tag", "Code", "new")).IsFalse().Because("X-04 releases it");
+        await Assert.That(port.Exists("U.Tag", "Code", "old")).IsTrue().Because("X-04 restores it");
     }
 
     private static object Unwrap(object result) =>
@@ -863,7 +861,7 @@ public class AtomicityParityTests {
         var port = new RecordingStoragePort();
         var next = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L), ("db", port));
         await Assert.That((bool)next.GetType().GetProperty("IsSuccess")!.GetValue(next)!).IsTrue();
-        await Assert.That(port.Exists("Kid", "Code", "ok")).IsTrue();
+        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsTrue();
         await Assert.That(PrintedSupport.HasOpenScope(assembly)).IsFalse();
     }
 
@@ -895,9 +893,9 @@ public class AtomicityParityTests {
         var succeeded = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L), ("db", port));
 
         await Assert.That((bool)failed.GetType().GetProperty("IsSuccess")!.GetValue(failed)!).IsFalse();
-        await Assert.That(port.Exists("Kid", "Code", "k")).IsFalse();
+        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "k")).IsFalse();
         await Assert.That((bool)succeeded.GetType().GetProperty("IsSuccess")!.GetValue(succeeded)!).IsTrue();
-        await Assert.That(port.Exists("Kid", "Code", "ok")).IsTrue().Because("a successful create records its key");
+        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsTrue().Because("a successful create records its key");
     }
 
     // ── the factory records what it created (F3, amendment 8) ─────────

@@ -100,7 +100,7 @@ internal class PremiumPatron : IActionScoped
         }
         var __created = new PremiumPatron(__name, __email, __rewardPoints, __tier, __priorityAccess);
         ActionScope.Create(__created, "PremiumPatron");
-        db.Record("PremiumPatron", "Email", __email);
+        ActionScope.Record(db, "Library.PremiumPatron", "Email", __email);
         return DomainResult<PremiumPatron>.Success(__created);
     }
     private DomainResult EnsureUnique(string propertyName, object value)
@@ -134,5 +134,5 @@ internal class PremiumPatron : IActionScoped
         this.Tier = (PremiumTier)__saved[3]!;
         this.PriorityAccess = (bool)__saved[4]!;
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("PremiumPatron", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Library.PremiumPatron", "Email", email);
 }

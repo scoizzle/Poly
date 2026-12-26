@@ -15,10 +15,10 @@ internal class Patient : IActionScoped
     {
         this._visitsView = this._visits.AsReadOnly();
     }
-    private Patient(string name, IEnumerable<Visit>? visits)
+    private Patient(string name)
     {
         this.Name = name;
-        this._visits = new List<Visit>(visits ?? new List<Visit>());
+        this._visits = new List<Visit>();
         this._visitsView = this._visits.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
@@ -74,13 +74,13 @@ internal class Patient : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Patient> Create(string? name = default, IEnumerable<Visit>? visits = default)
+    internal static DomainResult<Patient> Create(string? name = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Patient.__BodyOfCreate(name, visits);
+            var __result = Patient.__BodyOfCreate(name);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -97,36 +97,15 @@ internal class Patient : IActionScoped
             }
         }
     }
-    private static DomainResult<Patient> __BodyOfCreate(string? name, IEnumerable<Visit>? visits)
+    private static DomainResult<Patient> __BodyOfCreate(string? name)
     {
         if (name == null)
         {
             return DomainResult<Patient>.Failure(DomainFailure.Required("'Name' is required.", "Patient.Name"));
         }
         var __name = name;
-        if (visits != null)
-        {
-            foreach (var __visitsElement in visits)
-            {
-                if (__visitsElement == null)
-                {
-                    return DomainResult<Patient>.Failure(DomainFailure.Required("'visits' contains a null element.", "Patient.visits"));
-                }
-            }
-        }
-        var __created = new Patient(__name, visits);
+        var __created = new Patient(__name);
         ActionScope.Create(__created, "Patient");
-        if (visits != null)
-        {
-            foreach (var __child in visits)
-            {
-                if (__child.Patient != null && __child.Patient != __created)
-                {
-                    return DomainResult<Patient>.Failure(DomainFailure.Link("Cannot add a link on 'visits': the child's 'patient' is already set to another owner.", "Patient.visits"));
-                }
-                __child.AttachPatient(__created);
-            }
-        }
         return DomainResult<Patient>.Success(__created);
     }
     public object __Snapshot()

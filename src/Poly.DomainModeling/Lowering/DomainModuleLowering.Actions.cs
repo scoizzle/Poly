@@ -336,6 +336,8 @@ public sealed partial class DomainModuleLowering {
             }
         }
 
+        if (stageEnumTypeName is not null)
+            nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
         foreach (var group in groups) {
             var branchBody = BuildFullActionBody(entity, group.Action, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages,

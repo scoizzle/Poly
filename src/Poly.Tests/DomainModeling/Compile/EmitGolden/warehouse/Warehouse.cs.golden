@@ -15,7 +15,7 @@ internal class Warehouse : IActionScoped
     {
         this._trucksView = this._trucks.AsReadOnly();
     }
-    private Warehouse(string code, string name, string zip, long capacity, long safetyStock, TruckStatus status, IEnumerable<Truck>? trucks)
+    private Warehouse(string code, string name, string zip, long capacity, long safetyStock, TruckStatus status)
     {
         this.Code = code;
         this.Name = name;
@@ -23,7 +23,7 @@ internal class Warehouse : IActionScoped
         this.Capacity = capacity;
         this.SafetyStock = safetyStock;
         this.Status = status;
-        this._trucks = new List<Truck>(trucks ?? new List<Truck>());
+        this._trucks = new List<Truck>();
         this._trucksView = this._trucks.AsReadOnly();
     }
     public string Code { get; private set; } = default!;
@@ -62,7 +62,7 @@ internal class Warehouse : IActionScoped
     }
     private DomainResult<Truck> __BodyOfCreateTrucks(string? vin, long? maxLoad, long? currentLoad, TruckStatus? status, IStoragePort db)
     {
-        var __truckResult = Truck.Create(db, vin, maxLoad, currentLoad, status, this, new List<Delivery>());
+        var __truckResult = Truck.Create(db, vin, maxLoad, currentLoad, status, this);
         if (!__truckResult.IsSuccess)
         {
             return DomainResult<Truck>.Failure(__truckResult.Error!);
@@ -201,13 +201,13 @@ internal class Warehouse : IActionScoped
         var result = this.__ResultOfHasCapacity();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Warehouse> Create(IStoragePort db, string? code = default, string? name = default, string? zip = default, long? capacity = default, long? safetyStock = default, TruckStatus? status = default, IEnumerable<Truck>? trucks = default)
+    internal static DomainResult<Warehouse> Create(IStoragePort db, string? code = default, string? name = default, string? zip = default, long? capacity = default, long? safetyStock = default, TruckStatus? status = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Warehouse.__BodyOfCreate(code, name, zip, capacity, safetyStock, status, trucks, db);
+            var __result = Warehouse.__BodyOfCreate(code, name, zip, capacity, safetyStock, status, db);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -224,7 +224,7 @@ internal class Warehouse : IActionScoped
             }
         }
     }
-    private static DomainResult<Warehouse> __BodyOfCreate(string? code, string? name, string? zip, long? capacity, long? safetyStock, TruckStatus? status, IEnumerable<Truck>? trucks, IStoragePort db)
+    private static DomainResult<Warehouse> __BodyOfCreate(string? code, string? name, string? zip, long? capacity, long? safetyStock, TruckStatus? status, IStoragePort db)
     {
         if (code == null)
         {
@@ -292,34 +292,13 @@ internal class Warehouse : IActionScoped
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Warehouse.Status"));
         }
-        if (trucks != null)
-        {
-            foreach (var __trucksElement in trucks)
-            {
-                if (__trucksElement == null)
-                {
-                    return DomainResult<Warehouse>.Failure(DomainFailure.Required("'trucks' contains a null element.", "Warehouse.trucks"));
-                }
-            }
-        }
         if (Warehouse.ExistsWithCode(db, __code))
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Unique("Unique constraint violated: 'Code' value is already used on another 'Warehouse'.", "Warehouse.Code"));
         }
-        var __created = new Warehouse(__code, __name, __zip, __capacity, __safetyStock, __status, trucks);
+        var __created = new Warehouse(__code, __name, __zip, __capacity, __safetyStock, __status);
         ActionScope.Create(__created, "Warehouse");
-        if (trucks != null)
-        {
-            foreach (var __child in trucks)
-            {
-                if (__child.Warehouse != null && __child.Warehouse != __created)
-                {
-                    return DomainResult<Warehouse>.Failure(DomainFailure.Link("Cannot add a link on 'trucks': the child's 'warehouse' is already set to another owner.", "Warehouse.trucks"));
-                }
-                __child.AttachWarehouse(__created);
-            }
-        }
-        db.Record("Warehouse", "Code", __code);
+        ActionScope.Record(db, "Fleet.Warehouse", "Code", __code);
         return DomainResult<Warehouse>.Success(__created);
     }
     private DomainResult EnsureUnique(string propertyName, object value)
@@ -361,5 +340,5 @@ internal class Warehouse : IActionScoped
             this._trucks.Add(__item6);
         }
     }
-    public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("Warehouse", "Code", code);
+    public static bool ExistsWithCode(IStoragePort db, string code) => ActionScope.Exists(db, "Fleet.Warehouse", "Code", code);
 }

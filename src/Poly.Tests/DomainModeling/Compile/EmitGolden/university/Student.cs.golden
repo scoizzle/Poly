@@ -22,7 +22,7 @@ internal class Student : IActionScoped
     {
         this._enrollmentsView = this._enrollments.AsReadOnly();
     }
-    private Student(string name, string email, long maxCredits, long openCredits, long holds, long completions, long lastGrade, IEnumerable<Enrollment>? enrollments)
+    private Student(string name, string email, long maxCredits, long openCredits, long holds, long completions, long lastGrade)
     {
         this.Name = name;
         this.Email = email;
@@ -31,7 +31,7 @@ internal class Student : IActionScoped
         this.Holds = holds;
         this.Completions = completions;
         this.LastGrade = lastGrade;
-        this._enrollments = new List<Enrollment>(enrollments ?? new List<Enrollment>());
+        this._enrollments = new List<Enrollment>();
         this.CurrentStage = StudentStage.Active;
         this._enrollmentsView = this._enrollments.AsReadOnly();
     }
@@ -116,11 +116,13 @@ internal class Student : IActionScoped
     }
     private DomainResult<Enrollment> __BodyOfEnroll(Section offering)
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult<Enrollment>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Student'.", "Student.Enroll", "Active"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfAtLimit();
             if (!policyResult.IsSuccess)
             {
@@ -172,6 +174,7 @@ internal class Student : IActionScoped
     }
     private DomainResult __BodyOfDropRegistered()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'DropRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropRegistered", "Active"));
@@ -217,6 +220,7 @@ internal class Student : IActionScoped
     }
     private DomainResult __BodyOfDropAllRegistered()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'DropAllRegistered' requires stage 'Active' on entity 'Student'.", "Student.DropAllRegistered", "Active"));
@@ -254,6 +258,7 @@ internal class Student : IActionScoped
     }
     private DomainResult __BodyOfCompleteRegistered()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CompleteRegistered' requires stage 'Active' on entity 'Student'.", "Student.CompleteRegistered", "Active"));
@@ -299,6 +304,7 @@ internal class Student : IActionScoped
     }
     private DomainResult __BodyOfCompletePassing()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CompletePassing' requires stage 'Active' on entity 'Student'.", "Student.CompletePassing", "Active"));
@@ -344,6 +350,7 @@ internal class Student : IActionScoped
     }
     private DomainResult __BodyOfSuspend()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Student'.", "Student.Suspend", "Active"));
@@ -384,6 +391,7 @@ internal class Student : IActionScoped
     }
     private DomainResult __BodyOfReinstate()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StudentStage.Suspended)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Suspended' on entity 'Student'.", "Student.Reinstate", "Suspended"));
@@ -444,13 +452,13 @@ internal class Student : IActionScoped
         this.LastGrade = done.Grade;
         return DomainResult.Success();
     }
-    internal static DomainResult<Student> Create(IStoragePort db, string? name = default, string? email = default, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default, IEnumerable<Enrollment>? enrollments = default)
+    internal static DomainResult<Student> Create(IStoragePort db, string? name = default, string? email = default, long? maxCredits = default, long? openCredits = default, long? holds = default, long? completions = default, long? lastGrade = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Student.__BodyOfCreate(name, email, maxCredits, openCredits, holds, completions, lastGrade, enrollments, db);
+            var __result = Student.__BodyOfCreate(name, email, maxCredits, openCredits, holds, completions, lastGrade, db);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -467,7 +475,7 @@ internal class Student : IActionScoped
             }
         }
     }
-    private static DomainResult<Student> __BodyOfCreate(string? name, string? email, long? maxCredits, long? openCredits, long? holds, long? completions, long? lastGrade, IEnumerable<Enrollment>? enrollments, IStoragePort db)
+    private static DomainResult<Student> __BodyOfCreate(string? name, string? email, long? maxCredits, long? openCredits, long? holds, long? completions, long? lastGrade, IStoragePort db)
     {
         if (name == null)
         {
@@ -496,35 +504,14 @@ internal class Student : IActionScoped
         var __holds = (holds == null ? 0L : (long)holds);
         var __completions = (completions == null ? 0L : (long)completions);
         var __lastGrade = (lastGrade == null ? 0L : (long)lastGrade);
-        if (enrollments != null)
-        {
-            foreach (var __enrollmentsElement in enrollments)
-            {
-                if (__enrollmentsElement == null)
-                {
-                    return DomainResult<Student>.Failure(DomainFailure.Required("'enrollments' contains a null element.", "Student.enrollments"));
-                }
-            }
-        }
         if (Student.ExistsWithEmail(db, __email))
         {
             return DomainResult<Student>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Student'.", "Student.Email"));
         }
-        var __created = new Student(__name, __email, __maxCredits, __openCredits, __holds, __completions, __lastGrade, enrollments);
+        var __created = new Student(__name, __email, __maxCredits, __openCredits, __holds, __completions, __lastGrade);
         ActionScope.Create(__created, "Student");
         __created.InitializeSubscriptions();
-        if (enrollments != null)
-        {
-            foreach (var __child in enrollments)
-            {
-                if (__child.Student != null && __child.Student != __created)
-                {
-                    return DomainResult<Student>.Failure(DomainFailure.Link("Cannot add a link on 'enrollments': the child's 'student' is already set to another owner.", "Student.enrollments"));
-                }
-                __child.AttachStudent(__created);
-            }
-        }
-        db.Record("Student", "Email", __email);
+        ActionScope.Record(db, "University.Student", "Email", __email);
         return DomainResult<Student>.Success(__created);
     }
     internal void InitializeSubscriptions()
@@ -581,5 +568,5 @@ internal class Student : IActionScoped
             this._enrollments.Add(__item8);
         }
     }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Student", "Email", email);
+    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "University.Student", "Email", email);
 }

@@ -21,7 +21,7 @@ internal class Hall : IActionScoped
     {
         this._sectionsView = this._sections.AsReadOnly();
     }
-    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property? property, IEnumerable<Section>? sections)
+    private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property? property)
     {
         this.Name = name;
         this.Capacity = capacity;
@@ -30,7 +30,7 @@ internal class Hall : IActionScoped
         this.Offline = offline;
         this.BusySections = busySections;
         this.Property = property;
-        this._sections = new List<Section>(sections ?? new List<Section>());
+        this._sections = new List<Section>();
         this.CurrentStage = HallStage.InService;
         this._sectionsView = this._sections.AsReadOnly();
     }
@@ -84,11 +84,13 @@ internal class Hall : IActionScoped
     }
     private DomainResult __BodyOfOccupy()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Occupy' requires stage 'InService' on entity 'Hall'.", "Hall.Occupy", "InService"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfCanBook();
             if (!policyResult.IsSuccess)
             {
@@ -128,11 +130,13 @@ internal class Hall : IActionScoped
     }
     private DomainResult __BodyOfVacate()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Vacate' requires stage 'InService' on entity 'Hall'.", "Hall.Vacate", "InService"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfIsOccupied();
             if (!policyResult.IsSuccess)
             {
@@ -172,6 +176,7 @@ internal class Hall : IActionScoped
     }
     private DomainResult __BodyOfMarkChildBusy()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.MarkChildBusy", "InService"));
@@ -211,6 +216,7 @@ internal class Hall : IActionScoped
     }
     private DomainResult __BodyOfClearChildBusy()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'ClearChildBusy' requires stage 'InService' on entity 'Hall'.", "Hall.ClearChildBusy", "InService"));
@@ -250,11 +256,13 @@ internal class Hall : IActionScoped
     }
     private DomainResult __BodyOfTakeOffline()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.InService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'TakeOffline' requires stage 'InService' on entity 'Hall'.", "Hall.TakeOffline", "InService"));
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfIsVacant();
             if (!policyResult.IsSuccess)
             {
@@ -266,6 +274,7 @@ internal class Hall : IActionScoped
             }
         }
         {
+            ActionScope.RequireVersion(this);
             var policyResult = this.__ResultOfChildrenFree();
             if (!policyResult.IsSuccess)
             {
@@ -306,6 +315,7 @@ internal class Hall : IActionScoped
     }
     private DomainResult __BodyOfReturnToService()
     {
+        ActionScope.RequireVersion(this);
         if (this.CurrentStage != HallStage.OutOfService)
         {
             return DomainResult.Failure(DomainFailure.Stage("'ReturnToService' requires stage 'OutOfService' on entity 'Hall'.", "Hall.ReturnToService", "OutOfService"));
@@ -338,13 +348,13 @@ internal class Hall : IActionScoped
         var result = this.__ResultOfIsOccupied();
         return result.IsSuccess && result.Value;
     }
-    internal static DomainResult<Hall> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default, Hotel.Property? property = default, IEnumerable<Section>? sections = default)
+    internal static DomainResult<Hall> Create(string? name = default, long? capacity = default, decimal? dayRate = default, bool? occupied = default, bool? offline = default, long? busySections = default, Hotel.Property? property = default)
     {
         var __scope = (ActionScopeToken)ActionScope.Begin();
         var __done = false;
         try
         {
-            var __result = Hall.__BodyOfCreate(name, capacity, dayRate, occupied, offline, busySections, property, sections);
+            var __result = Hall.__BodyOfCreate(name, capacity, dayRate, occupied, offline, busySections, property);
             if (!__result.IsSuccess)
             {
                 return __result;
@@ -361,7 +371,7 @@ internal class Hall : IActionScoped
             }
         }
     }
-    private static DomainResult<Hall> __BodyOfCreate(string? name, long? capacity, decimal? dayRate, bool? occupied, bool? offline, long? busySections, Hotel.Property? property, IEnumerable<Section>? sections)
+    private static DomainResult<Hall> __BodyOfCreate(string? name, long? capacity, decimal? dayRate, bool? occupied, bool? offline, long? busySections, Hotel.Property? property)
     {
         if (name == null)
         {
@@ -410,17 +420,7 @@ internal class Hall : IActionScoped
             return DomainResult<Hall>.Failure(DomainFailure.Required("'property' is required.", "Hall.property"));
         }
         var __property = property;
-        if (sections != null)
-        {
-            foreach (var __sectionsElement in sections)
-            {
-                if (__sectionsElement == null)
-                {
-                    return DomainResult<Hall>.Failure(DomainFailure.Required("'sections' contains a null element.", "Hall.sections"));
-                }
-            }
-        }
-        var __created = new Hall(__name, __capacity, __dayRate, __occupied, __offline, __busySections, __property, sections);
+        var __created = new Hall(__name, __capacity, __dayRate, __occupied, __offline, __busySections, __property);
         ActionScope.Create(__created, "Hall");
         if (property != null)
         {
@@ -428,17 +428,6 @@ internal class Hall : IActionScoped
             if (!__attach.IsSuccess)
             {
                 return DomainResult<Hall>.Failure(__attach.Error!);
-            }
-        }
-        if (sections != null)
-        {
-            foreach (var __child in sections)
-            {
-                if (__child.Hall != null && __child.Hall != __created)
-                {
-                    return DomainResult<Hall>.Failure(DomainFailure.Link("Cannot add a link on 'sections': the child's 'hall' is already set to another owner.", "Hall.sections"));
-                }
-                __child.AttachHall(__created);
             }
         }
         return DomainResult<Hall>.Success(__created);

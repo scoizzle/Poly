@@ -241,8 +241,8 @@ public class DslCompilerSqliteOracleTests {
     [Test]
     public async Task DslCompiler_AllMode_EntityWithCollections_EmitsEmptyCollectionArgs() {
         // The POST endpoint + seed code construct root entities via Entity.Create(...),
-        // one positional argument per create slot (L-08b): the collection slot is passed
-        // null, which the constructor turns into an empty list. A missing slot is CS7036.
+        // one positional argument per public create slot (L-08b). Collection navigations are
+        // not public create slots (#526): the constructor starts them empty.
         var compiler = CompilerWithHttpHost();
         var result = compiler.Compile("""
             domain Demo
@@ -255,8 +255,8 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(result.Success).IsTrue();
 
         var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(prog).Contains("Box.Create(dto.Name, null)");
-        await Assert.That(prog).Contains("Box.Create(\"Sample\", null)");
+        await Assert.That(prog).Contains("Box.Create(dto.Name)");
+        await Assert.That(prog).Contains("Box.Create(\"Sample\")");
     }
 
     [Test]

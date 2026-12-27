@@ -371,7 +371,8 @@ public class PolyWorkspaceProcessTests {
         var directory = HostingTestSupport.TempDir();
         await File.WriteAllTextAsync(Path.Combine(directory, "authoring.poly"),
             V13Authoring.Replace("domain Authoring\n", "domain Authoring\nuses sqlite\n"));
-        await File.WriteAllTextAsync(Path.Combine(directory, "realtime.poly"), V13Realtime);
+        await File.WriteAllTextAsync(Path.Combine(directory, "realtime.poly"),
+            V13Realtime.Replace("domain Realtime\n", "domain Realtime\nuses sqlite\n"));
         await File.WriteAllTextAsync(Path.Combine(directory, "billing.poly"), V13Billing);
         await File.WriteAllTextAsync(Path.Combine(directory, "mcp.poly"), V13Mcp);
         var output = Path.Combine(directory, "out");
@@ -451,31 +452,43 @@ public class PolyWorkspaceProcessTests {
                     }
                     var proposal = Proposal.Create("p1", port);
                     if (!proposal.IsSuccess) return 3;
-                    var feed = DocumentFeed.Create("f1");
-                    if (!feed.IsSuccess) return 4;
-
-                    // #1545: producer event -> generated dispatcher -> bound consumer handler action.
-                    var targetHandler = new RealtimeObserveProposalAcceptedEventHandler(feed.Value!);
-                    var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
-                        RealtimeObserveProposalAcceptedHandler = targetHandler.Handle,
-                    };
-                    var accepted = proposal.Value!.Accept(new ProposalAcceptedPayload {
-                        DocumentId = "doc_1",
-                        Revision = 42,
-                    }, dispatcher);
-                    if (!accepted.IsSuccess) return 5;
-                    if (feed.Value!.Revision != 7) return 6;
-
-                    // #1578: a failed synchronous handler returns its failure before the caller saves; the
-                    // plain POCO producer's in-memory mutation is discarded with the scoped DbContext and a
-                    // fresh unit of work still sees the committed (Open) row.
-                    var failingDispatcher = new AuthoringProposalAcceptedEventDispatcher {
-                        RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
-                    };
                     var dbPath = Path.Combine(Path.GetTempPath(), "polyws_" + Guid.NewGuid().ToString("N") + ".sqlite");
+                    var realtimePath = Path.Combine(Path.GetTempPath(), "polyws_rt_" + Guid.NewGuid().ToString("N") + ".sqlite");
                     var authoringOptions = new DbContextOptionsBuilder<AuthoringDbContext>()
                         .UseSqlite("Data Source=" + dbPath).Options;
+                    var realtimeOptions = new DbContextOptionsBuilder<RealtimeDbContext>()
+                        .UseSqlite("Data Source=" + realtimePath).Options;
                     try {
+                        using (var seedRealtime = new RealtimeDbContext(realtimeOptions)) {
+                            seedRealtime.Database.EnsureCreated();
+                            var feed1 = DocumentFeed.Create("p1");
+                            var feed2 = DocumentFeed.Create("p2");
+                            if (!feed1.IsSuccess || !feed2.IsSuccess) return 4;
+                            seedRealtime.Set<DocumentFeed>().Add(feed1.Value!);
+                            seedRealtime.Set<DocumentFeed>().Add(feed2.Value!);
+                            seedRealtime.SaveChanges();
+                        }
+
+                        // #1545: producer event -> generated dispatcher -> bound consumer persistence handler.
+                        var targetHandler = new RealtimeObserveProposalAcceptedEventHandler(realtimeOptions);
+                        var dispatcher = new AuthoringProposalAcceptedEventDispatcher {
+                            RealtimeObserveProposalAcceptedHandler = targetHandler.Handle,
+                        };
+                        var accepted = proposal.Value!.Accept(new ProposalAcceptedPayload {
+                            DocumentId = "doc_1",
+                            Revision = 42,
+                        }, dispatcher);
+                        if (!accepted.IsSuccess) return 5;
+                        using (var verifyRealtime = new RealtimeDbContext(realtimeOptions)) {
+                            if (verifyRealtime.Set<DocumentFeed>().Single(f => f.Id == "p1").Revision != 7) return 6;
+                        }
+
+                        // #1578: a failed synchronous handler returns its failure before the caller saves; the
+                        // plain POCO producer's in-memory mutation is discarded with the scoped DbContext and a
+                        // fresh unit of work still sees the committed (Open) row.
+                        var failingDispatcher = new AuthoringProposalAcceptedEventDispatcher {
+                            RealtimeObserveProposalAcceptedHandler = _ => ContractCallResult.Failure("boom", ContractErrorKind.Constraint),
+                        };
                         using (var seed = new AuthoringDbContext(authoringOptions)) {
                             seed.Database.EnsureCreated();
                             var stored = Proposal.Create("p2", port);
@@ -509,9 +522,13 @@ public class PolyWorkspaceProcessTests {
                             var reloaded = finalDb.Set<Proposal>().Single(p => p.Id == "p2");
                             if (reloaded.CurrentStage != ProposalStage.Accepted) return 21;
                         }
+                        using (var finalRealtime = new RealtimeDbContext(realtimeOptions)) {
+                            if (finalRealtime.Set<DocumentFeed>().Single(f => f.Id == "p2").Revision != 7) return 22;
+                        }
                     }
                     finally {
                         if (File.Exists(dbPath)) File.Delete(dbPath);
+                        if (File.Exists(realtimePath)) File.Delete(realtimePath);
                     }
 
                     // #1576: the provider adapter targets the producer entity, and a bound consumer

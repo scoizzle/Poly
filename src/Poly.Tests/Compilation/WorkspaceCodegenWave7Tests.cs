@@ -342,7 +342,7 @@ public sealed class WorkspaceCodegenWave7Tests {
 
         var simulator = new WorkspaceSimulator(compiled);
         var proposalStep = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var feedStep = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        var feedStep = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(proposalStep.Succeeded && feedStep.Succeeded).IsTrue();
         var acceptStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 1L },

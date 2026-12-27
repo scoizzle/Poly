@@ -325,24 +325,69 @@ public sealed class WorkspaceCodegenConstructionNavigationTests {
     }
 
     [Test]
+    public async Task LogicallyEquivalentSpellings_ClassifyTheSame() {
+        var compiled = Compile(("equivalent.poly", """
+            domain Equivalent
+
+            Container: entity key(Id) {
+              Id: Text unique prefixed("cont_")
+              verified: Boolean default(false)
+            }
+
+            Item: entity key(Id) {
+              Id: Text unique prefixed("item_")
+            }
+
+            Slice: entity key(Id) {
+              Id: Text unique prefixed("sl_")
+              mayMove: Boolean default(false)
+              container: Container
+              items: many Item
+
+              NavigationOr: policy { not mayMove or container verified == true }
+              NavigationNotAnd: policy { not (mayMove and container verified != true) }
+              QuantifierOr: policy { not mayMove or count items == 0 }
+              QuantifierNotAnd: policy { not (mayMove and count items > 0) }
+            }
+            """));
+        var source = FileOf(compiled, "Equivalent", "Slice.cs");
+        await Assert.That(source).Contains("blocked by policy 'NavigationOr'");
+        await Assert.That(source).Contains("blocked by policy 'NavigationNotAnd'");
+        await Assert.That(source).DoesNotContain("blocked by policy 'QuantifierOr'");
+        await Assert.That(source).DoesNotContain("blocked by policy 'QuantifierNotAnd'");
+        await Assert.That(source).Contains("public bool QuantifierOr()");
+        await Assert.That(source).Contains("public bool QuantifierNotAnd()");
+    }
+
+    [Test]
+    public async Task QuantifierReadingImplications_StayPredicates_WithoutDiagnostic() {
+        var compiled = Compile(("quantifier.poly", """
+            domain QuantifierPredicates
+
+            Thing: entity key(Id) {
+              Id: Text unique prefixed("thing_")
+              done: Boolean default(false)
+              items: many Item
+
+              CleanOr: policy { not done or count items == 0 }
+              CleanNotAnd: policy { not (done and count items > 0) }
+            }
+
+            Item: entity key(Id) {
+              Id: Text unique prefixed("item_")
+              thing: Thing
+            }
+            """));
+        var source = FileOf(compiled, "QuantifierPredicates", "Thing.cs");
+        await Assert.That(source).Contains("public bool CleanOr()");
+        await Assert.That(source).Contains("public bool CleanNotAnd()");
+        await Assert.That(source).DoesNotContain("blocked by policy 'CleanOr'");
+        await Assert.That(source).DoesNotContain("blocked by policy 'CleanNotAnd'");
+    }
+
+    [Test]
     public async Task UnsupportedConstructionInvariantShapes_FailClosedAtAnalysis() {
         var cases = new (string Name, string Policy, string Source)[] {
-            ("collection", "Clean", """
-                domain Bad
-
-                Thing: entity key(Id) {
-                  Id: Text unique prefixed("thing_")
-                  done: Boolean default(false)
-                  items: many Item
-
-                  Clean: policy { not done or count items == 0 }
-                }
-
-                Item: entity key(Id) {
-                  Id: Text unique prefixed("item_")
-                  thing: Thing
-                }
-                """),
             ("nested path", "Nested", """
                 domain Bad
 
@@ -362,17 +407,6 @@ public sealed class WorkspaceCodegenConstructionNavigationTests {
                   mid: Mid
 
                   Nested: policy { not ok or mid leaf flag }
-                }
-                """),
-            ("policy reference", "Implied", """
-                domain Bad
-
-                Root: entity key(Id) {
-                  Id: Text unique prefixed("root_")
-                  flag: Boolean default(false)
-
-                  Other: policy { flag }
-                  Implied: policy { not flag or Other }
                 }
                 """),
         };

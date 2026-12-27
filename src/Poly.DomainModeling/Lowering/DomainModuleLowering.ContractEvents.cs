@@ -167,6 +167,26 @@ public sealed partial class DomainModuleLowering {
                 && variants.Any(variant => ActionReachesStage(variant, hook.Declaration.ObservableName))))];
 
     /// <summary>
+    /// True when lowering emits at least one contract-event hook dispatch for this action on this
+    /// entity: the same static <c>HooksForAction</c> rule that decides whether the generated
+    /// wrapper bumps the aggregate event version.
+    /// </summary>
+    public static bool ActionDispatchesContractEventHook(Domain domain, Entity entity, string actionName) {
+        var hooks = ContractEventHooks(domain, entity);
+        if (hooks.Count == 0)
+            return false;
+        var variants = new List<Action>();
+        foreach (var action in entity.Actions)
+            if (string.Equals(action.Name, actionName, StringComparison.Ordinal))
+                variants.Add(action);
+        foreach (var stage in entity.Stages)
+            foreach (var action in stage.Actions)
+                if (string.Equals(action.Name, actionName, StringComparison.Ordinal))
+                    variants.Add(action);
+        return variants.Count > 0 && HooksForAction(hooks, actionName, variants).Count > 0;
+    }
+
+    /// <summary>
     /// True when an action's own effects can transition its entity into <paramref name="stageName"/>.
     /// A stage event is only dispatched from actions that can actually enter the stage.
     /// </summary>

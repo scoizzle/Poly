@@ -231,7 +231,13 @@ public sealed class ContractEventVersionMappingIntegrationTests {
         var authoring = Authoring("eventVersion: many Note2\n          AddNote: action { create in eventVersion { } }", """
         Note2: entity { text: Text default("") }
         """);
-        var (assembly, files) = await Compile(authoring, """
+        var compiled = Workspace().Compile([
+            new WorkspaceDocument("authoring.poly", authoring),
+            new WorkspaceDocument("realtime.poly", RealtimeConsumer(authoring)),
+        ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, """
             using System.Collections.Generic;
             using System.Linq;
             using Authoring;
@@ -280,13 +286,28 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                     }
                     if (keys.Count != 1 || !keys[0].EndsWith(":1", System.StringComparison.Ordinal))
                         return "event version wrong: " + string.Join(",", keys);
-                    return "ok";
+                    return string.Join("\n", keys);
                 }
             }
             """);
-        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        var generatedKeys = RunProbe(assembly).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        await Assert.That(generatedKeys.Length).IsEqualTo(1);
+        await Assert.That(generatedKeys[0]).IsEqualTo("9:authoring16:ProposalAccepted8:Proposal2:p11:1");
         await Assert.That(files["Authoring/Proposal.cs"]).Contains("private long _eventVersion2;");
         await Assert.That(files["Authoring/Proposal.cs"]).Contains("private readonly List<Note2> _eventVersion;");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var proposalStep = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var feedStep = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        await Assert.That(proposalStep.Succeeded && feedStep.Succeeded).IsTrue();
+        var addNoteStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "AddNote");
+        var acceptStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Accept", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 1L },
+        });
+        await Assert.That(addNoteStep.Succeeded && acceptStep.Succeeded).IsTrue()
+            .Because($"{addNoteStep.Message} {acceptStep.Message}");
+        var simulatorKeys = new[] { acceptStep.Events.Single().IdempotencyKey };
+        await Assert.That(simulatorKeys.SequenceEqual(generatedKeys, StringComparer.Ordinal)).IsTrue();
     }
 
     [Test]
@@ -400,6 +421,147 @@ public sealed class ContractEventVersionMappingIntegrationTests {
             reviseSecondStep.Events.Single().IdempotencyKey,
         };
         await Assert.That(simulatorKeys.SequenceEqual(reloadKeys, StringComparer.Ordinal)).IsTrue();
+    }
+
+    [Test]
+    public async Task NonHookActionsBetweenContractEvents_KeepGeneratedAndSimulatorKeysInParity() {
+        const string authoring = """
+            domain Authoring
+            public value Note {
+              documentId: Text
+              revision: Number
+            }
+            public entity Proposal key(Id) {
+              Id: Text
+              Revision: Number default(0)
+              Open: stage {
+                public action Accept (request: Note) { transition to Accepted }
+              }
+              Accepted: stage {
+                public action Revise (request: Note) { }
+                Check: action () { }
+                Touch: action () { assign Revision to 1 }
+              }
+            }
+            ProposalAccepted: event Note on Proposal.Accepted
+            ProposalRevised: event Note on Proposal.Revise
+            """;
+        const string probe = """
+            using System.Collections.Generic;
+            using System.Linq;
+            using Authoring;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Authoring;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Runtime;
+
+            namespace VersionProbe;
+            public static class Probe {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
+                }
+                public static string Run() {
+                    var keys = new List<string>();
+                    var accepted = new AuthoringProposalAcceptedEventDispatcher {
+                        RealtimeObserveAcceptedHandler = envelope => {
+                            keys.Add(envelope.IdempotencyKey);
+                            return ContractCallResult.Success();
+                        },
+                    };
+                    var revised = new AuthoringProposalRevisedEventDispatcher {
+                        RealtimeObserveRevisedHandler = envelope => {
+                            keys.Add(envelope.IdempotencyKey);
+                            return ContractCallResult.Success();
+                        },
+                    };
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
+                    using (var seed = new AuthoringDbContext(options)) {
+                        seed.Database.EnsureCreated();
+                        var created = Proposal.Create("p1", new Port());
+                        if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
+                        seed.Set<Proposal>().Add(created.Value!);
+                        seed.SaveChanges();
+                    }
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                        var result = proposal.Accept(new Note { DocumentId = "doc_1", Revision = 1 }, accepted);
+                        if (!result.IsSuccess) return "accept failed: " + result.ErrorMessage;
+                        var check = proposal.Check();
+                        if (!check.IsSuccess) return "check failed: " + check.ErrorMessage;
+                        var touch = proposal.Touch();
+                        if (!touch.IsSuccess) return "touch failed: " + touch.ErrorMessage;
+                        var second = Proposal.Create("p2", new Port());
+                        if (!second.IsSuccess) return "second create failed: " + second.ErrorMessage;
+                        context.Set<Proposal>().Add(second.Value!);
+                        context.SaveChanges();
+                    }
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                        var result = proposal.Revise(new Note { DocumentId = "doc_2", Revision = 2 }, revised);
+                        if (!result.IsSuccess) return "revise 1 failed: " + result.ErrorMessage;
+                        var check = proposal.Check();
+                        if (!check.IsSuccess) return "check 2 failed: " + check.ErrorMessage;
+                        context.SaveChanges();
+                    }
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                        var result = proposal.Revise(new Note { DocumentId = "doc_3", Revision = 3 }, revised);
+                        if (!result.IsSuccess) return "revise 2 failed: " + result.ErrorMessage;
+                        context.SaveChanges();
+                    }
+                    return string.Join("\n", keys);
+                }
+            }
+            """;
+        var compiled = Workspace().Compile([
+            new WorkspaceDocument("authoring.poly", authoring),
+            new WorkspaceDocument("realtime.poly", RealtimeConsumer(authoring)),
+        ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        var generatedKeys = RunProbe(assembly).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        await Assert.That(generatedKeys.Length).IsEqualTo(3);
+        await Assert.That(generatedKeys[0]).IsEqualTo("9:authoring16:ProposalAccepted8:Proposal2:p11:1");
+        await Assert.That(generatedKeys[1]).IsEqualTo("9:authoring15:ProposalRevised8:Proposal2:p11:2");
+        await Assert.That(generatedKeys[2]).IsEqualTo("9:authoring15:ProposalRevised8:Proposal2:p11:3");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var proposalStep = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var feedStep = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        await Assert.That(proposalStep.Succeeded && feedStep.Succeeded).IsTrue();
+        var acceptStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Accept", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 1L },
+        });
+        var checkStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Check");
+        var touchStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Touch");
+        var secondStep = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p2" });
+        var reviseFirstStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Revise", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_2", ["revision"] = 2L },
+        });
+        var secondCheckStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Check");
+        var reviseSecondStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Revise", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_3", ["revision"] = 3L },
+        });
+        await Assert.That(acceptStep.Succeeded && checkStep.Succeeded && touchStep.Succeeded
+            && secondStep.Succeeded && reviseFirstStep.Succeeded && secondCheckStep.Succeeded
+            && reviseSecondStep.Succeeded).IsTrue()
+            .Because($"{acceptStep.Message} {checkStep.Message} {touchStep.Message} {secondStep.Message} "
+                + $"{reviseFirstStep.Message} {secondCheckStep.Message} {reviseSecondStep.Message}");
+        await Assert.That(checkStep.Events.Count).IsEqualTo(0);
+        await Assert.That(touchStep.Events.Count).IsEqualTo(0);
+        await Assert.That(secondCheckStep.Events.Count).IsEqualTo(0);
+        var simulatorKeys = new[] {
+            acceptStep.Events.Single().IdempotencyKey,
+            reviseFirstStep.Events.Single().IdempotencyKey,
+            reviseSecondStep.Events.Single().IdempotencyKey,
+        };
+        await Assert.That(simulatorKeys.SequenceEqual(generatedKeys, StringComparer.Ordinal)).IsTrue();
     }
 
     [Test]

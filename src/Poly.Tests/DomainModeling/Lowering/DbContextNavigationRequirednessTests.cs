@@ -400,6 +400,135 @@ public class DbContextNavigationRequirednessTests {
         await Assert.That(Scalar(m, "SELECT COUNT(*) FROM Folios")).IsEqualTo("0");
     }
 
+
+    // ── proven scalar FK reuse (decomposition CrossDomainReference shape) ────────────────────────────
+
+    private const string ProvenScalarForeignKey = Head + """
+        DomainDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+        }
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          references: many CrossRef
+          Record: action (callerDocument: DomainDocument) -> CrossRef {
+            create in references {
+              callerDocumentId: callerDocument Id
+              caller: callerDocument
+            }
+          }
+        }
+        CrossRef: entity key(Id) {
+          Id: Text unique prefixed("xref_")
+          callerDocumentId: Text
+          caller: DomainDocument
+        }
+        """;
+
+    private const string UnprovenScalarForeignKey = Head + """
+        DomainDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+        }
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          references: many CrossRef
+          Record: action (callerDocument: DomainDocument, callerIdText: Text) -> CrossRef {
+            create in references {
+              callerDocumentId: callerIdText
+              caller: callerDocument
+            }
+          }
+        }
+        CrossRef: entity key(Id) {
+          Id: Text unique prefixed("xref_")
+          callerDocumentId: Text
+          caller: DomainDocument
+        }
+        """;
+
+    private const string MutatedScalarForeignKey = Head + """
+        DomainDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+        }
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          references: many CrossRef
+          Record: action (callerDocument: DomainDocument) -> CrossRef {
+            create in references {
+              callerDocumentId: callerDocument Id
+              caller: callerDocument
+            }
+          }
+        }
+        CrossRef: entity key(Id) {
+          Id: Text unique prefixed("xref_")
+          callerDocumentId: Text
+          caller: DomainDocument
+          RenameCaller: action (next: Text) {
+            assign callerDocumentId to next
+          }
+        }
+        """;
+
+    [Test]
+    public async Task ProvenScalarForeignKey_ReusesTheExistingColumn_AndNamesThePrincipalKey() {
+        using var m = await Build(ProvenScalarForeignKey, "ScalarFk");
+        var fk = m.Fk("CrossRef", "DomainDocument");
+        await Assert.That(fk.Properties.Select(property => property.Name).ToList())
+            .IsEquivalentTo(new[] { "CallerDocumentId" });
+        await Assert.That(fk.Properties.Single().IsShadowProperty()).IsFalse();
+        await Assert.That(fk.PrincipalKey.Properties.Select(property => property.Name).ToList())
+            .IsEquivalentTo(new[] { "Id" });
+        await Assert.That(fk.IsRequired).IsTrue();
+        await Assert.That(fk.DeleteBehavior).IsEqualTo(DeleteBehavior.Restrict);
+        await Assert.That(m.Entity("CrossRef").GetProperties().Any(property =>
+            property.Name is "CallerPolyId" or "CallerId")).IsFalse();
+    }
+
+    [Test]
+    public async Task ProvenScalarForeignKey_SchemaHasOneForeignKeyColumn_AndCrudReloadsTheNavigation() {
+        using var m = (await Build(ProvenScalarForeignKey, "ScalarFkCrud")).EnsureSchema();
+        await Assert.That(Scalar(m,
+            "SELECT COUNT(*) FROM pragma_table_info('CrossRefs') WHERE name IN ('CallerDocumentId', 'CallerPolyId', 'CallerId')"))
+            .IsEqualTo("1");
+        await Assert.That(Scalar(m, "SELECT \"from\" FROM pragma_foreign_key_list('CrossRefs') WHERE \"table\" = 'DomainDocuments'"))
+            .IsEqualTo("CallerDocumentId");
+        await Assert.That(Scalar(m, "SELECT \"to\" FROM pragma_foreign_key_list('CrossRefs') WHERE \"table\" = 'DomainDocuments'"))
+            .IsEqualTo("id");
+
+        var document = GeneratedEntity.Create(m, "DomainDocument", ("Id", "doc_1"));
+        var ledger = GeneratedEntity.Create(m, "Ledger", ("Id", "led_1"));
+        GeneratedEntity.Invoke(m, ledger, "Record", ("callerDocument", document));
+        m.Db.Add(document);
+        m.Db.Add(ledger);
+        await m.Db.SaveChangesAsync();
+        m.Db.ChangeTracker.Clear();
+
+        using var context = m.NewContext();
+        var loaded = GeneratedEntity.LoadWithInclude(m, context, "CrossRef", "Caller");
+        await Assert.That(GeneratedEntity.Property(loaded, "CallerDocumentId")).IsEqualTo("doc_1");
+        var reloadedDocument = GeneratedEntity.Property(loaded, "Caller")!;
+        await Assert.That(GeneratedEntity.Property(reloadedDocument, "Id")).IsEqualTo("doc_1");
+    }
+
+    [Test]
+    public async Task UnprovenScalarForeignKey_KeepsBothScalarAndShadowForeignKey() {
+        using var m = await Build(UnprovenScalarForeignKey, "ScalarFkUnproven");
+        var fk = m.Fk("CrossRef", "DomainDocument");
+        await Assert.That(fk.Properties.Single().IsShadowProperty()).IsTrue();
+        await Assert.That(fk.Properties.Single().Name).IsNotEqualTo("CallerDocumentId");
+        await Assert.That(m.Entity("CrossRef").GetProperties().Any(property =>
+            property.Name == "CallerDocumentId" && !property.IsShadowProperty())).IsTrue();
+    }
+
+    [Test]
+    public async Task ScalarForeignKey_IndependentAssignment_BreaksTheProof_AndKeepsShadowForeignKey() {
+        using var m = await Build(MutatedScalarForeignKey, "ScalarFkMutated");
+        var fk = m.Fk("CrossRef", "DomainDocument");
+        await Assert.That(fk.Properties.Single().IsShadowProperty()).IsTrue();
+        await Assert.That(m.Entity("CrossRef").GetProperties().Any(property =>
+            property.Name == "CallerDocumentId" && !property.IsShadowProperty())).IsTrue();
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────
 
     private static string Scalar(EfModel m, string sql) {

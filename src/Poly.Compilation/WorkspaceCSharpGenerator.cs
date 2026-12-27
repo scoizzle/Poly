@@ -308,24 +308,29 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("}");
             sb.AppendLine();
         }
+        // Contract value and entity-reference records are small immutable payloads, so they are
+        // readonly record structs: value equality/hash and no per-instance heap allocation, while
+        // System.Text.Json (including nullable `T?` and `required` presence checks) and the generated
+        // domain/host code keep the same object-initializer shape. A type that needs inheritance or
+        // reference identity would have to remain a record class; none does on the contract surface.
         foreach (var entityKey in surface.EntityKeys.OrderBy(e => e.Entity, StringComparer.Ordinal)) {
-            sb.AppendLine($"public sealed record {Escape(entityKey.ReferenceTypeName)}");
+            var members = ContractValueShape.EntityReferenceMembers(surface, entityKey);
+            sb.AppendLine($"public readonly record struct {Escape(entityKey.ReferenceTypeName)}");
             sb.AppendLine("{");
-            foreach (var field in entityKey.KeyFields)
-                sb.AppendLine($"    public required {MapType(field.TypeName, surface.Name)} {Escape(PropertyName(field.Name))} {{ get; init; }}");
+            foreach (var member in members)
+                sb.AppendLine($"    public required {MapType(member.TypeName, surface.Name)} {Escape(member.Name)} {{ get; init; }}");
             sb.AppendLine("}");
             sb.AppendLine();
         }
         foreach (var valueType in surface.Types.OrderBy(t => t.Name, StringComparer.Ordinal)) {
-            sb.AppendLine($"public sealed record {Escape(valueType.Name)}");
+            var members = ContractValueShape.Members(surface, valueType);
+            sb.AppendLine($"public readonly record struct {Escape(valueType.Name)}");
             sb.AppendLine("{");
-            foreach (var property in valueType.Properties) {
-                var mapped = MapType(property.Type.TypeName, surface.Name);
-                var isEnum = surface.Enums.Any(candidate =>
-                    string.Equals(candidate.Name, property.Type.TypeName, StringComparison.Ordinal));
-                if (isEnum)
+            foreach (var member in members) {
+                var mapped = MapType(member.TypeName, surface.Name);
+                if (member.IsEnum)
                     mapped += "?";
-                sb.AppendLine($"    public required {mapped} {Escape(PropertyName(property.Name))} {{ get; init; }}");
+                sb.AppendLine($"    public required {mapped} {Escape(member.Name)} {{ get; init; }}");
             }
             sb.AppendLine("}");
             sb.AppendLine();
@@ -515,7 +520,7 @@ public static class WorkspaceCSharpGenerator {
         string PayloadType,
         string ProducerNamespace,
         string ProducerDomainId,
-        IReadOnlyList<(string Name, string TypeName)> PayloadProperties,
+        IReadOnlyList<ContractValueMember> PayloadProperties,
         Entity? TargetEntity,
         Action? TargetAction);
 
@@ -578,9 +583,7 @@ public static class WorkspaceCSharpGenerator {
                     string.Equals(type.Name, endpoint.PayloadType.TypeName, StringComparison.Ordinal));
                 var payloadProperties = payloadValue is null
                     ? []
-                    : payloadValue.Properties
-                        .Select(property => (property.Name, property.Type.TypeName))
-                        .ToList();
+                    : ContractValueShape.Members(ownerSurface, payloadValue);
                 var target = FindAction(entry.Domain, binding.ActionName);
                 eventBindings.Add(new EventBindingEntry(
                     entry, binding, OwnerNamespace(contract.Name), ownerSurface, endpoint, payload,
@@ -985,13 +988,13 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine();
             sb.Append($"    public DomainResult Handle(string aggregateId, long version");
             foreach (var property in item.PayloadProperties)
-                sb.Append($", {MapType(property.TypeName, item.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
+                sb.Append($", {PayloadMemberType(property, item.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
             sb.AppendLine(")");
             sb.AppendLine("    {");
             sb.AppendLine($"        var payload = new {payload}");
             sb.AppendLine("        {");
             foreach (var property in item.PayloadProperties)
-                sb.AppendLine($"            {Escape(PropertyName(property.Name))} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
+                sb.AppendLine($"            {Escape(property.Name)} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
             sb.AppendLine("        };");
             var entityName = item.Endpoint.ObservableEntity ?? item.Endpoint.TargetEntity ?? "";
             sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{item.ProducerDomainId}\", \"{item.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
@@ -1023,13 +1026,13 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("{");
         sb.Append("    public DomainResult Handle(string aggregateId, long version");
         foreach (var property in first.PayloadProperties)
-            sb.Append($", {MapType(property.TypeName, first.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
+            sb.Append($", {PayloadMemberType(property, first.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
         sb.AppendLine(")");
         sb.AppendLine("    {");
         sb.AppendLine($"        var payload = new {payloadType}");
         sb.AppendLine("        {");
         foreach (var property in first.PayloadProperties)
-            sb.AppendLine($"            {Escape(PropertyName(property.Name))} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
+            sb.AppendLine($"            {Escape(property.Name)} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
         sb.AppendLine("        };");
         var entityName = first.Endpoint.ObservableEntity ?? first.Endpoint.TargetEntity ?? "";
         sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical(\"{first.ProducerDomainId}\", \"{first.Endpoint.Name}\", \"{entityName}\", aggregateId, version);");
@@ -1061,24 +1064,13 @@ public static class WorkspaceCSharpGenerator {
         return null;
     }
 
-    private static string MapType(string typeName, string owner) => typeName switch {
-        "Text" or "String" => "string",
-        "Number" or "Int64" => "long",
-        "Int" or "Int32" => "int",
-        "Boolean" or "Bool" => "bool",
-        "Decimal" => "decimal",
-        "Float" or "Double" => "double",
-        "Float32" => "float",
-        "Uuid" or "Guid" => "Guid",
-        "Date" => "DateOnly",
-        "Time" => "TimeOnly",
-        "DateTime" or "Timestamp" => "DateTime",
-        "Duration" or "TimeSpan" => "TimeSpan",
-        "Binary" => "byte[]",
-        _ => Escape(typeName),
-    };
+    private static string PayloadMemberType(ContractValueMember member, string owner) =>
+        MapType(member.TypeName, owner) + (member.IsEnum ? "?" : "");
 
-    private static string PropertyName(string name) => DomainTypeMapping.ToPascalCase(name);
+    private static string MapType(string typeName, string owner) =>
+        ContractValueShape.IsBuiltInClrType(typeName)
+            ? ContractValueShape.ClrTypeName(typeName)
+            : Escape(ContractValueShape.ClrTypeName(typeName));
 
     private static string OperationParameterName(ContractEndpoint endpoint) =>
         Escape(endpoint.ParameterName ?? "request");

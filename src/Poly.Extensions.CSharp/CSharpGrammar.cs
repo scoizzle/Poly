@@ -45,6 +45,7 @@ public static class CSharpGrammar {
         CSharpTokenKind.KwOverride => "override",
         CSharpTokenKind.KwAsync => "async",
         CSharpTokenKind.KwSealed => "sealed",
+        CSharpTokenKind.KwRequired => "required",
         CSharpTokenKind.KwOut => "out",
         CSharpTokenKind.KwStruct => "struct",
         CSharpTokenKind.KwAwait => "await",
@@ -180,7 +181,8 @@ public static class CSharpGrammar {
             .Pattern("volatile").Kind(CSharpTokenKind.KwVolatile).Commit()
             .Pattern("override").Kind(CSharpTokenKind.KwOverride).Commit()
             .Pattern("async").Kind(CSharpTokenKind.KwAsync).Commit()
-            .Pattern("sealed").Kind(CSharpTokenKind.KwSealed).Commit();
+            .Pattern("sealed").Kind(CSharpTokenKind.KwSealed).Commit()
+            .Pattern("required").Kind(CSharpTokenKind.KwRequired).Commit();
 
         // ── types (read surface; the writer renders types through these too) ──
         b.Define("type")

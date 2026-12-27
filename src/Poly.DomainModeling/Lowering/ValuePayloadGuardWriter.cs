@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Contract;
 
 using Action = Poly.DomainModeling.Ontology.Action;
 using ValueType = Poly.DomainModeling.Ontology.ValueType;
@@ -28,7 +29,11 @@ internal static class ValuePayloadGuardWriter {
             var required = !parameter.Constraints.OfType<OptionalConstraint>().Any();
             var value = (Node)new Parameter(parameter.Name);
             var path = $"{entity.Name}.{action.Name}";
-            if (required)
+            // Workspace contract value/ref records are readonly record structs: a non-nullable struct
+            // parameter has no null value to refuse, while its member guards still run. A reference
+            // record (single-domain/internals) keeps the entry null guard.
+            var isValueStruct = ContractValueShape.IsWorkspaceContractValueType(domain, valueType.Name);
+            if (required && !isValueStruct)
                 guards.Add(RequiredGuard(value, parameter.Name, path, actionResultType));
             var memberGuards = MemberGuards(valueType, value, domain, analysis, actionResultType,
                 parameter.Name, new HashSet<string>(StringComparer.Ordinal) { valueType.Name });
@@ -57,7 +62,8 @@ internal static class ValuePayloadGuardWriter {
                 if (!nesting.Add(nested.Name))
                     throw new NotSupportedException(
                         $"Value type '{nested.Name}' contains itself, so its payload constraints cannot be lowered soundly.");
-                if (required)
+                var nestedIsStruct = ContractValueShape.IsWorkspaceContractValueType(domain, nested.Name);
+                if (required && !nestedIsStruct)
                     guards.Add(RequiredGuard(access, prop.Name, path, actionResultType));
                 var nestedGuards = MemberGuards(nested, access, domain, analysis, actionResultType, path, nesting);
                 nesting.Remove(nested.Name);
@@ -65,10 +71,16 @@ internal static class ValuePayloadGuardWriter {
                     guards.AddRange(nestedGuards);
                     continue;
                 }
-                if (nestedGuards.Count > 0)
-                    guards.Add(new IfStatement(
-                        new NotEqual(access, new Constant(null)),
-                        new Block(nestedGuards)));
+                if (nestedGuards.Count > 0) {
+                    if (nestedIsStruct) {
+                        guards.AddRange(nestedGuards);
+                    }
+                    else {
+                        guards.Add(new IfStatement(
+                            new NotEqual(access, new Constant(null)),
+                            new Block(nestedGuards)));
+                    }
+                }
                 continue;
             }
 

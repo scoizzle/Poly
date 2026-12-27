@@ -5279,3 +5279,29 @@ virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.MemberAcc
 Poly.DomainModeling.Lowering.ContractEventVersionNames
 static Poly.DomainModeling.Lowering.ContractEventVersionNames.ColumnName(System.Collections.Generic.IEnumerable<string!>! takenColumns) -> string!
 static Poly.DomainModeling.Lowering.ContractEventVersionNames.FieldName(Poly.DomainModeling.Ontology.Entity! entity) -> string!
+Poly.DomainModeling.Ontology.Contract.ContractValueMember
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.<Clone>$() -> Poly.DomainModeling.Ontology.Contract.ContractValueMember!
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.ContractValueMember(string! Name, string! DomainName, string! TypeName, bool IsEnum) -> void
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.Deconstruct(out string! Name, out string! DomainName, out string! TypeName, out bool IsEnum) -> void
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.DomainName.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.DomainName.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.Equals(Poly.DomainModeling.Ontology.Contract.ContractValueMember? other) -> bool
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.IsEnum.get -> bool
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.IsEnum.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.Name.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.Name.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.TypeName.get -> string!
+Poly.DomainModeling.Ontology.Contract.ContractValueMember.TypeName.init -> void
+Poly.DomainModeling.Ontology.Contract.ContractValueShape
+override Poly.DomainModeling.Ontology.Contract.ContractValueMember.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.Contract.ContractValueMember.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.Contract.ContractValueMember.ToString() -> string!
+static Poly.DomainModeling.Ontology.Contract.ContractValueMember.operator !=(Poly.DomainModeling.Ontology.Contract.ContractValueMember? left, Poly.DomainModeling.Ontology.Contract.ContractValueMember? right) -> bool
+static Poly.DomainModeling.Ontology.Contract.ContractValueMember.operator ==(Poly.DomainModeling.Ontology.Contract.ContractValueMember? left, Poly.DomainModeling.Ontology.Contract.ContractValueMember? right) -> bool
+static Poly.DomainModeling.Ontology.Contract.ContractValueShape.ClrTypeName(string! domainTypeName) -> string!
+static Poly.DomainModeling.Ontology.Contract.ContractValueShape.EntityReferenceMembers(Poly.DomainModeling.Ontology.Contract.ImportedContract! surface, Poly.DomainModeling.Ontology.Contract.ContractEntityKey! entityKey) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractValueMember!>!
+static Poly.DomainModeling.Ontology.Contract.ContractValueShape.IsBuiltInClrType(string! domainTypeName) -> bool
+static Poly.DomainModeling.Ontology.Contract.ContractValueShape.IsWorkspaceContractValueType(Poly.DomainModeling.Ontology.Domain! domain, string! typeName) -> bool
+static Poly.DomainModeling.Ontology.Contract.ContractValueShape.Members(Poly.DomainModeling.Ontology.Contract.ImportedContract! surface, Poly.DomainModeling.Ontology.ValueType! valueType) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractValueMember!>!
+static Poly.DomainModeling.Ontology.Contract.ContractValueShape.Members(Poly.DomainModeling.Ontology.ValueType! valueType, System.Func<string!, bool>! isEnum) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractValueMember!>!
+static Poly.DomainModeling.Ontology.Contract.ContractValueShape.PropertyName(string! domainName) -> string!

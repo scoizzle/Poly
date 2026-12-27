@@ -900,6 +900,46 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).DoesNotContain("AutoInclude");
     }
 
+    /// <summary>Adopted EF rules: no lazy loading, no global AutoInclude, no startup Database.Migrate, private EF ctor,
+    /// private setters and IReadOnlyList collection projections with lazily allocated read-only views.</summary>
+    [Test]
+    public async Task AdoptedEfRules_NoLazyLoadingAutoIncludeOrStartupMigrate_AndEncapsulatedCollections() {
+        const string poly = """
+            domain Rules
+            uses sqlite
+            uses http
+            Parent: entity key(Id) {
+              Id: Text unique
+              children: many Child
+              Add: action (name: Text) -> Child { create in children { Name: name } }
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chi_")
+              Name: Text
+              parent: Parent
+            }
+            """;
+        var compiled = new Poly.Compilation.PolyCompiler(ProductCatalog.Catalog,
+            new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed)).Compile(poly, "Rules.poly");
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var files = compiled.Files.ToDictionary(file => file.FileName, file => file.Source, StringComparer.Ordinal);
+        var dbContext = files["RulesDbContext.cs"];
+        await Assert.That(dbContext).DoesNotContain("AutoInclude");
+        await Assert.That(dbContext).DoesNotContain("OnConfiguring");
+        await Assert.That(dbContext).DoesNotContain("UseLazyLoadingProxies");
+        await Assert.That(dbContext).DoesNotContain("Database.Migrate");
+        await Assert.That(dbContext).DoesNotContain("EnsureCreated");
+        await Assert.That(files["Program.cs"]).DoesNotContain("Database.Migrate");
+        var parent = files["Parent.cs"];
+        await Assert.That(parent).Contains("IReadOnlyList<Child>");
+        await Assert.That(parent).Contains("IReadOnlyList<Child>? _childrenView;");
+        await Assert.That(parent).Contains("this._childrenView ?? (this._childrenView = this._children.AsReadOnly())");
+        await Assert.That(parent).DoesNotContain("this._children.AsReadOnly();\n        this._childrenView");
+        await Assert.That(parent).Contains("private Parent(");
+        await Assert.That(parent).DoesNotContain("public set;");
+    }
+
     private static IEnumerable<Node> Descendants(Node node) {
         yield return node;
         foreach (var child in node.Children) {

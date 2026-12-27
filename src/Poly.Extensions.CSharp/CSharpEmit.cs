@@ -354,7 +354,7 @@ public static class DomainSessionEmitExtensions {
                 properties[index] = new PropertyDefinitionNode(
                     property.Name,
                     property.MemberType,
-                    Getter: new PropertyGetterDefinitionNode(new Member(new ThisReference(), viewField)),
+                    Getter: new PropertyGetterDefinitionNode(LazyReadOnlyView(viewField, backingField)),
                     Setter: property.Setter,
                     Initializer: property.Initializer,
                     IsStatic: property.IsStatic,
@@ -370,28 +370,31 @@ public static class DomainSessionEmitExtensions {
         }
         if (viewFields.Count > 0 && type.Constructors is not { Count: > 0 })
             return type;
-        List<ConstructorDefinitionNode>? constructors = null;
-        if (viewFields.Count > 0 && type.Constructors is { Count: > 0 } existingConstructors) {
+        if (viewFields.Count > 0) {
             fields ??= [];
             foreach (var (field, _, readOnlyType) in viewFields)
                 fields.Add(new FieldDefinitionNode(
-                    field, readOnlyType, IsReadOnly: true, AccessModifier: AccessModifier.Private));
-            constructors = existingConstructors.Select(ctor => {
-                var init = viewFields.Select(view => (Node)new Assignment(
-                    new Member(new ThisReference(), view.Field),
-                    new Invoke(new Member(new Member(new ThisReference(), view.Backing), "AsReadOnly")))).ToList();
-                if (ctor.Body is Block block)
-                    return ctor with { Body = new Block([.. block.Nodes, .. init], block.Variables) };
-                return ctor with { Body = new Block(init) };
-            }).ToList();
+                    field, new OptionalTypeReference(readOnlyType), AccessModifier: AccessModifier.Private));
         }
-        if (constructors is null && viewFields.Count == 0)
+        if (viewFields.Count == 0)
             return type;
         return type with {
             Properties = properties,
             Fields = fields,
-            Constructors = constructors ?? type.Constructors,
+            Constructors = type.Constructors,
         };
+    }
+
+    /// <summary>
+    /// <c>this._xView ?? (this._xView = this._x.AsReadOnly())</c>: the cached read-only wrapper is built
+    /// on first read, so an entity materialized with an untouched collection allocates no wrapper, and
+    /// callers can never cast the public view to the mutable backing list.
+    /// </summary>
+    private static Node LazyReadOnlyView(string viewField, string backingField) {
+        var field = new Member(new ThisReference(), viewField);
+        return new Coalesce(field, new Assignment(
+            new Member(new ThisReference(), viewField),
+            new Invoke(new Member(new Member(new ThisReference(), backingField), "AsReadOnly"))));
     }
 
     /// <summary>Maps DSL property names to the PascalCase C# members the printed module declares, while

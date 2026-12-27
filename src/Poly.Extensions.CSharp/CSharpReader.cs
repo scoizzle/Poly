@@ -347,6 +347,12 @@ public static class CSharpReader {
                     switch (member.PatternName) {
                         case "field": {
                                 var folded = FoldField(member);
+                                if (form == TypeDeclarationForm.Struct
+                                    && !folded.IsStatic && !folded.IsConst && !folded.IsReadOnly) {
+                                    var token = member.Tokens.Count > 0 ? member.Tokens[0] : Current;
+                                    throw GrammarError.Error(
+                                        "a field of a readonly struct must be readonly.", token.Line, token.Col);
+                                }
                                 fields.Add(folded);
                                 order.Add(folded);
                                 break;
@@ -359,6 +365,14 @@ public static class CSharpReader {
                             }
                         case "property": {
                                 var folded = FoldProperty(member);
+                                if (form == TypeDeclarationForm.Struct && !folded.IsStatic && folded.Setter is not null) {
+                                    var token = member.Tokens.FirstOrDefault(candidate => candidate.Kind == CSharpTokenKind.KwSet);
+                                    if (token.Kind != CSharpTokenKind.KwSet && member.Tokens.Count > 0)
+                                        token = member.Tokens[0];
+                                    throw GrammarError.Error(
+                                        "a property of a readonly struct must be read-only; setters are not supported.",
+                                        token.Line, token.Col);
+                                }
                                 properties.Add(folded);
                                 order.Add(folded);
                                 break;

@@ -354,7 +354,7 @@ internal static class RecordRuntime {
         return FieldsEqual(left, right, leftType);
     }
 
-    private static bool FieldsEqual(object left, object right, AstTypeDefinition type) {
+    internal static bool FieldsEqual(object left, object right, AstTypeDefinition type) {
         foreach (var name in EqualityFields(type)) {
             var a = ReadMember(left, name);
             var b = ReadMember(right, name);
@@ -373,6 +373,8 @@ internal static class RecordRuntime {
         var rt = SyntaxRuntime.TypeOf(right);
         if (lt is not null && rt is not null && IsRecord(lt) && IsRecord(rt))
             return EqualsObject(left, right, lt);
+        if (lt is { Form: TypeDeclarationForm.Struct } && rt is { Form: TypeDeclarationForm.Struct })
+            return StructRuntime.EqualsObject(left, right);
         return object.Equals(left, right);
     }
 
@@ -398,7 +400,7 @@ internal static class RecordRuntime {
         if (value is null)
             return 0;
         var type = SyntaxRuntime.TypeOf(value);
-        if (type is not null && IsRecord(type))
+        if (type is not null && (IsRecord(type) || type.Form == TypeDeclarationForm.Struct))
             return GetHashCode(value, type);
         return value.GetHashCode();
     }

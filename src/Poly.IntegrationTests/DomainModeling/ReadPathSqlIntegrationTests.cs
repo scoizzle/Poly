@@ -102,6 +102,97 @@ public sealed class ReadPathSqlIntegrationTests {
         }
         """;
 
+    private const string HopGuardFixture = """
+        domain HopGuard
+        uses sqlite
+
+        Tag: entity key(Id) {
+          Id: Text unique prefixed("tag_")
+          label: Text default("")
+        }
+
+        Box: entity key(Id) {
+          Id: Text unique prefixed("box_")
+          label: Text default("")
+          tag: Tag optional
+          notes: many Note
+          Retag: action (nextLabel: Text)
+            require tag label is "hot"
+            require none notes where status is "OPEN"
+          {
+            assign label to nextLabel
+            create in notes { status: "OPEN" }
+          }
+        }
+
+        Note: entity key(Id) {
+          Id: Text unique prefixed("note_")
+          status: Text optional
+          box: Box
+        }
+        """;
+
+    private const string EntityParamGuardFixture = """
+        domain EntityParamGuard
+        uses sqlite
+
+        Entitlement: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          code: Text default("")
+        }
+
+        LedgerRow: entity {
+          code: Text default("")
+        }
+
+        Tenant: entity key(Id) {
+          Id: Text unique prefixed("ten_")
+          rows: many LedgerRow
+          Open: action (kind: Text, ref: Entitlement)
+            require ref code == kind
+            require none rows where code == kind
+          {
+            create in rows { code: kind }
+          }
+        }
+        """;
+
+    private const string TextParityFixture = """
+        domain TextParity
+        uses sqlite
+
+        Item: entity key(Id) {
+          Id: Text unique prefixed("item_")
+          label: Text default("")
+          LenIsOne: policy { Length(label) == 1 }
+          LenIsTwo: policy { Length(label) == 2 }
+          LenIsThree: policy { Length(label) == 3 }
+          LiteralLen: policy { Length("a😀") == 3 }
+          IsAbc: policy { label == "abc" }
+          NotAbc: policy { label != "abc" }
+        }
+        """;
+
+    private const string DateTimeGuardFixture = """
+        domain DateTimeGuard
+        uses sqlite
+
+        Row: entity {
+          at: DateTime
+        }
+
+        Stamp: entity key(Id) {
+          Id: Text unique prefixed("st_")
+          rows: many Row
+          Mark: action (startAt: DateTime, endAt: DateTime)
+            require startAt < endAt
+            require none rows where at == startAt
+          {
+            create in rows { at: startAt }
+          }
+        }
+        """;
+
     private sealed class CommandRecorder : DbCommandInterceptor {
         public List<string> Readers { get; } = [];
 
@@ -240,6 +331,7 @@ public sealed class ReadPathSqlIntegrationTests {
             ("LenStatusZero", false, false, true, false),
             ("ScoreAbsolute", true, false, true, true),
             ("AnyScoreAbsolute", true, false, false, false),
+            ("TagIsHot", true, false, false, false),
         };
 
         using (var context = model.NewContext()) {
@@ -374,6 +466,190 @@ public sealed class ReadPathSqlIntegrationTests {
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries")).IsEqualTo("4");
         var ledgerFkColumn = model.Fk("Entry", "Ledger").Properties[0].GetColumnName();
         await Assert.That(Scalar(model, $"SELECT COUNT(*) FROM Entries WHERE \"{ledgerFkColumn}\" IS NULL")).IsEqualTo("0");
+    }
+
+    [Test]
+    public async Task OptionalHopGuard_AllowsValidMutation_AndBlocksInvalidOrAbsentHop() {
+        using var model = EfModel.Create(HopGuardFixture, "HopGuardSql").EnsureSchema();
+        var hotTag = GeneratedEntity.Create(model, "Tag", ("label", "hot"));
+        var warmTag = GeneratedEntity.Create(model, "Tag", ("label", "warm"));
+        var valid = GeneratedEntity.Create(model, "Box", ("label", "before"), ("tag", hotTag));
+        var invalid = GeneratedEntity.Create(model, "Box", ("label", "before"), ("tag", warmTag));
+        var absent = GeneratedEntity.Create(model, "Box", ("label", "before"));
+        model.Db.AddRange(hotTag, warmTag, valid, invalid, absent);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var source = HandlerSource(HopGuardFixture, "HopGuardHandlers.cs");
+        var retag = MethodSource(source, "RetagAsync(string id", "\n    }\n");
+        await Assert.That(retag).DoesNotContain(".Include(x => x.Notes)");
+        await Assert.That(retag).Contains("x.Tag != null ? x.Tag!.Label : default(string?)");
+        await Assert.That(retag).Contains("item0.Status");
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "BoxActions");
+            var ok = await InvokeHandler(actions, "RetagAsync", Text(valid, "Id")!, "after");
+            await Assert.That(Succeeded(ok)).IsTrue().Because(ok.ToString() ?? "");
+        }
+        using var verify = model.NewContext();
+        await Assert.That(Text(GeneratedEntity.LoadAllWithIncludeNoTracking(model, verify, "Box", "Notes").Single(box => Text(box, "label") == "after"), "label")).IsEqualTo("after");
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "BoxActions");
+            var blocked = await InvokeHandler(actions, "RetagAsync", Text(invalid, "Id")!, "after");
+            await Assert.That(Succeeded(blocked)).IsFalse();
+            await Assert.That(FailureKindOf(blocked)).IsEqualTo("Policy");
+            await Assert.That(FailureProperty(blocked, "ElementPath")).IsEqualTo("Box.Retag");
+            await Assert.That(FailureProperty(blocked, "Guard")).IsEqualTo("tag label is \"hot\"");
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "BoxActions");
+            var blocked = await InvokeHandler(actions, "RetagAsync", Text(absent, "Id")!, "after");
+            await Assert.That(Succeeded(blocked)).IsFalse();
+            await Assert.That(FailureKindOf(blocked)).IsEqualTo("Policy");
+            await Assert.That(FailureProperty(blocked, "ElementPath")).IsEqualTo("Box.Retag");
+        }
+    }
+
+    [Test]
+    public async Task EntityParameterGuard_NullParameter_ReturnsRequired_AndNonNullKeepsGuardPolicy() {
+        using var model = EfModel.Create(EntityParamGuardFixture, "EntityParamGuardSql").EnsureSchema();
+        var tenant = GeneratedEntity.Create(model, "Tenant");
+        var entitlement = GeneratedEntity.Create(model, "Entitlement", ("code", "A"));
+        model.Db.AddRange(tenant, entitlement);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        var tenantId = Text(tenant, "Id")!;
+
+        var source = HandlerSource(EntityParamGuardFixture, "EntityParamGuardHandlers.cs");
+        var open = MethodSource(source, "OpenAsync(string id", "\n    }\n");
+        await Assert.That(open).DoesNotContain("ref.Code");
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TenantActions");
+            var missing = await InvokeHandler(actions, "OpenAsync", tenantId, "A", null);
+            await Assert.That(Succeeded(missing)).IsFalse();
+            await Assert.That(FailureKindOf(missing)).IsEqualTo("Required");
+            await Assert.That(FailureProperty(missing, "Message")).IsEqualTo("'ref' is required.");
+            await Assert.That(FailureProperty(missing, "ElementPath")).IsEqualTo("Tenant.Open");
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TenantActions");
+            var blocked = await InvokeHandler(actions, "OpenAsync", tenantId, "B", entitlement);
+            await Assert.That(Succeeded(blocked)).IsFalse();
+            await Assert.That(FailureKindOf(blocked)).IsEqualTo("Policy");
+            await Assert.That(FailureProperty(blocked, "Message")).IsEqualTo("'Open' blocked by guard 'ref code is kind'.");
+            await Assert.That(FailureProperty(blocked, "ElementPath")).IsEqualTo("Tenant.Open");
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TenantActions");
+            var ok = await InvokeHandler(actions, "OpenAsync", tenantId, "A", entitlement);
+            await Assert.That(Succeeded(ok)).IsTrue().Because(ok.ToString() ?? "");
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM LedgerRows")).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task SqliteTextPolicies_MatchCSharpUtf16LengthAndOrdinalEquality() {
+        using var model = EfModel.Create(TextParityFixture, "TextParitySql").EnsureSchema();
+        var rows = new[] {
+            GeneratedEntity.Create(model, "Item", ("label", "a😀")),
+            GeneratedEntity.Create(model, "Item", ("label", "😀")),
+            GeneratedEntity.Create(model, "Item", ("label", "abc")),
+            GeneratedEntity.Create(model, "Item", ("label", "abc ")),
+            GeneratedEntity.Create(model, "Item", ("label", "a\0b")),
+            GeneratedEntity.Create(model, "Item", ("label", "x")),
+        };
+        model.Db.AddRange(rows);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var source = HandlerSource(TextParityFixture, "TextParityHandlers.cs");
+        var lenIsTwo = MethodSource(source, "LenIsTwoAsync(string id", "\n    }\n");
+        await Assert.That(lenIsTwo).DoesNotContain("Select(x => (bool?)");
+        await Assert.That(lenIsTwo).Contains("AsNoTracking()");
+        await Assert.That(lenIsTwo).Contains("entity.LenIsTwo()");
+        var literalLen = MethodSource(source, "LiteralLenAsync(string id", "\n    }\n");
+        await Assert.That(literalLen).Contains("Select(x => (bool?)");
+
+        var ids = rows.Select(row => Text(row, "Id")!).ToArray();
+        var expectations = new (string Policy, bool[] Values)[] {
+            ("LenIsOne", [false, false, false, false, false, true]),
+            ("LenIsTwo", [false, true, false, false, false, false]),
+            ("LenIsThree", [true, false, true, false, true, false]),
+            ("LiteralLen", [true, true, true, true, true, true]),
+            ("IsAbc", [false, false, true, false, false, false]),
+            ("NotAbc", [true, true, false, true, true, true]),
+        };
+        using (var context = model.NewContext()) {
+            var queries = NewHandler(model, context, "ItemQueries");
+            foreach (var (policy, values) in expectations) {
+                for (var i = 0; i < ids.Length; i++) {
+                    var result = await InvokeHandler(queries, policy + "Async", ids[i]);
+                    await Assert.That(Succeeded(result)).IsTrue().Because($"{policy} row {i}: {result}");
+                    await Assert.That((bool)ResultValue(result)!).IsEqualTo(values[i]).Because($"{policy} row {i}");
+                }
+            }
+        }
+    }
+
+    [Test]
+    public async Task DateTimeParameterGuards_FallBackToEntityEvaluation_AndMatchNormalizedInstants() {
+        using var model = EfModel.Create(DateTimeGuardFixture, "DateTimeGuardSql").EnsureSchema();
+        var stamp = GeneratedEntity.Create(model, "Stamp");
+        var stampId = Text(stamp, "Id")!;
+        model.Db.Add(stamp);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var source = HandlerSource(DateTimeGuardFixture, "DateTimeGuardHandlers.cs");
+        var mark = MethodSource(source, "MarkAsync(string id", "\n    }\n");
+        await Assert.That(mark).DoesNotContain("x.Rows.Any(item0");
+        await Assert.That(mark).Contains("entity.Mark(startAt, endAt");
+
+        var utc = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        var offset = TimeZoneInfo.Local.GetUtcOffset(utc);
+        var startAt = offset > TimeSpan.Zero
+            ? DateTime.SpecifyKind(utc, DateTimeKind.Local)
+            : utc;
+        var endAt = offset > TimeSpan.Zero
+            ? utc.AddMinutes(1)
+            : DateTime.SpecifyKind(utc.AddMinutes(1), DateTimeKind.Local);
+        if (offset == TimeSpan.Zero) {
+            startAt = utc;
+            endAt = utc.AddMinutes(1);
+        }
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "StampActions");
+            var ok = await InvokeHandler(actions, "MarkAsync", stampId, startAt, endAt);
+            await Assert.That(Succeeded(ok)).IsTrue().Because(ok.ToString() ?? "");
+        }
+
+        // A value with the same raw ticks as the stored instant but a different Kind names a different
+        // instant unless the host is UTC; duplicate detection must use the normalized instant.
+        var rawTicksLocal = DateTime.SpecifyKind(utc, DateTimeKind.Local);
+        var expectedDuplicate = offset == TimeSpan.Zero;
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "StampActions");
+            var second = await InvokeHandler(actions, "MarkAsync", stampId, rawTicksLocal, rawTicksLocal.AddMinutes(1));
+            if (expectedDuplicate) {
+                await Assert.That(Succeeded(second)).IsFalse();
+                await Assert.That(FailureKindOf(second)).IsEqualTo("Policy");
+            }
+            else {
+                await Assert.That(Succeeded(second)).IsTrue().Because(second.ToString() ?? "");
+            }
+        }
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "StampActions");
+            var sameInstantLocal = utc.ToLocalTime();
+            var blocked = await InvokeHandler(actions, "MarkAsync", stampId, sameInstantLocal, sameInstantLocal.AddMinutes(1));
+            await Assert.That(Succeeded(blocked)).IsFalse();
+            await Assert.That(FailureKindOf(blocked)).IsEqualTo("Policy");
+            await Assert.That(FailureProperty(blocked, "Guard")).Contains("none rows where at is startAt");
+        }
     }
 
     private static string MethodSource(string source, string signature, string nextSignature) {

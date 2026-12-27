@@ -62,6 +62,8 @@ public sealed partial class MinimalApiGenerator {
     private IReadOnlyList<(string Name, Node Type)> ReadDtoProperties(Entity entity) {
         var properties = new List<(string Name, Node Type)>();
         foreach (var property in entity.Properties) {
+            if (!IsPublicReadDtoProperty(entity, property))
+                continue;
             var baseType = ReadDtoScalarType(property);
             properties.Add((property.Name, IsRequiredProperty(entity, property.Name) ? baseType : new OptionalTypeReference(baseType)));
         }
@@ -88,6 +90,11 @@ public sealed partial class MinimalApiGenerator {
     private Node ReadDtoScalarType(Property property) =>
         ClrTypeNode(GetClrTypeName(property.Type.TypeName));
 
+    /// <summary>A scalar property is serialized only when the entity exposes it publicly; a public entity's
+    /// property that names an internal domain type prints internal on the entity and is omitted here too.</summary>
+    private bool IsPublicReadDtoProperty(Entity entity, Property property) =>
+        DomainAccess.NavigationAccess(entity, new NamedTypeReference(property.Type.TypeName), _domain) == AccessModifier.Public;
+
     private bool IsRequiredProperty(Entity entity, string propertyName) {
         if (_entityStructureLookup.TryGetValue(entity.Name, out var structure))
             return structure.RequiredPropertyNames.Contains(propertyName);
@@ -105,8 +112,11 @@ public sealed partial class MinimalApiGenerator {
 
     private List<Node> ReadDtoProjectionArguments(Entity entity, Node row, int depth, IReadOnlyList<Entity> ancestors) {
         var args = new List<Node>();
-        foreach (var property in entity.Properties)
+        foreach (var property in entity.Properties) {
+            if (!IsPublicReadDtoProperty(entity, property))
+                continue;
             args.Add(new Member(row, property.Name));
+        }
         foreach (var navigation in entity.Navigations) {
             if (DomainAccess.NavigationAccess(entity, new NamedTypeReference(navigation.Target.TypeName), _domain) != AccessModifier.Public)
                 continue;

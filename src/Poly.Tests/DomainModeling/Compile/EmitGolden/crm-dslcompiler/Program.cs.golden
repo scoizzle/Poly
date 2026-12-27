@@ -412,17 +412,20 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
     }
     try
     {
-        var lead = (dto.LeadId == null ? null : await db.Leads.FirstOrDefaultAsync(e => e.Email == dto.LeadId));
-        if (lead == null)
+        if (dto.LeadId == null)
         {
             return StatusProblem(404, "Not Found", "Lead not found");
         }
-        var result = await actions.ConvertLeadAsync(id, lead).ConfigureAwait(false);
+        var result = await actions.ConvertLeadAsync(id, dto.LeadId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget)
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message);
+            }
             return Problem(result.Error!);
         }
     }
@@ -765,17 +768,20 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
     }
     try
     {
-        var product = (dto.SkuId == null ? null : await db.Products.FirstOrDefaultAsync(e => e.Sku == dto.SkuId));
-        if (product == null)
+        if (dto.SkuId == null)
         {
             return StatusProblem(404, "Not Found", "Product not found");
         }
-        var result = await actions.AddLineAsync(opportunityId, product, dto.Qty).ConfigureAwait(false);
+        var result = await actions.AddLineAsync(opportunityId, dto.SkuId, dto.Qty).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget)
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message);
+            }
             return Problem(result.Error!);
         }
     }
@@ -1022,17 +1028,20 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
     }
     try
     {
-        var product = (dto.SkuId == null ? null : await db.Products.FirstOrDefaultAsync(e => e.Sku == dto.SkuId));
-        if (product == null)
+        if (dto.SkuId == null)
         {
             return StatusProblem(404, "Not Found", "Product not found");
         }
-        var result = await actions.AddLineAsync(quoteId, product, dto.Qty).ConfigureAwait(false);
+        var result = await actions.AddLineAsync(quoteId, dto.SkuId, dto.Qty).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget)
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message);
+            }
             return Problem(result.Error!);
         }
     }
@@ -1159,17 +1168,20 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
     }
     try
     {
-        var contact = (dto.WhoId == null ? null : await db.Contacts.FirstOrDefaultAsync(e => e.Email == dto.WhoId));
-        if (contact == null)
+        if (dto.WhoId == null)
         {
             return StatusProblem(404, "Not Found", "Contact not found");
         }
-        var result = await actions.EnrollAsync(id, contact).ConfigureAwait(false);
+        var result = await actions.EnrollAsync(id, dto.WhoId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget)
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message);
+            }
             return Problem(result.Error!);
         }
     }

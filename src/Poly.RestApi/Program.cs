@@ -190,17 +190,20 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
     }
     try
     {
-        var book = (dto.BookId == null ? null : await db.Books.FirstOrDefaultAsync(e => e.ISBN == dto.BookId));
-        if (book == null)
+        if (dto.BookId == null)
         {
             return StatusProblem(404, "Not Found", "Book not found");
         }
-        var result = await actions.CheckOutAsync(email, book).ConfigureAwait(false);
+        var result = await actions.CheckOutAsync(email, dto.BookId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
             return Results.Ok(result.Value);
         }
         {
+            if (result.Error!.Kind == DomainFailureKind.MissingTarget)
+            {
+                return StatusProblem(404, "Not Found", result.Error!.Message);
+            }
             return Problem(result.Error!);
         }
     }

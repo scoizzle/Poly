@@ -451,8 +451,10 @@ public sealed class ReadPathSqlIntegrationTests {
             var actions = NewHandler(model, context, "LedgerActions");
             var added = await InvokeHandler(actions, "AddEntryAsync", ledgerId, "C1");
             await Assert.That(Succeeded(added)).IsTrue();
+            // The guard collection is loaded through a filtered Include of the rows the guard reads,
+            // so the entity method enforces its invariant on real data without an unbounded load.
             await Assert.That(context.Entry(GeneratedEntity.Find(model, context, "Ledger", 1))
-                .Collection("Entries").IsLoaded).IsFalse();
+                .Collection("Entries").IsLoaded).IsTrue();
         }
         await Assert.That(successRecorder.Readers.Count(t => t.Contains("SELECT", StringComparison.OrdinalIgnoreCase))).IsEqualTo(1);
         await Assert.That(successRecorder.Readers.Any(t => t.Contains("FROM \"Entries\"", StringComparison.Ordinal))).IsTrue();

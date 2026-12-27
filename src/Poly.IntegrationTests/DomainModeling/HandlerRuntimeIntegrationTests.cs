@@ -570,12 +570,14 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         var handlers = SourcesFor(ReadPlanFixture, "ReadPlanHandlers.cs");
         var evaluate = MethodSource(handlers, "EvaluateAsync(string id", "\n    }\n");
-        // A guard-only collection is checked by the SQL entity query, not eager-loaded.
+        // A guard-only collection is filtered by the SQL entity query and loaded filtered for the
+        // entity invariant; Notes stays a full read because an effect condition reads it.
         await Assert.That(evaluate).Contains("!x.Preconditions.Any(item0 => item0.Blocked == true)");
+        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions.Where(");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions)");
         await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
-        await Assert.That(evaluate).DoesNotContain(".AsSplitQuery()");
+        await Assert.That(evaluate).Contains(".AsSplitQuery()");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
     }
 

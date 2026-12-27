@@ -326,7 +326,10 @@ public sealed partial class MinimalApiGenerator {
             : guardPlan?.ClientTerms ?? [];
         var reads = safeGuards is null ? ReadsOf(entity, action) : ReadsOf(entity, action, safeGuards.IgnoredNodes);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
-        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads);
+        var guardIncludes = safeGuards?.CollectionIncludes
+            .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
+            .ToList();
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads, guardIncludes);
         if (IsReadOnlyBehaviorAction(entity, action))
             query = new Invoke(new Member(query, "AsNoTracking"));
         var keyParam = new Variable(keyParamName);
@@ -870,7 +873,10 @@ public sealed partial class MinimalApiGenerator {
         _ => false,
     };
 
-    private static Node BuildLoadedQuery(Node source, IReadOnlyList<ReadNode> reads) {
+    private static Node BuildLoadedQuery(
+        Node source,
+        IReadOnlyList<ReadNode> reads,
+        IReadOnlyList<GuardCollectionInclude>? guardIncludes = null) {
         var paths = new List<List<ReadNode>>();
         var collectionBranches = new HashSet<string>(StringComparer.Ordinal);
         void Walk(IReadOnlyList<ReadNode> nodes, List<ReadNode> path) {
@@ -886,7 +892,7 @@ public sealed partial class MinimalApiGenerator {
             }
         }
         Walk(reads, []);
-        if (paths.Count == 0)
+        if (paths.Count == 0 && (guardIncludes is null || guardIncludes.Count == 0))
             return source;
         var query = source;
         foreach (var path in paths) {
@@ -903,6 +909,20 @@ public sealed partial class MinimalApiGenerator {
                     lambda);
             }
             query = current;
+        }
+        foreach (var include in guardIncludes ?? []) {
+            collectionBranches.Add("0:" + include.Navigation);
+            var lambdaParam = new Parameter("x");
+            Node body = new Member(new Variable("x"), include.Navigation);
+            if (include.Predicate is not null) {
+                var predicate = new Lambda([include.Item], include.Predicate);
+                body = new Invoke(new Member(body, "Where"), predicate);
+            }
+            if (include.TakeBound is not null)
+                body = new Invoke(new Member(body, "Take"), include.TakeBound);
+            query = new Invoke(
+                new Member(query, "Include"),
+                new Lambda([lambdaParam], body));
         }
         if (collectionBranches.Count >= 2)
             query = new Invoke(new Member(query, "AsSplitQuery"));
@@ -952,14 +972,13 @@ public sealed partial class MinimalApiGenerator {
 
     private IReadOnlyList<UniqueIndexCandidate> AllUniqueIndexes() {
         var result = new List<UniqueIndexCandidate>();
-        foreach (var entity in _entities) {
-            if (!_storageLookup.TryGetValue(entity.Name, out var store))
-                continue;
-            if (store.KeyIndex is not { IsUnique: true, Columns.Count: > 1 } keyIndex)
-                continue;
-            var table = store.TableName;
-            var dbNames = string.Join("_", keyIndex.Columns.Select(column => column.ColumnName));
-            var clrNames = string.Join("_", keyIndex.Columns.Select(column => DomainTypeMapping.ToPascalCase(column.Name)));
+        UniqueIndexCandidate Candidate(
+            string entityName, string table, IEnumerable<string> properties, IEnumerable<string> columns,
+            IEnumerable<string> violationColumns) {
+            var propertyList = properties.ToList();
+            var columnList = columns.ToList();
+            var dbNames = string.Join("_", columnList);
+            var clrNames = string.Join("_", propertyList);
             var patterns = new[] {
                 "IX_" + table + "_" + dbNames,
                 "IX_" + table + "_" + clrNames,
@@ -970,13 +989,30 @@ public sealed partial class MinimalApiGenerator {
                 "AK_" + table + "_" + dbNames,
                 "AK_" + table + "_" + clrNames,
             }.Distinct(StringComparer.Ordinal).ToArray();
-            var keyColumns = keyIndex.Columns
-                .Select(column => table + "." + column.ColumnName)
-                .ToArray();
-            result.Add(new UniqueIndexCandidate(
-                patterns, keyColumns, entity.Name,
-                UniqueConstraintCompiler.Violation(
-                    entity.Name, string.Join(", ", keyIndex.Columns.Select(column => column.Name)))));
+            var keyColumns = columnList.Select(column => table + "." + column).ToArray();
+            return new UniqueIndexCandidate(
+                patterns, keyColumns, entityName,
+                UniqueConstraintCompiler.Violation(entityName, string.Join(", ", violationColumns)));
+        }
+        foreach (var entity in _entities) {
+            if (!_storageLookup.TryGetValue(entity.Name, out var store))
+                continue;
+            if (store.KeyIndex is { IsUnique: true, Columns.Count: > 1 } keyIndex) {
+                result.Add(Candidate(
+                    entity.Name,
+                    store.TableName,
+                    keyIndex.Columns.Select(column => DomainTypeMapping.ToPascalCase(column.Name)),
+                    keyIndex.Columns.Select(column => column.ColumnName),
+                    keyIndex.Columns.Select(column => column.Name)));
+            }
+        }
+        foreach (var scoped in DbContextGenerator.ScopedUniqueIndexesOf(_domain, _storageModel)) {
+            result.Add(Candidate(
+                scoped.EntityName,
+                scoped.TableName,
+                scoped.Properties,
+                scoped.Columns,
+                scoped.KeyProperties));
         }
         return result;
     }
@@ -1000,61 +1036,41 @@ public sealed partial class MinimalApiGenerator {
         var columns = AllUniqueColumns();
         var indexes = AllUniqueIndexes();
         var hasUnique = columns.Count > 0 || indexes.Count > 0;
-        var uniqueColumnName = new NamedTypeReference("UniqueColumn");
-        var uniqueIndexName = new NamedTypeReference("UniqueIndex");
 
-        var nestedColumn = new TypeDefinitionNode(
-            "UniqueColumn",
-            PrimaryConstructorParameters: [
-                new Parameter("Table", stringType),
-                new Parameter("DbColumn", stringType),
-                new Parameter("Column", stringType),
-                new Parameter("ElementPath", stringType),
-                new Parameter("Violation", stringType),
-            ],
-            Semantics: new TypeDefinitionSemantics(
-                TypeDefinitionMutability.Immutable,
-                TypeDefinitionEqualitySemantics.Value),
-            AccessModifier: Poly.Introspection.AccessModifier.Private) {
-            IsSealed = true,
-        };
+        // Unique metadata is flattened into string arrays instead of nested record/class types: the
+        // generated support stays a single class, nested types cannot leak public mutable properties,
+        // and the C# reader/writer round-trips the exact shape.
+        FieldDefinitionNode? uniqueColumnsField = null;
+        if (columns.Count > 0) {
+            var columnElements = new List<CollectionElement>();
+            foreach (var column in columns) {
+                columnElements.Add(new CollectionElement(new Constant(column.Table)));
+                columnElements.Add(new CollectionElement(new Constant(column.DbColumn)));
+                columnElements.Add(new CollectionElement(new Constant(column.Column)));
+                columnElements.Add(new CollectionElement(new Constant($"{column.Entity}.{column.Column}")));
+                columnElements.Add(new CollectionElement(new Constant(column.Violation)));
+            }
+            uniqueColumnsField = new FieldDefinitionNode(
+                "UniqueColumns",
+                new TypeReference("string[]"),
+                DefaultValue: new CollectionExpression(columnElements),
+                IsStatic: true,
+                IsReadOnly: true,
+                AccessModifier: Poly.Introspection.AccessModifier.Private);
+        }
 
-        var columnElements = columns.Select(column => new CollectionElement(new New(uniqueColumnName,
-            new Constant(column.Table), new Constant(column.DbColumn), new Constant(column.Column),
-            new Constant($"{column.Entity}.{column.Column}"), new Constant(column.Violation)))).ToList();
-        var uniqueColumnsField = new FieldDefinitionNode(
-            "UniqueColumns",
-            new TypeReference("UniqueColumn[]"),
-            DefaultValue: new CollectionExpression(columnElements),
-            IsStatic: true,
-            IsReadOnly: true,
-            AccessModifier: Poly.Introspection.AccessModifier.Private);
-
-        TypeDefinitionNode? nestedIndex = null;
         FieldDefinitionNode? uniqueIndexesField = null;
         if (indexes.Count > 0) {
-            nestedIndex = new TypeDefinitionNode(
-                "UniqueIndex",
-                PrimaryConstructorParameters: [
-                    new Parameter("Patterns", new TypeReference("string[]")),
-                    new Parameter("KeyColumns", new TypeReference("string[]")),
-                    new Parameter("ElementPath", stringType),
-                    new Parameter("Violation", stringType),
-                ],
-                Semantics: new TypeDefinitionSemantics(
-                    TypeDefinitionMutability.Immutable,
-                    TypeDefinitionEqualitySemantics.Value),
-                AccessModifier: Poly.Introspection.AccessModifier.Private) {
-                IsSealed = true,
-            };
-            CollectionExpression Strings(IEnumerable<string> values) =>
-                new([.. values.Select(value => new CollectionElement(new Constant(value)))]);
-            var indexElements = indexes.Select(index => new CollectionElement(new New(uniqueIndexName,
-                Strings(index.Patterns), Strings(index.KeyColumns),
-                new Constant(index.ElementPath), new Constant(index.Violation)))).ToList();
+            var indexElements = new List<CollectionElement>();
+            foreach (var index in indexes) {
+                indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.Patterns))));
+                indexElements.Add(new CollectionElement(new Constant(string.Join(",", index.KeyColumns))));
+                indexElements.Add(new CollectionElement(new Constant(index.ElementPath)));
+                indexElements.Add(new CollectionElement(new Constant(index.Violation)));
+            }
             uniqueIndexesField = new FieldDefinitionNode(
                 "UniqueIndexes",
-                new TypeReference("UniqueIndex[]"),
+                new TypeReference("string[]"),
                 DefaultValue: new CollectionExpression(indexElements),
                 IsStatic: true,
                 IsReadOnly: true,
@@ -1077,11 +1093,12 @@ public sealed partial class MinimalApiGenerator {
         };
         if (hasUnique) {
             methods.Add(BuildSharedUniqueFailureMethod(
-                stringType, failureType, uniqueColumnName, uniqueIndexName, indexes.Count > 0));
+                stringType, failureType, columns.Count > 0, indexes.Count > 0));
             methods.Add(BuildUniqueIdentifyingClauseMethod(stringType));
-            methods.Add(BuildMatchesUniqueColumnMethod(stringType, uniqueColumnName));
+            if (columns.Count > 0)
+                methods.Add(BuildMatchesUniqueColumnMethod(stringType));
             if (indexes.Count > 0)
-                methods.Add(BuildMatchesUniqueIndexMethod(stringType, uniqueIndexName));
+                methods.Add(BuildMatchesUniqueIndexMethod(stringType));
             methods.Add(BuildContainsIdentifierMethod(stringType));
             methods.Add(BuildNormalizeIdentifierTextMethod(stringType));
             methods.Add(BuildIsIdentifierCharacterMethod());
@@ -1089,22 +1106,20 @@ public sealed partial class MinimalApiGenerator {
             methods.Add(BuildReadIntPropertyMethod(stringType, propertyInfoType));
         }
 
-        var fields = new List<FieldDefinitionNode> { uniqueColumnsField };
+        var fields = new List<FieldDefinitionNode>();
+        if (uniqueColumnsField is not null)
+            fields.Add(uniqueColumnsField);
         if (uniqueIndexesField is not null)
             fields.Add(uniqueIndexesField);
         fields.Add(intPropertiesField);
-        var nestedTypes = new List<TypeDefinitionNode> { nestedColumn };
-        if (nestedIndex is not null)
-            nestedTypes.Add(nestedIndex);
         return new TypeDefinitionNode(
             HandlerSupportName(),
             Constructors: null,
             Methods: methods,
-            Fields: hasUnique ? fields : null,
+            Fields: fields,
             AccessModifier: Poly.Introspection.AccessModifier.Internal) {
             IsStatic = true,
             BlankLineBetweenMembers = true,
-            NestedTypes = hasUnique ? nestedTypes : null,
         };
     }
 
@@ -1174,16 +1189,11 @@ public sealed partial class MinimalApiGenerator {
     }
 
     private MethodDefinitionNode BuildSharedUniqueFailureMethod(
-        Node stringType, Node failureType, Node uniqueColumnType, Node uniqueIndexType, bool withUniqueIndexes) {
+        Node stringType, Node failureType, bool withUniqueColumns, bool withUniqueIndexes) {
         var exVar = new Variable("ex");
         var innerVar = new Variable("inner") { DeclaredType = new OptionalTypeReference(TypeReference.To(typeof(Exception))) };
         var messageVar = new Variable("message") { DeclaredType = stringType };
         var normalizedVar = new Variable("normalized") { DeclaredType = stringType };
-        var columnVar = new Variable("column");
-        var uniqueReturn = new Return(new Invoke(
-            new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Unique"),
-            new Member(columnVar, "Violation"),
-            new Member(columnVar, "ElementPath")));
         var nodes = new List<Node> {
             new IfStatement(
                 new Poly.AbstractSyntax.Nodes.Not(new Invoke(new Variable("IsUniqueViolation"), exVar)),
@@ -1194,22 +1204,41 @@ public sealed partial class MinimalApiGenerator {
                 new Invoke(new Variable("NormalizeIdentifierText"), messageVar))),
         };
         if (withUniqueIndexes) {
-            var indexVar = new Variable("index");
+            var i = new Variable("i") { DeclaredType = TypeReference.To(typeof(int)) };
+            Node At(int offset) => new IndexAccess(new Variable("UniqueIndexes"),
+                new Poly.AbstractSyntax.Nodes.Add(new Variable("i"), new Constant(offset)));
             var indexReturn = new Return(new Invoke(
                 new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Unique"),
-                new Member(indexVar, "Violation"),
-                new Member(indexVar, "ElementPath")));
-            nodes.Add(new ForEachLoop(indexVar, new Variable("UniqueIndexes"), new Block([
-                new IfStatement(
-                    new Invoke(new Variable("MatchesUniqueIndex"), normalizedVar, indexVar),
-                    new Block([indexReturn])),
-            ])));
+                At(3), At(2)));
+            nodes.Add(new ForLoop(
+                new Assignment(i, new Constant(0)),
+                new LessThan(new Variable("i"), new Member(new Variable("UniqueIndexes"), "Length")),
+                new Assignment(i, new Poly.AbstractSyntax.Nodes.Add(new Variable("i"), new Constant(4))),
+                new Block([
+                    new IfStatement(
+                        new Invoke(new Variable("MatchesUniqueIndex"), normalizedVar, At(0), At(1)),
+                        new Block([indexReturn])),
+                ]),
+                DeclaredVariables: [i]));
         }
-        nodes.Add(new ForEachLoop(columnVar, new Variable("UniqueColumns"), new Block([
-            new IfStatement(
-                new Invoke(new Variable("MatchesUniqueColumn"), normalizedVar, columnVar),
-                new Block([uniqueReturn])),
-        ])));
+        if (withUniqueColumns) {
+            var i = new Variable("i") { DeclaredType = TypeReference.To(typeof(int)) };
+            Node At(int offset) => new IndexAccess(new Variable("UniqueColumns"),
+                new Poly.AbstractSyntax.Nodes.Add(new Variable("i"), new Constant(offset)));
+            var columnReturn = new Return(new Invoke(
+                new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Unique"),
+                At(4), At(3)));
+            nodes.Add(new ForLoop(
+                new Assignment(i, new Constant(0)),
+                new LessThan(new Variable("i"), new Member(new Variable("UniqueColumns"), "Length")),
+                new Assignment(i, new Poly.AbstractSyntax.Nodes.Add(new Variable("i"), new Constant(5))),
+                new Block([
+                    new IfStatement(
+                        new Invoke(new Variable("MatchesUniqueColumn"), normalizedVar, At(0), At(1), At(2)),
+                        new Block([columnReturn])),
+                ]),
+                DeclaredVariables: [i]));
+        }
         nodes.Add(new Return(new Constant(null!)));
         return new MethodDefinitionNode(
             "UniqueFailure",
@@ -1220,30 +1249,31 @@ public sealed partial class MinimalApiGenerator {
             AccessModifier: Poly.Introspection.AccessModifier.Private);
     }
 
-    private MethodDefinitionNode BuildMatchesUniqueIndexMethod(Node stringType, Node uniqueIndexType) {
+    private MethodDefinitionNode BuildMatchesUniqueIndexMethod(Node stringType) {
         var normalized = new Parameter("normalized", stringType);
-        var index = new Parameter("index", uniqueIndexType);
+        var patterns = new Parameter("patterns", stringType);
+        var keyColumns = new Parameter("keyColumns", stringType);
         var pattern = new Variable("pattern");
         var column = new Variable("column");
         Node Contains(Node value) => new Invoke(new Variable("ContainsIdentifier"), normalized, value);
-        Node Prop(string name) => new Member(index, name);
+        Node Split(Node text) => new Invoke(new Member(text, "Split"), new Constant(','));
         return new MethodDefinitionNode(
             "MatchesUniqueIndex",
             TypeReference.To(typeof(bool)),
-            [normalized, index],
+            [normalized, patterns, keyColumns],
             new Block([
-                new ForEachLoop(pattern, Prop("Patterns"), new Block([
+                new ForEachLoop(pattern, Split(patterns), new Block([
                     new IfStatement(
                         Contains(pattern),
                         new Block([new Return(new Constant(true))])),
                 ])),
-                new ForEachLoop(column, Prop("KeyColumns"), new Block([
+                new ForEachLoop(column, Split(keyColumns), new Block([
                     new IfStatement(
                         new Poly.AbstractSyntax.Nodes.Not(Contains(column)),
                         new Block([new Return(new Constant(false))])),
                 ])),
                 new Return(new Poly.AbstractSyntax.Nodes.GreaterThan(
-                    new Member(Prop("KeyColumns"), "Length"), new Constant(0))),
+                    new Member(keyColumns, "Length"), new Constant(0))),
             ]),
             IsStatic: true,
             AccessModifier: Poly.Introspection.AccessModifier.Private);
@@ -1285,10 +1315,11 @@ public sealed partial class MinimalApiGenerator {
             AccessModifier: Poly.Introspection.AccessModifier.Private);
     }
 
-    private MethodDefinitionNode BuildMatchesUniqueColumnMethod(Node stringType, Node uniqueColumnType) {
+    private MethodDefinitionNode BuildMatchesUniqueColumnMethod(Node stringType) {
         var normalized = new Parameter("normalized", stringType);
-        var column = new Parameter("column", uniqueColumnType);
-        Node Prop(string name) => new Member(new Variable("column"), name);
+        var table = new Parameter("table", stringType);
+        var dbColumn = new Parameter("dbColumn", stringType);
+        var column = new Parameter("column", stringType);
         Node Concat(params Node[] parts) {
             Node result = parts[0];
             for (var i = 1; i < parts.Length; i++)
@@ -1298,19 +1329,19 @@ public sealed partial class MinimalApiGenerator {
         Node Contains(Node pattern) => new Invoke(new Variable("ContainsIdentifier"), new Variable("normalized"), pattern);
         Node Patterns() {
             var patterns = new[] {
-                Concat(Prop("Table"), new Constant("."), Prop("DbColumn")),
-                Concat(Prop("Table"), new Constant("."), Prop("Column")),
-                Concat(new Constant("IX_"), Prop("Table"), new Constant("_"), Prop("DbColumn")),
-                Concat(Prop("Table"), new Constant("_"), Prop("DbColumn")),
-                Concat(Prop("Table"), new Constant("_"), Prop("Column")),
-                Concat(Prop("Table"), new Constant("_"), Prop("DbColumn"), new Constant("_key")),
-                Concat(Prop("Table"), new Constant("_"), Prop("Column"), new Constant("_key")),
-                Concat(new Constant("UQ_"), Prop("Table"), new Constant("_"), Prop("DbColumn")),
-                Concat(new Constant("UX_"), Prop("Table"), new Constant("_"), Prop("DbColumn")),
-                Concat(new Constant("AK_"), Prop("Table"), new Constant("_"), Prop("DbColumn")),
-                Concat(new Constant("AK_"), Prop("Table"), new Constant("_"), Prop("Column")),
-                Concat(Prop("Table"), new Constant("("), Prop("DbColumn"), new Constant(")")),
-                Concat(Prop("Table"), new Constant("("), Prop("Column"), new Constant(")")),
+                Concat(table, new Constant("."), dbColumn),
+                Concat(table, new Constant("."), column),
+                Concat(new Constant("IX_"), table, new Constant("_"), dbColumn),
+                Concat(table, new Constant("_"), dbColumn),
+                Concat(table, new Constant("_"), column),
+                Concat(table, new Constant("_"), dbColumn, new Constant("_key")),
+                Concat(table, new Constant("_"), column, new Constant("_key")),
+                Concat(new Constant("UQ_"), table, new Constant("_"), dbColumn),
+                Concat(new Constant("UX_"), table, new Constant("_"), dbColumn),
+                Concat(new Constant("AK_"), table, new Constant("_"), dbColumn),
+                Concat(new Constant("AK_"), table, new Constant("_"), column),
+                Concat(table, new Constant("("), dbColumn, new Constant(")")),
+                Concat(table, new Constant("("), column, new Constant(")")),
             };
             Node combined = Contains(patterns[0]);
             for (var i = 1; i < patterns.Length; i++)
@@ -1320,7 +1351,7 @@ public sealed partial class MinimalApiGenerator {
         return new MethodDefinitionNode(
             "MatchesUniqueColumn",
             TypeReference.To(typeof(bool)),
-            [normalized, column],
+            [normalized, table, dbColumn, column],
             new Block([
                 new Return(Patterns()),
             ]),

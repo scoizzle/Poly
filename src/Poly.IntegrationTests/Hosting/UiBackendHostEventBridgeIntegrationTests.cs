@@ -1,0 +1,261 @@
+using Poly.IntegrationTests.TestHelpers;
+using Poly.Tests.Hosting;
+
+namespace Poly.IntegrationTests.Hosting;
+
+/// <summary>
+/// #1660: the generated Host bridges for the reference ui-backend workspace deliver every wired
+/// cross-domain event with independently generated prefixed ids. Stateless handlers run payload
+/// validation with no consumer row, and stateful handlers resolve a sole consumer row on its own
+/// generated id.
+/// </summary>
+[NotInParallel("ChildProcessSlots")]
+public class UiBackendHostEventBridgeIntegrationTests {
+    [Test]
+    [Timeout(600_000)]
+    public async Task UiBackend_GeneratedHostBridges_DeliverCrossDomainEventsWithIndependentPrefixes(CancellationToken cancellationToken) {
+        _ = cancellationToken;
+        var fixture = Path.Combine(
+            HostingTestSupport.RepoRoot(), "src", "Poly.IntegrationTests", "Fixtures", "UiBackend");
+        var directory = HostingTestSupport.TempDir();
+        foreach (var file in Directory.EnumerateFiles(fixture, "*.poly.txt"))
+            File.Copy(file, Path.Combine(directory, Path.GetFileNameWithoutExtension(file)));
+        var output = Path.Combine(directory, "out");
+
+        var build = await PolyProcess.BuildAsync(directory, output);
+        await Assert.That(build.ExitCode).IsEqualTo(0).Because(build.Stdout + build.Stderr);
+        var solutionBuild = await PolyProcess.RunAsync(new ChildSpec("build",
+            [Path.Combine(output, "PolyWorkspace.slnx"), "-warnaserror", "-nodeReuse:false", "-p:UseSharedCompilation=false"]) {
+            Env = PolyProcess.Children.Env(null),
+            Timeout = TimeSpan.FromMinutes(4),
+        });
+        var solutionLog = solutionBuild.Stdout + solutionBuild.Stderr;
+        await Assert.That(solutionBuild.ExitCode).IsEqualTo(0).Because(solutionLog);
+        await Assert.That(solutionLog.Contains(": warning ", StringComparison.OrdinalIgnoreCase)).IsFalse().Because(solutionLog);
+
+        var harness = Path.Combine(directory, "Harness");
+        Directory.CreateDirectory(harness);
+        await File.WriteAllTextAsync(Path.Combine(harness, "Harness.csproj"), """
+            <Project Sdk="Microsoft.NET.Sdk">
+              <PropertyGroup>
+                <OutputType>Exe</OutputType>
+                <TargetFramework>net11.0</TargetFramework>
+                <Nullable>enable</Nullable>
+                <ImplicitUsings>disable</ImplicitUsings>
+              </PropertyGroup>
+              <ItemGroup>
+                <ProjectReference Include="../out/Host/Host.csproj" />
+                <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.0" />
+              </ItemGroup>
+            </Project>
+            """);
+        await File.WriteAllTextAsync(Path.Combine(harness, "Program.cs"), """
+            using System;
+            using System.IO;
+            using System.Linq;
+            using System.Reflection;
+            using System.Threading;
+            using System.Threading.Tasks;
+            using Authoring;
+            using Cutover;
+            using Decomposition;
+            using Microsoft.EntityFrameworkCore;
+            using Parity;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+            using Poly.Generated.Kernel;
+            using Poly.Runtime;
+            using Projection;
+            using Realtime;
+
+            internal static class Program {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                private static object CreateInternal(Type type, params object?[] args) {
+                    var method = type.GetMethods(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic)
+                        .Single(candidate => candidate.Name == "Create"
+                            && candidate.GetParameters().Length == args.Length);
+                    var result = method.Invoke(null, args)
+                        ?? throw new Exception($"Create {type.Name} returned null.");
+                    var resultType = result.GetType();
+                    if (!(bool)resultType.GetProperty("IsSuccess")!.GetValue(result)!)
+                        throw new Exception($"Create {type.Name} failed: {resultType.GetProperty("ErrorMessage")?.GetValue(result)}");
+                    return resultType.GetProperty("Value")!.GetValue(result)
+                        ?? throw new Exception($"Create {type.Name} returned no value.");
+                }
+
+                private static async Task<int> Main() {
+                    var directory = Path.Combine(Path.GetTempPath(), "polyws_uibridge_" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(directory);
+                    try {
+                        var authoringOptions = new DbContextOptionsBuilder<AuthoringDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "authoring.sqlite")).Options;
+                        var decompositionOptions = new DbContextOptionsBuilder<DecompositionDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "decomposition.sqlite")).Options;
+                        var realtimeOptions = new DbContextOptionsBuilder<RealtimeDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "realtime.sqlite")).Options;
+                        var projectionOptions = new DbContextOptionsBuilder<ProjectionDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "projection.sqlite")).Options;
+                        var parityOptions = new DbContextOptionsBuilder<ParityDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "parity.sqlite")).Options;
+                        var cutoverOptions = new DbContextOptionsBuilder<CutoverDbContext>()
+                            .UseSqlite("Data Source=" + Path.Combine(directory, "cutover.sqlite")).Options;
+
+                        foreach (var ensure in new Action[] {
+                            () => { using var db = new AuthoringDbContext(authoringOptions); db.Database.EnsureCreated(); },
+                            () => { using var db = new DecompositionDbContext(decompositionOptions); db.Database.EnsureCreated(); },
+                            () => { using var db = new RealtimeDbContext(realtimeOptions); db.Database.EnsureCreated(); },
+                            () => { using var db = new ProjectionDbContext(projectionOptions); db.Database.EnsureCreated(); },
+                            () => { using var db = new ParityDbContext(parityOptions); db.Database.EnsureCreated(); },
+                            () => { using var db = new CutoverDbContext(cutoverOptions); db.Database.EnsureCreated(); },
+                        }) {
+                            ensure();
+                        }
+
+                        // Flow 1: Authoring Proposal.Accept -> Decomposition/Realtime stateless handlers
+                        // with independently prefixed producer ids and no consumer rows.
+                        var now = new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc);
+                        var tenant = (Tenant)CreateInternal(typeof(Tenant), "tenant");
+                        var project = (Project)CreateInternal(typeof(Project), "project", tenant);
+                        var document = (Document)CreateInternal(typeof(Document), "demo", "domain Demo\n", now, ActorKind.Human, "author", project);
+                        var proposal = (Proposal)CreateInternal(typeof(Proposal), 1L, OperationKind.Replace, "payload", ActorKind.Human, "author", document, "rationale", false);
+                        var proposalId = proposal.Id;
+                        if (!proposalId.StartsWith("prop_", StringComparison.Ordinal))
+                            return Fail("proposal id did not use producer prefix: " + proposalId);
+                        using (var db = new AuthoringDbContext(authoringOptions)) {
+                            db.Set<Tenant>().Add(tenant);
+                            db.Set<Project>().Add(project);
+                            db.Set<Document>().Add(document);
+                            db.Set<Proposal>().Add(proposal);
+                            db.SaveChanges();
+                        }
+                        var decompAcceptBridge = new DecompositionObserveProposalAcceptedEventHandler(decompositionOptions);
+                        var realtimeAcceptBridge = new RealtimeObserveProposalAcceptedEventHandler(realtimeOptions);
+                        var acceptDispatcher = new AuthoringProposalAcceptedEventDispatcher {
+                            DecompositionObserveProposalAcceptedHandler = decompAcceptBridge.Handle,
+                            RealtimeObserveProposalAcceptedHandler = realtimeAcceptBridge.Handle,
+                        };
+                        using (var db = new AuthoringDbContext(authoringOptions)) {
+                            var stored = db.Set<Proposal>()
+                                .Include(candidate => candidate.Document)
+                                .Single(candidate => candidate.Id == proposalId);
+                            var accepted = stored.Accept(ActorKind.Human, "reviewer", now, acceptDispatcher);
+                            if (!accepted.IsSuccess)
+                                return Fail("proposal accept failed: " + accepted.ErrorMessage);
+                            db.SaveChanges();
+                        }
+                        using (var verify = new AuthoringDbContext(authoringOptions)) {
+                            if (verify.Set<Proposal>().Single(candidate => candidate.Id == proposalId).CurrentStage != ProposalStage.Accepted)
+                                return Fail("accepted proposal stage was not persisted");
+                        }
+                        using (var verify = new DecompositionDbContext(decompositionOptions)) {
+                            if (verify.Set<DecompositionWorkspace>().Count() != 0)
+                                return Fail("stateless Decomposition handler created a consumer row");
+                        }
+                        using (var verify = new RealtimeDbContext(realtimeOptions)) {
+                            if (verify.Set<DocumentFeed>().Count() != 0)
+                                return Fail("stateless Realtime handler created a consumer row");
+                        }
+
+                        // Flow 2: Decomposition PublishDraft -> Projection stateful singleton fallback
+                        // (drun_ producer aggregate id, sole proj_ consumer row).
+                        string projectionId;
+                        using (var db = new ProjectionDbContext(projectionOptions)) {
+                            var result = Must(ProjectionResult.Create(1));
+                            projectionId = result.Id;
+                            db.Set<ProjectionResult>().Add(result);
+                            db.SaveChanges();
+                        }
+                        var projectionBridge = new ProjectionObserveDraftRecordedEventHandler(projectionOptions);
+                        var draftDispatcher = new DecompositionDraftRecordedEventDispatcher {
+                            ProjectionObserveDraftRecordedHandler = projectionBridge.Handle,
+                        };
+                        string runId;
+                        using (var db = new DecompositionDbContext(decompositionOptions)) {
+                            var workspace = await new DecompositionWorkspaceActions(db).CreateAsync(CancellationToken.None);
+                            if (!workspace.IsSuccess)
+                                return Fail("decomposition workspace create failed: " + workspace.ErrorMessage);
+                            var analyzed = await new DecompositionWorkspaceActions(db).AnalyzeAsync(
+                                workspace.Value.Id, "demo", 1, CancellationToken.None);
+                            if (!analyzed.IsSuccess)
+                                return Fail("decomposition analyze failed: " + analyzed.ErrorMessage);
+                            runId = analyzed.Value.Id;
+                            if (!runId.StartsWith("drun_", StringComparison.Ordinal) || runId == projectionId)
+                                return Fail("producer/consumer ids were not independently prefixed");
+                        }
+                        using (var db = new DecompositionDbContext(decompositionOptions)) {
+                            var actions = new DecompositionRunActions(db, draftDispatcher);
+                            var published = await actions.PublishDraftAsync(runId, 0, CancellationToken.None);
+                            if (!published.IsSuccess)
+                                return Fail("publish draft failed: " + published.ErrorMessage);
+                        }
+                        using (var verify = new ProjectionDbContext(projectionOptions)) {
+                            var results = verify.Set<ProjectionResult>().ToList();
+                            if (results.Count != 1 || results[0].Id != projectionId || !results[0].DraftRecorded)
+                                return Fail("sole ProjectionResult row was not updated on its own proj_ id");
+                        }
+
+                        // Flow 3: Parity Report.Complete -> Cutover stateful singleton fallback
+                        // (parity_ producer aggregate id, sole cutover_ consumer row).
+                        string cutoverId;
+                        using (var db = new CutoverDbContext(cutoverOptions)) {
+                            var plan = Must(CutoverPlan.Create());
+                            cutoverId = plan.Id;
+                            db.Set<CutoverPlan>().Add(plan);
+                            db.SaveChanges();
+                        }
+                        if (!cutoverId.StartsWith("cutover_", StringComparison.Ordinal))
+                            return Fail("cutover id did not use consumer prefix: " + cutoverId);
+                        var cutoverBridge = new CutoverObserveParityCompletedEventHandler(cutoverOptions);
+                        var parityDispatcher = new ParityCompletedEventDispatcher {
+                            CutoverObserveParityCompletedHandler = cutoverBridge.Handle,
+                        };
+                        string parityId;
+                        using (var db = new ParityDbContext(parityOptions)) {
+                            var actions = new ParityReportActions(db, parityDispatcher);
+                            var created = await actions.CreateAsync("doc_rev", CancellationToken.None);
+                            if (!created.IsSuccess)
+                                return Fail("parity report create failed: " + created.ErrorMessage);
+                            parityId = created.Value.Id;
+                            if (!parityId.StartsWith("parity_", StringComparison.Ordinal) || parityId == cutoverId)
+                                return Fail("parity/cutover ids were not independently prefixed");
+                            var completed = await actions.CompleteAsync(parityId, 0, CancellationToken.None);
+                            if (!completed.IsSuccess)
+                                return Fail("parity complete failed: " + completed.ErrorMessage);
+                        }
+                        using (var verify = new CutoverDbContext(cutoverOptions)) {
+                            var plans = verify.Set<CutoverPlan>().ToList();
+                            if (plans.Count != 1 || plans[0].Id != cutoverId || !plans[0].ParityLinked)
+                                return Fail("sole CutoverPlan row was not updated on its own cutover_ id");
+                        }
+                        Console.WriteLine("ok");
+                        return 0;
+                    }
+                    finally {
+                        if (Directory.Exists(directory))
+                            Directory.Delete(directory, recursive: true);
+                    }
+                }
+
+                private static int Fail(string message) {
+                    Console.Error.WriteLine(message);
+                    return 1;
+                }
+            }
+            """);
+
+        var run = await PolyProcess.RunAsync(new ChildSpec("run",
+            ["--project", Path.Combine(harness, "Harness.csproj"), "-nodeReuse:false", "--property:UseSharedCompilation=false"]) {
+            Env = PolyProcess.Children.Env(null),
+            Timeout = TimeSpan.FromMinutes(4),
+        });
+        await Assert.That(run.ExitCode).IsEqualTo(0).Because(run.Stdout + run.Stderr);
+        await Assert.That(run.Stdout.Trim()).IsEqualTo("ok");
+    }
+}

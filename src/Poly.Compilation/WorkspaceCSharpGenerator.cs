@@ -3,6 +3,7 @@ using System.Text;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.ContractFill;
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
@@ -988,36 +989,66 @@ public static class WorkspaceCSharpGenerator {
         if (hasTargetAction) {
             var dbContextType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.Consumer.Domain.Name)}DbContext";
             var actionsType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.TargetEntity!.Name)}Actions";
+            var isStateless = StatelessActionFacts.IsStateless(
+                item.Consumer.Domain, item.TargetEntity!, item.TargetAction!);
             if (item.Consumer.HasHandlers) {
-                sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
-                sb.AppendLine($"    private readonly Func<{dbContextType}, {actionsType}> _actionsFactory;");
-                sb.AppendLine();
-                sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
-                sb.AppendLine($"        : this(dbContextFactory, db => new {actionsType}(db))");
-                sb.AppendLine("    {");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
-                sb.AppendLine("    }");
-                sb.AppendLine();
-                sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
-                sb.AppendLine($"        : this(options, db => new {actionsType}(db))");
-                sb.AppendLine("    {");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                sb.AppendLine("    }");
-                sb.AppendLine();
-                sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
-                sb.AppendLine("    {");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
-                sb.AppendLine("        _dbContextFactory = dbContextFactory;");
-                sb.AppendLine("        _actionsFactory = actionsFactory;");
-                sb.AppendLine("    }");
-                sb.AppendLine();
-                sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
-                sb.AppendLine($"        : this(() => new {dbContextType}(options), actionsFactory)");
-                sb.AppendLine("    {");
-                sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
-                sb.AppendLine("    }");
-                sb.AppendLine();
+                if (isStateless) {
+                    // A receiver-independent payload-validation action needs no DbContext or row; the
+                    // constructors keep the generated Host wiring signature for callers.
+                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                }
+                else {
+                    sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
+                    sb.AppendLine($"    private readonly Func<{dbContextType}, {actionsType}> _actionsFactory;");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
+                    sb.AppendLine($"        : this(dbContextFactory, db => new {actionsType}(db))");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
+                    sb.AppendLine($"        : this(options, db => new {actionsType}(db))");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
+                    sb.AppendLine("        _dbContextFactory = dbContextFactory;");
+                    sb.AppendLine("        _actionsFactory = actionsFactory;");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                    sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                    sb.AppendLine($"        : this(() => new {dbContextType}(options), actionsFactory)");
+                    sb.AppendLine("    {");
+                    sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                    sb.AppendLine("    }");
+                    sb.AppendLine();
+                }
             }
             sb.Append($"    public DomainResult Handle(string aggregateId, long version");
             foreach (var property in item.PayloadProperties)
@@ -1045,15 +1076,20 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("    {");
             sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
             if (item.Consumer.HasHandlers) {
-                var methodName = $"{DomainTypeMapping.ToPascalCase(item.TargetAction!.Name)}Async";
-                var keyProperty = EventHandlerKeyProperty(item.TargetEntity!);
-                var aggregateKey = AggregateKeyRoute(keyProperty);
-                foreach (var line in aggregateKey.Setup)
-                    sb.AppendLine(line);
-                sb.AppendLine("        using var db = _dbContextFactory();");
-                sb.AppendLine($"        var actions = _actionsFactory(db);");
-                sb.AppendLine($"        var result = actions.{Escape(methodName)}({aggregateKey.Expression}, envelope.Payload, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
-                sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
+                var actionMethodName = DomainTypeMapping.ToPascalCase(item.TargetAction!.Name);
+                if (isStateless) {
+                    sb.AppendLine($"        return WorkspaceContractResults.FromDomainResult({actionsType}.__Event{actionMethodName}(envelope.Payload));");
+                }
+                else {
+                    var keyProperty = EventHandlerKeyProperty(item.TargetEntity!);
+                    var aggregateKey = AggregateKeyRoute(keyProperty);
+                    foreach (var line in aggregateKey.Setup)
+                        sb.AppendLine(line);
+                    sb.AppendLine("        using var db = _dbContextFactory();");
+                    sb.AppendLine("        var actions = _actionsFactory(db);");
+                    sb.AppendLine($"        var result = actions.__Event{actionMethodName}Async({aggregateKey.Expression}, envelope.Payload, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
+                    sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
+                }
             }
             else {
                 var message = $"Consumer domain '{item.Consumer.Domain.Name}' has no generated persistence action handler for '{item.TargetEntity!.Name}.{item.TargetAction!.Name}'.";

@@ -1,6 +1,11 @@
-using Poly.DomainModeling.Runtime.Support;
+using Poly.AbstractSyntax.Nodes;
+using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Lowering;
+using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Runtime.Support;
 using Poly.Interpretation.Vm;
+
+using Action = Poly.DomainModeling.Ontology.Action;
 
 namespace Poly.DomainModeling.Runtime;
 
@@ -31,43 +36,7 @@ public sealed partial class ModuleInstanceExecutor {
                         $"Action '{actionName}' not found on entity '{target.EntityName}'.",
                         $"{target.EntityName}.{actionName}");
 
-                var parameters = method.Parameters ?? [];
-                var supplied = args ?? new Dictionary<string, object?>();
-                var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                var callArgs = new object?[parameters.Count];
-                for (var i = 0; i < parameters.Count; i++) {
-                    var parameter = parameters[i];
-                    if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
-                        known.Add(parameter.Name);
-                        callArgs[i] = TryValue(supplied, parameter.Name, out var given)
-                            && IsRecognizedStoragePort(given)
-                            ? given
-                            : _port;
-                        continue;
-                    }
-                    known.Add(parameter.Name);
-                    var declared = action.Parameters.FirstOrDefault(p =>
-                        string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
-                    if (declared is null) {
-                        // A threaded contract port or event handler is a host seam, not authored DSL input;
-                        // absent means unwired, which the generated action body refuses fail-closed.
-                        callArgs[i] = TryValue(supplied, parameter.Name, out var seamValue) ? seamValue : null;
-                        continue;
-                    }
-                    if (!TryValue(supplied, parameter.Name, out var raw))
-                        throw HostArgument(
-                            $"Missing argument '{parameter.Name}' for action '{actionName}'.",
-                            $"{target.EntityName}.{actionName}");
-                    callArgs[i] = CoerceValue(
-                        parameter, declared.Type.TypeName, raw, $"Argument '{parameter.Name}'",
-                        $"{target.EntityName}.{actionName}");
-                }
-                foreach (var key in supplied.Keys) {
-                    if (!known.Contains(key))
-                        throw HostArgument(
-                            $"Unknown argument '{key}' for action '{actionName}'.",
-                            $"{target.EntityName}.{actionName}");
-                }
+                var callArgs = BindInvokeArguments(target.EntityName, action, method, args);
 
                 Ran ran;
                 try {
@@ -103,5 +72,98 @@ public sealed partial class ModuleInstanceExecutor {
                 return ModuleOutcome.Ok(returned, created);
             }, constraintThrows: true, keepConstraintMutations: true);
         }
+    }
+
+    /// <summary>
+    /// Runs a stateless receiver-independent action (payload validation only) without registering or
+    /// loading a receiver instance: the module body binds to an empty receiver bag. Fails closed when
+    /// the named action is not stateless, so a stateful handler can never run against a missing row.
+    /// </summary>
+    public ModuleOutcome InvokeStateless(
+        string entityName, string actionName, IReadOnlyDictionary<string, object?>? args = null) {
+        ArgumentException.ThrowIfNullOrEmpty(entityName);
+        ArgumentException.ThrowIfNullOrEmpty(actionName);
+        lock (_gate) {
+            return TracedOperation("invoke", entityName, actionName, () => {
+                SyncSubscriptionBodies();
+                _born.Clear();
+                var entity = RequireEntity(entityName);
+                var action = DomainAnalysis.FindAction(entity, actionName, currentStage: null)
+                    ?? DomainAnalysis.FindAnyNamedAction(entity, actionName);
+                var method = action is null ? null : FindMethod(entityName, actionName, isStatic: false);
+                if (action is null || method is null)
+                    return ModuleOutcome.Fail(
+                        FailureKind.Argument,
+                        $"Action '{actionName}' not found on entity '{entityName}'.",
+                        $"{entityName}.{actionName}");
+                if (!StatelessActionFacts.IsStateless(_domain, entity, action))
+                    return ModuleOutcome.Fail(
+                        FailureKind.Argument,
+                        $"Action '{actionName}' on entity '{entityName}' requires a receiver instance.",
+                        $"{entityName}.{actionName}");
+
+                var callArgs = BindInvokeArguments(entityName, action, method, args);
+                Ran ran;
+                try {
+                    ran = RequireRan(
+                        TryRun(entityName, method, new Dictionary<string, object?>(), callArgs),
+                        $"Action '{actionName}' has an invoke chain too deep for the simulator to compile or run. "
+                        + "Nothing ran; shorten the chain.");
+                }
+                catch (VmStackOverflowException) {
+                    throw HostDepthStop(
+                        $"Action invoke depth exceeded while calling '{actionName}': the invoke chain is too deep for "
+                        + "the simulator's value stack. Nothing ran; shorten the chain.", ModuleDepthStop.ValueStackSpent);
+                }
+                if (ran.Value is not IDictionary<string, object?> resultBag)
+                    throw new InvalidOperationException(
+                        $"Action '{actionName}' on '{entityName}' did not return a DomainResult.");
+                if (ReadResultFailure(resultBag) is { } failure)
+                    return MapFailure(entityName, action, failure);
+                return ModuleOutcome.Ok();
+            }, constraintThrows: true, keepConstraintMutations: true);
+        }
+    }
+
+    private object?[] BindInvokeArguments(
+        string entityName, Action action, MethodDefinitionNode method, IReadOnlyDictionary<string, object?>? args) {
+        var parameters = method.Parameters ?? [];
+        var supplied = args ?? new Dictionary<string, object?>();
+        var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var callArgs = new object?[parameters.Count];
+        for (var i = 0; i < parameters.Count; i++) {
+            var parameter = parameters[i];
+            if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
+                known.Add(parameter.Name);
+                callArgs[i] = TryValue(supplied, parameter.Name, out var given)
+                    && IsRecognizedStoragePort(given)
+                    ? given
+                    : _port;
+                continue;
+            }
+            known.Add(parameter.Name);
+            var declared = action.Parameters.FirstOrDefault(p =>
+                string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
+            if (declared is null) {
+                // A threaded contract port or event handler is a host seam, not authored DSL input;
+                // absent means unwired, which the generated action body refuses fail-closed.
+                callArgs[i] = TryValue(supplied, parameter.Name, out var seamValue) ? seamValue : null;
+                continue;
+            }
+            if (!TryValue(supplied, parameter.Name, out var raw))
+                throw HostArgument(
+                    $"Missing argument '{parameter.Name}' for action '{action.Name}'.",
+                    $"{entityName}.{action.Name}");
+            callArgs[i] = CoerceValue(
+                parameter, declared.Type.TypeName, raw, $"Argument '{parameter.Name}'",
+                $"{entityName}.{action.Name}");
+        }
+        foreach (var key in supplied.Keys) {
+            if (!known.Contains(key))
+                throw HostArgument(
+                    $"Unknown argument '{key}' for action '{action.Name}'.",
+                    $"{entityName}.{action.Name}");
+        }
+        return callArgs;
     }
 }

@@ -327,8 +327,8 @@ public sealed class WorkspaceCodegenWave6Tests {
                 public static string Run()
                 {
                     var port = new ProbePort();
-                    var first = Shard.Create(port);
-                    var second = Shard.Create(port);
+                    var first = Shard.Create();
+                    var second = Shard.Create();
                     if (!first.IsSuccess || !second.IsSuccess)
                         return $"shard create failed: {first.ErrorMessage}/{second.ErrorMessage}";
                     var created = first.Value.AddDocument("doc-global", port);

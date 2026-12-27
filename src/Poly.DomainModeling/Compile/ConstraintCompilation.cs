@@ -74,13 +74,16 @@ internal static class ConstraintCompilation {
                     if (match is BuiltinConstraintCompiler)
                         continue;
                     var request = Request(entity, property, constraint, type, domain, analysis);
-                    var compiled = match.Compile(request) with {
-                        Provenance = $"{entity.Name}.{property.Name} ({constraint.GetType().Name})"
-                    };
-                    Absorb(pending, match.LibraryId, entity.Name, module, compiled);
+                    var provenance = $"{entity.Name}.{property.Name} ({constraint.GetType().Name})";
+                    if (match.NeedsContribution(request)) {
+                        var compiled = match.Compile(request) with {
+                            Provenance = provenance
+                        };
+                        Absorb(pending, match.LibraryId, entity.Name, module, compiled);
+                    }
                     foreach (var obligation in match.AssignObligations(request, type)) {
                         Absorb(pending, match.LibraryId, entity.Name, module, obligation with {
-                            Provenance = compiled.Provenance
+                            Provenance = provenance
                         });
                     }
                 }

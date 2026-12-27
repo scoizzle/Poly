@@ -698,7 +698,7 @@ public sealed partial class MinimalApiGenerator {
                 var body = ToBool(Translate(count.Body, relationship.Target.TypeName, param));
                 rawCount = new Invoke(new Member(navigation, "Count"), new Lambda([param], body));
             }
-            return new SqlValue(new TypeCast(rawCount, TypeReference.To(typeof(long))), SqlValueKind.Integer, false, null, null, "long") {
+            return new SqlValue(rawCount, SqlValueKind.Integer, false, null, null, "int") {
                 Min = 0,
                 Max = int.MaxValue,
             };

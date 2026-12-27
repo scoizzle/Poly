@@ -44,11 +44,10 @@ public class UniqueModuleNamesOnlyStoragePortTests {
         await Assert.That(Success(result)).IsFalse();
         await Assert.That(Message(result)).Contains("Unique constraint violated");
         await Assert.That(port.ExistsCalls).Contains(("Lab.Widget", "Code", "A"));
-        await Assert.That(port.RecordCalls).IsEmpty();
     }
 
     [Test]
-    public async Task Create_WhenKeyIsFree_RecordsOnceOnThePort() {
+    public async Task Create_WhenKeyIsFree_ProbesExistsAndDoesNotRecordOnThePort() {
         var assembly = WhenAnySimulatePrintAgreeTests.CompileGenerated(Lower(Dsl), "UniqueOnlyPortFree");
         var port = new RecordingPort();
 
@@ -56,8 +55,7 @@ public class UniqueModuleNamesOnlyStoragePortTests {
         var result = ExportedCSharp.InvokeCreate(type, ("code", "A"), ("db", port));
 
         await Assert.That(Success(result)).IsTrue();
-        await Assert.That(port.RecordCalls.Count).IsEqualTo(1);
-        await Assert.That(port.RecordCalls[0]).IsEqualTo(("Lab.Widget", "Code", "A"));
+        await Assert.That(port.ExistsCalls).Contains(("Lab.Widget", "Code", "A"));
     }
 
     [Test]
@@ -87,8 +85,6 @@ public class UniqueModuleNamesOnlyStoragePortTests {
     private sealed class RecordingPort {
         private readonly HashSet<(string, string, string)> _keys = [];
         public List<(string, string, string)> ExistsCalls { get; } = [];
-        public List<(string, string, string)> RecordCalls { get; } = [];
-        public List<(string, string, string)> TryReserveCalls { get; } = [];
 
         public void Seed(string entity, string property, string value) => _keys.Add((entity, property, value));
 
@@ -97,16 +93,5 @@ public class UniqueModuleNamesOnlyStoragePortTests {
             return _keys.Contains((entity, property, value));
         }
 
-        public bool TryReserve(string entity, string property, string value) {
-            TryReserveCalls.Add((entity, property, value));
-            return _keys.Add((entity, property, value));
-        }
-
-        public void Record(string entity, string property, string value) {
-            RecordCalls.Add((entity, property, value));
-            _keys.Add((entity, property, value));
-        }
-
-        public void Release(string entity, string property, string value) => _keys.Remove((entity, property, value));
     }
 }

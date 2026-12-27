@@ -145,19 +145,14 @@ public class ContributedMethodTests {
         var exec = ModuleExec.For(domain);
         var lotEntity = domain.Types.OfType<Entity>().First(e => e.Name == "Lot");
         var lot = exec.Create((lotEntity).Name, new Dictionary<string, object?>()).Instance!;
-        var seen = new RecordingStoragePort();
-
         var first = exec.Invoke(lot, "Issue", new Dictionary<string, object?> {
             ["code"] = "A",
-            ["db"] = seen
         });
         await Assert.That(first.Succeeded).IsTrue();
-        await Assert.That(seen.Exists("Lab.Widget", "Code", "A")).IsTrue();
         await Assert.That(first.CreatedChildren.Count).IsEqualTo(1);
 
         var duplicate = exec.Invoke(lot, "Issue", new Dictionary<string, object?> {
             ["code"] = "A",
-            ["db"] = seen
         });
         await Assert.That(duplicate.Succeeded).IsFalse();
         await Assert.That(duplicate.Error ?? "").Contains("Unique constraint violated: 'Code'");
@@ -165,7 +160,6 @@ public class ContributedMethodTests {
 
         var second = exec.Invoke(lot, "Issue", new Dictionary<string, object?> {
             ["code"] = "B",
-            ["db"] = seen
         });
         await Assert.That(second.Succeeded).IsTrue();
         await Assert.That(exec.LinkedTargets("widgets", lot).Count).IsEqualTo(2);
@@ -486,9 +480,10 @@ public class ContributedMethodTests {
         await Assert.That(parameters[dbIndex].DefaultValue).IsNull();
 
         var body = Method(module, "Widget", "Create");
-        var newAt = TopIndex(body, n => n is New);
-        var recordAt = TopIndex(body, n => n is Invoke i && i.Delegate is Member { MemberName: "TrackKey" });
-        await Assert.That(recordAt).IsGreaterThan(newAt);
+        await Assert.That(Invokes(body.Body!).Any(i =>
+            i.Delegate is Member { MemberName: "TrackKey" or "UntrackKey" })).IsFalse();
+        await Assert.That(Invokes(body.Body!).Any(i =>
+            i.Delegate is Member { MemberName: "ExistsWithCode" })).IsTrue();
 
         var createWidgets = Method(module, "Lot", "CreateWidgets");
         var invoke = Invokes(createWidgets.Body!).First(i => i.Delegate is Member { MemberName: "Create" });

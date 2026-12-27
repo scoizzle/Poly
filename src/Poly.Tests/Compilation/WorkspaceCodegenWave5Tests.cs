@@ -317,6 +317,11 @@ public sealed class WorkspaceCodegenWave5Tests {
                         error?.GetType().GetProperty("Guard")?.GetValue(error)?.ToString());
                 }
 
+                private sealed class ProbePort : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                }
+
                 public static string Run()
                 {
                     // #1596: every child factory that links into an owning aggregate is internal.
@@ -334,7 +339,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                     if (quotaParams.Contains("used") || quotaParams.Contains("seeded"))
                         return "QuotaMeter.Create still accepts used/seeded: " + string.Join(",", quotaParams);
 
-                    var port = new InMemoryStoragePort();
+                    var port = new ProbePort();
                     var tenant = Must(Tenant.Create(id: "ten_a"));
                     var other = Must(Tenant.Create(id: "ten_b"));
                     var principal = Must(Principal.Create(id: "prin_1", kind: PrincipalKind.Human, role: Role.Owner, tenant: tenant));

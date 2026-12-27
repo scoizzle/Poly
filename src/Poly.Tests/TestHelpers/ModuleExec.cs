@@ -64,15 +64,18 @@ static class ModuleReads {
 }
 
 /// <summary>
-/// The printed side's <c>Poly.Runtime.IStoragePort</c> double: the single-source VM
-/// <c>InMemoryStoragePort</c> behind the executor's journaled port, so the printed <c>Create</c>
-/// and the simulator cannot drift on the key encoding.
+/// The printed side's <c>Poly.Runtime.IStoragePort</c> double: the VM-side journaled port,
+/// so the printed <c>Create</c> and the simulator probe the same key encoding.
 /// </summary>
 sealed class RecordingStoragePort : Poly.DomainModeling.Runtime.IPort {
     readonly Poly.DomainModeling.Runtime.ModuleStoragePort _inner = new(CSharpTypeSystem.Shared);
 
-    public bool Exists(string entity, string property, string value) =>
-        _inner.Exists(entity, property, value);
+    public List<(string Entity, string Property, string Value)> ExistsCalls { get; } = [];
+
+    public bool Exists(string entity, string property, string value) {
+        ExistsCalls.Add((entity, property, value));
+        return _inner.Exists(entity, property, value);
+    }
 
     public bool HoldsKey(string entity, string property, string value) =>
         _inner.HoldsKey(entity, property, value);
@@ -85,10 +88,4 @@ sealed class RecordingStoragePort : Poly.DomainModeling.Runtime.IPort {
 
     public void Record(string entity, string property, string value) =>
         _inner.Record(entity, property, value);
-
-    public bool TrackKey(string entity, string property, string value) =>
-        _inner.TrackKey(entity, property, value);
-
-    public void UntrackKey(string entity, string property, string value) =>
-        _inner.UntrackKey(entity, property, value);
 }

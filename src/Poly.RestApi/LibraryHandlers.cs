@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,81 +28,8 @@ internal sealed class BookActions
             return result;
         }
         _db.Books.Add(result.Value);
-        var failure = await SaveAsync("Book", result.Value.ISBN, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Book", result.Value.ISBN, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Book>.Failure(failure));
-    }
-
-    private static DomainFailure? UniqueFailure(DbUpdateException ex)
-    {
-        if (!IsUniqueViolation(ex))
-        {
-            return null;
-        }
-        var inner = ex.InnerException;
-        var message = inner!.Message;
-        if (message.Contains("Books.isbn", System.StringComparison.OrdinalIgnoreCase) || (message.Contains("IX_Books_isbn", System.StringComparison.OrdinalIgnoreCase) || message.Contains("Books.ISBN", System.StringComparison.OrdinalIgnoreCase)))
-        {
-            return DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN");
-        }
-        return null;
-    }
-
-    private static bool IsUniqueViolation(DbUpdateException ex)
-    {
-        var inner = ex.InnerException;
-        if (inner == null)
-        {
-            return false;
-        }
-        var type = inner.GetType();
-        var name = type.Name;
-        if (name == "SqliteException")
-        {
-            var property = type.GetProperty("SqliteExtendedErrorCode");
-            if (property != null)
-            {
-                var code = property.GetValue(inner);
-                if (code != null && (System.Convert.ToInt32(code) == 2067 || System.Convert.ToInt32(code) == 1555))
-                {
-                    return true;
-                }
-            }
-        }
-        if (name == "SqlException")
-        {
-            var property = type.GetProperty("Number");
-            if (property != null)
-            {
-                var number = property.GetValue(inner);
-                if (number != null && (System.Convert.ToInt32(number) == 2601 || System.Convert.ToInt32(number) == 2627))
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
-        catch (DbUpdateException ex)
-        {
-            var failure = UniqueFailure(ex);
-            if (failure != null)
-            {
-                return failure;
-            }
-            throw;
-        }
     }
 }
 
@@ -124,7 +50,7 @@ internal sealed class PatronActions
             return result;
         }
         _db.Patrons.Add(result.Value);
-        var failure = await SaveAsync("Patron", result.Value.Email, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", result.Value.Email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Patron>.Failure(failure));
     }
 
@@ -141,7 +67,7 @@ internal sealed class PatronActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Patron", email, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<Loan>.Failure(failure));
     }
 
@@ -158,7 +84,7 @@ internal sealed class PatronActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Patron", email, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -175,7 +101,7 @@ internal sealed class PatronActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Patron", email, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -192,81 +118,8 @@ internal sealed class PatronActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Patron", email, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Patron", email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private static DomainFailure? UniqueFailure(DbUpdateException ex)
-    {
-        if (!IsUniqueViolation(ex))
-        {
-            return null;
-        }
-        var inner = ex.InnerException;
-        var message = inner!.Message;
-        if (message.Contains("Patrons.email", System.StringComparison.OrdinalIgnoreCase) || (message.Contains("IX_Patrons_email", System.StringComparison.OrdinalIgnoreCase) || message.Contains("Patrons.Email", System.StringComparison.OrdinalIgnoreCase)))
-        {
-            return DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email");
-        }
-        return null;
-    }
-
-    private static bool IsUniqueViolation(DbUpdateException ex)
-    {
-        var inner = ex.InnerException;
-        if (inner == null)
-        {
-            return false;
-        }
-        var type = inner.GetType();
-        var name = type.Name;
-        if (name == "SqliteException")
-        {
-            var property = type.GetProperty("SqliteExtendedErrorCode");
-            if (property != null)
-            {
-                var code = property.GetValue(inner);
-                if (code != null && (System.Convert.ToInt32(code) == 2067 || System.Convert.ToInt32(code) == 1555))
-                {
-                    return true;
-                }
-            }
-        }
-        if (name == "SqlException")
-        {
-            var property = type.GetProperty("Number");
-            if (property != null)
-            {
-                var number = property.GetValue(inner);
-                if (number != null && (System.Convert.ToInt32(number) == 2601 || System.Convert.ToInt32(number) == 2627))
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
-        catch (DbUpdateException ex)
-        {
-            var failure = UniqueFailure(ex);
-            if (failure != null)
-            {
-                return failure;
-            }
-            throw;
-        }
     }
 }
 
@@ -353,7 +206,7 @@ internal sealed class LoanActions
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Loan", id, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Loan", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -364,14 +217,13 @@ internal sealed class LoanActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
         }
-        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Loans", "Patron.Loans").ConfigureAwait(false);
         var result = entity.MarkOverdue();
         if (!result.IsSuccess)
         {
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Loan", id, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Loan", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -382,28 +234,14 @@ internal sealed class LoanActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
         }
-        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Loans", "").ConfigureAwait(false);
         var result = entity.Return();
         if (!result.IsSuccess)
         {
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Loan", id, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Loan", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
     }
 }
 
@@ -423,14 +261,13 @@ internal sealed class FineActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
         }
-        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Fines", "").ConfigureAwait(false);
         var result = entity.Pay();
         if (!result.IsSuccess)
         {
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Fine", id, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Fine", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
     }
 
@@ -441,28 +278,14 @@ internal sealed class FineActions
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
         }
-        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Fines", "").ConfigureAwait(false);
         var result = entity.Waive();
         if (!result.IsSuccess)
         {
             return result;
         }
         _db.Entry(entity).State = EntityState.Modified;
-        var failure = await SaveAsync("Fine", id, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "Fine", id, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult.Failure(failure));
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
     }
 }
 
@@ -483,81 +306,8 @@ internal sealed class PremiumPatronActions
             return result;
         }
         _db.PremiumPatrons.Add(result.Value);
-        var failure = await SaveAsync("PremiumPatron", result.Value.Email, ct).ConfigureAwait(false);
+        var failure = await LibraryHandlerSupport.SaveAsync(_db, "PremiumPatron", result.Value.Email, ct).ConfigureAwait(false);
         return (failure == null ? result : DomainResult<PremiumPatron>.Failure(failure));
-    }
-
-    private static DomainFailure? UniqueFailure(DbUpdateException ex)
-    {
-        if (!IsUniqueViolation(ex))
-        {
-            return null;
-        }
-        var inner = ex.InnerException;
-        var message = inner!.Message;
-        if (message.Contains("PremiumPatrons.email", System.StringComparison.OrdinalIgnoreCase) || (message.Contains("IX_PremiumPatrons_email", System.StringComparison.OrdinalIgnoreCase) || message.Contains("PremiumPatrons.Email", System.StringComparison.OrdinalIgnoreCase)))
-        {
-            return DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email");
-        }
-        return null;
-    }
-
-    private static bool IsUniqueViolation(DbUpdateException ex)
-    {
-        var inner = ex.InnerException;
-        if (inner == null)
-        {
-            return false;
-        }
-        var type = inner.GetType();
-        var name = type.Name;
-        if (name == "SqliteException")
-        {
-            var property = type.GetProperty("SqliteExtendedErrorCode");
-            if (property != null)
-            {
-                var code = property.GetValue(inner);
-                if (code != null && (System.Convert.ToInt32(code) == 2067 || System.Convert.ToInt32(code) == 1555))
-                {
-                    return true;
-                }
-            }
-        }
-        if (name == "SqlException")
-        {
-            var property = type.GetProperty("Number");
-            if (property != null)
-            {
-                var number = property.GetValue(inner);
-                if (number != null && (System.Convert.ToInt32(number) == 2601 || System.Convert.ToInt32(number) == 2627))
-                {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
-    {
-        try
-        {
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return null;
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
-        }
-        catch (DbUpdateException ex)
-        {
-            var failure = UniqueFailure(ex);
-            if (failure != null)
-            {
-                return failure;
-            }
-            throw;
-        }
     }
 }
 
@@ -601,43 +351,140 @@ internal sealed class PremiumPatronQueries
     }
 }
 
-internal static class LibrarySubscriberLoader
+internal static class LibraryHandlerSupport
 {
-    internal static async Task LoadAsync(LibraryDbContext db, string moved, string cascaded)
+    private static readonly UniqueColumn[] UniqueColumns = [new UniqueColumn("Books", "isbn", "ISBN", "Book.ISBN", "Unique constraint violated: 'ISBN' value is already used on another 'Book'."), new UniqueColumn("Patrons", "email", "Email", "Patron.Email", "Unique constraint violated: 'Email' value is already used on another 'Patron'."), new UniqueColumn("PremiumPatrons", "email", "Email", "PremiumPatron.Email", "Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.")];
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo> _intProperties = new System.Collections.Concurrent.ConcurrentDictionary<string, System.Reflection.PropertyInfo>();
+
+    internal static async Task<DomainFailure?> SaveAsync(DbContext db, string entity, object? key, CancellationToken ct)
     {
-        var seen = new HashSet<string>();
-        var rounds = new Queue<string>();
-        rounds.Enqueue(moved);
-        rounds.Enqueue(cascaded);
-        while (rounds.Count > 0)
+        try
         {
-            var watching = rounds.Dequeue().Split(',');
-            var before = seen.Count;
-            var patronLoansKeys = db.ChangeTracker.Entries<Library.Loan>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Loans") && seen.Add($"Patron.Loans {key}")).ToList();
-            var patronFinesKeys = db.ChangeTracker.Entries<Library.Fine>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Fines") && seen.Add($"Patron.Fines {key}")).ToList();
-            var patrons = db.ChangeTracker.Entries<Library.Patron>().Where(e => watching.Contains("Patron")).Select(e => e.Entity).ToList();
-            if (patronLoansKeys.Count > 0)
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+        }
+        catch (DbUpdateException ex)
+        {
+            var failure = UniqueFailure(ex);
+            if (failure != null)
             {
-                patrons.AddRange(await db.Patrons.Where(e => e.Loans.Any(t => patronLoansKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync().ConfigureAwait(false));
+                return failure;
             }
-            if (patronFinesKeys.Count > 0)
-            {
-                patrons.AddRange(await db.Patrons.Where(e => e.Fines.Any(t => patronFinesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync().ConfigureAwait(false));
-            }
-            foreach (var patron in patrons)
-            {
-                var patronKey = db.Entry(patron).Property<int>("Id").CurrentValue;
-                if (!seen.Add($"Patron {patronKey}"))
-                {
-                    continue;
-                }
-                await db.Entry(patron).Collection(e => e.Loans).LoadAsync().ConfigureAwait(false);
-                await db.Entry(patron).Collection(e => e.Fines).LoadAsync().ConfigureAwait(false);
-            }
-            if (seen.Count > before)
-            {
-                rounds.Enqueue(cascaded);
-            }
+            throw;
         }
     }
+
+    private static DomainFailure? UniqueFailure(DbUpdateException ex)
+    {
+        if (!IsUniqueViolation(ex))
+        {
+            return null;
+        }
+        System.Exception? inner = ex.InnerException;
+        string message = inner!.Message;
+        string normalized = NormalizeIdentifierText(message);
+        foreach (var column in UniqueColumns)
+        {
+            if (MatchesUniqueColumn(normalized, column))
+            {
+                return DomainFailure.Unique(column.Violation, column.ElementPath);
+            }
+        }
+        return null;
+    }
+
+    private static bool MatchesUniqueColumn(string normalized, UniqueColumn column) => ContainsIdentifier(normalized, column.Table + "." + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "." + column.Column) || ContainsIdentifier(normalized, "IX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.Column) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn + "_key") || ContainsIdentifier(normalized, column.Table + "_" + column.Column + "_key") || ContainsIdentifier(normalized, "UQ_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, "UX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "(" + column.DbColumn + ")") || ContainsIdentifier(normalized, column.Table + "(" + column.Column + ")");
+
+    private static bool ContainsIdentifier(string message, string pattern)
+    {
+        int index = message.IndexOf(pattern, System.StringComparison.OrdinalIgnoreCase);
+        while (index >= 0)
+        {
+            bool before = index == 0 || !IsIdentifierCharacter(message[index - 1]);
+            int afterIndex = index + pattern.Length;
+            bool after = afterIndex == message.Length || !IsIdentifierCharacter(message[afterIndex]);
+            if (before && after)
+            {
+                return true;
+            }
+            index = message.IndexOf(pattern, index + 1, System.StringComparison.OrdinalIgnoreCase);
+        }
+        return false;
+    }
+
+    private static string NormalizeIdentifierText(string message) => message.Replace("\"", "").Replace("[", "").Replace("]", "").Replace("`", "");
+
+    private static bool IsIdentifierCharacter(char character) => System.Char.IsLetterOrDigit(character) || character == '_';
+
+    private static bool IsUniqueViolation(DbUpdateException ex)
+    {
+        var inner = ex.InnerException;
+        if (inner == null)
+        {
+            return false;
+        }
+        var type = inner.GetType();
+        var name = type.Name;
+        if (name == "SqliteException")
+        {
+            var code = ReadIntProperty(inner, type, "SqliteExtendedErrorCode");
+            if (code == 2067 || code == 1555)
+            {
+                return true;
+            }
+        }
+        if (name == "SqlException")
+        {
+            var number = ReadIntProperty(inner, type, "Number");
+            if (number == 2601 || number == 2627)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int? ReadIntProperty(System.Exception inner, System.Type type, string name)
+    {
+        string key = type.FullName + "|" + name;
+        if (!_intProperties.ContainsKey(key))
+        {
+            System.Reflection.PropertyInfo? property = type.GetProperty(name);
+            if (property == null)
+            {
+                return null;
+            }
+            _intProperties.TryAdd(key, property);
+        }
+        System.Reflection.PropertyInfo stored = _intProperties[key];
+        object? value = stored.GetValue(inner);
+        if (value == null)
+        {
+            return null;
+        }
+        return System.Convert.ToInt32(value);
+    }
+
+    private sealed class UniqueColumn
+    {
+        public readonly string Table;
+        public readonly string DbColumn;
+        public readonly string Column;
+        public readonly string ElementPath;
+        public readonly string Violation;
+        public UniqueColumn(string table, string dbColumn, string column, string elementPath, string violation)
+        {
+            this.Table = table;
+            this.DbColumn = dbColumn;
+            this.Column = column;
+            this.ElementPath = elementPath;
+            this.Violation = violation;
+        }
+    }
+
 }

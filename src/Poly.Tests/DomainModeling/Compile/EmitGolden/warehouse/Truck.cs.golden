@@ -135,7 +135,6 @@ internal class Truck
         }
         var __created = new Truck(__vin, __maxLoad, __currentLoad, __status, __warehouse);
         warehouse.AttachTrucks(__created);
-        db.TrackKey("Fleet.Truck", "Vin", __vin);
         return DomainResult<Truck>.Success(__created);
     }
     public static bool ExistsWithVin(IStoragePort db, string vin) => db.Exists("Fleet.Truck", "Vin", vin);

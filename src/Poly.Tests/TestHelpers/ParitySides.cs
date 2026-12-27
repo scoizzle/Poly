@@ -149,7 +149,7 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
     // The printed assembly carries its own Poly.Runtime.IStoragePort implementation.
-    internal object Port { get; } = PrintedSupport.New(assembly, "InMemoryStoragePort");
+    internal object Port { get; } = PrintedSupport.NewPort(assembly);
 
     // E-03: Emit prints a domain's types in the namespace named after it; the legacy printer leaves them global.
     Type? PrintedType(string name) => assembly.GetType(name) ?? assembly.GetType($"{Domain.Name}.{name}");

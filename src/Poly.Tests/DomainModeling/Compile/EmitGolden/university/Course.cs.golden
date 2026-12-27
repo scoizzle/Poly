@@ -41,7 +41,6 @@ internal class Course
             return DomainResult<Course>.Failure(DomainFailure.Unique("Unique constraint violated: 'Code' value is already used on another 'Course'.", "Course.Code"));
         }
         var __created = new Course(__code, __title);
-        db.TrackKey("University.Course", "Code", __code);
         return DomainResult<Course>.Success(__created);
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("University.Course", "Code", code);

@@ -10,8 +10,7 @@ namespace Poly.DomainModeling.Runtime;
 
 /// <summary>
 /// An internal key set the simulation host's journaled <see cref="ModuleStoragePort"/> is built
-/// on. The default implementation runs the generated support <c>InMemoryStoragePort</c> on the VM;
-/// a test double can substitute the same three operations plus <see cref="HoldsKey"/>.
+/// on. A test double can substitute the same three operations plus <see cref="HoldsKey"/>.
 /// </summary>
 internal interface IPort {
     bool Exists(string entity, string property, string value);
@@ -22,9 +21,10 @@ internal interface IPort {
 
 /// <summary>
 /// Session-scoped storage port for module instances: the keys the session's instances have
-/// reserved or recorded. The key set is the VM-run <c>InMemoryStoragePort</c> support type;
-/// every change is journaled as the <c>(entity, property, value)</c> triple so a failed
-/// operation can <see cref="RollbackTo"/> its <see cref="Mark"/>.
+/// reserved or recorded, plus a live probe over the executor's active object graph for unique
+/// keys not yet committed to a host store. Every change is journaled as the
+/// <c>(entity, property, value)</c> triple so a failed operation can <see cref="RollbackTo"/>
+/// its <see cref="Mark"/>.
 /// </summary>
 /// <remarks>
 /// Atomic under its own lock: one gate covers the journal and the inner port's call as a single
@@ -61,10 +61,16 @@ internal sealed class ModuleStoragePort : IPort {
             ?? throw new InvalidOperationException("The support declarations were not registered.");
     }
 
+    /// <summary>Live unique-key probe over the executor's current instances and VM heap.</summary>
+    internal Func<string, string, string, bool>? LiveKeyExists { get; set; }
+
     public bool Exists(string entity, string property, string value) {
         ThrowIfNull(entity, property, value);
-        lock (_gate)
-            return _keys.Exists(entity, property, value);
+        lock (_gate) {
+            if (_keys.Exists(entity, property, value))
+                return true;
+            return LiveKeyExists is { } probe && probe(entity, property, value);
+        }
     }
 
     public bool HoldsKey(string entity, string property, string value) {
@@ -72,15 +78,6 @@ internal sealed class ModuleStoragePort : IPort {
         lock (_gate)
             return _keys.HoldsKey(entity, property, value);
     }
-
-    /// <summary>Host-dispatch entry for the generated module's <c>IStoragePort.TrackKey</c>.</summary>
-    public bool TrackKey(string entity, string property, string value) {
-        Record(entity, property, value);
-        return true;
-    }
-
-    /// <summary>Host-dispatch entry for the generated module's <c>IStoragePort.UntrackKey</c>.</summary>
-    public void UntrackKey(string entity, string property, string value) => Release(entity, property, value);
 
     public bool TryReserve(string entity, string property, string value) {
         ThrowIfNull(entity, property, value);
@@ -143,101 +140,44 @@ internal sealed class ModuleStoragePort : IPort {
 }
 
 /// <summary>
-/// The default <see cref="IPort"/>: runs the single-source <c>Poly.Runtime.InMemoryStoragePort</c>
-/// support type on the VM, using the simulation's shared <see cref="VmStaticScope"/>.
+/// The default <see cref="IPort"/>: an in-memory key set private to the VM host, independent of
+/// the generated C# runtime support. The emitted app relies on its database unique index.
 /// </summary>
 internal sealed class VmInMemoryStoragePort : IPort {
-    private static readonly Node StrType = TypeReference.To(typeof(string));
-    private readonly VmStaticScope _scope;
-    private readonly ITypeSystem _typeSystem;
-    private readonly IReadOnlyList<ITypeSource> _sources;
-    private readonly VmTraceOptions _traceOptions;
     private readonly object _gate = new();
-    private Dictionary<string, object?>? _bag;
-    private VmProgram? _exists;
-    private VmProgram? _tryReserve;
-    private VmProgram? _release;
+    private readonly HashSet<(string Entity, string Property, string Value)> _keys = [];
 
     internal VmInMemoryStoragePort(
         VmStaticScope scope, ITypeSystem typeSystem, AstTypeRegistry declarations, VmTraceOptions traceOptions) {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(typeSystem);
+        ArgumentNullException.ThrowIfNull(declarations);
         ArgumentNullException.ThrowIfNull(traceOptions);
-        _scope = scope;
-        _typeSystem = typeSystem;
-        _sources = [declarations];
-        _traceOptions = traceOptions;
     }
 
-    public bool Exists(string entity, string property, string value) =>
-        RunBool(ref _exists, "Exists", entity, property, value);
-
-    public bool HoldsKey(string entity, string property, string value) =>
-        RunBool(ref _exists, "Exists", entity, property, value);
-
-    public bool TryReserve(string entity, string property, string value) =>
-        RunBool(ref _tryReserve, "TrackKey", entity, property, value);
-
-    public void Release(string entity, string property, string value) =>
-        RunVoid(ref _release, "UntrackKey", entity, property, value);
-
-    private bool RunBool(ref VmProgram? program, string method, string entity, string property, string value) {
-        var compiled = ProgramFor(ref program, method, returnsBool: true);
-        using var execution = Interpreter.Execute(compiled, s => {
-            s.TraceOptions = _traceOptions;
-            s.SetArgs(null, Bag(), entity, property, value);
-        });
-        return execution.Result.GetValue<bool>();
+    public bool Exists(string entity, string property, string value) {
+        ThrowIfNull(entity, property, value);
+        lock (_gate)
+            return _keys.Contains((entity, property, value));
     }
 
-    private void RunVoid(ref VmProgram? program, string method, string entity, string property, string value) {
-        var compiled = ProgramFor(ref program, method, returnsBool: false);
-        using var execution = Interpreter.Execute(compiled, s => {
-            s.TraceOptions = _traceOptions;
-            s.SetArgs(null, Bag(), entity, property, value);
-        });
+    public bool HoldsKey(string entity, string property, string value) => Exists(entity, property, value);
+
+    public bool TryReserve(string entity, string property, string value) {
+        ThrowIfNull(entity, property, value);
+        lock (_gate)
+            return _keys.Add((entity, property, value));
     }
 
-    private Dictionary<string, object?> Bag() {
-        lock (_gate) {
-            if (_bag is not null)
-                return _bag;
-            var made = Compile(
-                new New(new NamedTypeReference("InMemoryStoragePort", "Poly.Runtime")),
-                []);
-            using var execution = Interpreter.Execute(made, s => {
-                s.TraceOptions = _traceOptions;
-                s.SetArgs();
-            });
-            _bag = execution.Result.Value as Dictionary<string, object?>
-                ?? throw new InvalidOperationException("The VM did not produce an InMemoryStoragePort instance.");
-            return _bag;
-        }
+    public void Release(string entity, string property, string value) {
+        ThrowIfNull(entity, property, value);
+        lock (_gate)
+            _keys.Remove((entity, property, value));
     }
 
-    private VmProgram ProgramFor(ref VmProgram? program, string method, bool returnsBool) {
-        lock (_gate) {
-            if (program is not null)
-                return program;
-            var port = new Parameter("port", new NamedTypeReference("InMemoryStoragePort", "Poly.Runtime"));
-            var entity = new Parameter("entity", StrType);
-            var property = new Parameter("property", StrType);
-            var value = new Parameter("value", StrType);
-            var call = new Invoke(new Member(port, method), entity, property, value);
-            Node body = returnsBool
-                ? new Block([new Return(call)])
-                : new Block([call]);
-            program = Compile(body, [port, entity, property, value]);
-            return program;
-        }
-    }
-
-    private VmProgram Compile(Node body, IReadOnlyList<Parameter> parameters) {
-        var result = Interpreter.TryCompile(body, _sources, _typeSystem, setup: null, parameters, _scope);
-        return result switch {
-            VmProgram program => program,
-            InvokeChainTooDeep refusal => throw new InvalidOperationException(refusal.Message, refusal.Exception),
-            StackBudgetSpent refusal => throw new InvalidOperationException(refusal.Message, refusal.Exception),
-            CompileRejected refusal => throw new InvalidOperationException(refusal.Message, refusal.Exception),
-            _ => throw new InvalidOperationException("The support storage port did not compile."),
-        };
+    private static void ThrowIfNull(string entity, string property, string value) {
+        ArgumentNullException.ThrowIfNull(entity);
+        ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(value);
     }
 }

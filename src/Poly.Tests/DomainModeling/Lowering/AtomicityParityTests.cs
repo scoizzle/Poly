@@ -649,7 +649,7 @@ public class AtomicityParityTests {
         var type = assembly.GetType("Tag")!;
         var tag = Unwrap(ExportedCSharp.InvokeCreate(type, ("code", "old"), ("db", port)));
         var rename = type.GetMethods(PrintedMembers.Any).Single(m => m.Name == "Rename");
-        await Assert.That(port.Exists("U.Tag", "Code", "old")).IsTrue();
+        await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "old"));
 
         var result = rename.Invoke(tag, [.. rename.GetParameters()
             .Select(p => p.ParameterType.FullName == "Poly.Runtime.IStoragePort"
@@ -660,10 +660,12 @@ public class AtomicityParityTests {
         await Assert.That(result.GetType().GetProperty("Error")!.GetValue(result)!.GetType()
             .GetProperty("Kind")!.GetValue(result.GetType().GetProperty("Error")!.GetValue(result)!)!.ToString())
             .IsEqualTo("Range");
-        // The failed pure action leaves no rollback machinery; the request boundary discards the scoped port.
+        // The failed pure action leaves no rollback machinery; the request boundary discards the
+        // scoped context. The emitted module only probes Exists; the database unique index owns keys.
         await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("new");
-        await Assert.That(port.Exists("U.Tag", "Code", "new")).IsTrue();
+        await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "new"));
         await Assert.That(port.Exists("U.Tag", "Code", "old")).IsFalse();
+        await Assert.That(port.Exists("U.Tag", "Code", "new")).IsFalse();
     }
 
     private static object Unwrap(object result) =>
@@ -818,7 +820,8 @@ public class AtomicityParityTests {
         var port = new RecordingStoragePort();
         var next = ExportedCSharp.InvokeCreate(type, ("code", "ok"), ("cap", 5L), ("db", port));
         await Assert.That((bool)next.GetType().GetProperty("IsSuccess")!.GetValue(next)!).IsTrue();
-        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsTrue();
+        await Assert.That(port.ExistsCalls).Contains(("EntryUnique.Kid", "Code", "ok"));
+        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsFalse();
     }
 
     // ── a unique key a failed create reserved (X-04) ──────────────────
@@ -851,7 +854,9 @@ public class AtomicityParityTests {
         await Assert.That((bool)failed.GetType().GetProperty("IsSuccess")!.GetValue(failed)!).IsFalse();
         await Assert.That(port.Exists("EntryUnique.Kid", "Code", "k")).IsFalse();
         await Assert.That((bool)succeeded.GetType().GetProperty("IsSuccess")!.GetValue(succeeded)!).IsTrue();
-        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsTrue().Because("a successful create records its key");
+        await Assert.That(port.ExistsCalls).Contains(("EntryUnique.Kid", "Code", "ok"));
+        await Assert.That(port.Exists("EntryUnique.Kid", "Code", "ok")).IsFalse()
+            .Because("the printed module probes Exists and leaves unique keys to the host database index");
     }
 
     // ── the factory records what it created (F3, amendment 8) ─────────

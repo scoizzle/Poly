@@ -48,7 +48,10 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
         if (aggregate is not null) {
             var apiGenerator = new MinimalApiGenerator(domain, analysis, storageModel, behavior, aggregate,
                 catalog: catalogIndex);
-            if (apiGenerator.GenerateHandlersCompilationUnit(dbContextName) is { } handlerUnit) {
+            var handlerUnit = apiGenerator.GenerateHandlersCompilationUnit(dbContextName);
+            if (apiGenerator.Refusal is { } refusal)
+                return ArtifactContribution.Refused(refusal);
+            if (handlerUnit is not null) {
                 var handlerFileName = $"{domain.Name}Handlers.cs";
                 var handlerTree = GeneratedTree.Create(domain, handlerFileName, handlerUnit,
                     nameof(DbContextArtifactContributor));

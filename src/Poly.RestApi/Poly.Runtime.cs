@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Poly.Runtime;
@@ -174,9 +173,6 @@ public sealed record DomainResult<T> : IDomainResult
 public interface IStoragePort
 {
     public bool Exists(string entity, string property, string value);
-    public bool TrackKey(string entity, string property, string value) => true;
-    public void UntrackKey(string entity, string property, string value)
-    { }
 }
 
 public static class KeyCodec
@@ -223,45 +219,6 @@ public static class KeyCodec
             return ((System.IFormattable)part).ToString(null, System.Globalization.CultureInfo.InvariantCulture) ?? string.Empty;
         }
         throw new System.ArgumentException("A storage key part must be a string, IFormattable, bool or char, not " + part.GetType().FullName + ".", "part");
-    }
-}
-
-public sealed class InMemoryStoragePort : IStoragePort
-{
-    private readonly object _gate;
-    private readonly HashSet<string> _keys;
-    public InMemoryStoragePort()
-    {
-        this._gate = new object();
-        this._keys = new HashSet<string>(System.StringComparer.Ordinal);
-    }
-    public bool Exists(string entity, string property, string value)
-    {
-        lock (this._gate)
-        {
-            return this._keys.Contains(InMemoryStoragePort.Key(entity, property, value));
-        }
-    }
-    public bool TrackKey(string entity, string property, string value)
-    {
-        lock (this._gate)
-        {
-            return this._keys.Add(InMemoryStoragePort.Key(entity, property, value));
-        }
-    }
-    public void UntrackKey(string entity, string property, string value)
-    {
-        lock (this._gate)
-        {
-            this._keys.Remove(InMemoryStoragePort.Key(entity, property, value));
-        }
-    }
-    private static string Key(string entity, string property, string value)
-    {
-        ArgumentNullException.ThrowIfNull(entity, nameof(entity));
-        ArgumentNullException.ThrowIfNull(property, nameof(property));
-        ArgumentNullException.ThrowIfNull(value, nameof(value));
-        return KeyCodec.Canonical(entity, property, value);
     }
 }
 

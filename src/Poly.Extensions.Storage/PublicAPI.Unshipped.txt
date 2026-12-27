@@ -71,3 +71,25 @@ Poly.Extensions.Storage.StorageNavigation.ForeignKeyPropertyName.get -> string?
 Poly.Extensions.Storage.StorageNavigation.ForeignKeyPropertyName.init -> void
 Poly.Extensions.Storage.StorageNavigation.PrincipalKeyPropertyName.get -> string?
 Poly.Extensions.Storage.StorageNavigation.PrincipalKeyPropertyName.init -> void
+Poly.Extensions.Storage.ScopedUniqueIndex
+Poly.Extensions.Storage.ScopedUniqueIndex.<Clone>$() -> Poly.Extensions.Storage.ScopedUniqueIndex!
+Poly.Extensions.Storage.ScopedUniqueIndex.Columns.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.ScopedUniqueIndex.Columns.init -> void
+Poly.Extensions.Storage.ScopedUniqueIndex.Deconstruct(out string! EntityName, out string! TableName, out System.Collections.Generic.IReadOnlyList<string!>! Properties, out System.Collections.Generic.IReadOnlyList<string!>! Columns, out System.Collections.Generic.IReadOnlyList<string!>! KeyProperties) -> void
+Poly.Extensions.Storage.ScopedUniqueIndex.EntityName.get -> string!
+Poly.Extensions.Storage.ScopedUniqueIndex.EntityName.init -> void
+Poly.Extensions.Storage.ScopedUniqueIndex.Equals(Poly.Extensions.Storage.ScopedUniqueIndex? other) -> bool
+override Poly.Extensions.Storage.ScopedUniqueIndex.Equals(object? obj) -> bool
+override Poly.Extensions.Storage.ScopedUniqueIndex.GetHashCode() -> int
+Poly.Extensions.Storage.ScopedUniqueIndex.KeyProperties.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.ScopedUniqueIndex.KeyProperties.init -> void
+Poly.Extensions.Storage.ScopedUniqueIndex.Properties.get -> System.Collections.Generic.IReadOnlyList<string!>!
+Poly.Extensions.Storage.ScopedUniqueIndex.Properties.init -> void
+Poly.Extensions.Storage.ScopedUniqueIndex.ScopedUniqueIndex(string! EntityName, string! TableName, System.Collections.Generic.IReadOnlyList<string!>! Properties, System.Collections.Generic.IReadOnlyList<string!>! Columns, System.Collections.Generic.IReadOnlyList<string!>! KeyProperties) -> void
+Poly.Extensions.Storage.ScopedUniqueIndex.TableName.get -> string!
+Poly.Extensions.Storage.ScopedUniqueIndex.TableName.init -> void
+override Poly.Extensions.Storage.ScopedUniqueIndex.ToString() -> string!
+Poly.Extensions.Storage.StorageModel.ScopedUniqueIndexes.get -> System.Collections.Generic.IReadOnlyList<Poly.Extensions.Storage.ScopedUniqueIndex!>!
+Poly.Extensions.Storage.StorageModel.ScopedUniqueIndexes.init -> void
+static Poly.Extensions.Storage.ScopedUniqueIndex.operator !=(Poly.Extensions.Storage.ScopedUniqueIndex? left, Poly.Extensions.Storage.ScopedUniqueIndex? right) -> bool
+static Poly.Extensions.Storage.ScopedUniqueIndex.operator ==(Poly.Extensions.Storage.ScopedUniqueIndex? left, Poly.Extensions.Storage.ScopedUniqueIndex? right) -> bool

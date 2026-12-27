@@ -241,7 +241,8 @@ public sealed partial class MinimalApiGenerator {
                 condition = new Poly.AbstractSyntax.Nodes.Or(condition, conditions[i]);
             var lambda = new Lambda([new Parameter("e")], condition);
             Node query = new Invoke(new Member(new Member(new Variable("db"), Pluralizer.Pluralize(watcher.Name)), "Where"), lambda);
-            query = BuildLoadedQuery(query, StructuralChildren(watcher.Name, MaxNavigationDepth(), referencedOnly: true));
+            query = BuildLoadedQuery(query, watcher.Name,
+                StructuralChildren(watcher.Name, MaxNavigationDepth(), referencedOnly: true));
             round.Add(Init(rows, ConfiguredAwait(new Invoke(new Member(query, "ToListAsync")))));
             var rowKey = FreshLocal(locals, row + "Key");
             var rowStatements = new List<Node> {

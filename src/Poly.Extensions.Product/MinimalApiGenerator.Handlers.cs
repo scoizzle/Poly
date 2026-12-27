@@ -465,7 +465,8 @@ public sealed partial class MinimalApiGenerator {
     private Node BuildCreateEntityRefLoad(CreateEntityRefParameter entityRef, ActionReads reads) {
         var parameterReads = reads.Roots.FirstOrDefault(root =>
             string.Equals(root.Name, entityRef.SlotParameterName, StringComparison.Ordinal))?.Children ?? [];
-        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), parameterReads);
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)),
+            entityRef.Target.Name, parameterReads);
         var predicate = RouteKeyPredicate(
             entityRef.Target, entityRef.Store, entityRef.Key, new Variable("x"), new Variable(entityRef.KeyParameterName));
         return ConfiguredAwait(new Invoke(
@@ -558,9 +559,8 @@ public sealed partial class MinimalApiGenerator {
         var guardIncludes = safeGuards?.CollectionIncludes
             .Where(include => !thisReads.Any(node => string.Equals(node.Navigation, include.Navigation, StringComparison.Ordinal)))
             .ToList();
-        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads, guardIncludes);
-        if (IsReadOnlyBehaviorAction(entity, action))
-            query = new Invoke(new Member(query, "AsNoTracking"));
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads, guardIncludes,
+            noTracking: IsReadOnlyBehaviorAction(entity, action));
         var keyParam = new Variable(keyParamName);
         var routePredicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
         var predicate = routePredicate;
@@ -1200,8 +1200,8 @@ public sealed partial class MinimalApiGenerator {
             var reads = ReadsOfPolicy(entity, policyName);
             var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
             var entityVar = new Variable("entity");
-            var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads);
-            query = new Invoke(new Member(query, "AsNoTracking"));
+            var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), entity.Name, thisReads,
+                noTracking: true);
             var load = new Await(new Invoke(
                 new Member(new Invoke(
                     new Member(query, "SingleOrDefaultAsync"),
@@ -1285,9 +1285,8 @@ public sealed partial class MinimalApiGenerator {
     private Node BuildEntityRefLoad(EntityRefHandlerParameter entityRef, Entity entity, BehaviorAction action, ActionReads reads) {
         var parameterReads = reads.Roots.FirstOrDefault(root =>
             string.Equals(root.Name, entityRef.Parameter.Name, StringComparison.Ordinal))?.Children ?? [];
-        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), parameterReads);
-        if (IsReadOnlyBehaviorAction(entity, action))
-            query = new Invoke(new Member(query, "AsNoTracking"));
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), entityRef.Target.Name,
+            parameterReads, noTracking: IsReadOnlyBehaviorAction(entity, action));
         var predicate = RouteKeyPredicate(
             entityRef.Target, entityRef.Store, entityRef.Key, new Variable("x"), new Variable(entityRef.KeyParameterName));
         return ConfiguredAwait(new Invoke(
@@ -1361,27 +1360,90 @@ public sealed partial class MinimalApiGenerator {
         _ => false,
     };
 
-    private static Node BuildLoadedQuery(
+    private sealed class LoadedIncludeNode(string navigation, bool isCollection, string targetEntity) {
+        public string Navigation { get; } = navigation;
+        public bool IsCollection { get; } = isCollection;
+        public string TargetEntity { get; } = targetEntity;
+        public List<LoadedIncludeNode> Children { get; } = [];
+    }
+
+    private static StorageNavigation? FindStorageNavigation(StorageEntity? store, string navigation) {
+        if (store is null)
+            return null;
+        return store.CollectionNavigations.Concat(store.ReferenceNavigations)
+            .FirstOrDefault(candidate => string.Equals(candidate.PropertyName, navigation, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Builds the navigation tree a query loads, merging duplicate branches and dropping EF's
+    /// illegal back-walks: a reference navigation whose inverse is the edge that reached the current
+    /// entity, and any navigation inverse to a collection edge. Walking those paths makes EF log
+    /// <c>NavigationBaseIncludeIgnored</c> (which EF Core 11 turns into an exception) and passes the
+    /// inverse graph to the reducer; the remaining navigation is populated by relationship fix-up.
+    /// </summary>
+    private LoadedIncludeNode BuildLoadedIncludePlan(string rootEntity, IReadOnlyList<ReadNode> reads,
+        out bool hasCollectionInversePair) {
+        var root = new LoadedIncludeNode("", false, rootEntity);
+        var hasInversePair = false;
+        void Add(LoadedIncludeNode parent, string entityName, IReadOnlyList<ReadNode> nodes,
+            StorageNavigation? incoming) {
+            _storageLookup.TryGetValue(entityName, out var store);
+            foreach (var read in nodes) {
+                var navigation = FindStorageNavigation(store, read.Navigation);
+                var isInverse = incoming?.InversePropertyName is { } back
+                    && string.Equals(read.Navigation, back, StringComparison.Ordinal);
+                if (isInverse && (!read.IsCollection || incoming!.IsCollection))
+                    continue;
+                // A reference edge to a collection inverse is valid on a tracked query, but EF's
+                // no-tracking include validation rejects any inverse pair. Callers keep such queries
+                // tracked so the loads stay complete instead of dropping the collection.
+                if (isInverse)
+                    hasInversePair = true;
+                var child = parent.Children.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Navigation, read.Navigation, StringComparison.Ordinal));
+                if (child is null) {
+                    child = new LoadedIncludeNode(read.Navigation, read.IsCollection, read.TargetEntity);
+                    parent.Children.Add(child);
+                }
+                Add(child, read.TargetEntity, read.Children, navigation);
+            }
+        }
+        Add(root, rootEntity, reads, incoming: null);
+        hasCollectionInversePair = hasInversePair;
+        return root;
+    }
+
+    private Node BuildLoadedQuery(
         Node source,
+        string rootEntity,
         IReadOnlyList<ReadNode> reads,
-        IReadOnlyList<GuardCollectionInclude>? guardIncludes = null) {
-        var paths = new List<List<ReadNode>>();
-        var collectionBranches = new HashSet<string>(StringComparer.Ordinal);
-        void Walk(IReadOnlyList<ReadNode> nodes, List<ReadNode> path) {
-            foreach (var node in nodes) {
-                if (node.IsCollection)
-                    collectionBranches.Add(path.Count + ":" + string.Join('/', path.Select(step => step.Navigation).Append(node.Navigation)));
-                path.Add(node);
-                if (node.Children.Count == 0)
+        IReadOnlyList<GuardCollectionInclude>? guardIncludes = null,
+        bool noTracking = false) {
+        var plan = BuildLoadedIncludePlan(rootEntity, reads, out var hasInversePair);
+        var paths = new List<List<LoadedIncludeNode>>();
+        void Collect(LoadedIncludeNode node, List<LoadedIncludeNode> path) {
+            foreach (var child in node.Children) {
+                path.Add(child);
+                if (child.Children.Count == 0)
                     paths.Add([.. path]);
                 else
-                    Walk(node.Children, path);
+                    Collect(child, path);
                 path.RemoveAt(path.Count - 1);
             }
         }
-        Walk(reads, []);
-        if (paths.Count == 0 && (guardIncludes is null || guardIncludes.Count == 0))
-            return source;
+        Collect(plan, []);
+        if (paths.Count == 0 && (guardIncludes is null || guardIncludes.Count == 0)) {
+            return noTracking && !hasInversePair
+                ? new Invoke(new Member(source, "AsNoTracking"))
+                : source;
+        }
+        var collectionBranches = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var path in paths) {
+            for (var i = 0; i < path.Count; i++) {
+                if (path[i].IsCollection)
+                    collectionBranches.Add(i + ":" + string.Join('/', path.Take(i + 1).Select(step => step.Navigation)));
+            }
+        }
         var query = source;
         foreach (var path in paths) {
             Node current = query;
@@ -1414,6 +1476,8 @@ public sealed partial class MinimalApiGenerator {
         }
         if (collectionBranches.Count >= 2)
             query = new Invoke(new Member(query, "AsSplitQuery"));
+        if (noTracking && !hasInversePair)
+            query = new Invoke(new Member(query, "AsNoTracking"));
         return query;
     }
 

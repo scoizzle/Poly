@@ -54,7 +54,14 @@ public class OverloadSweepTests {
     /// line can only appear, never change winner. The run drops these lines before comparing, so every baseline entry is
     /// still compared on what it had; a changed winner anywhere still fails. Each row names its slice and is pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedAdditions = [];
+    private static readonly (string Identity, string Why)[] ExplainedAdditions = [
+        ("System.Collections.IList.Clear()",
+         "#1648 selective action-state rollback clears a list field when its captured count was zero"),
+        ("System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Count()",
+         "#1648 selective action-state rollback captures a list field's element count"),
+        ("System.Nullable`1[[System.Int32, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
+         "#1648 selective action-state rollback reads an optional collection's captured count"),
+    ];
 
     /// <summary>
     /// Identities of single-overload methods whose sites a slice adds, removes or moves: the filter hides both the presence

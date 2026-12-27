@@ -183,6 +183,9 @@ public sealed partial class DomainModuleLowering {
     private sealed record RelatedSnapshotTarget(
         string Key, Node Expression, string EntityName, bool IsCollection, bool Nullable);
 
+    private sealed record EntityExpressionTarget(
+        string Key, Node Expression, string EntityName, bool IsCollection, bool Nullable);
+
     private static List<RelatedSnapshotTarget> BuildRelatedSnapshotTargets(
         Entity entity,
         IReadOnlyList<Action> actions,
@@ -267,7 +270,222 @@ public sealed partial class DomainModuleLowering {
                 IsCollection: true,
                 Nullable: false));
         }
+        foreach (var action in actions) {
+            var peerTargets = new List<EntityExpressionTarget>();
+            CollectPeerSnapshotTargets(entity, action, domain, peerTargets);
+            foreach (var peer in peerTargets)
+                AddTarget(new RelatedSnapshotTarget(
+                    peer.Key, peer.Expression, peer.EntityName, peer.IsCollection, peer.Nullable));
+        }
         return targets;
+    }
+
+    /// <summary>
+    /// Collects the related entities an action's create/create-in reference initializers (and link targets)
+    /// can mutate through their inverse navigation. A created child's factory attaches a supplied reference
+    /// to its paired inverse on the peer; the peer is often an expression on <c>this</c> or an action
+    /// parameter, not one of the navigations the caller invoked or a parameter snapshot already has.
+    /// </summary>
+    private static void CollectPeerSnapshotTargets(
+        Entity owner, Action action, Domain domain, List<EntityExpressionTarget> targets) =>
+        CollectPeerSnapshotTargets(owner, action, domain, action.Effects, targets);
+
+    private static void CollectPeerSnapshotTargets(
+        Entity owner,
+        Action action,
+        Domain domain,
+        IReadOnlyList<Poly.DomainModeling.Ontology.Effect> effects,
+        List<EntityExpressionTarget> targets) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case Poly.DomainModeling.Ontology.Effects.CreateEntityInstance create:
+                    CollectCreatePeerTargets(owner, action, domain, create.Type.TypeName,
+                        create.Initializers, targets);
+                    break;
+                case Poly.DomainModeling.Ontology.Effects.CreateEntityInRelationshipEffect createIn:
+                    var relationship = owner.Navigations.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, createIn.RelationshipName, StringComparison.Ordinal));
+                    if (relationship is not null)
+                        CollectCreatePeerTargets(owner, action, domain, relationship.Target.TypeName,
+                            createIn.Initializers, targets);
+                    break;
+                case Poly.DomainModeling.Ontology.Effects.LinkEffect link:
+                    var linked = owner.Navigations.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, link.RelationshipName, StringComparison.Ordinal));
+                    var linkedPeer = linked is null ? null : FindEntity(domain, linked.Target.TypeName);
+                    if (linked is not null && linkedPeer is not null
+                        && CreateInWiring.Inverse(owner, linked, linkedPeer) is not null
+                        && ResolveEntityExpression(link.Target, owner, action, domain) is { } linkTarget
+                        && !linkTarget.IsCollection)
+                        targets.Add(linkTarget);
+                    break;
+                case Poly.DomainModeling.Ontology.Effects.CompositeEffect composite:
+                    CollectPeerSnapshotTargets(owner, action, domain, composite.Effects, targets);
+                    break;
+                case Poly.DomainModeling.Ontology.Effects.ConditionalEffect conditional:
+                    CollectPeerSnapshotTargets(owner, action, domain, conditional.ThenEffects, targets);
+                    if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                        CollectPeerSnapshotTargets(owner, action, domain, otherwise, targets);
+                    break;
+                case Poly.DomainModeling.Ontology.Effects.ForEachEffect loop:
+                    CollectPeerSnapshotTargets(owner, action, domain, loop.Body, targets);
+                    break;
+            }
+        }
+    }
+
+    private static void CollectCreatePeerTargets(
+        Entity owner,
+        Action action,
+        Domain domain,
+        string createdTypeName,
+        IReadOnlyList<Poly.DomainModeling.Ontology.Effects.PropertyBinding> initializers,
+        List<EntityExpressionTarget> targets) {
+        var created = FindEntity(domain, createdTypeName);
+        if (created is null)
+            return;
+        foreach (var initializer in initializers) {
+            var navigation = created.Navigations.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, initializer.PropertyName, StringComparison.Ordinal));
+            if (navigation is null)
+                continue;
+            var peer = FindEntity(domain, navigation.Target.TypeName);
+            if (peer is null)
+                continue;
+            // The factory only wires an inverse the pairing rule resolves; reuse that fact.
+            var inverse = CreateInWiring.Inverse(created, navigation, peer);
+            if (inverse is null)
+                continue;
+            var isCollection = navigation.Cardinality is RelationshipCardinality.OneToMany
+                or RelationshipCardinality.ManyToMany;
+            if (isCollection && CreateInWiring.IsCollection(inverse))
+                continue;
+            var target = ResolveEntityExpression(initializer.Expression, owner, action, domain);
+            if (target is null
+                || target.IsCollection != isCollection
+                || !string.Equals(target.EntityName, peer.Name, StringComparison.Ordinal))
+                continue;
+            targets.Add(target);
+        }
+    }
+
+    private static Entity? FindEntity(Domain domain, string typeName) =>
+        domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, typeName, StringComparison.Ordinal));
+
+    /// <summary>
+    /// Resolves an entity-valued effect expression into a snapshot expression the action wrapper can evaluate
+    /// before the body runs: a direct navigation or action parameter, or a path of to-one navigations. Returns
+    /// null for non-entity or unsupported shapes; the analyzer already refuses those initializers.
+    /// </summary>
+    private static EntityExpressionTarget? ResolveEntityExpression(
+        DomainExpression expression, Entity owner, Action action, Domain domain) {
+        switch (expression) {
+            case PropertyAccess access: {
+                    var navigation = owner.Navigations.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
+                    var parameter = action.Parameters.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
+                    if (navigation is not null)
+                        return parameter is null ? NavigationTarget(navigation) : null;
+                    if (parameter is not null && FindEntity(domain, parameter.Type.TypeName) is { } parameterEntity)
+                        return ParameterTarget(parameter.Name, parameterEntity.Name);
+                    return null;
+                }
+            case ParameterAccess access: {
+                    var parameter = action.Parameters.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, access.Name, StringComparison.Ordinal));
+                    if (parameter is not null && FindEntity(domain, parameter.Type.TypeName) is { } parameterEntity)
+                        return ParameterTarget(parameter.Name, parameterEntity.Name);
+                    return null;
+                }
+            case RelationshipNavigation navigation:
+                return ResolveNavigationPath(navigation, owner, action, domain);
+            default:
+                return null;
+        }
+    }
+
+    private static EntityExpressionTarget NavigationTarget(Relationship navigation) {
+        var isCollection = navigation.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
+        return new EntityExpressionTarget(
+            isCollection ? $"coll:{navigation.Name}" : $"nav:{navigation.Name}",
+            new Member(new ThisReference(), ToPascalCase(navigation.Name)),
+            navigation.Target.TypeName,
+            IsCollection: isCollection,
+            Nullable: !isCollection && navigation.Cardinality is not RelationshipCardinality.OneToOne);
+    }
+
+    private static EntityExpressionTarget ParameterTarget(string name, string entityName) =>
+        new($"param:{name}", new Parameter(name), entityName, IsCollection: false, Nullable: true);
+
+    private static EntityExpressionTarget? ResolveNavigationPath(
+        RelationshipNavigation path, Entity owner, Action action, Domain domain) {
+        string keyPrefix;
+        List<string> segments;
+        Node current;
+        Entity? currentEntity;
+        var mayBeNull = false;
+        var rootNavigation = owner.Navigations.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, path.RelationshipName, StringComparison.Ordinal)
+            && candidate.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne);
+        if (rootNavigation is not null) {
+            currentEntity = FindEntity(domain, rootNavigation.Target.TypeName);
+            if (currentEntity is null)
+                return null;
+            current = new Member(new ThisReference(), ToPascalCase(rootNavigation.Name));
+            keyPrefix = "nav";
+            segments = [rootNavigation.Name];
+            mayBeNull = !rootNavigation.IsRequiredToOne();
+        }
+        else {
+            var parameter = action.Parameters.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, path.RelationshipName, StringComparison.Ordinal));
+            if (parameter is null || FindEntity(domain, parameter.Type.TypeName) is not { } parameterEntity)
+                return null;
+            currentEntity = parameterEntity;
+            current = new Parameter(parameter.Name);
+            keyPrefix = "param";
+            segments = [parameter.Name];
+            mayBeNull = true;
+        }
+        var hop = path.TargetProperty;
+        while (hop is RelationshipNavigation nested) {
+            var next = currentEntity.Navigations.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, nested.RelationshipName, StringComparison.Ordinal)
+                && candidate.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne);
+            if (next is null || FindEntity(domain, next.Target.TypeName) is not { } nextEntity)
+                return null;
+            current = ExtendPath(current, next.Name, mayBeNull);
+            mayBeNull |= !next.IsRequiredToOne();
+            currentEntity = nextEntity;
+            segments.Add(nested.RelationshipName);
+            hop = nested.TargetProperty;
+        }
+        if (hop is not PropertyAccess leaf)
+            return null;
+        var leafNavigation = currentEntity.Navigations.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, leaf.Name, StringComparison.Ordinal)
+            && candidate.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne);
+        if (leafNavigation is null)
+            return null;
+        current = ExtendPath(current, leafNavigation.Name, mayBeNull);
+        segments.Add(leaf.Name);
+        return new EntityExpressionTarget(
+            $"{keyPrefix}:{string.Join("/", segments)}",
+            current,
+            leafNavigation.Target.TypeName,
+            IsCollection: false,
+            Nullable: !leafNavigation.IsRequiredToOne());
+    }
+
+    private static Node ExtendPath(Node parent, string navigationName, bool parentMayBeNull) {
+        if (!parentMayBeNull)
+            return new Member(parent, ToPascalCase(navigationName));
+        return new Syntactic.Conditional(
+            new NotEqual(parent, new Constant(null)),
+            new Member(new NullForgiving(parent), ToPascalCase(navigationName)),
+            new Constant(null));
     }
 
     internal static IEnumerable<string> RelatedSnapshotEntityNames(
@@ -336,14 +554,14 @@ public sealed partial class DomainModuleLowering {
             locals.Add(targetsVar);
             locals.Add(statesVar);
             locals.Add(fillIndex);
-            capture.Add(new Assignment(targetsVar, new New(listType)));
             if (target.Nullable) {
                 var collectionVar = new Variable($"__savedCollection{id}");
                 locals.Add(collectionVar);
                 capture.Add(new Assignment(collectionVar, target.Expression));
                 capture.Add(new IfStatement(
                     new NotEqual(collectionVar, new Constant(null)),
-                    new Block([new Assignment(targetsVar, new New(listType, collectionVar))])));
+                    new Block([new Assignment(targetsVar, new New(listType, collectionVar))]),
+                    new Block([new Assignment(targetsVar, new New(listType))])));
             }
             else {
                 capture.Add(new Assignment(targetsVar, new New(listType, target.Expression)));

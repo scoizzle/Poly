@@ -35,8 +35,7 @@ internal class Patient
     {
         int __restoreIndex0 = default(int);
         var __savedThisState = this.CaptureActionState();
-        List<Visit> __savedTargets0 = new List<Visit>();
-        __savedTargets0 = new List<Visit>(this.Visits);
+        List<Visit> __savedTargets0 = new List<Visit>(this.Visits);
         var __savedTargetStates0 = new object?[__savedTargets0.Count];
         int __savedIndex0 = 0;
         while (__savedIndex0 < __savedTargets0.Count)

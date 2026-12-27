@@ -125,8 +125,7 @@ internal class Student
     {
         int __restoreIndex0 = default(int);
         var __savedThisState = this.CaptureActionState();
-        List<Enrollment> __savedTargets0 = new List<Enrollment>();
-        __savedTargets0 = new List<Enrollment>(this.Enrollments);
+        List<Enrollment> __savedTargets0 = new List<Enrollment>(this.Enrollments);
         var __savedTargetStates0 = new object?[__savedTargets0.Count];
         int __savedIndex0 = 0;
         while (__savedIndex0 < __savedTargets0.Count)
@@ -218,8 +217,7 @@ internal class Student
     {
         int __restoreIndex0 = default(int);
         var __savedThisState = this.CaptureActionState();
-        List<Enrollment> __savedTargets0 = new List<Enrollment>();
-        __savedTargets0 = new List<Enrollment>(this.Enrollments);
+        List<Enrollment> __savedTargets0 = new List<Enrollment>(this.Enrollments);
         var __savedTargetStates0 = new object?[__savedTargets0.Count];
         int __savedIndex0 = 0;
         while (__savedIndex0 < __savedTargets0.Count)
@@ -276,8 +274,7 @@ internal class Student
     {
         int __restoreIndex0 = default(int);
         var __savedThisState = this.CaptureActionState();
-        List<Enrollment> __savedTargets0 = new List<Enrollment>();
-        __savedTargets0 = new List<Enrollment>(this.Enrollments);
+        List<Enrollment> __savedTargets0 = new List<Enrollment>(this.Enrollments);
         var __savedTargetStates0 = new object?[__savedTargets0.Count];
         int __savedIndex0 = 0;
         while (__savedIndex0 < __savedTargets0.Count)

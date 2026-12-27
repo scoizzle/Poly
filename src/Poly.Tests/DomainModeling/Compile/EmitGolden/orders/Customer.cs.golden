@@ -39,8 +39,7 @@ internal class Customer
     {
         int __restoreIndex0 = default(int);
         var __savedThisState = this.CaptureActionState();
-        List<Order> __savedTargets0 = new List<Order>();
-        __savedTargets0 = new List<Order>(this.Orders);
+        List<Order> __savedTargets0 = new List<Order>(this.Orders);
         var __savedTargetStates0 = new object?[__savedTargets0.Count];
         int __savedIndex0 = 0;
         while (__savedIndex0 < __savedTargets0.Count)
@@ -93,8 +92,7 @@ internal class Customer
     {
         int __restoreIndex0 = default(int);
         var __savedThisState = this.CaptureActionState();
-        List<Order> __savedTargets0 = new List<Order>();
-        __savedTargets0 = new List<Order>(this.Orders);
+        List<Order> __savedTargets0 = new List<Order>(this.Orders);
         var __savedTargetStates0 = new object?[__savedTargets0.Count];
         int __savedIndex0 = 0;
         while (__savedIndex0 < __savedTargets0.Count)

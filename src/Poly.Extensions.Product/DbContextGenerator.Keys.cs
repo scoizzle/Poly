@@ -1,17 +1,43 @@
 using Poly.AbstractSyntax;
-using Poly.Extensions.Storage;
 using Poly.AbstractSyntax.Nodes;
-using Poly.Extensions.CSharp;
+using Poly.Extensions.Storage;
+using Poly.Interpretation;
 using Poly.Introspection;
 
-
-using Poly.Interpretation;
 namespace Poly.Extensions.Product;
 
 // DbContextGenerator (Keys) — the IStoragePort host half: pending-key set and
 // Exists/TryReserve/Record/Release. Every key is KeyCodec.Canonical, so the host and the
 // simulator cannot drift on the encoding.
 public sealed partial class DbContextGenerator {
+    // ── Plan ───────────────────────────────────────────────────
+
+    private sealed record KeyColumnPlan(string Name, string ClrTypeName, bool IsEnum);
+
+    private sealed record KeyEntityPlan(
+        string Name,
+        string QualifiedName,
+        string SetName,
+        IReadOnlyList<KeyColumnPlan> UniqueColumns);
+
+    private sealed record KeyPlan(IReadOnlyList<KeyEntityPlan> Entities);
+
+    private KeyPlan PlanKeys() =>
+        new(_storageModel.Entities
+            .OrderBy(e => e.Name, StringComparer.Ordinal)
+            .Select(store => new KeyEntityPlan(
+                store.Name,
+                $"{_domain.Name}.{store.Name}",
+                Pluralizer.Pluralize(store.Name),
+                store.Columns
+                    .Where(c => c.IsUnique)
+                    .OrderBy(c => c.Name, StringComparer.Ordinal)
+                    .Select(c => new KeyColumnPlan(c.Name, c.ClrTypeName, c.IsEnum))
+                    .ToList()))
+            .ToList());
+
+    // ── Emit ───────────────────────────────────────────────────
+
     /// <summary>
     /// The context is the host half of <see cref="IStoragePort"/>: <c>Exists</c>
     /// queries the mapped <c>DbSet</c>; <c>TryReserve</c> checks existence and adds the pending
@@ -20,156 +46,119 @@ public sealed partial class DbContextGenerator {
     /// persisted unique index is the authority, so a saved row is left for the host to reject at commit.
     /// Unknown entities and properties fail closed with <see cref="ArgumentException"/>.
     /// </summary>
-    private static FieldDefinitionNode ReservedKeysField() =>
-        new("_reservedKeys",
-            new NamedTypeReference("HashSet", TypeArguments: [TypeReference.To(typeof(string))]),
-            DefaultValue: new New(new NamedTypeReference("HashSet", TypeArguments: [TypeReference.To(typeof(string))])),
-            IsReadOnly: true,
-            AccessModifier: AccessModifier.Private);
-
-    private string QualifiedEntityName(StorageEntity store) => $"{_domain.Name}.{store.Name}";
-
-    private static Node AddText(Node left, Node right) => new Poly.AbstractSyntax.Nodes.Add(left, right);
-
-    private static Node UnknownPropertyMessage(Node propertyParam, StorageEntity store) =>
-        AddText(
-            AddText(new Constant("Unknown unique property '"), propertyParam),
-            new Constant($"' on entity '{store.Name}'."));
-
-    private static Node UnknownEntityMessage(Node entityParam) =>
-        AddText(AddText(new Constant("Unknown entity '"), entityParam), new Constant("'."));
-
-    private static Node ArgumentExceptionCall(Node message, string paramName) =>
-        new New(new NamedTypeReference("ArgumentException"), message, new Constant(paramName));
-
-    private MethodDefinitionNode ValidateKeyMethod() {
-        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
-        var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
-        var nodes = new List<Node> {
-            new IfStatement(
-                new Equal(entityParam, new Constant(null)),
-                new Block([ThrowStatementFor(new NamedTypeReference("ArgumentNullException"), new Constant("entity"))])),
-            new IfStatement(
-                new Equal(propertyParam, new Constant(null)),
-                new Block([ThrowStatementFor(new NamedTypeReference("ArgumentNullException"), new Constant("property"))])),
-        };
-        foreach (var store in _storageModel.Entities.OrderBy(e => e.Name, StringComparer.Ordinal)) {
-            var body = new List<Node>();
-            var unique = store.Columns.Where(c => c.IsUnique).OrderBy(c => c.Name, StringComparer.Ordinal).ToList();
-            foreach (var column in unique) {
-                body.Add(new IfStatement(
-                    new Equal(propertyParam, new Constant(column.Name)),
-                    new Block([new Return()])));
-            }
-            body.Add(new ThrowStatement(ArgumentExceptionCall(
-                UnknownPropertyMessage(propertyParam, store),
-                "property")));
-            nodes.Add(new IfStatement(
-                new Equal(entityParam, new Constant(QualifiedEntityName(store))),
-                new Block(body)));
-        }
-        nodes.Add(new ThrowStatement(ArgumentExceptionCall(
-            UnknownEntityMessage(entityParam),
-            "entity")));
-        return new MethodDefinitionNode(
-            "ValidateKey",
-            new TypeReference("void"),
-            Parameters: [entityParam, propertyParam],
-            Body: new Block(nodes),
-            AccessModifier: AccessModifier.Private);
+    private static FieldDefinitionNode ReservedKeysField() {
+        var setType = Cs.NamedType("HashSet", typeArguments: [Cs.ClrType(typeof(string))]);
+        return Cs.Field("_reservedKeys", setType, Cs.New(setType), isReadOnly: true, access: AccessModifier.Private);
     }
 
-    private static ThrowStatement ThrowStatementFor(Node exceptionType, Node argument) =>
-        new(new New(exceptionType, argument));
+    private static Expr UnknownPropertyMessage(Expr property, KeyEntityPlan store) =>
+        Cs.Add(
+            Cs.Add(Cs.Str("Unknown unique property '"), property),
+            Cs.Str($"' on entity '{store.Name}'."));
 
-    private MethodDefinitionNode ExistsMethod() {
-        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
-        var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
-        var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
-        var nodes = new List<Node> {
-            new IfStatement(
-                new Invoke(
-                    new Member(new Member(new ThisReference(), "_reservedKeys"), "Contains"),
-                    PendingKey(entityParam, propertyParam, valueParam)),
-                new Block([new Return(new Constant(true))])),
-            new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
+    private static Expr UnknownEntityMessage(Expr entity) =>
+        Cs.Add(Cs.Add(Cs.Str("Unknown entity '"), entity), Cs.Str("'."));
+
+    private static Expr ArgumentExceptionCall(Expr message, string paramName) =>
+        Cs.New(Cs.NamedType("ArgumentException"), message, Cs.Str(paramName));
+
+    private MethodDefinitionNode ValidateKeyMethod(KeyPlan plan) {
+        var entity = Cs.Param("entity", Cs.String);
+        var property = Cs.Param("property", Cs.String);
+        var nodes = new List<Stmt> {
+            Cs.If(
+                Cs.Equal(entity, Cs.Null),
+                Cs.Block(Cs.ThrowNew(Cs.NamedType("ArgumentNullException"), Cs.Str("entity")))),
+            Cs.If(
+                Cs.Equal(property, Cs.Null),
+                Cs.Block(Cs.ThrowNew(Cs.NamedType("ArgumentNullException"), Cs.Str("property")))),
+        };
+        foreach (var store in plan.Entities) {
+            var body = new List<Stmt>();
+            foreach (var column in store.UniqueColumns) {
+                body.Add(Cs.If(
+                    Cs.Equal(property, Cs.Str(column.Name)),
+                    Cs.Block(Cs.Return())));
+            }
+            body.Add(Cs.Throw(ArgumentExceptionCall(UnknownPropertyMessage(property, store), "property")));
+            nodes.Add(Cs.If(
+                Cs.Equal(entity, Cs.Str(store.QualifiedName)),
+                Cs.Block(body)));
+        }
+        nodes.Add(Cs.Throw(ArgumentExceptionCall(UnknownEntityMessage(entity), "entity")));
+        return Cs.Method("ValidateKey", Cs.Void)
+            .With(entity, property)
+            .Body(Cs.Block(nodes))
+            .Private();
+    }
+
+    private MethodDefinitionNode ExistsMethod(KeyPlan plan) {
+        var entity = Cs.Param("entity", Cs.String);
+        var property = Cs.Param("property", Cs.String);
+        var value = Cs.Param("value", Cs.String);
+        var nodes = new List<Stmt> {
+            Cs.If(
+                Cs.This.Member("_reservedKeys").Call("Contains", PendingKey(entity, property, value)),
+                Cs.Block(Cs.Return(Cs.True))),
+            Cs.Eval(Cs.This.Call("ValidateKey", entity, property)),
         };
 
-        foreach (var store in _storageModel.Entities.OrderBy(e => e.Name, StringComparer.Ordinal)) {
-            var unique = store.Columns
-                .Where(c => c.IsUnique)
-                .OrderBy(c => c.Name, StringComparer.Ordinal)
-                .ToList();
-            var body = new List<Node>();
-            foreach (var column in unique) {
-                var entry = new Variable("entry");
-                var pendingName = "pending";
-                var pending = new Variable(pendingName);
-                Node Match(Node member) => string.Equals(column.ClrTypeName, "string", StringComparison.Ordinal) && !column.IsEnum
-                    ? new Equal(member, valueParam)
-                    : new Equal(member, ParsedKey(column, valueParam));
-                var pendingCheck = new ForEachLoop(
+        foreach (var store in plan.Entities) {
+            var body = new List<Stmt>();
+            foreach (var column in store.UniqueColumns) {
+                var entry = Cs.Local("entry");
+                var pending = Cs.Local("pending");
+                Expr Match(Expr member) => string.Equals(column.ClrTypeName, "string", StringComparison.Ordinal) && !column.IsEnum
+                    ? Cs.Equal(member, value)
+                    : Cs.Equal(member, ParsedKey(column, value));
+                var pendingCheck = Cs.ForEach(
                     entry,
-                    new Invoke(new Member(new Member(new ThisReference(), "ChangeTracker"), "Entries")),
-                    new Block([
-                        new IfStatement(
-                            new Poly.AbstractSyntax.Nodes.And(
-                                new Equal(
-                                    new Member(entry, "State"),
-                                    new Member(new TypeReference("EntityState"), "Added")),
-                                new TypeIs(new Member(entry, "Entity"), new TypeReference(store.Name)) {
-                                    VariableName = pendingName,
-                                }),
-                            new Block([
-                                new IfStatement(
-                                    Match(new Member(pending, column.Name)),
-                                    new Block([new Return(new Constant(true))])),
-                            ])),
-                    ]));
-                var row = new Parameter("e");
-                var any = new Invoke(
-                    new Member(new Member(new ThisReference(), Pluralizer.Pluralize(store.Name)), "Any"),
-                    new Lambda([row], Match(new Member(row, column.Name))));
-                body.Add(new IfStatement(
-                    new Equal(propertyParam, new Constant(column.Name)),
-                    new Block([
+                    Cs.This.Member("ChangeTracker").Call("Entries"),
+                    Cs.Block(Cs.If(
+                        Cs.And(
+                            Cs.Equal(
+                                entry.Member("State"),
+                                Cs.Static(Cs.Type("EntityState")).Member("Added")),
+                            Cs.TypeIs(entry.Member("Entity"), Cs.NamedType(store.Name), pending.Name)),
+                        Cs.Block(Cs.If(
+                            Match(pending.Member(column.Name)),
+                            Cs.Block(Cs.Return(Cs.True)))))));
+                var row = Cs.Param("e", null);
+                var any = Cs.This.Member(store.SetName).Call(
+                    "Any",
+                    Cs.Lambda(row, Match(row.Member(column.Name))));
+                body.Add(Cs.If(
+                    Cs.Equal(property, Cs.Str(column.Name)),
+                    Cs.Block(
                         pendingCheck,
-                        new Return(any),
-                    ])));
+                        Cs.Return(any))));
             }
-            body.Add(new ThrowStatement(ArgumentExceptionCall(
-                UnknownPropertyMessage(propertyParam, store),
-                "property")));
-            nodes.Add(new IfStatement(
-                new Equal(entityParam, new Constant(QualifiedEntityName(store))),
-                new Block(body)));
+            body.Add(Cs.Throw(ArgumentExceptionCall(UnknownPropertyMessage(property, store), "property")));
+            nodes.Add(Cs.If(
+                Cs.Equal(entity, Cs.Str(store.QualifiedName)),
+                Cs.Block(body)));
         }
 
-        nodes.Add(new ThrowStatement(ArgumentExceptionCall(
-            UnknownEntityMessage(entityParam),
-            "entity")));
-        return new MethodDefinitionNode(
-            "Exists",
-            TypeReference.To(typeof(bool)),
-            Parameters: [entityParam, propertyParam, valueParam],
-            Body: new Block(nodes));
+        nodes.Add(Cs.Throw(ArgumentExceptionCall(UnknownEntityMessage(entity), "entity")));
+        return Cs.Method("Exists", Cs.Bool)
+            .With(entity, property, value)
+            .Body(Cs.Block(nodes));
     }
 
     /// <summary>
     /// Parses the port's canonical invariant text back to the column's CLR type for the typed EF comparison.
     /// The module side encodes the same types with the matching invariant format (#1337).
     /// </summary>
-    private static Node ParsedKey(StorageColumn column, Parameter valueParam) {
+    private static Expr ParsedKey(KeyColumnPlan column, Param value) {
         if (column.IsEnum) {
-            var enumType = new NamedTypeReference(column.ClrTypeName);
-            return new TypeCast(
-                new Invoke(new Member(new TypeReference("System.Enum"), "Parse"),
-                    new TypeOf(enumType), valueParam),
+            var enumType = Cs.NamedType(column.ClrTypeName);
+            return Cs.Cast(
+                Cs.Static(Cs.Type("System.Enum")).Call("Parse", Cs.TypeOf(enumType), value),
                 enumType);
         }
-        var invariant = new Member(new TypeReference("System.Globalization.CultureInfo"), "InvariantCulture");
-        Node Convert(string method) => new Invoke(
-            new Member(new TypeReference("System.Convert"), method), valueParam, invariant);
+        var invariant = Cs.Static(Cs.Type("System.Globalization.CultureInfo")).Member("InvariantCulture");
+        Expr Convert(string method) =>
+            Cs.Static(Cs.Type("System.Convert")).Call(method, value, invariant);
         return column.ClrTypeName switch {
             "int" => Convert("ToInt32"),
             "long" => Convert("ToInt64"),
@@ -179,84 +168,60 @@ public sealed partial class DbContextGenerator {
             "double" => Convert("ToDouble"),
             "float" => Convert("ToSingle"),
             "bool" => Convert("ToBoolean"),
-            "Guid" => new Invoke(new Member(new TypeReference("System.Guid"), "Parse"), valueParam),
-            "DateTime" => new Invoke(new Member(new TypeReference("System.DateTime"), "Parse"),
-                valueParam, invariant,
-                new Member(new TypeReference("System.Globalization.DateTimeStyles"), "RoundtripKind")),
-            "DateOnly" => new Invoke(new Member(new TypeReference("System.DateOnly"), "Parse"),
-                valueParam, invariant),
-            "TimeOnly" => new Invoke(new Member(new TypeReference("System.TimeOnly"), "Parse"),
-                valueParam, invariant),
-            "TimeSpan" => new Invoke(new Member(new TypeReference("System.TimeSpan"), "Parse"),
-                valueParam, invariant),
-            "byte[]" => new Invoke(
-                new Member(new TypeReference("System.Convert"), "FromBase64String"), valueParam),
-            _ => new Invoke(new Member(valueParam, "ToString")),
+            "Guid" => Cs.Static(Cs.Type("System.Guid")).Call("Parse", value),
+            "DateTime" => Cs.Static(Cs.Type("System.DateTime")).Call("Parse",
+                value, invariant,
+                Cs.Static(Cs.Type("System.Globalization.DateTimeStyles")).Member("RoundtripKind")),
+            "DateOnly" => Cs.Static(Cs.Type("System.DateOnly")).Call("Parse", value, invariant),
+            "TimeOnly" => Cs.Static(Cs.Type("System.TimeOnly")).Call("Parse", value, invariant),
+            "TimeSpan" => Cs.Static(Cs.Type("System.TimeSpan")).Call("Parse", value, invariant),
+            "byte[]" => Cs.Static(Cs.Type("System.Convert")).Call("FromBase64String", value),
+            _ => value.Member("ToString").Invoke(),
         };
     }
 
     private MethodDefinitionNode TryReserveMethod() {
-        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
-        var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
-        var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
-        return new MethodDefinitionNode(
-            "TryReserve",
-            TypeReference.To(typeof(bool)),
-            Parameters: [entityParam, propertyParam, valueParam],
-            Body: new Block([
-                new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
-                new IfStatement(
-                    new Invoke(new Member(new ThisReference(), "Exists"), entityParam, propertyParam, valueParam),
-                    new Block([new Return(new Constant(false))])),
-                new Return(new Invoke(
-                    new Member(new Member(new ThisReference(), "_reservedKeys"), "Add"),
-                    PendingKey(entityParam, propertyParam, valueParam)))
-            ]));
+        var entity = Cs.Param("entity", Cs.String);
+        var property = Cs.Param("property", Cs.String);
+        var value = Cs.Param("value", Cs.String);
+        return Cs.Method("TryReserve", Cs.Bool)
+            .With(entity, property, value)
+            .Body(Cs.Block(
+                Cs.Eval(Cs.This.Call("ValidateKey", entity, property)),
+                Cs.If(
+                    Cs.This.Call("Exists", entity, property, value),
+                    Cs.Block(Cs.Return(Cs.False))),
+                Cs.Return(Cs.This.Member("_reservedKeys").Call("Add", PendingKey(entity, property, value)))));
     }
 
     private MethodDefinitionNode RecordMethod() {
-        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
-        var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
-        var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
-        return new MethodDefinitionNode(
-            "Record",
-            new TypeReference("void"),
-            Parameters: [entityParam, propertyParam, valueParam],
-            Body: new Block([
-                new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
-                new Invoke(
-                    new Member(new Member(new ThisReference(), "_reservedKeys"), "Remove"),
-                    PendingKey(entityParam, propertyParam, valueParam))
-            ]));
+        var entity = Cs.Param("entity", Cs.String);
+        var property = Cs.Param("property", Cs.String);
+        var value = Cs.Param("value", Cs.String);
+        return Cs.Method("Record", Cs.Void)
+            .With(entity, property, value)
+            .Body(Cs.Block(
+                Cs.Eval(Cs.This.Call("ValidateKey", entity, property)),
+                Cs.Eval(Cs.This.Member("_reservedKeys").Call("Remove", PendingKey(entity, property, value)))));
     }
 
     private MethodDefinitionNode ReleaseMethod() {
-        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
-        var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
-        var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
-        return new MethodDefinitionNode(
-            "Release",
-            new TypeReference("void"),
-            Parameters: [entityParam, propertyParam, valueParam],
-            Body: new Block([
-                new Invoke(new Member(new ThisReference(), "ValidateKey"), entityParam, propertyParam),
-                new Invoke(
-                    new Member(new Member(new ThisReference(), "_reservedKeys"), "Remove"),
-                    PendingKey(entityParam, propertyParam, valueParam))
-            ]));
+        var entity = Cs.Param("entity", Cs.String);
+        var property = Cs.Param("property", Cs.String);
+        var value = Cs.Param("value", Cs.String);
+        return Cs.Method("Release", Cs.Void)
+            .With(entity, property, value)
+            .Body(Cs.Block(
+                Cs.Eval(Cs.This.Call("ValidateKey", entity, property)),
+                Cs.Eval(Cs.This.Member("_reservedKeys").Call("Remove", PendingKey(entity, property, value)))));
     }
 
     private MethodDefinitionNode ClearReservationsMethod() =>
-        new("ClearReservations",
-            new TypeReference("void"),
-            Body: new Block([
-                new Invoke(new Member(new Member(new ThisReference(), "_reservedKeys"), "Clear")),
-            ]),
-            AccessModifier: AccessModifier.Private);
+        Cs.Method("ClearReservations", Cs.Void)
+            .Body(Cs.Block(Cs.Eval(Cs.This.Member("_reservedKeys").Call("Clear"))))
+            .Private();
 
     // One encoding for the host and the simulator: the length-prefixed KeyCodec key.
-    private static Node PendingKey(Node entity, Node property, Node value) =>
-        new Invoke(
-            new Member(new NamedTypeReference("KeyCodec", "Poly.Runtime"), "Canonical"),
-            entity, property, value);
+    private static Expr PendingKey(Expr entity, Expr property, Expr value) =>
+        Cs.Call(Cs.Static(Cs.NamedType("KeyCodec", "Poly.Runtime")), "Canonical", entity, property, value);
 }

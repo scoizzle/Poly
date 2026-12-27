@@ -239,9 +239,10 @@ public sealed partial class DbContextGenerator {
             usings.Add("System");
             usings.Add("System.Collections.Generic");
             usings.Add("System.Linq");
+            var keyPlan = PlanKeys();
             fields.Insert(0, ReservedKeysField());
-            methods.Add(ValidateKeyMethod());
-            methods.Add(ExistsMethod());
+            methods.Add(ValidateKeyMethod(keyPlan));
+            methods.Add(ExistsMethod(keyPlan));
             methods.Add(TryReserveMethod());
             methods.Add(RecordMethod());
             methods.Add(ReleaseMethod());

@@ -372,7 +372,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         var outerBinders = props is EntityScope outer ? outer.Binders : new Dictionary<string, string>(StringComparer.Ordinal);
         var targetProps = new EntityScope(entity, outerBinders);
         if (hop is Comparison comparison) {
-            var rightProps = ChoosePathComparisonRightScope(context, targetProps, props, comparison.Right);
+            var rightProps = ChoosePathComparisonRightScope(context, targetProps, props, parameters, comparison.Right);
             CheckComparisonWithScopes(context, comparison, targetProps, rightProps, parameters, enumTypes,
                 leftScopePath: NavigationPathPrefix(navigation));
         }
@@ -395,14 +395,29 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
     }
 
     /// <summary>
-    /// The scope for the right operand of a path-prefix comparison: the related entity's scope
-    /// when it declares the referenced name (or a binder is in scope), else the enclosing scope.
+    /// The scope for the right operand of a path-prefix comparison: caller preference for an
+    /// unqualified property name the enclosing entity declares, or a parameter/binder-rooted path
+    /// (`entitlementRef tenant Id == Id` compares the target tenant to the caller's Id), falling back
+    /// to the related entity when the caller does not declare it (`document revision == Title` where
+    /// only the document has Title). A bare relationship-hop path a caller also declares stays on
+    /// the related entity first (ForeignRootedHopAgreeTests).
     /// </summary>
     private static Dictionary<string, string> ChoosePathComparisonRightScope(
         AnalysisContext context,
         Dictionary<string, string> targetProps,
         Dictionary<string, string> outerProps,
+        Dictionary<string, string>? parameters,
         DomainExpression expr) {
+        bool CallerDeclares(DomainExpression candidate) => candidate switch {
+            PropertyAccess pa => parameters?.ContainsKey(pa.Name) == true
+                || outerProps.ContainsKey(pa.Name)
+                || (outerProps is EntityScope outer && (outer.Binders.ContainsKey(pa.Name)
+                    || outer.TryGetPolicy(pa.Name, out _))),
+            RelationshipNavigation rn => parameters?.ContainsKey(rn.RelationshipName) == true
+                || (outerProps is EntityScope scope && scope.Binders.ContainsKey(rn.RelationshipName)),
+            Literal => false,
+            _ => candidate.Children.OfType<DomainExpression>().Any(CallerDeclares),
+        };
         bool TargetDeclares(DomainExpression candidate) => candidate switch {
             PropertyAccess pa => targetProps.ContainsKey(pa.Name)
                 || (targetProps is EntityScope scoped && (scoped.Binders.ContainsKey(pa.Name)
@@ -414,6 +429,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             Literal => false,
             _ => candidate.Children.OfType<DomainExpression>().Any(TargetDeclares),
         };
+        if (CallerDeclares(expr))
+            return outerProps;
         return TargetDeclares(expr) ? targetProps : outerProps;
     }
 

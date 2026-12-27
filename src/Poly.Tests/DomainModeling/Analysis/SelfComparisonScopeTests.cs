@@ -1,13 +1,18 @@
 using Poly.AbstractSyntax.Analysis;
+using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Lowering;
+using Poly.Extensions.CSharp;
 using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.DomainModeling.Analysis;
 
 /// <summary>
 /// DMSEM009 is scope-aware: a path-prefix comparison whose left leaf is reached through a navigation
-/// and whose right leaf belongs to the enclosing scope is not a self-comparison, even when both leaves
-/// print the same text. A real same-scope <c>Amount == Amount</c> still warns.
+/// resolves an unqualified right leaf in the caller scope when the caller declares it, so the two
+/// sides compare distinct properties even when both leaves print the same text. A real same-scope
+/// <c>Amount == Amount</c> or a path-prefix comparison whose right leaf really resolves to the same
+/// target property still warns.
 /// </summary>
 public sealed class SelfComparisonScopeTests {
     private static IReadOnlyList<Diagnostic> SelfComparisonWarnings(string dsl) {
@@ -56,6 +61,11 @@ public sealed class SelfComparisonScopeTests {
             """;
         var warnings = SelfComparisonWarnings(dsl);
         await Assert.That(warnings).IsEmpty();
+        var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
+        var source = new CSharpGenerator().Generate(
+            DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
+        await Assert.That(source).Contains("entitlementRef.Tenant.Id == this.Id");
+        await Assert.That(source).DoesNotContain("entitlementRef.Tenant.Id == entitlementRef.Tenant.Id");
     }
 
     [Test]
@@ -81,6 +91,28 @@ public sealed class SelfComparisonScopeTests {
             """;
         var warnings = SelfComparisonWarnings(dsl);
         await Assert.That(warnings).IsEmpty();
+        var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
+        var source = new CSharpGenerator().Generate(
+            DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
+        await Assert.That(source).Contains("runInstance.provenanceHash == this.provenanceHash");
+        await Assert.That(source).DoesNotContain("runInstance.provenanceHash == runInstance.provenanceHash");
+    }
+
+    [Test]
+    public async Task PathPrefixComparison_TargetOnlyName_StillReportsSelfComparison() {
+        const string dsl = """
+            domain Probe
+            Document: entity {
+              Title: Text
+            }
+            Item: entity {
+              document: Document optional
+              SameTitle: policy { document Title == Title }
+            }
+            """;
+        var warnings = SelfComparisonWarnings(dsl);
+        await Assert.That(warnings).HasSingleItem();
+        await Assert.That(warnings[0].Message).Contains("Title");
     }
 
     [Test]

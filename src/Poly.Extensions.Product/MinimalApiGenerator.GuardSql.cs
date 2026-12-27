@@ -733,7 +733,9 @@ public sealed partial class MinimalApiGenerator {
                 NavigationNameResolver: name => DomainTypeMapping.ToPascalCase(name),
                 IsCollectionNavigation: name => IsCollectionOf(entity, name),
                 PropertyTypeResolver: name => entity.Properties
-                    .FirstOrDefault(property => string.Equals(property.Name, name, StringComparison.Ordinal))?.Type.TypeName,
+                        .FirstOrDefault(property => string.Equals(property.Name, name, StringComparison.Ordinal))?.Type.TypeName
+                    ?? action.Parameters
+                        .FirstOrDefault(parameter => string.Equals(parameter.Name, name, StringComparison.Ordinal))?.Type.TypeName,
                 SourceEntityName: entity.Name,
                 Names: names);
             return new DomainExpressionLoweringPass(context).LowerExpression(expression, new ThisReference());

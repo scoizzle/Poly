@@ -21,7 +21,7 @@ internal class Fine
     {
         this.Amount = amount;
         this.Reason = reason;
-        this.DateIssued = dateIssued;
+        this.DateIssued = DateTimeInstant.ToUtc(dateIssued);
         this.Patron = patron;
         this.CurrentStage = FineStage.Unpaid;
     }

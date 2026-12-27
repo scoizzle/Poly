@@ -611,8 +611,13 @@ public sealed partial class DomainModuleLowering {
                 }
             case CreateSlotShape.Reference:
                 return new Assignment(new Member(new ThisReference(), ToPascalCase(slot.Name)), parameter);
-            default:
-                return new Assignment(new Member(new ThisReference(), slot.Name), parameter);
+            default: {
+                    // #1644: a DateTime assigned by the create factory is normalized to its UTC instant.
+                    var value = DateTimeNormalization.IsDateTimeType(slot.Type.TypeName)
+                        ? DateTimeNormalization.ToUtc(parameter)
+                        : (Node)parameter;
+                    return new Assignment(new Member(new ThisReference(), slot.Name), value);
+                }
         }
     }
 

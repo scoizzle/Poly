@@ -91,3 +91,25 @@ internal sealed class __OrderActionState_3
     public decimal F3 { get; private set; }
     public int F4 { get; private set; }
 }
+
+internal sealed class __OrderLineActionState
+{
+    internal __OrderLineActionState(StockItem? p0, __StockItemActionState p1)
+    {
+        this.T0 = p0;
+        this.S0 = p1;
+    }
+    public StockItem? T0 { get; private set; }
+    public __StockItemActionState S0 { get; private set; }
+}
+
+internal sealed class __OrderLineActionState_1
+{
+    internal __OrderLineActionState_1(StockItem? p0, __StockItemActionState_1 p1)
+    {
+        this.T0 = p0;
+        this.S0 = p1;
+    }
+    public StockItem? T0 { get; private set; }
+    public __StockItemActionState_1 S0 { get; private set; }
+}

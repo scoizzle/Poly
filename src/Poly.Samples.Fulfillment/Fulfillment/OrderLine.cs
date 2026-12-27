@@ -381,4 +381,38 @@ public class OrderLine
         }
         return DomainResult<OrderLine>.Success(__created);
     }
+    internal __OrderLineActionState CaptureActionState()
+    {
+        var __savedTarget0 = this.Item;
+        __StockItemActionState __savedTargetState0 = default(__StockItemActionState)!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        return new __OrderLineActionState(__savedTarget0, __savedTargetState0);
+    }
+    internal void RestoreActionState(__OrderLineActionState state)
+    {
+        if (state.T0 != null)
+        {
+            state.T0.RestoreActionState(state.S0);
+        }
+    }
+    internal __OrderLineActionState_1 CaptureActionState_1()
+    {
+        var __savedTarget0 = this.Item;
+        __StockItemActionState_1 __savedTargetState0 = default(__StockItemActionState_1)!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
+        }
+        return new __OrderLineActionState_1(__savedTarget0, __savedTargetState0);
+    }
+    internal void RestoreActionState_1(__OrderLineActionState_1 state)
+    {
+        if (state.T0 != null)
+        {
+            state.T0.RestoreActionState_1(state.S0);
+        }
+    }
 }

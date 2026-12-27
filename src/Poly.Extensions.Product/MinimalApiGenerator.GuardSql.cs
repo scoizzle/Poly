@@ -3,6 +3,7 @@ using Poly.AbstractSyntax.Nodes;
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Constraints;
 using Poly.DomainModeling.Ontology.Effects;
 using Poly.Extensions.Storage;
 
@@ -43,6 +44,11 @@ public sealed partial class MinimalApiGenerator {
                 parameterEntities[parameter.Name] = parameterEntity;
         }
         var parameterValues = BuildPolicyParameterValues(definition, parameterEntities);
+        var requiredEntityParameters = definition.Parameters
+            .Where(parameter => parameterEntities.ContainsKey(parameter.Name)
+                && !parameter.Constraints.Any(static c => c is OptionalConstraint))
+            .Select(parameter => parameter.Name)
+            .ToHashSet(StringComparer.Ordinal);
         var guards = new List<SqlGuardTerm>();
         var ignored = new HashSet<DomainExpression>(Poly.Interpretation.ReferenceEqualityComparer.Instance);
         var subject = new Variable("x");
@@ -53,7 +59,9 @@ public sealed partial class MinimalApiGenerator {
             // the entity method, whose loaded graph keeps them.
             var predicate = TryTranslatePolicyPredicate(entity, subject, policy.Expression, parameterValues, parameterEntities,
                 allowArithmetic: false);
-            if (predicate is null)
+            // A required entity parameter can be null at a direct handler call; the entity method answers
+            // Required before any guard, so this guard stays with that method rather than the SQL predicate.
+            if (predicate is null || ReferencesEntityParameter(predicate, requiredEntityParameters))
                 break;
             var (failureKind, message, elementPath, guard) = GuardFailure(definition, entity, policy);
             var collections = RootCollectionReferences(entity, policy.Expression);
@@ -64,6 +72,15 @@ public sealed partial class MinimalApiGenerator {
         if (ignored.Count == 0)
             return null;
         return new SafeActionGuards(definition, guards, ignored, parameterEntities, parameterValues);
+    }
+
+    private static bool ReferencesEntityParameter(Node predicate, IReadOnlySet<string> parameterNames) {
+        if (predicate is Variable variable && parameterNames.Contains(variable.Name))
+            return true;
+        foreach (var child in predicate.Children)
+            if (ReferencesEntityParameter(child, parameterNames))
+                return true;
+        return false;
     }
 
     private static (string FailureKind, string Message, string ElementPath, string Guard) GuardFailure(

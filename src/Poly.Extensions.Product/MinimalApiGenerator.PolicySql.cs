@@ -114,6 +114,11 @@ public sealed partial class MinimalApiGenerator {
             expression,
             new Constant(BinaryCollationName!));
 
+    private Node SqlDataLength(Node expression) =>
+        new Invoke(
+            new Member(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Functions"), "DataLength"),
+            expression);
+
     private sealed class PolicySqlTranslator {
         private readonly MinimalApiGenerator _gen;
         private readonly string _rootEntityName;
@@ -438,7 +443,7 @@ public sealed partial class MinimalApiGenerator {
                 _ => ClrTypeNode("object"),
             };
             var nullableType = new OptionalTypeReference(inner);
-            var conditional = new Conditional(guard, new Default(nullableType), value.Node);
+            var conditional = new Conditional(guard, value.Node, new Default(nullableType));
             return value with { Node = conditional, Nullable = true };
         }
 
@@ -568,9 +573,12 @@ public sealed partial class MinimalApiGenerator {
                     || right.Kind is SqlValueKind.String or SqlValueKind.Boolean or SqlValueKind.Enum
                     or SqlValueKind.Entity or SqlValueKind.Other)
                     throw new SqlPolicyRefusal("Ordering comparison on a non-ordered value cannot promise ordinal parity.");
-                if (left.Kind == SqlValueKind.DateTime || right.Kind == SqlValueKind.DateTime) {
-                    // Temporal ordering shares the provider's DateTime representation; still require both ordered.
-                }
+            }
+            if ((left.Kind == SqlValueKind.DateTime || right.Kind == SqlValueKind.DateTime)
+                && (DependsOnActionParameter(left.Node) || DependsOnActionParameter(right.Node))) {
+                // The entity method normalizes every DateTime operand through DateTimeInstant.ToUtc; a query
+                // parameter keeps its caller's Kind in SQL, so the guard falls back to the in-memory method.
+                throw new SqlPolicyRefusal("DateTime comparison with an action parameter cannot promise instant parity in SQL.");
             }
 
             var l = left.Node;
@@ -585,15 +593,28 @@ public sealed partial class MinimalApiGenerator {
                 }
             }
 
-            Node BaseCompare() => kind switch {
-                ComparisonKind.Equal => new Equal(l, r),
-                ComparisonKind.NotEqual => new NotEqual(l, r),
-                ComparisonKind.LessThan => new LessThan(l, r),
-                ComparisonKind.LessThanOrEqual => new LessThanOrEqual(l, r),
-                ComparisonKind.GreaterThan => new GreaterThan(l, r),
-                ComparisonKind.GreaterThanOrEqual => new GreaterThanOrEqual(l, r),
-                _ => throw new SqlPolicyRefusal($"Comparison kind '{kind}' is not supported."),
-            };
+            Node BaseCompare() {
+                if (kind is ComparisonKind.Equal or ComparisonKind.NotEqual
+                    && left.Kind == SqlValueKind.String && right.Kind == SqlValueKind.String
+                    && _gen._vendor == "sqlserver") {
+                    // SQL Server '=' pads trailing spaces under every collation; ordinal C# does not.
+                    // Equal lengths together with the binary collation compare the full strings exactly.
+                    Node compare = kind == ComparisonKind.Equal ? new Equal(l, r) : new NotEqual(l, r);
+                    var sameLength = new Equal(_gen.SqlDataLength(left.Node), _gen.SqlDataLength(right.Node));
+                    return kind == ComparisonKind.Equal
+                        ? new SN.And(compare, sameLength)
+                        : new SN.Or(compare, new SN.Not(sameLength));
+                }
+                return kind switch {
+                    ComparisonKind.Equal => new Equal(l, r),
+                    ComparisonKind.NotEqual => new NotEqual(l, r),
+                    ComparisonKind.LessThan => new LessThan(l, r),
+                    ComparisonKind.LessThanOrEqual => new LessThanOrEqual(l, r),
+                    ComparisonKind.GreaterThan => new GreaterThan(l, r),
+                    ComparisonKind.GreaterThanOrEqual => new GreaterThanOrEqual(l, r),
+                    _ => throw new SqlPolicyRefusal($"Comparison kind '{kind}' is not supported."),
+                };
+            }
 
             if (kind == ComparisonKind.Equal) {
                 if (left.Nullable && right.Nullable) {
@@ -777,14 +798,26 @@ public sealed partial class MinimalApiGenerator {
             var value = Translate(argument, entityName, subject);
             if (value.Kind != SqlValueKind.String)
                 throw new SqlPolicyRefusal("Length expects a string.");
+            if (!value.Nullable && value.Node is Constant { Value: string literal })
+                return new SqlValue(new Constant((long)literal.Length), SqlValueKind.Integer, false, null, null, "long");
             Node text = value.Nullable ? new Coalesce(value.Node, new Constant("")) : value.Node;
             if (_gen._vendor == "sqlserver") {
-                var dataLength = new Invoke(
-                    new Member(new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Functions"), "DataLength"),
-                    text);
-                return new SqlValue(new SN.Divide(dataLength, new Constant(2)), SqlValueKind.Integer, false, null, null, "long");
+                return new SqlValue(new SN.Divide(_gen.SqlDataLength(text), new Constant(2)), SqlValueKind.Integer, false, null, null, "long");
+            }
+            if (_gen._vendor == "sqlite") {
+                // SQLite length() counts code points and stops at NUL; C# string.Length counts UTF-16 code units.
+                throw new SqlPolicyRefusal("SQLite length() does not match UTF-16 code-unit string.Length.");
             }
             return new SqlValue(new Member(text, "Length"), SqlValueKind.Integer, false, null, null, "long");
+        }
+
+        private bool DependsOnActionParameter(Node node) {
+            if (node is Variable variable && _parameters.ContainsKey(variable.Name))
+                return true;
+            foreach (var child in node.Children)
+                if (DependsOnActionParameter(child))
+                    return true;
+            return false;
         }
     }
 

@@ -1,4 +1,7 @@
 using Poly.Compilation;
+using Poly.DomainModeling;
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Ontology;
 using Poly.Extensions.Product;
 using Poly.Tests.TestHelpers;
 
@@ -60,9 +63,11 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(admit).Contains("Status != null");
         await Assert.That(admit).Contains("Latin1_General_100_BIN2");
         await Assert.That(admit).Contains("MissingTarget");
+        await Assert.That(admit).Contains("EF.Functions.DataLength(x.Status) == Microsoft.EntityFrameworkCore.EF.Functions.DataLength(\"OPEN\")");
         var notOpen = MethodSource(handlers, "StatusNotOpenAsync(string id", "\n    }\n");
         await Assert.That(notOpen).Contains("Status == null ||");
         await Assert.That(notOpen).Contains("Latin1_General_100_BIN2");
+        await Assert.That(notOpen).Contains("EF.Functions.DataLength(x.Status) != Microsoft.EntityFrameworkCore.EF.Functions.DataLength(\"OPEN\")");
         var notBlank = MethodSource(handlers, "NotBlankAsync(string id", "\n    }\n");
         await Assert.That(notBlank).Contains("EF.Functions.DataLength");
         await Assert.That(notBlank).Contains("/ 2");
@@ -77,6 +82,10 @@ public partial class MinimalApiGeneratorTests {
         var handlers = result.Files!.Single(f => f.FileName == "ParitySqlHandlers.cs").Source;
         await Assert.That(handlers).Contains("EF.Functions.Collate(x.Status, \"BINARY\")");
         await Assert.That(handlers).DoesNotContain("Latin1_General_100_BIN2");
+        await Assert.That(handlers).DoesNotContain("x.Status.Length");
+        var notBlankSqlite = MethodSource(handlers, "NotBlankAsync(string id", "\n    }\n");
+        await Assert.That(notBlankSqlite).DoesNotContain("Select(x => (bool?)");
+        await Assert.That(notBlankSqlite).Contains("entity.NotBlank()");
 
         var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
         await Assert.That(program).Contains("class RecordReadDto");
@@ -101,6 +110,44 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(outcomes[^1].FailurePath).IsEqualTo("Ledger.AddEntry");
         await Assert.That(outcomes[^1].FailureGuard).IsEqualTo("none entries where code is codeText");
         await Assert.That(outcomes[^1].Message).IsEqualTo("'AddEntry' blocked by guard 'none entries where code is codeText'.");
+    }
+
+    [Test]
+    public async Task ReadDto_OmitsNonPublicProperty_AndPreservesPublicOrdering() {
+        var domain = ParseDomain("""
+            domain Shop
+            public entity Order key(Id) {
+              Id: Text unique prefixed("ord_")
+              Label: Text default("")
+            }
+            """);
+        var analysis = TestCatalogs.Analyze(domain);
+        var order = domain.Types.OfType<Entity>().Single(entity => entity.Name == "Order");
+        var money = new Poly.DomainModeling.Ontology.ValueType("Money", [
+            new Property("Amount", new DomainTypeReference("Number"), []),
+        ], []);
+        var withPrice = order with {
+            Id = order.Id,
+            Properties = [.. order.Properties, new Property("Price", new DomainTypeReference("Money"), [])],
+        };
+        var modified = domain with {
+            Id = domain.Id,
+            Types = [.. domain.Types.Select(type => ReferenceEquals(type, order) ? withPrice : type), money],
+        };
+        RuntimeAnalysisCache.Bind(modified, RuntimeAnalysisCache.Session(domain), analysis);
+        var storage = analysis.GetMetadata<Poly.Extensions.Storage.StorageMappingMetadata>(domain)!.Storage;
+        var behavior = BehaviorMetadata.From(domain, analysis);
+        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
+        var generator = new MinimalApiGenerator(modified, analysis, storage, behavior, aggregate);
+        var unit = generator.GenerateCompilationUnit("TDbCtx");
+        var dto = unit.FindType("OrderReadDto");
+        await Assert.That(dto).IsNotNull();
+        await Assert.That(dto!.FindProperty("Price")).IsNull();
+        var names = dto.Properties!.Select(property => property.Name).ToList();
+        await Assert.That(string.Join(",", names)).IsEqualTo("Id,Label");
+        var program = unit.Render();
+        await Assert.That(program).Contains("new OrderReadDto(__row.Id, __row.Label)");
+        await Assert.That(program).DoesNotContain("__row.Price");
     }
 
     [Test]

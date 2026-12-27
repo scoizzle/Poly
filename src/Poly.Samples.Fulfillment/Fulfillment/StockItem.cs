@@ -30,6 +30,28 @@ public class StockItem
     public StockItemStage CurrentStage { get; private set; }
     internal DomainResult Reserve(long quantity)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReserve(quantity);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReserve(long quantity)
+    {
         if (this.CurrentStage != StockItemStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Active' on entity 'StockItem'.", "StockItem.Reserve", "Active"));
@@ -79,6 +101,28 @@ public class StockItem
     }
     internal DomainResult Release(long quantity)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRelease(quantity);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfRelease(long quantity)
+    {
         if (this.CurrentStage != StockItemStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Active' on entity 'StockItem'.", "StockItem.Release", "Active"));
@@ -127,6 +171,28 @@ public class StockItem
         return DomainResult.Success();
     }
     internal DomainResult Withdraw(long quantity)
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfWithdraw(quantity);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfWithdraw(long quantity)
     {
         if (this.CurrentStage != StockItemStage.Active)
         {
@@ -227,5 +293,26 @@ public class StockItem
             }
         }
         return DomainResult<StockItem>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[6];
+        __capturedSlots[0] = this.Sku;
+        __capturedSlots[1] = this.UnitPrice;
+        __capturedSlots[2] = this.Available;
+        __capturedSlots[3] = this.Reserved;
+        __capturedSlots[4] = this.ReorderPoint;
+        __capturedSlots[5] = this.CurrentStage;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Sku = (string)__savedSlots[0]!;
+        this.UnitPrice = (decimal)__savedSlots[1]!;
+        this.Available = (long)__savedSlots[2]!;
+        this.Reserved = (long)__savedSlots[3]!;
+        this.ReorderPoint = (long)__savedSlots[4]!;
+        this.CurrentStage = (StockItemStage)__savedSlots[5]!;
     }
 }

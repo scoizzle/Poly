@@ -52,11 +52,11 @@ public class SupportUnitTests {
     }
 
     [Test]
-    public async Task PrintedSupport_DeclaresOnlyTheExistsStoragePort() {
+    public async Task PrintedSupport_DeclaresStoragePortExistsAndExistsKey() {
         var port = PrintedSupport.Type(SupportSides.SupportAssembly, "IStoragePort");
 
         await Assert.That(port.FullName).IsEqualTo("Poly.Runtime.IStoragePort");
-        await Assert.That(port.GetMethods().Select(m => m.Name).ToArray()).IsEquivalentTo(["Exists"]);
+        await Assert.That(port.GetMethods().Select(m => m.Name).ToArray()).IsEquivalentTo(["Exists", "ExistsKey"]);
         await Assert.That(SupportSides.SupportAssembly.GetType("Poly.Runtime.InMemoryStoragePort")).IsNull();
     }
 

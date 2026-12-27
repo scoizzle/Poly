@@ -5307,3 +5307,6 @@ static Poly.DomainModeling.Ontology.Contract.ContractValueShape.Members(Poly.Dom
 static Poly.DomainModeling.Ontology.Contract.ContractValueShape.Members(Poly.DomainModeling.Ontology.ValueType! valueType, System.Func<string!, bool>! isEnum) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractValueMember!>!
 static Poly.DomainModeling.Ontology.Contract.ContractValueShape.PropertyName(string! domainName) -> string!
 static Poly.DomainModeling.Ontology.StructuralExpressionPrinter.PrintExpression(Poly.DomainModeling.Ontology.DomainExpression! expression) -> string!
+
+Poly.DomainModeling.Lowering.ValuePayloadGuardWriter
+static Poly.DomainModeling.Lowering.ValuePayloadGuardWriter.Guards(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.AbstractSyntax.Node! actionResultType) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!

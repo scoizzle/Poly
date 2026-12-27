@@ -38,6 +38,14 @@ internal class Patron
         this.CurrentBorrowCount = currentBorrowCount;
         this.OutstandingFines = outstandingFines;
         this.CurrentStage = PatronStage.Active;
+        if (this.Status == PatronStatus.Suspended)
+        {
+            this.CurrentStage = PatronStage.Suspended;
+        }
+        if (this.Status == PatronStatus.Closed)
+        {
+            this.CurrentStage = PatronStage.Closed;
+        }
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
@@ -94,6 +102,38 @@ internal class Patron
     }
     internal DomainResult<Loan> CheckOut(Book book)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = book;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCheckOut(book);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Loan> __BodyOfCheckOut(Book book)
+    {
         if (this.CurrentStage != PatronStage.Active)
         {
             return DomainResult<Loan>.Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"));
@@ -133,6 +173,28 @@ internal class Patron
     }
     internal DomainResult Suspend()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfSuspend();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfSuspend()
+    {
         if (this.CurrentStage != PatronStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Suspend' requires stage 'Active' on entity 'Patron'.", "Patron.Suspend", "Active"));
@@ -145,6 +207,28 @@ internal class Patron
     }
     internal DomainResult CloseAccount()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCloseAccount();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfCloseAccount()
+    {
         if (this.CurrentStage != PatronStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CloseAccount' requires stage 'Active' on entity 'Patron'.", "Patron.CloseAccount", "Active"));
@@ -154,6 +238,28 @@ internal class Patron
         return DomainResult.Success();
     }
     internal DomainResult Reinstate()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReinstate();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReinstate()
     {
         if (this.CurrentStage != PatronStage.Suspended)
         {
@@ -265,6 +371,43 @@ internal class Patron
         }
         var __created = new Patron(__name, __email, __memberSince, __status, __maxItems, __currentBorrowCount, __outstandingFines);
         return DomainResult<Patron>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[10];
+        __capturedSlots[0] = this.Name;
+        __capturedSlots[1] = this.Email;
+        __capturedSlots[2] = this.MemberSince;
+        __capturedSlots[3] = this.Status;
+        __capturedSlots[4] = this.MaxItems;
+        __capturedSlots[5] = this.CurrentBorrowCount;
+        __capturedSlots[6] = this.OutstandingFines;
+        __capturedSlots[7] = this.CurrentStage;
+        __capturedSlots[8] = this._loans.Count;
+        __capturedSlots[9] = this._fines.Count;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Name = (string)__savedSlots[0]!;
+        this.Email = (string)__savedSlots[1]!;
+        this.MemberSince = (DateOnly)__savedSlots[2]!;
+        this.Status = (PatronStatus)__savedSlots[3]!;
+        this.MaxItems = (long)__savedSlots[4]!;
+        this.CurrentBorrowCount = (long)__savedSlots[5]!;
+        this.OutstandingFines = (long)__savedSlots[6]!;
+        this.CurrentStage = (PatronStage)__savedSlots[7]!;
+        int __savedCount8 = (int)__savedSlots[8]!;
+        while (this._loans.Count > __savedCount8)
+        {
+            this._loans.RemoveAt(this._loans.Count - 1);
+        }
+        int __savedCount9 = (int)__savedSlots[9]!;
+        while (this._fines.Count > __savedCount9)
+        {
+            this._fines.RemoveAt(this._fines.Count - 1);
+        }
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Library.Patron", "Email", email);
 }

@@ -69,6 +69,28 @@ internal class Reservation
     }
     internal DomainResult Confirm()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfConfirm();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfConfirm()
+    {
         if (this.CurrentStage != ReservationStage.Requested)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'Reservation'.", "Reservation.Confirm", "Requested"));
@@ -90,6 +112,38 @@ internal class Reservation
     }
     internal DomainResult Cancel()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Room;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCancel();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfCancel()
+    {
         if (this.CurrentStage == ReservationStage.Requested || this.CurrentStage == ReservationStage.Confirmed)
         {
             this.CurrentStage = ReservationStage.Cancelled;
@@ -103,6 +157,38 @@ internal class Reservation
         return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'Reservation'.", "Reservation.Cancel"));
     }
     internal DomainResult CheckIn()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Room;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCheckIn();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfCheckIn()
     {
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
@@ -133,6 +219,38 @@ internal class Reservation
     }
     internal DomainResult MarkNoShow()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Room;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfMarkNoShow();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfMarkNoShow()
+    {
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkNoShow' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.MarkNoShow", "Confirmed"));
@@ -146,6 +264,38 @@ internal class Reservation
         return DomainResult.Success();
     }
     internal DomainResult PostStayCharge()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Folio;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfPostStayCharge();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfPostStayCharge()
     {
         if (this.CurrentStage != ReservationStage.InHouse)
         {
@@ -169,6 +319,48 @@ internal class Reservation
         return DomainResult.Success();
     }
     internal DomainResult CheckOut()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Room;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __savedTarget1 = this.Guest;
+        object __savedTargetState1 = null!;
+        if (__savedTarget1 != null)
+        {
+            __savedTargetState1 = __savedTarget1.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCheckOut();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                if (__savedTarget1 != null)
+                {
+                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfCheckOut()
     {
         if (this.CurrentStage != ReservationStage.InHouse)
         {
@@ -363,5 +555,36 @@ internal class Reservation
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[11];
+        __capturedSlots[0] = this.PartySize;
+        __capturedSlots[1] = this.Nights;
+        __capturedSlots[2] = this.NightlyRate;
+        __capturedSlots[3] = this.MaxOccupancy;
+        __capturedSlots[4] = this.CheckInDate;
+        __capturedSlots[5] = this.CheckOutDate;
+        __capturedSlots[6] = this.Folio;
+        __capturedSlots[7] = this.Guest;
+        __capturedSlots[8] = this.Room;
+        __capturedSlots[9] = this.CurrentStage;
+        __capturedSlots[10] = this._notifyDepth;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.PartySize = (long)__savedSlots[0]!;
+        this.Nights = (long)__savedSlots[1]!;
+        this.NightlyRate = (decimal)__savedSlots[2]!;
+        this.MaxOccupancy = (long)__savedSlots[3]!;
+        this.CheckInDate = (DateOnly)__savedSlots[4]!;
+        this.CheckOutDate = (DateOnly)__savedSlots[5]!;
+        this.Folio = (Hotel.Folio?)__savedSlots[6];
+        this.Guest = (Hotel.Guest)__savedSlots[7]!;
+        this.Room = (Hotel.Room)__savedSlots[8]!;
+        this.CurrentStage = (ReservationStage)__savedSlots[9]!;
+        this._notifyDepth = (int)__savedSlots[10]!;
     }
 }

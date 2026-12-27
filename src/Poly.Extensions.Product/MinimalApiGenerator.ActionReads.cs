@@ -126,9 +126,15 @@ public sealed partial class MinimalApiGenerator {
                         _ignoringGuardTerms = false;
                     }
                     ScanEffects(entity, action.Effects, ctx);
-                    foreach (var stage in entity.Stages)
-                        foreach (var policy in stage.Policies)
-                            ScanPolicyExpression(entity, policy, ctx);
+                    _ignoringGuardTerms = _ignoredGuardNodes is { Count: > 0 };
+                    try {
+                        foreach (var stage in entity.Stages)
+                            foreach (var policy in stage.Policies)
+                                ScanPolicyExpression(entity, policy, ctx);
+                    }
+                    finally {
+                        _ignoringGuardTerms = false;
+                    }
                 }
                 finally {
                     foreach (var name in parameterRoots.Keys)

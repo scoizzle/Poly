@@ -24,6 +24,38 @@ internal class Doctor
     }
     internal DomainResult StartShift()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Schedule;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfStartShift();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfStartShift()
+    {
         if (this.Schedule == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'StartShift' requires a linked 'schedule' on entity 'Doctor'.", "Doctor.schedule"));
@@ -70,6 +102,21 @@ internal class Doctor
         }
         var __created = new Doctor(__name, __licenseNo, __schedule);
         return DomainResult<Doctor>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[3];
+        __capturedSlots[0] = this.Name;
+        __capturedSlots[1] = this.LicenseNo;
+        __capturedSlots[2] = this.Schedule;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Name = (string)__savedSlots[0]!;
+        this.LicenseNo = (string)__savedSlots[1]!;
+        this.Schedule = (Clinic.Schedule)__savedSlots[2]!;
     }
     public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => db.Exists("Clinic.Doctor", "LicenseNo", licenseNo);
 }

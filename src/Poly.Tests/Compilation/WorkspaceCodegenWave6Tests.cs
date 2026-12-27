@@ -215,6 +215,12 @@ public sealed class WorkspaceCodegenWave6Tests {
             namespace Wave6Probe;
             public static class Probe
             {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
                 private static string ExpectFailure<T>(DomainResult<T> result, string policy)
                 {
                     if (result.IsSuccess)
@@ -226,43 +232,44 @@ public sealed class WorkspaceCodegenWave6Tests {
 
                 public static string Run()
                 {
+                    var port = new Port();
                     var sha40 = new string('a', 40);
                     var sha41 = new string('a', 41);
-                    var valid = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40);
+                    var valid = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, db: port);
                     if (!valid.IsSuccess)
                         return "valid RuleSet rejected: " + valid.ErrorMessage;
 
-                    var lineFailure = RuleSet.Create(startLine: 5L, endLine: 1L, sha: sha40);
+                    var lineFailure = RuleSet.Create(startLine: 5L, endLine: 1L, sha: sha40, db: port);
                     var e1 = ExpectFailure(lineFailure, "LinesOrdered");
                     if (e1.Length > 0) return "lines: " + e1;
 
-                    var shaFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha41);
+                    var shaFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha41, db: port);
                     var e2 = ExpectFailure(shaFailure, "ShaLength");
                     if (e2.Length > 0) return "sha: " + e2;
 
-                    var implicationFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true);
+                    var implicationFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true, db: port);
                     var e3 = ExpectFailure(implicationFailure, "FlagImpliesValue");
                     if (e3.Length > 0) return "implication: " + e3;
 
-                    var implicationOk = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true, value: "x");
+                    var implicationOk = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, flag: true, value: "x", db: port);
                     if (!implicationOk.IsSuccess)
                         return "valid flag/value rejected: " + implicationOk.ErrorMessage;
 
-                    var pairFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, mode: Mode.Beta);
+                    var pairFailure = RuleSet.Create(startLine: 1L, endLine: 2L, sha: sha40, mode: Mode.Beta, db: port);
                     var e4 = ExpectFailure(pairFailure, "Pair");
                     if (e4.Length > 0) return "pair: " + e4;
 
-                    var bundle = Bundle.Create(id: "b1");
+                    var bundle = Bundle.Create(id: "b1", db: port);
                     if (!bundle.IsSuccess)
                         return "bundle create failed: " + bundle.ErrorMessage;
-                    var goodItem = bundle.Value.AddItem(1L, 2L, sha40);
+                    var goodItem = bundle.Value.AddItem(1L, 2L, sha40, db: port);
                     if (!goodItem.IsSuccess)
                         return "predicate wrongly blocked action create: " + goodItem.ErrorMessage;
-                    var badItem = bundle.Value.AddItem(5L, 1L, sha40);
+                    var badItem = bundle.Value.AddItem(5L, 1L, sha40, db: port);
                     if (badItem.IsSuccess || badItem.Error?.Kind != DomainFailureKind.Policy
                         || badItem.Error.Guard != "LinesOrdered")
                         return $"action create policy failure wrong: {badItem.Error?.Kind}/{badItem.Error?.Guard}";
-                    var badSha = bundle.Value.AddItem(1L, 2L, sha41);
+                    var badSha = bundle.Value.AddItem(1L, 2L, sha41, db: port);
                     if (badSha.IsSuccess || badSha.Error?.Kind != DomainFailureKind.Policy
                         || badSha.Error.Guard != "ShaLength")
                         return $"action create sha failure wrong: {badSha.Error?.Kind}/{badSha.Error?.Guard}";
@@ -322,6 +329,7 @@ public sealed class WorkspaceCodegenWave6Tests {
                         // stores the key; later probes for the same value collide.
                         return !_taken.Add((entity, property, value));
                     }
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
                 }
 
                 public static string Run()
@@ -515,11 +523,18 @@ public sealed class WorkspaceCodegenWave6ContractTests {
             namespace Wave6Probe;
             public static class Probe
             {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
                 public static string Run()
                 {
+                    var port = new Port();
                     var entities = typeof(Probe).Assembly.GetTypes()
                         .Where(type => type.IsClass && !type.IsAbstract && !type.Name.EndsWith("Actions", StringComparison.Ordinal)
                             && !type.Name.EndsWith("Queries", StringComparison.Ordinal) && !type.Name.EndsWith("Handlers", StringComparison.Ordinal)
@@ -544,12 +559,12 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                     if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired operation port did not fail closed";
 
-                    var proposed = Must(Proposal.Create(id: "p1"));
+                    var proposed = Must(Proposal.Create(id: "p1", db: port));
                     var unwiredEvent = proposed.Accept(new AcceptedPayload { Id = "p1" }, null);
                     if (unwiredEvent.IsSuccess || unwiredEvent.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired event handler did not fail closed";
 
-                    var entitlement = Must(Entitlement.Create(id: "e1", limit: 4, used: 1));
+                    var entitlement = Must(Entitlement.Create(id: "e1", limit: 4, used: 1, db: port));
                     var allowed = quota.DelegateUsage(2, new BillingOperationsAdapter(entitlement));
                     if (!allowed.IsSuccess)
                         return $"threaded operation port failed: {allowed.ErrorMessage}";

@@ -95,8 +95,13 @@ public sealed class StorageAnalyzer {
         foreach (var entity in _entities)
             storageEntities.Add(BuildStorageEntity(entity, aggLookup, topology, foreignKeyProofs));
 
+        var scopedUniqueIndexes = DeriveScopedUniqueIndexes(storageEntities);
+
         var rels = _relationships.Select(r => new StorageRelationship(r)).ToList();
-        return new StorageModel(_domain.Name, storageEntities, rels) { Dialect = _dialect };
+        return new StorageModel(_domain.Name, storageEntities, rels) {
+            Dialect = _dialect,
+            ScopedUniqueIndexes = scopedUniqueIndexes,
+        };
     }
 
     private sealed record ForeignKeyProof(string ForeignKeyPropertyName, string PrincipalKeyPropertyName);
@@ -462,6 +467,7 @@ public sealed class StorageAnalyzer {
             conv.Validate(storageEntity);
 
         // The vendor pack answers whether its dialect can index each final unique column.
+        var rejected = new HashSet<string>(StringComparer.Ordinal);
         foreach (var col in storageEntity.Columns) {
             if (!col.IsUnique || _conventions.All(conv => conv.IsUniqueKeyIndexable(col)))
                 continue;
@@ -471,9 +477,490 @@ public sealed class StorageAnalyzer {
                 : $"Column '{entity.Name}.{col.Name}' is unique but its {col.ColumnType} column "
                     + "cannot be a unique index key on this provider.";
             ReportColumnError(col.Source, message, StorageDiagnosticCodes.UnindexableUnique);
+            rejected.Add(col.Name);
+        }
+
+        // A declared key(...) is the entity's identity invariant, so each of its final columns must
+        // be indexable on the provider too (#1625). A single-column key over an already-unique
+        // column was checked above; never report the same column twice.
+        if (storageEntity.KeyIndex is { } keyIndex) {
+            foreach (var keyColumn in keyIndex.Columns) {
+                var col = storageEntity.Columns.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, keyColumn.Name, StringComparison.Ordinal))
+                    ?? keyColumn;
+                // Vendor conventions answer "can this column be a unique index key?"; their predicate
+                // reads IsUnique only to skip columns nothing asked about, so probe a key column that
+                // is not itself declared `unique` as an index key.
+                var probe = col.IsUnique
+                    ? col
+                    : new StorageColumn(col.Source, col.ColumnType, col.ClrTypeName, col.IsEnum,
+                        col.IsRequired, col.HasDefault, isUnique: true, col.MaxLength, col.ColumnName,
+                        col.VerifiedRange, col.IsRangeVerified, col.IsColumnTypeDeclared);
+                if (rejected.Contains(col.Name)
+                    || _conventions.All(conv => conv.IsUniqueKeyIndexable(probe)))
+                    continue;
+                var message = col.DomainType is "Text" or "String"
+                    ? $"Column '{entity.Name}.{col.Name}' is part of the declared key but has no length: a {col.ColumnType} column "
+                        + "cannot be a unique index key on this provider. Give the property a length, for example length(1, 255)."
+                    : $"Column '{entity.Name}.{col.Name}' is part of the declared key but its {col.ColumnType} column "
+                        + "cannot be a unique index key on this provider.";
+                ReportColumnError(col.Source, message, StorageDiagnosticCodes.UnindexableUnique);
+                rejected.Add(col.Name);
+            }
         }
 
         return storageEntity;
+    }
+
+    /// <summary>
+    /// Scoped uniqueness guards (#1626) derive one composite unique index over the child key
+    /// columns and the owning foreign-key column(s). The fact is derived here once and published
+    /// on <see cref="StorageModel"/> so every consumer agrees. A derived index is emitted only
+    /// when every write path that can insert or rewrite the child's key/FK is provably covered by
+    /// the same guard+initializer pairing and the provider can index every column of it; otherwise
+    /// the guard stays on loaded data and parent optimistic concurrency.
+    /// </summary>
+    private IReadOnlyList<ScopedUniqueIndex> DeriveScopedUniqueIndexes(IReadOnlyList<StorageEntity> storageEntities) {
+        var stores = storageEntities.ToDictionary(store => store.Name, StringComparer.Ordinal);
+        var result = new List<ScopedUniqueIndex>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var parent in _entities) {
+            if (!stores.TryGetValue(parent.Name, out var parentStore))
+                continue;
+            foreach (var (action, stageName) in ActionsOf(parent)) {
+                var created = new HashSet<string>(StringComparer.Ordinal);
+                CollectCreatedCollections(action.Effects, created);
+                if (created.Count == 0)
+                    continue;
+                var policies = ApplicablePolicies(parent, action, stageName);
+                foreach (var policy in policies) {
+                    foreach (var none in NoneExpressionsOf(parent, policy.Expression, new HashSet<string>(StringComparer.Ordinal))) {
+                        if (!created.Contains(none.RelationshipName))
+                            continue;
+                        var navigation = parent.Navigations.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Name, none.RelationshipName, StringComparison.Ordinal)
+                            && candidate.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany);
+                        if (navigation is null || navigation.Cardinality != RelationshipCardinality.OneToMany)
+                            continue;
+                        var storageNavigation = parentStore.CollectionNavigations.FirstOrDefault(candidate =>
+                            string.Equals(candidate.Source.Name, none.RelationshipName, StringComparison.Ordinal));
+                        if (storageNavigation is null
+                            || !_entityLookup.TryGetValue(navigation.Target.TypeName, out var child)
+                            || !stores.TryGetValue(child.Name, out var childStore))
+                            continue;
+                        var keyBindings = ChildKeyBindings(child, none.Body);
+                        if (keyBindings is null || keyBindings.Count == 0)
+                            continue;
+                        if (!AllWritePathsCovered(parent, child, none.RelationshipName, keyBindings))
+                            continue;
+                        var keyProperties = keyBindings.Select(binding => binding.Property).ToList();
+                        var keyColumns = new List<StorageColumn>(keyProperties.Count);
+                        var valid = true;
+                        foreach (var propertyName in keyProperties) {
+                            var column = childStore.Columns.FirstOrDefault(candidate =>
+                                string.Equals(candidate.Name, propertyName, StringComparison.OrdinalIgnoreCase));
+                            if (column is null || !column.IsRequired) {
+                                valid = false;
+                                break;
+                            }
+                            keyColumns.Add(column);
+                        }
+                        if (!valid)
+                            continue;
+                        // A single unique child column or a declared child key over a subset of the
+                        // key properties already enforces this uniqueness globally.
+                        if (keyColumns.Any(column => column.IsUnique))
+                            continue;
+                        var keyColumnNames = keyColumns
+                            .Select(column => column.Name)
+                            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                        if (childStore.KeyIndex is { IsUnique: true } keyIndex
+                            && keyIndex.Columns.All(column => keyColumnNames.Contains(column.Name)))
+                            continue;
+                        if (!TryOwningForeignKeyProperties(
+                                parent, parentStore, childStore, storageNavigation,
+                                out var foreignKeyProperties, out var foreignKeyColumns))
+                            continue;
+                        var indexColumns = new List<StorageColumn>(keyColumns);
+                        foreach (var foreignKeyColumn in foreignKeyColumns) {
+                            var match = childStore.Columns.FirstOrDefault(column =>
+                                string.Equals(column.Name, foreignKeyColumn, StringComparison.OrdinalIgnoreCase)
+                                || string.Equals(column.ColumnName, foreignKeyColumn, StringComparison.OrdinalIgnoreCase));
+                            if (match is not null)
+                                indexColumns.Add(match);
+                        }
+                        // S5: an unindexable derived column is skipped, not a compile error; the
+                        // derived index is an optimization over the guard and parent concurrency.
+                        if (indexColumns.Any(column => !_conventions.All(conv => conv.IsUniqueKeyIndexable(ProbeUniqueColumn(column)))))
+                            continue;
+                        var keyClrProperties = keyColumns
+                            .Select(column => DomainTypeMapping.ToPascalCase(column.Name))
+                            .ToList();
+                        var properties = keyClrProperties.Concat(foreignKeyProperties.Select(DomainTypeMapping.ToPascalCase))
+                            .Distinct(StringComparer.Ordinal)
+                            .ToList();
+                        var columns = keyColumns.Select(column => column.ColumnName)
+                            .Concat(foreignKeyColumns)
+                            .ToList();
+                        var dedupeKey = child.Name + ":" + string.Join("|",
+                            properties.OrderBy(name => name, StringComparer.Ordinal));
+                        if (!seen.Add(dedupeKey))
+                            continue;
+                        result.Add(new ScopedUniqueIndex(
+                            child.Name, childStore.TableName, properties, columns, keyClrProperties));
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static StorageColumn ProbeUniqueColumn(StorageColumn col) =>
+        col.IsUnique
+            ? col
+            : new StorageColumn(col.Source, col.ColumnType, col.ClrTypeName, col.IsEnum,
+                col.IsRequired, col.HasDefault, isUnique: true, col.MaxLength, col.ColumnName,
+                col.VerifiedRange, col.IsRangeVerified, col.IsColumnTypeDeclared);
+
+    private static IEnumerable<(Poly.DomainModeling.Ontology.Action Action, string? StageName)> ActionsOf(Entity entity) {
+        foreach (var action in entity.Actions)
+            yield return (action, null);
+        foreach (var stage in entity.Stages)
+            foreach (var action in stage.Actions)
+                yield return (action, stage.Name);
+    }
+
+    private static IEnumerable<Policy> ApplicablePolicies(
+        Entity entity, Poly.DomainModeling.Ontology.Action action, string? stageName) =>
+        action.Policies.Concat(stageName is not null
+            ? entity.Stages.Where(stage => string.Equals(stage.Name, stageName, StringComparison.Ordinal))
+                .SelectMany(stage => stage.Policies)
+            : []);
+
+    private static void CollectCreatedCollections(IEnumerable<Effect> effects, HashSet<string> into) {
+        foreach (var effect in FlattenEffects(effects)) {
+            if (effect is CreateEntityInRelationshipEffect createIn)
+                into.Add(createIn.RelationshipName);
+        }
+    }
+
+    private static IEnumerable<Effect> FlattenEffects(IEnumerable<Effect> effects) {
+        foreach (var effect in effects) {
+            yield return effect;
+            switch (effect) {
+                case CompositeEffect composite:
+                    foreach (var nested in FlattenEffects(composite.Effects))
+                        yield return nested;
+                    break;
+                case ConditionalEffect conditional:
+                    foreach (var nested in FlattenEffects(conditional.ThenEffects))
+                        yield return nested;
+                    if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                        foreach (var nested in FlattenEffects(otherwise))
+                            yield return nested;
+                    break;
+                case ForEachEffect loop:
+                    foreach (var nested in FlattenEffects(loop.Body))
+                        yield return nested;
+                    break;
+            }
+        }
+    }
+
+    private static IEnumerable<Effect> NonActionEffectsOf(Entity entity) {
+        foreach (var stage in entity.Stages) {
+            foreach (var effect in FlattenEffects(stage.OnEntryEffects))
+                yield return effect;
+            foreach (var effect in FlattenEffects(stage.OnExitEffects))
+                yield return effect;
+            foreach (var subscription in stage.Subscriptions)
+                foreach (var effect in FlattenEffects(subscription.Effects))
+                    yield return effect;
+        }
+        foreach (var subscription in entity.Subscriptions)
+            foreach (var effect in FlattenEffects(subscription.Effects))
+                yield return effect;
+    }
+
+    private static IEnumerable<NoneExpr> NoneExpressionsOf(
+        Entity scope, DomainExpression expression, HashSet<string> activePolicies) {
+        switch (expression) {
+            case NoneExpr none:
+                yield return none;
+                yield break;
+            case Poly.DomainModeling.Ontology.And and:
+                foreach (var found in NoneExpressionsOf(scope, and.Left, activePolicies))
+                    yield return found;
+                foreach (var found in NoneExpressionsOf(scope, and.Right, activePolicies))
+                    yield return found;
+                yield break;
+            case PropertyAccess property: {
+                    if (scope.Properties.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)))
+                        yield break;
+                    var policy = scope.Policies
+                        .Concat(scope.Stages.SelectMany(stage => stage.Policies))
+                        .FirstOrDefault(candidate => !candidate.IsInlineGuard
+                            && string.Equals(candidate.Name, property.Name, StringComparison.Ordinal));
+                    if (policy is null)
+                        yield break;
+                    var key = scope.Name + "." + policy.Name;
+                    if (!activePolicies.Add(key))
+                        yield break;
+                    try {
+                        foreach (var found in NoneExpressionsOf(scope, policy.Expression, activePolicies))
+                            yield return found;
+                    }
+                    finally {
+                        activePolicies.Remove(key);
+                    }
+                    yield break;
+                }
+        }
+    }
+
+    private static IReadOnlyList<(string Property, DomainExpression Value)>? ChildKeyBindings(
+        Entity child, DomainExpression body) {
+        var comparisons = new List<Comparison>();
+        if (!FlattenEqualityConjunction(body, comparisons))
+            return null;
+        var bindings = new List<(string Property, DomainExpression Value)>();
+        foreach (var comparison in comparisons) {
+            if (comparison.Kind != ComparisonKind.Equal)
+                return null;
+            var leftIsChild = IsChildProperty(child, comparison.Left, out var leftName);
+            var rightIsChild = IsChildProperty(child, comparison.Right, out var rightName);
+            if (leftIsChild == rightIsChild)
+                return null;
+            var name = leftIsChild ? leftName : rightName;
+            var other = leftIsChild ? comparison.Right : comparison.Left;
+            if (ReferencesChildProperty(child, other))
+                return null;
+            if (!bindings.Any(binding => string.Equals(binding.Property, name, StringComparison.Ordinal)))
+                bindings.Add((name, other));
+        }
+        return bindings;
+    }
+
+    /// <summary>
+    /// A database unique index constrains every insert and every rewrite of the child table's key
+    /// or owning foreign key, not only the guarded action that derived it. Emit it only when every
+    /// action and effect in the domain that can insert the child, assign one of its guarded key
+    /// properties, or change its guarded relationship is covered by the same guard+initializer
+    /// pairing; anything else stays on loaded data and parent optimistic concurrency.
+    /// </summary>
+    private bool AllWritePathsCovered(
+        Entity parent,
+        Entity child,
+        string relationshipName,
+        IReadOnlyList<(string Property, DomainExpression Value)> expected) {
+        var keyProperties = expected.Select(binding => binding.Property).ToHashSet(StringComparer.Ordinal);
+        foreach (var owner in _entities) {
+            foreach (var (action, stageName) in ActionsOf(owner)) {
+                var creates = new List<IReadOnlyList<PropertyBinding>>();
+                foreach (var effect in FlattenEffects(action.Effects)) {
+                    switch (effect) {
+                        case CreateEntityInRelationshipEffect createIn: {
+                                var target = ResolveCreateInTarget(owner, createIn);
+                                if (target is null) {
+                                    if (owner.Name == parent.Name
+                                        && string.Equals(createIn.RelationshipName, relationshipName, StringComparison.Ordinal))
+                                        return false;
+                                    break;
+                                }
+                                if (!string.Equals(target, child.Name, StringComparison.Ordinal))
+                                    break;
+                                var guardedRelationship = owner.Name == parent.Name
+                                    && string.Equals(createIn.RelationshipName, relationshipName, StringComparison.Ordinal);
+                                if (!guardedRelationship)
+                                    return false;
+                                creates.Add(createIn.Initializers);
+                                break;
+                            }
+                        case CreateEntityInstance create:
+                            if (string.Equals(create.Type.TypeName, child.Name, StringComparison.Ordinal)) {
+                                var guardedRelationship = owner.Name == parent.Name
+                                    && string.Equals(create.RelationshipName, relationshipName, StringComparison.Ordinal);
+                                if (!guardedRelationship)
+                                    return false;
+                                creates.Add(create.Initializers);
+                            }
+                            break;
+                        case AssignEffect assign
+                            when owner.Name == child.Name && AssignTargetsChildKey(assign, keyProperties):
+                            return false;
+                        case AssignEffect { Target: RelationshipNavigation }:
+                            return false;
+                        case LinkEffect or UnlinkEffect:
+                            return false;
+                    }
+                }
+                if (creates.Count == 0)
+                    continue;
+                if (owner.Name != parent.Name)
+                    return false;
+                if (!ActionGuardCovers(owner, action, stageName, relationshipName, child, keyProperties, creates))
+                    return false;
+            }
+            foreach (var effect in NonActionEffectsOf(owner)) {
+                switch (effect) {
+                    case CreateEntityInRelationshipEffect createIn:
+                        if (string.Equals(ResolveCreateInTarget(owner, createIn), child.Name, StringComparison.Ordinal))
+                            return false;
+                        break;
+                    case CreateEntityInstance create:
+                        if (string.Equals(create.Type.TypeName, child.Name, StringComparison.Ordinal))
+                            return false;
+                        break;
+                    case AssignEffect assign
+                        when owner.Name == child.Name && AssignTargetsChildKey(assign, keyProperties):
+                        return false;
+                    case AssignEffect { Target: RelationshipNavigation }:
+                        return false;
+                    case LinkEffect or UnlinkEffect:
+                        return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private string? ResolveCreateInTarget(Entity owner, CreateEntityInRelationshipEffect createIn) =>
+        createIn.ResolvedTargetType?.TypeName
+        ?? _relationships.FirstOrDefault(relationship =>
+            string.Equals(relationship.Source.TypeName, owner.Name, StringComparison.Ordinal)
+            && string.Equals(relationship.Name, createIn.RelationshipName, StringComparison.Ordinal))?.Target.TypeName;
+
+    private static bool AssignTargetsChildKey(AssignEffect assign, HashSet<string> keyProperties) =>
+        assign.Target switch {
+            PropertyAccess property => keyProperties.Contains(property.Name),
+            RelationshipNavigation => true,
+            _ => false,
+        };
+
+    private static bool ActionGuardCovers(
+        Entity owner,
+        Poly.DomainModeling.Ontology.Action action,
+        string? stageName,
+        string relationshipName,
+        Entity child,
+        HashSet<string> keyProperties,
+        IReadOnlyList<IReadOnlyList<PropertyBinding>> creates) {
+        foreach (var policy in ApplicablePolicies(owner, action, stageName)) {
+            foreach (var none in NoneExpressionsOf(owner, policy.Expression, new HashSet<string>(StringComparer.Ordinal))) {
+                if (!string.Equals(none.RelationshipName, relationshipName, StringComparison.Ordinal))
+                    continue;
+                var candidate = ChildKeyBindings(child, none.Body);
+                if (candidate is null
+                    || candidate.Count != keyProperties.Count
+                    || !candidate.All(binding => keyProperties.Contains(binding.Property)))
+                    continue;
+                var guardText = candidate.ToDictionary(
+                    binding => binding.Property,
+                    binding => StructuralExpressionPrinter.PrintExpression(binding.Value),
+                    StringComparer.Ordinal);
+                if (creates.All(initializers => CreateMatchesGuard(initializers, guardText, keyProperties)))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool CreateMatchesGuard(
+        IReadOnlyList<PropertyBinding> initializers,
+        IReadOnlyDictionary<string, string> guardText,
+        HashSet<string> keyProperties) {
+        foreach (var property in keyProperties) {
+            if (!initializers.Any(initializer =>
+                    string.Equals(initializer.PropertyName, property, StringComparison.Ordinal)))
+                return false;
+        }
+        foreach (var initializer in initializers) {
+            if (!keyProperties.Contains(initializer.PropertyName))
+                continue;
+            if (!guardText.TryGetValue(initializer.PropertyName, out var text)
+                || !string.Equals(
+                    text,
+                    StructuralExpressionPrinter.PrintExpression(initializer.Expression),
+                    StringComparison.Ordinal))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool TryOwningForeignKeyProperties(
+        Entity parent,
+        StorageEntity parentStore,
+        StorageEntity childStore,
+        StorageNavigation navigation,
+        out IReadOnlyList<string> properties,
+        out IReadOnlyList<string> columns) {
+        properties = [];
+        columns = [];
+        StorageNavigation? reference = null;
+        if (navigation.InversePropertyName is { } inversePropertyName) {
+            reference = childStore.ReferenceNavigations.FirstOrDefault(candidate =>
+                string.Equals(candidate.PropertyName, inversePropertyName, StringComparison.Ordinal));
+        }
+        if (reference is not null) {
+            if (!reference.ConfiguresForeignKey || reference.OnDelete is null)
+                return false;
+            if (reference.ForeignKeyPropertyName is { } foreignKeyProperty) {
+                var column = childStore.Columns.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, foreignKeyProperty, StringComparison.OrdinalIgnoreCase));
+                if (column is null)
+                    return false;
+                properties = [DomainTypeMapping.ToPascalCase(column.Name)];
+                columns = [column.ColumnName];
+                return true;
+            }
+            var shadow = reference.PropertyName + ShadowKeyName(parent, parentStore);
+            properties = [shadow];
+            columns = [shadow];
+            return true;
+        }
+        if (!navigation.ConfiguresForeignKey || navigation.OnDelete is null)
+            return false;
+        var unidirectionalShadow = parent.Name + ShadowKeyName(parent, parentStore);
+        properties = [unidirectionalShadow];
+        columns = [unidirectionalShadow];
+        return true;
+    }
+
+    private static string ShadowKeyName(Entity entity, StorageEntity store) {
+        var taken = entity.Properties.Any(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))
+            || store.Columns.Any(column => string.Equals(column.Name, "Id", StringComparison.Ordinal));
+        return taken ? "PolyId" : "Id";
+    }
+
+    private static bool FlattenEqualityConjunction(DomainExpression expression, List<Comparison> into) {
+        switch (expression) {
+            case Poly.DomainModeling.Ontology.And and:
+                return FlattenEqualityConjunction(and.Left, into)
+                    && FlattenEqualityConjunction(and.Right, into);
+            case Comparison comparison:
+                into.Add(comparison);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool IsChildProperty(Entity child, DomainExpression expression, out string propertyName) {
+        if (expression is PropertyAccess property
+            && child.Properties.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal))) {
+            propertyName = property.Name;
+            return true;
+        }
+        propertyName = string.Empty;
+        return false;
+    }
+
+    private static bool ReferencesChildProperty(Entity child, DomainExpression expression) {
+        if (expression is PropertyAccess property
+            && child.Properties.Any(candidate => string.Equals(candidate.Name, property.Name, StringComparison.Ordinal)))
+            return true;
+        return expression.Children.OfType<DomainExpression>()
+            .Any(nested => ReferencesChildProperty(child, nested));
     }
 
     /// <summary>

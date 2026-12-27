@@ -136,6 +136,28 @@ internal class Account
     }
     internal DomainResult<Site> PlaceHq(string city, string region)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfPlaceHq(city, region);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Site> __BodyOfPlaceHq(string city, string region)
+    {
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Site>.Failure(DomainFailure.Stage("'PlaceHq' requires stage 'Open' on entity 'Account'.", "Account.PlaceHq", "Open"));
@@ -154,6 +176,28 @@ internal class Account
     }
     internal DomainResult<Contact> AddContact(string name, string email, IStoragePort db)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfAddContact(name, email, db);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Contact> __BodyOfAddContact(string name, string email, IStoragePort db)
+    {
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Contact>.Failure(DomainFailure.Stage("'AddContact' requires stage 'Open' on entity 'Account'.", "Account.AddContact", "Open"));
@@ -167,6 +211,38 @@ internal class Account
         return DomainResult<Contact>.Success(__created1);
     }
     internal DomainResult<Contact> ConvertLead(Lead lead, IStoragePort db)
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = lead;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfConvertLead(lead, db);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Contact> __BodyOfConvertLead(Lead lead, IStoragePort db)
     {
         if (lead == null)
         {
@@ -186,6 +262,28 @@ internal class Account
     }
     internal DomainResult<Opportunity> OpenDeal(string title, long amount)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfOpenDeal(title, amount);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Opportunity> __BodyOfOpenDeal(string title, long amount)
+    {
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult<Opportunity>.Failure(DomainFailure.Stage("'OpenDeal' requires stage 'Open' on entity 'Account'.", "Account.OpenDeal", "Open"));
@@ -200,6 +298,28 @@ internal class Account
     }
     internal DomainResult Archive()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfArchive();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfArchive()
+    {
         if (this.CurrentStage != AccountStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Archive' requires stage 'Open' on entity 'Account'.", "Account.Archive", "Open"));
@@ -208,6 +328,28 @@ internal class Account
         return DomainResult.Success();
     }
     internal DomainResult<Ticket> OpenTicket(string subject)
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfOpenTicket(subject);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Ticket> __BodyOfOpenTicket(string subject)
     {
         if (this.CurrentStage != AccountStage.Open)
         {
@@ -222,6 +364,28 @@ internal class Account
         return DomainResult<Ticket>.Success(__created1);
     }
     internal DomainResult Restore()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRestore();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfRestore()
     {
         if (this.CurrentStage != AccountStage.Archived)
         {
@@ -304,5 +468,48 @@ internal class Account
         var __closedTickets = closedTickets ?? 0L;
         var __created = new Account(__name, __industry, parent, __wonCount, __openPipeline, hq, __closedTickets);
         return DomainResult<Account>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[11];
+        __capturedSlots[0] = this.Name;
+        __capturedSlots[1] = this.Industry;
+        __capturedSlots[2] = this.WonCount;
+        __capturedSlots[3] = this.OpenPipeline;
+        __capturedSlots[4] = this.ClosedTickets;
+        __capturedSlots[5] = this.Parent;
+        __capturedSlots[6] = this.Hq;
+        __capturedSlots[7] = this.CurrentStage;
+        __capturedSlots[8] = this._contacts.Count;
+        __capturedSlots[9] = this._opportunities.Count;
+        __capturedSlots[10] = this._tickets.Count;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Name = (string)__savedSlots[0]!;
+        this.Industry = (Crm.Industry)__savedSlots[1]!;
+        this.WonCount = (long)__savedSlots[2]!;
+        this.OpenPipeline = (decimal)__savedSlots[3]!;
+        this.ClosedTickets = (long)__savedSlots[4]!;
+        this.Parent = (Account?)__savedSlots[5];
+        this.Hq = (Site?)__savedSlots[6];
+        this.CurrentStage = (AccountStage)__savedSlots[7]!;
+        int __savedCount8 = (int)__savedSlots[8]!;
+        while (this._contacts.Count > __savedCount8)
+        {
+            this._contacts.RemoveAt(this._contacts.Count - 1);
+        }
+        int __savedCount9 = (int)__savedSlots[9]!;
+        while (this._opportunities.Count > __savedCount9)
+        {
+            this._opportunities.RemoveAt(this._opportunities.Count - 1);
+        }
+        int __savedCount10 = (int)__savedSlots[10]!;
+        while (this._tickets.Count > __savedCount10)
+        {
+            this._tickets.RemoveAt(this._tickets.Count - 1);
+        }
     }
 }

@@ -57,19 +57,44 @@ public static class PrintedSupport {
                     throw;
                 }
             }
+
+            public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values)
+            {
+                try
+                {
+                    var method = _inner.GetType().GetMethod("ExistsKey", new[] { typeof(string), typeof(System.Collections.Generic.IReadOnlyList<string>), typeof(System.Collections.Generic.IReadOnlyList<string>) })
+                        ?? throw new System.InvalidOperationException("No method 'ExistsKey' on the storage port double.");
+                    return (bool)method.Invoke(_inner, new object?[] { entity, properties, values })!;
+                }
+                catch (System.Reflection.TargetInvocationException exception) when (exception.InnerException is { } inner)
+                {
+                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();
+                    throw;
+                }
+            }
         }
         """;
 
     /// <summary>A minimal test storage port double used behind the printed IStoragePort adapter.</summary>
-    public sealed class TestStoragePort(Func<string, string, string, bool>? exists = null) {
+    public sealed class TestStoragePort(
+        Func<string, string, string, bool>? exists = null,
+        Func<string, IReadOnlyList<string>, IReadOnlyList<string>, bool>? existsKey = null) {
         private readonly Func<string, string, string, bool> _exists = exists ?? ((_, _, _) => false);
+        private readonly Func<string, IReadOnlyList<string>, IReadOnlyList<string>, bool> _existsKey =
+            existsKey ?? ((_, _, _) => false);
 
         public bool Exists(string entity, string property, string value) => _exists(entity, property, value);
+
+        public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) =>
+            _existsKey(entity, properties, values);
     }
 
     /// <summary>A printed-assembly <c>IStoragePort</c> backed by a minimal test double.</summary>
-    public static object NewPort(Assembly assembly, Func<string, string, string, bool>? exists = null) =>
-        AdaptPort(assembly, new TestStoragePort(exists));
+    public static object NewPort(
+        Assembly assembly,
+        Func<string, string, string, bool>? exists = null,
+        Func<string, IReadOnlyList<string>, IReadOnlyList<string>, bool>? existsKey = null) =>
+        AdaptPort(assembly, new TestStoragePort(exists, existsKey));
 
     /// <summary>
     /// Adapts a reflection call argument to the printed parameter type: a CLR test <c>IStoragePort</c>

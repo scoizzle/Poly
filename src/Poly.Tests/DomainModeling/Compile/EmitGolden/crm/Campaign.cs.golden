@@ -51,6 +51,38 @@ internal class Campaign
     }
     internal DomainResult<CampaignMember> Enroll(Contact who)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = who;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfEnroll(who);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<CampaignMember> __BodyOfEnroll(Contact who)
+    {
         if (this.CurrentStage != CampaignStage.Active)
         {
             return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));
@@ -64,6 +96,28 @@ internal class Campaign
         return DomainResult<CampaignMember>.Success(__created1);
     }
     internal DomainResult End()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfEnd();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfEnd()
     {
         if (this.CurrentStage != CampaignStage.Active)
         {
@@ -81,5 +135,24 @@ internal class Campaign
         var __name = name;
         var __created = new Campaign(__name);
         return DomainResult<Campaign>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[3];
+        __capturedSlots[0] = this.Name;
+        __capturedSlots[1] = this.CurrentStage;
+        __capturedSlots[2] = this._members.Count;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Name = (string)__savedSlots[0]!;
+        this.CurrentStage = (CampaignStage)__savedSlots[1]!;
+        int __savedCount2 = (int)__savedSlots[2]!;
+        while (this._members.Count > __savedCount2)
+        {
+            this._members.RemoveAt(this._members.Count - 1);
+        }
     }
 }

@@ -193,6 +193,40 @@ public sealed class ReadPathSqlIntegrationTests {
         }
         """;
 
+
+    private const string GuardClientFixture = """
+        domain GuardClient
+        uses sqlite
+
+        Entry: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          code: Text default("")
+          ledger: Ledger
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          status: Text default("open")
+          entries: many Entry
+
+          AddBefore: action (label: Text)
+            require Length(label) > 0
+            require status is "open"
+            require none entries where code == label
+          {
+            create in entries { code: label }
+          }
+
+          AddAfter: action (label: Text)
+            require status is "open"
+            require Length(label) > 0
+            require none entries where code == label
+          {
+            create in entries { code: label }
+          }
+        }
+        """;
+
     private sealed class CommandRecorder : DbCommandInterceptor {
         public List<string> Readers { get; } = [];
 
@@ -417,8 +451,10 @@ public sealed class ReadPathSqlIntegrationTests {
             var actions = NewHandler(model, context, "LedgerActions");
             var added = await InvokeHandler(actions, "AddEntryAsync", ledgerId, "C1");
             await Assert.That(Succeeded(added)).IsTrue();
+            // The guard collection is loaded through a filtered Include of the rows the guard reads,
+            // so the entity method enforces its invariant on real data without an unbounded load.
             await Assert.That(context.Entry(GeneratedEntity.Find(model, context, "Ledger", 1))
-                .Collection("Entries").IsLoaded).IsFalse();
+                .Collection("Entries").IsLoaded).IsTrue();
         }
         await Assert.That(successRecorder.Readers.Count(t => t.Contains("SELECT", StringComparison.OrdinalIgnoreCase))).IsEqualTo(1);
         await Assert.That(successRecorder.Readers.Any(t => t.Contains("FROM \"Entries\"", StringComparison.Ordinal))).IsTrue();
@@ -650,6 +686,163 @@ public sealed class ReadPathSqlIntegrationTests {
             await Assert.That(FailureKindOf(blocked)).IsEqualTo("Policy");
             await Assert.That(FailureProperty(blocked, "Guard")).Contains("none rows where at is startAt");
         }
+    }
+
+
+    [Test]
+    public async Task ClientOnlyStringGuard_NullArgument_ReturnsRequired_AndMatchesSimulator() {
+        using var model = EfModel.Create(GuardClientFixture, "GuardClientSql").EnsureSchema();
+        var ledger = GeneratedEntity.Create(model, "Ledger");
+        model.Db.Add(ledger);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        var ledgerId = Text(ledger, "Id")!;
+
+        var source = HandlerSource(GuardClientFixture, "GuardClientHandlers.cs");
+        var addBefore = MethodSource(source, "AddBeforeAsync(string id", "\n    }\n");
+        var addAfter = MethodSource(source, "AddAfterAsync(string id", "\n    }\n");
+        foreach (var method in new[] { addBefore, addAfter }) {
+            await Assert.That(method).DoesNotContain("AnyAsync");
+            var requiredAt = method.IndexOf("'label' is required.", StringComparison.Ordinal);
+            var queryAt = method.IndexOf(".SingleOrDefaultAsync", StringComparison.Ordinal);
+            await Assert.That(requiredAt).IsGreaterThanOrEqualTo(0);
+            await Assert.That(queryAt).IsGreaterThan(requiredAt);
+            var entityQuery = method[queryAt..method.IndexOf('\n', queryAt)];
+            await Assert.That(entityQuery).DoesNotContain("label.Length");
+        }
+        await Assert.That(addBefore).Contains("if (!(label.Length > 0))");
+        await Assert.That(addBefore).Contains("Select(x => new LedgerAddBeforeGuardState(");
+        await Assert.That(addAfter).Contains("Select(x => new LedgerAddAfterGuardState(");
+
+        var scenario = ParityScenario.FromDsl(GuardClientFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal), "GuardClientParity");
+        var (simulate, _) = scenario.Run(side => {
+            var created = side.Create("Ledger")!;
+            side.Use(created);
+            side.Invoke("AddBefore", ("label", null));
+            side.Invoke("AddAfter", ("label", null));
+        });
+        await Assert.That(simulate[^2].FailureKind).IsEqualTo("Required");
+        await Assert.That(simulate[^2].FailurePath).IsEqualTo("Ledger.AddBefore");
+        await Assert.That(simulate[^2].FailureGuard).IsNull();
+        await Assert.That(simulate[^2].Message).IsEqualTo("'label' is required.");
+        await Assert.That(simulate[^1].FailureKind).IsEqualTo("Required");
+        await Assert.That(simulate[^1].FailurePath).IsEqualTo("Ledger.AddAfter");
+        await Assert.That(simulate[^1].FailureGuard).IsNull();
+
+        object beforeResult, afterResult;
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            beforeResult = await InvokeHandler(actions, "AddBeforeAsync", ledgerId, null);
+            afterResult = await InvokeHandler(actions, "AddAfterAsync", ledgerId, null);
+        }
+        foreach (var (result, expectedPath, expectedMessage) in new[] {
+            (beforeResult, "Ledger.AddBefore", "'AddBefore' blocked by guard 'Length(label) > 0'."),
+            (afterResult, "Ledger.AddAfter", "'AddAfter' blocked by guard 'Length(label) > 0'."),
+        }) {
+            await Assert.That(Succeeded(result)).IsFalse();
+            await Assert.That(FailureKindOf(result)).IsEqualTo("Required");
+            await Assert.That(FailureProperty(result, "ElementPath")).IsEqualTo(expectedPath);
+            await Assert.That(FailureProperty(result, "Message")).IsEqualTo("'label' is required.");
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries")).IsEqualTo("0");
+    }
+
+    [Test]
+    public async Task GuardOrder_MixedClientAndState_MatchesSimulator_AndUsesOneFailureRead() {
+        using var model = EfModel.Create(GuardClientFixture, "GuardOrderSql").EnsureSchema();
+        var closed = GeneratedEntity.Create(model, "Ledger", ("status", "closed"));
+        var open = GeneratedEntity.Create(model, "Ledger", ("status", "open"));
+        model.Db.AddRange(closed, open);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        var closedId = Text(closed, "Id")!;
+        var openId = Text(open, "Id")!;
+
+        var scenario = ParityScenario.FromDsl(GuardClientFixture.Replace("uses sqlite", "uses persistence", StringComparison.Ordinal), "GuardOrderParity");
+        var (simulate, _) = scenario.Run(side => {
+            var created = side.Create("Ledger", ("status", "closed"))!;
+            side.Use(created);
+            side.Invoke("AddBefore", ("label", ""));
+            side.Invoke("AddAfter", ("label", ""));
+            var opened = side.Create("Ledger", ("status", "open"))!;
+            side.Use(opened);
+            side.Invoke("AddAfter", ("label", ""));
+            side.Invoke("AddBefore", ("label", "dup"));
+            side.Invoke("AddBefore", ("label", "dup"));
+        });
+
+        // A parameter guard before any state guard fails without touching the database.
+        var beforeRecorder = new CommandRecorder();
+        object beforeFailure;
+        using (var context = NewContextWith(model, beforeRecorder)) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            beforeFailure = await InvokeHandler(actions, "AddBeforeAsync", closedId, "");
+        }
+        await Assert.That(beforeRecorder.Readers.Count).IsEqualTo(0);
+        await Assert.That(Succeeded(beforeFailure)).IsFalse();
+        await Assert.That(FailureKindOf(beforeFailure)).IsEqualTo(simulate[^7].FailureKind);
+        await Assert.That(FailureProperty(beforeFailure, "ElementPath")).IsEqualTo(simulate[^7].FailurePath);
+        await Assert.That(FailureProperty(beforeFailure, "Guard")).IsEqualTo(simulate[^7].FailureGuard);
+        await Assert.That(FailureProperty(beforeFailure, "Message")).IsEqualTo(simulate[^7].Message);
+
+        // The state guard precedes the parameter guard: status failure wins, from one reconstruction read.
+        var afterRecorder = new CommandRecorder();
+        object afterFailure;
+        using (var context = NewContextWith(model, afterRecorder)) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            afterFailure = await InvokeHandler(actions, "AddAfterAsync", closedId, "");
+        }
+        await Assert.That(afterRecorder.Readers.Count).IsEqualTo(2);
+        await Assert.That(Succeeded(afterFailure)).IsFalse();
+        await Assert.That(FailureKindOf(afterFailure)).IsEqualTo(simulate[^6].FailureKind);
+        await Assert.That(FailureProperty(afterFailure, "ElementPath")).IsEqualTo(simulate[^6].FailurePath);
+        await Assert.That(FailureProperty(afterFailure, "Guard")).IsEqualTo(simulate[^6].FailureGuard);
+        await Assert.That(FailureProperty(afterFailure, "Guard")).Contains("status");
+        await Assert.That(FailureProperty(afterFailure, "Message")).IsEqualTo(simulate[^6].Message);
+
+        // The state guard passes and the parameter guard fails in the entity method after one load.
+        var openRecorder = new CommandRecorder();
+        object openFailure;
+        using (var context = NewContextWith(model, openRecorder)) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            openFailure = await InvokeHandler(actions, "AddAfterAsync", openId, "");
+        }
+        await Assert.That(openRecorder.Readers.Count).IsEqualTo(1);
+        await Assert.That(Succeeded(openFailure)).IsFalse();
+        await Assert.That(FailureKindOf(openFailure)).IsEqualTo(simulate[^3].FailureKind);
+        await Assert.That(FailureProperty(openFailure, "ElementPath")).IsEqualTo(simulate[^3].FailurePath);
+        await Assert.That(FailureProperty(openFailure, "Guard")).IsEqualTo(simulate[^3].FailureGuard);
+        await Assert.That(FailureProperty(openFailure, "Message")).IsEqualTo(simulate[^3].Message);
+        await Assert.That(FailureProperty(openFailure, "Guard")).Contains("Length(label)");
+
+        // A collection guard failure reconstructs the exact guard from one extra projection read.
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddBeforeAsync", openId, "dup"))).IsTrue();
+        }
+        var duplicateRecorder = new CommandRecorder();
+        object duplicateFailure;
+        using (var context = NewContextWith(model, duplicateRecorder)) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            duplicateFailure = await InvokeHandler(actions, "AddBeforeAsync", openId, "dup");
+        }
+        await Assert.That(duplicateRecorder.Readers.Count).IsEqualTo(2);
+        await Assert.That(Succeeded(duplicateFailure)).IsFalse();
+        await Assert.That(FailureKindOf(duplicateFailure)).IsEqualTo(simulate[^1].FailureKind);
+        await Assert.That(FailureProperty(duplicateFailure, "Guard")).IsEqualTo(simulate[^1].FailureGuard);
+        await Assert.That(FailureProperty(duplicateFailure, "Guard")).Contains("none entries");
+
+        // A missing row reports MissingTarget from the single reconstruction read, never a guard failure.
+        var missingRecorder = new CommandRecorder();
+        object missingFailure;
+        using (var context = NewContextWith(model, missingRecorder)) {
+            var actions = NewHandler(model, context, "LedgerActions");
+            missingFailure = await InvokeHandler(actions, "AddAfterAsync", "led_missing", "valid");
+        }
+        await Assert.That(missingRecorder.Readers.Count).IsEqualTo(2);
+        await Assert.That(Succeeded(missingFailure)).IsFalse();
+        await Assert.That(FailureKindOf(missingFailure)).IsEqualTo("MissingTarget");
+        await Assert.That(FailureProperty(missingFailure, "Message")).IsEqualTo("Ledger not found.");
     }
 
     private static string MethodSource(string source, string signature, string nextSignature) {

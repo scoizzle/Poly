@@ -305,7 +305,7 @@ internal static class ConstraintCheckWriter {
     private static readonly Coverage PatternCoverage = Coverage.Checks(Kind.Pattern);
     private static readonly Coverage EqualityCoverage = Coverage.Checks(Kind.Equality);
     private static readonly Coverage UniqueCoverage = Coverage.OwnedBy(
-        "storage port: create guard in UniqueConstraintCompiler.Compile, assign via AssignObligations + AfterApply");
+        "storage port: unique property create guard in UniqueConstraintCompiler.Compile and assign via AssignObligations + AfterApply; declared key(...) create and key-assign guards in DomainModuleLowering.Invariants and EffectLoweringPass.Assign");
     private static readonly Coverage OptionalCoverage = Coverage.NoGuard(
         "marker: optionality is a requiredness fact, not a guard");
     private static readonly Coverage DefaultValueCoverage = Coverage.NoGuard(

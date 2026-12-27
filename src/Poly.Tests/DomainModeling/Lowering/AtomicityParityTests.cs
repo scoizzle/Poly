@@ -491,6 +491,66 @@ public class AtomicityParityTests {
         });
     }
 
+    // F4: a create-in whose reference initializer names the source's own navigation (featured Book) appends the new
+    // child to the featured Book's inverse collection too. The failing Lend must restore the Book's collection, not
+    // only the source's.
+    private const string RollbackLinkDsl = """
+        domain RollbackLink
+        Book: entity {
+          title: Text default("t")
+          loans: many Loan
+        }
+        Loan: entity {
+          book: Book
+          library: Library
+        }
+        Library: entity {
+          lendCount: Number range(0, 1) default(0)
+          featured: Book
+          loans: many Loan
+          Lend: action () {
+            create in loans { book: featured }
+            assign lendCount to lendCount + 1
+          }
+        }
+        """;
+
+    [Test]
+    public async Task RollbackLink_WhenLendBreaksLendCountRange_RestoresFeaturedBookLoansOnBothHosts() {
+        var (simulate, printed) = await AssertRollsBack(RollbackLinkDsl, "AtomicityRollbackLink", (side, fail) => {
+            var book = side.Create("Book");
+            side.Create("Library", ("featured", book));
+            side.Invoke("Lend");
+            fail("Lend", []);
+        });
+
+        foreach (var (host, outcome) in new[] { ("simulate", simulate[^1]), ("printed", printed[^1]) }) {
+            await Assert.That(outcome.FailureKind).IsEqualTo("Range").Because(host);
+            await Assert.That(outcome.GraphAfter == outcome.GraphBefore).IsTrue()
+                .Because($"{host}: the failed Lend left the Book or Library dirty:\nbefore:\n{outcome.GraphBefore}after:\n{outcome.GraphAfter}");
+        }
+        await Assert.That(printed[^1].GraphParity).IsEqualTo(simulate[^1].GraphParity);
+        await Assert.That(simulate[^1].State["lendCount"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["lendCount"]).IsEqualTo("1");
+    }
+
+    [Test]
+    public async Task RollbackLink_FailedLend_LeavesFeaturedBookLoansUnchangedOnGeneratedCSharp() {
+        var (_, assembly) = Print(RollbackLinkDsl, "AtomicityRollbackLinkDirect");
+        var book = ExportedCSharp.CreateEntity(assembly, "Book");
+        var library = ExportedCSharp.CreateEntity(assembly, "Library", ("featured", book));
+        var lend = library.GetType().GetMethods(PrintedMembers.Any).Single(m => m.Name == "Lend");
+        IList BookLoans() => (IList)book.GetType().GetProperty("Loans", PrintedMembers.Any)!.GetValue(book)!;
+
+        var first = lend.Invoke(library, [])!;
+        await Assert.That((bool)first.GetType().GetProperty("IsSuccess")!.GetValue(first)!).IsTrue();
+        await Assert.That(BookLoans().Count).IsEqualTo(1).Because("a successful Lend appends to the Book's inverse collection");
+
+        var second = lend.Invoke(library, [])!;
+        await Assert.That((bool)second.GetType().GetProperty("IsSuccess")!.GetValue(second)!).IsFalse();
+        await Assert.That(BookLoans().Count).IsEqualTo(1).Because("the failed Lend must trim its phantom Loan from the Book's inverse collection");
+    }
+
     // A4: the new child subscribes to an existing entity, which records it in a subscriber registry; the later failure
     // must take the registry entry out again.
     private const string RegistryDsl = """
@@ -639,9 +699,8 @@ public class AtomicityParityTests {
         }
         """;
 
-    // Slice 1 UoW: the pure POCO action applies its unique-port update in order and returns the later
-    // range failure; there is no ambient ActionScope rollback. The caller discards the scoped request
-    // (and its DbContext/port), so a fresh unit of work sees only committed state.
+    // #1627: the generated action is all-or-nothing on failure, so the unique-port update is restored when
+    // the later range assignment fails and the failed request leaves only its original state.
     [Test]
     public async Task Unique_WhenLaterAssignFails_ReturnsFailureAndScopedRequestIsDiscarded() {
         var (_, assembly) = Print(UniqueDsl, "AtomicityUnique");
@@ -660,9 +719,8 @@ public class AtomicityParityTests {
         await Assert.That(result.GetType().GetProperty("Error")!.GetValue(result)!.GetType()
             .GetProperty("Kind")!.GetValue(result.GetType().GetProperty("Error")!.GetValue(result)!)!.ToString())
             .IsEqualTo("Range");
-        // The failed pure action leaves no rollback machinery; the request boundary discards the
-        // scoped context. The emitted module only probes Exists; the database unique index owns keys.
-        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("new");
+        // The failed action restores the earlier unique assignment as well as the scalar state.
+        await Assert.That(type.GetProperty("Code", PrintedMembers.Any)!.GetValue(tag)).IsEqualTo("old");
         await Assert.That(port.ExistsCalls).Contains(("U.Tag", "Code", "new"));
         await Assert.That(port.Exists("U.Tag", "Code", "old")).IsFalse();
         await Assert.That(port.Exists("U.Tag", "Code", "new")).IsFalse();
@@ -743,9 +801,7 @@ public class AtomicityParityTests {
         var result = create.Invoke(owner, [])!;
 
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsFalse();
-        // Plain POCO failure: the child was attached before the subscription failed, so the in-memory
-        // owner still holds it; the caller discards the scoped context (failure-discards-changes is
-        // proven at the DbContext/UoW boundary in HandlerUnitOfWorkIntegrationTests).
+        // A bare Create{Nav} factory has no action rollback; its caller discards the scoped context on failure.
         var items = (IList)owner.GetType().GetProperty("Items", PrintedMembers.Any)!.GetValue(owner)!;
         await Assert.That(items.Count).IsEqualTo(1);
 
@@ -754,9 +810,7 @@ public class AtomicityParityTests {
             fail("Add", []);
         });
         await Assert.That(simulate[^1].State["items"]).IsEqualTo("0");
-        // The printed plain POCO action has no ambient rollback: its mutation remains until the
-        // caller discards the scoped DbContext (HandlerUnitOfWorkIntegrationTests).
-        await Assert.That(printed[^1].State["items"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["items"]).IsEqualTo("0");
     }
 
     // ── F3 probe (X-04's territory): an entry that ASSIGNS a unique property, then fails ──────────

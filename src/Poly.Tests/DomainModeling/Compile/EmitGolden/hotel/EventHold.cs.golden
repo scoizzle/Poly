@@ -55,6 +55,28 @@ internal class EventHold
     }
     internal DomainResult Confirm()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfConfirm();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfConfirm()
+    {
         if (this.CurrentStage != EventHoldStage.Requested)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'EventHold'.", "EventHold.Confirm", "Requested"));
@@ -76,6 +98,28 @@ internal class EventHold
     }
     internal DomainResult Cancel()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCancel();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfCancel()
+    {
         if (this.CurrentStage == EventHoldStage.Requested || this.CurrentStage == EventHoldStage.Confirmed)
         {
             this.CurrentStage = EventHoldStage.Cancelled;
@@ -84,6 +128,38 @@ internal class EventHold
         return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'EventHold'.", "EventHold.Cancel"));
     }
     internal DomainResult StartHall()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Hall;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfStartHall();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfStartHall()
     {
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
@@ -109,6 +185,38 @@ internal class EventHold
     }
     internal DomainResult StartSection()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Section;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfStartSection();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfStartSection()
+    {
         if (this.CurrentStage != EventHoldStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'StartSection' requires stage 'Confirmed' on entity 'EventHold'.", "EventHold.StartSection", "Confirmed"));
@@ -132,6 +240,48 @@ internal class EventHold
         return DomainResult.Success();
     }
     internal DomainResult ReleaseHall()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Guest;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __savedTarget1 = this.Hall;
+        object __savedTargetState1 = null!;
+        if (__savedTarget1 != null)
+        {
+            __savedTargetState1 = __savedTarget1.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReleaseHall();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                if (__savedTarget1 != null)
+                {
+                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReleaseHall()
     {
         if (this.CurrentStage != EventHoldStage.InUse)
         {
@@ -161,6 +311,48 @@ internal class EventHold
         return DomainResult.Success();
     }
     internal DomainResult ReleaseSection()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Guest;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __savedTarget1 = this.Section;
+        object __savedTargetState1 = null!;
+        if (__savedTarget1 != null)
+        {
+            __savedTargetState1 = __savedTarget1.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReleaseSection();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                if (__savedTarget1 != null)
+                {
+                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReleaseSection()
     {
         if (this.CurrentStage != EventHoldStage.InUse)
         {
@@ -269,5 +461,34 @@ internal class EventHold
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[10];
+        __capturedSlots[0] = this.Headcount;
+        __capturedSlots[1] = this.Capacity;
+        __capturedSlots[2] = this.DayRate;
+        __capturedSlots[3] = this.StartDate;
+        __capturedSlots[4] = this.EndDate;
+        __capturedSlots[5] = this.Guest;
+        __capturedSlots[6] = this.Hall;
+        __capturedSlots[7] = this.Section;
+        __capturedSlots[8] = this.CurrentStage;
+        __capturedSlots[9] = this._notifyDepth;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Headcount = (long)__savedSlots[0]!;
+        this.Capacity = (long)__savedSlots[1]!;
+        this.DayRate = (decimal)__savedSlots[2]!;
+        this.StartDate = (DateOnly)__savedSlots[3]!;
+        this.EndDate = (DateOnly)__savedSlots[4]!;
+        this.Guest = (Hotel.Guest)__savedSlots[5]!;
+        this.Hall = (Hotel.Hall)__savedSlots[6]!;
+        this.Section = (Hotel.Section?)__savedSlots[7];
+        this.CurrentStage = (EventHoldStage)__savedSlots[8]!;
+        this._notifyDepth = (int)__savedSlots[9]!;
     }
 }

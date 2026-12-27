@@ -721,6 +721,23 @@ public sealed partial class DomainModuleLowering {
                 new Member(
                     new NamedTypeReference(stageEnumTypeName!),
                     initialStage.Name)));
+            // A lifecycle property whose enum member names equal the stage names tracks the stage.
+            // A constructor can be handed a seeded lifecycle value (CreateWithState / a create-in
+            // initializer); derive CurrentStage from it so the seeded state is not left inconsistent
+            // with the initial stage.
+            if (esm.LifecyclePropertyName is { } lifecycleProperty
+                && esm.LifecycleEnumTypeName is { } lifecycleEnum) {
+                foreach (var stage in entity.Stages.Where(stage =>
+                             !string.Equals(stage.Name, initialStage.Name, StringComparison.Ordinal))) {
+                    bodyNodes.Add(new IfStatement(
+                        new Equal(
+                            new Member(new ThisReference(), lifecycleProperty),
+                            new Member(new NamedTypeReference(lifecycleEnum), stage.Name)),
+                        new Assignment(
+                            new Member(new ThisReference(), "CurrentStage"),
+                            new Member(new NamedTypeReference(stageEnumTypeName!), stage.Name))));
+                }
+            }
 
             // Entry effects (e.g. "entry { assign CheckedOutAt to now }" on Loan.Active) initialize the new
             // instance, so they run after `new` and before the instance is attached anywhere.

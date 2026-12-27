@@ -6,6 +6,7 @@ using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Contract;
 using Poly.DomainModeling.Ontology.Effects;
+using Poly.DomainModeling.Meaning;
 using Poly.Extensions.CSharp;
 using Poly.Introspection;
 
@@ -21,6 +22,10 @@ public sealed partial class DbContextGenerator {
     private Node BuildEntityConfig(Entity entity) {
         var store = GetStorageEntity(entity);
         var tableName = store.TableName;
+        if (store.KeyIndex is null && entity.KeyProperties.Count > 0)
+            throw new InvalidOperationException(
+                $"Entity '{entity.Name}' declares key({string.Join(", ", entity.KeyProperties)}) "
+                + "but storage mapped no columns for it; the DbContext cannot enforce the declared key.");
 
         // Lambda parameter: b
         var bParam = new Parameter("b");
@@ -114,13 +119,26 @@ public sealed partial class DbContextGenerator {
         foreach (var col in store.Columns)
             bodyNodes.Add(BuildColumnConfigNode(bParam, col));
 
-        foreach (var col in store.Columns.Where(c => c.IsUnique)) {
-            var xParam = new Parameter("x");
-            var index = new Invoke(
-                new Member(bParam, "HasIndex"),
-                new Lambda([xParam], new Member(xParam, col.Name)));
-            bodyNodes.Add(new Invoke(new Member(index, "IsUnique")));
+        foreach (var col in store.Columns.Where(c => c.IsUnique))
+            bodyNodes.Add(BuildUniqueIndexNode(bParam, col.Name));
+
+        // The declared key(...) is the entity's identity invariant (#1625). A single-column key over
+        // an already-unique column has its index above; never emit a duplicate one. EF's params
+        // string[] overload takes the same CLR property names as the single-property lambda and
+        // produces the same composite unique index in key order.
+        if (store.KeyIndex is { IsUnique: true } keyIndex) {
+            var keyColumns = keyIndex.Columns;
+            if (keyColumns.Count == 1 && !keyColumns[0].IsUnique)
+                bodyNodes.Add(BuildUniqueIndexNode(bParam, keyColumns[0].Name));
+            else if (keyColumns.Count > 1)
+                bodyNodes.Add(new Invoke(
+                    new Member(
+                        new Invoke(
+                            new Member(bParam, "HasIndex"),
+                            [.. keyColumns.Select(column => (Node)new Constant(DomainTypeMapping.ToPascalCase(column.Name)))]),
+                        "IsUnique")));
         }
+
 
         // A navigation the exporter prints internal (public owner, internal target) is invisible to EF's
         // public-member discovery, so it is mapped explicitly, before its access mode is set below.
@@ -158,6 +176,24 @@ public sealed partial class DbContextGenerator {
                 if (nav.ConfiguresForeignKey && nav.OnDelete is { } onDelete)
                     yield return BuildRelationshipConfig(entity, nav, onDelete);
             }
+        }
+        // Scoped uniqueness guards (#1626): StorageAnalyzer derives and publishes the composite
+        // unique indexes once (only guard-covered, indexable shapes); emit them after every
+        // relationship so the foreign-key shadow property exists.
+        foreach (var scoped in _storageModel.ScopedUniqueIndexes) {
+            var entity = _entities.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, scoped.EntityName, StringComparison.Ordinal));
+            if (entity is null)
+                continue;
+            var bParam = new Parameter("b");
+            var index = new Invoke(
+                new Member(bParam, "HasIndex"),
+                [.. scoped.Properties.Select(property => (Node)new Constant(property))]);
+            yield return new Invoke(
+                new Member(new TypeReference("modelBuilder"), "Entity"),
+                new Lambda([bParam], new Block([new Invoke(new Member(index, "IsUnique"))]))) {
+                TypeArguments = [new TypeReference(entity.Name)],
+            };
         }
     }
 
@@ -274,6 +310,14 @@ public sealed partial class DbContextGenerator {
             ),
             new Member(new TypeReference("PropertyAccessMode"), "Field")
         );
+    }
+
+    private static Node BuildUniqueIndexNode(Parameter bParam, string propertyName) {
+        var xParam = new Parameter("x");
+        var index = new Invoke(
+            new Member(bParam, "HasIndex"),
+            new Lambda([xParam], new Member(xParam, propertyName)));
+        return new Invoke(new Member(index, "IsUnique"));
     }
 
     /// <summary>

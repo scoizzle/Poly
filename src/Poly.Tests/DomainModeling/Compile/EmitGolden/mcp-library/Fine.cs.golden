@@ -26,6 +26,28 @@ internal class Fine
     public FineStage CurrentStage { get; private set; }
     internal DomainResult Resolve()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfResolve();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfResolve()
+    {
         if (this.CurrentStage != FineStage.Resolved)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Resolve' requires stage 'Resolved' on entity 'Fine'.", "Fine.Resolve", "Resolved"));
@@ -51,5 +73,20 @@ internal class Fine
         var __reason = reason;
         var __created = new Fine(__amount, __reason);
         return DomainResult<Fine>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[3];
+        __capturedSlots[0] = this.Amount;
+        __capturedSlots[1] = this.Reason;
+        __capturedSlots[2] = this.CurrentStage;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Amount = (long)__savedSlots[0]!;
+        this.Reason = (string)__savedSlots[1]!;
+        this.CurrentStage = (FineStage)__savedSlots[2]!;
     }
 }

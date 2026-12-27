@@ -269,6 +269,12 @@ public sealed class WorkspaceCodegenWave4Tests {
             namespace Wave4Probe;
             public static class Probe
             {
+                private sealed class Port : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
@@ -311,7 +317,7 @@ public sealed class WorkspaceCodegenWave4Tests {
                         if (verify.Model.FindEntityType(typeof(QuotaMeter))!.FindProperty("BillingOperations") is not null)
                             return "injected BillingOperations port was mapped as a column";
                         var wired = loaded.DelegateUsage(2, new BillingOperationsAdapter(
-                            Must(Entitlement.Create(id: "e1", limit: 10, used: 1))));
+                            Must(Entitlement.Create(id: "e1", limit: 10, used: 1, db: new Port()))));
                         if (!wired.IsSuccess)
                             return $"wired DelegateUsage failed: {wired.ErrorMessage}";
                     }
@@ -425,6 +431,7 @@ public sealed class WorkspaceCodegenWave4Tests {
                         Calls.Add((entity, property, value));
                         return _exists(entity, property, value);
                     }
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
                 }
             }
             """;

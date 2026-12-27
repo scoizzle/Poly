@@ -39,6 +39,38 @@ internal class Loan
     }
     internal DomainResult MarkOverdue()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Patron;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfMarkOverdue();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfMarkOverdue()
+    {
         if (this.CurrentStage != LoanStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
@@ -52,6 +84,28 @@ internal class Loan
         return DomainResult.Success();
     }
     internal DomainResult Return()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReturn();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReturn()
     {
         if (this.CurrentStage != LoanStage.Overdue)
         {
@@ -118,5 +172,24 @@ internal class Loan
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[5];
+        __capturedSlots[0] = this.Amount;
+        __capturedSlots[1] = this.Book;
+        __capturedSlots[2] = this.Patron;
+        __capturedSlots[3] = this.CurrentStage;
+        __capturedSlots[4] = this._notifyDepth;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Amount = (long)__savedSlots[0]!;
+        this.Book = (Library.Book)__savedSlots[1]!;
+        this.Patron = (Library.Patron)__savedSlots[2]!;
+        this.CurrentStage = (LoanStage)__savedSlots[3]!;
+        this._notifyDepth = (int)__savedSlots[4]!;
     }
 }

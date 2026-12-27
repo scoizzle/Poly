@@ -76,6 +76,23 @@ public class StorageProductCorrectnessTests {
     }
 
     [Test]
+    public async Task KeyColumn_UniqueTextWithoutALength_IsRefusedOnSqlServer() {
+        var result = Compile("""
+            domain Inventory
+            uses sqlserver
+            Customer: entity key(Code, Region) {
+              Code: Text
+              Region: Text length(1, 20)
+            }
+            """);
+
+        var diagnostic = SingleError(result, StorageDiagnosticCodes.UnindexableUnique, "Inventory/Customer/Code");
+        await Assert.That(diagnostic.Placed).IsTrue();
+        await Assert.That(diagnostic.Message.Contains("declared key", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(diagnostic.Message.Contains("length(1, 255)", StringComparison.Ordinal)).IsTrue();
+    }
+
+    [Test]
     public async Task UniqueUnboundedLongTextAndBlob_AreRefusedOnMySql() {
         var result = CompileMySql("""
             domain Shop

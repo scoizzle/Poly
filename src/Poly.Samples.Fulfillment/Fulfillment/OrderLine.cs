@@ -37,6 +37,38 @@ public class OrderLine
     }
     internal DomainResult Reserve()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Item;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReserve();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReserve()
+    {
         if (this.CurrentStage != OrderLineStage.Priced)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Reserve", "Priced"));
@@ -99,6 +131,38 @@ public class OrderLine
     }
     internal DomainResult Release()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Item;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRelease();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfRelease()
+    {
         if (this.CurrentStage != OrderLineStage.Priced)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Priced' on entity 'OrderLine'.", "OrderLine.Release", "Priced"));
@@ -160,6 +224,38 @@ public class OrderLine
         return DomainResult.Success();
     }
     internal DomainResult Withdraw()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Item;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfWithdraw();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfWithdraw()
     {
         if (this.CurrentStage != OrderLineStage.Priced)
         {
@@ -290,5 +386,26 @@ public class OrderLine
             }
         }
         return DomainResult<OrderLine>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[6];
+        __capturedSlots[0] = this.Quantity;
+        __capturedSlots[1] = this.UnitPrice;
+        __capturedSlots[2] = this.Amount;
+        __capturedSlots[3] = this.Item;
+        __capturedSlots[4] = this.Order;
+        __capturedSlots[5] = this.CurrentStage;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Quantity = (long)__savedSlots[0]!;
+        this.UnitPrice = (decimal)__savedSlots[1]!;
+        this.Amount = (decimal)__savedSlots[2]!;
+        this.Item = (StockItem)__savedSlots[3]!;
+        this.Order = (Fulfillment.Order)__savedSlots[4]!;
+        this.CurrentStage = (OrderLineStage)__savedSlots[5]!;
     }
 }

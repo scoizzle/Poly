@@ -115,6 +115,10 @@ public sealed class EfModel : IDisposable {
     /// emitted files are the ones poly produces for a document with the same <c>uses</c>; the domain's
     /// <see cref="Domain.Extensions"/> name them.
     /// </summary>
+    /// <summary>Builds the model from an already-compiled product file set (e.g. a vendor catalog
+    /// other than <see cref="ProductCatalog"/>), keeping the same SQLite test host.</summary>
+    public static EfModel CreateFromFiles(IReadOnlyList<(string FileName, string Source)> files) => Build(files);
+
     public static EfModel Create(Domain domain) {
         ArgumentNullException.ThrowIfNull(domain);
         var session = DomainSession.Create(

@@ -128,9 +128,14 @@ public sealed class ContractEventVersionMappingIntegrationTests {
         using Poly.Generated.Authoring;
         using Poly.Generated.Contracts;
         using Poly.Generated.Host;
+        using Poly.Runtime;
 
         namespace VersionProbe;
         public static class Probe {
+            private sealed class Port : IStoragePort {
+                public bool Exists(string entity, string property, string value) => false;
+                public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
+            }
             public static string Run() {
                 var keys = new List<string>();
                 var accepted = new AuthoringProposalAcceptedEventDispatcher {
@@ -160,7 +165,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                         return "missing internal column {{column}}: " + string.Join(",", columns);
                     if (columns.Any(c => c.StartsWith("Proposal_", System.StringComparison.Ordinal)))
                         return "EF renamed a user column: " + string.Join(",", columns);
-                    var created = Proposal.Create("p1");
+                    var created = Proposal.Create("p1", new Port());
                     if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                     seed.Set<Proposal>().Add(created.Value!);
                     seed.SaveChanges();
@@ -235,9 +240,14 @@ public sealed class ContractEventVersionMappingIntegrationTests {
             using Poly.Generated.Authoring;
             using Poly.Generated.Contracts;
             using Poly.Generated.Host;
+            using Poly.Runtime;
 
             namespace VersionProbe;
             public static class Probe {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
+                }
                 public static string Run() {
                     var keys = new List<string>();
                     var accepted = new AuthoringProposalAcceptedEventDispatcher {
@@ -251,7 +261,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                     var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
                     using (var seed = new AuthoringDbContext(options)) {
                         seed.Database.EnsureCreated();
-                        var created = Proposal.Create("p1");
+                        var created = Proposal.Create("p1", new Port());
                         if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
                         if (!created.Value!.AddNote().IsSuccess) return "add note failed";
                         seed.Set<Proposal>().Add(created.Value);
@@ -296,9 +306,14 @@ public sealed class ContractEventVersionMappingIntegrationTests {
             using Poly.Generated.Authoring;
             using Poly.Generated.Contracts;
             using Poly.Generated.Host;
+            using Poly.Runtime;
 
             namespace VersionProbe;
             public static class Probe {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
+                }
                 public static string Run() {
                     var keys = new List<string>();
                     var accepted = new AuthoringProposalAcceptedEventDispatcher {
@@ -325,7 +340,7 @@ public sealed class ContractEventVersionMappingIntegrationTests {
                             while (reader.Read()) columns.Add(reader.GetString(1));
                         if (!columns.Contains("EventVersion"))
                             return "missing EventVersion: " + string.Join(",", columns);
-                        var created = Proposal.Create("p1");
+                        var created = Proposal.Create("p1", new Port());
                         if (!created.IsSuccess) return "create failed";
                         seed.Set<Proposal>().Add(created.Value!);
                         seed.SaveChanges();

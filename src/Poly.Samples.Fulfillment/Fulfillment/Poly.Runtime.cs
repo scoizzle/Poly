@@ -3,6 +3,7 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 
 namespace Poly.Runtime;
@@ -173,6 +174,7 @@ public sealed record DomainResult<T> : IDomainResult
 public interface IStoragePort
 {
     public bool Exists(string entity, string property, string value);
+    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values);
 }
 
 public static class KeyCodec

@@ -36,4 +36,17 @@ internal class Schedule
         var __created = new Schedule(__day, __state);
         return DomainResult<Schedule>.Success(__created);
     }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[2];
+        __capturedSlots[0] = this.Day;
+        __capturedSlots[1] = this.State;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Day = (string)__savedSlots[0]!;
+        this.State = (string)__savedSlots[1]!;
+    }
 }

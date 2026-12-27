@@ -19,8 +19,9 @@ namespace Poly.DomainModeling.Lowering;
 /// payload with the same Range/Length/Pattern failure. A null payload is a Required failure, never
 /// an NRE; a nested value-type member is checked recursively.
 /// </summary>
-internal static class ValuePayloadGuardWriter {
-    internal static IReadOnlyList<Node> Guards(
+public static class ValuePayloadGuardWriter {
+    /// <summary>The entry checks for every value-type action parameter, in declaration order.</summary>
+    public static IReadOnlyList<Node> Guards(
         Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node actionResultType) {
         var guards = new List<Node>();
         foreach (var parameter in action.Parameters) {

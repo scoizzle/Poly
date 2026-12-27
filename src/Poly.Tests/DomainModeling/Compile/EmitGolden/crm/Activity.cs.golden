@@ -42,6 +42,28 @@ internal class Activity
     }
     internal DomainResult Complete()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfComplete();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfComplete()
+    {
         if (this.CurrentStage != ActivityStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Complete' requires stage 'Open' on entity 'Activity'.", "Activity.Complete", "Open"));
@@ -65,5 +87,22 @@ internal class Activity
         var __created = new Activity(__subject, __dueOn, __opportunity);
         opportunity.AttachActivities(__created);
         return DomainResult<Activity>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[4];
+        __capturedSlots[0] = this.Subject;
+        __capturedSlots[1] = this.DueOn;
+        __capturedSlots[2] = this.Opportunity;
+        __capturedSlots[3] = this.CurrentStage;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Subject = (string)__savedSlots[0]!;
+        this.DueOn = (DateOnly)__savedSlots[1]!;
+        this.Opportunity = (Crm.Opportunity)__savedSlots[2]!;
+        this.CurrentStage = (ActivityStage)__savedSlots[3]!;
     }
 }

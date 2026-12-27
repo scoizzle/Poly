@@ -392,8 +392,8 @@ CoverageReport: entity key(Id) {
   entries: many CoverageEntry
   problems: many CoverageProblem
 
-  CompleteHasNoProblems: policy { not isComplete or count problems == 0 }
-  CompleteHasNoUnaccounted: policy { not isComplete or count entries where state is Unmapped == 0 }
+  CompleteHasNoProblems: policy { not (isComplete and count problems > 0) }
+  CompleteHasNoUnaccounted: policy { not (isComplete and count entries where state is Unmapped > 0) }
 }
 
 CoverageEntry: entity key(Id) {

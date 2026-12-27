@@ -255,7 +255,7 @@ public sealed partial class MinimalApiGenerator {
             foreach (var entity in _entities) {
                 var actions = GetBehaviorActions(entity)
                     .GroupBy(action => action.Name, StringComparer.Ordinal)
-                    .Select(group => group.First())
+                    .Select(RepresentativeAction)
                     .ToList();
                 _ = ContractDependenciesOf(entity, actions);
                 if (Refusal is not null)
@@ -502,7 +502,7 @@ public sealed partial class MinimalApiGenerator {
     /// key is a unique index; the primary key is the synthetic int, so the lookup
     /// compares that property.
     /// </summary>
-    private static Node LoadByRouteKey(string setName, StorageEntity store, Node keyExpr) {
+    private Node LoadByRouteKey(string setName, StorageEntity store, Node keyExpr) {
         var set = new Member(new TypeReference("db"), setName);
         if (RouteKeyFor(store).Property is not { } keyProperty)
             return new Await(new Invoke(new Member(set, "FindAsync"), keyExpr));

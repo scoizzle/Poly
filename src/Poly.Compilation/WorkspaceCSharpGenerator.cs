@@ -50,7 +50,10 @@ public static class WorkspaceCSharpGenerator {
         ArgumentNullException.ThrowIfNull(workspaceUnits);
         var domains = workspaceUnits
             .Where(unit => unit.Domain is not null)
-            .Select(unit => new DomainEntry(unit.Domain!, unit.Domain!.Name.ToLowerInvariant()))
+            .Select(unit => new DomainEntry(
+                unit.Domain!,
+                unit.Domain!.Name.ToLowerInvariant(),
+                HasGeneratedHandlers(unit)))
             .OrderBy(entry => entry.Domain.Name, StringComparer.Ordinal)
             .ToList();
         var surfaceIndex = BuildSurfaceIndex(domains);
@@ -94,6 +97,10 @@ public static class WorkspaceCSharpGenerator {
 
         return new WorkspaceCSharpPlan(files, consumerDomains, projectDomains);
     }
+
+    private static bool HasGeneratedHandlers(CompileResult unit) =>
+        unit.Domain is { } domain
+        && unit.Files.Any(file => string.Equals(file.FileName, $"{domain.Name}Handlers.cs", StringComparison.Ordinal));
 
     private static bool SurfaceHasContent(ImportedContract surface) =>
         surface.Enums.Count > 0
@@ -285,7 +292,8 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("    string ProducerDomain,");
         sb.AppendLine("    string EventName,");
         sb.AppendLine("    string IdempotencyKey,");
-        sb.AppendLine("    TPayload Payload);");
+        sb.AppendLine("    TPayload Payload,");
+        sb.AppendLine("    string AggregateId = \"\");");
         sb.AppendLine();
     }
 
@@ -974,18 +982,43 @@ public static class WorkspaceCSharpGenerator {
         var domainInterface = $"global::{Escape(item.ProducerNamespace)}.I{Escape(item.Endpoint.Name)}Handler";
         sb.AppendLine($"public sealed class {className} : {domainInterface}");
         sb.AppendLine("{");
-        if (item.TargetEntity is not null && item.TargetAction is not null
+        var hasTargetAction = item.TargetEntity is not null && item.TargetAction is not null
             && item.TargetAction.Parameters.Count == 1
-            && string.Equals(item.TargetAction.Parameters[0].Type.TypeName, item.Endpoint.PayloadType.TypeName, StringComparison.Ordinal)) {
-            var targetType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.TargetEntity.Name)}";
-            sb.AppendLine($"    private readonly {targetType} _target;");
-            sb.AppendLine();
-            sb.AppendLine($"    public {className}({targetType} target)");
-            sb.AppendLine("    {");
-            sb.AppendLine("        ArgumentNullException.ThrowIfNull(target);");
-            sb.AppendLine("        _target = target;");
-            sb.AppendLine("    }");
-            sb.AppendLine();
+            && string.Equals(item.TargetAction.Parameters[0].Type.TypeName, item.Endpoint.PayloadType.TypeName, StringComparison.Ordinal);
+        if (hasTargetAction) {
+            var dbContextType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.Consumer.Domain.Name)}DbContext";
+            var actionsType = $"global::{Escape(item.Consumer.Domain.Name)}.{Escape(item.TargetEntity!.Name)}Actions";
+            if (item.Consumer.HasHandlers) {
+                sb.AppendLine($"    private readonly Func<{dbContextType}> _dbContextFactory;");
+                sb.AppendLine($"    private readonly Func<{dbContextType}, {actionsType}> _actionsFactory;");
+                sb.AppendLine();
+                sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory)");
+                sb.AppendLine($"        : this(dbContextFactory, db => new {actionsType}(db))");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options)");
+                sb.AppendLine($"        : this(options, db => new {actionsType}(db))");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public {className}(Func<{dbContextType}> dbContextFactory, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(dbContextFactory);");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(actionsFactory);");
+                sb.AppendLine("        _dbContextFactory = dbContextFactory;");
+                sb.AppendLine("        _actionsFactory = actionsFactory;");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+                sb.AppendLine($"    public {className}(global::Microsoft.EntityFrameworkCore.DbContextOptions<{dbContextType}> options, Func<{dbContextType}, {actionsType}> actionsFactory)");
+                sb.AppendLine($"        : this(() => new {dbContextType}(options), actionsFactory)");
+                sb.AppendLine("    {");
+                sb.AppendLine("        ArgumentNullException.ThrowIfNull(options);");
+                sb.AppendLine("    }");
+                sb.AppendLine();
+            }
             sb.Append($"    public DomainResult Handle(string aggregateId, long version");
             foreach (var property in item.PayloadProperties)
                 sb.Append($", {PayloadMemberType(property, item.OwnerName)} {Escape(DomainTypeMapping.ToCamelCase(property.Name))}");
@@ -1003,18 +1036,120 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine($"            \"{item.ProducerDomainId}\",");
             sb.AppendLine($"            \"{item.Endpoint.Name}\",");
             sb.AppendLine("            __idempotencyKey,");
-            sb.AppendLine("            payload);");
+            sb.AppendLine("            payload,");
+            sb.AppendLine("            aggregateId);");
             sb.AppendLine("        return WorkspaceContractResults.ToDomainResult(Handle(envelope));");
             sb.AppendLine("    }");
             sb.AppendLine();
             sb.AppendLine($"    public ContractCallResult Handle(EventEnvelope<{payload}> envelope)");
             sb.AppendLine("    {");
             sb.AppendLine("        ArgumentNullException.ThrowIfNull(envelope);");
-            sb.AppendLine($"        return WorkspaceContractResults.FromDomainResult(_target.{Escape(item.Binding.ActionName)}(envelope.Payload));");
+            if (item.Consumer.HasHandlers) {
+                var methodName = $"{DomainTypeMapping.ToPascalCase(item.TargetAction!.Name)}Async";
+                var keyProperty = EventHandlerKeyProperty(item.TargetEntity!);
+                var aggregateKey = AggregateKeyRoute(keyProperty);
+                foreach (var line in aggregateKey.Setup)
+                    sb.AppendLine(line);
+                sb.AppendLine("        using var db = _dbContextFactory();");
+                sb.AppendLine($"        var actions = _actionsFactory(db);");
+                sb.AppendLine($"        var result = actions.{Escape(methodName)}({aggregateKey.Expression}, envelope.Payload, global::System.Threading.CancellationToken.None).GetAwaiter().GetResult();");
+                sb.AppendLine("        return WorkspaceContractResults.FromDomainResult(result);");
+            }
+            else {
+                var message = $"Consumer domain '{item.Consumer.Domain.Name}' has no generated persistence action handler for '{item.TargetEntity!.Name}.{item.TargetAction!.Name}'.";
+                sb.AppendLine($"        return ContractCallResult.Failure(\"{EscapeString(message)}\", ContractErrorKind.MissingHandler);");
+            }
             sb.AppendLine("    }");
         }
         sb.AppendLine("}");
         sb.AppendLine();
+    }
+
+    private static string EscapeString(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+    /// <summary>
+    /// The key the consumer's generated <c>*Actions</c> handler routes by: its declared single
+    /// key property, else the legacy unique property, else an <c>Id</c> property, else the shadow
+    /// integer key. Kept in lockstep with <c>MinimalApiGenerator.ActionHandlerRouteKey</c>.
+    /// </summary>
+    private static Property? EventHandlerKeyProperty(Entity entity) {
+        if (entity.KeyProperties.Count == 1) {
+            var declared = entity.Properties.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, entity.KeyProperties[0], StringComparison.Ordinal));
+            if (declared is not null)
+                return declared;
+        }
+        var unique = entity.Properties.FirstOrDefault(candidate =>
+            candidate.Constraints.Any(constraint => constraint is Poly.DomainModeling.Ontology.Constraints.UniqueConstraint));
+        if (unique is not null)
+            return unique;
+        return entity.Properties.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, "Id", StringComparison.Ordinal));
+    }
+
+    private sealed record AggregateKeyPlan(IReadOnlyList<string> Setup, string Expression);
+
+    /// <summary>
+    /// Converts the event's string aggregate id into the consumer key value without throwing: a
+    /// value the consumer key type cannot parse fails closed as <c>MissingTarget</c> before any
+    /// context opens, matching the simulator's key routing (#1647 review). Text keys route as-is.
+    /// </summary>
+    private static AggregateKeyPlan AggregateKeyRoute(Property? keyProperty) {
+        const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
+        const string missingTarget = "return ContractCallResult.Failure(\"Consumer aggregate id '\" + envelope.AggregateId + \"' is not a valid ";
+        var clr = keyProperty is null
+            ? "int"
+            : ContractValueShape.ClrTypeName(keyProperty.Type.TypeName);
+        switch (clr) {
+            case "string":
+                return new AggregateKeyPlan([], "envelope.AggregateId");
+            case "int":
+            case "long":
+            case "short":
+            case "byte": {
+                var tryParse = clr switch {
+                    "int" => "int.TryParse",
+                    "long" => "long.TryParse",
+                    "short" => "short.TryParse",
+                    "byte" => "byte.TryParse",
+                    _ => throw new InvalidOperationException($"Unexpected key type '{clr}'."),
+                };
+                return new AggregateKeyPlan([
+                    $"        {clr} __aggregateKey;",
+                    $"        if (!{tryParse}(envelope.AggregateId, global::System.Globalization.NumberStyles.Integer, {invariant}, out __aggregateKey))",
+                    $"            {missingTarget}{clr} key.\", ContractErrorKind.MissingTarget);",
+                ], "__aggregateKey");
+            }
+            case "bool":
+                return new AggregateKeyPlan([
+                    "        bool __aggregateKey;",
+                    "        if (!bool.TryParse(envelope.AggregateId, out __aggregateKey))",
+                    $"            {missingTarget}bool key.\", ContractErrorKind.MissingTarget);",
+                ], "__aggregateKey");
+            case "decimal":
+                return new AggregateKeyPlan([
+                    "        decimal __aggregateKey;",
+                    $"        if (!decimal.TryParse(envelope.AggregateId, global::System.Globalization.NumberStyles.Number, {invariant}, out __aggregateKey))",
+                    $"            {missingTarget}decimal key.\", ContractErrorKind.MissingTarget);",
+                ], "__aggregateKey");
+            case "double":
+            case "float": {
+                var tryParse = clr == "double" ? "double.TryParse" : "float.TryParse";
+                return new AggregateKeyPlan([
+                    $"        {clr} __aggregateKey;",
+                    $"        if (!{tryParse}(envelope.AggregateId, global::System.Globalization.NumberStyles.Float | global::System.Globalization.NumberStyles.AllowThousands, {invariant}, out __aggregateKey))",
+                    $"            {missingTarget}{clr} key.\", ContractErrorKind.MissingTarget);",
+                ], "__aggregateKey");
+            }
+            case "Guid":
+                return new AggregateKeyPlan([
+                    "        global::System.Guid __aggregateKey;",
+                    "        if (!global::System.Guid.TryParse(envelope.AggregateId, out __aggregateKey))",
+                    $"            {missingTarget}Guid key.\", ContractErrorKind.MissingTarget);",
+                ], "__aggregateKey");
+            default:
+                return new AggregateKeyPlan([], "envelope.AggregateId");
+        }
     }
 
     private static void EmitEventDispatcherDomainBridge(
@@ -1041,7 +1176,8 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine($"            \"{first.ProducerDomainId}\",");
         sb.AppendLine($"            \"{first.Endpoint.Name}\",");
         sb.AppendLine("            __idempotencyKey,");
-        sb.AppendLine("            payload);");
+        sb.AppendLine("            payload,");
+        sb.AppendLine("            aggregateId);");
         sb.AppendLine("        return WorkspaceContractResults.ToDomainResult(Dispatch(envelope));");
         sb.AppendLine("    }");
         sb.AppendLine("}");
@@ -1105,5 +1241,5 @@ public static class WorkspaceCSharpGenerator {
         return value;
     }
 
-    private sealed record DomainEntry(Domain Domain, string Id);
+    private sealed record DomainEntry(Domain Domain, string Id, bool HasHandlers = false);
 }

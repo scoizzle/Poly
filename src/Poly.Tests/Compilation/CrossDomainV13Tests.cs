@@ -302,7 +302,7 @@ public sealed class CrossDomainV13Tests {
         await Assert.That(simulator.DeliveryMode).IsEqualTo(WorkspaceDeliveryMode.Synchronous);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(producer.Succeeded).IsTrue().Because(producer.Message ?? "");
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(feed.Succeeded).IsTrue().Because(feed.Message ?? "");
 
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
@@ -339,8 +339,9 @@ public sealed class CrossDomainV13Tests {
         var simulator = new WorkspaceSimulator(compiled);
         var first = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
         var second = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p2" });
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "f1" });
-        await Assert.That(first.Succeeded && second.Succeeded && feed.Succeeded).IsTrue();
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var secondFeed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p2" });
+        await Assert.That(first.Succeeded && second.Succeeded && feed.Succeeded && secondFeed.Succeeded).IsTrue();
 
         var payload = new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 41L },
@@ -370,7 +371,7 @@ public sealed class CrossDomainV13Tests {
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p2" });
         await Assert.That(producer.Succeeded).IsTrue();
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "f2" });
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p2" });
         await Assert.That(feed.Succeeded).IsTrue();
         var accept = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_2", ["revision"] = 7L },
@@ -400,7 +401,7 @@ public sealed class CrossDomainV13Tests {
             DeliveryMode = WorkspaceDeliveryMode.DeferredExternalRelay,
         };
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p5" });
-        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "f5" });
+        var feed = simulator.Create("realtime", "DocumentFeed", new Dictionary<string, object?> { ["Id"] = "p5" });
         await Assert.That(producer.Succeeded && feed.Succeeded).IsTrue();
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
             ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_5", ["revision"] = 5L },
@@ -603,7 +604,7 @@ public sealed class CrossDomainV13Tests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"f1"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
               {"op":"get","domain":"realtime","instanceId":"f"}
             ]
@@ -734,7 +735,7 @@ public sealed class CrossDomainV13Tests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"f1"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
               {"op":"get","domain":"realtime","instanceId":"f"},
               {"op":"drain"},
@@ -839,8 +840,8 @@ public sealed class CrossDomainV13Tests {
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var alpha = simulator.Create("alpha", "Feed", new Dictionary<string, object?> { ["Id"] = "f1" });
-        var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "z1" });
+        var alpha = simulator.Create("alpha", "Feed", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(producer.Succeeded && alpha.Succeeded && zeta.Succeeded).IsTrue().Because(
             $"{producer.Message} {alpha.Message} {zeta.Message}");
 
@@ -869,7 +870,7 @@ public sealed class CrossDomainV13Tests {
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var alpha = simulator.Create("alpha", "AlphaFeed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        var alpha = simulator.Create("alpha", "AlphaFeed", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(producer.Succeeded && alpha.Succeeded).IsTrue().Because(
             $"{producer.Message} {alpha.Message}");
         // zeta has no AuditLog instance: its handler is missing and must stop alpha from running.
@@ -896,9 +897,9 @@ public sealed class CrossDomainV13Tests {
             string.Join("; ", compiled.Diagnostics.Select(d => $"{d.Code}: {d.Message}")));
         var simulator = new WorkspaceSimulator(compiled);
         var producer = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
-        var alpha = simulator.Create("alpha", "AlphaFeed", new Dictionary<string, object?> { ["Id"] = "f1" });
-        var beta = simulator.Create("beta", "Sink", new Dictionary<string, object?> { ["Id"] = "s1" });
-        var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "z1" });
+        var alpha = simulator.Create("alpha", "AlphaFeed", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var beta = simulator.Create("beta", "Sink", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var zeta = simulator.Create("zeta", "AuditLog", new Dictionary<string, object?> { ["Id"] = "p1" });
         await Assert.That(producer.Succeeded && alpha.Succeeded && beta.Succeeded && zeta.Succeeded).IsTrue();
 
         var accepted = simulator.Invoke("authoring", producer.InstanceId!, "Accept", new Dictionary<string, object?> {
@@ -941,8 +942,8 @@ public sealed class CrossDomainV13Tests {
         var steps = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"alpha","entity":"Feed","properties":{"Id":"f1"},"as":"f"},
-              {"op":"create","domain":"zeta","entity":"AuditLog","properties":{"Id":"z1"},"as":"z"},
+              {"op":"create","domain":"alpha","entity":"Feed","properties":{"Id":"p1"},"as":"f"},
+              {"op":"create","domain":"zeta","entity":"AuditLog","properties":{"Id":"p1"},"as":"z"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}},
               {"op":"get","domain":"zeta","instanceId":"z"}
             ]
@@ -970,7 +971,7 @@ public sealed class CrossDomainV13Tests {
         var produce = """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p1"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"f1"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p1"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_1","revision":42}}}
             ]
             """;
@@ -983,7 +984,7 @@ public sealed class CrossDomainV13Tests {
         var recovered = harness.Simulate(workspace, """
             [
               {"op":"create","domain":"authoring","entity":"Proposal","properties":{"Id":"p2"},"as":"p"},
-              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"f2"},"as":"f"},
+              {"op":"create","domain":"realtime","entity":"DocumentFeed","properties":{"Id":"p2"},"as":"f"},
               {"op":"invoke","domain":"authoring","instanceId":"p","action":"Accept","args":{"request":{"documentId":"doc_2","revision":9}}},
               {"op":"get","domain":"realtime","instanceId":"f"}
             ]

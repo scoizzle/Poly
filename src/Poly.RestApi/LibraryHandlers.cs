@@ -55,11 +55,16 @@ internal sealed class PatronActions
         return (failure == null ? result : DomainResult<Patron>.Failure(failure));
     }
 
-    public async Task<DomainResult<Loan>> CheckOutAsync(string email, Book book, CancellationToken ct = default)
+    public async Task<DomainResult<Loan>> CheckOutAsync(string email, string? bookId, CancellationToken ct = default)
     {
-        if (book == null)
+        if (bookId == null)
         {
             return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Patron.CheckOut"));
+        }
+        var book = await _db.Books.SingleOrDefaultAsync(x => x.ISBN == bookId, ct).ConfigureAwait(false);
+        if (book == null)
+        {
+            return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Book not found.", "Book.isbn"));
         }
         var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
@@ -394,15 +399,22 @@ internal static class LibraryHandlerSupport
         }
         catch (DbUpdateConcurrencyException)
         {
+            db.ChangeTracker.Clear();
             return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
         }
         catch (DbUpdateException ex)
         {
+            db.ChangeTracker.Clear();
             var failure = UniqueFailure(ex);
             if (failure != null)
             {
                 return failure;
             }
+            throw;
+        }
+        catch (System.Exception)
+        {
+            db.ChangeTracker.Clear();
             throw;
         }
     }

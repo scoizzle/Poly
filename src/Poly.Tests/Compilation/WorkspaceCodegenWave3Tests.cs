@@ -615,6 +615,7 @@ public sealed class WorkspaceCodegenWave3Tests {
             """;
         const string alpha = """
             domain Alpha
+            uses sqlite
             uses producer
 
             Feed: entity {
@@ -627,6 +628,7 @@ public sealed class WorkspaceCodegenWave3Tests {
             """;
         const string zeta = """
             domain Zeta
+            uses sqlite
             uses producer
 
             Sink: entity {
@@ -641,7 +643,10 @@ public sealed class WorkspaceCodegenWave3Tests {
         var compiled = Compile(("producer.poly", producer), ("alpha.poly", alpha), ("zeta.poly", zeta));
         const string probe = """
             using System;
+            using System.Linq;
             using Alpha;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
             using Poly.Runtime;
             using Producer;
             using Zeta;
@@ -663,19 +668,38 @@ public sealed class WorkspaceCodegenWave3Tests {
                 public static string Run()
                 {
                     var port = new Port();
+                    using var alphaConnection = new SqliteConnection("Data Source=:memory:");
+                    alphaConnection.Open();
+                    var alphaOptions = new DbContextOptionsBuilder<AlphaDbContext>().UseSqlite(alphaConnection).Options;
+                    using (var seed = new AlphaDbContext(alphaOptions)) {
+                        seed.Database.EnsureCreated();
+                        seed.Set<Feed>().Add(Must(Feed.Create(id: "p1")));
+                        seed.SaveChanges();
+                    }
+                    using var zetaConnection = new SqliteConnection("Data Source=:memory:");
+                    zetaConnection.Open();
+                    var zetaOptions = new DbContextOptionsBuilder<ZetaDbContext>().UseSqlite(zetaConnection).Options;
+                    using (var seed = new ZetaDbContext(zetaOptions)) {
+                        seed.Database.EnsureCreated();
+                        seed.Set<Sink>().Add(Must(Sink.Create(id: "p1")));
+                        seed.SaveChanges();
+                    }
                     var pinger = Must(Pinger.Create(id: "p1", db: port));
-                    var alpha = Must(Feed.Create(id: "a1"));
-                    var zeta = Must(Sink.Create(id: "z1"));
                     var dispatcher = new ProducerPingedEventDispatcher()
                     {
-                        AlphaBindAlphaHandler = new AlphaBindAlphaEventHandler(alpha).Handle,
-                        ZetaBindZetaHandler = new ZetaBindZetaEventHandler(zeta).Handle,
+                        AlphaBindAlphaHandler = new AlphaBindAlphaEventHandler(alphaOptions).Handle,
+                        ZetaBindZetaHandler = new ZetaBindZetaEventHandler(zetaOptions).Handle,
                     };
                     var result = pinger.Ping("hello", dispatcher);
                     if (result.IsSuccess)
                         return "ping unexpectedly succeeded";
                     if (result.Error?.Kind != DomainFailureKind.Policy)
                         return $"failed consumer guard was not propagated: {result.Error?.Kind}";
+                    using (var verify = new ZetaDbContext(zetaOptions)) {
+                        var sink = verify.Set<Sink>().Single();
+                        if (sink.State != 0)
+                            return "failed consumer handler persisted partial state";
+                    }
                     return "ok";
                 }
             }
@@ -729,6 +753,7 @@ public sealed class WorkspaceCodegenWave3Tests {
             """;
         const string consumer = """
             domain MarkerConsumer
+            uses sqlite
             uses markerproducer
 
             Entry: entity {
@@ -748,6 +773,9 @@ public sealed class WorkspaceCodegenWave3Tests {
         var compiled = Compile(("markerproducer.poly", producer), ("markerconsumer.poly", consumer));
         const string probe = """
             using System;
+            using System.Linq;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
             using Poly.Generated.Contracts;
             using Poly.Generated.Host;
             using Poly.Runtime;
@@ -769,17 +797,29 @@ public sealed class WorkspaceCodegenWave3Tests {
                 public static string Run()
                 {
                     var port = new Port();
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var options = new DbContextOptionsBuilder<MarkerConsumerDbContext>().UseSqlite(connection).Options;
+                    using (var seed = new MarkerConsumerDbContext(options)) {
+                        seed.Database.EnsureCreated();
+                        seed.Set<Sink>().Add(Must(Sink.Create(id: "t1")));
+                        seed.SaveChanges();
+                    }
                     var tapper = Must(Tapper.Create(id: "t1", db: port));
-                    var sink = Must(Sink.Create(id: "s1"));
                     var dispatcher = new MarkerProducerTappedEventDispatcher()
                     {
-                        MarkerConsumerBindSinkHandler = new MarkerConsumerBindSinkEventHandler(sink).Handle,
+                        MarkerConsumerBindSinkHandler = new MarkerConsumerBindSinkEventHandler(options).Handle,
                     };
                     var result = tapper.Tap("x", dispatcher);
                     if (result.IsSuccess)
                         return "tap unexpectedly succeeded";
                     if (result.Error?.Kind != DomainFailureKind.Policy)
                         return $"failed guard was not propagated: {result.Error?.Kind}";
+                    using (var verify = new MarkerConsumerDbContext(options)) {
+                        var sink = verify.Set<Sink>().Single();
+                        if (sink.State != 0)
+                            return "failed handler persisted partial state";
+                    }
                     return "ok";
                 }
             }

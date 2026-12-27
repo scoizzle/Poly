@@ -24,7 +24,7 @@ public sealed partial class MinimalApiGenerator {
         foreach (var entity in _entities) {
             var actions = GetBehaviorActions(entity)
                 .GroupBy(action => action.Name, StringComparer.Ordinal)
-                .Select(group => group.First())
+                .Select(RepresentativeAction)
                 .ToList();
             var createsDirectly = CreatesDirectHandy(entity);
             if ((actions.Count > 0 || createsDirectly) && BuildActionsType(entity, actions, dbContextName, createsDirectly) is { } actionsType) {
@@ -78,7 +78,7 @@ public sealed partial class MinimalApiGenerator {
         foreach (var entity in _entities) {
             var actions = GetBehaviorActions(entity)
                 .GroupBy(action => action.Name, StringComparer.Ordinal)
-                .Select(group => group.First())
+                .Select(RepresentativeAction)
                 .ToList();
             if (actions.Count > 0 || CreatesDirectHandy(entity))
                 names.Add($"{entity.Name}Actions");
@@ -120,7 +120,7 @@ public sealed partial class MinimalApiGenerator {
         return HandlerType($"{entity.Name}Queries", dbContextName, methods);
     }
 
-    private static TypeDefinitionNode HandlerType(string name, string dbContextName, List<MethodDefinitionNode> methods,
+    private TypeDefinitionNode HandlerType(string name, string dbContextName, List<MethodDefinitionNode> methods,
         IReadOnlyList<ContractDependency>? dependencies = null,
         IReadOnlyList<TypeDefinitionNode>? nestedTypes = null) {
         var dbType = new NamedTypeReference(dbContextName);
@@ -148,7 +148,9 @@ public sealed partial class MinimalApiGenerator {
             ],
             Fields: fields,
             Methods: methods,
-            AccessModifier: Poly.Introspection.AccessModifier.Internal) {
+            AccessModifier: DomainAccess.WorkspaceDomainApi(_domain)
+                ? Poly.Introspection.AccessModifier.Public
+                : Poly.Introspection.AccessModifier.Internal) {
             IsSealed = true,
             BlankLineBetweenMembers = true,
             NestedTypes = nestedTypes is { Count: > 0 } ? nestedTypes : null,
@@ -201,9 +203,11 @@ public sealed partial class MinimalApiGenerator {
         new("ct", new NamedTypeReference(CancellationTokenTypeName), new Default());
 
     /// <summary>Every non-optional reference/Text action parameter is guarded before any query, in model
-    /// declaration order; contract value/reference structs, enums and value types cannot be null.</summary>
-    private IReadOnlyList<Property> RequiredEntryGuardParametersForHandler(Poly.DomainModeling.Ontology.Action action) {
-        var result = new List<Property>();
+    /// declaration order; contract value/reference structs, enums and value types cannot be null. An entity
+    /// reference parameter's guard tests the handler's key parameter instead of an entity instance.</summary>
+    private IReadOnlyList<(Property Parameter, string VariableName)> RequiredEntryGuardParametersForHandler(
+        Poly.DomainModeling.Ontology.Action action, IReadOnlyDictionary<string, string> entityRefKeyParameters) {
+        var result = new List<(Property Parameter, string VariableName)>();
         foreach (var parameter in action.Parameters) {
             if (parameter.Constraints.Any(static constraint =>
                     constraint is Poly.DomainModeling.Ontology.Constraints.OptionalConstraint))
@@ -214,7 +218,10 @@ public sealed partial class MinimalApiGenerator {
                 || _enumLookup.ContainsKey(parameter.Type.TypeName)
                 || TypeMappingRegistry.IsNonNullableClrValueType(StorageTypeName(parameter.Type.TypeName)))
                 continue;
-            result.Add(parameter);
+            var variableName = entityRefKeyParameters.TryGetValue(parameter.Name, out var keyParameterName)
+                ? keyParameterName
+                : parameter.Name;
+            result.Add((parameter, variableName));
         }
         return result;
     }
@@ -299,6 +306,9 @@ public sealed partial class MinimalApiGenerator {
 
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
         IReadOnlyDictionary<string, ContractDependency> dependencies, ICollection<TypeDefinitionNode> guardStateTypes) {
+        var detachedReturn = PlanDetachedCreateReturn(entity, action);
+        if (Refusal is not null)
+            return null;
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
         var takenNames = new HashSet<string>(StringComparer.Ordinal) { "ct" };
@@ -311,7 +321,28 @@ public sealed partial class MinimalApiGenerator {
             new(keyParamName, ClrTypeNode(key.ClrType)),
         };
         var actionParamNodes = new List<Parameter>();
+        var entityRefParameters = new List<EntityRefHandlerParameter>();
+        var entityRefKeyParameters = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var parameter in action.Parameters) {
+            if (parameter.IsEntityRef) {
+                var target = _entities.FirstOrDefault(e =>
+                    string.Equals(e.Name, parameter.DomainType, StringComparison.Ordinal))
+                    ?? throw new InvalidOperationException(
+                        $"Action '{entity.Name}.{action.Name}' has entity-reference parameter '{parameter.Name}' of unknown entity '{parameter.DomainType}'.");
+                var targetStore = _storageLookup[parameter.DomainType];
+                var targetKey = RouteKeyFor(targetStore);
+                var preferredName = DomainTypeMapping.ToCamelCase(ActionDtoPropertyName(parameter));
+                var keyParameterName = preferredName;
+                for (var suffix = 2; !takenNames.Add(keyParameterName); suffix++)
+                    keyParameterName = preferredName + suffix;
+                var keyParameter = new Parameter(keyParameterName, NullableClrTypeNode(targetKey.ClrType));
+                parameters.Add(keyParameter);
+                actionParamNodes.Add(new Parameter(parameter.Name, HandlerParameterType(parameter.DomainType)));
+                entityRefKeyParameters[parameter.Name] = keyParameterName;
+                entityRefParameters.Add(new EntityRefHandlerParameter(
+                    parameter, target, targetStore, targetKey, keyParameterName, parameter.IsRequired));
+                continue;
+            }
             var parameterNode = new Parameter(parameter.Name, HandlerParameterType(parameter.DomainType));
             parameters.Add(parameterNode);
             actionParamNodes.Add(parameterNode);
@@ -371,12 +402,44 @@ public sealed partial class MinimalApiGenerator {
         if (actionDefinition is not null)
             nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, actionDefinition, _domain, _analysis, returnType));
         if (actionDefinition is not null) {
-            foreach (var parameter in RequiredEntryGuardParametersForHandler(actionDefinition)) {
+            foreach (var (parameter, variableName) in RequiredEntryGuardParametersForHandler(actionDefinition, entityRefKeyParameters)) {
                 nodes.Add(new IfStatement(
-                    new Equal(new Variable(parameter.Name), new Constant(null!)),
+                    new Equal(new Variable(variableName), new Constant(null!)),
                     new Block([FailureReturn(returnType, "Required",
                         new Constant($"'{parameter.Name}' is required."),
                         new Constant($"{entity.Name}.{actionDefinition.Name}"))])));
+            }
+        }
+        // Entity-reference action parameters arrive as their target's route key. Resolve each one inside
+        // this DbContext, loading the navigations the action reads through it, so the domain action always
+        // receives a tracked graph (a missing key is a typed MissingTarget, never a fabricated instance).
+        var entityRefReads = entityRefParameters.Count == 0
+            ? null
+            : safeGuards is null ? reads : ReadsOf(entity, action);
+        foreach (var entityRef in entityRefParameters) {
+            var keyValue = new Variable(entityRef.KeyParameterName);
+            var localVar = new Variable(entityRef.Parameter.Name);
+            locals.Add(localVar);
+            if (!entityRef.IsRequired) {
+                nodes.Add(new Assignment(localVar, new Conditional(
+                    new Equal(keyValue, new Constant(null!)),
+                    new Constant(null!),
+                    BuildEntityRefLoad(entityRef, entity, action, entityRefReads!))));
+                nodes.Add(new IfStatement(
+                    new Poly.AbstractSyntax.Nodes.And(
+                        new NotEqual(keyValue, new Constant(null!)),
+                        new Equal(new Variable(entityRef.Parameter.Name), new Constant(null!))),
+                    new Block([FailureReturn(returnType, "MissingTarget",
+                        new Constant($"{entityRef.Target.Name} not found."),
+                        new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
+            }
+            else {
+                nodes.Add(new Assignment(localVar, BuildEntityRefLoad(entityRef, entity, action, entityRefReads!)));
+                nodes.Add(new IfStatement(
+                    new Equal(new Variable(entityRef.Parameter.Name), new Constant(null!)),
+                    new Block([FailureReturn(returnType, "MissingTarget",
+                        new Constant($"{entityRef.Target.Name} not found."),
+                        new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
             }
         }
         foreach (var term in leadingClientTerms) {
@@ -483,9 +546,42 @@ public sealed partial class MinimalApiGenerator {
                 new Member(new NamedTypeReference("EntityState"), "Modified")));
         }
 
-        var failureVar = new Variable("failure");
+        var failureVar = new Variable("failure") {
+            DeclaredType = detachedReturn is { HasVoidVariants: true }
+                ? new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime"))
+                : null,
+        };
         locals.Add(failureVar);
-        nodes.Add(new Assignment(failureVar, SharedSaveCall(entity, keyParam, new Variable("ct"))));
+        if (detachedReturn is { } detached) {
+            // A by-type `create T` in an action returns a newly minted instance that is not attached
+            // to the loaded entity. Add that root to the unit of work and attribute the save to its
+            // own key, or the write is silently dropped while callers receive a phantom identity.
+            var addDetached = new Invoke(
+                new Member(DbMember(Pluralizer.Pluralize(detached.CreatedEntity.Name)), "Add"),
+                new Member(resultVar, "Value"));
+            var detachedKey = CreatedEntityKeyExpression(detached.CreatedEntity, new Member(resultVar, "Value"));
+            if (detached.HasVoidVariants) {
+                // A same-named void stage variant succeeds through the typed method with no value;
+                // save the root for that branch instead of adding a null detached instance.
+                nodes.Add(new IfStatement(
+                    new NotEqual(new Member(resultVar, "Value"), new Constant(null!)),
+                    new Block([
+                        addDetached,
+                        new Assignment(failureVar,
+                            SharedSaveCall(detached.CreatedEntity, detachedKey, new Variable("ct"))),
+                    ]),
+                    new Block([
+                        new Assignment(failureVar, SharedSaveCall(entity, keyParam, new Variable("ct"))),
+                    ])));
+            }
+            else {
+                nodes.Add(addDetached);
+                nodes.Add(new Assignment(failureVar, SharedSaveCall(detached.CreatedEntity, detachedKey, new Variable("ct"))));
+            }
+        }
+        else {
+            nodes.Add(new Assignment(failureVar, SharedSaveCall(entity, keyParam, new Variable("ct"))));
+        }
         var successReturn = resultVar;
         var failureReturn = action.IsVoid || action.ResultTypeName is null
             ? new Invoke(new Member(returnType, "Failure"), failureVar)
@@ -496,6 +592,172 @@ public sealed partial class MinimalApiGenerator {
             failureReturn)));
 
         return DefineHandler(new Block(nodes, locals));
+    }
+
+    /// <summary>
+    /// An action that returns a by-type (detached) created root entity persists it by adding the
+    /// returned value to its DbSet. Same-named void stage variants return no value and save the
+    /// acting root; every typed variant must return the same detached created root, and a shape
+    /// the handler cannot persist soundly (a discarded detached create, a non-root created type, a
+    /// non-detached final producer, or a typed variant returning something else) is refused with a
+    /// positioned <see cref="ArtifactRefusal"/> rather than silently dropping the write.
+    /// </summary>
+    private DetachedCreateReturnPlan? PlanDetachedCreateReturn(Entity entity, BehaviorAction action) {
+        var definitions = entity.Actions
+            .Concat(entity.Stages.SelectMany(stage => stage.Actions))
+            .Where(candidate => string.Equals(candidate.Name, action.Name, StringComparison.Ordinal))
+            .ToList();
+        var hasDetachedCreate = false;
+        foreach (var definition in definitions) {
+            var creates = new List<CreateEntityInstance>();
+            CollectDetachedCreates(definition.Effects, creates);
+            if (creates.Count > 0) {
+                hasDetachedCreate = true;
+                break;
+            }
+        }
+        if (!hasDetachedCreate)
+            return null;
+
+        // A group whose variants are all void has no returned root; leave its existing lowering
+        // and handler behavior untouched.
+        if (action.IsVoid || action.ResultTypeName is null)
+            return null;
+
+        var reportedDefinition = definitions.First(definition =>
+            definition.Result.Members.Count > 0
+            && string.Equals(definition.Result.Members[0].Type.TypeName, action.ResultTypeName, StringComparison.Ordinal));
+        var createdEntity = _domain.Types.OfType<Entity>()
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, action.ResultTypeName, StringComparison.Ordinal));
+        if (createdEntity is null) {
+            RefuseDetachedCreateAction(entity, reportedDefinition, action.Name,
+                $"the returned type '{action.ResultTypeName}' is not an entity");
+            return null;
+        }
+        if (!_storageLookup.TryGetValue(createdEntity.Name, out var createdStore) || !createdStore.IsRoot) {
+            RefuseDetachedCreateAction(entity, reportedDefinition, action.Name,
+                $"the created entity '{createdEntity.Name}' is not an aggregate root the handler can add directly");
+            return null;
+        }
+
+        var hasVoidVariants = false;
+        foreach (var definition in definitions) {
+            if (definition.Result.Members.Count == 0) {
+                var voidCreates = new List<CreateEntityInstance>();
+                CollectDetachedCreates(definition.Effects, voidCreates);
+                if (voidCreates.Count > 0) {
+                    RefuseDetachedCreateAction(entity, definition, action.Name,
+                        "a void action definition with the same name creates a detached entity that the handler cannot persist");
+                    return null;
+                }
+                hasVoidVariants = true;
+                continue;
+            }
+            if (!string.Equals(definition.Result.Members[0].Type.TypeName, action.ResultTypeName, StringComparison.Ordinal)) {
+                RefuseDetachedCreateAction(entity, definition, action.Name,
+                    "an action definition with the same name does not return the same created entity type");
+                return null;
+            }
+            var definitionCreates = new List<CreateEntityInstance>();
+            CollectDetachedCreates(definition.Effects, definitionCreates);
+            if (definitionCreates.Count == 0) {
+                RefuseDetachedCreateAction(entity, definition, action.Name,
+                    "another action definition with the same name does not create the returned entity with 'create'");
+                return null;
+            }
+            var producers = new HashSet<CreateEntityInstance>(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+            if (!TryCollectDetachedProducers(definition.Effects, action.ResultTypeName, producers)
+                || producers.Count == 0) {
+                RefuseDetachedCreateAction(entity, definition, action.Name,
+                    $"the final statement does not return a newly created '{action.ResultTypeName}'");
+                return null;
+            }
+            var allCreates = new HashSet<CreateEntityInstance>(definitionCreates, System.Collections.Generic.ReferenceEqualityComparer.Instance);
+            if (!allCreates.SetEquals(producers)) {
+                RefuseDetachedCreateAction(entity, definition, action.Name,
+                    "it also creates a detached entity that the handler cannot persist, or mixes detached and attached creation");
+                return null;
+            }
+        }
+        return new DetachedCreateReturnPlan(createdEntity, hasVoidVariants);
+    }
+
+    /// <summary>
+    /// The action variant whose signature the generated handler uses. Same-named stage variants
+    /// lower to one merged method that is typed when any variant returns a value, so pick a typed
+    /// variant when one exists rather than letting declaration order decide the handler signature.
+    /// </summary>
+    private static BehaviorAction RepresentativeAction(IEnumerable<BehaviorAction> actions) {
+        var list = actions as IReadOnlyList<BehaviorAction> ?? actions.ToList();
+        return list.FirstOrDefault(action => !action.IsVoid && action.ResultTypeName is not null)
+            ?? list[0];
+    }
+
+    private sealed record DetachedCreateReturnPlan(Entity CreatedEntity, bool HasVoidVariants);
+
+    private static void CollectDetachedCreates(IEnumerable<Effect> effects, List<CreateEntityInstance> into) {
+        foreach (var effect in effects) {
+            switch (effect) {
+                case CreateEntityInstance create when create.RelationshipName is null:
+                    into.Add(create);
+                    break;
+                case CompositeEffect composite:
+                    CollectDetachedCreates(composite.Effects, into);
+                    break;
+                case ConditionalEffect conditional:
+                    CollectDetachedCreates(conditional.ThenEffects, into);
+                    if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                        CollectDetachedCreates(otherwise, into);
+                    break;
+                case ForEachEffect forEach:
+                    CollectDetachedCreates(forEach.Body, into);
+                    break;
+            }
+        }
+    }
+
+    private static bool TryCollectDetachedProducers(
+        IReadOnlyList<Effect> effects, string expectedType, HashSet<CreateEntityInstance> producers) {
+        if (effects.Count == 0)
+            return false;
+        return TryCollectDetachedProducer(effects[^1], expectedType, producers);
+    }
+
+    private static bool TryCollectDetachedProducer(
+        Effect effect, string expectedType, HashSet<CreateEntityInstance> producers) {
+        switch (effect) {
+            case CreateEntityInstance create
+                when create.RelationshipName is null
+                    && string.Equals(create.Type.TypeName, expectedType, StringComparison.Ordinal):
+                producers.Add(create);
+                return true;
+            case CompositeEffect composite:
+                return TryCollectDetachedProducers(composite.Effects, expectedType, producers);
+            case ConditionalEffect conditional when conditional.ElseEffects is { Count: > 0 }:
+                return TryCollectDetachedProducers(conditional.ThenEffects, expectedType, producers)
+                    && TryCollectDetachedProducers(conditional.ElseEffects, expectedType, producers);
+            default:
+                return false;
+        }
+    }
+
+    private void RefuseDetachedCreateAction(
+        Entity entity, Poly.DomainModeling.Ontology.Action definition, string actionName, string reason) {
+        Refusal = new ArtifactRefusal(
+            $"Action '{entity.Name}.{actionName}' creates a detached entity that the generated handler cannot persist soundly: "
+            + reason + ".",
+            DomainElementPath.Resolve(_domain, definition),
+            definition.Location ?? entity.Location ?? _domain.Location);
+    }
+
+    private Node CreatedEntityKeyExpression(Entity createdEntity, Node valueExpr) {
+        var store = GetStorageEntity(createdEntity);
+        var key = RouteKeyFor(store);
+        if (key.Property is { } property)
+            return new Member(valueExpr, property.Name);
+        // A shadow key has no CLR property to read before save: EF.Property is only valid inside a
+        // LINQ query. Match the Create handler, which attributes the save to the created entity itself.
+        return valueExpr;
     }
 
     private bool ActionNeedsRootBump(Entity entity, BehaviorAction action) {
@@ -838,6 +1100,23 @@ public sealed partial class MinimalApiGenerator {
         return arguments;
     }
 
+    private sealed record EntityRefHandlerParameter(
+        BehaviorParameter Parameter, Entity Target, StorageEntity Store, RouteKey Key, string KeyParameterName, bool IsRequired);
+
+    private Node BuildEntityRefLoad(EntityRefHandlerParameter entityRef, Entity entity, BehaviorAction action, ActionReads reads) {
+        var parameterReads = reads.Roots.FirstOrDefault(root =>
+            string.Equals(root.Name, entityRef.Parameter.Name, StringComparison.Ordinal))?.Children ?? [];
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), parameterReads);
+        if (IsReadOnlyBehaviorAction(entity, action))
+            query = new Invoke(new Member(query, "AsNoTracking"));
+        var predicate = RouteKeyPredicate(
+            entityRef.Target, entityRef.Store, entityRef.Key, new Variable("x"), new Variable(entityRef.KeyParameterName));
+        return ConfiguredAwait(new Invoke(
+            new Member(query, "SingleOrDefaultAsync"),
+            new Lambda([new Parameter("x")], predicate),
+            new Variable("ct")));
+    }
+
     private sealed record ContractDependency(string InterfaceName, string ParameterName, string FieldName);
 
     private IReadOnlyDictionary<string, ContractDependency> ContractDependenciesOf(Entity entity, IReadOnlyList<BehaviorAction> actions) {
@@ -1165,8 +1444,13 @@ public sealed partial class MinimalApiGenerator {
             new InterpolatedString(
                 ["Concurrency conflict on '", "' '", "': the row changed after this request read it, so the request was not applied; retry it."],
                 [entityVar, keyVar])));
+        // A failed save must not leave pending Added/Modified/Deleted entries in the context: a retry,
+        // a later SaveChanges or handler reuse on the same scoped context would otherwise persist them.
+        Node ClearTrackedState() =>
+            new Invoke(new Member(new Member(dbVar, "ChangeTracker"), "Clear"));
         var catches = new List<CatchClause> {
-            new(new NamedTypeReference("DbUpdateConcurrencyException"), null, new Block([concurrencyReturn])),
+            new(new NamedTypeReference("DbUpdateConcurrencyException"), null,
+                new Block([ClearTrackedState(), concurrencyReturn])),
         };
         if (withUnique) {
             var fallbackMessage = new Poly.AbstractSyntax.Nodes.Add(
@@ -1177,6 +1461,7 @@ public sealed partial class MinimalApiGenerator {
                 new NamedTypeReference("DbUpdateException"),
                 "ex",
                 Stmts([
+                    ClearTrackedState(),
                     new Assignment(failureVar, new Invoke(
                         new Variable("UniqueFailure"), exVar)),
                     new IfStatement(
@@ -1195,6 +1480,24 @@ public sealed partial class MinimalApiGenerator {
                     new ThrowStatement(new Constant(null!)) { IsRethrow = true },
                 ])));
         }
+        else {
+            catches.Add(new CatchClause(
+                new NamedTypeReference("DbUpdateException"),
+                null,
+                new Block([
+                    ClearTrackedState(),
+                    new ThrowStatement(new Constant(null!)) { IsRethrow = true },
+                ])));
+        }
+        // Cancellation and provider failures must also leave no pending Added/Modified/Deleted entries
+        // for a later save or a reused scoped context to observe.
+        catches.Add(new CatchClause(
+            new NamedTypeReference("Exception", "System"),
+            null,
+            new Block([
+                ClearTrackedState(),
+                new ThrowStatement(new Constant(null!)) { IsRethrow = true },
+            ])));
         var bodyNodes = new List<Node> {
             new TryCatchFinally(
                 new Block([

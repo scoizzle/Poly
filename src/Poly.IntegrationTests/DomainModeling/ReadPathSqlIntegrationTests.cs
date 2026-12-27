@@ -556,10 +556,14 @@ public sealed class ReadPathSqlIntegrationTests {
         await model.Db.SaveChangesAsync();
         model.Db.ChangeTracker.Clear();
         var tenantId = Text(tenant, "Id")!;
+        var entitlementId = Text(entitlement, "Id")!;
 
         var source = HandlerSource(EntityParamGuardFixture, "EntityParamGuardHandlers.cs");
         var open = MethodSource(source, "OpenAsync(string id", "\n    }\n");
         await Assert.That(open).DoesNotContain("ref.Code");
+        await Assert.That(open).Contains("OpenAsync(string id, string kind, string? refId, CancellationToken ct = default)");
+        await Assert.That(open).DoesNotContain("Entitlement @ref");
+        await Assert.That(open).Contains("var @ref = await _db.Entitlements.SingleOrDefaultAsync(x => x.Id == refId, ct).ConfigureAwait(false);");
 
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "TenantActions");
@@ -571,7 +575,14 @@ public sealed class ReadPathSqlIntegrationTests {
         }
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "TenantActions");
-            var blocked = await InvokeHandler(actions, "OpenAsync", tenantId, "B", entitlement);
+            var unknown = await InvokeHandler(actions, "OpenAsync", tenantId, "A", "ent_missing");
+            await Assert.That(Succeeded(unknown)).IsFalse();
+            await Assert.That(FailureKindOf(unknown)).IsEqualTo("MissingTarget");
+            await Assert.That(FailureProperty(unknown, "Message")).IsEqualTo("Entitlement not found.");
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TenantActions");
+            var blocked = await InvokeHandler(actions, "OpenAsync", tenantId, "B", entitlementId);
             await Assert.That(Succeeded(blocked)).IsFalse();
             await Assert.That(FailureKindOf(blocked)).IsEqualTo("Policy");
             await Assert.That(FailureProperty(blocked, "Message")).IsEqualTo("'Open' blocked by guard 'ref code is kind'.");
@@ -579,7 +590,7 @@ public sealed class ReadPathSqlIntegrationTests {
         }
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "TenantActions");
-            var ok = await InvokeHandler(actions, "OpenAsync", tenantId, "A", entitlement);
+            var ok = await InvokeHandler(actions, "OpenAsync", tenantId, "A", entitlementId);
             await Assert.That(Succeeded(ok)).IsTrue().Because(ok.ToString() ?? "");
         }
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM LedgerRows")).IsEqualTo("1");

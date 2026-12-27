@@ -33,6 +33,15 @@ public class InvokeChainDepthTests {
         return "domain Chain\nA: entity {\n  N: Number default(0)\n" + string.Join("\n", actions) + "\n}\n";
     }
 
+    /// <summary>A self-invoke cycle; lowering must fail closed instead of recursing until the stack overflows.</summary>
+    private static string Cycle(int links) {
+        var actions = new List<string>(links);
+        for (var i = 1; i < links; i++)
+            actions.Add($"  A{i}: action {{ invoke A{i + 1} }}");
+        actions.Add($"  A{links}: action {{ invoke A1 }}");
+        return "domain Chain\nA: entity {\n  N: Number default(0)\n" + string.Join("\n", actions) + "\n}\n";
+    }
+
     /// <summary>The same chain reached from the initial stage's entry, so <c>Create</c> compiles it.</summary>
     private static string EntryChain(int links) {
         var actions = new List<string>(links);
@@ -98,6 +107,12 @@ public class InvokeChainDepthTests {
     [Test]
     public async Task InvokeChain_FromInitialEntry_600Links_NeverAbortsTheRun() =>
         await AssertEntryInvokeRefused(RefusedChain);
+
+    [Test]
+    public async Task InvokeCycle_600Links_FailsClosedWithoutStackOverflow() {
+        await Assert.That(() => Executor(Cycle(RefusedChain)))
+            .Throws<InvalidOperationException>();
+    }
 
     /// <summary>The same chain on both hosts: the simulator and the printed C# module lower the same bodies, so a
     /// legal chain must run on each and leave the same state (the interpreter sim and the C# print share the

@@ -180,11 +180,16 @@ internal sealed class AccountActions
         return (failure == null ? result : DomainResult<Contact>.Failure(failure));
     }
 
-    public async Task<DomainResult<Contact>> ConvertLeadAsync(int id, Lead lead, CancellationToken ct = default)
+    public async Task<DomainResult<Contact>> ConvertLeadAsync(int id, string? leadId, CancellationToken ct = default)
     {
-        if (lead == null)
+        if (leadId == null)
         {
             return DomainResult<Contact>.Failure(DomainFailure.Required("'lead' is required.", "Account.ConvertLead"));
+        }
+        var lead = await _db.Leads.SingleOrDefaultAsync(x => x.Email == leadId, ct).ConfigureAwait(false);
+        if (lead == null)
+        {
+            return DomainResult<Contact>.Failure(DomainFailure.MissingTarget("Lead not found.", "Lead.email"));
         }
         var entity = await _db.Accounts.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -431,8 +436,13 @@ internal sealed class OpportunityActions
         return (failure == null ? result : DomainResult<Activity>.Failure(failure));
     }
 
-    public async Task<DomainResult<Line>> AddLineAsync(int id, Product sku, long qty, CancellationToken ct = default)
+    public async Task<DomainResult<Line>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default)
     {
+        var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
+        if (sku == null)
+        {
+            return DomainResult<Line>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku"));
+        }
         var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
@@ -619,11 +629,16 @@ internal sealed class QuoteActions
         _db = db;
     }
 
-    public async Task<DomainResult<QuoteLine>> AddLineAsync(int id, Product sku, long qty, CancellationToken ct = default)
+    public async Task<DomainResult<QuoteLine>> AddLineAsync(int id, string? skuId, long qty, CancellationToken ct = default)
     {
-        if (sku == null)
+        if (skuId == null)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'sku' is required.", "Quote.AddLine"));
+        }
+        var sku = await _db.Products.SingleOrDefaultAsync(x => x.Sku == skuId, ct).ConfigureAwait(false);
+        if (sku == null)
+        {
+            return DomainResult<QuoteLine>.Failure(DomainFailure.MissingTarget("Product not found.", "Product.sku"));
         }
         var entity = await _db.Quotes.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -713,11 +728,16 @@ internal sealed class CampaignActions
         return (failure == null ? result : DomainResult<Campaign>.Failure(failure));
     }
 
-    public async Task<DomainResult<CampaignMember>> EnrollAsync(int id, Contact who, CancellationToken ct = default)
+    public async Task<DomainResult<CampaignMember>> EnrollAsync(int id, string? whoId, CancellationToken ct = default)
     {
-        if (who == null)
+        if (whoId == null)
         {
             return DomainResult<CampaignMember>.Failure(DomainFailure.Required("'who' is required.", "Campaign.Enroll"));
+        }
+        var who = await _db.Contacts.SingleOrDefaultAsync(x => x.Email == whoId, ct).ConfigureAwait(false);
+        if (who == null)
+        {
+            return DomainResult<CampaignMember>.Failure(DomainFailure.MissingTarget("Contact not found.", "Contact.email"));
         }
         var entity = await _db.Campaigns.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
@@ -812,15 +832,22 @@ internal static class CrmHandlerSupport
         }
         catch (DbUpdateConcurrencyException)
         {
+            db.ChangeTracker.Clear();
             return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
         }
         catch (DbUpdateException ex)
         {
+            db.ChangeTracker.Clear();
             var failure = UniqueFailure(ex);
             if (failure != null)
             {
                 return failure;
             }
+            throw;
+        }
+        catch (System.Exception)
+        {
+            db.ChangeTracker.Clear();
             throw;
         }
     }

@@ -1,0 +1,90 @@
+using Poly.Compilation;
+
+namespace Poly.Tests.DomainModeling.Lowering;
+
+/// <summary>
+/// #1646: a generated *Actions handler takes an entity-reference action parameter as its target's
+/// route key, loads the tracked target (and the navigations the action reads through it) in its own
+/// DbContext, and fails closed with MissingTarget. The HTTP endpoint forwards the DTO key once.
+/// </summary>
+public sealed class EntityReferenceHandlerGenerationTests {
+    private const string Fixture = """
+        domain EntityRefGen
+        uses sqlite
+        uses http
+
+        Entitlement: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          tenant: Tenant
+        }
+
+        Tenant: entity key(Id) {
+          Id: Text unique prefixed("ten_")
+          ledgers: many Ledger
+          Open: action (entitlementRef: Entitlement) -> Ledger
+            require entitlementRef tenant Id == Id
+          {
+            create in ledgers { entitlement: entitlementRef }
+          }
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          entitlement: Entitlement
+          tenant: Tenant
+        }
+        """;
+
+    private static string HandlerSource() {
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(Fixture, CompileMode.All, DbmsPack.Sqlite);
+        if (!result.Success)
+            throw new InvalidOperationException(string.Join("; ", result.Errors ?? []));
+        return result.Files!.Single(file => file.FileName == "EntityRefGenHandlers.cs").Source;
+    }
+
+    private static string ProgramSource() {
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(Fixture, CompileMode.All, DbmsPack.Sqlite);
+        if (!result.Success)
+            throw new InvalidOperationException(string.Join("; ", result.Errors ?? []));
+        return result.Files!.Single(file => file.FileName == "Program.cs").Source;
+    }
+
+    private static string MethodSource(string source, string signature, string nextSignature) {
+        var start = source.IndexOf(signature, StringComparison.Ordinal);
+        if (start < 0)
+            throw new InvalidOperationException($"Could not locate {signature}.");
+        var end = source.IndexOf(nextSignature, start, StringComparison.Ordinal);
+        return source[start..(end < 0 ? source.Length : end)];
+    }
+
+    [Test]
+    public async Task ActionHandler_TakesEntityRefAsKey_LoadsTrackedTargetAndReadNavigation() {
+        var handlers = HandlerSource();
+        var open = MethodSource(handlers, "OpenAsync(string id", "\n    }\n");
+        await Assert.That(open).Contains("OpenAsync(string id, string? entitlementRefId, CancellationToken ct = default)");
+        await Assert.That(open).DoesNotContain("Entitlement entitlementRef");
+        await Assert.That(open).Contains("if (entitlementRefId == null)");
+        await Assert.That(open).Contains("DomainResult<Ledger>.Failure(DomainFailure.Required(\"'entitlementRef' is required.\"");
+        await Assert.That(open).Contains(
+            "var entitlementRef = await _db.Entitlements.Include(x => x.Tenant).SingleOrDefaultAsync(x => x.Id == entitlementRefId, ct).ConfigureAwait(false);");
+        await Assert.That(open).Contains("DomainResult<Ledger>.Failure(DomainFailure.MissingTarget(\"Entitlement not found.\", \"Entitlement.id\"))");
+        await Assert.That(open).Contains("var result = entity.Open(entitlementRef);");
+    }
+
+    [Test]
+    public async Task ActionEndpoint_PassesKeyOnce_AndMapsMissingReferenceTo404() {
+        var program = ProgramSource();
+        var route = MethodSource(program, "app.MapPost(\"/api/tenants/{id}/open\"", "\n});");
+        await Assert.That(route).Contains("if (dto.EntitlementRefId == null)");
+        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", \"Entitlement not found\");");
+        await Assert.That(route).Contains("var result = await actions.OpenAsync(id, dto.EntitlementRefId).ConfigureAwait(false);");
+        await Assert.That(route).Contains("result.Error!.Kind == DomainFailureKind.MissingTarget");
+        await Assert.That(route).Contains("return StatusProblem(404, \"Not Found\", result.Error!.Message);");
+        await Assert.That(route).DoesNotContain("await db.Entitlements");
+        await Assert.That(route).DoesNotContain("var entitlementRef");
+    }
+}

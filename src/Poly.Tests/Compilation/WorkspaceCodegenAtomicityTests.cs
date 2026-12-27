@@ -155,6 +155,36 @@ public sealed class WorkspaceCodegenAtomicityTests {
         DraftRecorded: event DraftRecordedPayload on DecompositionRun.PublishDraft
         """;
 
+    private const string NestedRelated = """
+        domain NestedRelated
+
+        Grandchild: entity key(Id) {
+          Id: Text unique prefixed("gc_")
+          Count: Number default(0)
+          Touch: action { assign Count to Count + 1 }
+        }
+
+        Kid: entity key(Id) {
+          Id: Text unique prefixed("kid_")
+          grandkids: many Grandchild
+          AddGrandchild: action () -> Grandchild { create in grandkids { } }
+          Bump: action { for grandkids as g invoke g.Touch }
+        }
+
+        Parent: entity key(Id) {
+          Id: Text unique prefixed("par_")
+          Count: Number default(0)
+          kids: many Kid
+          AddKid: action () -> Kid { create in kids { } }
+          Blocked: policy { Count < 0 }
+          Fail: action require Blocked { }
+          Do: action {
+            for kids as k invoke k.Bump
+            invoke Fail
+          }
+        }
+        """;
+
     private const string Readiness = """
         domain Readiness
 
@@ -488,6 +518,57 @@ public sealed class WorkspaceCodegenAtomicityTests {
         // The event version is captured and restored on failure, not left bumped by a failed handler.
         await Assert.That(files["Events/Proposal.cs"]).Contains("RestoreActionState");
         await Assert.That(files["Events/Proposal.cs"]).DoesNotContain("__Restore");
+    }
+
+    [Test]
+    public async Task NestedInvokedActionRelatedMutation_RestoresAcrossParentFailure_AndSimulatorAgrees() {
+        var compiled = Compile(("nested-related.poly", NestedRelated));
+        const string probe = """
+            using System;
+            using NestedRelated;
+            using Poly.Runtime;
+
+            namespace AtomicityProbe;
+            public static class Probe
+            {
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                public static string Run()
+                {
+                    var parent = Must(Parent.Create());
+                    var kid = Must(parent.AddKid());
+                    var grandchild = Must(kid.AddGrandchild());
+                    var failed = parent.Do();
+                    if (failed.IsSuccess)
+                        return "failing action succeeded";
+                    if (parent.Count != 0)
+                        return $"failed action left parent count {parent.Count}";
+                    if (grandchild.Count != 0)
+                        return $"failed action left grandchild count {grandchild.Count}";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var created = simulator.Create("nestedrelated", "Parent");
+        await Assert.That(created.Succeeded).IsTrue().Because(created.Message ?? "");
+        var parentId = created.InstanceId!;
+        var addedKid = simulator.Invoke("nestedrelated", parentId, "AddKid", new Dictionary<string, object?>());
+        await Assert.That(addedKid.Succeeded).IsTrue().Because(addedKid.Message ?? "");
+        var kid = simulator.Instances("nestedrelated").Single(instance => instance.EntityName == "Kid");
+        var addedGrandchild = simulator.Invoke("nestedrelated", kid.Id, "AddGrandchild",
+            new Dictionary<string, object?>());
+        await Assert.That(addedGrandchild.Succeeded).IsTrue().Because(addedGrandchild.Message ?? "");
+        var failedStep = simulator.Invoke("nestedrelated", parentId, "Do", new Dictionary<string, object?>());
+        await Assert.That(failedStep.Succeeded).IsFalse();
+        var parentAfter = simulator.FindInstance("nestedrelated", parentId)!;
+        await Assert.That(Convert.ToInt64(parentAfter.Properties["Count"])).IsEqualTo(0L);
+        var grandchild = simulator.Instances("nestedrelated").Single(instance => instance.EntityName == "Grandchild");
+        await Assert.That(Convert.ToInt64(grandchild.Properties["Count"])).IsEqualTo(0L);
     }
 
     [Test]

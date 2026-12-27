@@ -301,6 +301,7 @@ public class Order
     }
     public DomainResult Submit()
     {
+        int __restoreIndex1 = default(int);
         if (this.CurrentStage != OrderStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Submit' requires stage 'Draft' on entity 'Order'.", "Order.Submit", "Draft"));
@@ -351,6 +352,16 @@ public class Order
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
         }
+        var __savedCollection1 = this.Lines;
+        int __savedCount1 = 0;
+        OrderLine[] __savedTargets1 = new OrderLine[__savedCollection1.Count];
+        __OrderLineActionState[] __savedTargetStates1 = new __OrderLineActionState[__savedCollection1.Count];
+        foreach (var __savedTarget1 in __savedCollection1)
+        {
+            __savedTargets1[__savedCount1] = __savedTarget1;
+            __savedTargetStates1[__savedCount1] = __savedTarget1.CaptureActionState();
+            __savedCount1++;
+        }
         var __succeeded = false;
         try
         {
@@ -369,6 +380,12 @@ public class Order
                 if (__savedTarget0 != null)
                 {
                     __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                __restoreIndex1 = 0;
+                while (__restoreIndex1 < __savedCount1)
+                {
+                    __savedTargets1[__restoreIndex1].RestoreActionState(__savedTargetStates1[__restoreIndex1]);
+                    __restoreIndex1++;
                 }
                 this.RestoreActionState(__savedThisState);
             }
@@ -424,6 +441,7 @@ public class Order
     }
     public DomainResult Ship(string tracking)
     {
+        int __restoreIndex0 = default(int);
         if (tracking == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'tracking' is required.", "Order.Ship"));
@@ -433,6 +451,16 @@ public class Order
             return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Allocated' on entity 'Order'.", "Order.Ship", "Allocated"));
         }
         var __savedThisState = this.CaptureActionState_1();
+        var __savedCollection0 = this.Lines;
+        int __savedCount0 = 0;
+        OrderLine[] __savedTargets0 = new OrderLine[__savedCollection0.Count];
+        __OrderLineActionState_1[] __savedTargetStates0 = new __OrderLineActionState_1[__savedCollection0.Count];
+        foreach (var __savedTarget0 in __savedCollection0)
+        {
+            __savedTargets0[__savedCount0] = __savedTarget0;
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState_1();
+            __savedCount0++;
+        }
         var __succeeded = false;
         try
         {
@@ -448,6 +476,12 @@ public class Order
         {
             if (!__succeeded)
             {
+                __restoreIndex0 = 0;
+                while (__restoreIndex0 < __savedCount0)
+                {
+                    __savedTargets0[__restoreIndex0].RestoreActionState_1(__savedTargetStates0[__restoreIndex0]);
+                    __restoreIndex0++;
+                }
                 this.RestoreActionState_1(__savedThisState);
             }
         }
@@ -498,6 +532,7 @@ public class Order
     }
     public DomainResult Cancel()
     {
+        int __restoreIndex1 = default(int);
         if (this.CurrentStage != OrderStage.Allocated)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Cancel' requires stage 'Allocated' on entity 'Order'.", "Order.Cancel", "Allocated"));
@@ -508,6 +543,16 @@ public class Order
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __savedCollection1 = this.Lines;
+        int __savedCount1 = 0;
+        OrderLine[] __savedTargets1 = new OrderLine[__savedCollection1.Count];
+        __OrderLineActionState[] __savedTargetStates1 = new __OrderLineActionState[__savedCollection1.Count];
+        foreach (var __savedTarget1 in __savedCollection1)
+        {
+            __savedTargets1[__savedCount1] = __savedTarget1;
+            __savedTargetStates1[__savedCount1] = __savedTarget1.CaptureActionState();
+            __savedCount1++;
         }
         var __succeeded = false;
         try
@@ -527,6 +572,12 @@ public class Order
                 if (__savedTarget0 != null)
                 {
                     __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                __restoreIndex1 = 0;
+                while (__restoreIndex1 < __savedCount1)
+                {
+                    __savedTargets1[__restoreIndex1].RestoreActionState(__savedTargetStates1[__restoreIndex1]);
+                    __restoreIndex1++;
                 }
                 this.RestoreActionState(__savedThisState);
             }

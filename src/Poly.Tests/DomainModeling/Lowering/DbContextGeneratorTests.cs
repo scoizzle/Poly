@@ -771,10 +771,10 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).DoesNotContain("OnEntityTracked");
     }
 
-    /// <summary>#1543: a subscriber entity's <c>InitializeSubscriptions</c> is restored when EF tracks it or one of
-    /// the targets it watches, after relationship fixup; without subscriptions the context carries no tracked hook.</summary>
+    /// <summary>A subscription whose relationship has a paired inverse navigation notifies through that
+    /// inverse (L10), so it needs no registry field, registration method, or tracked materialization walk.</summary>
     [Test]
-    public async Task SubscriptionTargets_EmitTrackedMaterializationRestoration() {
+    public async Task InverseSubscriptionTargets_EmitNoTrackedMaterializationRestoration() {
         var domain = ParseDomain("""
             domain Test
             Document: entity {
@@ -791,16 +791,10 @@ public class DbContextGeneratorTests {
             """);
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
 
-        await Assert.That(rendered).Contains("ChangeTracker.Tracked += OnEntityTracked;");
-        await Assert.That(rendered).Contains("using Microsoft.EntityFrameworkCore.ChangeTracking;");
-        await Assert.That(rendered).Contains("private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)");
-        await Assert.That(rendered).Contains("switch (e.Entry.Entity)");
-        await Assert.That(rendered).Contains("case Document document:");
-        await Assert.That(rendered).Contains("document.InitializeSubscriptions();");
-        await Assert.That(rendered).Contains("case Proposal proposal:");
-        await Assert.That(rendered).Contains("if (proposal.Document != null)");
-        await Assert.That(rendered).Contains("proposal.RegisterDocumentProposalsAcceptedSubscriber(proposal.Document);");
-        await Assert.That(rendered).DoesNotContain("ChangeTracker.Entries<");
+        await Assert.That(rendered).DoesNotContain("ChangeTracker.Tracked");
+        await Assert.That(rendered).DoesNotContain("OnEntityTracked");
+        await Assert.That(rendered).DoesNotContain("InitializeSubscriptions");
+        await Assert.That(rendered).DoesNotContain("RegisterDocumentProposalsAcceptedSubscriber");
     }
 
     /// <summary>#1543 finding 1: a one-way watched target uses a private tracked-subscriber set, scans only that

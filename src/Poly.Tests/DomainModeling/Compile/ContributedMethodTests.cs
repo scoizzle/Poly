@@ -123,7 +123,7 @@ public class ContributedMethodTests {
         await Assert.That(Names(createWidgets)).IsEqualTo("code,db");
         // Required slots precede optional ones, so the created-in factory passes its own required code first
         // and the threaded port after it (before any defaulted slot).
-        await Assert.That(FirstArgument(createWidgets, "Create")).IsEqualTo("code");
+        await Assert.That(FirstArgument(createWidgets, ActionBodies.Prefix + "Create")).IsEqualTo("code");
 
         var issue = Method(module, "Lot", "Issue");
         await Assert.That(Names(issue)).IsEqualTo("code,db");
@@ -486,7 +486,7 @@ public class ContributedMethodTests {
         await Assert.That(recordAt).IsGreaterThan(newAt);
 
         var createWidgets = Method(module, "Lot", "CreateWidgets");
-        var invoke = Invokes(createWidgets.Body!).First(i => i.Delegate is Member { MemberName: "Create" });
+        var invoke = Invokes(createWidgets.Body!).First(i => i.Delegate is Member { MemberName: ActionBodies.Prefix + "Create" });
         await Assert.That(invoke.Arguments.Any(argument =>
             argument is Parameter { Name: "db" })).IsTrue();
     }

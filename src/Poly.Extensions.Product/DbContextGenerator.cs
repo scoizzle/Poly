@@ -97,6 +97,11 @@ public sealed partial class DbContextGenerator {
                 .FirstOrDefault(n => string.Equals(n.Source.Name, group.Relationship.Name, StringComparison.Ordinal));
             var inversePropertyName = navigation?.InversePropertyName;
             var inverseIsCollection = navigation?.InverseIsCollection ?? false;
+            // A resolved inverse navigation is the notify-time dispatch path itself, so the
+            // subscription never uses a registry field or registration method. No restoration
+            // walk is needed for it.
+            if (inversePropertyName is not null)
+                continue;
             string? trackedFieldName = null;
             if (inversePropertyName is null) {
                 var baseName = $"_tracked{group.Subscriber.Name}{DomainTypeMapping.ToPascalCase(group.Relationship.Name)}Subscribers";

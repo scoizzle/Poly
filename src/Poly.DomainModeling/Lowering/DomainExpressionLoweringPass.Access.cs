@@ -40,6 +40,14 @@ public sealed partial class DomainExpressionLoweringPass {
         => LoweredExpression.Of(
             _parameters.TryGetValue(p.Name, out var param) ? param : new Parameter(p.Name));
 
+    protected override LoweredExpression MemberAccess(MemberAccess m) {
+        var target = Route(m.Target);
+        return new LoweredExpression(
+            target.Statements,
+            target.Variables,
+            new Member(target.Value, m.MemberName));
+    }
+
     protected override LoweredExpression Literal(Literal l)
         => LoweredExpression.Of(new Constant(l.Value));
 

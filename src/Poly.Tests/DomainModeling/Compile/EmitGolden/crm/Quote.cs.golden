@@ -17,10 +17,11 @@ internal enum QuoteStage
 
 internal class Quote : IActionScoped
 {
-    private readonly List<QuoteLine> _lines = new List<QuoteLine>();
+    private readonly List<QuoteLine> _lines;
     private readonly IReadOnlyList<QuoteLine> _linesView;
     private Quote()
     {
+        this._lines = new List<QuoteLine>();
         this._linesView = this._lines.AsReadOnly();
     }
     private Quote(string title, decimal amount, Crm.Opportunity opportunity)
@@ -45,7 +46,7 @@ internal class Quote : IActionScoped
         ActionScope.Touch(this);
         this.Opportunity = child;
     }
-    internal DomainResult<QuoteLine> CreateLines(long? qty, decimal? unitPrice, Product product)
+    internal DomainResult<QuoteLine> CreateLines(long qty, decimal unitPrice, Product product)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -69,9 +70,9 @@ internal class Quote : IActionScoped
             }
         }
     }
-    private DomainResult<QuoteLine> __BodyOfCreateLines(long? qty, decimal? unitPrice, Product product)
+    private DomainResult<QuoteLine> __BodyOfCreateLines(long qty, decimal unitPrice, Product product)
     {
-        var __quoteLineResult = QuoteLine.Create(qty, unitPrice, product, this);
+        var __quoteLineResult = QuoteLine.__BodyOfCreate(qty, unitPrice, product, this);
         if (!__quoteLineResult.IsSuccess)
         {
             return DomainResult<QuoteLine>.Failure(__quoteLineResult.Error!);
@@ -253,7 +254,7 @@ internal class Quote : IActionScoped
         this.CurrentStage = QuoteStage.Rejected;
         return DomainResult.Success();
     }
-    internal static DomainResult<Quote> Create(string title, decimal? amount, Crm.Opportunity opportunity)
+    internal static DomainResult<Quote> Create(string title, decimal amount, Crm.Opportunity opportunity)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -276,18 +277,14 @@ internal class Quote : IActionScoped
             }
         }
     }
-    private static DomainResult<Quote> __BodyOfCreate(string title, decimal? amount, Crm.Opportunity opportunity)
+    internal static DomainResult<Quote> __BodyOfCreate(string title, decimal amount, Crm.Opportunity opportunity)
     {
         if (title == null)
         {
             return DomainResult<Quote>.Failure(DomainFailure.Required("'Title' is required.", "Quote.Title"));
         }
         var __title = title;
-        if (amount == null)
-        {
-            return DomainResult<Quote>.Failure(DomainFailure.Required("'Amount' is required.", "Quote.Amount"));
-        }
-        var __amount = (decimal)amount;
+        var __amount = amount;
         if (__amount < 0m)
         {
             return DomainResult<Quote>.Failure(DomainFailure.Range("'Amount' must be >= 0.", "Quote.Amount"));

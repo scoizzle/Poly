@@ -79,9 +79,7 @@ public class StageNotifyDispatchTests {
         await Assert.That(droppedBag.TryGetValue("Bin", out var droppedInverse) ? droppedInverse : null).IsNull()
             .Because("unlink clears the target's inverse navigation so notify-time resolution cannot resurrect it");
         var keptBag = kept.Bag;
-        var keptRegistry = keptBag["_binWidgetsActiveSubscribers"] as System.Collections.IList;
-        await Assert.That(keptRegistry).IsNotNull();
-        await Assert.That(keptRegistry!.Count).IsEqualTo(1);
+        await Assert.That(keptBag.ContainsKey("_binWidgetsActiveSubscribers")).IsFalse();
 
         await Assert.That(exec.Invoke(dropped, "Go").Succeeded).IsTrue();
         await Assert.That(bin.Bag["Fires"]).IsEqualTo(1L);
@@ -126,10 +124,8 @@ public class StageNotifyDispatchTests {
         exec.Unlink("nope", bin, second);
         exec.Unlink("widgets", bin, second);
         var secondBag = second.Bag;
-        await Assert.That(secondBag.TryGetValue("_binWidgetsActiveSubscribers", out var widgets) ? widgets : null).IsNull();
-        var extras = secondBag["_binExtrasActiveSubscribers"] as System.Collections.IList;
-        await Assert.That(extras).IsNotNull();
-        await Assert.That(extras!.Count).IsEqualTo(1);
+        await Assert.That(secondBag.ContainsKey("_binWidgetsActiveSubscribers")).IsFalse();
+        await Assert.That(secondBag.ContainsKey("_binExtrasActiveSubscribers")).IsFalse();
 
         await Assert.That(exec.Invoke(second, "Go").Succeeded).IsTrue();
         await Assert.That(bin.Bag["Fires"]).IsEqualTo(21L);

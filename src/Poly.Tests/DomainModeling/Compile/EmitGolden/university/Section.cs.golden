@@ -16,12 +16,14 @@ internal enum SectionStage
 
 internal class Section : IActionScoped
 {
-    private readonly List<Enrollment> _enrollments = new List<Enrollment>();
-    private readonly List<WaitOffer> _waitlist = new List<WaitOffer>();
+    private readonly List<Enrollment> _enrollments;
+    private readonly List<WaitOffer> _waitlist;
     private readonly IReadOnlyList<Enrollment> _enrollmentsView;
     private readonly IReadOnlyList<WaitOffer> _waitlistView;
     private Section()
     {
+        this._enrollments = new List<Enrollment>();
+        this._waitlist = new List<WaitOffer>();
         this._enrollmentsView = this._enrollments.AsReadOnly();
         this._waitlistView = this._waitlist.AsReadOnly();
     }
@@ -71,8 +73,6 @@ internal class Section : IActionScoped
         ActionScope.Touch(this);
         this._enrollments.Add(child);
         child.AttachSection(this);
-        child.RegisterSectionEnrollmentsRegisteredSubscriber(this);
-        child.RegisterSectionEnrollmentsDroppedSubscriber(this);
         return DomainResult.Success();
     }
     internal DomainResult<WaitOffer> CreateWaitlist(Student student)
@@ -102,7 +102,7 @@ internal class Section : IActionScoped
     private DomainResult<WaitOffer> __BodyOfCreateWaitlist(Student student)
     {
         ActionScope.RequireVersion(this);
-        var __waitOfferResult = WaitOffer.Create(student, this);
+        var __waitOfferResult = WaitOffer.__BodyOfCreate(student, this);
         if (!__waitOfferResult.IsSuccess)
         {
             return DomainResult<WaitOffer>.Failure(__waitOfferResult.Error!);
@@ -116,8 +116,6 @@ internal class Section : IActionScoped
         ActionScope.RequireVersion(this);
         this._waitlist.Add(child);
         child.AttachSection(this);
-        child.RegisterSectionWaitlistOfferedSubscriber(this);
-        child.RegisterSectionWaitlistCancelledSubscriber(this);
         return DomainResult.Success();
     }
     internal DomainResult Close()
@@ -283,7 +281,11 @@ internal class Section : IActionScoped
     }
     public bool AtCap() => this.SeatsTaken >= this.Cap;
     public bool HasInstructor() => this.Instructor != null;
-    public bool HasWaiters() => this.__CountWaitlist0() > 0L;
+    public bool HasWaiters()
+    {
+        var __count0 = this.__CountWaitlist0();
+        return __count0 > 0L;
+    }
     private int __CountWaitlist0()
     {
         ActionScope.RequireCollection(this, "Waitlist", this.Waitlist.Count);
@@ -360,7 +362,7 @@ internal class Section : IActionScoped
         this.WaitCleared = 1L;
         return DomainResult.Success();
     }
-    internal static DomainResult<Section> Create(long? cap, Term? offeringTerm, University.Course course, long? seatsTaken = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
+    internal static DomainResult<Section> Create(long cap, Term offeringTerm, University.Course course, long? seatsTaken = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -383,13 +385,9 @@ internal class Section : IActionScoped
             }
         }
     }
-    private static DomainResult<Section> __BodyOfCreate(long? cap, Term? offeringTerm, University.Course course, long? seatsTaken, University.Instructor? instructor, long? offeredSeats, long? waitCleared)
+    internal static DomainResult<Section> __BodyOfCreate(long cap, Term offeringTerm, University.Course course, long? seatsTaken, University.Instructor? instructor, long? offeredSeats, long? waitCleared)
     {
-        if (cap == null)
-        {
-            return DomainResult<Section>.Failure(DomainFailure.Required("'Cap' is required.", "Section.Cap"));
-        }
-        var __cap = (long)cap;
+        var __cap = cap;
         if (__cap < 1L)
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be >= 1.", "Section.Cap"));
@@ -399,12 +397,8 @@ internal class Section : IActionScoped
             return DomainResult<Section>.Failure(DomainFailure.Range("'Cap' must be <= 200.", "Section.Cap"));
         }
         var __seatsTaken = seatsTaken ?? 0L;
-        if (offeringTerm == null)
-        {
-            return DomainResult<Section>.Failure(DomainFailure.Required("'OfferingTerm' is required.", "Section.OfferingTerm"));
-        }
-        var __offeringTerm = (Term)offeringTerm;
-        if (!Enum.IsDefined(typeof(Term), __offeringTerm))
+        var __offeringTerm = offeringTerm;
+        if (!Enum.IsDefined<Term>(__offeringTerm))
         {
             return DomainResult<Section>.Failure(DomainFailure.Enum(string.Concat("'", __offeringTerm, "' is not a valid member of Term for property 'OfferingTerm'."), "Section.OfferingTerm"));
         }
@@ -417,27 +411,7 @@ internal class Section : IActionScoped
         var __waitCleared = waitCleared ?? 0L;
         var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, __offeredSeats, __waitCleared);
         ActionScope.Create(__created, "Section");
-        __created.InitializeSubscriptions();
         return DomainResult<Section>.Success(__created);
-    }
-    internal void InitializeSubscriptions()
-    {
-        foreach (var target in this.Enrollments)
-        {
-            target.RegisterSectionEnrollmentsRegisteredSubscriber(this);
-        }
-        foreach (var target in this.Enrollments)
-        {
-            target.RegisterSectionEnrollmentsDroppedSubscriber(this);
-        }
-        foreach (var target in this.Waitlist)
-        {
-            target.RegisterSectionWaitlistOfferedSubscriber(this);
-        }
-        foreach (var target in this.Waitlist)
-        {
-            target.RegisterSectionWaitlistCancelledSubscriber(this);
-        }
     }
     object IActionScoped.__Snapshot() => new __SectionSnapshotState(this.Cap, this.SeatsTaken, this.OfferingTerm, this.OfferedSeats, this.WaitCleared, this.Course, this.Instructor, this.CurrentStage, this._enrollments.Count, this._waitlist.Count);
     void IActionScoped.__Restore(object state)

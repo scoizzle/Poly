@@ -164,8 +164,9 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine();
         sb.AppendLine("public enum ContractErrorKind");
         sb.AppendLine("{");
-        foreach (var kind in Enum.GetValues<Poly.DomainModeling.Lowering.FailureKind>())
-            sb.AppendLine($"    {kind},");
+        var failureKinds = Enum.GetValues<Poly.DomainModeling.Lowering.FailureKind>();
+        for (var index = 0; index < failureKinds.Length; index++)
+            sb.AppendLine($"    {failureKinds[index]} = {index},");
         sb.AppendLine("}");
         sb.AppendLine();
         sb.AppendLine("public sealed record ContractCallResult");
@@ -340,8 +341,6 @@ public static class WorkspaceCSharpGenerator {
         sb.AppendLine("                    captured.ElementPath,");
         sb.AppendLine("                    captured.Guard);");
         sb.AppendLine("        });");
-        sb.AppendLine("        if (captured is not null && ReferenceEquals(boundary, captured))");
-        sb.AppendLine("            return captured;");
         sb.AppendLine("        if (boundary.Succeeded && captured is not null)");
         sb.AppendLine("            return captured;");
         sb.AppendLine("        return ContractCallResult<T>.Failure(");
@@ -368,7 +367,7 @@ public static class WorkspaceCSharpGenerator {
             sb.AppendLine("{");
             var members = enumType.MemberNames.ToList();
             for (var i = 0; i < members.Count; i++)
-                sb.AppendLine($"    {Escape(members[i])}{(i < members.Count - 1 ? "," : "")}");
+                sb.AppendLine($"    {Escape(members[i])} = {i}{(i < members.Count - 1 ? "," : "")}");
             sb.AppendLine("}");
             sb.AppendLine();
         }

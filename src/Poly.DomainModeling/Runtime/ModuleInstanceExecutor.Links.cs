@@ -344,6 +344,12 @@ public sealed partial class ModuleInstanceExecutor {
     /// </summary>
     private List<string> SubscriberFields(RelationshipContract contract) {
         var source = RequireEntity(contract.SourceEntityName);
+        var target = RequireEntity(contract.TargetEntityName);
+        var relationship = source.Navigations.FirstOrDefault(nav =>
+            string.Equals(nav.Name, contract.Name, StringComparison.Ordinal));
+        if (relationship is not null
+            && DomainModuleLowering.SubscriptionInverse(source, relationship, target) is not null)
+            return [];
         var fields = new List<string>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
         void FromPlan(SubscriptionDispatchPlanMetadata plan) {

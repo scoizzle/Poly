@@ -199,7 +199,8 @@ public sealed class WorkspaceCodegenWave6Tests {
     public async Task ConstructionInvariants_EnforcedInBothCreateFactories_WhilePredicatesStayQueries() {
         var compiled = Compile(("invariants.poly", Invariants));
         var ruleSet = FileOf(compiled, "Invariants", "RuleSet.cs");
-        await Assert.That(ruleSet.Split("blocked by policy 'LinesOrdered'").Length - 1).IsEqualTo(2);
+        await Assert.That(ruleSet.Split("blocked by policy 'LinesOrdered'").Length - 1).IsEqualTo(1);
+        await Assert.That(ruleSet).DoesNotContain("__CreateWithState");
         await Assert.That(ruleSet).Contains("blocked by policy 'ShaLength'");
         await Assert.That(ruleSet).Contains("blocked by policy 'FlagImpliesValue'");
         await Assert.That(ruleSet).Contains("blocked by policy 'Pair'");

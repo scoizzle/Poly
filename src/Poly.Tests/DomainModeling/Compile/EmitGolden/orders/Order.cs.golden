@@ -19,10 +19,11 @@ internal enum OrderStage
 
 internal class Order : IActionScoped
 {
-    private readonly List<OrderItem> _items = new List<OrderItem>();
+    private readonly List<OrderItem> _items;
     private readonly IReadOnlyList<OrderItem> _itemsView;
     private Order()
     {
+        this._items = new List<OrderItem>();
         this._itemsView = this._items.AsReadOnly();
     }
     private Order(decimal total, decimal discount, OrderState state, Logistics.Customer customer, string cancelReason)
@@ -207,7 +208,7 @@ internal class Order : IActionScoped
         return DomainResult.Success();
     }
     public bool IsPaid() => this.State == OrderState.Paid;
-    internal static DomainResult<Order> Create(decimal? total, decimal? discount, Logistics.Customer customer, string cancelReason, OrderState? state = default)
+    internal static DomainResult<Order> Create(decimal total, decimal discount, Logistics.Customer customer, string cancelReason, OrderState? state = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -230,13 +231,9 @@ internal class Order : IActionScoped
             }
         }
     }
-    private static DomainResult<Order> __BodyOfCreate(decimal? total, decimal? discount, Logistics.Customer customer, string cancelReason, OrderState? state)
+    internal static DomainResult<Order> __BodyOfCreate(decimal total, decimal discount, Logistics.Customer customer, string cancelReason, OrderState? state)
     {
-        if (total == null)
-        {
-            return DomainResult<Order>.Failure(DomainFailure.Required("'Total' is required.", "Order.Total"));
-        }
-        var __total = (decimal)total;
+        var __total = total;
         if (__total < 0m)
         {
             return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be >= 0.", "Order.Total"));
@@ -245,11 +242,7 @@ internal class Order : IActionScoped
         {
             return DomainResult<Order>.Failure(DomainFailure.Range("'Total' must be <= 100000.", "Order.Total"));
         }
-        if (discount == null)
-        {
-            return DomainResult<Order>.Failure(DomainFailure.Required("'Discount' is required.", "Order.Discount"));
-        }
-        var __discount = (decimal)discount;
+        var __discount = discount;
         if (__discount < 0m)
         {
             return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be >= 0.", "Order.Discount"));
@@ -259,7 +252,7 @@ internal class Order : IActionScoped
             return DomainResult<Order>.Failure(DomainFailure.Range("'Discount' must be <= 100.", "Order.Discount"));
         }
         var __state = state ?? OrderState.Pending;
-        if (!Enum.IsDefined(typeof(OrderState), __state))
+        if (!Enum.IsDefined<OrderState>(__state))
         {
             return DomainResult<Order>.Failure(DomainFailure.Enum(string.Concat("'", __state, "' is not a valid member of OrderState for property 'State'."), "Order.State"));
         }

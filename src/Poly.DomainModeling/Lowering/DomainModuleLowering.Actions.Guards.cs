@@ -365,7 +365,7 @@ public sealed partial class DomainModuleLowering {
         }
 
         // Block is a sequence; an empty action body is an empty block.
-        return new Block(nodes, locals);
+        return new Block(DeduplicateVersionCalls(nodes), locals);
     }
 
     /// <summary>The last node that can produce the action's return value; trailing <c>collection.Add</c> calls are void

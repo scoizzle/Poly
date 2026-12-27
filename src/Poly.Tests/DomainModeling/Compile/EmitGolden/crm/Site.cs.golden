@@ -39,7 +39,7 @@ internal class Site : IActionScoped
             }
         }
     }
-    private static DomainResult<Site> __BodyOfCreate(string city, string region)
+    internal static DomainResult<Site> __BodyOfCreate(string city, string region)
     {
         if (city == null)
         {

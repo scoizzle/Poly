@@ -95,6 +95,8 @@ public sealed partial class DomainModuleLowering {
         var dispatch = BuildContractEventDispatch(
             domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
             stageEnumTypeName, $"{entity.Name}.{action.Name}", methods);
+        if (body is Block actionBlock)
+            body = new Block(DeduplicateVersionCalls([.. actionBlock.Nodes]), actionBlock.Variables);
         AddScopedActionMethods(methods, action.Name, returnType,
             mappedParameters,
             body,
@@ -108,6 +110,34 @@ public sealed partial class DomainModuleLowering {
     }
 
     internal const string ActionBodyPrefix = "__BodyOf";
+
+    /// <summary>
+    /// Drops a <c>RequireVersion(x)</c> statement immediately repeated for the same target in one
+    /// statement block. Two guards can independently name the same dependency; the second call
+    /// registers the same version and is dead.
+    /// </summary>
+    internal static List<Node> DeduplicateVersionCalls(List<Node> nodes) {
+        if (nodes.Count < 2)
+            return nodes;
+        var result = new List<Node>(nodes.Count);
+        foreach (var node in nodes) {
+            if (result.Count > 0
+                && node is Invoke { Arguments: [var current] } currentInvoke
+                && result[^1] is Invoke { Arguments: [var previous] } previousInvoke
+                && IsRequireVersion(previousInvoke.Delegate)
+                && IsRequireVersion(currentInvoke.Delegate)
+                && string.Equals(
+                    DomainExpressionLoweringPass.ExpressionKey(previous),
+                    DomainExpressionLoweringPass.ExpressionKey(current),
+                    StringComparison.Ordinal))
+                continue;
+            result.Add(node);
+        }
+        return result;
+    }
+
+    private static bool IsRequireVersion(Node node) =>
+        node is Member { MemberName: "RequireVersion" };
 
     private static Node ActionScopeCall(string member, params Node[] arguments) =>
         new Invoke(new Member(new TypeReference("Poly.Runtime.ActionScope"), member), arguments);
@@ -248,7 +278,7 @@ public sealed partial class DomainModuleLowering {
                 .ToList(),
             Body: body,
             IsStatic: isStatic,
-            AccessModifier: AccessModifier.Private));
+            AccessModifier: isStatic ? AccessModifier.Internal : AccessModifier.Private));
     }
 
     private static Block BuildFullActionBody(Entity entity, Action action,
@@ -430,7 +460,7 @@ public sealed partial class DomainModuleLowering {
             stageEnumTypeName, $"{entity.Name}.{representative.Name}", methods);
         AddScopedActionMethods(methods, representative.Name, returnType,
             mappedParameters,
-            new Block(nodes, locals),
+            new Block(DeduplicateVersionCalls(nodes), locals),
             DomainAccess.Demote(
                 ActionGroupAccess(domain, variants), domain,
                 [.. representative.Parameters.Select(p => MapDomainTypeRef(p.Type, domain, analysis)), returnType]),

@@ -8,7 +8,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Poly.Runtime;
 
 namespace Library;
@@ -16,10 +15,7 @@ namespace Library;
 internal class LibraryDbContext : DbContext, IStoragePort
 {
     private readonly HashSet<string> _reservedKeys = new HashSet<string>();
-    public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options)
-    {
-        ChangeTracker.Tracked += OnEntityTracked;
-    }
+    public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options) { }
     public DbSet<Book> Books
     {
         get => Set<Book>();
@@ -141,7 +137,7 @@ internal class LibraryDbContext : DbContext, IStoragePort
                         {
                             if (this.Entry(item).State != EntityState.Added)
                             {
-                                persisted = persisted + 1;
+                                persisted++;
                             }
                         }
                     }
@@ -277,34 +273,6 @@ internal class LibraryDbContext : DbContext, IStoragePort
         finally
         {
             this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
-        }
-    }
-    private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
-    {
-        switch (e.Entry.Entity)
-        {
-            case Patron patron:
-            {
-                patron.InitializeSubscriptions();
-            }
-            break;
-            case Loan loan:
-            {
-                if (loan.Borrower != null)
-                {
-                    loan.RegisterPatronLoansOverdueSubscriber(loan.Borrower);
-                    loan.RegisterPatronLoansReturnedSubscriber(loan.Borrower);
-                }
-            }
-            break;
-            case Fine fine:
-            {
-                if (fine.Patron != null)
-                {
-                    fine.RegisterPatronFinesResolvedSubscriber(fine.Patron);
-                }
-            }
-            break;
         }
     }
     private void ValidateKey(string entity, string property)

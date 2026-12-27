@@ -21,7 +21,9 @@ public sealed partial class DomainModuleLowering {
         List<SubscriptionInfo>? subscriberSubs,
         List<Node> bodyNodes) {
         if (subscriberSubs is { Count: > 0 }) {
-            foreach (var group in subscriberSubs.GroupBy(s => s.Relationship.Name)) {
+            foreach (var group in subscriberSubs
+                         .Where(SubscriptionUsesRegistry)
+                         .GroupBy(s => s.Relationship.Name)) {
                 var rel = group.First().Relationship;
                 var pascalNavName = ToPascalCase(rel.Name);
                 var isMany = rel.Cardinality is RelationshipCardinality.OneToMany
@@ -97,6 +99,16 @@ public sealed partial class DomainModuleLowering {
         return candidates.Count == 1 ? candidates[0] : null;
     }
 
+    /// <summary>
+    /// True when the target's <c>Notify{Stage}Subscribers</c> resolves this subscription
+    /// through a registry field and <c>InitializeSubscriptions</c> must register it. When the
+    /// relationship has a paired inverse navigation on the target, notify-time resolution
+    /// walks that navigation (<c>this.Document</c>), so the registry field, register method
+    /// and registration walk are dead and are not emitted.
+    /// </summary>
+    private static bool SubscriptionUsesRegistry(SubscriptionInfo info) =>
+        SubscriptionInverse(info.SourceEntity, info.Relationship, info.TargetEntity) is null;
+
     /// <summary>Printed notify-cascade bound. Nested calls past this throw instead of overflowing the stack.</summary>
     private const int MaxNotifyDepth = 16;
 
@@ -163,7 +175,7 @@ public sealed partial class DomainModuleLowering {
                 .GroupBy(i => (i.StageName, i.SourceEntity.Name, i.Relationship.Name))
                 .Select(g => g.ToList())
                 .ToList();
-            foreach (var infos in groups) {
+            foreach (var infos in groups.Where(infos => SubscriptionUsesRegistry(infos[0]))) {
                 var srcType = new NamedTypeReference(infos[0].SourceEntity.Name);
                 var fieldName = SubscriberRegistryFieldName(infos[0]);
                 var paramName = "subscriber";

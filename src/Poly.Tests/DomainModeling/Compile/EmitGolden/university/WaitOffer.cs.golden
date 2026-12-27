@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace University;
@@ -17,8 +16,6 @@ internal enum WaitOfferStage
 
 internal class WaitOffer : IActionScoped
 {
-    private List<University.Section>? _sectionWaitlistOfferedSubscribers;
-    private List<University.Section>? _sectionWaitlistCancelledSubscribers;
     private int _notifyDepth;
     private WaitOffer() { }
     private WaitOffer(University.Student student, University.Section section)
@@ -119,38 +116,6 @@ internal class WaitOffer : IActionScoped
         }
         return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'WaitOffer'.", "WaitOffer.Cancel"));
     }
-    internal void RegisterSectionWaitlistOfferedSubscriber(University.Section subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._sectionWaitlistOfferedSubscribers == null)
-        {
-            this._sectionWaitlistOfferedSubscribers = new List<University.Section>();
-        }
-        foreach (var __existing in this._sectionWaitlistOfferedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._sectionWaitlistOfferedSubscribers.Add(subscriber);
-    }
-    internal void RegisterSectionWaitlistCancelledSubscriber(University.Section subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._sectionWaitlistCancelledSubscribers == null)
-        {
-            this._sectionWaitlistCancelledSubscribers = new List<University.Section>();
-        }
-        foreach (var __existing in this._sectionWaitlistCancelledSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._sectionWaitlistCancelledSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyOfferedSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Offered");
@@ -214,7 +179,7 @@ internal class WaitOffer : IActionScoped
             }
         }
     }
-    private static DomainResult<WaitOffer> __BodyOfCreate(University.Student student, University.Section section)
+    internal static DomainResult<WaitOffer> __BodyOfCreate(University.Student student, University.Section section)
     {
         if (student == null)
         {
@@ -237,52 +202,22 @@ internal class WaitOffer : IActionScoped
         {
             throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'WaitOffer' exceeded max depth (16) while notifying '", stageName, "'."));
         }
-        this._notifyDepth = this._notifyDepth + 1;
+        this._notifyDepth++;
         return this._notifyDepth - 1;
     }
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __WaitOfferSnapshotState(this.Student, this.Section, this.CurrentStage, (this._sectionWaitlistOfferedSubscribers == null ? -1 : this._sectionWaitlistOfferedSubscribers.Count), (this._sectionWaitlistCancelledSubscribers == null ? -1 : this._sectionWaitlistCancelledSubscribers.Count), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __WaitOfferSnapshotState(this.Student, this.Section, this.CurrentStage, this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __WaitOfferSnapshotState __state = (__WaitOfferSnapshotState)state;
         this.Student = __state.Slot0;
         this.Section = __state.Slot1;
         this.CurrentStage = __state.Slot2;
-        if (__state.Slot3 == -1)
-        {
-            this._sectionWaitlistOfferedSubscribers = null;
-        }
-        else
-        {
-            if (this._sectionWaitlistOfferedSubscribers == null)
-            {
-                this._sectionWaitlistOfferedSubscribers = new List<University.Section>();
-            }
-            if (this._sectionWaitlistOfferedSubscribers.Count > __state.Slot3)
-            {
-                this._sectionWaitlistOfferedSubscribers.RemoveRange(__state.Slot3, this._sectionWaitlistOfferedSubscribers.Count - __state.Slot3);
-            }
-        }
-        if (__state.Slot4 == -1)
-        {
-            this._sectionWaitlistCancelledSubscribers = null;
-        }
-        else
-        {
-            if (this._sectionWaitlistCancelledSubscribers == null)
-            {
-                this._sectionWaitlistCancelledSubscribers = new List<University.Section>();
-            }
-            if (this._sectionWaitlistCancelledSubscribers.Count > __state.Slot4)
-            {
-                this._sectionWaitlistCancelledSubscribers.RemoveRange(__state.Slot4, this._sectionWaitlistCancelledSubscribers.Count - __state.Slot4);
-            }
-        }
-        this._notifyDepth = __state.Slot5;
+        this._notifyDepth = __state.Slot3;
     }
-    private sealed record __WaitOfferSnapshotState(University.Student Slot0, University.Section Slot1, WaitOfferStage Slot2, int Slot3, int Slot4, int Slot5);
+    private sealed record __WaitOfferSnapshotState(University.Student Slot0, University.Section Slot1, WaitOfferStage Slot2, int Slot3);
 
 }

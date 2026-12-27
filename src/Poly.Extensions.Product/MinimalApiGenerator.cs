@@ -405,6 +405,9 @@ public sealed partial class MinimalApiGenerator {
     private List<Node> BuildCreateCallArgs(Entity entity, Func<Property, Node> scalar, Func<CreateSlot, Node>? link = null,
         bool passAllScalars = false) {
         var declared = BuildCreateArgs(entity, scalar, link, passAllScalars);
+        var slotsByName = GetCreateSlots(entity)
+            .GroupBy(slot => DomainTypeMapping.ToCamelCase(slot.Name), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
         var method = RuntimeAnalysisCache.Session(_domain).ConstraintCompilers.Count == 0
             ? null
             : ModuleMethod(entity, "Create");
@@ -414,8 +417,20 @@ public sealed partial class MinimalApiGenerator {
         var result = new List<Node>(parameters.Count);
         foreach (var parameter in parameters) {
             if (declared.TryGetValue(parameter.Name, out var argument)) {
-                if (argument is not NullForgiving and not Constant && parameter.TypeReference is not OptionalTypeReference)
+                var slotKnown = slotsByName.TryGetValue(parameter.Name, out var slot);
+                var requiredValueSlot = slotKnown && IsRequiredValueTypeCreateSlot(slot!);
+                if (requiredValueSlot) {
+                    // M7: the lowered Create parameter is non-nullable T while every DTO member is T?;
+                    // the host has already returned Required for a null member, so pass its .Value.
+                    if (argument is Member { Value: Variable { Name: "dto" } })
+                        argument = new Member(argument, "Value");
+                }
+                else if (argument is not NullForgiving and not Constant
+                         && slotKnown
+                         && slot!.Shape != CreateSlotShape.Collection
+                         && !IsScalarValueTypeSlot(slot)) {
                     argument = new NullForgiving(argument);
+                }
                 result.Add(argument);
                 continue;
             }
@@ -426,6 +441,18 @@ public sealed partial class MinimalApiGenerator {
             result.Add(new Variable("db"));
         }
         return result;
+    }
+
+    private bool IsRequiredValueTypeCreateSlot(CreateSlot slot) =>
+        slot.Kind == CreateSlotKind.Required && IsScalarValueTypeSlot(slot);
+
+    /// <summary>True when the slot is a CLR value type (number, boolean, temporal, decimal, Guid, enum),
+    /// not a reference scalar (Text string / Binary byte[]), an entity link or a collection.</summary>
+    private bool IsScalarValueTypeSlot(CreateSlot slot) {
+        if (slot.Shape != CreateSlotShape.Scalar)
+            return false;
+        var clr = GetClrTypeName(slot.Type.TypeName);
+        return clr is not ("string" or "byte[]");
     }
 
     private MethodDefinitionNode? ModuleMethod(Entity entity, string methodName) {

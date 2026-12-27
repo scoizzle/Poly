@@ -9,7 +9,7 @@ namespace SimulateCreateCreateIn;
 
 internal class Patron : IActionScoped
 {
-    private readonly List<Fine> _fines = new List<Fine>();
+    private readonly List<Fine> _fines;
     private readonly IReadOnlyList<Fine> _finesView;
     private Patron(string name)
     {
@@ -22,7 +22,7 @@ internal class Patron : IActionScoped
     {
         get => this._finesView;
     }
-    internal DomainResult<Fine> CreateFines(long? amount, string reason)
+    internal DomainResult<Fine> CreateFines(long amount, string reason)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -46,10 +46,10 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private DomainResult<Fine> __BodyOfCreateFines(long? amount, string reason)
+    private DomainResult<Fine> __BodyOfCreateFines(long amount, string reason)
     {
         ActionScope.RequireVersion(this);
-        var __fineResult = Fine.Create(amount, reason, this);
+        var __fineResult = Fine.__BodyOfCreate(amount, reason, this);
         if (!__fineResult.IsSuccess)
         {
             return DomainResult<Fine>.Failure(__fineResult.Error!);
@@ -134,8 +134,16 @@ internal class Patron : IActionScoped
         return DomainResult<Fine>.Success(__created1);
     }
     public bool HasFines() => this.Fines.Count != 0;
-    public bool HasFineCount() => this.__CountFines0() > 0L;
-    public bool NoFines() => this.__CountFines0() == 0L;
+    public bool HasFineCount()
+    {
+        var __count0 = this.__CountFines0();
+        return __count0 > 0L;
+    }
+    public bool NoFines()
+    {
+        var __count0 = this.__CountFines0();
+        return __count0 == 0L;
+    }
     private int __CountFines0()
     {
         ActionScope.RequireCollection(this, "Fines", this.Fines.Count);
@@ -164,7 +172,7 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private static DomainResult<Patron> __BodyOfCreate(string name)
+    internal static DomainResult<Patron> __BodyOfCreate(string name)
     {
         if (name == null)
         {

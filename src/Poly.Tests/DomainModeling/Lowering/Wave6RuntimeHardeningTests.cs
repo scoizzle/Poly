@@ -108,10 +108,10 @@ public sealed class Wave6RuntimeHardeningTests {
     public async Task RequiredRootCreate_NonNullableSignature_AndNullReferenceReturnsRequired_NotNRE() {
         var (domain, analysis) = EvolvedDomain.FromDsl(GuardDsl);
         var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
-        await Assert.That(source).Contains("Create(string name, long? age)");
+        await Assert.That(source).Contains("Create(string name, long age)");
         await Assert.That(source).DoesNotContain("string? name = default");
         await Assert.That(source).DoesNotContain("long? age = default");
-        await Assert.That(source).Contains("if (age == null)");
+        await Assert.That(source).DoesNotContain("if (age == null)");
         await Assert.That(source).Contains("'Code' must be at least 1 character.");
         await Assert.That(source).Contains("'Code' must be at most 1 character.");
 

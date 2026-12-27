@@ -323,7 +323,28 @@ public sealed class DslExpressionParser {
         private void Leaf(MatchResult<DslToken, DslTokenKind> match, DomainExpression value, int height = 0) {
             _c.Consume(match);
             _last = match.Tokens[^1];
+            if (string.Equals(match.PatternName, "ident", StringComparison.Ordinal))
+                value = ConsumeDotted(value);
             Return(value, height);
+        }
+
+        /// <summary>
+        /// A dotted member chain on an identifier (<c>request.completed</c>): the
+        /// target lowers in the enclosing scope (an action parameter becomes a
+        /// parameter node) and each member reads a declared value-type field.
+        /// </summary>
+        private DomainExpression ConsumeDotted(DomainExpression value) {
+            while (_c.Current.Kind == DslTokenKind.Dot
+                   && _c.Peek(1).Kind == DslTokenKind.Identifier) {
+                var first = _c.Current;
+                _c.Advance(); // dot
+                var member = _c.Current;
+                _c.Advance();
+                value = new MemberAccess(value, member.Name()) {
+                    Location = SpanOf(first, member),
+                };
+            }
+            return value;
         }
 
         private static List<string> PathNames(MatchResult<DslToken, DslTokenKind> match) {

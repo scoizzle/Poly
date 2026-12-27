@@ -233,7 +233,7 @@ internal class Folio : IActionScoped
             }
         }
     }
-    private static DomainResult<Folio> __BodyOfCreate(Hotel.Reservation reservation, decimal? balance)
+    internal static DomainResult<Folio> __BodyOfCreate(Hotel.Reservation reservation, decimal? balance)
     {
         var __balance = balance ?? 0m;
         if (__balance < 0m)

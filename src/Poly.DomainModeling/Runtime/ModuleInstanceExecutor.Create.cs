@@ -33,6 +33,7 @@ public sealed partial class ModuleInstanceExecutor {
                 var parameters = create.Parameters ?? [];
                 var known = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 var args = new object?[parameters.Count];
+                var omittedRequired = new List<(string Property, string Parameter)>();
                 for (var i = 0; i < parameters.Count; i++) {
                     var parameter = parameters[i];
                     if (RuntimeSupport.IsStoragePort(parameter.TypeReference)) {
@@ -47,7 +48,9 @@ public sealed partial class ModuleInstanceExecutor {
                     // fails it Required or applies its default. A navigation keeps its path below.
                     var propertyName = property?.Name ?? parameter.Name;
                     if (IsOmittedAtCreate(supplied, raw) && EntityTypeOf(parameter.TypeReference) is null) {
-                        args[i] = null;
+                        if (parameter.TypeReference is not OptionalTypeReference)
+                            omittedRequired.Add((propertyName, parameter.Name));
+                        args[i] = DefaultCreateArgument(parameter);
                         continue;
                     }
                     var label = $"Property '{propertyName}'";
@@ -108,6 +111,14 @@ public sealed partial class ModuleInstanceExecutor {
                     return ModuleOutcome.Fail(failure);
                 if (ReadResultValue(resultBag) is not IDictionary<string, object?> bag)
                     throw new InvalidOperationException($"Create on '{entityName}' did not return a dictionary instance.");
+                if (omittedRequired.Count > 0) {
+                    var (missingProperty, _) = omittedRequired[0];
+                    return ModuleOutcome.Fail(new ModuleFailure(
+                        FailureKind.Required,
+                        $"'{missingProperty}' is required.",
+                        $"{entityName}.{missingProperty}",
+                        Guard: null));
+                }
 
                 var instance = Register(entityName, bag);
                 foreach (var (nav, raw) in collectionValues) {
@@ -131,4 +142,32 @@ public sealed partial class ModuleInstanceExecutor {
             }, constraintThrows: true);
         }
     }
+    /// <summary>
+    /// The argument for an omitted scalar slot. A nullable parameter keeps null so the lowered
+    /// Create's Required guard or default applies. A required value-type parameter is non-nullable
+    /// in the generated factory (compile-time required), so the dynamic create door supplies its
+    /// CLR default to reach the rest of the body instead of failing argument conversion.
+    /// </summary>
+    private object? DefaultCreateArgument(Parameter parameter) {
+        if (parameter.TypeReference is OptionalTypeReference)
+            return null;
+        if (PrimitiveForParameter(parameter) is { IsValueType: true } primitive)
+            return Activator.CreateInstance(primitive);
+        var typeName = parameter.TypeReference switch {
+            NamedTypeReference named => named.TypeName,
+            TypeReference type => type.TypeName,
+            _ => null
+        };
+        var enumType = typeName is null
+            ? null
+            : _module.FirstOrDefault(type =>
+                string.Equals(type.Name, typeName, StringComparison.Ordinal)
+                && type.Form == Poly.AbstractSyntax.Nodes.TypeDeclarationForm.Enum);
+        if (enumType?.Fields is { Count: > 0 } fields
+            && fields[0].DefaultValue is Constant { Value: { } value } and not null)
+            return value;
+        return null;
+    }
+
+
 }

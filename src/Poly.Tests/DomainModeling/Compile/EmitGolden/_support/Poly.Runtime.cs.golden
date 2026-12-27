@@ -196,11 +196,11 @@ public static class ActionScope
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<Poly.Runtime.RequiredCollection>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<Poly.Runtime.RequiredCollection>>();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingRequiredGate = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
     private static readonly IReadOnlyList<Poly.Runtime.RequiredCollection> NoRequired = new System.Collections.Generic.List<Poly.Runtime.RequiredCollection>();
-    static public IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstances
+    public static IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstances
     {
         get => Poly.Runtime.ActionScope.CreatedInstancesCore();
     }
-    static public bool HasOpenScope
+    public static bool HasOpenScope
     {
         get => Poly.Runtime.ActionScope.HasOpenScopeCore();
     }
@@ -540,7 +540,7 @@ public static class ActionScope
                 parent.Touched.Add(child.Touched[i]);
                 parent.Snapshots.Add(child.Snapshots[i]);
             }
-            i = i + 1;
+            i++;
         }
         foreach (var version in child.VersionSet)
         {
@@ -559,7 +559,7 @@ public static class ActionScope
         {
             parent.RequiredInstances.Add(child.RequiredInstances[i]);
             parent.RequiredCollections.Add(child.RequiredCollections[i]);
-            i = i + 1;
+            i++;
         }
     }
     private static void Restore(object instance, object snapshot)
@@ -615,7 +615,7 @@ public static class ActionScope
                             System.Threading.Monitor.Exit(Poly.Runtime.ActionScope.PendingRequiredGate.GetOrCreateValue(frame.RequiredInstances[requiredIndex]));
                         }
                     }
-                    requiredIndex = requiredIndex + 1;
+                    requiredIndex++;
                 }
             }
             finally

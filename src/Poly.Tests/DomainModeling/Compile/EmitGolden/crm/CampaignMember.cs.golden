@@ -49,7 +49,7 @@ internal class CampaignMember : IActionScoped
             }
         }
     }
-    private static DomainResult<CampaignMember> __BodyOfCreate(Crm.Contact contact, Crm.Campaign campaign)
+    internal static DomainResult<CampaignMember> __BodyOfCreate(Crm.Contact contact, Crm.Campaign campaign)
     {
         if (contact == null)
         {

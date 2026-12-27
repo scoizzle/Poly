@@ -297,8 +297,9 @@ Order: entity {
 For structured state on an entity, declare a **nested entity** (an `owned`/`many`
 relationship) instead. To move a value shape into behavior, declare the type on a
 contract and take it as a bound **action parameter** (see Contracts below). Policies
-and path-prefix expressions cannot read a value type's fields (`bill Amount`), and
-the diagnostic names the value type rather than calling that name a relationship.
+and path-prefix expressions cannot read a value type's fields (`bill Amount`): a value-type payload
+parameter's field is read with a dot (`request.completed`), not a path-prefix (the diagnostic names the value type
+rather than calling that name a relationship).
 
 ### Contracts (used sub-domains)
 
@@ -477,13 +478,15 @@ Item: entity {
 Properties are **required at create by default**: every property without `optional`
 must be supplied by a `create` / `create in` / `create_instance` (and, for a root
 entity, is a member of the create DTO). Required means non-null for every type: an
-omitted required value fails `Required` on every host, a Number is never filled with
+omitted required reference value fails `Required`, a Number is never filled with
 `0`, and an empty string is a value (forbidding it is the job of `length(1, …)`, which
-fails `Length`). Every parameter of the generated `Create` is `T? x = default`, in
-member declaration order; the lowered body owns the `Required` failure and the defaults,
-so a host passes `null` for a value it does not have. An explicit `null` at the create
-door is the same as omitting the value. Over HTTP a `POST` that omits a required member,
-or sends it as JSON `null`, answers `400` with a `Required` ProblemDetails (`elementPath`
+fails `Length`). In the generated `Create` every required parameter is non-nullable `T`
+with no default (a required Number, enum, date or other value type carries no `?` and no
+runtime null guard), while optional and defaulted parameters are `T? x = default`; the
+lowered body owns the `Required` failure for reference types and the defaults and keeps
+declaration order. A compiled caller supplies every required value, and a supplied `0`
+or `false` is a value. Over HTTP a `POST` that omits a required member, or sends it as
+JSON `null`, answers `400` with a `Required` ProblemDetails (`elementPath`
 `Entity.Member`), exactly what the simulator answers; the DTO's members are nullable and
 an empty string for a required Text is a value, so the create succeeds (`201` for an entity
 with a unique key, otherwise `200`) unless `length` or `pattern` refuses it.
@@ -1235,7 +1238,8 @@ internal child factory when no action creates it; the simulator's create door ma
 (not `not_P`) as its guard.
 
 An inline guard is `require <expression>` and reads the enclosing action's parameters alongside the entity's
-properties, with parameter types checked as ordinary properties: `Accept(expectedRevision: Number): action
+properties, with parameter types checked as ordinary properties; a dotted read on a value-type payload parameter
+accesses a declared field (`require request.completed`), including on a contract event handler bound with `bind`: `Accept(expectedRevision: Number): action
 require expectedRevision == Revision { … }`, `Reject(reason: Text): action require Length(reason) > 0 { … }`,
 and `Approve(actorKind: AuthorKind): action require actorKind is Human { … }`. A failed inline guard returns a
 typed `Policy` failure with the action's state rolled back on both hosts. Entity-level `policy` definitions stay

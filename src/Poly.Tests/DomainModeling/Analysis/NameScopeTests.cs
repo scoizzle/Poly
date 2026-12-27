@@ -451,8 +451,6 @@ public sealed class NameScopeTests {
 
         // Named gap (S-05/L-14): subscription-derived names S-01 cannot compute.
         var subscriptionGap = new HashSet<string>(StringComparer.Ordinal) {
-            "_ownerGroupsLiveSubscribers",
-            "RegisterOwnerGroupsLiveSubscriber",
             "NotifyLiveSubscribers",
             "_notifyDepth",
             "EnterNotifyCascade",

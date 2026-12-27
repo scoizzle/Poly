@@ -159,6 +159,18 @@ public sealed record ParameterAccess(string Name) : DomainExpression {
 }
 
 /// <summary>
+/// Reads a member of a value (for example a bound event payload parameter:
+/// <c>request.completed</c>). The target lowers in the enclosing scope; the member is
+/// a declared property of the target value type.
+/// </summary>
+public sealed record MemberAccess(DomainExpression Target, string MemberName) : DomainExpression {
+    public sealed override IEnumerable<Node> Children => [Target];
+    public sealed override DomainExpression MapChildren(Func<DomainExpression, DomainExpression> map) =>
+        this with { Target = map(Target) };
+    public override string ToString() => $"{Target}.{MemberName}";
+}
+
+/// <summary>
 /// A literal constant value. An optional <see cref="TypeHint"/> can be provided to guide analyzers.
 /// </summary>
 public sealed record Literal(

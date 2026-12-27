@@ -52,10 +52,11 @@ public sealed class BuiltinConstraintCompiler : IConstraintCompiler {
         ConstraintCheckWriter.ConstraintCheckStyle style,
         Node value,
         bool nullableValue,
-        bool includeRequired) =>
+        bool includeRequired,
+        bool skipEnumMemberCheck = false) =>
         ConstraintCheckWriter.ChecksFor(
             entity, prop, domain, analysis, style, value,
-            nullableValue, includeRequired);
+            nullableValue, includeRequired, skipEnumMemberCheck);
 
     /// <summary>
     /// Create's flat guard: <c>if (violation) return DomainResult&lt;T&gt;.Failure(...)</c>.

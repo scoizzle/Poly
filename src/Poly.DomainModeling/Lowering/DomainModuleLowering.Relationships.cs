@@ -66,7 +66,8 @@ public sealed partial class DomainModuleLowering {
         }
         if (subscriberSubs is { Count: > 0 }) {
             foreach (var info in subscriberSubs
-                .Where(i => string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
+                .Where(i => SubscriptionUsesRegistry(i)
+                    && string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
                 .GroupBy(s => s.StageName)
                 .Select(g => g.First())) {
                 body.Add(new Invoke(
@@ -79,7 +80,7 @@ public sealed partial class DomainModuleLowering {
             $"Attach{ToPascalCase(rel.Name)}",
             resultType,
             Parameters: [child],
-            Body: new Block(body),
+            Body: new Block(DeduplicateVersionCalls(body)),
             AccessModifier: AccessModifier.Internal
         ));
     }
@@ -103,7 +104,8 @@ public sealed partial class DomainModuleLowering {
         };
         if (subscriberSubs is { Count: > 0 }) {
             foreach (var info in subscriberSubs
-                .Where(i => string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
+                .Where(i => SubscriptionUsesRegistry(i)
+                    && string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
                 .GroupBy(s => s.StageName)
                 .Select(g => g.First())) {
                 body.Add(new Invoke(
@@ -233,7 +235,6 @@ public sealed partial class DomainModuleLowering {
                 fields.Add(new FieldDefinitionNode(
                     fieldName,
                     listType,
-                    DefaultValue: new New(listType),
                     IsReadOnly: true,
                     AccessModifier: AccessModifier.Private
                 ));

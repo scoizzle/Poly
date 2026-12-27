@@ -30,6 +30,7 @@ public static class CoreExpressionPrintBinders {
 
         registry.Register(new PrimaryBinding(typeof(PropertyAccess), "expr-primary", "ident"));
         registry.Register(new PrimaryBinding(typeof(ParameterAccess), "expr-primary", "ident"));
+        registry.Register(new FallbackBinding(typeof(MemberAccess)));
         registry.Register(new LiteralBinding());
 
         registry.Register(new FallbackBinding(typeof(And)));

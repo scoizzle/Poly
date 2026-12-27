@@ -131,7 +131,7 @@ internal class Section : IActionScoped
         return !this.Hall.Occupied && !this.Hall.Offline;
     }
     public bool CanBook() => !this.Occupied;
-    internal static DomainResult<Section> Create(string name, long? capacity, decimal? dayRate, Hotel.Hall hall, bool? occupied = default)
+    internal static DomainResult<Section> Create(string name, long capacity, decimal dayRate, Hotel.Hall hall, bool? occupied = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -154,7 +154,7 @@ internal class Section : IActionScoped
             }
         }
     }
-    private static DomainResult<Section> __BodyOfCreate(string name, long? capacity, decimal? dayRate, Hotel.Hall hall, bool? occupied)
+    internal static DomainResult<Section> __BodyOfCreate(string name, long capacity, decimal dayRate, Hotel.Hall hall, bool? occupied)
     {
         if (name == null)
         {
@@ -169,11 +169,7 @@ internal class Section : IActionScoped
         {
             return DomainResult<Section>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Section.Name"));
         }
-        if (capacity == null)
-        {
-            return DomainResult<Section>.Failure(DomainFailure.Required("'Capacity' is required.", "Section.Capacity"));
-        }
-        var __capacity = (long)capacity;
+        var __capacity = capacity;
         if (__capacity < 1L)
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Section.Capacity"));
@@ -182,11 +178,7 @@ internal class Section : IActionScoped
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'Capacity' must be <= 2000.", "Section.Capacity"));
         }
-        if (dayRate == null)
-        {
-            return DomainResult<Section>.Failure(DomainFailure.Required("'DayRate' is required.", "Section.DayRate"));
-        }
-        var __dayRate = (decimal)dayRate;
+        var __dayRate = dayRate;
         if (__dayRate < 0m)
         {
             return DomainResult<Section>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "Section.DayRate"));

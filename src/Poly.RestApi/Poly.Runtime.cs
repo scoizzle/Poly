@@ -181,11 +181,11 @@ public static class ActionScope
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, List<RequiredCollection>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, List<RequiredCollection>>();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingRequiredGate = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
     private static readonly IReadOnlyList<RequiredCollection> NoRequired = new List<RequiredCollection>();
-    static public IReadOnlyList<CreatedInstance> CreatedInstances
+    public static IReadOnlyList<CreatedInstance> CreatedInstances
     {
         get => ActionScope.CreatedInstancesCore();
     }
-    static public bool HasOpenScope
+    public static bool HasOpenScope
     {
         get => ActionScope.HasOpenScopeCore();
     }
@@ -461,7 +461,7 @@ public static class ActionScope
                 parent.Touched.Add(child.Touched[i]);
                 parent.Snapshots.Add(child.Snapshots[i]);
             }
-            i = i + 1;
+            i++;
         }
         foreach (var version in child.VersionSet)
         {
@@ -480,7 +480,7 @@ public static class ActionScope
         {
             parent.RequiredInstances.Add(child.RequiredInstances[i]);
             parent.RequiredCollections.Add(child.RequiredCollections[i]);
-            i = i + 1;
+            i++;
         }
     }
     private static void Restore(object instance, object snapshot)
@@ -520,7 +520,7 @@ public static class ActionScope
                 {
                     ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
                 }
-                requiredIndex = requiredIndex + 1;
+                requiredIndex++;
             }
         }
     }

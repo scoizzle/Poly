@@ -26,7 +26,7 @@ internal class PremiumPatron : IActionScoped
     public bool IsLoyal() => this.RewardPoints >= 100L;
     public bool HasPriority() => this.PriorityAccess;
     public bool UnlimitedItems() => this.Tier == PremiumTier.Platinum || this.PriorityAccess;
-    internal static DomainResult<PremiumPatron> Create(string name, string email, long? rewardPoints, bool? priorityAccess, IStoragePort db, PremiumTier? tier = default)
+    internal static DomainResult<PremiumPatron> Create(string name, string email, long rewardPoints, bool priorityAccess, IStoragePort db, PremiumTier? tier = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -49,7 +49,7 @@ internal class PremiumPatron : IActionScoped
             }
         }
     }
-    private static DomainResult<PremiumPatron> __BodyOfCreate(string name, string email, long? rewardPoints, bool? priorityAccess, PremiumTier? tier, IStoragePort db)
+    internal static DomainResult<PremiumPatron> __BodyOfCreate(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier, IStoragePort db)
     {
         if (name == null)
         {
@@ -65,21 +65,13 @@ internal class PremiumPatron : IActionScoped
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Pattern("'Email' does not match the required pattern.", "PremiumPatron.Email"));
         }
-        if (rewardPoints == null)
-        {
-            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'RewardPoints' is required.", "PremiumPatron.RewardPoints"));
-        }
-        var __rewardPoints = (long)rewardPoints;
+        var __rewardPoints = rewardPoints;
         var __tier = tier ?? PremiumTier.Silver;
-        if (!Enum.IsDefined(typeof(PremiumTier), __tier))
+        if (!Enum.IsDefined<PremiumTier>(__tier))
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Enum(string.Concat("'", __tier, "' is not a valid member of PremiumTier for property 'Tier'."), "PremiumPatron.Tier"));
         }
-        if (priorityAccess == null)
-        {
-            return DomainResult<PremiumPatron>.Failure(DomainFailure.Required("'PriorityAccess' is required.", "PremiumPatron.PriorityAccess"));
-        }
-        var __priorityAccess = (bool)priorityAccess;
+        var __priorityAccess = priorityAccess;
         if (PremiumPatron.ExistsWithEmail(db, __email))
         {
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));

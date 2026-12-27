@@ -10,10 +10,11 @@ namespace Fleet;
 
 internal class Warehouse : IActionScoped
 {
-    private readonly List<Truck> _trucks = new List<Truck>();
+    private readonly List<Truck> _trucks;
     private readonly IReadOnlyList<Truck> _trucksView;
     private Warehouse()
     {
+        this._trucks = new List<Truck>();
         this._trucksView = this._trucks.AsReadOnly();
     }
     private Warehouse(string code, string name, string zip, long capacity, long safetyStock, TruckStatus status)
@@ -37,7 +38,7 @@ internal class Warehouse : IActionScoped
     {
         get => this._trucksView;
     }
-    internal DomainResult<Truck> CreateTrucks(string vin, long? maxLoad, IStoragePort db, long? currentLoad = default, TruckStatus? status = default)
+    internal DomainResult<Truck> CreateTrucks(string vin, long maxLoad, IStoragePort db, long? currentLoad = default, TruckStatus? status = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -61,9 +62,9 @@ internal class Warehouse : IActionScoped
             }
         }
     }
-    private DomainResult<Truck> __BodyOfCreateTrucks(string vin, long? maxLoad, long? currentLoad, TruckStatus? status, IStoragePort db)
+    private DomainResult<Truck> __BodyOfCreateTrucks(string vin, long maxLoad, long? currentLoad, TruckStatus? status, IStoragePort db)
     {
-        var __truckResult = Truck.Create(vin, maxLoad, this, db, currentLoad, status);
+        var __truckResult = Truck.__BodyOfCreate(vin, maxLoad, this, currentLoad, status, db);
         if (!__truckResult.IsSuccess)
         {
             return DomainResult<Truck>.Failure(__truckResult.Error!);
@@ -150,7 +151,7 @@ internal class Warehouse : IActionScoped
     private DomainResult __BodyOfSetStatus(TruckStatus status)
     {
         var __assignValue0 = status;
-        if (!Enum.IsDefined(typeof(TruckStatus), __assignValue0))
+        if (!Enum.IsDefined<TruckStatus>(__assignValue0))
         {
             return DomainResult.Failure(DomainFailure.Enum("'Status' is not a valid member of TruckStatus.", "Warehouse.Status"));
         }
@@ -193,7 +194,7 @@ internal class Warehouse : IActionScoped
     }
     public bool IsOperational() => this.Capacity > 0L;
     public bool HasCapacity() => this.Capacity > 0L;
-    internal static DomainResult<Warehouse> Create(string code, string name, string zip, long? capacity, IStoragePort db, long? safetyStock = default, TruckStatus? status = default)
+    internal static DomainResult<Warehouse> Create(string code, string name, string zip, long capacity, IStoragePort db, long? safetyStock = default, TruckStatus? status = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -216,7 +217,7 @@ internal class Warehouse : IActionScoped
             }
         }
     }
-    private static DomainResult<Warehouse> __BodyOfCreate(string code, string name, string zip, long? capacity, long? safetyStock, TruckStatus? status, IStoragePort db)
+    internal static DomainResult<Warehouse> __BodyOfCreate(string code, string name, string zip, long capacity, long? safetyStock, TruckStatus? status, IStoragePort db)
     {
         if (code == null)
         {
@@ -257,11 +258,7 @@ internal class Warehouse : IActionScoped
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Pattern("'Zip' does not match the required pattern.", "Warehouse.Zip"));
         }
-        if (capacity == null)
-        {
-            return DomainResult<Warehouse>.Failure(DomainFailure.Required("'Capacity' is required.", "Warehouse.Capacity"));
-        }
-        var __capacity = (long)capacity;
+        var __capacity = capacity;
         if (__capacity < 1L)
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Warehouse.Capacity"));
@@ -280,7 +277,7 @@ internal class Warehouse : IActionScoped
             return DomainResult<Warehouse>.Failure(DomainFailure.Range("'SafetyStock' must be <= 5000.", "Warehouse.SafetyStock"));
         }
         var __status = status ?? TruckStatus.Idle;
-        if (!Enum.IsDefined(typeof(TruckStatus), __status))
+        if (!Enum.IsDefined<TruckStatus>(__status))
         {
             return DomainResult<Warehouse>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Warehouse.Status"));
         }

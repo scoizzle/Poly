@@ -1292,6 +1292,10 @@ public static class CSharpReader {
                         head, tails, index + 1);
                 case "forgiving":
                     return FoldPostfixTails(LocatedNode(new NullForgiving(acc), anchor), head, tails, index + 1);
+                case "increment":
+                    return FoldPostfixTails(
+                        LocatedNode(new Assignment(acc, new Poly.AbstractSyntax.Nodes.Add(
+                            ClonePostfixTarget(acc), new Constant(1L))), anchor), head, tails, index + 1);
                 case "conditional-member":
                     return FoldConditionalMember(acc, head, tails, index, tail);
                 case "conditional-index":
@@ -1318,6 +1322,14 @@ public static class CSharpReader {
                     throw new InvalidOperationException($"Cannot fold postfix '{tail.PatternName}'.");
             }
         }
+
+        private static Node ClonePostfixTarget(Node node) => node switch {
+            Variable variable => variable with { },
+            Parameter parameter => parameter with { },
+            Member member => member with { Value = ClonePostfixTarget(member.Value) },
+            IndexAccess index => index with { Value = ClonePostfixTarget(index.Value) },
+            _ => node,
+        };
 
         private IReadOnlyList<WithMemberAssignment> FoldWithAssignments(
             MatchResult<CSharpToken, CSharpTokenKind>? list) {

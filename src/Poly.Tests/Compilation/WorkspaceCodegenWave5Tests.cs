@@ -718,7 +718,8 @@ public sealed class WorkspaceCodegenWave5Tests {
         var log = FileOf(compiled, "Audit", "AuditLog.cs");
         await Assert.That(log).DoesNotContain("documentRef.Length >= 0");
         await Assert.That(log).DoesNotContain("Length(documentRef) >= 0");
-        await Assert.That(log).Contains("private readonly List<Entry> _entries = new List<Entry>();");
+        await Assert.That(log).Contains("private readonly List<Entry> _entries;");
+        await Assert.That(log.Split("this._entries = new List<Entry>();").Length - 1).IsEqualTo(2);
         await Assert.That(log).DoesNotContain("this._entries.Clear();");
         await Assert.That(log).Contains("this._entries.RemoveRange(__state.Slot1");
         await Assert.That(log).DoesNotContain("foreach (var __item");

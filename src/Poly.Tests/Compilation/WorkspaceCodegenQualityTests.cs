@@ -267,7 +267,7 @@ public sealed class WorkspaceCodegenQualityTests {
         await Assert.That(contracts).Contains("public T? Value { get; }");
         await Assert.That(contracts).Contains("public ContractCallResult<T> Run<T>(Func<ContractCallResult<T>> action)");
         await Assert.That(contracts).Contains("public enum ContractErrorKind");
-        await Assert.That(contracts).Contains("MissingHandler,");
-        await Assert.That(contracts).Contains("MissingTarget,");
+        await Assert.That(contracts).Contains("MissingHandler = 14,");
+        await Assert.That(contracts).Contains("MissingTarget = 15,");
     }
 }

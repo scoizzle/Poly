@@ -123,7 +123,7 @@ internal class Activity : IActionScoped
             }
         }
     }
-    private static DomainResult<Activity> __BodyOfCreate(string subject, Crm.Opportunity opportunity, DateOnly? dueOn)
+    internal static DomainResult<Activity> __BodyOfCreate(string subject, Crm.Opportunity opportunity, DateOnly? dueOn)
     {
         if (subject == null)
         {

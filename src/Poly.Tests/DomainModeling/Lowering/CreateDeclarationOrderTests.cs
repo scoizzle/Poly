@@ -206,8 +206,7 @@ public sealed class CreateDeclarationOrderTests {
             await Assert.That(parameter.HasDefaultValue).IsFalse().Because($"required '{parameter.Name}' needs a caller value");
             var nullable = Nullable.GetUnderlyingType(parameter.ParameterType) is not null
                 || (!parameter.ParameterType.IsValueType && nullability.Create(parameter).WriteState == NullabilityState.Nullable);
-            var expectedNullable = parameter.Name is "age";
-            await Assert.That(nullable).IsEqualTo(expectedNullable).Because($"'{parameter.Name}' nullability");
+            await Assert.That(nullable).IsFalse().Because($"required '{parameter.Name}' is non-nullable");
         }
         foreach (var parameter in parameters.Skip(3)) {
             await Assert.That(parameter.HasDefaultValue && parameter.DefaultValue is null).IsTrue()

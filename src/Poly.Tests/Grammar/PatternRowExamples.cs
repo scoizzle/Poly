@@ -118,6 +118,7 @@ internal static class PatternRowExamples {
         new(CSharp, "modifier", "override", "override"),
         new(CSharp, "modifier", "async", "async"),
         new(CSharp, "modifier", "sealed", "sealed"),
+        new(CSharp, "modifier", "required", "required"),
         new(CSharp, "param", "param-out", "out long a"),
         new(CSharp, "param", "param-params", "params object?[] parts"),
         new(CSharp, "param", "param-ref-readonly", "ref readonly long a"),

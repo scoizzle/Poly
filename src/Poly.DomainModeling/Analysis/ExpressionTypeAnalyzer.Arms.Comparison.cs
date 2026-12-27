@@ -13,7 +13,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         Dictionary<string, string> props,
         Dictionary<string, string>? parameters,
         Dictionary<string, EnumType> enumTypes) =>
-        CheckComparisonWithScopes(context, cmp, props, props, parameters, enumTypes);
+        CheckComparisonWithScopes(context, cmp, props, props, parameters, enumTypes, leftScopePath: null);
 
     /// <summary>
     /// Checks a comparison whose operands live in different scopes: a path-prefix comparison
@@ -26,7 +26,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         Dictionary<string, string> leftProps,
         Dictionary<string, string> rightProps,
         Dictionary<string, string>? parameters,
-        Dictionary<string, EnumType> enumTypes) {
+        Dictionary<string, EnumType> enumTypes,
+        string? leftScopePath = null) {
         StampComparisonSites(context, cmp, leftProps, rightProps, parameters, enumTypes);
         StampComparedMatch(context, cmp.Left, cmp.Right, rightProps, parameters, enumTypes);
         StampComparedMatch(context, cmp.Right, cmp.Left, leftProps, parameters, enumTypes);
@@ -74,9 +75,14 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             && context.TypeSystem.Operator(OperatorTable.KindOf(cmp.Kind), leftDefinition, rightDefinition) is null)
             Report(context, cmp, $"ordering is not defined for '{Describe(left)}'");
 
-        if (TryPrintedText(context, cmp.Left, out var leftText)
-            && TryPrintedText(context, cmp.Right, out var rightText)
-            && string.Equals(leftText, rightText, StringComparison.Ordinal))
+        // Operand identity is scope-aware: a path-prefix comparison's left operand is read through its
+        // navigation path (e.g. `entitlementRef tenant Id`) while the right operand is in the enclosing
+        // scope, so equal printed leaf text is not a self-comparison. Two operands in the same scope with
+        // the same printed expression still are.
+        if (TryOperandIdentity(context, cmp.Left, leftScopePath, out var leftIdentity)
+            && TryOperandIdentity(context, cmp.Right, leftScopePath, out var rightIdentity, rightSide: true)
+            && string.Equals(leftIdentity, rightIdentity, StringComparison.Ordinal)
+            && TryPrintedText(context, cmp.Left, out var leftText))
             context.ReportWarning(
                 cmp,
                 $"comparison compares '{leftText}' with itself: the result is constant",
@@ -84,6 +90,25 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
 
         WalkExpression(context, cmp.Left, leftProps, parameters, enumTypes);
         WalkExpression(context, cmp.Right, rightProps, parameters, enumTypes);
+    }
+
+    /// <summary>
+    /// Scope-aware identity of one comparison operand: the printed expression prefixed by the navigation
+    /// path it is reached through. A path-prefix left operand is never identical to a bare right operand
+    /// that merely shares its leaf name; a right operand that is itself a full path is printed whole and
+    /// keeps its own path text. False for unprintable library forms so they are never mistaken for source.
+    /// </summary>
+    private static bool TryOperandIdentity(
+        AnalysisContext context, DomainExpression expr, string? leftScopePath,
+        out string identity, bool rightSide = false) {
+        if (!TryPrintedText(context, expr, out var text)) {
+            identity = "";
+            return false;
+        }
+        identity = !rightSide && !string.IsNullOrEmpty(leftScopePath)
+            ? leftScopePath + "." + text
+            : text;
+        return true;
     }
 
     /// <summary>

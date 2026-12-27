@@ -106,9 +106,19 @@ public sealed partial class DomainModuleLowering {
             new("aggregateId", TypeReference.To(typeof(string))),
             new("version", TypeReference.To(typeof(long))),
         };
-        if (payload is not null)
-            parameters.AddRange(payload.Properties
-                .Select(property => new Parameter(EventParameterName(property.Name), MapDomainTypeRef(property.Type, domain, metadata))));
+        if (payload is not null) {
+            // Payload members follow the shared contract value shape: PascalCase contract names become
+            // camelCase hook parameters, and an enum member is nullable to match the contract record.
+            var members = ContractValueShape.Members(payload, name => TryResolveEnumType(domain, metadata, name, out _));
+            foreach (var member in members) {
+                var property = payload.Properties.First(candidate =>
+                    string.Equals(candidate.Name, member.DomainName, StringComparison.Ordinal));
+                var typeRef = MapDomainTypeRef(property.Type, domain, metadata);
+                if (member.IsEnum)
+                    typeRef = new OptionalTypeReference(typeRef);
+                parameters.Add(new Parameter(EventParameterName(property.Name), typeRef));
+            }
+        }
         return new TypeDefinitionNode(
             $"I{declaration.Name}Handler",
             Form: TypeDeclarationForm.Interface,

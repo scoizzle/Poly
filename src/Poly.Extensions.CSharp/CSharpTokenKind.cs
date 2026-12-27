@@ -154,4 +154,7 @@ public enum CSharpTokenKind {
 
     // Postfix increment/decrement operator.
     PlusPlus,
+
+    // C# 11 required member modifier.
+    KwRequired,
 }

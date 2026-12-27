@@ -1385,7 +1385,8 @@ public sealed class CSharpWriter {
         var attrs = AttributesText(prop.Attributes, indent);
         var mods = AccessModifierText(prop.AccessModifier)
             + (prop.IsStatic ? "static " : "")
-            + (prop.IsSealed ? "sealed " : "");
+            + (prop.IsSealed ? "sealed " : "")
+            + (prop.IsRequired ? "required " : "");
         var init = prop.Initializer?.Value is { } initializerValue ? " = " + Expr(initializerValue) + ";" : null;
         var isAuto = IsAutoProperty(prop);
 

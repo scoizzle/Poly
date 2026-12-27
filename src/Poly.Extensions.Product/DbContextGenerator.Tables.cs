@@ -178,8 +178,22 @@ public sealed partial class DbContextGenerator {
         }
         chain = new Invoke(new Member(chain, withMany ? "WithMany" : "WithOne"), [.. withArgs]);
 
+        // A proven scalar FK reuses its existing column as the relationship foreign key, and names the
+        // principal key it holds, instead of letting EF add a duplicate shadow FK column. The proof lives
+        // in StorageAnalyzer (every create site writes the scalar from the same navigation and no effect
+        // changes either independently); an unproven navigation keeps EF's shadow FK.
+        if (!nav.IsCollection && nav.ForeignKeyPropertyName is { } foreignKey && nav.PrincipalKeyPropertyName is { } principalKey) {
+            var fkParam = new Parameter("e");
+            chain = new Invoke(
+                new Member(chain, "HasForeignKey"),
+                new Lambda([fkParam], new Member(fkParam, foreignKey)));
+            var keyParam = new Parameter("e");
+            chain = new Invoke(
+                new Member(chain, "HasPrincipalKey"),
+                new Lambda([keyParam], new Member(keyParam, principalKey)));
+        }
         // A one-to-one pair names its dependent end; EF cannot pick one (the model does not build without it).
-        if (!nav.IsCollection && nav.InversePropertyName is not null && !nav.InverseIsCollection) {
+        else if (!nav.IsCollection && nav.InversePropertyName is not null && !nav.InverseIsCollection) {
             chain = new Invoke(new Member(chain, "HasForeignKey"), new Constant(nav.PropertyName + "Id")) {
                 TypeArguments = [new TypeReference(entity.Name)]
             };

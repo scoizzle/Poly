@@ -267,6 +267,16 @@ public sealed class StorageNavigation {
 
     /// <summary>True when the resolved inverse is a collection navigation; false when there is no inverse.</summary>
     public bool InverseIsCollection { get; }
+
+    /// <summary>
+    /// The authored scalar property that is proven to hold this reference navigation's target key at every
+    /// create site (and is never assigned independently), or null when the model does not prove one. When
+    /// set, the EF fluent mapping reuses that column as the foreign key instead of adding a shadow property.
+    /// </summary>
+    public string? ForeignKeyPropertyName { get; init; }
+
+    /// <summary>The authored principal key property the proven foreign key targets; null unless proven.</summary>
+    public string? PrincipalKeyPropertyName { get; init; }
 }
 
 /// <summary>A unique index over columns, in order. Columns are the storage view of the key members.</summary>

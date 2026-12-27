@@ -2238,3 +2238,5 @@ Poly.AbstractSyntax.Nodes.MethodDefinitionNode.ExplicitInterface.get -> string?
 Poly.AbstractSyntax.Nodes.MethodDefinitionNode.ExplicitInterface.init -> void
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.BlankLineBetweenMembers.get -> bool
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.BlankLineBetweenMembers.init -> void
+Poly.AbstractSyntax.Nodes.PropertyDefinitionNode.IsRequired.get -> bool
+Poly.AbstractSyntax.Nodes.PropertyDefinitionNode.IsRequired.init -> void

@@ -204,3 +204,4 @@ Poly.Extensions.CSharp.CSharpWriter.CSharpWriter(System.Func<string!, string!>! 
 static Poly.Extensions.CSharp.CSharpEmit.DomainTypeNames(Poly.DomainModeling.Ontology.Domain! domain) -> System.Collections.Generic.IReadOnlySet<string!>!
 static Poly.Extensions.CSharp.DomainSessionEmitExtensions.MemberNameMap(Poly.DomainModeling.Ontology.Domain! domain) -> System.Func<string!, string!>!
 Poly.Extensions.CSharp.CSharpTokenKind.PlusPlus = 118 -> Poly.Extensions.CSharp.CSharpTokenKind
+Poly.Extensions.CSharp.CSharpTokenKind.KwRequired = 119 -> Poly.Extensions.CSharp.CSharpTokenKind

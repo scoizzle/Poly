@@ -67,3 +67,7 @@ static Poly.Extensions.Storage.StorageDialect.IsTextStoredNumeric(Poly.Extension
 Poly.Extensions.Storage.StorageDialect.StoresNumberAsText.init -> void
 Poly.Extensions.Storage.StorageDialect.TextStoredNumberIsComparable.get -> bool
 const Poly.Extensions.Storage.PersistenceEmitLibrary.EntityFrameworkCoreVersion = "11.0.0" -> string!
+Poly.Extensions.Storage.StorageNavigation.ForeignKeyPropertyName.get -> string?
+Poly.Extensions.Storage.StorageNavigation.ForeignKeyPropertyName.init -> void
+Poly.Extensions.Storage.StorageNavigation.PrincipalKeyPropertyName.get -> string?
+Poly.Extensions.Storage.StorageNavigation.PrincipalKeyPropertyName.init -> void

@@ -373,13 +373,25 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         var targetProps = new EntityScope(entity, outerBinders);
         if (hop is Comparison comparison) {
             var rightProps = ChoosePathComparisonRightScope(context, targetProps, props, comparison.Right);
-            CheckComparisonWithScopes(context, comparison, targetProps, rightProps, parameters, enumTypes);
+            CheckComparisonWithScopes(context, comparison, targetProps, rightProps, parameters, enumTypes,
+                leftScopePath: NavigationPathPrefix(navigation));
         }
         else {
             // A policy leaf is stamped here (and its body validated where it is defined); other condition
             // shapes keep the target-scope walk they already had.
             WalkExpression(context, hop, targetProps, parameters, enumTypes);
         }
+    }
+
+    /// <summary>The authored hop path of a navigation-to-condition (e.g. <c>entitlementRef.tenant</c>).</summary>
+    private static string NavigationPathPrefix(RelationshipNavigation navigation) {
+        var parts = new List<string>();
+        DomainExpression hop = navigation;
+        while (hop is RelationshipNavigation next) {
+            parts.Add(next.RelationshipName);
+            hop = next.TargetProperty;
+        }
+        return string.Join('.', parts);
     }
 
     /// <summary>

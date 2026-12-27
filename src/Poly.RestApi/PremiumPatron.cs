@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class PremiumPatron : IActionScoped
+internal class PremiumPatron
 {
     private PremiumPatron() { }
     private PremiumPatron(string name, string email, long rewardPoints, PremiumTier tier, bool priorityAccess)
@@ -27,29 +27,6 @@ internal class PremiumPatron : IActionScoped
     public bool HasPriority() => this.PriorityAccess;
     public bool UnlimitedItems() => this.Tier == PremiumTier.Platinum || this.PriorityAccess;
     internal static DomainResult<PremiumPatron> Create(string name, string email, long rewardPoints, bool priorityAccess, IStoragePort db, PremiumTier? tier = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = PremiumPatron.__BodyOfCreate(name, email, rewardPoints, priorityAccess, tier, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<PremiumPatron> __BodyOfCreate(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier, IStoragePort db)
     {
         if (name == null)
         {
@@ -77,21 +54,8 @@ internal class PremiumPatron : IActionScoped
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));
         }
         var __created = new PremiumPatron(__name, __email, __rewardPoints, __tier, __priorityAccess);
-        ActionScope.Create(__created, "PremiumPatron");
-        ActionScope.Record(db, "Library.PremiumPatron", "Email", __email);
+        db.Record("Library.PremiumPatron", "Email", __email);
         return DomainResult<PremiumPatron>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __PremiumPatronSnapshotState(this.Name, this.Email, this.RewardPoints, this.Tier, this.PriorityAccess);
-    void IActionScoped.__Restore(object state)
-    {
-        __PremiumPatronSnapshotState __state = (__PremiumPatronSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.Email = __state.Slot1;
-        this.RewardPoints = __state.Slot2;
-        this.Tier = __state.Slot3;
-        this.PriorityAccess = __state.Slot4;
-    }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Library.PremiumPatron", "Email", email);
-    private sealed record __PremiumPatronSnapshotState(string Slot0, string Slot1, long Slot2, PremiumTier Slot3, bool Slot4);
-
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Library.PremiumPatron", "Email", email);
 }

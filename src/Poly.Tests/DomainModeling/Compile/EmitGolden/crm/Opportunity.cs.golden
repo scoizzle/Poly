@@ -17,7 +17,7 @@ internal enum OpportunityStage
     Lost = 4
 }
 
-internal class Opportunity : IActionScoped
+internal class Opportunity
 {
     private readonly List<Activity> _activities;
     private readonly List<Line> _lines;
@@ -73,42 +73,15 @@ internal class Opportunity : IActionScoped
     public OpportunityStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {
-        ActionScope.Touch(this);
         this.Account = child;
     }
     internal void AttachContact(Crm.Contact child)
     {
-        ActionScope.Touch(this);
         this.Contact = child;
     }
     internal DomainResult<Activity> CreateActivities(string subject, DateOnly? dueOn = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateActivities(subject, dueOn);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Activity> __BodyOfCreateActivities(string subject, DateOnly? dueOn)
-    {
-        ActionScope.RequireVersion(this);
-        var __activityResult = Activity.__BodyOfCreate(subject, this, dueOn);
+        var __activityResult = Activity.Create(subject, this, dueOn);
         if (!__activityResult.IsSuccess)
         {
             return DomainResult<Activity>.Failure(__activityResult.Error!);
@@ -118,40 +91,13 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult AttachActivities(Activity child)
     {
-        ActionScope.Touch(this);
-        ActionScope.RequireVersion(this);
         this._activities.Add(child);
         child.AttachOpportunity(this);
         return DomainResult.Success();
     }
     internal DomainResult<Line> CreateLines(long qty, decimal unitPrice, Product product)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateLines(qty, unitPrice, product);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Line> __BodyOfCreateLines(long qty, decimal unitPrice, Product product)
-    {
-        ActionScope.RequireVersion(this);
-        var __lineResult = Line.__BodyOfCreate(qty, unitPrice, product, this);
+        var __lineResult = Line.Create(qty, unitPrice, product, this);
         if (!__lineResult.IsSuccess)
         {
             return DomainResult<Line>.Failure(__lineResult.Error!);
@@ -161,39 +107,13 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult AttachLines(Line child)
     {
-        ActionScope.Touch(this);
-        ActionScope.RequireVersion(this);
         this._lines.Add(child);
         child.AttachOpportunity(this);
         return DomainResult.Success();
     }
     internal DomainResult<Quote> CreateQuotes(string title, decimal amount)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateQuotes(title, amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Quote> __BodyOfCreateQuotes(string title, decimal amount)
-    {
-        var __quoteResult = Quote.__BodyOfCreate(title, amount, this);
+        var __quoteResult = Quote.Create(title, amount, this);
         if (!__quoteResult.IsSuccess)
         {
             return DomainResult<Quote>.Failure(__quoteResult.Error!);
@@ -203,38 +123,12 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult AttachQuotes(Quote child)
     {
-        ActionScope.Touch(this);
         this._quotes.Add(child);
         child.AttachOpportunity(this);
         return DomainResult.Success();
     }
     internal DomainResult CompleteOpenWork()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCompleteOpenWork();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCompleteOpenWork()
-    {
-        ActionScope.RequireCollection(this, "Activities", this.Activities.Count);
         foreach (var __target0 in new List<Activity>(this.Activities))
         {
             if (__target0.CurrentStage != ActivityStage.Open)
@@ -251,31 +145,6 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult Propose()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfPropose();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfPropose()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Qualify)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Propose' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.Propose", "Qualify"));
@@ -291,31 +160,6 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult Lose()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfLose();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfLose()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
             this.CurrentStage = OpportunityStage.Lost;
@@ -331,31 +175,6 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult<Activity> Log(string subject)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfLog(subject);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Activity> __BodyOfLog(string subject)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
             var __create0 = this.CreateActivities(subject);
@@ -370,31 +189,6 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult<Line> AddLine(Product sku, long qty)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfAddLine(sku, qty);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Line> __BodyOfAddLine(Product sku, long qty)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
             if (sku == null)
@@ -435,31 +229,6 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult<Quote> QuoteDeal()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfQuoteDeal();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Quote> __BodyOfQuoteDeal()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Qualify)
         {
             return DomainResult<Quote>.Failure(DomainFailure.Stage("'QuoteDeal' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.QuoteDeal", "Qualify"));
@@ -474,31 +243,6 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult Commit()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCommit();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCommit()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Propose)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Commit' requires stage 'Propose' on entity 'Opportunity'.", "Opportunity.Commit", "Propose"));
@@ -515,31 +259,6 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult Win()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfWin();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfWin()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Commit)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Win' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Win", "Commit"));
@@ -555,30 +274,6 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult Capture(ChargeRequest request)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCapture(request);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCapture(ChargeRequest request)
-    {
         if (request == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'request' is required.", "Opportunity.Capture"));
@@ -587,7 +282,6 @@ internal class Opportunity : IActionScoped
         {
             return DomainResult.Failure(DomainFailure.Required("'Currency' is required.", "request.Currency"));
         }
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OpportunityStage.Commit)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Capture' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Capture", "Commit"));
@@ -609,11 +303,7 @@ internal class Opportunity : IActionScoped
         var __count0 = this.__CountLines0();
         return __count0 > 0L;
     }
-    private int __CountLines0()
-    {
-        ActionScope.RequireCollection(this, "Lines", this.Lines.Count);
-        return this.Lines.Count;
-    }
+    private int __CountLines0() => this.Lines.Count;
     internal DomainResult NotifyWonSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Won");
@@ -696,7 +386,6 @@ internal class Opportunity : IActionScoped
     }
     private void __DeferStageNotification(string stage)
     {
-        ActionScope.Touch(this);
         if (this.__pendingStageNotifications == null)
         {
             this.__pendingStageNotifications = new List<string>();
@@ -705,7 +394,6 @@ internal class Opportunity : IActionScoped
     }
     internal DomainResult __ReplayStageNotifications()
     {
-        ActionScope.Touch(this);
         if (this.__pendingStageNotifications == null)
         {
             return DomainResult.Success();
@@ -743,7 +431,6 @@ internal class Opportunity : IActionScoped
     }
     private DomainResult __EnterInitialStage()
     {
-        ActionScope.Touch(this);
         this.__deferringStageNotifications = true;
         try
         {
@@ -756,29 +443,6 @@ internal class Opportunity : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Opportunity> Create(string title, decimal amount, Crm.Account account, DateOnly? closeBy = default, Crm.Contact? contact = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Opportunity.__BodyOfCreate(title, amount, account, closeBy, contact);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Opportunity> __BodyOfCreate(string title, decimal amount, Crm.Account account, DateOnly? closeBy, Crm.Contact? contact)
     {
         if (title == null)
         {
@@ -801,7 +465,6 @@ internal class Opportunity : IActionScoped
         }
         var __account = account;
         var __created = new Opportunity(__title, __amount, __closeBy, __account, contact);
-        ActionScope.Create(__created, "Opportunity");
         var __entry = __created.__EnterInitialStage();
         if (!__entry.IsSuccess)
         {
@@ -823,47 +486,4 @@ internal class Opportunity : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __OpportunitySnapshotState(this.Title, this.Amount, this.CloseBy, this.Probability, this.Account, this.Contact, this.CurrentStage, this._activities.Count, this._lines.Count, this._quotes.Count, (this.__pendingStageNotifications == null ? -1 : this.__pendingStageNotifications.Count), this.__deferringStageNotifications, this._notifyDepth);
-    void IActionScoped.__Restore(object state)
-    {
-        __OpportunitySnapshotState __state = (__OpportunitySnapshotState)state;
-        this.Title = __state.Slot0;
-        this.Amount = __state.Slot1;
-        this.CloseBy = __state.Slot2;
-        this.Probability = __state.Slot3;
-        this.Account = __state.Slot4;
-        this.Contact = __state.Slot5;
-        this.CurrentStage = __state.Slot6;
-        if (this._activities.Count > __state.Slot7)
-        {
-            this._activities.RemoveRange(__state.Slot7, this._activities.Count - __state.Slot7);
-        }
-        if (this._lines.Count > __state.Slot8)
-        {
-            this._lines.RemoveRange(__state.Slot8, this._lines.Count - __state.Slot8);
-        }
-        if (this._quotes.Count > __state.Slot9)
-        {
-            this._quotes.RemoveRange(__state.Slot9, this._quotes.Count - __state.Slot9);
-        }
-        if (__state.Slot10 == -1)
-        {
-            this.__pendingStageNotifications = null;
-        }
-        else
-        {
-            if (this.__pendingStageNotifications == null)
-            {
-                this.__pendingStageNotifications = new List<string>();
-            }
-            if (this.__pendingStageNotifications.Count > __state.Slot10)
-            {
-                this.__pendingStageNotifications.RemoveRange(__state.Slot10, this.__pendingStageNotifications.Count - __state.Slot10);
-            }
-        }
-        this.__deferringStageNotifications = __state.Slot11;
-        this._notifyDepth = __state.Slot12;
-    }
-    private sealed record __OpportunitySnapshotState(string Slot0, decimal Slot1, DateOnly Slot2, long Slot3, Crm.Account Slot4, Crm.Contact? Slot5, OpportunityStage Slot6, int Slot7, int Slot8, int Slot9, int Slot10, bool Slot11, int Slot12);
-
 }

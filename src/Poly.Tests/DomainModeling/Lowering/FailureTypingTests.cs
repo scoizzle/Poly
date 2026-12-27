@@ -328,7 +328,7 @@ public class FailureTypingTests {
 
         await Assert.That(asm.GetType("Tracker")).IsNotNull();
         await Assert.That(ExportedCSharp.ExtractMethod(cs, "DomainResult WhenEachOrderActive(Order order)"))
-            .Contains("Poly.Runtime.ActionScope.Touch(this);");
+            .DoesNotContain("ActionScope");
     }
 
     // Exempt binder kinds: a fan-out `for Rel as x` and a general `for x in Rel` binder lower to a generated
@@ -359,7 +359,7 @@ public class FailureTypingTests {
         await Assert.That(string.Join("\n", ExportedCSharp
             .CompileWithWarningsAsErrors("ForBinderNamed" + name, [("Lab.cs", cs)])
             .Select(d => d.ToString()))).IsEqualTo("");
-        await Assert.That(cs).Contains("Poly.Runtime.ActionScope.Touch(this);");
+        await Assert.That(cs).DoesNotContain("ActionScope");
         await Assert.That(cs).DoesNotContain($"var {name} ");
     }
 

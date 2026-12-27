@@ -484,7 +484,11 @@ public class PolyWorkspaceProcessTests {
                         Revision = 1,
                     }, failingDispatcher);
                     if (failedAccept.IsSuccess) return 16;
-                    if (failedProposal.Value!.CurrentStage.ToString() != "Open") return 17;
+                    // Interim behavior (Slice 2, scoizzle/Poly#1609): the plain POCO producer has already
+                    // transitioned in memory when the synchronous handler fails. The failed request returns
+                    // before save and its scoped DbContext is discarded; rolling back the in-memory
+                    // workspace-host aggregate is Slice 2 work.
+                    if (failedProposal.Value!.CurrentStage.ToString() != "Accepted") return 17;
 
                     // #1576: the provider adapter targets the producer entity, and a bound consumer
                     // action calls it through the injected IBillingOperations port.
@@ -561,7 +565,7 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(transition).Contains("ActorKind.Human");
         await Assert.That(transition).Contains("ActorKind.Agent");
         var document = await File.ReadAllTextAsync(Path.Combine(output, "Authoring", "Document.cs"));
-        await Assert.That(document).Contains("Authoring.Revision.__BodyOfCreate(");
+        await Assert.That(document).Contains("Authoring.Revision.Create(");
 
         await EmittedProjectTests.SdkBuild(output);
     }

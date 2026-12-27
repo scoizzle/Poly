@@ -13,7 +13,7 @@ internal enum LeadStage
     Dead = 2
 }
 
-internal class Lead : IActionScoped
+internal class Lead
 {
     private Lead() { }
     private Lead(string name, string email, string company, Crm.Account? account)
@@ -31,36 +31,10 @@ internal class Lead : IActionScoped
     public LeadStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {
-        ActionScope.Touch(this);
         this.Account = child;
     }
     internal DomainResult Convert()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfConvert();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfConvert()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LeadStage.New)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Convert' requires stage 'New' on entity 'Lead'.", "Lead.Convert", "New"));
@@ -76,31 +50,6 @@ internal class Lead : IActionScoped
     }
     internal DomainResult Disqualify()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfDisqualify();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfDisqualify()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LeadStage.New)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Disqualify' requires stage 'New' on entity 'Lead'.", "Lead.Disqualify", "New"));
@@ -110,29 +59,6 @@ internal class Lead : IActionScoped
     }
     public bool HasAccount() => this.Account != null;
     internal static DomainResult<Lead> Create(string name, string email, string company, IStoragePort db, Crm.Account? account = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Lead.__BodyOfCreate(name, email, company, account, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Lead> __BodyOfCreate(string name, string email, string company, Crm.Account? account, IStoragePort db)
     {
         if (name == null)
         {
@@ -158,21 +84,8 @@ internal class Lead : IActionScoped
             return DomainResult<Lead>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Lead.Email"));
         }
         var __created = new Lead(__name, __email, __company, account);
-        ActionScope.Create(__created, "Lead");
-        ActionScope.Record(db, "Crm.Lead", "Email", __email);
+        db.Record("Crm.Lead", "Email", __email);
         return DomainResult<Lead>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __LeadSnapshotState(this.Name, this.Email, this.Company, this.Account, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __LeadSnapshotState __state = (__LeadSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.Email = __state.Slot1;
-        this.Company = __state.Slot2;
-        this.Account = __state.Slot3;
-        this.CurrentStage = __state.Slot4;
-    }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Crm.Lead", "Email", email);
-    private sealed record __LeadSnapshotState(string Slot0, string Slot1, string Slot2, Crm.Account? Slot3, LeadStage Slot4);
-
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Lead", "Email", email);
 }

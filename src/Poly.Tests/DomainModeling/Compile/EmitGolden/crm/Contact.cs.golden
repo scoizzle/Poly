@@ -12,7 +12,7 @@ internal enum ContactStage
     Inactive = 1
 }
 
-internal class Contact : IActionScoped
+internal class Contact
 {
     private Contact() { }
     private Contact(string name, string email, Crm.Account account)
@@ -28,36 +28,10 @@ internal class Contact : IActionScoped
     public ContactStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)
     {
-        ActionScope.Touch(this);
         this.Account = child;
     }
     internal DomainResult Retire()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfRetire();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfRetire()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ContactStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Retire' requires stage 'Active' on entity 'Contact'.", "Contact.Retire", "Active"));
@@ -67,31 +41,6 @@ internal class Contact : IActionScoped
     }
     internal DomainResult Reactivate()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReactivate();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReactivate()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ContactStage.Inactive)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reactivate' requires stage 'Inactive' on entity 'Contact'.", "Contact.Reactivate", "Inactive"));
@@ -100,29 +49,6 @@ internal class Contact : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Contact> Create(string name, string email, Crm.Account account, IStoragePort db)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Contact.__BodyOfCreate(name, email, account, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Contact> __BodyOfCreate(string name, string email, Crm.Account account, IStoragePort db)
     {
         if (name == null)
         {
@@ -148,21 +74,9 @@ internal class Contact : IActionScoped
             return DomainResult<Contact>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Contact'.", "Contact.Email"));
         }
         var __created = new Contact(__name, __email, __account);
-        ActionScope.Create(__created, "Contact");
         account.AttachContacts(__created);
-        ActionScope.Record(db, "Crm.Contact", "Email", __email);
+        db.Record("Crm.Contact", "Email", __email);
         return DomainResult<Contact>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __ContactSnapshotState(this.Name, this.Email, this.Account, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __ContactSnapshotState __state = (__ContactSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.Email = __state.Slot1;
-        this.Account = __state.Slot2;
-        this.CurrentStage = __state.Slot3;
-    }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "Crm.Contact", "Email", email);
-    private sealed record __ContactSnapshotState(string Slot0, string Slot1, Crm.Account Slot2, ContactStage Slot3);
-
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Contact", "Email", email);
 }

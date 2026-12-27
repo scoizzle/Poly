@@ -221,7 +221,7 @@ public sealed class WorkspaceCodegenWave7BTests {
             """;
         var usedCompiled = Compile(("withcreate.poly", used));
         var child = FileOf(usedCompiled, "WithCreate", "Child.cs");
-        await Assert.That(child).Contains("__CreateWithState");
+        await Assert.That(child).Contains("DomainResult<Child> CreateWithState(");
     }
 
     [Test]

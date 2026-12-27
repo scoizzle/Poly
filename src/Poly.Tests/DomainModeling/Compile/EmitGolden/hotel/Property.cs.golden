@@ -13,7 +13,7 @@ internal enum PropertyStage
     Closed = 1
 }
 
-internal class Property : IActionScoped
+internal class Property
 {
     private readonly List<Hall> _halls;
     private readonly List<Room> _rooms;
@@ -49,32 +49,7 @@ internal class Property : IActionScoped
     public PropertyStage CurrentStage { get; private set; }
     internal DomainResult<Hall> CreateHalls(string name, long capacity, decimal dayRate, bool? occupied = default, bool? offline = default, long? busySections = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateHalls(name, capacity, dayRate, occupied, offline, busySections);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Hall> __BodyOfCreateHalls(string name, long capacity, decimal dayRate, bool? occupied, bool? offline, long? busySections)
-    {
-        ActionScope.RequireVersion(this);
-        var __hallResult = Hall.__BodyOfCreate(name, capacity, dayRate, this, occupied, offline, busySections);
+        var __hallResult = Hall.Create(name, capacity, dayRate, this, occupied, offline, busySections);
         if (!__hallResult.IsSuccess)
         {
             return DomainResult<Hall>.Failure(__hallResult.Error!);
@@ -84,46 +59,18 @@ internal class Property : IActionScoped
     }
     internal DomainResult AttachHalls(Hall child)
     {
-        ActionScope.Touch(this);
-        ActionScope.RequireVersion(this);
         this._halls.Add(child);
         child.AttachProperty(this);
         return DomainResult.Success();
     }
     internal DomainResult AttachRooms(Room child)
     {
-        ActionScope.Touch(this);
         this._rooms.Add(child);
         child.AttachProperty(this);
         return DomainResult.Success();
     }
     internal DomainResult<Hall> AddHall(string name, long seats, long rate)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfAddHall(name, seats, rate);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Hall> __BodyOfAddHall(string name, long seats, long rate)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PropertyStage.Open)
         {
             return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open"));
@@ -138,31 +85,6 @@ internal class Property : IActionScoped
     }
     internal DomainResult Close()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfClose();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfClose()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PropertyStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Property'.", "Property.Close", "Open"));
@@ -172,31 +94,6 @@ internal class Property : IActionScoped
     }
     internal DomainResult Reopen()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReopen();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReopen()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != PropertyStage.Closed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Property'.", "Property.Reopen", "Closed"));
@@ -209,35 +106,8 @@ internal class Property : IActionScoped
         var __count0 = this.__CountHalls0();
         return __count0 > 0L;
     }
-    private int __CountHalls0()
-    {
-        ActionScope.RequireCollection(this, "Halls", this.Halls.Count);
-        return this.Halls.Count;
-    }
+    private int __CountHalls0() => this.Halls.Count;
     internal static DomainResult<Property> Create(string name, string city)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Property.__BodyOfCreate(name, city);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Property> __BodyOfCreate(string name, string city)
     {
         if (name == null)
         {
@@ -266,25 +136,6 @@ internal class Property : IActionScoped
             return DomainResult<Property>.Failure(DomainFailure.Length("'City' must be at most 60 characters.", "Property.City"));
         }
         var __created = new Property(__name, __city);
-        ActionScope.Create(__created, "Property");
         return DomainResult<Property>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __PropertySnapshotState(this.Name, this.City, this.CurrentStage, this._halls.Count, this._rooms.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __PropertySnapshotState __state = (__PropertySnapshotState)state;
-        this.Name = __state.Slot0;
-        this.City = __state.Slot1;
-        this.CurrentStage = __state.Slot2;
-        if (this._halls.Count > __state.Slot3)
-        {
-            this._halls.RemoveRange(__state.Slot3, this._halls.Count - __state.Slot3);
-        }
-        if (this._rooms.Count > __state.Slot4)
-        {
-            this._rooms.RemoveRange(__state.Slot4, this._rooms.Count - __state.Slot4);
-        }
-    }
-    private sealed record __PropertySnapshotState(string Slot0, string Slot1, PropertyStage Slot2, int Slot3, int Slot4);
-
 }

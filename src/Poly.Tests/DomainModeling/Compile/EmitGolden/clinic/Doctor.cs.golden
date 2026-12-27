@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Clinic;
 
-internal class Doctor : IActionScoped
+internal class Doctor
 {
     private Doctor() { }
     private Doctor(string name, string licenseNo, Clinic.Schedule schedule)
@@ -20,34 +20,9 @@ internal class Doctor : IActionScoped
     public Clinic.Schedule Schedule { get; private set; } = null!;
     internal void AttachSchedule(Clinic.Schedule child)
     {
-        ActionScope.Touch(this);
         this.Schedule = child;
     }
     internal DomainResult StartShift()
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfStartShift();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfStartShift()
     {
         if (this.Schedule == null)
         {
@@ -61,29 +36,6 @@ internal class Doctor : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Doctor> Create(string name, string licenseNo, Clinic.Schedule schedule, IStoragePort db)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Doctor.__BodyOfCreate(name, licenseNo, schedule, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Doctor> __BodyOfCreate(string name, string licenseNo, Clinic.Schedule schedule, IStoragePort db)
     {
         if (name == null)
         {
@@ -117,19 +69,8 @@ internal class Doctor : IActionScoped
             return DomainResult<Doctor>.Failure(DomainFailure.Unique("Unique constraint violated: 'LicenseNo' value is already used on another 'Doctor'.", "Doctor.LicenseNo"));
         }
         var __created = new Doctor(__name, __licenseNo, __schedule);
-        ActionScope.Create(__created, "Doctor");
-        ActionScope.Record(db, "Clinic.Doctor", "LicenseNo", __licenseNo);
+        db.Record("Clinic.Doctor", "LicenseNo", __licenseNo);
         return DomainResult<Doctor>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __DoctorSnapshotState(this.Name, this.LicenseNo, this.Schedule);
-    void IActionScoped.__Restore(object state)
-    {
-        __DoctorSnapshotState __state = (__DoctorSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.LicenseNo = __state.Slot1;
-        this.Schedule = __state.Slot2;
-    }
-    public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => ActionScope.Exists(db, "Clinic.Doctor", "LicenseNo", licenseNo);
-    private sealed record __DoctorSnapshotState(string Slot0, string Slot1, Clinic.Schedule Slot2);
-
+    public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => db.Exists("Clinic.Doctor", "LicenseNo", licenseNo);
 }

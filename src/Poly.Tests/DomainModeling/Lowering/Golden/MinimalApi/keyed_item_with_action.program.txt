@@ -25,6 +25,8 @@ builder.Services.ConfigureHttpJsonOptions(options => {
 
 builder.Services.AddDbContext<TDbCtx>(options => options.UseInMemoryDatabase("T"));
 
+builder.Services.AddScoped<ItemActions>();
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
@@ -41,22 +43,20 @@ app.MapGet("/api/items", async (TDbCtx db) => await db.Items.ToListAsync());
 
 app.MapGet("/api/items/{sku}", async (string sku, TDbCtx db) => (await db.Items.FirstOrDefaultAsync(e => e.Sku == sku) is T.Item item ? Results.Ok(item) : StatusProblem(404, "Not Found")));
 
-app.MapPost("/api/items", async (ItemDto dto, TDbCtx db) => {
+app.MapPost("/api/items", async (ItemDto dto, TDbCtx db, ItemActions actions) => {
     if (dto.Sku != null && dto.Sku.Contains("/"))
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Sku' contains '/', which no route can read back; use a key without '/'");
     }
-    var itemResult = T.Item.Create(dto.Sku, dto.Name);
+    var itemResult = await actions.CreateAsync(dto.Sku, dto.Name);
     if (!itemResult.IsSuccess)
     {
         return Problem(itemResult.Error!);
     }
-    db.Items.Add(itemResult.Value);
-    await db.SaveChangesAsync();
     return Results.Created(string.Concat("/api/items/", System.Uri.EscapeDataString(itemResult.Value.Sku)), itemResult.Value);
 });
 
-app.MapPost("/api/items/{sku}/freeze", async (string sku, TDbCtx db) => {
+app.MapPost("/api/items/{sku}/freeze", async (string sku, TDbCtx db, ItemActions actions) => {
     var entity = await db.Items.FirstOrDefaultAsync(e => e.Sku == sku);
     if (entity == null)
     {
@@ -64,21 +64,15 @@ app.MapPost("/api/items/{sku}/freeze", async (string sku, TDbCtx db) => {
     }
     try
     {
-        var result = entity.Freeze();
+        var result = await actions.FreezeAsync(sku).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         else
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Item' '{sku}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {

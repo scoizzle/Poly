@@ -1,14 +1,15 @@
+using System.Reflection;
+
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Metadata;
 
 using Poly.Tests.TestHelpers;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
 /// <summary>
-/// #1580: collection guards and invariants read the in-memory collection navigation. EF leaves an unloaded
-/// collection empty, so a plain query without Include made `none`/`count` guards pass vacuously. The generated
-/// model auto-includes every collection navigation a policy or action names, so the guard sees the stored rows.
+/// Plain POCO policies read the graph explicitly loaded by the generated per-aggregate actions/queries:
+/// no global AutoInclude, no save-time fail-closed collection markers. A handler includes every
+/// collection its guard/policy reads before evaluating.
 /// </summary>
 public class DbContextCollectionGuardTests {
     private const string Fixture = """
@@ -58,116 +59,6 @@ public class DbContextCollectionGuardTests {
         }
         """;
 
-    private static object EnumValue(EfModel model, string typeName, string member) =>
-        Enum.Parse(model.Assembly.GetTypes().Single(t => t.Name == typeName), member);
-
-    private static bool Succeeded(object result) =>
-        (bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!;
-
-    [Test]
-    public async Task GuardCollection_PlainQuery_LoadsAutoIncludedCollection_AndRefusesDuplicate() {
-        using var model = EfModel.Create(Fixture, "PlatformTenant").EnsureSchema();
-        var tenant = GeneratedEntity.Create(model, "Tenant", ("Code", "t1"));
-        model.Db.Add(tenant);
-        await model.Db.SaveChangesAsync();
-        model.Db.ChangeTracker.Clear();
-
-        var documents = EnumValue(model, "Meter", "Documents");
-        using (var seed = model.NewContext()) {
-            var loaded = GeneratedEntity.LoadWithInclude(model, seed, "Tenant", "Entitlements");
-            GeneratedEntity.Invoke(model, loaded, "GrantEntitlement", ("meter", documents), ("limit", 10L));
-            await seed.SaveChangesAsync();
-        }
-
-        await Assert.That(model.Entity("Tenant").FindNavigation("Entitlements")!.IsEagerLoaded).IsTrue();
-
-        using var plain = model.NewContext();
-        var plainTenant = GeneratedEntity.LoadSingle(model, plain, "Tenant");
-        var duplicate = GeneratedEntity.InvokeResult(model, plainTenant, "GrantEntitlement",
-            ("meter", documents), ("limit", 999L));
-        await Assert.That(Succeeded(duplicate)).IsFalse()
-            .Because("the stored Documents entitlement was auto-included, so none-where refuses");
-        await Assert.That(((System.Collections.ICollection)GeneratedEntity.Property(plainTenant, "Entitlements")!).Count)
-            .IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task EmptyGuardCollection_PlainQuery_AllowsTheFirstChildAdd() {
-        using var model = EfModel.Create(Fixture, "PlatformTenantEmpty").EnsureSchema();
-        var tenant = GeneratedEntity.Create(model, "Tenant", ("Code", "t2"));
-        model.Db.Add(tenant);
-        await model.Db.SaveChangesAsync();
-        model.Db.ChangeTracker.Clear();
-
-        using var plain = model.NewContext();
-        var plainTenant = GeneratedEntity.LoadSingle(model, plain, "Tenant");
-        GeneratedEntity.Invoke(model, plainTenant, "GrantEntitlement",
-            ("meter", EnumValue(model, "Meter", "Documents")), ("limit", 10L));
-        await plain.SaveChangesAsync();
-        await Assert.That(GeneratedEntity.Property(plainTenant, "Entitlements") is System.Collections.ICollection c
-            ? c.Count : -1).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task EnvelopeAppend_PlainQuery_SeesExistingOperation_AndRefusesSecondFirstAppend() {
-        using var model = EfModel.Create(Fixture, "PlatformEnvelope").EnsureSchema();
-        using (var seed = model.NewContext()) {
-            var envelope = GeneratedEntity.Create(model, "Envelope", ("Code", "e1"));
-            seed.Add(envelope);
-            GeneratedEntity.Invoke(model, envelope, "Append", ("kind", EnumValue(model, "OpKind", "Create")));
-            await seed.SaveChangesAsync();
-        }
-
-        await Assert.That(model.Entity("Envelope").FindNavigation("Ops")!.IsEagerLoaded).IsTrue();
-
-        using var plain = model.NewContext();
-        var loaded = GeneratedEntity.LoadSingle(model, plain, "Envelope");
-        var result = GeneratedEntity.InvokeResult(model, loaded, "Append",
-            ("kind", EnumValue(model, "OpKind", "Append")));
-        await Assert.That(Succeeded(result)).IsFalse()
-            .Because("the existing Create op is auto-included, so count ops == 0 refuses");
-    }
-
-    [Test]
-    public async Task ShardExport_PlainQuery_SeesUnreadableDocument_AndRefusesExport() {
-        using var model = EfModel.Create(Fixture, "PlatformShard").EnsureSchema();
-        using (var seed = model.NewContext()) {
-            var shard = GeneratedEntity.Create(model, "Shard", ("Code", "s1"));
-            seed.Add(shard);
-            await seed.SaveChangesAsync();
-            GeneratedEntity.Invoke(model, shard, "AddDocument", ("name", "d1"), ("unreadable", true));
-            await seed.SaveChangesAsync();
-        }
-
-        await Assert.That(model.Entity("Shard").FindNavigation("Documents")!.IsEagerLoaded).IsTrue();
-
-        using var plain = model.NewContext();
-        var loaded = GeneratedEntity.LoadSingle(model, plain, "Shard");
-        var result = GeneratedEntity.InvokeResult(model, loaded, "ExportTenant", ("target", "archive"));
-        await Assert.That(Succeeded(result)).IsFalse()
-            .Because("the stored unreadable document is auto-included, so ClearToExport refuses");
-        await Assert.That(GeneratedEntity.Property(loaded, "ExportedTo")).IsNull();
-    }
-
-    [Test]
-    public async Task ShardExport_PlainQuery_WithOnlyReadableDocuments_Succeeds() {
-        using var model = EfModel.Create(Fixture, "PlatformShardClean").EnsureSchema();
-        using (var seed = model.NewContext()) {
-            var shard = GeneratedEntity.Create(model, "Shard", ("Code", "s2"));
-            seed.Add(shard);
-            await seed.SaveChangesAsync();
-            GeneratedEntity.Invoke(model, shard, "AddDocument", ("name", "d1"), ("unreadable", false));
-            await seed.SaveChangesAsync();
-        }
-
-        using var plain = model.NewContext();
-        var loaded = GeneratedEntity.LoadSingle(model, plain, "Shard");
-        var result = GeneratedEntity.InvokeResult(model, loaded, "ExportTenant", ("target", "archive"));
-        await Assert.That(Succeeded(result)).IsTrue().Because("no unreadable document exists");
-        await plain.SaveChangesAsync();
-        await Assert.That(GeneratedEntity.Property(loaded, "ExportedTo")).IsEqualTo("archive");
-    }
-
     private const string SelfCycleFixture = """
         domain Tree
         uses sqlite
@@ -180,98 +71,165 @@ public class DbContextCollectionGuardTests {
           Rename: action (code: Text) { assign Code to code }
           Archive: action require count children == 0 { assign Archived to true }
         }
-        Other: entity {
-          Code: Text unique
-        }
         """;
 
-    /// <summary>#1580: a self-referential collection cannot be auto-included (EF rejects auto-include cycles), so an
-    /// unloaded guard collection read by the action fails closed at save instead of committing a vacuous guard; the
-    /// marker stays pending so a retry still fails closed.</summary>
+    private static object EnumValue(EfModel model, string typeName, string member) =>
+        Enum.Parse(model.Assembly.GetTypes().Single(t => t.Name == typeName), member);
+
+    private static bool Succeeded(object? result) =>
+        result is not null && (bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!;
+
+    private static object NewHandler(EfModel model, DbContext db, string name) {
+        var type = model.Assembly.GetTypes().Single(t => t.Name == name);
+        return Activator.CreateInstance(type, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic,
+            null, [db], null)!;
+    }
+
+    private static async Task<object?> InvokeHandler(object handler, string methodName, params object?[] args) {
+        var method = handler.GetType().GetMethod(methodName, BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)!
+            ?? throw new InvalidOperationException($"No method {methodName}.");
+        var parameters = method.GetParameters();
+        var call = new object?[parameters.Length];
+        for (var i = 0; i < parameters.Length; i++) {
+            if (i < args.Length)
+                call[i] = args[i];
+            else if (parameters[i].HasDefaultValue)
+                call[i] = parameters[i].DefaultValue;
+            else if (parameters[i].ParameterType == typeof(CancellationToken))
+                call[i] = CancellationToken.None;
+            else
+                call[i] = null;
+        }
+        var task = (Task)method.Invoke(handler, call)!;
+        await task;
+        return task.GetType().GetProperty("Result")!.GetValue(task);
+    }
+
     [Test]
-    public async Task SelfReferentialGuardCollection_Unloaded_FailsClosedAtSave_AndRetryStillRefuses() {
+    public async Task PlainQuery_HasNoAutoInclude_AndHandlerLoadsGuardCollection() {
+        using var model = EfModel.Create(Fixture, "PlatformNoAutoInclude").EnsureSchema();
+        await Assert.That(model.Entity("Tenant").FindNavigation("Entitlements")!.IsEagerLoaded).IsFalse();
+        await Assert.That(model.Entity("Envelope").FindNavigation("Ops")!.IsEagerLoaded).IsFalse();
+        var contextSource = model.Assembly.GetTypes()
+            .Where(t => typeof(DbContext).IsAssignableFrom(t))
+            .Select(t => t.Name)
+            .ToList();
+        await Assert.That(contextSource).IsNotEmpty();
+
+        var tenant = GeneratedEntity.Create(model, "Tenant", ("Code", "t1"));
+        model.Db.Add(tenant);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        var documents = EnumValue(model, "Meter", "Documents");
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "TenantActions");
+            var first = await InvokeHandler(actions, "GrantEntitlementAsync", "t1", documents, 10L);
+            await Assert.That(Succeeded(first)).IsTrue();
+            var duplicate = await InvokeHandler(actions, "GrantEntitlementAsync", "t1", documents, 999L);
+            await Assert.That(Succeeded(duplicate)).IsFalse()
+                .Because("the handler includes the guarded collection before evaluating the policy");
+        }
+        using (var plain = model.NewContext()) {
+            var reloaded = GeneratedEntity.Find(model, plain, "Tenant", 1);
+            await Assert.That(GeneratedEntity.Property(reloaded, "Entitlements") is System.Collections.ICollection c ? c.Count : -1)
+                .IsEqualTo(0);
+        }
+        using var verify = model.NewContext();
+        var loaded = GeneratedEntity.LoadWithInclude(model, verify, "Tenant", "Entitlements");
+        await Assert.That(GeneratedEntity.Property(loaded, "Entitlements") is System.Collections.ICollection c2 ? c2.Count : -1)
+            .IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task EnvelopeAppend_HandlerIncludesExistingOperations_AndRefusesSecond() {
+        using var model = EfModel.Create(Fixture, "PlatformEnvelope").EnsureSchema();
+        using (var seed = model.NewContext()) {
+            var envelope = GeneratedEntity.Create(model, "Envelope", ("Code", "e1"));
+            seed.Add(envelope);
+            seed.SaveChanges();
+        }
+
+        using var context = model.NewContext();
+        var actions = NewHandler(model, context, "EnvelopeActions");
+        var create = EnumValue(model, "OpKind", "Create");
+        var append = EnumValue(model, "OpKind", "Append");
+        var first = await InvokeHandler(actions, "AppendAsync", "e1", create);
+        await Assert.That(Succeeded(first)).IsTrue();
+        var second = await InvokeHandler(actions, "AppendAsync", "e1", append);
+        await Assert.That(Succeeded(second)).IsFalse()
+            .Because("the existing Create op is included before the count guard");
+    }
+
+    [Test]
+    public async Task SelfReferentialArchive_HandlerExplicitlyLoadsChildren_AndRefusesWithChild() {
         using var model = EfModel.Create(SelfCycleFixture, "TreeCycle").EnsureSchema();
         using (var seed = model.NewContext()) {
             var root = GeneratedEntity.Create(model, "Folder", ("Code", "root"));
             seed.Add(root);
-            await seed.SaveChangesAsync();
+            seed.SaveChanges();
             GeneratedEntity.Invoke(model, root, "AddChild", ("code", "child"));
-            await seed.SaveChangesAsync();
+            seed.SaveChanges();
         }
 
-        using var plain = model.NewContext();
-        var loaded = GeneratedEntity.Find(model, plain, "Folder", 1);
-        GeneratedEntity.InvokeResult(model, loaded, "Archive");
-        var first = await Assert.ThrowsAsync<InvalidOperationException>(() => plain.SaveChangesAsync());
-        await Assert.That(first).IsNotNull();
-        var retry = await Assert.ThrowsAsync<InvalidOperationException>(() => plain.SaveChangesAsync());
-        await Assert.That(retry).IsNotNull();
+        using var context = model.NewContext();
+        var actions = NewHandler(model, context, "FolderActions");
+        var result = await InvokeHandler(actions, "ArchiveAsync", "root");
+        await Assert.That(Succeeded(result)).IsFalse()
+            .Because("the handler explicitly loads the cyclic collection that no AutoInclude can load");
 
         using var verify = model.NewContext();
         var reloaded = GeneratedEntity.Find(model, verify, "Folder", 1);
         await Assert.That((bool)GeneratedEntity.Property(reloaded, "Archived")!).IsFalse();
     }
 
-    /// <summary>#1580: an action whose guards do not read a cyclic collection is not rejected by the save check.</summary>
     [Test]
-    public async Task SelfReferentialCollection_ActionWithoutCollectionGuard_SucceedsOnPlainQuery() {
+    public async Task SelfReferentialRename_HandlerWithoutCollectionGuard_StillWorks() {
         using var model = EfModel.Create(SelfCycleFixture, "TreeRename").EnsureSchema();
         using (var seed = model.NewContext()) {
             var root = GeneratedEntity.Create(model, "Folder", ("Code", "leaf"));
             seed.Add(root);
-            await seed.SaveChangesAsync();
+            seed.SaveChanges();
         }
 
-        using var plain = model.NewContext();
-        var loaded = GeneratedEntity.Find(model, plain, "Folder", 1);
-        GeneratedEntity.Invoke(model, loaded, "Rename", ("code", "renamed"));
-        await plain.SaveChangesAsync();
-        await Assert.That(GeneratedEntity.Property(loaded, "Code")).IsEqualTo("renamed");
+        using var context = model.NewContext();
+        var actions = NewHandler(model, context, "FolderActions");
+        var result = await InvokeHandler(actions, "RenameAsync", "leaf", "renamed");
+        await Assert.That(Succeeded(result)).IsTrue();
+
+        using var verify = model.NewContext();
+        var reloaded = GeneratedEntity.Find(model, verify, "Folder", 1);
+        await Assert.That((string)GeneratedEntity.Property(reloaded, "Code")!).IsEqualTo("renamed");
     }
 
-    /// <summary>#1580: loading the cyclic guard collection explicitly lets a legitimate empty-leaf action succeed.</summary>
     [Test]
-    public async Task SelfReferentialGuardCollection_ExplicitLoad_AllowsEmptyLeafArchive() {
-        using var model = EfModel.Create(SelfCycleFixture, "TreeLeaf").EnsureSchema();
+    public async Task ShardExport_HandlerIncludesDocuments_RefusesUnreadable_AndAllowsClean() {
+        using var model = EfModel.Create(Fixture, "PlatformShard").EnsureSchema();
         using (var seed = model.NewContext()) {
-            var root = GeneratedEntity.Create(model, "Folder", ("Code", "leaf2"));
-            seed.Add(root);
-            await seed.SaveChangesAsync();
+            var shard = GeneratedEntity.Create(model, "Shard", ("Code", "s1"));
+            seed.Add(shard);
+            seed.SaveChanges();
+            GeneratedEntity.Invoke(model, shard, "AddDocument", ("name", "d1"), ("unreadable", true));
+            seed.SaveChanges();
         }
 
-        using var plain = model.NewContext();
-        var loaded = GeneratedEntity.Find(model, plain, "Folder", 1);
-        GeneratedEntity.Invoke(model, loaded, "Archive");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => plain.SaveChangesAsync());
-        await plain.Entry(loaded).Collection("Children").LoadAsync();
-        await plain.SaveChangesAsync();
-        await Assert.That((bool)GeneratedEntity.Property(loaded, "Archived")!).IsTrue();
+        using var context = model.NewContext();
+        var actions = NewHandler(model, context, "ShardActions");
+        var refused = await InvokeHandler(actions, "ExportTenantAsync", "s1", "archive");
+        await Assert.That(Succeeded(refused)).IsFalse()
+            .Because("the handler loads Documents before evaluating ClearToExport");
 
-        // A later unrelated save is unaffected by the cleared requirement marker.
-        var other = GeneratedEntity.Create(model, "Other", ("Code", "o1"));
-        plain.Add(other);
-        await plain.SaveChangesAsync();
-        await Assert.That(GeneratedEntity.Property(other, "Code")).IsEqualTo("o1");
-    }
-
-    /// <summary>#1580: loading the collection after a guard already read it as empty must not let the stale guard
-    /// commit; the recorded read count catches the rows that appeared after the guard.</summary>
-    [Test]
-    public async Task SelfReferentialGuardCollection_LoadedAfterGuardRead_StillFailsClosed() {
-        using var model = EfModel.Create(SelfCycleFixture, "TreeStale").EnsureSchema();
-        using (var seed = model.NewContext()) {
-            var root = GeneratedEntity.Create(model, "Folder", ("Code", "root"));
-            seed.Add(root);
-            await seed.SaveChangesAsync();
-            GeneratedEntity.Invoke(model, root, "AddChild", ("code", "child"));
-            await seed.SaveChangesAsync();
+        using (var clean = model.NewContext()) {
+            var shard = GeneratedEntity.Create(model, "Shard", ("Code", "s2"));
+            clean.Add(shard);
+            clean.SaveChanges();
+            GeneratedEntity.Invoke(model, shard, "AddDocument", ("name", "d1"), ("unreadable", false));
+            clean.SaveChanges();
         }
-
-        using var plain = model.NewContext();
-        var loaded = GeneratedEntity.Find(model, plain, "Folder", 1);
-        GeneratedEntity.InvokeResult(model, loaded, "Archive");
-        await plain.Entry(loaded).Collection("Children").LoadAsync();
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => plain.SaveChangesAsync());
-        await Assert.That(failure).IsNotNull();
+        using (var allow = model.NewContext()) {
+            var allowActions = NewHandler(model, allow, "ShardActions");
+            var allowed = await InvokeHandler(allowActions, "ExportTenantAsync", "s2", "archive");
+            await Assert.That(Succeeded(allowed)).IsTrue();
+        }
     }
 }

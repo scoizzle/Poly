@@ -25,6 +25,8 @@ builder.Services.ConfigureHttpJsonOptions(options => {
 
 builder.Services.AddDbContext<TDbCtx>(options => options.UseInMemoryDatabase("T"));
 
+builder.Services.AddScoped<BookActions>();
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
@@ -41,7 +43,7 @@ app.MapGet("/api/books", async (TDbCtx db) => await db.Books.ToListAsync());
 
 app.MapGet("/api/books/{id}", async (int id, TDbCtx db) => (await db.Books.FindAsync(id) is T.Book book ? Results.Ok(book) : StatusProblem(404, "Not Found")));
 
-app.MapPost("/api/books", async (BookDto dto, TDbCtx db) => {
+app.MapPost("/api/books", async (BookDto dto, TDbCtx db, BookActions actions) => {
     if (dto.Stock == null)
     {
         return Problem(Poly.Runtime.DomainFailure.Required("'Stock' is required.", "Book.Stock"));
@@ -50,18 +52,16 @@ app.MapPost("/api/books", async (BookDto dto, TDbCtx db) => {
     {
         return Problem(Poly.Runtime.DomainFailure.Required("'Pages' is required.", "Book.Pages"));
     }
-    var bookResult = T.Book.Create(dto.Stock, dto.Pages);
+    var bookResult = await actions.CreateAsync(dto.Stock, dto.Pages);
     if (!bookResult.IsSuccess)
     {
         return Problem(bookResult.Error!);
     }
-    db.Books.Add(bookResult.Value);
-    await db.SaveChangesAsync();
     var createdId = db.Entry(bookResult.Value).Property<int>("Id").CurrentValue;
     return Results.Created(string.Concat("/api/books/", System.Uri.EscapeDataString(System.Convert.ToString(createdId, System.Globalization.CultureInfo.InvariantCulture))), bookResult.Value);
 });
 
-app.MapPost("/api/books/{id}/restock", async (int id, RestockDto dto, TDbCtx db) => {
+app.MapPost("/api/books/{id}/restock", async (int id, RestockDto dto, TDbCtx db, BookActions actions) => {
     var entity = await db.Books.FindAsync(id);
     if (entity == null)
     {
@@ -69,21 +69,15 @@ app.MapPost("/api/books/{id}/restock", async (int id, RestockDto dto, TDbCtx db)
     }
     try
     {
-        var result = entity.Restock(dto.Amount);
+        var result = await actions.RestockAsync(id, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         else
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Book' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -92,7 +86,7 @@ app.MapPost("/api/books/{id}/restock", async (int id, RestockDto dto, TDbCtx db)
     }
 });
 
-app.MapPost("/api/books/{id}/either", async (int id, EitherDto dto, TDbCtx db) => {
+app.MapPost("/api/books/{id}/either", async (int id, EitherDto dto, TDbCtx db, BookActions actions) => {
     var entity = await db.Books.FindAsync(id);
     if (entity == null)
     {
@@ -100,21 +94,15 @@ app.MapPost("/api/books/{id}/either", async (int id, EitherDto dto, TDbCtx db) =
     }
     try
     {
-        var result = entity.Either(dto.Amount);
+        var result = await actions.EitherAsync(id, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         else
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Book' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {

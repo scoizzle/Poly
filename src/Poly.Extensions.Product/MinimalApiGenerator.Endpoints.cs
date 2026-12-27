@@ -230,28 +230,32 @@ public sealed partial class MinimalApiGenerator {
             prop => new Member(new Variable("dto"), prop.Name),
             slot => new Variable(linkLocals[slot.Name]),
             passAllScalars: dtoParam is not null);
+        var createMethod = ModuleMethod(entity, "Create");
+        var handlerArgs = new List<Node>();
+        if (createMethod?.Parameters is { Count: > 0 } createParameters && createParameters.Count == createArgs.Count) {
+            for (var i = 0; i < createParameters.Count; i++) {
+                var parameter = createParameters[i];
+                if (string.Equals(parameter.Name, "db", StringComparison.Ordinal)
+                    || IsStoragePortType(parameter.TypeReference))
+                    continue;
+                handlerArgs.Add(createArgs[i]);
+            }
+        }
+        else {
+            handlerArgs.AddRange(createArgs);
+        }
+        var actionsParam = new Parameter("actions", new TypeReference($"{entity.Name}Actions"));
 
-        bodyNodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity)));
-
-        // var result = Entity.Create(...)
+        // var result = await actions.CreateAsync(...)
         bodyNodes.Add(Init(resultVarName,
-            new Invoke(new Member(new TypeReference(VisibleType(entity.Name)), "Create"), [.. createArgs])));
+            new Await(new Invoke(
+                new Member(new Variable("actions"), CreateHandlerMethodName(entity)),
+                [.. handlerArgs]))));
 
         // The failure's typed kind picks the status (DomainFailureStatus.Http).
         bodyNodes.Add(new IfStatement(
             new Poly.AbstractSyntax.Nodes.Not(new Member(new Variable(resultVarName), "IsSuccess")),
             new Block(DomainFailureReturn(new Variable(resultVarName)))));
-
-        // db.Set.Add(result.Value)
-        bodyNodes.Add(new Invoke(
-            new Member(
-                new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)),
-                "Add"),
-            new Member(new Variable(resultVarName), "Value")));
-
-        // await db.SaveChangesAsync(), and on a host with a unique index, that index's refusal mapped to
-        // the same 409 the pre-check gives (#562).
-        bodyNodes.Add(SaveChangesWithUniqueConflict(entity, resultVarName, locals));
 
         // return Results.Ok(result.Value) or Results.Created(uri, result.Value)
         if (key.Property is not null) {
@@ -293,49 +297,8 @@ public sealed partial class MinimalApiGenerator {
         statements.Add(new Invoke(
             new Member(new TypeReference(AppVar), "MapPost"),
             new Constant(route),
-            new Lambda(dtoParam is null ? [dbParam] : [dtoParam, dbParam],
+            new Lambda(dtoParam is null ? [dbParam, actionsParam] : [dtoParam, dbParam, actionsParam],
                 Stmts(bodyNodes))));
-    }
-
-    /// <summary>
-    /// <c>await db.SaveChangesAsync()</c>, and on a host whose provider enforces the unique index, the
-    /// mapping of that index's refusal to the same 409 body the create's own pre-check gives (#562). The
-    /// pre-check is check-then-act: two concurrent creates of one key both pass it, so the index is the
-    /// authority. The catch re-reads the entity's unique columns against the value the create settled on
-    /// (never the DTO's, which an applied default can differ from): the winning row is committed by the
-    /// time the loser's save returns, so a property that now holds the value is the one that collided. A
-    /// save failure no unique property accounts for keeps the 500 — the provider is never named, because
-    /// naming its exception type forces its assembly into the host's reference closure (CS1701).
-    /// </summary>
-    private Node SaveChangesWithUniqueConflict(Entity entity, string resultVarName, ISet<string> locals) {
-        var save = new Await(new Invoke(new Member(new TypeReference("db"), "SaveChangesAsync")));
-        var uniqueColumns = GetStorageEntity(entity).Columns.Where(static column => column.IsUnique).ToList();
-        if (!EnforcesUniqueIndex || uniqueColumns.Count == 0)
-            return save;
-
-        var created = new Member(new Variable(resultVarName), "Value");
-        var row = new Parameter(FreshLocal(locals, "row"));
-        var conflictBody = new List<Node>();
-        foreach (var column in uniqueColumns) {
-            var current = new Member(created, column.Name);
-            // Both sides are the entity's CLR property, so EF translates the equality through the
-            // provider's type mapping and value converters (the port's canonical text is only its key).
-            Node comparison = new Equal(new Member(row, column.Name), current);
-            conflictBody.Add(new IfStatement(
-                new Await(new Invoke(
-                    new Member(new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)), "AnyAsync"),
-                    new Lambda([row], comparison))),
-                new Block(DomainFailureProblem(
-                    "Unique",
-                    UniqueConstraintCompiler.Violation(entity.Name, column.Name),
-                    $"{entity.Name}.{column.Name}"))));
-        }
-
-        return new TryCatchFinally(
-            Stmts([save]),
-            CatchClauses: [new CatchClause(new NamedTypeReference("DbUpdateException"), null, new Block([
-                .. conflictBody,
-                new Return(ProblemResponse(500, "Internal Server Error"))]))]);
     }
 
     /// <summary><c>return Problem(Poly.Runtime.DomainFailure.&lt;kind&gt;(…));</c> for a failure with no module behind it.</summary>

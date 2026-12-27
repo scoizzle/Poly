@@ -84,20 +84,8 @@ public sealed partial class EffectLoweringPass {
         ClearCursorIf(CanChangeStage(e.Body));
 
         return new Block([
-            RequireCollection(e.RelationshipName),
             new ForEachLoop(loopVar, navMember, new Block(loopBody, loopLocals))
         ]);
-    }
-
-    /// <summary>Records a collection read that a lowered effect loops over, so an unloaded navigation fails closed
-    /// at save instead of iterating an empty in-memory collection (#1580).</summary>
-    private Node RequireCollection(string relationshipName) {
-        var navigation = DomainModuleLowering.ToPascalCase(relationshipName);
-        return new Invoke(
-            new Member(new TypeReference("Poly.Runtime.ActionScope"), "RequireCollection"),
-            Subject,
-            new Constant(navigation),
-            new Member(new Member(Subject, navigation), "Count"));
     }
 
     /// <summary>

@@ -33,9 +33,7 @@ public sealed partial class DomainModuleLowering {
         var targetType = new NamedTypeReference(rel.Target.TypeName);
         var child = new Parameter("child", targetType);
         var resultType = new NamedTypeReference("DomainResult");
-        var body = new List<Node> { TouchThis() };
-        if (ConcurrencyDependencyFacts.For(domain).IsGuardedCollection(entity.Name, rel.Name))
-            body.Add(ActionScopeCall("RequireVersion", new ThisReference()));
+        var body = new List<Node>();
         if (rel.SourceOwnsTarget && ownerNav is not null) {
             var owner = new Member(child, ToPascalCase(ownerNav.Name));
             Node ownerConflict = ownerNav.IsRequiredToOne()
@@ -99,7 +97,6 @@ public sealed partial class DomainModuleLowering {
         var targetType = new NamedTypeReference(rel.Target.TypeName);
         var child = new Parameter("child", targetType);
         var body = new List<Node> {
-            TouchThis(),
             new Assignment(new Member(new ThisReference(), ToPascalCase(rel.Name)), child)
         };
         if (subscriberSubs is { Count: > 0 }) {

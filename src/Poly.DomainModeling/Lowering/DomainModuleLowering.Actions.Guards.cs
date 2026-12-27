@@ -215,8 +215,6 @@ public sealed partial class DomainModuleLowering {
         // Emit stage guard for stage-scoped actions.
         // Returns DomainResult[<T>].Failure(DomainFailure.Stage("'CheckOut' requires stage 'Active' on entity 'Patron'.", "Patron.CheckOut", "Active"))
         if (sourceStageName is not null && stageEnumTypeName is not null) {
-            // The stage gate reads CurrentStage: a concurrent transition must collide with the action (#1590).
-            nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
             nodes.Add(new IfStatement(
                 new NotEqual(
                     new Member(new ThisReference(), "CurrentStage"),
@@ -229,9 +227,6 @@ public sealed partial class DomainModuleLowering {
                         new Constant($"'{action.Name}' requires stage '{sourceStageName}' on entity '{entity.Name}'."),
                         $"{entity.Name}.{action.Name}", sourceStageName))
                 ])));
-        }
-        else if (readsMutable && !hasOuterVersion) {
-            nodes.Add(ActionScopeCall("RequireVersion", new ThisReference()));
         }
 
         var actionParameterNames = action.Parameters

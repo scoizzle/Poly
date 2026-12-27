@@ -8,13 +8,14 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Poly.Runtime;
 
 namespace Crm;
 
 internal class CrmDbContext : DbContext, IStoragePort
 {
-    private readonly HashSet<string> _reservedKeys = new HashSet<string>();
+    private readonly Dictionary<IEntityType, IProperty?> _versionProperties = new Dictionary<IEntityType, IProperty?>();
     public CrmDbContext(DbContextOptions<CrmDbContext> options) : base(options) { }
     public DbSet<Site> Sites
     {
@@ -67,17 +68,6 @@ internal class CrmDbContext : DbContext, IStoragePort
     public DbSet<QuoteLine> QuoteLines
     {
         get => Set<QuoteLine>();
-    }
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
-    {
-        foreach (var extension in optionsBuilder.Options.Extensions)
-        {
-            if (extension is Microsoft.EntityFrameworkCore.Infrastructure.RelationalOptionsExtension relational)
-            {
-                ((Microsoft.EntityFrameworkCore.Infrastructure.IDbContextOptionsBuilderInfrastructure)optionsBuilder).AddOrUpdateExtension(relational.WithUseQuerySplittingBehavior(Microsoft.EntityFrameworkCore.QuerySplittingBehavior.SplitQuery));
-                break;
-            }
-        }
     }
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -147,9 +137,7 @@ internal class CrmDbContext : DbContext, IStoragePort
             b.Property(x => x.CloseBy).HasColumnName("closeBy").HasColumnType("TEXT");
             b.Property(x => x.Probability).HasColumnName("probability").HasColumnType("INTEGER").HasDefaultValue(10L).HasSentinel(10L);
             b.Metadata.FindNavigation("Activities")!.SetPropertyAccessMode(PropertyAccessMode.Field);
-            b.Navigation(x => x.Activities).AutoInclude();
             b.Metadata.FindNavigation("Lines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
-            b.Navigation(x => x.Lines).AutoInclude();
             b.Metadata.FindNavigation("Quotes")!.SetPropertyAccessMode(PropertyAccessMode.Field);
         });
         modelBuilder.Entity<Activity>(b => {
@@ -168,7 +156,6 @@ internal class CrmDbContext : DbContext, IStoragePort
             b.Property(x => x.Title).HasColumnName("title").HasColumnType("TEXT").IsRequired();
             b.Property(x => x.Amount).HasColumnName("amount").HasColumnType("TEXT");
             b.Metadata.FindNavigation("Lines")!.SetPropertyAccessMode(PropertyAccessMode.Field);
-            b.Navigation(x => x.Lines).AutoInclude();
         });
         modelBuilder.Entity<Campaign>(b => {
             b.ToTable("Campaigns");
@@ -229,129 +216,48 @@ internal class CrmDbContext : DbContext, IStoragePort
         modelBuilder.Entity<QuoteLine>().HasOne(e => e.Product).WithMany().IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<QuoteLine>().HasOne(e => e.Quote).WithMany(i => i.Lines).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }
-    public void BumpVersions(object? entity = null)
+    private bool BeforeSave()
     {
-        if (this.ChangeTracker.AutoDetectChangesEnabled)
+        var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
+        this.ChangeTracker.AutoDetectChangesEnabled = false;
+        if (autoDetect)
         {
             this.ChangeTracker.DetectChanges();
         }
+        this.BumpVersions();
+        return autoDetect;
+    }
+    private IProperty? VersionProperty(IEntityType entityType)
+    {
+        if (this._versionProperties.ContainsKey(entityType))
+        {
+            return this._versionProperties[entityType];
+        }
+        var versionProperty = entityType.FindProperty("Version");
+        this._versionProperties[entityType] = versionProperty;
+        return versionProperty;
+    }
+    private void BumpVersions()
+    {
         foreach (var entry in this.ChangeTracker.Entries())
         {
-            if (entry.Metadata.FindProperty("Version") == null)
+            if (entry.State != EntityState.Modified)
             {
                 continue;
             }
-            var touched = ActionScope.PeekVersion(entry.Entity);
-            var @required = ActionScope.RequiredCollections(entry.Entity);
-            if (entry.State != EntityState.Added)
-            {
-                foreach (var requiredCollection in @required)
-                {
-                    var navigation = requiredCollection.Navigation;
-                    var recordedCount = requiredCollection.Count;
-                    var collection = this.Entry(entry.Entity).Collection(navigation);
-                    var persisted = 0;
-                    if (collection.CurrentValue is System.Collections.IEnumerable items)
-                    {
-                        foreach (var item in items)
-                        {
-                            if (this.Entry(item).State != EntityState.Added)
-                            {
-                                persisted++;
-                            }
-                        }
-                    }
-                    if (!collection.IsLoaded || persisted > recordedCount)
-                    {
-                        throw new InvalidOperationException("A collection guard read navigation '" + navigation + "' while it was not loaded or its stored rows changed; load the collection before saving.");
-                    }
-                }
-            }
-            if (entry.State == EntityState.Modified || (entry.State == EntityState.Unchanged && touched) || (entry.Entity == entity && entry.State == EntityState.Unchanged))
+            var versionProperty = this.VersionProperty(entry.Metadata);
+            if (versionProperty != null)
             {
                 entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
             }
         }
     }
-    private void UnbumpVersions()
-    {
-        foreach (var entry in this.ChangeTracker.Entries())
-        {
-            if (entry.Metadata.FindProperty("Version") == null)
-            {
-                continue;
-            }
-            entry.Property("Version").CurrentValue = entry.Property("Version").OriginalValue;
-            if (entry.State == EntityState.Modified)
-            {
-                bool differs = false;
-                foreach (var property in entry.Properties)
-                {
-                    if (!object.Equals(property.CurrentValue, property.OriginalValue))
-                    {
-                        differs = true;
-                        break;
-                    }
-                }
-                if (!differs)
-                {
-                    entry.State = EntityState.Unchanged;
-                }
-            }
-        }
-        if (this.ChangeTracker.AutoDetectChangesEnabled)
-        {
-            this.ChangeTracker.DetectChanges();
-        }
-    }
-    private void ClearTouchedMarkers()
-    {
-        foreach (var entry in this.ChangeTracker.Entries())
-        {
-            ActionScope.ConsumeTouched(entry.Entity);
-        }
-    }
-    private void MarkAddedCollectionsLoaded(List<object> added)
-    {
-        foreach (var entity in added)
-        {
-            foreach (var collection in this.Entry(entity).Collections)
-            {
-                collection.IsLoaded = true;
-            }
-        }
-    }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
-        var added = new List<object>();
+        var autoDetect = this.BeforeSave();
         try
         {
-            this.ChangeTracker.AutoDetectChangesEnabled = false;
-            if (autoDetect)
-            {
-                this.ChangeTracker.DetectChanges();
-            }
-            this.BumpVersions();
-            foreach (var entry in this.ChangeTracker.Entries())
-            {
-                if (entry.State == EntityState.Added)
-                {
-                    added.Add(entry.Entity);
-                }
-            }
-            {
-                var saved = base.SaveChanges(acceptAllChangesOnSuccess);
-                this.MarkAddedCollectionsLoaded(added);
-                this.ClearTouchedMarkers();
-                this.ClearReservations();
-                return saved;
-            }
-        }
-        catch
-        {
-            this.UnbumpVersions();
-            throw;
+            return base.SaveChanges(acceptAllChangesOnSuccess);
         }
         finally
         {
@@ -360,45 +266,21 @@ internal class CrmDbContext : DbContext, IStoragePort
     }
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
-        var added = new List<object>();
+        var autoDetect = this.BeforeSave();
         try
         {
-            this.ChangeTracker.AutoDetectChangesEnabled = false;
-            if (autoDetect)
-            {
-                this.ChangeTracker.DetectChanges();
-            }
-            this.BumpVersions();
-            foreach (var entry in this.ChangeTracker.Entries())
-            {
-                if (entry.State == EntityState.Added)
-                {
-                    added.Add(entry.Entity);
-                }
-            }
-            {
-                var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
-                this.MarkAddedCollectionsLoaded(added);
-                this.ClearTouchedMarkers();
-                this.ClearReservations();
-                return saved;
-            }
-        }
-        catch
-        {
-            this.UnbumpVersions();
-            throw;
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
         }
         finally
         {
             this.ChangeTracker.AutoDetectChangesEnabled = autoDetect;
         }
     }
-    private void ValidateKey(string entity, string property)
+    public bool Exists(string entity, string property, string value)
     {
         ArgumentNullException.ThrowIfNull(entity, nameof(entity));
         ArgumentNullException.ThrowIfNull(property, nameof(property));
+        ArgumentNullException.ThrowIfNull(value, nameof(value));
         if (entity == "Crm.Account")
         {
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Account'.", "property");
@@ -419,89 +301,6 @@ internal class CrmDbContext : DbContext, IStoragePort
         {
             if (property == "Email")
             {
-                return;
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Contact'.", "property");
-        }
-        if (entity == "Crm.Lead")
-        {
-            if (property == "Email")
-            {
-                return;
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Lead'.", "property");
-        }
-        if (entity == "Crm.Line")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Line'.", "property");
-        }
-        if (entity == "Crm.Opportunity")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Opportunity'.", "property");
-        }
-        if (entity == "Crm.Product")
-        {
-            if (property == "Sku")
-            {
-                return;
-            }
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Product'.", "property");
-        }
-        if (entity == "Crm.Quote")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Quote'.", "property");
-        }
-        if (entity == "Crm.QuoteLine")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'QuoteLine'.", "property");
-        }
-        if (entity == "Crm.Site")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Site'.", "property");
-        }
-        if (entity == "Crm.Ticket")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Ticket'.", "property");
-        }
-        throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
-    }
-    public bool Exists(string entity, string property, string value)
-    {
-        if (this._reservedKeys.Contains(KeyCodec.Canonical(entity, property, value)))
-        {
-            return true;
-        }
-        this.ValidateKey(entity, property);
-        if (entity == "Crm.Account")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Account'.", "property");
-        }
-        if (entity == "Crm.Activity")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Activity'.", "property");
-        }
-        if (entity == "Crm.Campaign")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Campaign'.", "property");
-        }
-        if (entity == "Crm.CampaignMember")
-        {
-            throw new ArgumentException("Unknown unique property '" + property + "' on entity 'CampaignMember'.", "property");
-        }
-        if (entity == "Crm.Contact")
-        {
-            if (property == "Email")
-            {
-                foreach (var entry in this.ChangeTracker.Entries())
-                {
-                    if (entry.State == EntityState.Added && entry.Entity is Contact pending)
-                    {
-                        if (pending.Email == value)
-                        {
-                            return true;
-                        }
-                    }
-                }
                 return this.Contacts.Any(e => e.Email == value);
             }
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Contact'.", "property");
@@ -510,16 +309,6 @@ internal class CrmDbContext : DbContext, IStoragePort
         {
             if (property == "Email")
             {
-                foreach (var entry in this.ChangeTracker.Entries())
-                {
-                    if (entry.State == EntityState.Added && entry.Entity is Lead pending)
-                    {
-                        if (pending.Email == value)
-                        {
-                            return true;
-                        }
-                    }
-                }
                 return this.Leads.Any(e => e.Email == value);
             }
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Lead'.", "property");
@@ -536,16 +325,6 @@ internal class CrmDbContext : DbContext, IStoragePort
         {
             if (property == "Sku")
             {
-                foreach (var entry in this.ChangeTracker.Entries())
-                {
-                    if (entry.State == EntityState.Added && entry.Entity is Product pending)
-                    {
-                        if (pending.Sku == value)
-                        {
-                            return true;
-                        }
-                    }
-                }
                 return this.Products.Any(e => e.Sku == value);
             }
             throw new ArgumentException("Unknown unique property '" + property + "' on entity 'Product'.", "property");
@@ -568,27 +347,9 @@ internal class CrmDbContext : DbContext, IStoragePort
         }
         throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
     }
-    public bool TryReserve(string entity, string property, string value)
-    {
-        this.ValidateKey(entity, property);
-        if (this.Exists(entity, property, value))
-        {
-            return false;
-        }
-        return this._reservedKeys.Add(KeyCodec.Canonical(entity, property, value));
-    }
+    public bool TryReserve(string entity, string property, string value) => !this.Exists(entity, property, value);
     public void Record(string entity, string property, string value)
-    {
-        this.ValidateKey(entity, property);
-        this._reservedKeys.Remove(KeyCodec.Canonical(entity, property, value));
-    }
+    { }
     public void Release(string entity, string property, string value)
-    {
-        this.ValidateKey(entity, property);
-        this._reservedKeys.Remove(KeyCodec.Canonical(entity, property, value));
-    }
-    private void ClearReservations()
-    {
-        this._reservedKeys.Clear();
-    }
+    { }
 }

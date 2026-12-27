@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Logistics;
 
-internal class OrderItem : IActionScoped
+internal class OrderItem
 {
     private OrderItem() { }
     private OrderItem(string sku, long qty, Logistics.Order order)
@@ -20,33 +20,9 @@ internal class OrderItem : IActionScoped
     public Logistics.Order Order { get; private set; } = null!;
     internal void AttachOrder(Logistics.Order child)
     {
-        ActionScope.Touch(this);
         this.Order = child;
     }
     internal static DomainResult<OrderItem> Create(string sku, long qty, Logistics.Order order)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = OrderItem.__BodyOfCreate(sku, qty, order);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<OrderItem> __BodyOfCreate(string sku, long qty, Logistics.Order order)
     {
         if (sku == null)
         {
@@ -72,18 +48,7 @@ internal class OrderItem : IActionScoped
         }
         var __order = order;
         var __created = new OrderItem(__sku, __qty, __order);
-        ActionScope.Create(__created, "OrderItem");
         order.AttachItems(__created);
         return DomainResult<OrderItem>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __OrderItemSnapshotState(this.Sku, this.Qty, this.Order);
-    void IActionScoped.__Restore(object state)
-    {
-        __OrderItemSnapshotState __state = (__OrderItemSnapshotState)state;
-        this.Sku = __state.Slot0;
-        this.Qty = __state.Slot1;
-        this.Order = __state.Slot2;
-    }
-    private sealed record __OrderItemSnapshotState(string Slot0, long Slot1, Logistics.Order Slot2);
-
 }

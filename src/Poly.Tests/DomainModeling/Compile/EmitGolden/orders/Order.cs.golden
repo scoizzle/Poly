@@ -17,7 +17,7 @@ internal enum OrderStage
     Cancelled = 4
 }
 
-internal class Order : IActionScoped
+internal class Order
 {
     private readonly List<OrderItem> _items;
     private readonly IReadOnlyList<OrderItem> _itemsView;
@@ -49,41 +49,15 @@ internal class Order : IActionScoped
     public OrderStage CurrentStage { get; private set; }
     internal void AttachCustomer(Logistics.Customer child)
     {
-        ActionScope.Touch(this);
         this.Customer = child;
     }
     internal DomainResult AttachItems(OrderItem child)
     {
-        ActionScope.Touch(this);
         this._items.Add(child);
         child.AttachOrder(this);
         return DomainResult.Success();
     }
     internal DomainResult Cancel(string reason)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCancel(reason);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCancel(string reason)
     {
         var __assignValue0 = reason;
         if (__assignValue0 == null)
@@ -101,30 +75,6 @@ internal class Order : IActionScoped
     }
     internal DomainResult ApplyDiscount(long amount)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfApplyDiscount(amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfApplyDiscount(long amount)
-    {
         var __assignValue0 = amount;
         if (__assignValue0 < 0m)
         {
@@ -139,31 +89,6 @@ internal class Order : IActionScoped
     }
     internal DomainResult Pay()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfPay();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfPay()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Pending)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Pending' on entity 'Order'.", "Order.Pay", "Pending"));
@@ -174,31 +99,6 @@ internal class Order : IActionScoped
     }
     internal DomainResult Ship()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfShip();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfShip()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != OrderStage.Paid)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Ship' requires stage 'Paid' on entity 'Order'.", "Order.Ship", "Paid"));
@@ -209,29 +109,6 @@ internal class Order : IActionScoped
     }
     public bool IsPaid() => this.State == OrderState.Paid;
     internal static DomainResult<Order> Create(decimal total, decimal discount, Logistics.Customer customer, string cancelReason, OrderState? state = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Order.__BodyOfCreate(total, discount, customer, cancelReason, state);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Order> __BodyOfCreate(decimal total, decimal discount, Logistics.Customer customer, string cancelReason, OrderState? state)
     {
         var __total = total;
         if (__total < 0m)
@@ -271,25 +148,7 @@ internal class Order : IActionScoped
             return DomainResult<Order>.Failure(DomainFailure.Length("'CancelReason' must be at most 200 characters.", "Order.CancelReason"));
         }
         var __created = new Order(__total, __discount, __state, __customer, __cancelReason);
-        ActionScope.Create(__created, "Order");
         customer.AttachOrders(__created);
         return DomainResult<Order>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __OrderSnapshotState(this.Total, this.Discount, this.State, this.CancelReason, this.Customer, this.CurrentStage, this._items.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __OrderSnapshotState __state = (__OrderSnapshotState)state;
-        this.Total = __state.Slot0;
-        this.Discount = __state.Slot1;
-        this.State = __state.Slot2;
-        this.CancelReason = __state.Slot3;
-        this.Customer = __state.Slot4;
-        this.CurrentStage = __state.Slot5;
-        if (this._items.Count > __state.Slot6)
-        {
-            this._items.RemoveRange(__state.Slot6, this._items.Count - __state.Slot6);
-        }
-    }
-    private sealed record __OrderSnapshotState(decimal Slot0, decimal Slot1, OrderState Slot2, string Slot3, Logistics.Customer Slot4, OrderStage Slot5, int Slot6);
-
 }

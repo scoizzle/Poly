@@ -15,7 +15,7 @@ internal enum TruckStage
     OutOfService = 2
 }
 
-internal class Truck : IActionScoped
+internal class Truck
 {
     private readonly List<Delivery> _deliveries;
     private readonly IReadOnlyList<Delivery> _deliveriesView;
@@ -47,43 +47,16 @@ internal class Truck : IActionScoped
     public TruckStage CurrentStage { get; private set; }
     internal void AttachWarehouse(Fleet.Warehouse child)
     {
-        ActionScope.Touch(this);
         this.Warehouse = child;
     }
     internal DomainResult AttachDeliveries(Delivery child)
     {
-        ActionScope.Touch(this);
         this._deliveries.Add(child);
         child.AttachTruck(this);
         return DomainResult.Success();
     }
     internal DomainResult Load(long weight)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfLoad(weight);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfLoad(long weight)
-    {
-        ActionScope.RequireVersion(this);
         var __arithLeft0 = this.CurrentLoad;
         var __arithRight1 = weight;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -104,59 +77,12 @@ internal class Truck : IActionScoped
     }
     internal DomainResult Dispatch()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfDispatch();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfDispatch()
-    {
         this.CurrentStage = TruckStage.EnRoute;
         this.Status = TruckStatus.EnRoute;
         return DomainResult.Success();
     }
     public bool IsOverloaded() => this.CurrentLoad > this.MaxLoad;
     internal static DomainResult<Truck> Create(string vin, long maxLoad, Fleet.Warehouse warehouse, IStoragePort db, long? currentLoad = default, TruckStatus? status = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Truck.__BodyOfCreate(vin, maxLoad, warehouse, currentLoad, status, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Truck> __BodyOfCreate(string vin, long maxLoad, Fleet.Warehouse warehouse, long? currentLoad, TruckStatus? status, IStoragePort db)
     {
         if (vin == null)
         {
@@ -208,27 +134,9 @@ internal class Truck : IActionScoped
             return DomainResult<Truck>.Failure(DomainFailure.Unique("Unique constraint violated: 'Vin' value is already used on another 'Truck'.", "Truck.Vin"));
         }
         var __created = new Truck(__vin, __maxLoad, __currentLoad, __status, __warehouse);
-        ActionScope.Create(__created, "Truck");
         warehouse.AttachTrucks(__created);
-        ActionScope.Record(db, "Fleet.Truck", "Vin", __vin);
+        db.Record("Fleet.Truck", "Vin", __vin);
         return DomainResult<Truck>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __TruckSnapshotState(this.Vin, this.MaxLoad, this.CurrentLoad, this.Status, this.Warehouse, this.CurrentStage, this._deliveries.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __TruckSnapshotState __state = (__TruckSnapshotState)state;
-        this.Vin = __state.Slot0;
-        this.MaxLoad = __state.Slot1;
-        this.CurrentLoad = __state.Slot2;
-        this.Status = __state.Slot3;
-        this.Warehouse = __state.Slot4;
-        this.CurrentStage = __state.Slot5;
-        if (this._deliveries.Count > __state.Slot6)
-        {
-            this._deliveries.RemoveRange(__state.Slot6, this._deliveries.Count - __state.Slot6);
-        }
-    }
-    public static bool ExistsWithVin(IStoragePort db, string vin) => ActionScope.Exists(db, "Fleet.Truck", "Vin", vin);
-    private sealed record __TruckSnapshotState(string Slot0, long Slot1, long Slot2, TruckStatus Slot3, Fleet.Warehouse Slot4, TruckStage Slot5, int Slot6);
-
+    public static bool ExistsWithVin(IStoragePort db, string vin) => db.Exists("Fleet.Truck", "Vin", vin);
 }

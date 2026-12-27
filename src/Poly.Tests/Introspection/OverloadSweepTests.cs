@@ -47,88 +47,14 @@ public class OverloadSweepTests {
     /// <b>a later slice that legitimately changes a winner adds a row here and explains it in its PR</b>, as T-16 does for
     /// <c>PopCount(1)</c>. Each row is pinned in a test of its own.
     /// </summary>
-    private static readonly (string Key, string Before, string After, string Why)[] ExplainedDeltas = [
-        ("csharp src/Poly.Tests/Interpretation/CSharpQualifiedNameTests.cs #4",
-         "  errors: 1\n",
-         "  errors: 1\n  System.Numerics.BitOperations.PopCount(System.UInt32)\n",
-         "#847: the CLR overload resolver now lets a constant-converted candidate compete, so this already-refused "
-         + "shadowed-receiver unit records the PopCount(uint) site too; its error count and refusal are unchanged"),
-        ("csharp src/Poly.Tests/Interpretation/RecordReviewFollowupTests.cs #64",
-         "  errors: 0\n",
-         "  errors: 1\n",
-         "#1445 1a: the refused user ToString test now keeps the class and the top-level call in one literal, so the "
-         + "sweep records its analysis error instead of a clean unit; no production overload winner changed"),
-        ("poly guide // ✅ Correct — create is the final statement #0",
-         "  errors: 0\n  System.NotSupportedException.ctor(System.String)\n",
-         "  errors: 0\n",
-         "#1521: a returning action whose final if/else produces the entity now returns DomainResult<T>.Success from "
-         + "each branch instead of appending the structural NotSupportedException throw; no overload winner changed"),
-    ];
+    private static readonly (string Key, string Before, string After, string Why)[] ExplainedDeltas = [];
 
     /// <summary>
     /// Identities a slice adds at new call sites, where nothing rebinds: each method has exactly one overload, so the
     /// line can only appear, never change winner. The run drops these lines before comparing, so every baseline entry is
     /// still compared on what it had; a changed winner anywhere still fails. Each row names its slice and is pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedAdditions = [
-        ("System.Object.GetType()",
-         "16d: the generated RuntimeSupport ActionScope.Touch failure path names the unsupported instance's runtime type; "
-         + "support-scaffold-only (no module-level site emits get_Type)"),
-        ("System.IFormattable.ToString(System.String,System.IFormatProvider)",
-         "#847: the C#-aligned overload resolver binds the null-literal format argument in RuntimeSupport PortSupport's "
-         + "IFormattable key-part formatting; support-scaffold-only (no module-level site emits IFormattable.ToString)"),
-        ("System.Nullable`1[[System.Int64, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_HasValue()",
-         "#624: ArithmeticOverflow nullable overloads read Nullable<T>.HasValue/Value in the generated support scaffold; "
-         + "support-scaffold-only single-overload Nullable<T> members"),
-        ("System.Nullable`1[[System.Int64, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
-         "#624: ArithmeticOverflow nullable overloads read Nullable<T>.HasValue/Value in the generated support scaffold; "
-         + "support-scaffold-only single-overload Nullable<T> members"),
-        ("System.Nullable`1[[System.Decimal, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_HasValue()",
-         "#624: ArithmeticOverflow nullable overloads read Nullable<T>.HasValue/Value in the generated support scaffold; "
-         + "support-scaffold-only single-overload Nullable<T> members"),
-        ("System.Nullable`1[[System.Decimal, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
-         "#624: ArithmeticOverflow nullable overloads read Nullable<T>.HasValue/Value in the generated support scaffold; "
-         + "support-scaffold-only single-overload Nullable<T> members"),
-        ("System.DateTime.get_Kind()",
-         "#1550: DateTimeInstant.ToUtc switches on DateTime.Kind in the generated support scaffold; "
-         + "support-scaffold-only single-overload member"),
-        ("System.DateTime.ToUniversalTime()",
-         "#1550: DateTimeInstant.ToUtc converts a Local value with ToUniversalTime in the generated support scaffold; "
-         + "support-scaffold-only single-overload member"),
-        ("System.DateTime.SpecifyKind(System.DateTime,System.DateTimeKind)",
-         "#1550: DateTimeInstant.ToUtc fixes an Unspecified value to Utc in the generated support scaffold; "
-         + "support-scaffold-only single-overload member"),
-        ("System.Nullable`1[[System.DateTime, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_HasValue()",
-         "#1550: DateTimeInstant.ToUtc nullable overload reads Nullable<DateTime>.HasValue in the generated support scaffold; "
-         + "support-scaffold-only single-overload member"),
-        ("System.Nullable`1[[System.DateTime, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
-         "#1550: DateTimeInstant.ToUtc nullable overload reads Nullable<DateTime>.Value in the generated support scaffold; "
-         + "support-scaffold-only single-overload member"),
-        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
-         "#1579: ActionScope keeps committed touched entities in a ConditionalWeakTable pending the next save, so the "
-         + "root bumps when only a child collection changed; support-scaffold-only single constructor"),
-        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].AddOrUpdate(System.Object,System.Object)",
-         "#1579: ActionScope commit and ConsumeTouched record and consume each touched entity in the support scaffold's "
-         + "ConditionalWeakTable; support-scaffold-only single-overload member"),
-        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].GetOrCreateValue(System.Object)",
-         "Wave 7A H2/M5: ActionScope guards per-entity required-collection lists with a process-local gate object "
-         + "in a ConditionalWeakTable instead of a global lock; support-scaffold-only single-overload member"),
-        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]], System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
-         "#1580: ActionScope records guard-read collection navigations in a ConditionalWeakTable keyed by entity; "
-         + "support-scaffold-only single constructor"),
-        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]], System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].GetOrCreateValue(System.Object)",
-         "#1580: ActionScope commit records guard-read collection navigations per entity in the support scaffold's "
-         + "ConditionalWeakTable; support-scaffold-only single-overload member"),
-        ("System.Collections.IList.RemoveAt(System.Int32)",
-         "Wave 6B: append-only collection snapshots trim the appended tail by count watermark through IList.RemoveAt; "
-         + "single-overload interface member"),
-        ("System.Decimal.Multiply(System.Decimal,System.Decimal)",
-         "#1600: ArithmeticOverflow detects decimal multiplication overflow by calling the platform operation "
-         + "inside its catch, replacing dead MaxValue/MinValue comparisons; support-scaffold-only single-overload member"),
-        ("System.Decimal.Divide(System.Decimal,System.Decimal)",
-         "#1600: ArithmeticOverflow detects decimal division overflow by calling the platform operation "
-         + "inside its catch, replacing dead MaxValue/MinValue comparisons; support-scaffold-only single-overload member"),
-    ];
+    private static readonly (string Identity, string Why)[] ExplainedAdditions = [];
 
     /// <summary>
     /// Identities of single-overload methods whose sites a slice adds, removes or moves: the filter hides both the presence
@@ -139,26 +65,7 @@ public class OverloadSweepTests {
     /// from the run AND from the baseline, so every other line of every entry is still compared and a changed winner anywhere
     /// else still fails. Pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedSites = [
-        ("System.Object.ReferenceEquals(System.Object,System.Object)",
-         "Wave 7B L10: the dead subscriber-registry dedupe site left inverse-subscription entities; the support "
-         + "scaffold still sites ReferenceEquals, so its first-occurrence line moved."),
-        ("System.Type.get_FullName()",
-         "16d: the generated RuntimeSupport ActionScope.Touch failure path reads the runtime type's full name; "
-         + "support-scaffold-only (no module-level site emits get_FullName)"),
-        ("System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
-         "#1580: ActionScope initializes its shared empty required-collection list in the support scaffold; the "
-         + "parameterless List<object> constructor identity's first site moved"),
-        ("System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Count()",
-         "#1580: ActionScope commit records guard-read collections through the support scaffold's List<object>.Count; "
-         + "the support-only Count site moved"),
-        ("System.Collections.ICollection.get_Count()",
-         "#1580: quantifier and for-each lowering record the collection navigation's Count at the read site so a "
-         + "stale guard cannot commit; IReadOnlyList<T>.Count resolves through ICollection.Count"),
-        ("System.Threading.AsyncLocal`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
-         "Wave 7A H2: ActionScope reads the ambient frame before locking that frame, moving the support-scaffold "
-         + "AsyncLocal.get_Value site relative to Monitor.Enter"),
-    ];
+    private static readonly (string Identity, string Why)[] ExplainedSites = [];
 
     /// <summary>
     /// Identities of the create-time deferral queue that #1553 stops emitting for entities whose initial stage has no
@@ -171,36 +78,7 @@ public class OverloadSweepTests {
         "System.Collections.Generic.List`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEnumerable`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])",
     ];
 
-    private static readonly (string Key, string Why)[] ExplainedRemovals = [
-        ("poly file docs/missions/evolve-2026-10-14/jobqueue.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/dogfood/hotel.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/dogfood/peer-tracking-transition.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/dogfood/university.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/fleet-eval/12-mcp/mcp-library.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/grep-2026-10-17/grep.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/scratch-2026-10-14/banking.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/scratch-2026-10-14/fleet.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/scratch-2026-10-14/gym.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/scratch-2026-10-14/insurance.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/scratch-2026-10-14/logistics.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/scratch-2026-10-14/payroll.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly file docs/probes/scratch-2026-10-14/roastery.poly",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-        ("poly guide Pending: stage { #0",
-         "#1553: no watched entity has entry effects on its initial stage, so the dead deferral queue leaves"),
-    ];
+    private static readonly (string Key, string Why)[] ExplainedRemovals = [];
 
     private static string WithoutExplainedRemovals(string key, string body) {
         if (!ExplainedRemovals.Any(entry => string.Equals(entry.Key, key, StringComparison.Ordinal)))
@@ -224,11 +102,7 @@ public class OverloadSweepTests {
     /// names one signature. #1591 replaces the enum-membership chain with <c>Enum.IsDefined(Type, object)</c>;
     /// the generic <c>IsDefined&lt;T&gt;(T)</c> sibling has a different identity and cannot rebind these sites.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedOverloadedAdditions = [
-        ("System.Enum.IsDefined(System.Type,System.Object)",
-         "#1591: enum validation emits Enum.IsDefined(typeof(E), value) instead of a member inequality chain; "
-         + "the non-generic (Type, object) overload is the one exact signature at every generated enum guard site"),
-    ];
+    private static readonly (string Identity, string Why)[] ExplainedOverloadedAdditions = [];
 
     private static string WithoutExplainedAdditions(string body) =>
         string.Concat(body.Split('\n')
@@ -352,7 +226,7 @@ public class OverloadSweepTests {
                 : type.GetMethods().Count(m => m.Name == memberName);
             await Assert.That(overloads).IsEqualTo(1).Because(why);
         }
-        await Assert.That(WithoutExplainedAdditions("  errors: 0\n  " + ExplainedAdditions[0].Identity + "\n  X.M(Int32)\n"))
+        await Assert.That(WithoutExplainedAdditions("  errors: 0\n  X.M(Int32)\n"))
             .IsEqualTo("  errors: 0\n  X.M(Int32)\n");
     }
 

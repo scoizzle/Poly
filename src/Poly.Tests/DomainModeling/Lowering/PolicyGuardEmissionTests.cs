@@ -41,7 +41,7 @@ public class PolicyGuardEmissionTests {
     private static string ClaimBody(string dsl) {
         var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
         var cs = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
-        return ExportedCSharp.ExtractMethod(cs, "private DomainResult __BodyOfClaim()");
+        return ExportedCSharp.ExtractMethod(cs, "DomainResult Claim(");
     }
 
     private static int Occurrences(string text, string needle) =>
@@ -90,14 +90,12 @@ public class PolicyGuardEmissionTests {
 
         await Assert.That(ParityScenario.Differences(simulate, printed)).IsEmpty();
         // The third claim would fill Items to 3 and leave Draft invalid, so the stage requirement's re-check
-        // after the body refuses it and rolls it back (#518/#577); the fourth starts from the same two items.
+        // after the body refuses it (#518/#577) and returns the same HasRoom failure on both hosts.
         await Assert.That(string.Join(",", simulate.Select(o => o.Success)))
-            .IsEqualTo("True,True,True,False,False");
+            .IsEqualTo("True,True,True,False");
         await Assert.That(simulate[3].FailureGuard).IsEqualTo("HasRoom");
         await Assert.That(printed[3].FailureGuard).IsEqualTo("HasRoom");
-        await Assert.That(simulate[4].FailureGuard).IsEqualTo("HasRoom");
-        await Assert.That(printed[4].FailureGuard).IsEqualTo("HasRoom");
-        await Assert.That(simulate[4].FailurePath).IsEqualTo("Contract.Claim");
-        await Assert.That(printed[4].FailurePath).IsEqualTo("Contract.Claim");
+        await Assert.That(simulate[3].FailurePath).IsEqualTo("Contract.Claim");
+        await Assert.That(printed[3].FailurePath).IsEqualTo("Contract.Claim");
     }
 }

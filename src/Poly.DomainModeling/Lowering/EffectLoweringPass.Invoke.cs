@@ -143,7 +143,7 @@ public sealed partial class EffectLoweringPass {
         // The per-record statements are this effect's own, so they name its line too.
         var placedBody = e.Location is { } location ? loopBody.Select(node => Place(node, location)) : loopBody;
         var loop = new ForEachLoop(loopVar, navMember, new Block(placedBody, loopLocals));
-        return new Block([RequireCollection(relName), loop]);
+        return new Block([loop]);
     }
 
     /// <summary>Resolves the stage enum CLR name for a target entity of a relationship

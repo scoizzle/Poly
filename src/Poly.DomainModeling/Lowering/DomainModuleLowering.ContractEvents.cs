@@ -237,36 +237,29 @@ public sealed partial class DomainModuleLowering {
                         new Member(new NamedTypeReference(stageEnumTypeName), hook.Declaration.ObservableName)));
             }
 
-            var handler = new Variable($"__handler{index}") {
-                DeclaredType = new OptionalTypeReference(new NamedTypeReference(hook.HandlerInterface)),
-            };
             var eventResult = new Variable($"__eventResult{index}");
             var arguments = BuildEventArgumentExpressions(domain, entity, action, hook, parameters, subject);
             var handlerName = HandlerParameterName(hook, action);
             var handlerMember = new Parameter(
                 handlerName, new OptionalTypeReference(new NamedTypeReference(hook.HandlerInterface)));
-            var dispatch = new List<Node> {
-                new Assignment(handler, handlerMember),
-            };
             var guarded = new List<Node> {
-                new Assignment(eventResult, new Invoke(new Member(handler, "Handle"), [.. arguments])),
+                new Assignment(eventResult, new Invoke(new Member(handlerMember, "Handle"), [.. arguments])),
                 new IfStatement(
                     new Poly.AbstractSyntax.Nodes.Not(new Member(eventResult, "IsSuccess")),
                     new Block([FailureLowering.Propagate(returnType, eventResult, callerPath)])),
             };
             var unwiredResult = new Variable($"__unwired{index}") { DeclaredType = returnType };
-            dispatch.Add(new IfStatement(
-                new NotEqual(handler, new Constant(null)),
-                new Block(guarded, [eventResult]),
-                new Block([
-                    new Assignment(unwiredResult, new Invoke(new Member(new ThisReference(), unwiredHandlerMethod))),
-                    new IfStatement(
-                        new Poly.AbstractSyntax.Nodes.Not(new Member(unwiredResult, "IsSuccess")),
-                        new Block([new Return(unwiredResult)])),
-                ], [unwiredResult])));
-            // Handler variable is declared in the enclosing wrapper/body locals so its default is
-            // assigned before the condition; the result is scoped to the guarded block.
-            locals.Add(handler);
+            var dispatch = new List<Node> {
+                new IfStatement(
+                    new NotEqual(handlerMember, new Constant(null)),
+                    new Block(guarded, [eventResult]),
+                    new Block([
+                        new Assignment(unwiredResult, new Invoke(new Member(new ThisReference(), unwiredHandlerMethod))),
+                        new IfStatement(
+                            new Poly.AbstractSyntax.Nodes.Not(new Member(unwiredResult, "IsSuccess")),
+                            new Block([new Return(unwiredResult)])),
+                    ], [unwiredResult])),
+            };
             success.AddRange(condition is null
                 ? dispatch
                 : [new IfStatement(condition, new Block(dispatch))]);

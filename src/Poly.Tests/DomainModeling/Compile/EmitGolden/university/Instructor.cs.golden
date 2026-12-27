@@ -12,7 +12,7 @@ internal enum InstructorStage
     Leave = 1
 }
 
-internal class Instructor : IActionScoped
+internal class Instructor
 {
     private Instructor() { }
     private Instructor(string name, string email)
@@ -26,31 +26,6 @@ internal class Instructor : IActionScoped
     public InstructorStage CurrentStage { get; private set; }
     internal DomainResult GoOnLeave()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfGoOnLeave();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfGoOnLeave()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != InstructorStage.Ready)
         {
             return DomainResult.Failure(DomainFailure.Stage("'GoOnLeave' requires stage 'Ready' on entity 'Instructor'.", "Instructor.GoOnLeave", "Ready"));
@@ -60,31 +35,6 @@ internal class Instructor : IActionScoped
     }
     internal DomainResult Return()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReturn();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReturn()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != InstructorStage.Leave)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Leave' on entity 'Instructor'.", "Instructor.Return", "Leave"));
@@ -93,29 +43,6 @@ internal class Instructor : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Instructor> Create(string name, string email, IStoragePort db)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Instructor.__BodyOfCreate(name, email, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Instructor> __BodyOfCreate(string name, string email, IStoragePort db)
     {
         if (name == null)
         {
@@ -136,19 +63,8 @@ internal class Instructor : IActionScoped
             return DomainResult<Instructor>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Instructor'.", "Instructor.Email"));
         }
         var __created = new Instructor(__name, __email);
-        ActionScope.Create(__created, "Instructor");
-        ActionScope.Record(db, "University.Instructor", "Email", __email);
+        db.Record("University.Instructor", "Email", __email);
         return DomainResult<Instructor>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __InstructorSnapshotState(this.Name, this.Email, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __InstructorSnapshotState __state = (__InstructorSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.Email = __state.Slot1;
-        this.CurrentStage = __state.Slot2;
-    }
-    public static bool ExistsWithEmail(IStoragePort db, string email) => ActionScope.Exists(db, "University.Instructor", "Email", email);
-    private sealed record __InstructorSnapshotState(string Slot0, string Slot1, InstructorStage Slot2);
-
+    public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("University.Instructor", "Email", email);
 }

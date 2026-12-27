@@ -469,39 +469,47 @@ public sealed class GeneratedPersistenceIntegrationTests {
         await Assert.That(GeneratedEntity.Property(persistedTicket, "CurrentStage")!.ToString()).IsEqualTo("Done");
     }
     [Test]
-    public async Task NestedActionFailureInsideOuterScope_RollsBackNestedOnly_ThenPersistsOuterCommit() {
+    public async Task FailedAction_DiscardsScopedContext_AndFreshContextPersistsCleanState() {
         using var model = EfModel.Create(Wave6PersistenceFixture, "Wave6NestedOuter").EnsureSchema();
         var ledger = GeneratedEntity.Create(model, "Ledger", ("Id", "l1"));
         model.Db.Add(ledger);
         await model.Db.SaveChangesAsync();
         model.Db.ChangeTracker.Clear();
 
-        using var context = model.NewContext();
-        var loaded = GeneratedEntity.LoadWithInclude(model, context, "Ledger", "Entries");
-        var root = PrintedSupport.ActionScopeCall(model.Assembly, "Begin")!;
-        GeneratedEntity.Invoke(model, loaded, "Rename", ("next", "v2"));
-        await Assert.That(TextProperty(loaded, "Name")).IsEqualTo("v2");
+        using (var context = model.NewContext()) {
+            var loaded = GeneratedEntity.LoadWithInclude(model, context, "Ledger", "Entries");
+            GeneratedEntity.Invoke(model, loaded, "Rename", ("next", "v2"));
+            await Assert.That(TextProperty(loaded, "Name")).IsEqualTo("v2");
 
-        var failed = GeneratedEntity.InvokeResult(model, loaded, "ClobberAndFail", ("next", "too-long-code-value-for-column"));
-        await Assert.That((bool)failed.GetType().GetProperty("IsSuccess")!.GetValue(failed)!).IsFalse();
-        await Assert.That(TextProperty(loaded, "Name")).IsEqualTo("v2");
-        await Assert.That(((IEnumerable)GeneratedEntity.Property(loaded, "Entries")!).Cast<object>().Count()).IsEqualTo(0);
-        await Assert.That(PrintedSupport.HasOpenScope(model.Assembly)).IsTrue();
+            var failed = GeneratedEntity.InvokeResult(model, loaded, "ClobberAndFail", ("next", "too-long-code-value-for-column"));
+            await Assert.That((bool)failed.GetType().GetProperty("IsSuccess")!.GetValue(failed)!).IsFalse();
+            // The pure POCO may have mutated in memory, but the request returns failure before SaveChanges;
+            // its scoped DbContext is discarded, so nothing reaches the database.
+        }
 
-        GeneratedEntity.Invoke(model, loaded, "Rename", ("next", "v3"));
-        PrintedSupport.ActionScopeCall(model.Assembly, "Commit", root);
-        await Assert.That(PrintedSupport.HasOpenScope(model.Assembly)).IsFalse();
-        await context.SaveChangesAsync();
+        using (var reload = model.NewContext()) {
+            var persisted = GeneratedEntity.LoadWithInclude(model, reload, "Ledger", "Entries");
+            await Assert.That(TextProperty(persisted, "Name")).IsEqualTo("v1");
+            await Assert.That(LongProperty(persisted, "Rev")).IsEqualTo(0L);
+            await Assert.That(((IEnumerable)GeneratedEntity.Property(persisted, "Entries")!).Cast<object>().Count()).IsEqualTo(0);
+        }
 
-        using var reload = model.NewContext();
-        var persisted = GeneratedEntity.LoadWithInclude(model, reload, "Ledger", "Entries");
-        await Assert.That(TextProperty(persisted, "Name")).IsEqualTo("v3");
-        await Assert.That(LongProperty(persisted, "Rev")).IsEqualTo(0L);
-        await Assert.That(((IEnumerable)GeneratedEntity.Property(persisted, "Entries")!).Cast<object>().Count()).IsEqualTo(0);
+        using (var retry = model.NewContext()) {
+            var fresh = GeneratedEntity.LoadWithInclude(model, retry, "Ledger", "Entries");
+            GeneratedEntity.Invoke(model, fresh, "Rename", ("next", "v3"));
+            await retry.SaveChangesAsync();
+        }
+
+        using (var reload = model.NewContext()) {
+            var persisted = GeneratedEntity.LoadWithInclude(model, reload, "Ledger", "Entries");
+            await Assert.That(TextProperty(persisted, "Name")).IsEqualTo("v3");
+            await Assert.That(LongProperty(persisted, "Rev")).IsEqualTo(0L);
+            await Assert.That(((IEnumerable)GeneratedEntity.Property(persisted, "Entries")!).Cast<object>().Count()).IsEqualTo(0);
+        }
     }
 
     [Test]
-    public async Task FailedSaveChangesAsync_UnbumpsUnchangedTouchedRoot_AndPreservesReservationsForRetry() {
+    public async Task FailedSaveChangesAsync_DiscardsScopedContext_AndFreshContextRetrySucceedsWithDatabaseUniqueIndex() {
         using var model = EfModel.Create(Wave6PersistenceFixture, "Wave6FailedSave").EnsureSchema();
         var firstSeed = GeneratedEntity.Create(model, "Ledger", ("Id", "l1"));
         var secondSeed = GeneratedEntity.Create(model, "Ledger", ("Id", "l2"));
@@ -519,27 +527,31 @@ public sealed class GeneratedPersistenceIntegrationTests {
             return method.Invoke(entity, arguments)!;
         }
 
-        using var first = model.NewContext();
-        using var other = model.NewContext();
-        var firstLedger = GeneratedEntity.LoadAllWithInclude(model, first, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l1");
-        var otherLedger = GeneratedEntity.LoadAllWithInclude(model, other, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l2");
+        using (var first = model.NewContext()) {
+            var firstLedger = GeneratedEntity.LoadAllWithInclude(model, first, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l1");
+            InvokeAddEntry(firstLedger, first, "dup");
+            using var other = model.NewContext();
+            var otherLedger = GeneratedEntity.LoadAllWithInclude(model, other, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l2");
+            InvokeAddEntry(otherLedger, other, "dup");
+            await other.SaveChangesAsync();
+            await Assert.ThrowsAsync<DbUpdateException>(() => first.SaveChangesAsync());
+            // The failed request's scoped context is discarded; no reservation or unbump state is kept in memory.
+        }
 
-        InvokeAddEntry(firstLedger, first, "dup");
-        InvokeAddEntry(otherLedger, other, "dup");
-        await other.SaveChangesAsync();
-        await Assert.ThrowsAsync<DbUpdateException>(() => first.SaveChangesAsync());
+        using (var verify = model.NewContext()) {
+            var persisted = GeneratedEntity.LoadAllWithInclude(model, verify, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l1");
+            await Assert.That(((IEnumerable)GeneratedEntity.Property(persisted, "Entries")!).Cast<object>().Count()).IsEqualTo(0);
+        }
 
-        await Assert.That(first.Entry(firstLedger).State).IsEqualTo(EntityState.Unchanged);
-        await Assert.That(StateVersion(first, firstLedger)).IsEqualTo(0L);
-        await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("0");
+        using (var retry = model.NewContext()) {
+            var fresh = GeneratedEntity.LoadAllWithInclude(model, retry, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l1");
+            InvokeAddEntry(fresh, retry, "dup-2");
+            await retry.SaveChangesAsync();
+        }
 
-        var otherEntry = ((IEnumerable)GeneratedEntity.Property(otherLedger, "Entries")!).Cast<object>().Single();
-        other.Remove(otherEntry);
-        await other.SaveChangesAsync();
-
-        await first.SaveChangesAsync();
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE Code = 'dup'")).IsEqualTo("1");
-        await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE Code = 'dup-2'")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("0");
     }
 
 }

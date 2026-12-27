@@ -120,9 +120,7 @@ public class DbContextSubscriptionRestoreTests {
     public async Task TrackedEntity_LoadedInsideSuppressedScope_DoesNotBumpVersion() {
         using var model = SeedAuthoring(proposals: 1, "AuthoringTrackingNoBump");
         using var context = model.NewContext();
-        var token = PrintedSupport.ActionScopeCall(model.Assembly, "Begin")!;
         var document = GeneratedEntity.LoadWithInclude(model, context, "Document", "Proposals");
-        PrintedSupport.ActionScopeCall(model.Assembly, "Commit", token);
         await context.SaveChangesAsync();
 
         using var command = model.Connection.CreateCommand();

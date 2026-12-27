@@ -263,7 +263,7 @@ public partial class MinimalApiGeneratorTests {
             """);
         var rendered = Render(d);
         await Assert.That(rendered).DoesNotContain("CartDto");
-        await Assert.That(rendered).Contains("app.MapPost(\"/api/carts\", async (TDbCtx db)");
+        await Assert.That(rendered).Contains("app.MapPost(\"/api/carts\", async (TDbCtx db, CartActions actions)");
     }
 
     [Test]
@@ -297,35 +297,40 @@ public partial class MinimalApiGeneratorTests {
               Return: action { }
             }
             """);
-        var root = CSharpSyntaxTree.ParseText(Render(d)).GetRoot();
+        var programRoot = CSharpSyntaxTree.ParseText(Render(d)).GetRoot();
+        var handlers = new MinimalApiGenerator(
+            d,
+            TestCatalogs.Analyze(d),
+            TestCatalogs.Analyze(d).GetMetadata<Poly.Extensions.Storage.StorageMappingMetadata>(d)!.Storage,
+            Poly.DomainModeling.Analysis.BehaviorMetadata.From(d, TestCatalogs.Analyze(d)),
+            TestCatalogs.Analyze(d).GetMetadata<Poly.DomainModeling.Analysis.OwnershipAggregateMetadata>(d)!.Aggregate).RenderHandlers("TDbCtx");
+        var handlerRoot = CSharpSyntaxTree.ParseText(handlers).GetRoot();
 
         // Action routes are the MapPost routes below a route key: /api/x/{k}/action (create is /api/x).
-        var actionHandlers = root.DescendantNodes()
+        var actionRoutes = programRoot.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
             .Where(i => i.Expression is MemberAccessExpressionSyntax { Name.Identifier.ValueText: "MapPost" })
             .Where(i => i.ArgumentList.Arguments[0].Expression is LiteralExpressionSyntax literal
                 && literal.IsKind(SyntaxKind.StringLiteralExpression)
                 && literal.Token.ValueText.Split('/').Length >= 4)
             .ToList();
-        await Assert.That(actionHandlers.Count).IsEqualTo(2);
-
-        var saves = new List<InvocationExpressionSyntax>();
-        foreach (var handler in actionHandlers) {
-            var handlerSaves = handler.DescendantNodes()
-                .OfType<InvocationExpressionSyntax>()
-                .Where(i => i.Expression.ToString().EndsWith(".SaveChangesAsync", StringComparison.Ordinal))
-                .ToList();
-            await Assert.That(handlerSaves.Count).IsEqualTo(1);
-            var save = handlerSaves[0];
-            var branch = save.FirstAncestorOrSelf<IfStatementSyntax>();
-            await Assert.That(branch).IsNotNull();
-            await Assert.That(branch!.Condition.ToString()).Contains("IsSuccess");
-            await Assert.That(branch.Statement.Span.Contains(save.Span)).IsTrue();
-            saves.Add(save);
+        await Assert.That(actionRoutes.Count).IsEqualTo(2);
+        foreach (var route in actionRoutes) {
+            var routeText = route.ToString();
+            await Assert.That(routeText).DoesNotContain("SaveChangesAsync");
+            await Assert.That(routeText).DoesNotContain("BumpVersions");
         }
 
-        // A handler's save count equals the number of action handlers: none escapes a handler.
-        await Assert.That(saves.Count).IsEqualTo(actionHandlers.Count);
+        var saveCalls = handlerRoot.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Where(i => i.Expression.ToString().EndsWith("SaveAsync", StringComparison.Ordinal))
+            .ToList();
+        await Assert.That(saveCalls.Count).IsEqualTo(3); // Patron.Create + Patron.CheckOut + Loan.Return
+        var saveChanges = handlerRoot.DescendantNodes()
+            .OfType<InvocationExpressionSyntax>()
+            .Where(i => i.Expression.ToString().EndsWith("_db.SaveChangesAsync", StringComparison.Ordinal))
+            .ToList();
+        await Assert.That(saveChanges.Count).IsEqualTo(2); // PatronActions + LoanActions shared helpers
     }
 
     [Test]
@@ -769,7 +774,9 @@ public partial class MinimalApiGeneratorTests {
         var http = CompilerWithHttpHost().Compile(poly, CompileMode.All, DbmsPack.Sqlite);
 
         await Assert.That(http.Success).IsTrue();
-        await Assert.That(http.Files!.Single(f => f.FileName == "Program.cs").Source).Contains("RestoreSubscribersAsync(db, ");
+        var hostSource = http.Files!.Single(f => f.FileName == "Program.cs").Source;
+        await Assert.That(hostSource).DoesNotContain("RestoreSubscribersAsync");
+        await Assert.That(hostSource).Contains("AddScoped<EFActions>()");
         await Assert.That(CompileHost(http.Files!)).IsEmpty();
     }
 

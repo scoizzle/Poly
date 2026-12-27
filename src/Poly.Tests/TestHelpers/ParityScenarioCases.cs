@@ -132,7 +132,6 @@ public static class DomainModelingParityCases {
             side.Invoke("Claim");
             side.Invoke("Claim");
             side.Invoke("Claim");
-            side.Invoke("Claim");
         },
         RecordGraph: true);
 

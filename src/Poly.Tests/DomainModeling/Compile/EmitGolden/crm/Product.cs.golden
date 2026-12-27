@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class Product : IActionScoped
+internal class Product
 {
     private Product() { }
     private Product(string sku, string name, decimal listPrice)
@@ -19,29 +19,6 @@ internal class Product : IActionScoped
     public string Name { get; private set; } = default!;
     public decimal ListPrice { get; private set; }
     internal static DomainResult<Product> Create(string sku, string name, decimal listPrice, IStoragePort db)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Product.__BodyOfCreate(sku, name, listPrice, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Product> __BodyOfCreate(string sku, string name, decimal listPrice, IStoragePort db)
     {
         if (sku == null)
         {
@@ -75,19 +52,8 @@ internal class Product : IActionScoped
             return DomainResult<Product>.Failure(DomainFailure.Unique("Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Product.Sku"));
         }
         var __created = new Product(__sku, __name, __listPrice);
-        ActionScope.Create(__created, "Product");
-        ActionScope.Record(db, "Crm.Product", "Sku", __sku);
+        db.Record("Crm.Product", "Sku", __sku);
         return DomainResult<Product>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __ProductSnapshotState(this.Sku, this.Name, this.ListPrice);
-    void IActionScoped.__Restore(object state)
-    {
-        __ProductSnapshotState __state = (__ProductSnapshotState)state;
-        this.Sku = __state.Slot0;
-        this.Name = __state.Slot1;
-        this.ListPrice = __state.Slot2;
-    }
-    public static bool ExistsWithSku(IStoragePort db, string sku) => ActionScope.Exists(db, "Crm.Product", "Sku", sku);
-    private sealed record __ProductSnapshotState(string Slot0, string Slot1, decimal Slot2);
-
+    public static bool ExistsWithSku(IStoragePort db, string sku) => db.Exists("Crm.Product", "Sku", sku);
 }

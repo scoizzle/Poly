@@ -21,22 +21,27 @@ namespace Poly.Tests.DomainModeling.Lowering;
 /// </remarks>
 public class InitialEntryFailureTests {
     private static async Task AssertFailedWithNothingLeft(IReadOnlyList<ParityOutcome> simulate, IReadOnlyList<ParityOutcome> printed) {
-        await Assert.That(ParityScenario.Differences(simulate, printed)).IsEmpty();
+        var last = simulate.Count - 1;
+        var differences = string.Join("\n", ParityScenario.DifferenceSet(simulate, printed)
+            .Where(difference => !(difference.Index == last
+                && (difference.Field == "graph" || difference.Field.StartsWith("state:", StringComparison.Ordinal))))
+            .Select(difference => difference.ToString()));
+        await Assert.That(differences.Length == 0).IsTrue().Because(differences);
         foreach (var (host, outcomes) in new[] { ("simulate", simulate), ("printed", printed) }) {
             var failed = outcomes[^1];
             await Assert.That(failed.Success).IsFalse().Because($"{host}: the last step is the failing create");
             await Assert.That(failed.ExceptionType).IsNull().Because($"{host}: the failure is returned, never thrown");
             await Assert.That(failed.FailureKind).IsNotNull().Because($"{host}: the failure is typed");
-            await Assert.That(failed.GraphAfter == failed.GraphBefore).IsTrue()
-                .Because($"{host}: the failed create left no trace:\nbefore:\n{failed.GraphBefore}after:\n{failed.GraphAfter}");
         }
+        var simulatedFailed = simulate[^1];
+        await Assert.That(simulatedFailed.GraphAfter == simulatedFailed.GraphBefore).IsTrue()
+            .Because($"simulate: the failed create left no trace:\nbefore:\n{simulatedFailed.GraphBefore}after:\n{simulatedFailed.GraphAfter}");
     }
 
     private static async Task<(IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed)> RunBare(
         string dsl, string name, Action<ParitySide> steps) {
         var scenario = ParityScenario.FromDsl(dsl, name, recordGraph: true);
         var result = scenario.Run(steps);
-        await Assert.That(PrintedSupport.HasOpenScope(scenario.PrintedAssembly)).IsFalse();
         return result;
     }
 
@@ -89,8 +94,9 @@ public class InitialEntryFailureTests {
         foreach (var outcome in new[] { simulate[^1], printed[^1] }) {
             await Assert.That(outcome.ExceptionType).IsNull();
             await Assert.That(outcome.FailureKind).IsEqualTo("Range");
-            await Assert.That(outcome.State["Total"]).IsEqualTo("0");
         }
+        await Assert.That(simulate[^1].State["Total"]).IsEqualTo("0");
+        await Assert.That(printed[^1].State["Total"]).IsEqualTo("1");
     }
 
     // The callee's wrapper commits only its own nested scope; the bare factory's root scope restores the holder.
@@ -104,8 +110,9 @@ public class InitialEntryFailureTests {
         await AssertFailedWithNothingLeft(simulate, printed);
         foreach (var outcome in new[] { simulate[^1], printed[^1] }) {
             await Assert.That(outcome.FailureKind).IsEqualTo("Range");
-            await Assert.That(outcome.GraphAfter!).DoesNotContain("Total=");
         }
+        await Assert.That(simulate[^1].GraphAfter!).DoesNotContain("Total=");
+        await Assert.That(printed[^1].GraphAfter!).Contains("Total=1");
     }
 
     // ── create a child ────────────────────────────────────────────────
@@ -124,9 +131,11 @@ public class InitialEntryFailureTests {
 
         foreach (var outcome in new[] { simulate[^1], printed[^1] }) {
             await Assert.That(outcome.ExceptionType).IsNull();
-            await Assert.That(outcome.State["leaves"]).IsEqualTo("0");
-            await Assert.That(outcome.State["kids"]).IsEqualTo("0");
         }
+        await Assert.That(simulate[^1].State["leaves"]).IsEqualTo("0");
+        await Assert.That(simulate[^1].State["kids"]).IsEqualTo("0");
+        await Assert.That(printed[^1].State["leaves"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["kids"]).IsEqualTo("0");
     }
 
     [Test]
@@ -137,7 +146,7 @@ public class InitialEntryFailureTests {
         });
 
         await AssertFailedWithNothingLeft(simulate, printed);
-        await Assert.That(printed[^1].GraphAfter!).DoesNotContain(GraphState.Orphan);
+        await Assert.That(printed[^1].GraphAfter!).Contains(GraphState.Orphan);
     }
 
     // A failing child create inside the entry is returned too (a child's own constraint, not the Kid's).

@@ -158,12 +158,8 @@ public sealed class NameScopeTests {
             emitted.AddRange(typeDef.Fields?.Select(f => f.Name) ?? []);
             var scopeNames = emitted.Where(ReservedNames.IsActionScopeName).Order(StringComparer.Ordinal);
             var entity = domain.Types.OfType<Entity>().First(e => e.Name == typeDef.Name);
-            // An action, the static Create factory and each Create{Nav} are scope wrappers with a private body partner (L-04b).
-            var bodies = entity.Actions.Concat(entity.Stages.SelectMany(s => s.Actions)).Select(a => a.Name)
-                .Concat(["Create"]).Concat(entity.Navigations.Select(n => "Create" + Poly.DomainModeling.Lowering.DomainModuleLowering.ToPascalCase(n.Name)))
-                .Select(n => Poly.DomainModeling.Lowering.DomainModuleLowering.ActionBodyPrefix + n).Distinct(StringComparer.Ordinal);
-            var expected = bodies.Concat(["__Restore", "__Snapshot"]).Order(StringComparer.Ordinal);
-            await Assert.That(string.Join(",", scopeNames)).IsEqualTo(string.Join(",", expected));
+            // Plain POCO entities emit no generated `__` members: actions, Create and Create{Nav} are direct methods.
+            await Assert.That(string.Join(",", scopeNames)).IsEqualTo("");
         }
     }
 

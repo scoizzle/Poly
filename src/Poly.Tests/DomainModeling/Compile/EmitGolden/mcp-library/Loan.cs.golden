@@ -14,7 +14,7 @@ internal enum LoanStage
     Returned = 2
 }
 
-internal class Loan : IActionScoped
+internal class Loan
 {
     private int _notifyDepth;
     private Loan() { }
@@ -31,41 +31,14 @@ internal class Loan : IActionScoped
     public LoanStage CurrentStage { get; private set; }
     internal void AttachBook(Library.Book child)
     {
-        ActionScope.Touch(this);
         this.Book = child;
     }
     internal void AttachPatron(Library.Patron child)
     {
-        ActionScope.Touch(this);
         this.Patron = child;
     }
     internal DomainResult MarkOverdue()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfMarkOverdue();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfMarkOverdue()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LoanStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkOverdue' requires stage 'Active' on entity 'Loan'.", "Loan.MarkOverdue", "Active"));
@@ -80,31 +53,6 @@ internal class Loan : IActionScoped
     }
     internal DomainResult Return()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReturn();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReturn()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != LoanStage.Overdue)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Return' requires stage 'Overdue' on entity 'Loan'.", "Loan.Return", "Overdue"));
@@ -135,29 +83,6 @@ internal class Loan : IActionScoped
     }
     internal static DomainResult<Loan> Create(Library.Book book, Library.Patron patron, long? amount = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Loan.__BodyOfCreate(book, patron, amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Loan> __BodyOfCreate(Library.Book book, Library.Patron patron, long? amount)
-    {
         if (book == null)
         {
             return DomainResult<Loan>.Failure(DomainFailure.Required("'book' is required.", "Loan.book"));
@@ -178,7 +103,6 @@ internal class Loan : IActionScoped
             return DomainResult<Loan>.Failure(DomainFailure.Range("'Amount' must be <= 500.", "Loan.Amount"));
         }
         var __created = new Loan(__book, __patron, __amount);
-        ActionScope.Create(__created, "Loan");
         patron.AttachLoans(__created);
         return DomainResult<Loan>.Success(__created);
     }
@@ -195,16 +119,4 @@ internal class Loan : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Amount, this.Book, this.Patron, this.CurrentStage, this._notifyDepth);
-    void IActionScoped.__Restore(object state)
-    {
-        __LoanSnapshotState __state = (__LoanSnapshotState)state;
-        this.Amount = __state.Slot0;
-        this.Book = __state.Slot1;
-        this.Patron = __state.Slot2;
-        this.CurrentStage = __state.Slot3;
-        this._notifyDepth = __state.Slot4;
-    }
-    private sealed record __LoanSnapshotState(long Slot0, Library.Book Slot1, Library.Patron Slot2, LoanStage Slot3, int Slot4);
-
 }

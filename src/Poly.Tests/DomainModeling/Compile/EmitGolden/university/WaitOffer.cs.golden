@@ -14,7 +14,7 @@ internal enum WaitOfferStage
     Cancelled = 2
 }
 
-internal class WaitOffer : IActionScoped
+internal class WaitOffer
 {
     private int _notifyDepth;
     private WaitOffer() { }
@@ -29,41 +29,14 @@ internal class WaitOffer : IActionScoped
     public WaitOfferStage CurrentStage { get; private set; }
     internal void AttachStudent(University.Student child)
     {
-        ActionScope.Touch(this);
         this.Student = child;
     }
     internal void AttachSection(University.Section child)
     {
-        ActionScope.Touch(this);
         this.Section = child;
     }
     internal DomainResult Seat()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfSeat();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfSeat()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != WaitOfferStage.Queued)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Seat' requires stage 'Queued' on entity 'WaitOffer'.", "WaitOffer.Seat", "Queued"));
@@ -78,31 +51,6 @@ internal class WaitOffer : IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCancel();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCancel()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage == WaitOfferStage.Queued || this.CurrentStage == WaitOfferStage.Offered)
         {
             var __previousStage0 = this.CurrentStage;
@@ -158,29 +106,6 @@ internal class WaitOffer : IActionScoped
     }
     internal static DomainResult<WaitOffer> Create(University.Student student, University.Section section)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = WaitOffer.__BodyOfCreate(student, section);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<WaitOffer> __BodyOfCreate(University.Student student, University.Section section)
-    {
         if (student == null)
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Required("'student' is required.", "WaitOffer.student"));
@@ -192,7 +117,6 @@ internal class WaitOffer : IActionScoped
         }
         var __section = section;
         var __created = new WaitOffer(__student, __section);
-        ActionScope.Create(__created, "WaitOffer");
         section.AttachWaitlist(__created);
         return DomainResult<WaitOffer>.Success(__created);
     }
@@ -209,15 +133,4 @@ internal class WaitOffer : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __WaitOfferSnapshotState(this.Student, this.Section, this.CurrentStage, this._notifyDepth);
-    void IActionScoped.__Restore(object state)
-    {
-        __WaitOfferSnapshotState __state = (__WaitOfferSnapshotState)state;
-        this.Student = __state.Slot0;
-        this.Section = __state.Slot1;
-        this.CurrentStage = __state.Slot2;
-        this._notifyDepth = __state.Slot3;
-    }
-    private sealed record __WaitOfferSnapshotState(University.Student Slot0, University.Section Slot1, WaitOfferStage Slot2, int Slot3);
-
 }

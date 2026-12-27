@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Hotel;
 
-internal class RoomType : IActionScoped
+internal class RoomType
 {
     private RoomType() { }
     private RoomType(string name, decimal nightlyRate, long maxOccupancy)
@@ -19,29 +19,6 @@ internal class RoomType : IActionScoped
     public decimal NightlyRate { get; private set; }
     public long MaxOccupancy { get; private set; }
     internal static DomainResult<RoomType> Create(string name, decimal nightlyRate, long maxOccupancy)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = RoomType.__BodyOfCreate(name, nightlyRate, maxOccupancy);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<RoomType> __BodyOfCreate(string name, decimal nightlyRate, long maxOccupancy)
     {
         if (name == null)
         {
@@ -75,17 +52,6 @@ internal class RoomType : IActionScoped
             return DomainResult<RoomType>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "RoomType.MaxOccupancy"));
         }
         var __created = new RoomType(__name, __nightlyRate, __maxOccupancy);
-        ActionScope.Create(__created, "RoomType");
         return DomainResult<RoomType>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __RoomTypeSnapshotState(this.Name, this.NightlyRate, this.MaxOccupancy);
-    void IActionScoped.__Restore(object state)
-    {
-        __RoomTypeSnapshotState __state = (__RoomTypeSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.NightlyRate = __state.Slot1;
-        this.MaxOccupancy = __state.Slot2;
-    }
-    private sealed record __RoomTypeSnapshotState(string Slot0, decimal Slot1, long Slot2);
-
 }

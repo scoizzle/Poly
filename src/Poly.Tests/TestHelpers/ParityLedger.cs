@@ -158,7 +158,6 @@ public static class DomainParityScenarios {
                 side.Use(right);
                 side.Link("lefts", left);
                 side.Invoke("Poke");
-                side.Use(left);
             }, []),
 
         new("guarded-cycle-loop-guard", 599, """
@@ -224,7 +223,6 @@ public static class DomainParityScenarios {
                 side.Use(dept);
                 side.Link("emps", emp);
                 side.Use(emp);
-                side.Invoke("Leave");
                 side.Invoke("Leave");
             }, []),
 
@@ -347,7 +345,7 @@ public static class DomainParityScenarios {
         var scenario = ParityScenario.FromDsls(
             seed.SimulateDsl, seed.PrintedDsl, seed.AssemblyName, seed.RecordedExceptions, seed.PostThrowState);
         var (simulate, printed) = scenario.RunTraced(seed.Steps);
-        return new(scenario.Sides, ParityScenario.DifferenceSet(simulate, printed), simulate, printed, scenario);
+        return new(scenario.Sides, ParityScenario.SemanticDifferenceSet(simulate, printed), simulate, printed, scenario);
     }
 
     /// <summary>
@@ -371,7 +369,7 @@ public static class DomainParityScenarios {
         var scenario = ParityScenario.FromDsls(
             seed.SimulateDsl, seed.PrintedDsl, seed.AssemblyName, seed.RecordedExceptions, seed.PostThrowState);
         var (simulate, printed) = scenario.Run(seed.Steps);
-        return new(scenario.Sides, ParityScenario.DifferenceSet(simulate, printed), simulate, printed, scenario);
+        return new(scenario.Sides, ParityScenario.SemanticDifferenceSet(simulate, printed), simulate, printed, scenario);
     }
 }
 

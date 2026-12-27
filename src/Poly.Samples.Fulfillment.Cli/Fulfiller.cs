@@ -52,7 +52,7 @@ internal static class Fulfiller {
             var customersByCode = customers.ToDictionary(customer => customer.Code, StringComparer.Ordinal);
             var stockBySku = stock.ToDictionary(item => item.Sku, StringComparer.Ordinal);
             foreach (var order in request.Orders)
-                orders.Add(Process(order, customersByCode, stockBySku));
+                orders.Add(Process(order, customersByCode, stockBySku, customers, stock));
         }
         return new(
             orders,
@@ -78,19 +78,55 @@ internal static class Fulfiller {
         return created;
     }
 
-    private static object Process(OrderRequest request, Dictionary<string, Customer> customers, Dictionary<string, StockItem> stock) {
-        var customer = request.Customer is null ? null : customers[request.Customer];
+    private static object Process(
+        OrderRequest request,
+        Dictionary<string, Customer> customers,
+        Dictionary<string, StockItem> stock,
+        List<Customer> customerList,
+        List<StockItem> stockList) {
+        var committedCustomers = customers.ToDictionary(
+            pair => pair.Key, pair => CloneCustomer(pair.Value), StringComparer.Ordinal);
+        var committedStock = stock.ToDictionary(
+            pair => pair.Key, pair => CloneStock(pair.Value), StringComparer.Ordinal);
+        var customer = request.Customer is null ? null : committedCustomers[request.Customer];
         var created = Order.Create(request.Reference!, customer!, request.Level);
         if (Rejection.Of("create", created.Error) is { } refused)
             return new UncreatedOrderResult(request.Reference, refused);
 
         var order = created.Value;
-        var rejection = Advance(order, request, stock);
-        return new OrderResult(
-            order.Reference, order.CurrentStage, order.Level, order.Subtotal, order.Discount, order.Shipping, order.Total, order.Tracking,
+        var rejection = Advance(order, request, committedStock);
+        if (rejection is not null) {
+            // Discard the failed aggregate and rebuild the order from its unmodified inputs; the
+            // shared customers and stock were never mutated (Advance ran on the clones).
+            var rebuilt = Order.Create(request.Reference!, customers[request.Customer!], request.Level).Value!;
+            return ResultOf(rebuilt, rejection);
+        }
+        Commit(customers, customerList, committedCustomers);
+        Commit(stock, stockList, committedStock);
+        return ResultOf(order, null);
+    }
+
+    private static void Commit<T>(Dictionary<string, T> shared, List<T> list, Dictionary<string, T> updated)
+        where T : notnull {
+        foreach (var (key, value) in updated) {
+            shared[key] = value;
+            var index = list.FindIndex(item => item is Customer customer && key == customer.Code
+                || item is StockItem stock && key == stock.Sku);
+            if (index >= 0)
+                list[index] = value;
+        }
+    }
+
+    private static Customer CloneCustomer(Customer source) =>
+        Customer.Create(source.Code, source.CreditLimit, source.Owed).Value;
+
+    private static StockItem CloneStock(StockItem source) =>
+        StockItem.Create(source.Sku, source.UnitPrice, source.Available, source.Reserved, source.ReorderPoint).Value;
+
+    private static OrderResult ResultOf(Order order, Rejection? rejection) =>
+        new(order.Reference, order.CurrentStage, order.Level, order.Subtotal, order.Discount, order.Shipping, order.Total, order.Tracking,
             [.. order.Lines.Select(line => new LineResult(line.Item?.Sku, line.Quantity, line.UnitPrice, line.Amount))],
             rejection);
-    }
 
     /// <summary>Adds the lines, then takes the steps, up to the first failure.</summary>
     private static Rejection? Advance(Order order, OrderRequest request, Dictionary<string, StockItem> stock) {

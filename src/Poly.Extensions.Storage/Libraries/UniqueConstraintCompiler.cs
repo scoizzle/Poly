@@ -71,8 +71,8 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             request.TypeReference(typeof(bool)),
             Parameters: [existsDb, existsValue],
             Body: new Block([
-                new Return(ActionScopeCall(
-                    "Exists", existsDb,
+                new Return(PortCall(
+                    existsDb, "Exists",
                     new Constant(entityName),
                     new Constant(propertyName),
                     existsValue))
@@ -87,8 +87,8 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             new Block([
                 FailureCalls.Return(failureType, FailureKind.Unique, new Constant(Violation(request.Entity.Name, propertyName)), $"{request.Entity.Name}.{propertyName}")
             ]));
-        Node record = ActionScopeCall(
-            "Record", db, new Constant(entityName), new Constant(propertyName), portValue);
+        Node record = PortCall(
+            db, "Record", new Constant(entityName), new Constant(propertyName), portValue);
         // An absent optional value is not a key: it is neither checked nor recorded, so any number
         // of instances may omit it and no null is ever stored as a key (#611, #634). A Required or
         // Defaulted slot's value cannot be null here; its own check has already refused a missing one.
@@ -113,8 +113,8 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
     private static string Qualify(string? domainName, string entityName) =>
         string.IsNullOrEmpty(domainName) ? entityName : $"{domainName}.{entityName}";
 
-    private static Invoke ActionScopeCall(string method, params Node[] arguments) =>
-        new(new Member(new NamedTypeReference("Poly.Runtime.ActionScope"), method), arguments);
+    private static Invoke PortCall(Node port, string method, params Node[] arguments) =>
+        new(new Member(port, method), arguments);
 
     /// <summary>A create-minted unique identity (prefixed or <c>default(Guid)</c>) cannot collide with an
     /// existing row, so Create neither probes the port nor calls the unique index-backed existence guard.</summary>
@@ -383,8 +383,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
             Invoke PortCall(string name, Node argument) =>
                 new(
-                    new Member(new NamedTypeReference("Poly.Runtime.ActionScope"), name),
-                    _db,
+                    new Member(_db, name),
                     new Constant(_entityName),
                     new Constant(match.Property),
                     CanonicalKeyValue(argument, match.Property, _propertyTypes));

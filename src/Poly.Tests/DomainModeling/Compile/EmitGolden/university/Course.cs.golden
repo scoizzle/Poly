@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace University;
 
-internal class Course : IActionScoped
+internal class Course
 {
     private Course() { }
     private Course(string code, string title)
@@ -17,29 +17,6 @@ internal class Course : IActionScoped
     public string Code { get; private set; } = default!;
     public string Title { get; private set; } = default!;
     internal static DomainResult<Course> Create(string code, string title, IStoragePort db)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Course.__BodyOfCreate(code, title, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Course> __BodyOfCreate(string code, string title, IStoragePort db)
     {
         if (code == null)
         {
@@ -64,18 +41,8 @@ internal class Course : IActionScoped
             return DomainResult<Course>.Failure(DomainFailure.Unique("Unique constraint violated: 'Code' value is already used on another 'Course'.", "Course.Code"));
         }
         var __created = new Course(__code, __title);
-        ActionScope.Create(__created, "Course");
-        ActionScope.Record(db, "University.Course", "Code", __code);
+        db.Record("University.Course", "Code", __code);
         return DomainResult<Course>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __CourseSnapshotState(this.Code, this.Title);
-    void IActionScoped.__Restore(object state)
-    {
-        __CourseSnapshotState __state = (__CourseSnapshotState)state;
-        this.Code = __state.Slot0;
-        this.Title = __state.Slot1;
-    }
-    public static bool ExistsWithCode(IStoragePort db, string code) => ActionScope.Exists(db, "University.Course", "Code", code);
-    private sealed record __CourseSnapshotState(string Slot0, string Slot1);
-
+    public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("University.Course", "Code", code);
 }

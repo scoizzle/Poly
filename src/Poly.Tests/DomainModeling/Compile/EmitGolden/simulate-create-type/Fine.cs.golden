@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace SimulateCreateType;
 
-internal class Fine : IActionScoped
+internal class Fine
 {
     private Fine(long amount, string reason, SimulateCreateType.Patron? patron)
     {
@@ -19,33 +19,9 @@ internal class Fine : IActionScoped
     public SimulateCreateType.Patron? Patron { get; private set; }
     internal void AttachPatron(SimulateCreateType.Patron child)
     {
-        ActionScope.Touch(this);
         this.Patron = child;
     }
     internal static DomainResult<Fine> Create(long amount, string reason, SimulateCreateType.Patron? patron = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Fine.__BodyOfCreate(amount, reason, patron);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Fine> __BodyOfCreate(long amount, string reason, SimulateCreateType.Patron? patron)
     {
         var __amount = amount;
         if (__amount < 0L)
@@ -62,21 +38,10 @@ internal class Fine : IActionScoped
         }
         var __reason = reason;
         var __created = new Fine(__amount, __reason, patron);
-        ActionScope.Create(__created, "Fine");
         if (patron != null)
         {
             patron.AttachFines(__created);
         }
         return DomainResult<Fine>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __FineSnapshotState(this.Amount, this.Reason, this.Patron);
-    void IActionScoped.__Restore(object state)
-    {
-        __FineSnapshotState __state = (__FineSnapshotState)state;
-        this.Amount = __state.Slot0;
-        this.Reason = __state.Slot1;
-        this.Patron = __state.Slot2;
-    }
-    private sealed record __FineSnapshotState(long Slot0, string Slot1, SimulateCreateType.Patron? Slot2);
-
 }

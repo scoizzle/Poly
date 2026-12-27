@@ -15,7 +15,7 @@ internal enum QuoteStage
     Rejected = 3
 }
 
-internal class Quote : IActionScoped
+internal class Quote
 {
     private readonly List<QuoteLine> _lines;
     private readonly IReadOnlyList<QuoteLine> _linesView;
@@ -43,36 +43,11 @@ internal class Quote : IActionScoped
     public QuoteStage CurrentStage { get; private set; }
     internal void AttachOpportunity(Crm.Opportunity child)
     {
-        ActionScope.Touch(this);
         this.Opportunity = child;
     }
     internal DomainResult<QuoteLine> CreateLines(long qty, decimal unitPrice, Product product)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateLines(qty, unitPrice, product);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<QuoteLine> __BodyOfCreateLines(long qty, decimal unitPrice, Product product)
-    {
-        var __quoteLineResult = QuoteLine.__BodyOfCreate(qty, unitPrice, product, this);
+        var __quoteLineResult = QuoteLine.Create(qty, unitPrice, product, this);
         if (!__quoteLineResult.IsSuccess)
         {
             return DomainResult<QuoteLine>.Failure(__quoteLineResult.Error!);
@@ -82,42 +57,16 @@ internal class Quote : IActionScoped
     }
     internal DomainResult AttachLines(QuoteLine child)
     {
-        ActionScope.Touch(this);
         this._lines.Add(child);
         child.AttachQuote(this);
         return DomainResult.Success();
     }
     internal DomainResult<QuoteLine> AddLine(Product sku, long qty)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfAddLine(sku, qty);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<QuoteLine> __BodyOfAddLine(Product sku, long qty)
-    {
         if (sku == null)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'sku' is required.", "Quote.AddLine"));
         }
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != QuoteStage.Draft)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Stage("'AddLine' requires stage 'Draft' on entity 'Quote'.", "Quote.AddLine", "Draft"));
@@ -154,31 +103,6 @@ internal class Quote : IActionScoped
     }
     internal DomainResult Present()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfPresent();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfPresent()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != QuoteStage.Draft)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Present' requires stage 'Draft' on entity 'Quote'.", "Quote.Present", "Draft"));
@@ -188,31 +112,6 @@ internal class Quote : IActionScoped
     }
     internal DomainResult Accept()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfAccept();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfAccept()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != QuoteStage.Presented)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Accept' requires stage 'Presented' on entity 'Quote'.", "Quote.Accept", "Presented"));
@@ -222,31 +121,6 @@ internal class Quote : IActionScoped
     }
     internal DomainResult Reject()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReject();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReject()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != QuoteStage.Presented)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reject' requires stage 'Presented' on entity 'Quote'.", "Quote.Reject", "Presented"));
@@ -255,29 +129,6 @@ internal class Quote : IActionScoped
         return DomainResult.Success();
     }
     internal static DomainResult<Quote> Create(string title, decimal amount, Crm.Opportunity opportunity)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Quote.__BodyOfCreate(title, amount, opportunity);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Quote> __BodyOfCreate(string title, decimal amount, Crm.Opportunity opportunity)
     {
         if (title == null)
         {
@@ -299,23 +150,7 @@ internal class Quote : IActionScoped
         }
         var __opportunity = opportunity;
         var __created = new Quote(__title, __amount, __opportunity);
-        ActionScope.Create(__created, "Quote");
         opportunity.AttachQuotes(__created);
         return DomainResult<Quote>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __QuoteSnapshotState(this.Title, this.Amount, this.Opportunity, this.CurrentStage, this._lines.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __QuoteSnapshotState __state = (__QuoteSnapshotState)state;
-        this.Title = __state.Slot0;
-        this.Amount = __state.Slot1;
-        this.Opportunity = __state.Slot2;
-        this.CurrentStage = __state.Slot3;
-        if (this._lines.Count > __state.Slot4)
-        {
-            this._lines.RemoveRange(__state.Slot4, this._lines.Count - __state.Slot4);
-        }
-    }
-    private sealed record __QuoteSnapshotState(string Slot0, decimal Slot1, Crm.Opportunity Slot2, QuoteStage Slot3, int Slot4);
-
 }

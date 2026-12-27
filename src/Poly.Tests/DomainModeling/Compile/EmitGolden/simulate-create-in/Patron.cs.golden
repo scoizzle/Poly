@@ -7,7 +7,7 @@ using Poly.Runtime;
 
 namespace SimulateCreateIn;
 
-internal class Patron : IActionScoped
+internal class Patron
 {
     private readonly List<Fine> _fines;
     private readonly IReadOnlyList<Fine> _finesView;
@@ -24,32 +24,7 @@ internal class Patron : IActionScoped
     }
     internal DomainResult<Fine> CreateFines(long amount, string reason)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateFines(amount, reason);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Fine> __BodyOfCreateFines(long amount, string reason)
-    {
-        ActionScope.RequireVersion(this);
-        var __fineResult = Fine.__BodyOfCreate(amount, reason, this);
+        var __fineResult = Fine.Create(amount, reason, this);
         if (!__fineResult.IsSuccess)
         {
             return DomainResult<Fine>.Failure(__fineResult.Error!);
@@ -59,37 +34,11 @@ internal class Patron : IActionScoped
     }
     internal DomainResult AttachFines(Fine child)
     {
-        ActionScope.Touch(this);
-        ActionScope.RequireVersion(this);
         this._fines.Add(child);
         child.AttachPatron(this);
         return DomainResult.Success();
     }
     internal DomainResult<Fine> AssessByRel()
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfAssessByRel();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Fine> __BodyOfAssessByRel()
     {
         var __create0 = this.CreateFines(5L, "CreateIn");
         if (!__create0.IsSuccess)
@@ -110,35 +59,8 @@ internal class Patron : IActionScoped
         var __count0 = this.__CountFines0();
         return __count0 == 0L;
     }
-    private int __CountFines0()
-    {
-        ActionScope.RequireCollection(this, "Fines", this.Fines.Count);
-        return this.Fines.Count;
-    }
+    private int __CountFines0() => this.Fines.Count;
     internal static DomainResult<Patron> Create(string name)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Patron.__BodyOfCreate(name);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Patron> __BodyOfCreate(string name)
     {
         if (name == null)
         {
@@ -146,19 +68,6 @@ internal class Patron : IActionScoped
         }
         var __name = name;
         var __created = new Patron(__name);
-        ActionScope.Create(__created, "Patron");
         return DomainResult<Patron>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, this._fines.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __PatronSnapshotState __state = (__PatronSnapshotState)state;
-        this.Name = __state.Slot0;
-        if (this._fines.Count > __state.Slot1)
-        {
-            this._fines.RemoveRange(__state.Slot1, this._fines.Count - __state.Slot1);
-        }
-    }
-    private sealed record __PatronSnapshotState(string Slot0, int Slot1);
-
 }

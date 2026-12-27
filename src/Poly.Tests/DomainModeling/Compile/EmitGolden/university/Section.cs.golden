@@ -14,7 +14,7 @@ internal enum SectionStage
     Closed = 1
 }
 
-internal class Section : IActionScoped
+internal class Section
 {
     private readonly List<Enrollment> _enrollments;
     private readonly List<WaitOffer> _waitlist;
@@ -60,49 +60,21 @@ internal class Section : IActionScoped
     public SectionStage CurrentStage { get; private set; }
     internal void AttachCourse(University.Course child)
     {
-        ActionScope.Touch(this);
         this.Course = child;
     }
     internal void AttachInstructor(University.Instructor child)
     {
-        ActionScope.Touch(this);
         this.Instructor = child;
     }
     internal DomainResult AttachEnrollments(Enrollment child)
     {
-        ActionScope.Touch(this);
         this._enrollments.Add(child);
         child.AttachSection(this);
         return DomainResult.Success();
     }
     internal DomainResult<WaitOffer> CreateWaitlist(Student student)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateWaitlist(student);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<WaitOffer> __BodyOfCreateWaitlist(Student student)
-    {
-        ActionScope.RequireVersion(this);
-        var __waitOfferResult = WaitOffer.__BodyOfCreate(student, this);
+        var __waitOfferResult = WaitOffer.Create(student, this);
         if (!__waitOfferResult.IsSuccess)
         {
             return DomainResult<WaitOffer>.Failure(__waitOfferResult.Error!);
@@ -112,39 +84,12 @@ internal class Section : IActionScoped
     }
     internal DomainResult AttachWaitlist(WaitOffer child)
     {
-        ActionScope.Touch(this);
-        ActionScope.RequireVersion(this);
         this._waitlist.Add(child);
         child.AttachSection(this);
         return DomainResult.Success();
     }
     internal DomainResult Close()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfClose();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfClose()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != SectionStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Section'.", "Section.Close", "Open"));
@@ -160,31 +105,6 @@ internal class Section : IActionScoped
     }
     internal DomainResult<WaitOffer> Queue(Student who)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfQueue(who);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<WaitOffer> __BodyOfQueue(Student who)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != SectionStage.Open)
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open"));
@@ -199,31 +119,6 @@ internal class Section : IActionScoped
     }
     internal DomainResult StaffLeave()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfStaffLeave();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfStaffLeave()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != SectionStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'StaffLeave' requires stage 'Open' on entity 'Section'.", "Section.StaffLeave", "Open"));
@@ -247,31 +142,6 @@ internal class Section : IActionScoped
     }
     internal DomainResult Reopen()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReopen();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReopen()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != SectionStage.Closed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reopen' requires stage 'Closed' on entity 'Section'.", "Section.Reopen", "Closed"));
@@ -286,14 +156,9 @@ internal class Section : IActionScoped
         var __count0 = this.__CountWaitlist0();
         return __count0 > 0L;
     }
-    private int __CountWaitlist0()
-    {
-        ActionScope.RequireCollection(this, "Waitlist", this.Waitlist.Count);
-        return this.Waitlist.Count;
-    }
+    private int __CountWaitlist0() => this.Waitlist.Count;
     internal DomainResult WhenEachEnrollmentRegistered()
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.SeatsTaken;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -305,7 +170,6 @@ internal class Section : IActionScoped
     }
     internal DomainResult WhenEachEnrollmentDropped()
     {
-        ActionScope.Touch(this);
         var __arithLeft0 = this.SeatsTaken;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -329,7 +193,6 @@ internal class Section : IActionScoped
         {
             return DomainResult.Success();
         }
-        ActionScope.Touch(this);
         var __arithLeft0 = this.OfferedSeats;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -358,34 +221,10 @@ internal class Section : IActionScoped
         {
             return DomainResult.Success();
         }
-        ActionScope.Touch(this);
         this.WaitCleared = 1L;
         return DomainResult.Success();
     }
     internal static DomainResult<Section> Create(long cap, Term offeringTerm, University.Course course, long? seatsTaken = default, University.Instructor? instructor = default, long? offeredSeats = default, long? waitCleared = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Section.__BodyOfCreate(cap, offeringTerm, course, seatsTaken, instructor, offeredSeats, waitCleared);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Section> __BodyOfCreate(long cap, Term offeringTerm, University.Course course, long? seatsTaken, University.Instructor? instructor, long? offeredSeats, long? waitCleared)
     {
         var __cap = cap;
         if (__cap < 1L)
@@ -410,30 +249,6 @@ internal class Section : IActionScoped
         var __offeredSeats = offeredSeats ?? 0L;
         var __waitCleared = waitCleared ?? 0L;
         var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, __offeredSeats, __waitCleared);
-        ActionScope.Create(__created, "Section");
         return DomainResult<Section>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __SectionSnapshotState(this.Cap, this.SeatsTaken, this.OfferingTerm, this.OfferedSeats, this.WaitCleared, this.Course, this.Instructor, this.CurrentStage, this._enrollments.Count, this._waitlist.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __SectionSnapshotState __state = (__SectionSnapshotState)state;
-        this.Cap = __state.Slot0;
-        this.SeatsTaken = __state.Slot1;
-        this.OfferingTerm = __state.Slot2;
-        this.OfferedSeats = __state.Slot3;
-        this.WaitCleared = __state.Slot4;
-        this.Course = __state.Slot5;
-        this.Instructor = __state.Slot6;
-        this.CurrentStage = __state.Slot7;
-        if (this._enrollments.Count > __state.Slot8)
-        {
-            this._enrollments.RemoveRange(__state.Slot8, this._enrollments.Count - __state.Slot8);
-        }
-        if (this._waitlist.Count > __state.Slot9)
-        {
-            this._waitlist.RemoveRange(__state.Slot9, this._waitlist.Count - __state.Slot9);
-        }
-    }
-    private sealed record __SectionSnapshotState(long Slot0, long Slot1, Term Slot2, long Slot3, long Slot4, University.Course Slot5, University.Instructor? Slot6, SectionStage Slot7, int Slot8, int Slot9);
-
 }

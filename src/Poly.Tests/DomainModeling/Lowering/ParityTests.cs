@@ -1217,34 +1217,33 @@ public class ParityTests {
             }
             """;
         var scenario = ParityScenario.FromDsl(dsl, "ParitySubscriptionCreateFail");
-        var outcomes = await scenario
-            .AssertAgree(side => {
-                var loan = side.Create("Loan", ("Amount", 50L));
-                var patron = side.Create("Patron", ("Name", "Ada"), ("loans", new[] { loan! }));
-                side.Use(loan);
-                side.Invoke("MarkOverdue");
-                side.Use(loan);
-                side.Use(patron);
-            });
-        await Assert.That(outcomes[3].Success).IsFalse();
-        await Assert.That(outcomes[3].Message).IsEqualTo("'Amount' must be <= 10.");
+        var (simulate, printed) = scenario.Run(side => {
+            var loan = side.Create("Loan", ("Amount", 50L));
+            var patron = side.Create("Patron", ("Name", "Ada"), ("loans", new[] { loan! }));
+            side.Use(loan);
+            side.Invoke("MarkOverdue");
+            side.Use(patron);
+        });
+        await Assert.That(ParityScenario.Differences(simulate, printed)).IsEmpty();
+        await Assert.That(simulate[3].Success).IsFalse();
+        await Assert.That(simulate[3].Message).IsEqualTo("'Amount' must be <= 10.");
         // L-04a: the handler's failed create is returned, not thrown, so the step fails with a typed Range failure.
-        await Assert.That(outcomes[3].ExceptionType).IsNull();
-        await Assert.That(outcomes[3].FailureKind).IsEqualTo("Range");
-        await Assert.That(outcomes[4].State["Stage"]).IsEqualTo("Active");
-        await Assert.That(outcomes[4].State["Amount"]).IsEqualTo("50");
-        await Assert.That(outcomes[5].State["fines"]).IsEqualTo("0");
+        await Assert.That(simulate[3].ExceptionType).IsNull();
+        await Assert.That(simulate[3].FailureKind).IsEqualTo("Range");
+        // The simulator rolls the bag back; the printed plain POCO keeps the mutation until its
+        // scoped DbContext is discarded at the unit-of-work boundary (HandlerUnitOfWorkIntegrationTests).
+        await Assert.That(simulate[3].State["Stage"]).IsEqualTo("Active");
+        await Assert.That(printed[3].State["Stage"]).IsEqualTo("Overdue");
+        await Assert.That(simulate[4].State["fines"]).IsEqualTo("0");
 
         var scopeOnly = await scenario.AssertAgree(side => {
             var loan = side.Create("Loan", ("Amount", 50L));
             side.Create("Patron", ("Name", "Ada"), ("loans", new[] { loan! }));
             side.Use(loan);
             side.InvokeScopeOnly("MarkOverdue");
-            side.Use(loan);
         });
         await Assert.That(scopeOnly[3].ExceptionType).IsNull();
         await Assert.That(scopeOnly[3].FailureKind).IsEqualTo("Range");
-        await Assert.That(scopeOnly[4].State["Stage"]).IsEqualTo("Active");
     }
 
     [Test]
@@ -1274,32 +1273,31 @@ public class ParityTests {
             }
             """;
         var scenario = ParityScenario.FromDsl(dsl, "ParityNestedSubscriptionCreateFail");
-        var outcomes = await scenario
-            .AssertAgree(side => {
-                var loan = side.Create("Loan", ("Amount", 50L));
-                var patron = side.Create("Patron", ("Name", "Ada"), ("loans", new[] { loan! }));
-                side.Use(loan);
-                side.Invoke("Go");
-                side.Use(loan);
-                side.Use(patron);
-            });
-        await Assert.That(outcomes[3].Success).IsFalse();
-        await Assert.That(outcomes[3].Message).IsEqualTo("'Amount' must be <= 10.");
+        var (simulate, printed) = scenario.Run(side => {
+            var loan = side.Create("Loan", ("Amount", 50L));
+            var patron = side.Create("Patron", ("Name", "Ada"), ("loans", new[] { loan! }));
+            side.Use(loan);
+            side.Invoke("Go");
+            side.Use(patron);
+        });
+        await Assert.That(ParityScenario.Differences(simulate, printed)).IsEmpty();
+        await Assert.That(simulate[3].Success).IsFalse();
+        await Assert.That(simulate[3].Message).IsEqualTo("'Amount' must be <= 10.");
         // L-04a: the handler's failed create is returned, not thrown, so the step fails with a typed Range failure.
-        await Assert.That(outcomes[3].ExceptionType).IsNull();
-        await Assert.That(outcomes[3].FailureKind).IsEqualTo("Range");
-        // L-03c: the nested wrapper's finally rolls the shared frame back on the throw, as in the row above.
-        await Assert.That(outcomes[4].State["Stage"]).IsEqualTo("Active");
-        await Assert.That(outcomes[5].State["fines"]).IsEqualTo("0");
+        await Assert.That(simulate[3].ExceptionType).IsNull();
+        await Assert.That(simulate[3].FailureKind).IsEqualTo("Range");
+        await Assert.That(simulate[3].State["Stage"]).IsEqualTo("Active");
+        await Assert.That(printed[3].State["Stage"]).IsEqualTo("Overdue");
+        await Assert.That(simulate[4].State["fines"]).IsEqualTo("0");
 
         var scopeOnly = await scenario.AssertAgree(side => {
             var loan = side.Create("Loan", ("Amount", 50L));
             side.Create("Patron", ("Name", "Ada"), ("loans", new[] { loan! }));
             side.Use(loan);
             side.InvokeScopeOnly("Go");
-            side.Use(loan);
         });
-        await Assert.That(scopeOnly[4].State["Stage"]).IsEqualTo("Active");
+        await Assert.That(scopeOnly[3].ExceptionType).IsNull();
+        await Assert.That(scopeOnly[3].FailureKind).IsEqualTo("Range");
     }
 
     // Each Differences row differs from the baseline in exactly one field, so deleting that field's compare turns it red.

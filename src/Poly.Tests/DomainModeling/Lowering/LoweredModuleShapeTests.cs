@@ -24,9 +24,9 @@ public class LoweredModuleShapeTests {
 
     private static IEnumerable<(string Source, List<TypeDefinitionNode> Types)> Corpus() {
         foreach (var domain in GoldenDomains.Lowerable.OrderBy(d => d.Path, StringComparer.Ordinal))
-            yield return (domain.Path, ActionScopeTouchShapeTests.Lower(File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, domain.Path))).ToList());
+            yield return (domain.Path, LoweredModuleTestHelpers.Lower(File.ReadAllText(Path.Combine(GoldenDomains.RepoRoot, domain.Path))).ToList());
         foreach (var (name, dsl) in InitialEntryFailureTests.EntryForms.OrderBy(f => f.Key, StringComparer.Ordinal))
-            yield return ($"entry form {name}", ActionScopeTouchShapeTests.Lower(dsl).ToList());
+            yield return ($"entry form {name}", LoweredModuleTestHelpers.Lower(dsl).ToList());
     }
 
     /// <summary>Every shape problem in <paramref name="types"/>, as <c>Type.Member: what</c>.</summary>
@@ -36,7 +36,7 @@ public class LoweredModuleShapeTests {
             foreach (var constructor in type.Constructors ?? []) {
                 if (constructor.Body is null)
                     continue;
-                foreach (var node in ActionScopeTouchShapeTests.PreOrder(constructor.Body)) {
+                foreach (var node in LoweredModuleTestHelpers.PreOrder(constructor.Body)) {
                     if (node is Return { Value: not null })
                         problems.Add($"{type.Name}.ctor: returns a value");
                     else if (node is ThrowStatement)
@@ -48,7 +48,7 @@ public class LoweredModuleShapeTests {
             foreach (var method in type.Methods ?? []) {
                 if (method.Body is null || !IsVoid(method))
                     continue;
-                if (ActionScopeTouchShapeTests.PreOrder(method.Body).Any(n => n is Return { Value: not null }))
+                if (LoweredModuleTestHelpers.PreOrder(method.Body).Any(n => n is Return { Value: not null }))
                     problems.Add($"{type.Name}.{method.Name}: a void method returns a value");
             }
         }
@@ -70,13 +70,13 @@ public class LoweredModuleShapeTests {
     public async Task LoweredModule_CorpusHoldsTheEntryMethodItsCallAndThePropagation() {
         var types = Corpus().SelectMany(c => c.Types).ToList();
         var entryMethods = types.SelectMany(t => t.Methods ?? []).Where(m => m.Name == "__EnterInitialStage").ToList();
-        var creates = types.SelectMany(t => t.Methods ?? []).Where(m => m.Name == "__BodyOfCreate" && m.IsStatic && m.Body is not null).ToList();
-        var callsEntry = creates.Count(m => ActionScopeTouchShapeTests.PreOrder(m.Body!).Any(n =>
+        var creates = types.SelectMany(t => t.Methods ?? []).Where(m => m.Name == "Create" && m.IsStatic && m.Body is not null).ToList();
+        var callsEntry = creates.Count(m => LoweredModuleTestHelpers.PreOrder(m.Body!).Any(n =>
             n is Invoke { Delegate: Member { MemberName: "__EnterInitialStage" } }));
-        var propagates = creates.Count(m => ActionScopeTouchShapeTests.PreOrder(m.Body!).Any(n =>
+        var propagates = creates.Count(m => LoweredModuleTestHelpers.PreOrder(m.Body!).Any(n =>
             n is NullForgiving { Operand: Member { MemberName: "Error" } }));
         var assigningCtors = types.SelectMany(t => t.Constructors ?? []).Count(c => c.Body is not null
-            && ActionScopeTouchShapeTests.PreOrder(c.Body).Any(n => n is Assignment));
+            && LoweredModuleTestHelpers.PreOrder(c.Body).Any(n => n is Assignment));
 
         await Assert.That(entryMethods.Count).IsGreaterThan(0);
         await Assert.That(entryMethods.All(m => m.ReturnType is NamedTypeReference { TypeName: "DomainResult" })).IsTrue();

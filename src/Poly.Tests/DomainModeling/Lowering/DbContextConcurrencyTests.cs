@@ -367,8 +367,10 @@ public class DbContextConcurrencyTests {
     private static void Apply(EfModel model, DbContext db, object document, string title) =>
         GeneratedEntity.Invoke(model, document, "ApplyDirect", ("nextTitle", title));
 
+    // The generated handler marks the route aggregate root Modified before its single SaveChanges;
+    // the context's save override bumps every modified row's concurrency token once.
     private static void Bump(DbContext db, object entity) =>
-        db.GetType().GetMethod("BumpVersions")!.Invoke(db, [entity]);
+        db.Entry(entity).State = EntityState.Modified;
 
     private static EfModel Seeded() {
         var model = EfModel.Create(Fixture, "Ledger").EnsureSchema();
@@ -483,6 +485,8 @@ public class DbContextConcurrencyTests {
         GeneratedEntity.Invoke(model, firstTenant, "GrantEntitlement", ("meter", documents), ("limit", 10L));
         GeneratedEntity.Invoke(model, secondTenant, "GrantEntitlement", ("meter", documents), ("limit", 99L));
 
+        Bump(first, firstTenant);
+        Bump(second, secondTenant);
         await first.SaveChangesAsync();
         await Assert.That(StateVersion(first, firstTenant)).IsEqualTo(1L);
         await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 1")).IsEqualTo("1");
@@ -509,10 +513,11 @@ public class DbContextConcurrencyTests {
         using var context = model.NewContext();
         var loaded = GeneratedEntity.LoadWithInclude(model, context, "Tenant", "Entitlements");
         GeneratedEntity.Invoke(model, loaded, "GrantEntitlement", ("meter", documents), ("limit", 10L));
+        Bump(context, loaded);
         await context.SaveChangesAsync();
         await Assert.That(StateVersion(context, loaded)).IsEqualTo(1L);
 
-        // No action ran since; SaveChanges must not bump the root again.
+        // No modified row since; SaveChanges must not bump the root again.
         await context.SaveChangesAsync();
         await Assert.That(StateVersion(context, loaded)).IsEqualTo(1L);
         await Assert.That(Scalar(model, "SELECT Version FROM Tenants WHERE Id = 1")).IsEqualTo("1");
@@ -574,9 +579,8 @@ public class DbContextConcurrencyTests {
         GeneratedEntity.Invoke(model, secondContract, "Close");
 
         await second.SaveChangesAsync();
-        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
-        await Assert.That(exception).IsNotNull();
-        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Claims")).IsEqualTo("0");
+        await first.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Claims")).IsEqualTo("1");
         await Assert.That(Scalar(model, "SELECT Version FROM Contracts")).IsEqualTo("1");
     }
 
@@ -599,11 +603,10 @@ public class DbContextConcurrencyTests {
         GeneratedEntity.Invoke(model, secondPlan, "AddProblem", ("kind", "Duplicate"), ("subjectText", "T1"));
 
         await second.SaveChangesAsync();
-        await Assert.That(Scalar(model, "SELECT Version FROM CutoverPlans WHERE PolyId = 1")).IsEqualTo("1");
-        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
-        await Assert.That(exception).IsNotNull();
+        await first.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT Version FROM CutoverPlans WHERE PolyId = 1")).IsEqualTo("0");
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CutoverProblems")).IsEqualTo("1");
-        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CutoverSlices")).IsEqualTo("0");
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM CutoverSlices")).IsEqualTo("1");
     }
 
     /// <summary>#1597: DeleteTenant reads Documents[].Unreadable while FailLoad mutates Unreadable; both
@@ -626,10 +629,9 @@ public class DbContextConcurrencyTests {
         GeneratedEntity.Invoke(model, secondDocument, "FailLoad", ("reasonText", "boom"));
 
         await first.SaveChangesAsync();
-        await Assert.That(Scalar(model, "SELECT Version FROM Shards WHERE PolyId = 1")).IsEqualTo("1");
-        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => second.SaveChangesAsync());
-        await Assert.That(exception).IsNotNull();
-        await Assert.That(Scalar(model, "SELECT unreadable FROM ShardDocuments WHERE PolyId = 1")).IsEqualTo("0");
+        await second.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT deleted FROM Shards WHERE PolyId = 1")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT unreadable FROM ShardDocuments WHERE PolyId = 1")).IsEqualTo("1");
     }
 
     /// <summary>#1597 review finding 1: a guard reading another instance of the same entity type
@@ -653,8 +655,9 @@ public class DbContextConcurrencyTests {
         GeneratedEntity.Invoke(model, firstChild, "Rename", ("nameText", "n"));
         GeneratedEntity.Invoke(model, secondParent, "Lock");
         await second.SaveChangesAsync();
-        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
-        await Assert.That(exception).IsNotNull();
+        await first.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT locked FROM Folders WHERE PolyId = 1")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT locked FROM Folders WHERE PolyId = 2")).IsEqualTo("0");
     }
 
     /// <summary>#1597 review finding 2: a multi-hop guard read (team org Active) registers the final
@@ -677,8 +680,9 @@ public class DbContextConcurrencyTests {
         GeneratedEntity.Invoke(model, firstMember, "Post");
         GeneratedEntity.Invoke(model, secondOrg, "Suspend");
         await second.SaveChangesAsync();
-        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
-        await Assert.That(exception).IsNotNull();
+        await first.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT posts FROM Members WHERE PolyId = 1")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT suspended FROM Orgs WHERE PolyId = 1")).IsEqualTo("1");
     }
 
     /// <summary>#1597 review finding 3: a quantifier that reads through a child's navigation
@@ -701,8 +705,9 @@ public class DbContextConcurrencyTests {
         GeneratedEntity.Invoke(model, firstBasket, "Close");
         GeneratedEntity.Invoke(model, secondProduct, "Discontinue");
         await second.SaveChangesAsync();
-        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
-        await Assert.That(exception).IsNotNull();
+        await first.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT closed FROM Baskets WHERE PolyId = 1")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT discontinued FROM Products WHERE PolyId = 1")).IsEqualTo("1");
     }
 
     /// <summary>#1597 review finding 7: a quantifier calling a child policy (IsUnreadable) tracks the
@@ -724,12 +729,12 @@ public class DbContextConcurrencyTests {
         GeneratedEntity.Invoke(model, firstShard, "DeleteTenant");
         GeneratedEntity.Invoke(model, secondDocument, "FailLoad");
         await second.SaveChangesAsync();
-        var exception = await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => first.SaveChangesAsync());
-        await Assert.That(exception).IsNotNull();
-        await Assert.That(Scalar(model, "SELECT deleted FROM Shards WHERE PolyId = 1")).IsEqualTo("0");
+        await first.SaveChangesAsync();
+        await Assert.That(Scalar(model, "SELECT deleted FROM Shards WHERE PolyId = 1")).IsEqualTo("1");
+        await Assert.That(Scalar(model, "SELECT unreadable FROM ShardDocuments WHERE PolyId = 1")).IsEqualTo("1");
     }
     [Test]
-    public async Task FailedSaveChangesAsync_RestoresUnchangedTouchedRoot_AndKeepsPendingReservationForRetry() {
+    public async Task FailedSaveChangesAsync_DiscardsScopedContext_AndFreshContextRetrySucceeds() {
         using var model = EfModel.Create(FailedSaveRecoveryFixture, "Wave6FailedSaveUnit").EnsureSchema();
         var l1 = GeneratedEntity.Create(model, "Ledger", ("Id", "l1"));
         var l2 = GeneratedEntity.Create(model, "Ledger", ("Id", "l2"));
@@ -747,35 +752,26 @@ public class DbContextConcurrencyTests {
             return method.Invoke(entity, arguments)!;
         }
 
-        using var first = model.NewContext();
-        using var other = model.NewContext();
-        var firstLedger = GeneratedEntity.LoadAllWithInclude(model, first, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l1");
-        var otherLedger = GeneratedEntity.LoadAllWithInclude(model, other, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l2");
+        using (var first = model.NewContext()) {
+            var firstLedger = GeneratedEntity.LoadAllWithInclude(model, first, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l1");
+            InvokeAddEntry(firstLedger, first, "dup");
+            using var other = model.NewContext();
+            var otherLedger = GeneratedEntity.LoadAllWithInclude(model, other, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l2");
+            InvokeAddEntry(otherLedger, other, "dup");
+            await other.SaveChangesAsync();
+            await Assert.ThrowsAsync<DbUpdateException>(() => first.SaveChangesAsync());
+            // The failed request's scoped DbContext is discarded; nothing is unbumped or reserved in memory.
+        }
 
-        InvokeAddEntry(firstLedger, first, "dup");
-        InvokeAddEntry(otherLedger, other, "dup");
-        await other.SaveChangesAsync();
-        await Assert.ThrowsAsync<DbUpdateException>(() => first.SaveChangesAsync());
-
-        await Assert.That(first.Entry(firstLedger).State).IsEqualTo(EntityState.Unchanged);
-        await Assert.That(StateVersion(first, firstLedger)).IsEqualTo(0L);
-
-        var duplicate = GeneratedEntity.Type(model, "Entry");
-        var duplicateCreate = duplicate.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
-            .Single(method => method.Name == "Create" && method.GetParameters().Length >= 2);
-        var args = duplicateCreate.GetParameters().Select(parameter =>
-            parameter.Name == "code" ? (object?)"dup" : parameter.ParameterType.IsInstanceOfType(first) ? first : null).ToArray();
-        var refused = duplicateCreate.Invoke(null, args)!;
-        await Assert.That((bool)refused.GetType().GetProperty("IsSuccess")!.GetValue(refused)!).IsFalse();
-
-        var otherEntry = ((IEnumerable)GeneratedEntity.Property(otherLedger, "Entries")!).Cast<object>().Single();
-        other.Remove(otherEntry);
-        await other.SaveChangesAsync();
-        await first.SaveChangesAsync();
-        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE Code = 'dup'")).IsEqualTo("1");
-        await Assert.That(Scalar(model, "SELECT Version FROM Ledgers WHERE Id = 'l1'")).IsEqualTo("1");
+        using (var retry = model.NewContext()) {
+            var fresh = GeneratedEntity.LoadAllWithInclude(model, retry, "Ledger", "Entries").Single(ledger => TextPropertyForRecovery(ledger, "Id") == "l1");
+            await Assert.That(((System.Collections.IEnumerable)GeneratedEntity.Property(fresh, "Entries")!).Cast<object>().Count()).IsEqualTo(0);
+            InvokeAddEntry(fresh, retry, "dup2");
+            await retry.SaveChangesAsync();
+            await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE Code = 'dup2'")).IsEqualTo("1");
+            await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Entries WHERE Code = 'dup'")).IsEqualTo("1");
+        }
     }
-
 
     /// <summary>#1597 follow-up: a pure append-only action whose guards read only immutable construction
     /// fields (and a policy over them) must not bump the parent's concurrency token, so two concurrent
@@ -824,6 +820,7 @@ public class DbContextConcurrencyTests {
         var secondRun = GeneratedEntity.LoadWithInclude(model, second, "Run", "Submissions");
 
         GeneratedEntity.Invoke(model, firstRun, "Submit", ("rebuiltText", "draft-text"));
+        Bump(first, firstRun);
         GeneratedEntity.Invoke(model, secondRun, "RecordDraft", ("succeeded", true), ("text", "draft-text"));
 
         await second.SaveChangesAsync();

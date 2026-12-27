@@ -205,14 +205,12 @@ internal static class ConstraintCompilation {
     /// </summary>
     private static IEnumerable<string> CreateAnchor(IReadOnlyList<MethodDefinitionNode> methods) {
         var body = DomainModuleLowering.ActionBodyPrefix + "Create";
-        var actionStateBody = DomainModuleLowering.ActionBodyPrefix
-            + DomainModuleLowering.ActionStateCreateMethodName;
-        if (methods.Any(m => string.Equals(m.Name, actionStateBody, StringComparison.Ordinal)))
-            yield return actionStateBody;
         if (methods.Any(m => string.Equals(m.Name, body, StringComparison.Ordinal)))
             yield return body;
         else if (methods.Any(m => string.Equals(m.Name, "Create", StringComparison.Ordinal)))
             yield return "Create";
+        if (methods.Any(m => string.Equals(m.Name, DomainModuleLowering.ActionStateCreateMethodName, StringComparison.Ordinal)))
+            yield return DomainModuleLowering.ActionStateCreateMethodName;
     }
 
     private static void ValidateParameters(

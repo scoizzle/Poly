@@ -11,7 +11,7 @@ public enum StockItemStage
     Active = 0
 }
 
-public class StockItem : IActionScoped
+public class StockItem
 {
     private StockItem(string sku, decimal unitPrice, long available, long reserved, long reorderPoint)
     {
@@ -30,31 +30,6 @@ public class StockItem : IActionScoped
     public StockItemStage CurrentStage { get; private set; }
     internal DomainResult Reserve(long quantity)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfReserve(quantity);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfReserve(long quantity)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StockItemStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reserve' requires stage 'Active' on entity 'StockItem'.", "StockItem.Reserve", "Active"));
@@ -104,31 +79,6 @@ public class StockItem : IActionScoped
     }
     internal DomainResult Release(long quantity)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfRelease(quantity);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfRelease(long quantity)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StockItemStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Release' requires stage 'Active' on entity 'StockItem'.", "StockItem.Release", "Active"));
@@ -178,31 +128,6 @@ public class StockItem : IActionScoped
     }
     internal DomainResult Withdraw(long quantity)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfWithdraw(quantity);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfWithdraw(long quantity)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != StockItemStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Withdraw' requires stage 'Active' on entity 'StockItem'.", "StockItem.Withdraw", "Active"));
@@ -248,29 +173,6 @@ public class StockItem : IActionScoped
     public bool ReservedInRange() => this.Reserved >= 0L && this.Reserved <= 1000000L;
     public static DomainResult<StockItem> Create(string sku, decimal unitPrice, long available, long? reserved = default, long? reorderPoint = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = StockItem.__BodyOfCreate(sku, unitPrice, available, reserved, reorderPoint);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<StockItem> __BodyOfCreate(string sku, decimal unitPrice, long available, long? reserved, long? reorderPoint)
-    {
         if (sku == null)
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Required("'Sku' is required.", "StockItem.Sku"));
@@ -309,7 +211,6 @@ public class StockItem : IActionScoped
             return DomainResult<StockItem>.Failure(DomainFailure.Range("'ReorderPoint' must be <= 1000000.", "StockItem.ReorderPoint"));
         }
         var __created = new StockItem(__sku, __unitPrice, __available, __reserved, __reorderPoint);
-        ActionScope.Create(__created, "StockItem");
         if (__created.CurrentStage == StockItemStage.Active)
         {
             {
@@ -327,17 +228,4 @@ public class StockItem : IActionScoped
         }
         return DomainResult<StockItem>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __StockItemSnapshotState(this.Sku, this.UnitPrice, this.Available, this.Reserved, this.ReorderPoint, this.CurrentStage);
-    void IActionScoped.__Restore(object state)
-    {
-        __StockItemSnapshotState __state = (__StockItemSnapshotState)state;
-        this.Sku = __state.Slot0;
-        this.UnitPrice = __state.Slot1;
-        this.Available = __state.Slot2;
-        this.Reserved = __state.Slot3;
-        this.ReorderPoint = __state.Slot4;
-        this.CurrentStage = __state.Slot5;
-    }
-    private sealed record __StockItemSnapshotState(string Slot0, decimal Slot1, long Slot2, long Slot3, long Slot4, StockItemStage Slot5);
-
 }

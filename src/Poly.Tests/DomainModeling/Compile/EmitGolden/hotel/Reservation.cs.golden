@@ -17,7 +17,7 @@ internal enum ReservationStage
     NoShow = 5
 }
 
-internal class Reservation : IActionScoped
+internal class Reservation
 {
     private int _notifyDepth;
     private Reservation() { }
@@ -46,31 +46,7 @@ internal class Reservation : IActionScoped
     public ReservationStage CurrentStage { get; private set; }
     internal DomainResult<Hotel.Folio> CreateFolio(decimal? balance = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateFolio(balance);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<Hotel.Folio> __BodyOfCreateFolio(decimal? balance)
-    {
-        var __folioResult = Hotel.Folio.__BodyOfCreate(this, balance);
+        var __folioResult = Hotel.Folio.Create(this, balance);
         if (!__folioResult.IsSuccess)
         {
             return DomainResult<Hotel.Folio>.Failure(__folioResult.Error!);
@@ -81,46 +57,18 @@ internal class Reservation : IActionScoped
     }
     internal void AttachFolio(Hotel.Folio child)
     {
-        ActionScope.Touch(this);
         this.Folio = child;
     }
     internal void AttachGuest(Hotel.Guest child)
     {
-        ActionScope.Touch(this);
         this.Guest = child;
     }
     internal void AttachRoom(Hotel.Room child)
     {
-        ActionScope.Touch(this);
         this.Room = child;
     }
     internal DomainResult Confirm()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfConfirm();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfConfirm()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.Requested)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Confirm' requires stage 'Requested' on entity 'Reservation'.", "Reservation.Confirm", "Requested"));
@@ -142,31 +90,6 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult Cancel()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCancel();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCancel()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage == ReservationStage.Requested || this.CurrentStage == ReservationStage.Confirmed)
         {
             this.CurrentStage = ReservationStage.Cancelled;
@@ -181,31 +104,6 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult CheckIn()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCheckIn();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCheckIn()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CheckIn' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.CheckIn", "Confirmed"));
@@ -235,31 +133,6 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult MarkNoShow()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfMarkNoShow();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfMarkNoShow()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.Confirmed)
         {
             return DomainResult.Failure(DomainFailure.Stage("'MarkNoShow' requires stage 'Confirmed' on entity 'Reservation'.", "Reservation.MarkNoShow", "Confirmed"));
@@ -274,31 +147,6 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult PostStayCharge()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfPostStayCharge();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfPostStayCharge()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.InHouse)
         {
             return DomainResult.Failure(DomainFailure.Stage("'PostStayCharge' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.PostStayCharge", "InHouse"));
@@ -322,31 +170,6 @@ internal class Reservation : IActionScoped
     }
     internal DomainResult CheckOut()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCheckOut();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfCheckOut()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != ReservationStage.InHouse)
         {
             return DomainResult.Failure(DomainFailure.Stage("'CheckOut' requires stage 'InHouse' on entity 'Reservation'.", "Reservation.CheckOut", "InHouse"));
@@ -373,19 +196,8 @@ internal class Reservation : IActionScoped
     }
     public bool DatesValid() => this.CheckOutDate > this.CheckInDate;
     public bool PartyFits() => this.PartySize <= this.MaxOccupancy;
-    public bool RoomReady()
-    {
-        ActionScope.RequireVersion(this.Room);
-        return !this.Room.Occupied && !this.Room.Dirty && !this.Room.Offline;
-    }
-    public bool BillSettled()
-    {
-        if (this.Folio != null)
-        {
-            ActionScope.RequireVersion(this.Folio);
-        }
-        return this.Folio != null && this.Folio.Balance == 0L;
-    }
+    public bool RoomReady() => !this.Room.Occupied && !this.Room.Dirty && !this.Room.Offline;
+    public bool BillSettled() => this.Folio != null && this.Folio.Balance == 0L;
     public bool HasFolio() => this.Folio != null;
     internal DomainResult NotifyInHouseSubscribers()
     {
@@ -482,29 +294,6 @@ internal class Reservation : IActionScoped
     }
     internal static DomainResult<Reservation> Create(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Guest guest, Hotel.Room room, Hotel.Folio? folio = default)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Reservation.__BodyOfCreate(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, guest, room, folio);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Reservation> __BodyOfCreate(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Guest guest, Hotel.Room room, Hotel.Folio? folio)
-    {
         var __partySize = partySize;
         if (__partySize < 1L)
         {
@@ -554,7 +343,6 @@ internal class Reservation : IActionScoped
         }
         var __room = room;
         var __created = new Reservation(__partySize, __nights, __nightlyRate, __maxOccupancy, __checkInDate, __checkOutDate, folio, __guest, __room);
-        ActionScope.Create(__created, "Reservation");
         if (folio != null)
         {
             folio.AttachReservation(__created);
@@ -576,22 +364,4 @@ internal class Reservation : IActionScoped
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __ReservationSnapshotState(this.PartySize, this.Nights, this.NightlyRate, this.MaxOccupancy, this.CheckInDate, this.CheckOutDate, this.Folio, this.Guest, this.Room, this.CurrentStage, this._notifyDepth);
-    void IActionScoped.__Restore(object state)
-    {
-        __ReservationSnapshotState __state = (__ReservationSnapshotState)state;
-        this.PartySize = __state.Slot0;
-        this.Nights = __state.Slot1;
-        this.NightlyRate = __state.Slot2;
-        this.MaxOccupancy = __state.Slot3;
-        this.CheckInDate = __state.Slot4;
-        this.CheckOutDate = __state.Slot5;
-        this.Folio = __state.Slot6;
-        this.Guest = __state.Slot7;
-        this.Room = __state.Slot8;
-        this.CurrentStage = __state.Slot9;
-        this._notifyDepth = __state.Slot10;
-    }
-    private sealed record __ReservationSnapshotState(long Slot0, long Slot1, decimal Slot2, long Slot3, DateOnly Slot4, DateOnly Slot5, Hotel.Folio? Slot6, Hotel.Guest Slot7, Hotel.Room Slot8, ReservationStage Slot9, int Slot10);
-
 }

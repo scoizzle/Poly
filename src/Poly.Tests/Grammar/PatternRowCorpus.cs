@@ -83,6 +83,12 @@ internal static class PatternRowCorpus {
         ("catch-filter-no-var", "try { throw null; } catch (System.Exception) when (true) { }"),
         ("catch-when-without-decl", "try { throw null; } catch when (true) { }"),
         ("records", "record R<T>(T Value) : Base { long X() { return 1; } } record S<T>(T V) : Base;"),
+        ("explicit-interface-and-nested-record", """
+            class Host : IFoo {
+                long IFoo.Value() { return 1; }
+                private sealed record State(long Value);
+            }
+            """),
         ("generic-interface-with-base", "interface IBox<T> : IShape { }"),
         ("async-ident-lambda", "Func<Task, Task> f = async t => await t;"),
         ("async-block-ident-lambda", "Func<Task, Task> f = async t => { await t; };"),

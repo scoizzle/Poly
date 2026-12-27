@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Library;
 
-internal class Book : IActionScoped
+internal class Book
 {
     private Book() { }
     private Book(string title, string isbn, long copies)
@@ -19,29 +19,6 @@ internal class Book : IActionScoped
     public string Isbn { get; private set; } = default!;
     public long Copies { get; private set; }
     internal static DomainResult<Book> Create(string title, string isbn, IStoragePort db, long? copies = default)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Book.__BodyOfCreate(title, isbn, copies, db);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Book> __BodyOfCreate(string title, string isbn, long? copies, IStoragePort db)
     {
         if (title == null)
         {
@@ -67,19 +44,8 @@ internal class Book : IActionScoped
             return DomainResult<Book>.Failure(DomainFailure.Unique("Unique constraint violated: 'Isbn' value is already used on another 'Book'.", "Book.Isbn"));
         }
         var __created = new Book(__title, __isbn, __copies);
-        ActionScope.Create(__created, "Book");
-        ActionScope.Record(db, "Library.Book", "Isbn", __isbn);
+        db.Record("Library.Book", "Isbn", __isbn);
         return DomainResult<Book>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __BookSnapshotState(this.Title, this.Isbn, this.Copies);
-    void IActionScoped.__Restore(object state)
-    {
-        __BookSnapshotState __state = (__BookSnapshotState)state;
-        this.Title = __state.Slot0;
-        this.Isbn = __state.Slot1;
-        this.Copies = __state.Slot2;
-    }
-    public static bool ExistsWithIsbn(IStoragePort db, string isbn) => ActionScope.Exists(db, "Library.Book", "Isbn", isbn);
-    private sealed record __BookSnapshotState(string Slot0, string Slot1, long Slot2);
-
+    public static bool ExistsWithIsbn(IStoragePort db, string isbn) => db.Exists("Library.Book", "Isbn", isbn);
 }

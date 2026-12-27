@@ -157,16 +157,11 @@ public class ModuleTraceTests {
 
         await Assert.That(invoked.Succeeded).IsTrue();
         var invokeVm = capture.Activities.Single().Children.Single(child => child.Name == "vm.run");
-        var body = invokeVm.Children.Single(child => Equals(child.Tag("method"), "__BodyOfRelabel"));
-        var code = body.Tag("arg.code");
-        await Assert.That(code).IsNotNull().Because(capture.Dump());
         var rootStatements = invokeVm.Events.Where(evt => evt.Name == "statement").ToList();
         await Assert.That(rootStatements).IsNotEmpty();
+        var code = rootStatements.Select(evt => evt.Tag("local.code")).FirstOrDefault(tag => tag is not null);
+        await Assert.That(code).IsNotNull().Because(capture.Dump());
         await Assert.That(rootStatements.All(evt => Equals(evt.Tag("local.code"), code))).IsTrue()
-            .Because(capture.Dump());
-        var bodyStatements = body.Events.Where(evt => evt.Name == "statement").ToList();
-        await Assert.That(bodyStatements).IsNotEmpty();
-        await Assert.That(bodyStatements.All(evt => Equals(evt.Tag("local.code"), code))).IsTrue()
             .Because(capture.Dump());
     }
 
@@ -354,10 +349,8 @@ public class ModuleTraceTests {
         var failureEvent = capture.All.SelectMany(activity => activity.Events)
             .Single(evt => evt.Name == "failure");
         await Assert.That(failureEvent.Tag("failure.message")?.ToString()).Contains(secret);
-        await Assert.That(capture.All.Any(activity =>
-            Equals(activity.Tag("method"), "__BodyOfStore")
-            && Equals(activity.Tag("arg.n"), valueSentinel))).IsTrue().Because(capture.Dump());
-        await Assert.That(StatementEvents(capture).Any(evt => Equals(evt.Tag("local.n"), valueSentinel))).IsTrue()
-            .Because(capture.Dump());
+        await Assert.That(StatementEvents(capture).Any(evt =>
+            Equals(evt.Tag("element.path"), "Record.Store")
+            && Equals(evt.Tag("local.n"), valueSentinel))).IsTrue().Because(capture.Dump());
     }
 }

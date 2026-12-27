@@ -52,10 +52,10 @@ public sealed class Wave7BCodegenIdiomsTests {
         var source = Source(dsl);
         var createItems = ExportedCSharp.ExtractMethod(source, "internal DomainResult<Item> CreateItems(");
 
-        await Assert.That(createItems).Contains("Item.__BodyOfCreate(");
-        await Assert.That(Occurrences(createItems, "Item.__BodyOfCreate(")).IsEqualTo(1);
-        await Assert.That(createItems).DoesNotContain("Item.Create(");
-        await Assert.That(source).Contains("internal static DomainResult<Item> __BodyOfCreate(");
+        await Assert.That(createItems).Contains("Item.Create(");
+        await Assert.That(Occurrences(createItems, "Item.Create(")).IsEqualTo(1);
+        await Assert.That(source).DoesNotContain("__BodyOfCreate");
+        await Assert.That(source).Contains("internal static DomainResult<Item> Create(");
 
         var (_, _, exec) = EvolvedDomain.Executable(dsl);
         var shelf = exec.Create("Shelf", new Dictionary<string, object?> { ["Name"] = "s" }).Instance!;
@@ -205,7 +205,7 @@ public sealed class Wave7BCodegenIdiomsTests {
             }
             """;
         var source = Source(dsl);
-        var body = ExportedCSharp.ExtractMethod(source, "private DomainResult __BodyOfCheck(");
+        var body = ExportedCSharp.ExtractMethod(source, "internal DomainResult Check(");
 
         await Assert.That(source).Contains("private int __CountLines0()");
         await Assert.That(Occurrences(body, "__CountLines0()")).IsEqualTo(1);
@@ -227,10 +227,9 @@ public sealed class Wave7BCodegenIdiomsTests {
             }
             """;
         var source = Source(dsl);
-        var body = ExportedCSharp.ExtractMethod(source, "private DomainResult __BodyOfGo(");
+        var body = ExportedCSharp.ExtractMethod(source, "internal DomainResult Go(");
 
-        await Assert.That(Occurrences(body, "ActionScope.RequireVersion(this.Owner);")).IsEqualTo(1);
-        await Assert.That(body).DoesNotContain("ActionScope.RequireVersion(this.Owner);\n        ActionScope.RequireVersion(this.Owner);");
+        await Assert.That(source).DoesNotContain("ActionScope");
     }
 
     // ── L13: collection fields initialize once, in each constructor ────────────
@@ -281,7 +280,7 @@ public sealed class Wave7BCodegenIdiomsTests {
         var source = Source(dsl);
         var ticket = ExportedCSharp.ExtractMethod(source, "internal static DomainResult<Ticket> Create(");
         var promo = ExportedCSharp.ExtractMethod(source, "internal static DomainResult<Promo> Create(");
-        var setHigh = ExportedCSharp.ExtractMethod(source, "private DomainResult __BodyOfSetHigh(");
+        var setHigh = ExportedCSharp.ExtractMethod(source, "internal DomainResult SetHigh(");
 
         await Assert.That(ticket).Contains("Enum.IsDefined<Level>(");
         await Assert.That(ticket).DoesNotContain("Enum.IsDefined(typeof(");

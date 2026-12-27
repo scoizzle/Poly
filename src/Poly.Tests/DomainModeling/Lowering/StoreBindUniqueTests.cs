@@ -85,7 +85,7 @@ public class StoreBindUniqueTests {
         await Assert.That(cs).DoesNotContain("public DomainResult EnsureUnique");
         await Assert.That(cs).Contains("private DomainResult EnsureUnique(string propertyName");
         await Assert.That(cs).Contains("ExistsWithPlate(");
-        await Assert.That(cs).Contains("ActionScope.Exists(db, \"Parking.Permit\", \"Plate\", plate)");
+        await Assert.That(cs).Contains("db.Exists(\"Parking.Permit\", \"Plate\", plate)");
     }
 
     [Test]

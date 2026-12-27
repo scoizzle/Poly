@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class QuoteLine : IActionScoped
+internal class QuoteLine
 {
     private QuoteLine() { }
     private QuoteLine(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
@@ -22,38 +22,13 @@ internal class QuoteLine : IActionScoped
     public Crm.Quote Quote { get; private set; } = null!;
     internal void AttachProduct(Crm.Product child)
     {
-        ActionScope.Touch(this);
         this.Product = child;
     }
     internal void AttachQuote(Crm.Quote child)
     {
-        ActionScope.Touch(this);
         this.Quote = child;
     }
     internal static DomainResult<QuoteLine> Create(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = QuoteLine.__BodyOfCreate(qty, unitPrice, product, quote);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<QuoteLine> __BodyOfCreate(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
     {
         var __qty = qty;
         if (__qty < 1L)
@@ -84,19 +59,7 @@ internal class QuoteLine : IActionScoped
         }
         var __quote = quote;
         var __created = new QuoteLine(__qty, __unitPrice, __product, __quote);
-        ActionScope.Create(__created, "QuoteLine");
         quote.AttachLines(__created);
         return DomainResult<QuoteLine>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __QuoteLineSnapshotState(this.Qty, this.UnitPrice, this.Product, this.Quote);
-    void IActionScoped.__Restore(object state)
-    {
-        __QuoteLineSnapshotState __state = (__QuoteLineSnapshotState)state;
-        this.Qty = __state.Slot0;
-        this.UnitPrice = __state.Slot1;
-        this.Product = __state.Slot2;
-        this.Quote = __state.Slot3;
-    }
-    private sealed record __QuoteLineSnapshotState(long Slot0, decimal Slot1, Crm.Product Slot2, Crm.Quote Slot3);
-
 }

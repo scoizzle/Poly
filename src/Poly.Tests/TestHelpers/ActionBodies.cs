@@ -16,11 +16,15 @@ internal static class ActionBodies {
     public const string Prefix = DomainModuleLowering.ActionBodyPrefix;
 
     /// <summary>The method holding the action's lowered body. Throws when there is none.</summary>
-    public static MethodDefinitionNode BodyMethod(this IEnumerable<MethodDefinitionNode>? methods, string action) =>
-        methods?.FirstOrDefault(m => m.Name == Prefix + action)
-        ?? throw new InvalidOperationException(
-            $"No '{Prefix}{action}' method: '{action}' is not an action, or the action body split changed.");
+    public static MethodDefinitionNode BodyMethod(this IEnumerable<MethodDefinitionNode>? methods, string action) {
+        var list = methods?.ToList();
+        return list?.FirstOrDefault(m => m.Name == Prefix + action)
+            ?? list?.FirstOrDefault(m => m.Name == action)
+            ?? throw new InvalidOperationException(
+                $"No '{Prefix}{action}' or '{action}' method: '{action}' is not an action.");
+    }
 
     public static bool TryGetModuleBody(Domain domain, string entity, string action, out MethodDefinitionNode? method) =>
-        RuntimeAnalysisCache.TryGetModuleMethod(domain, entity, Prefix + action, out method);
+        RuntimeAnalysisCache.TryGetModuleMethod(domain, entity, Prefix + action, out method)
+        || RuntimeAnalysisCache.TryGetModuleMethod(domain, entity, action, out method);
 }

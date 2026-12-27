@@ -82,7 +82,6 @@ public sealed partial class DomainModuleLowering {
 
         var stageParameter = new Parameter("stage", stringType);
         var deferBody = new Block([
-            TouchThis(),
             new IfStatement(
                 new Equal(pending, new Constant(null!)),
                 new Block([new Assignment(pending, new New(listType))])),
@@ -120,7 +119,6 @@ public sealed partial class DomainModuleLowering {
         // Take the record before dispatching: a handler that transitions this entity notifies normally, and a stage
         // it raises is not replayed twice.
         var replayBody = new Block([
-            TouchThis(),
             new IfStatement(
                 new Equal(pending, new Constant(null!)),
                 new Block([DomainResultSuccess()])),

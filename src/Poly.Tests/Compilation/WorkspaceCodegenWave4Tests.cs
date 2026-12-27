@@ -354,118 +354,49 @@ public sealed class WorkspaceCodegenWave4Tests {
                     using var db = new BillingDbContext(options);
                     db.Database.EnsureCreated();
 
-                    // #1589: rollback releases the frame's unique-key reservation so a retry succeeds.
-                    var rollback = ActionScope.Begin();
+                    // Standard unit of work: the database unique index is the authority.
                     var first = Billing.Tenant.Create(id: "ten_rb", db: db);
                     if (!first.IsSuccess)
                         return $"first create failed: {first.ErrorMessage}";
-                    ActionScope.Rollback(rollback);
-                    var retry = Billing.Tenant.Create(id: "ten_rb", db: db);
-                    if (!retry.IsSuccess)
-                        return $"retry after rollback refused: {retry.ErrorMessage}";
-                    db.Tenants.Add(retry.Value);
+                    db.Tenants.Add(first.Value);
                     db.SaveChanges();
 
-                    // #1589: failed SaveChanges preserves pending keys; retrying after the blocker clears succeeds.
-                    var makePending = Billing.Tenant.Create(id: "ten_fail", db: db);
-                    if (!makePending.IsSuccess)
-                        return $"sync pending create failed: {makePending.ErrorMessage}";
-                    var pending = makePending.Value;
-                    using var other = new BillingDbContext(options);
-                    var makeBlocker = Billing.Tenant.Create(id: "ten_fail", db: other);
-                    if (!makeBlocker.IsSuccess)
-                        return $"sync blocker create failed: {makeBlocker.ErrorMessage}";
-                    var blocker = makeBlocker.Value;
-                    other.Tenants.Add(blocker);
-                    other.SaveChanges();
-                    db.Tenants.Add(pending);
-                    var failed = false;
-                    try { db.SaveChanges(); }
-                    catch (DbUpdateException) { failed = true; }
-                    if (!failed)
-                        return "SaveChanges did not fail";
-                    if (Billing.Tenant.Create(id: "ten_fail", db: db).IsSuccess)
-                        return "failed SaveChanges dropped the pending unique reservation";
-                    other.Tenants.Remove(blocker);
-                    other.SaveChanges();
-                    db.SaveChanges();
-                    db.ChangeTracker.Clear();
-                    if (Billing.Tenant.Create(id: "ten_fail", db: db).IsSuccess)
-                        return "saved duplicate bypassed the unique guard";
-
-                    // #1589: failed SaveChangesAsync preserves pending keys too; retry succeeds after the blocker clears.
-                    var makeAsyncPending = Billing.Tenant.Create(id: "ten_fail_async", db: db);
-                    if (!makeAsyncPending.IsSuccess)
-                        return $"async pending create failed: {makeAsyncPending.ErrorMessage}";
-                    var asyncPending = makeAsyncPending.Value;
-                    using var otherAsync = new BillingDbContext(options);
-                    var makeAsyncBlocker = Billing.Tenant.Create(id: "ten_fail_async", db: otherAsync);
-                    if (!makeAsyncBlocker.IsSuccess)
-                        return $"async blocker create failed: {makeAsyncBlocker.ErrorMessage}";
-                    var asyncBlocker = makeAsyncBlocker.Value;
-                    otherAsync.Tenants.Add(asyncBlocker);
-                    otherAsync.SaveChangesAsync().GetAwaiter().GetResult();
-                    db.Tenants.Add(asyncPending);
-                    var asyncFailed = false;
-                    try { db.SaveChangesAsync().GetAwaiter().GetResult(); }
-                    catch (DbUpdateException) { asyncFailed = true; }
-                    if (!asyncFailed)
-                        return "SaveChangesAsync did not fail";
-                    if (Billing.Tenant.Create(id: "ten_fail_async", db: db).IsSuccess)
-                        return "failed SaveChangesAsync dropped the pending unique reservation";
-                    otherAsync.Tenants.Remove(asyncBlocker);
-                    otherAsync.SaveChangesAsync().GetAwaiter().GetResult();
-                    db.SaveChangesAsync().GetAwaiter().GetResult();
-                    db.ChangeTracker.Clear();
-                    if (Billing.Tenant.Create(id: "ten_fail_async", db: db).IsSuccess)
-                        return "saved async duplicate bypassed the unique guard";
-
-                    // #1589: unknown entity/property fails closed with ArgumentException and prints the runtime value.
-                    foreach (var call in new Action[] {
-                        () => db.Exists("Ghost", "Id", "x"),
-                        () => db.Exists("Billing.Tenant", "Nope", "x"),
-                        () => db.Exists("Tenant", "Id", "x"),
-                        () => db.Record("Ghost", "Id", "x"),
-                        () => db.Record("Billing.Tenant", "Nope", "x"),
-                        () => db.Release("Ghost", "Id", "x"),
-                        () => db.TryReserve("Tenant", "Id", "x"),
-                    })
+                    using (var failing = new BillingDbContext(options))
                     {
-                        try { call(); return "unknown key call did not throw ArgumentException"; }
-                        catch (ArgumentException) { }
+                        var pending = Billing.Tenant.Create(id: "ten_fail", db: failing);
+                        if (!pending.IsSuccess)
+                            return $"sync pending create failed: {pending.ErrorMessage}";
+                        using (var other = new BillingDbContext(options))
+                        {
+                            var blocker = Billing.Tenant.Create(id: "ten_fail", db: other);
+                            if (!blocker.IsSuccess)
+                                return $"sync blocker create failed: {blocker.ErrorMessage}";
+                            other.Tenants.Add(blocker.Value);
+                            other.SaveChanges();
+                        }
+                        failing.Tenants.Add(pending.Value);
+                        var failed = false;
+                        try { failing.SaveChanges(); }
+                        catch (DbUpdateException) { failed = true; }
+                        if (!failed)
+                            return "SaveChanges did not fail on the unique index";
                     }
-                    try { db.Exists("Ghost", "Id", "x"); }
-                    catch (ArgumentException ex) {
-                        if (!ex.Message.Contains("Ghost", StringComparison.Ordinal))
-                            return $"unknown entity message lost its value: {ex.Message}";
-                    }
-                    try { db.Record("Billing.Tenant", "Nope", "x"); }
-                    catch (ArgumentException ex) {
-                        if (!ex.Message.Contains("Nope", StringComparison.Ordinal))
-                            return $"unknown property message lost its value: {ex.Message}";
+                    using (var retry = new BillingDbContext(options))
+                    {
+                        if (Billing.Tenant.Create(id: "ten_fail", db: retry).IsSuccess)
+                            return "saved duplicate bypassed the unique guard";
                     }
 
-                    // #1589: TryReserve is atomic against pending keys and uses the qualified entity key.
-                    if (!db.TryReserve("Billing.Tenant", "Id", "ten_tr"))
-                        return "TryReserve refused a fresh key";
-                    if (db.TryReserve("Billing.Tenant", "Id", "ten_tr"))
-                        return "TryReserve accepted an already-reserved key";
-
-                    // #1589: a frame release followed by a re-record of the same key must not delete the port key on rollback.
+                    // #1589: the shared InMemoryStoragePort distinguishes same-named entities by domain.
                     var registryPort = new InMemoryStoragePort();
                     var original = Registry.Widget.Create(code: "X", db: registryPort);
                     if (!original.IsSuccess)
                         return $"registry create failed: {original.ErrorMessage}";
-                    var registryToken = ActionScope.Begin();
                     var renamed = original.Value.Relabel(code: "Y", db: registryPort);
                     if (!renamed.IsSuccess)
                         return $"registry rename failed: {renamed.ErrorMessage}";
-                    var inFrameDuplicate = Registry.Widget.Create(code: "X", db: registryPort);
-                    if (!inFrameDuplicate.IsSuccess)
-                        return $"in-frame reuse failed: {inFrameDuplicate.ErrorMessage}";
-                    ActionScope.Rollback(registryToken);
-                    if (Registry.Widget.Create(code: "X", db: registryPort).IsSuccess)
-                        return "rollback deleted a committed InMemoryStoragePort key";
+                    if (!Registry.Widget.Create(code: "X", db: registryPort).IsSuccess)
+                        return "release did not free the old key";
 
                     // #1589: the shared InMemoryStoragePort distinguishes same-named entities by domain.
                     var shared = new InMemoryStoragePort();
@@ -486,10 +417,12 @@ public sealed class WorkspaceCodegenWave4Tests {
         // #1589: a prefixed identity or default(Guid) is minted by Poly and cannot collide; no ExistsWithId probe is emitted.
         var item = files["Mint/Item.cs"];
         await Assert.That(item).DoesNotContain("ExistsWithId");
-        await Assert.That(item).DoesNotContain("ActionScope.Exists(");
+        await Assert.That(item).DoesNotContain("db.Exists(");
+        await Assert.That(item).Contains("db.Record(");
         var token = files["Mint/Token.cs"];
         await Assert.That(token).DoesNotContain("ExistsWithId");
-        await Assert.That(token).DoesNotContain("ActionScope.Exists(");
+        await Assert.That(token).DoesNotContain("db.Exists(");
+        await Assert.That(token).Contains("db.Record(");
     }
 
     [Test]

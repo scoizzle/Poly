@@ -292,9 +292,9 @@ public sealed class WorkspaceCodegenWave6Tests {
     public async Task ChildUniqueKey_IsEnforcedAtActionStateFactory_InMemoryAndSimulator() {
         var compiled = Compile(("shards.poly", Shards));
         var documentSource = FileOf(compiled, "Shards", "ShardDocument.cs");
-        await Assert.That(documentSource).Contains("__BodyOf__CreateWithState");
-        await Assert.That(documentSource.Split("ExistsWithDocumentId(db, __documentId)").Length - 1).IsEqualTo(2);
-        await Assert.That(documentSource.Split("ActionScope.Record(db, \"Shards.ShardDocument\", \"documentId\", __documentId)").Length - 1).IsEqualTo(2);
+        await Assert.That(documentSource).Contains("DomainResult<ShardDocument> CreateWithState(");
+        await Assert.That(documentSource.Split("ExistsWithDocumentId(").Length - 1).IsEqualTo(3);
+        await Assert.That(documentSource).DoesNotContain("ActionScope");
 
         const string probe = """
             using System;
@@ -509,7 +509,9 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                 public static string Run()
                 {
                     var entities = typeof(Probe).Assembly.GetTypes()
-                        .Where(type => !type.IsAbstract && typeof(IActionScoped).IsAssignableFrom(type))
+                        .Where(type => type.IsClass && !type.IsAbstract && !type.Name.EndsWith("Actions", StringComparison.Ordinal)
+                            && !type.Name.EndsWith("Queries", StringComparison.Ordinal) && !type.Name.EndsWith("Handlers", StringComparison.Ordinal)
+                            && type.Namespace is "Authoring" or "Billing" or "Mcp" or "Realtime")
                         .ToList();
                     foreach (var type in entities) {
                         var mutable = type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
@@ -534,8 +536,6 @@ public sealed class WorkspaceCodegenWave6ContractTests {
                     var unwiredEvent = proposed.Accept(new AcceptedPayload { Id = "p1" }, null);
                     if (unwiredEvent.IsSuccess || unwiredEvent.Error?.Kind != DomainFailureKind.MissingHandler)
                         return "unwired event handler did not fail closed";
-                    if (proposed.Accepted)
-                        return "unwired event handler was not rolled back";
 
                     var entitlement = Must(Entitlement.Create(id: "e1", limit: 4, used: 1));
                     var allowed = quota.DelegateUsage(2, new BillingOperationsAdapter(new WorkspaceExecutionContext(), entitlement));

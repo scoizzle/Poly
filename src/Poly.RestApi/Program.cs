@@ -28,9 +28,23 @@ builder.Services.AddDbContext<LibraryDbContext>(options => options.UseSqlite("Da
 
 builder.Services.AddScoped<IStoragePort, LibraryDbContext>();
 
+builder.Services.AddScoped<BookActions>();
+
+builder.Services.AddScoped<PatronActions>();
+
+builder.Services.AddScoped<PatronQueries>();
+
+builder.Services.AddScoped<LoanActions>();
+
+builder.Services.AddScoped<FineActions>();
+
+builder.Services.AddScoped<PremiumPatronActions>();
+
+builder.Services.AddScoped<PremiumPatronQueries>();
+
 var app = builder.Build();
 
-var schemaId = 203296631;
+var schemaId = 702561207;
 
 using (var scope = app.Services.CreateScope())
 {
@@ -38,7 +52,7 @@ using (var scope = app.Services.CreateScope())
     var created = await db.Database.EnsureCreatedAsync();
     if (created)
     {
-        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 203296631");
+        await db.Database.ExecuteSqlRawAsync("PRAGMA user_version = 702561207");
     }
     else
     {
@@ -65,7 +79,7 @@ app.MapGet("/api/books", async (LibraryDbContext db) => await db.Books.ToListAsy
 
 app.MapGet("/api/books/{isbn}", async (string isbn, LibraryDbContext db) => (await db.Books.FirstOrDefaultAsync(e => e.ISBN == isbn) is Library.Book book ? Results.Ok(book) : StatusProblem(404, "Not Found")));
 
-app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db) => {
+app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db, BookActions actions) => {
     if (dto.ISBN != null && dto.ISBN.Contains("/"))
     {
         return StatusProblem(400, "Bad Request", "the natural key 'ISBN' contains '/', which no route can read back; use a key without '/'");
@@ -78,23 +92,10 @@ app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db) => {
     {
         return Problem(DomainFailure.Required("'Genre' is required.", "Book.Genre"));
     }
-    var bookResult = Library.Book.Create(dto.Title!, dto.Author!, dto.ISBN!, dto.Pages.Value, dto.Genre.Value, db);
+    var bookResult = await actions.CreateAsync(dto.Title!, dto.Author!, dto.ISBN!, dto.Pages.Value, dto.Genre.Value);
     if (!bookResult.IsSuccess)
     {
         return Problem(bookResult.Error!);
-    }
-    db.Books.Add(bookResult.Value);
-    try
-    {
-        await db.SaveChangesAsync();
-    }
-    catch (DbUpdateException)
-    {
-        if (await db.Books.AnyAsync(row => row.ISBN == bookResult.Value.ISBN))
-        {
-            return Problem(DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN"));
-        }
-        return StatusProblem(500, "Internal Server Error");
     }
     return Results.Created(string.Concat("/api/books/", System.Uri.EscapeDataString(bookResult.Value.ISBN)), bookResult.Value);
 });
@@ -120,7 +121,7 @@ app.MapGet("/api/patrons/{email}", async (string email, LibraryDbContext db) => 
     return Results.Ok(patron);
 });
 
-app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db) => {
+app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db, PatronActions actions) => {
     if (dto.Email != null && dto.Email.Contains("/"))
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Email' contains '/', which no route can read back; use a key without '/'");
@@ -129,23 +130,10 @@ app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db) => {
     {
         return Problem(DomainFailure.Required("'MaxItems' is required.", "Patron.MaxItems"));
     }
-    var patronResult = Library.Patron.Create(dto.Name!, dto.Email!, dto.MaxItems.Value, db, dto.MemberSince, dto.Status, dto.CurrentBorrowCount, dto.OutstandingFines);
+    var patronResult = await actions.CreateAsync(dto.Name!, dto.Email!, dto.MaxItems.Value, dto.MemberSince, dto.Status, dto.CurrentBorrowCount, dto.OutstandingFines);
     if (!patronResult.IsSuccess)
     {
         return Problem(patronResult.Error!);
-    }
-    db.Patrons.Add(patronResult.Value);
-    try
-    {
-        await db.SaveChangesAsync();
-    }
-    catch (DbUpdateException)
-    {
-        if (await db.Patrons.AnyAsync(row => row.Email == patronResult.Value.Email))
-        {
-            return Problem(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
-        }
-        return StatusProblem(500, "Internal Server Error");
     }
     return Results.Created(string.Concat("/api/patrons/", System.Uri.EscapeDataString(patronResult.Value.Email)), patronResult.Value);
 });
@@ -154,7 +142,7 @@ app.MapGet("/api/premiumpatrons", async (LibraryDbContext db) => await db.Premiu
 
 app.MapGet("/api/premiumpatrons/{email}", async (string email, LibraryDbContext db) => (await db.PremiumPatrons.FirstOrDefaultAsync(e => e.Email == email) is Library.PremiumPatron premiumPatron ? Results.Ok(premiumPatron) : StatusProblem(404, "Not Found")));
 
-app.MapPost("/api/premiumpatrons", async (PremiumPatronDto dto, LibraryDbContext db) => {
+app.MapPost("/api/premiumpatrons", async (PremiumPatronDto dto, LibraryDbContext db, PremiumPatronActions actions) => {
     if (dto.Email != null && dto.Email.Contains("/"))
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Email' contains '/', which no route can read back; use a key without '/'");
@@ -167,23 +155,10 @@ app.MapPost("/api/premiumpatrons", async (PremiumPatronDto dto, LibraryDbContext
     {
         return Problem(DomainFailure.Required("'PriorityAccess' is required.", "PremiumPatron.PriorityAccess"));
     }
-    var premiumPatronResult = Library.PremiumPatron.Create(dto.Name!, dto.Email!, dto.RewardPoints.Value, dto.PriorityAccess.Value, db, dto.Tier);
+    var premiumPatronResult = await actions.CreateAsync(dto.Name!, dto.Email!, dto.RewardPoints.Value, dto.PriorityAccess.Value, dto.Tier);
     if (!premiumPatronResult.IsSuccess)
     {
         return Problem(premiumPatronResult.Error!);
-    }
-    db.PremiumPatrons.Add(premiumPatronResult.Value);
-    try
-    {
-        await db.SaveChangesAsync();
-    }
-    catch (DbUpdateException)
-    {
-        if (await db.PremiumPatrons.AnyAsync(row => row.Email == premiumPatronResult.Value.Email))
-        {
-            return Problem(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));
-        }
-        return StatusProblem(500, "Internal Server Error");
     }
     return Results.Created(string.Concat("/api/premiumpatrons/", System.Uri.EscapeDataString(premiumPatronResult.Value.Email)), premiumPatronResult.Value);
 });
@@ -250,14 +225,12 @@ app.MapGet("/api/patrons/{email}/fines/{id}", async (string email, int id, Libra
     return Results.Ok(child);
 });
 
-app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dto, LibraryDbContext db) => {
+app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dto, LibraryDbContext db, PatronActions actions) => {
     var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Patron not found");
     }
-    await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
     try
     {
         var book = (dto.BookId == null ? null : await db.Books.FirstOrDefaultAsync(e => e.ISBN == dto.BookId));
@@ -265,20 +238,14 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
         {
             return StatusProblem(404, "Not Found", "Book not found");
         }
-        var result = entity.CheckOut(book);
+        var result = await actions.CheckOutAsync(email, book).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -287,30 +254,22 @@ app.MapPost("/api/patrons/{email}/checkout", async (string email, CheckOutDto dt
     }
 });
 
-app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContext db) => {
+app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContext db, PatronActions actions) => {
     var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Patron not found");
     }
-    await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
     try
     {
-        var result = entity.Suspend();
+        var result = await actions.SuspendAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -319,30 +278,22 @@ app.MapPost("/api/patrons/{email}/suspend", async (string email, LibraryDbContex
     }
 });
 
-app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbContext db) => {
+app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbContext db, PatronActions actions) => {
     var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Patron not found");
     }
-    await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
     try
     {
-        var result = entity.CloseAccount();
+        var result = await actions.CloseAccountAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -351,30 +302,22 @@ app.MapPost("/api/patrons/{email}/closeaccount", async (string email, LibraryDbC
     }
 });
 
-app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbContext db) => {
+app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbContext db, PatronActions actions) => {
     var entity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Patron not found");
     }
-    await db.Entry(entity).Collection(e => e.Loans).LoadAsync();
-    await db.Entry(entity).Collection(e => e.Fines).LoadAsync();
     try
     {
-        var result = entity.Reinstate();
+        var result = await actions.ReinstateAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -383,7 +326,7 @@ app.MapPost("/api/patrons/{email}/reinstate", async (string email, LibraryDbCont
     }
 });
 
-app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id, LibraryDbContext db) => {
+app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id, LibraryDbContext db, LoanActions actions) => {
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
@@ -399,24 +342,16 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
     {
         return StatusProblem(404, "Not Found", "Loan not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Book).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
     try
     {
-        var result = entity.Renew();
+        var result = await actions.RenewAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -425,7 +360,7 @@ app.MapPost("/api/patrons/{email}/loans/{id}/renew", async (string email, int id
     }
 });
 
-app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, int id, LibraryDbContext db) => {
+app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, int id, LibraryDbContext db, LoanActions actions) => {
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
@@ -441,25 +376,16 @@ app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, 
     {
         return StatusProblem(404, "Not Found", "Loan not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Book).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
     try
     {
-        await RestoreSubscribersAsync(db, "Patron.Loans", "Patron.Loans");
-        var result = entity.MarkOverdue();
+        var result = await actions.MarkOverdueAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -468,7 +394,7 @@ app.MapPost("/api/patrons/{email}/loans/{id}/markoverdue", async (string email, 
     }
 });
 
-app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int id, LibraryDbContext db) => {
+app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int id, LibraryDbContext db, LoanActions actions) => {
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
@@ -484,25 +410,16 @@ app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int i
     {
         return StatusProblem(404, "Not Found", "Loan not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Book).LoadAsync();
-    await db.Entry(entity).Reference(e => e.Borrower).LoadAsync();
     try
     {
-        await RestoreSubscribersAsync(db, "Patron.Loans", "");
-        var result = entity.Return();
+        var result = await actions.ReturnAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -511,7 +428,7 @@ app.MapPost("/api/patrons/{email}/loans/{id}/return", async (string email, int i
     }
 });
 
-app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, LibraryDbContext db) => {
+app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, LibraryDbContext db, FineActions actions) => {
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
@@ -527,24 +444,16 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
     {
         return StatusProblem(404, "Not Found", "Fine not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Patron).LoadAsync();
     try
     {
-        await RestoreSubscribersAsync(db, "Patron.Fines", "");
-        var result = entity.Pay();
+        var result = await actions.PayAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Fine' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -553,7 +462,7 @@ app.MapPost("/api/patrons/{email}/fines/{id}/pay", async (string email, int id, 
     }
 });
 
-app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id, LibraryDbContext db) => {
+app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id, LibraryDbContext db, FineActions actions) => {
     var parentEntity = await db.Patrons.FirstOrDefaultAsync(e => e.Email == email);
     if (parentEntity == null)
     {
@@ -569,24 +478,16 @@ app.MapPost("/api/patrons/{email}/fines/{id}/waive", async (string email, int id
     {
         return StatusProblem(404, "Not Found", "Fine not found for this Patron");
     }
-    await db.Entry(entity).Reference(e => e.Patron).LoadAsync();
     try
     {
-        await RestoreSubscribersAsync(db, "Patron.Fines", "");
-        var result = entity.Waive();
+        var result = await actions.WaiveAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Fine' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -613,45 +514,6 @@ static IResult Problem(DomainFailure failure)
 static IResult StatusProblem(int status, string title, string? detail = null)
 {
     return Results.Problem(detail, null, status, title);
-}
-
-
-static async System.Threading.Tasks.Task RestoreSubscribersAsync(LibraryDbContext db, string moved, string cascaded)
-{
-    var seen = new HashSet<string>();
-    var rounds = new Queue<string>();
-    rounds.Enqueue(moved);
-    rounds.Enqueue(cascaded);
-    while (rounds.Count > 0)
-    {
-        var watching = rounds.Dequeue().Split(',');
-        var before = seen.Count;
-        var patronLoansKeys = db.ChangeTracker.Entries<Library.Loan>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Loans") && seen.Add($"Patron.Loans {key}")).ToList();
-        var patronFinesKeys = db.ChangeTracker.Entries<Library.Fine>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Fines") && seen.Add($"Patron.Fines {key}")).ToList();
-        var patrons = db.ChangeTracker.Entries<Library.Patron>().Where(e => watching.Contains("Patron")).Select(e => e.Entity).ToList();
-        if (patronLoansKeys.Count > 0)
-        {
-            patrons.AddRange(await db.Patrons.Where(e => e.Loans.Any(t => patronLoansKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
-        }
-        if (patronFinesKeys.Count > 0)
-        {
-            patrons.AddRange(await db.Patrons.Where(e => e.Fines.Any(t => patronFinesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
-        }
-        foreach (var patron in patrons)
-        {
-            var patronKey = db.Entry(patron).Property<int>("Id").CurrentValue;
-            if (!seen.Add($"Patron {patronKey}"))
-            {
-                continue;
-            }
-            await db.Entry(patron).Collection(e => e.Loans).LoadAsync();
-            await db.Entry(patron).Collection(e => e.Fines).LoadAsync();
-        }
-        if (seen.Count > before)
-        {
-            rounds.Enqueue(cascaded);
-        }
-    }
 }
 
 

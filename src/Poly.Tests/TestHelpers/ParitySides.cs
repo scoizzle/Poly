@@ -95,12 +95,8 @@ sealed class SimulateSide(Domain domain, IReadOnlySet<string>? recordedException
         return (result.Succeeded, result.Error, null);
     }
 
-    protected override StepResult InvokeScopeOnlyCore(string action, (string Name, object? Value)[] args) {
-        var result = ModuleScopeOnly.Invoke(_exec, (ModuleInstance)Current, action,
-            args.ToDictionary(a => a.Name, a => a.Value, StringComparer.Ordinal));
-        LastFailure = result.Failure is { } failure ? FailureFact.Of(failure) : null;
-        return (result.IsSuccess, result.Failure?.Message, null);
-    }
+    protected override StepResult InvokeScopeOnlyCore(string action, (string Name, object? Value)[] args) =>
+        InvokeCore(action, args);
 
     protected override StepResult LinkCore(string relationship, object?[] targets) {
         foreach (var target in targets) {

@@ -22,7 +22,7 @@ public class InvokeChainDepthTests {
     private const int LongChain = 200;
 
     /// <summary>Chains past the emitter's counted limit; every path must refuse, never abort.</summary>
-    private const int RefusedChain = 400;
+    private const int RefusedChain = 600;
 
     /// <summary>A chain of distinct actions, each invoking the next; the last one assigns.</summary>
     private static string Chain(int links) {
@@ -92,11 +92,11 @@ public class InvokeChainDepthTests {
     public void InvokeChain_200Links_CompilesAndRuns() => RunChain(LongChain);
 
     [Test]
-    public async Task InvokeChain_400Links_NeverAbortsTheRun() =>
+    public async Task InvokeChain_600Links_NeverAbortsTheRun() =>
         await AssertInvokeRefused(RefusedChain);
 
     [Test]
-    public async Task InvokeChain_FromInitialEntry_400Links_NeverAbortsTheRun() =>
+    public async Task InvokeChain_FromInitialEntry_600Links_NeverAbortsTheRun() =>
         await AssertEntryInvokeRefused(RefusedChain);
 
     /// <summary>The same chain on both hosts: the simulator and the printed C# module lower the same bodies, so a

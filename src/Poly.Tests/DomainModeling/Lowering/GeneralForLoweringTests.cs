@@ -16,8 +16,7 @@ public class GeneralForLoweringTests {
         var node = Pass().TryLowerVmNode(effect);
 
         var nodes = ((Block)node).Nodes;
-        await Assert.That(nodes.Count).IsEqualTo(2);
-        await Assert.That(nodes[0] is Invoke { Delegate: Member { MemberName: "RequireCollection" } }).IsTrue();
-        await Assert.That(nodes[1]).IsTypeOf<ForEachLoop>();
+        await Assert.That(nodes.Count).IsEqualTo(1);
+        await Assert.That(nodes[0]).IsTypeOf<ForEachLoop>();
     }
 }

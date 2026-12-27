@@ -13,7 +13,7 @@ internal enum CampaignStage
     Ended = 1
 }
 
-internal class Campaign : IActionScoped
+internal class Campaign
 {
     private readonly List<CampaignMember> _members;
     private readonly IReadOnlyList<CampaignMember> _membersView;
@@ -37,31 +37,7 @@ internal class Campaign : IActionScoped
     public CampaignStage CurrentStage { get; private set; }
     internal DomainResult<CampaignMember> CreateMembers(Contact contact)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfCreateMembers(contact);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<CampaignMember> __BodyOfCreateMembers(Contact contact)
-    {
-        var __campaignMemberResult = CampaignMember.__BodyOfCreate(contact, this);
+        var __campaignMemberResult = CampaignMember.Create(contact, this);
         if (!__campaignMemberResult.IsSuccess)
         {
             return DomainResult<CampaignMember>.Failure(__campaignMemberResult.Error!);
@@ -71,38 +47,12 @@ internal class Campaign : IActionScoped
     }
     internal DomainResult AttachMembers(CampaignMember child)
     {
-        ActionScope.Touch(this);
         this._members.Add(child);
         child.AttachCampaign(this);
         return DomainResult.Success();
     }
     internal DomainResult<CampaignMember> Enroll(Contact who)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfEnroll(who);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult<CampaignMember> __BodyOfEnroll(Contact who)
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != CampaignStage.Active)
         {
             return DomainResult<CampaignMember>.Failure(DomainFailure.Stage("'Enroll' requires stage 'Active' on entity 'Campaign'.", "Campaign.Enroll", "Active"));
@@ -117,31 +67,6 @@ internal class Campaign : IActionScoped
     }
     internal DomainResult End()
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            ActionScope.Touch(this);
-            var __result = this.__BodyOfEnd();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    private DomainResult __BodyOfEnd()
-    {
-        ActionScope.RequireVersion(this);
         if (this.CurrentStage != CampaignStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'End' requires stage 'Active' on entity 'Campaign'.", "Campaign.End", "Active"));
@@ -151,49 +76,12 @@ internal class Campaign : IActionScoped
     }
     internal static DomainResult<Campaign> Create(string name)
     {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Campaign.__BodyOfCreate(name);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Campaign> __BodyOfCreate(string name)
-    {
         if (name == null)
         {
             return DomainResult<Campaign>.Failure(DomainFailure.Required("'Name' is required.", "Campaign.Name"));
         }
         var __name = name;
         var __created = new Campaign(__name);
-        ActionScope.Create(__created, "Campaign");
         return DomainResult<Campaign>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __CampaignSnapshotState(this.Name, this.CurrentStage, this._members.Count);
-    void IActionScoped.__Restore(object state)
-    {
-        __CampaignSnapshotState __state = (__CampaignSnapshotState)state;
-        this.Name = __state.Slot0;
-        this.CurrentStage = __state.Slot1;
-        if (this._members.Count > __state.Slot2)
-        {
-            this._members.RemoveRange(__state.Slot2, this._members.Count - __state.Slot2);
-        }
-    }
-    private sealed record __CampaignSnapshotState(string Slot0, CampaignStage Slot1, int Slot2);
-
 }

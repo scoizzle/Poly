@@ -35,7 +35,6 @@ public sealed partial class DomainExpressionLoweringPass {
                         helperName,
                         TypeReference.To(typeof(int)),
                         Body: new Block([
-                            RequireCollection(relationshipName),
                             new Return(new Member(
                                 new Member(new ThisReference(), ResolveNavName(relationshipName)), "Count")),
                         ]),
@@ -53,7 +52,7 @@ public sealed partial class DomainExpressionLoweringPass {
                 return LoweredExpression.Of(new Invoke(new Member(new ThisReference(), name)));
             }
             return new LoweredExpression(
-                [RequireCollection(c.RelationshipName)],
+                [],
                 [],
                 new Member(new Member(_currentSubject, ResolveNavName(c.RelationshipName)), "Count"));
         }
@@ -66,7 +65,6 @@ public sealed partial class DomainExpressionLoweringPass {
         var result = _names.Next("result");
         return new LoweredExpression(
             [
-                RequireCollection(s.RelationshipName),
                 new Assignment(result, new Constant(SumSeed(s))),
                 new ForEachLoop(item, collection,
                     new Block([
@@ -75,18 +73,6 @@ public sealed partial class DomainExpressionLoweringPass {
             ],
             [result],
             result);
-    }
-
-    /// <summary>Records that the evaluation read this collection on the subject (with the count it saw), so the
-    /// generated DbContext can fail closed at save when the navigation was not loaded instead of letting the guard
-    /// pass vacuously (#1580).</summary>
-    private Node RequireCollection(string relationshipName) {
-        var navigation = ResolveNavName(relationshipName);
-        return new Invoke(
-            new Member(new TypeReference("Poly.Runtime.ActionScope"), "RequireCollection"),
-            _currentSubject,
-            new Constant(navigation),
-            new Member(new Member(_currentSubject, navigation), "Count"));
     }
 
     /// <summary>
@@ -153,7 +139,6 @@ public sealed partial class DomainExpressionLoweringPass {
             // `all` over no items is false, so the loop also records that it saw one.
             var sawItem = _names.Next("sawItem");
             Node[] statements = [
-                RequireCollection(relationshipName),
                 new Assignment(result, initial),
                 new Assignment(sawItem, new Constant(false)),
                 new ForEachLoop(item, collection,
@@ -168,7 +153,6 @@ public sealed partial class DomainExpressionLoweringPass {
         }
 
         Node[] loopStatements = [
-            RequireCollection(relationshipName),
             new Assignment(result, initial),
             new ForEachLoop(item, collection,
                 new Block([.. bodyLowered.Statements, onItem], bodyLowered.Variables)),

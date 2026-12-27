@@ -438,8 +438,11 @@ public class DomainExpressionLoweringPassTests {
             }
             foreach (var row in OptionalBooleanRows) {
                 CreateItem();
-                foreach (var step in row.Action.Split('+'))
+                foreach (var step in row.Action.Split('+')) {
                     side.Invoke(step);
+                    if (!side.Outcomes[^1].Success)
+                        break;
+                }
                 last[row.Action] = side.Outcomes.Count - 1;
             }
             CreateItem();

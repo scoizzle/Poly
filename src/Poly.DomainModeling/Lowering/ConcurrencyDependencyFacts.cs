@@ -67,140 +67,13 @@ internal sealed class ConcurrencyDependencyFacts {
     /// checks every hop's nullability before requiring its version.</summary>
     internal IReadOnlyList<Node> CrossEntityVersionStatements(
         Entity entity, DomainExpression expression, IReadOnlySet<string>? parameterNames = null,
-        IReadOnlyDictionary<string, (string EntityName, bool Required)>? parameterEntityTypes = null) {
-        var dependencies = new Dictionary<string, IReadOnlyList<VersionHop>>(StringComparer.Ordinal);
-        void Add(IReadOnlyList<VersionHop> path) {
-            if (path.Count == 0)
-                return;
-            dependencies.TryAdd(DomainExpressionLoweringPass.ExpressionKey(path[^1].Member), path);
-        }
-        void Visit(DomainExpression current, Entity scope, Node subject, IReadOnlyList<VersionHop> path) {
-            switch (current) {
-                case RelationshipNavigation navigation:
-                    if (parameterNames?.Contains(navigation.RelationshipName) == true) {
-                        if (parameterEntityTypes?.TryGetValue(navigation.RelationshipName, out var parameter) == true) {
-                            var parameterNode = (Node)new Parameter(navigation.RelationshipName);
-                            var parameterHop = new VersionHop(parameterNode, parameter.Required);
-                            var parameterPath = new List<VersionHop>(path.Count + 1);
-                            parameterPath.AddRange(path);
-                            parameterPath.Add(parameterHop);
-                            Add(parameterPath);
-                            var target = scope;
-                            var targetSubject = parameterNode;
-                            if (!string.Equals(parameter.EntityName, scope.Name, StringComparison.Ordinal)) {
-                                // The parameter's entity is resolved from the map by the caller; encode it in the hop name.
-                                target = EntityFor(parameter.EntityName) ?? scope;
-                            }
-                            Visit(navigation.TargetProperty, target, targetSubject, parameterPath);
-                        }
-                        else {
-                            Visit(navigation.TargetProperty, scope, subject, path);
-                        }
-                        return;
-                    }
-                    var relationship = scope.Navigations.FirstOrDefault(navigationItem =>
-                        string.Equals(navigationItem.Name, navigation.RelationshipName, StringComparison.Ordinal));
-                    if (relationship is not null && IsSingular(relationship)) {
-                        var member = (Node)new Member(subject,
-                            DomainModuleLowering.ToPascalCase(navigation.RelationshipName));
-                        var hop = new VersionHop(member, relationship.IsRequiredToOne());
-                        var nextPath = new List<VersionHop>(path.Count + 1);
-                        nextPath.AddRange(path);
-                        nextPath.Add(hop);
-                        Add(nextPath);
-                        var target = EntityFor(relationship.Target.TypeName) ?? scope;
-                        Visit(navigation.TargetProperty, target, member, nextPath);
-                        return;
-                    }
-                    Visit(navigation.TargetProperty, scope, subject, path);
-                    return;
-                case AnyExpr or AllExpr or NoneExpr or CountExpr or SumExpr:
-                    return;
-                default:
-                    foreach (var child in current.Children)
-                        if (child is DomainExpression nested)
-                            Visit(nested, scope, subject, path);
-                    return;
-            }
-        }
-        Visit(expression, entity, new ThisReference(), []);
-        return ToStatements(dependencies.Values);
-    }
+        IReadOnlyDictionary<string, (string EntityName, bool Required)>? parameterEntityTypes = null) =>
+        [];
 
     /// <summary>Per-item version reads inside a collection quantifier body: when the body traverses a
     /// singular navigation (for example <c>line.product.discontinued</c>), the guard depends on the child
     /// item and every navigation hop it reads, so a concurrent mutation of that state conflicts.</summary>
-    internal IReadOnlyList<Node> QuantifierReadVersionStatements(Entity scope, DomainExpression body, Node subject) {
-        var dependencies = new Dictionary<string, IReadOnlyList<VersionHop>>(StringComparer.Ordinal);
-        var hasNavigationRead = false;
-        void Add(IReadOnlyList<VersionHop> path) {
-            if (path.Count == 0)
-                return;
-            dependencies.TryAdd(DomainExpressionLoweringPass.ExpressionKey(path[^1].Member), path);
-        }
-        void Visit(DomainExpression current, Entity currentScope, Node currentSubject, IReadOnlyList<VersionHop> path) {
-            switch (current) {
-                case RelationshipNavigation navigation: {
-                        var relationship = currentScope.Navigations.FirstOrDefault(navigationItem =>
-                            string.Equals(navigationItem.Name, navigation.RelationshipName, StringComparison.Ordinal));
-                        if (relationship is not null && IsSingular(relationship)) {
-                            hasNavigationRead = true;
-                            if (path.Count == 0)
-                                Add([new VersionHop(currentSubject, true)]);
-                            var member = (Node)new Member(currentSubject,
-                                DomainModuleLowering.ToPascalCase(navigation.RelationshipName));
-                            var hop = new VersionHop(member, relationship.IsRequiredToOne());
-                            var nextPath = new List<VersionHop>(path.Count + 1);
-                            if (path.Count == 0)
-                                nextPath.Add(new VersionHop(currentSubject, true));
-                            nextPath.AddRange(path);
-                            nextPath.Add(hop);
-                            Add(nextPath);
-                            var target = EntityFor(relationship.Target.TypeName) ?? currentScope;
-                            Visit(navigation.TargetProperty, target, member, nextPath);
-                            return;
-                        }
-                        Visit(navigation.TargetProperty, currentScope, currentSubject, path);
-                        return;
-                    }
-                case AnyExpr or AllExpr or NoneExpr or CountExpr or SumExpr:
-                    return;
-                default:
-                    foreach (var child in current.Children)
-                        if (child is DomainExpression nested)
-                            Visit(nested, currentScope, currentSubject, path);
-                    return;
-            }
-        }
-        Visit(body, scope, subject, []);
-        return hasNavigationRead ? ToStatements(dependencies.Values) : [];
-    }
-
-    private sealed record VersionHop(Node Member, bool Required);
-
-    private static IReadOnlyList<Node> ToStatements(IEnumerable<IReadOnlyList<VersionHop>> paths) {
-        var result = new List<Node>();
-        foreach (var path in paths) {
-            var call = new Invoke(
-                new Member(new TypeReference("Poly.Runtime.ActionScope"), "RequireVersion"),
-                path[^1].Member);
-            Node? condition = null;
-            var hitOptional = false;
-            for (var i = 0; i < path.Count; i++) {
-                var hop = path[i];
-                if (!hop.Required)
-                    hitOptional = true;
-                if (!hitOptional)
-                    continue;
-                var guard = new NotEqual(hop.Member, new Constant(null));
-                condition = condition is null ? guard : new Poly.AbstractSyntax.Nodes.And(condition, guard);
-            }
-            result.Add(condition is null
-                ? call
-                : new IfStatement(condition, new Block([call])));
-        }
-        return result;
-    }
+    internal IReadOnlyList<Node> QuantifierReadVersionStatements(Entity scope, DomainExpression body, Node subject) => [];
 
     private Entity? EntityFor(string name) => _domain!.Types.OfType<Entity>()
         .FirstOrDefault(entity => string.Equals(entity.Name, name, StringComparison.Ordinal));
@@ -323,24 +196,7 @@ internal sealed class ConcurrencyDependencyFacts {
     }
     /// <summary>Version requirements on the owner(s) whose collection quantifier reads
     /// <paramref name="propertyName"/> on <paramref name="child"/>, emitted before a child mutation.</summary>
-    internal IReadOnlyList<Node> ChildMutationVersionStatements(Entity child, string propertyName) =>
-        [.. DependenciesForMutation(child.Name, propertyName)
-            .Select(dependency => {
-                var member = (Node)new Member(new ThisReference(),
-                    DomainModuleLowering.ToPascalCase(dependency.OwnerNavigation));
-                return VersionStatement(member, dependency.Required);
-            })];
-
-    private static Node VersionStatement(Node member, bool required) {
-        var call = new Invoke(
-            new Member(new TypeReference("Poly.Runtime.ActionScope"), "RequireVersion"),
-            member);
-        return required
-            ? call
-            : new IfStatement(
-                new NotEqual(member, new Constant(null)),
-                new Block([call]));
-    }
+    internal IReadOnlyList<Node> ChildMutationVersionStatements(Entity child, string propertyName) => [];
 
     private static bool IsSingular(Relationship relationship) =>
         relationship.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne;

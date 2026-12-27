@@ -415,7 +415,7 @@ public sealed class WorkspaceCodegenWave5Tests {
     }
 
     [Test]
-    public async Task ActionScoped_SnapshotRestoreAreExplicitAndTyped_NoPublicStateMutator() {
+    public async Task PlainPocoEntities_EmitNoActionScopeOrSnapshotSurface() {
         var compiled = Compile(("mcp.poly", Mcp));
         const string probe = """
             using System;
@@ -433,48 +433,29 @@ public sealed class WorkspaceCodegenWave5Tests {
                 public static string Run()
                 {
                     var entities = typeof(Probe).Assembly.GetTypes()
-                        .Where(t => !t.IsAbstract && typeof(IActionScoped).IsAssignableFrom(t))
+                        .Where(t => t.Namespace == "Mcp" && t.IsClass && !t.IsAbstract)
                         .ToList();
                     if (entities.Count == 0)
                         return "no generated entities found";
-                    foreach (var type in entities)
-                    {
-                        if (type.GetMethod("__Restore", BindingFlags.Public | BindingFlags.Instance) is not null)
-                            return $"{type.Name}.__Restore is public";
-                        if (type.GetMethod("__Snapshot", BindingFlags.Public | BindingFlags.Instance) is not null)
-                            return $"{type.Name}.__Snapshot is public";
-                        var snapshotType = type.GetNestedTypes(BindingFlags.NonPublic)
-                            .FirstOrDefault(t => t.IsNestedPrivate && t.Name.EndsWith("SnapshotState", StringComparison.Ordinal));
-                        if (snapshotType is null || !snapshotType.IsSealed)
-                            return $"{type.Name} has no private sealed snapshot state";
+                    foreach (var type in entities) {
+                        if (type.GetMethod("__Snapshot", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance) is not null)
+                            return $"{type.Name}.__Snapshot is still emitted";
+                        if (type.GetMethod("__Restore", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance) is not null)
+                            return $"{type.Name}.__Restore is still emitted";
+                        if (type.GetInterfaces().Any(i => i.Name == "IActionScoped"))
+                            return $"{type.Name} still implements IActionScoped";
                     }
-
                     var tenant = Must(Tenant.Create(id: "ten_a"));
-                    var principal = Must(Principal.Create(id: "prin_1", kind: PrincipalKind.Human, role: Role.Viewer, tenant: tenant));
-                    var scopedInterface = typeof(IActionScoped);
-                    var scopedSnapshot = scopedInterface.GetMethod("__Snapshot")!.Invoke(principal, null);
-                    if (scopedSnapshot is null)
-                        return "snapshot returned null";
-                    var restore = scopedInterface.GetMethod("__Restore")!;
-                    try
-                    {
-                        restore.Invoke(principal, new object?[] { new object() });
-                        return "foreign snapshot state was accepted";
-                    }
-                    catch (TargetInvocationException ex) when (ex.InnerException is InvalidCastException) { }
-                    restore.Invoke(principal, new object?[] { scopedSnapshot });
-                    if (principal.Role != Role.Viewer)
-                        return "round-trip restore changed state";
+                    if (tenant.Id != "ten_a")
+                        return "entity state was not set";
                     return "ok";
                 }
             }
             """;
         var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
-        var entitySource = files["Mcp/Principal.cs"];
-        await Assert.That(entitySource).Contains("object IActionScoped.__Snapshot()");
-        await Assert.That(entitySource).DoesNotContain("public object __Snapshot");
-        await Assert.That(entitySource).DoesNotContain("object?[]");
+        foreach (var file in files.Where(pair => pair.Key.StartsWith("Mcp/", StringComparison.Ordinal)))
+            await Assert.That(file.Value).DoesNotContain("ActionScope");
     }
 
     [Test]
@@ -562,9 +543,7 @@ public sealed class WorkspaceCodegenWave5Tests {
                         var unwired = loaded.Accept(new ProposalAcceptedPayload { DocumentId = "doc_1" }, null);
                         if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                             return $"unwired Proposal.Accept did not fail MissingHandler: {unwired.Error?.Kind}";
-                        if (loaded.Accepted || loaded.CurrentStage != ProposalStage.Open)
-                            return "unwired Proposal.Accept did not roll back";
-                        db.SaveChanges();
+                        // Standard unit of work: a failed action is discarded with the scoped DbContext, never saved.
                     }
                     using (var verify = new AuthoringDbContext(authoringOptions))
                     {
@@ -597,9 +576,6 @@ public sealed class WorkspaceCodegenWave5Tests {
                         var unwired = loaded.PublishDraft("draft", null);
                         if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                             return $"unwired PublishDraft did not fail MissingHandler: {unwired.Error?.Kind}";
-                        if (loaded.Published)
-                            return "unwired PublishDraft did not roll back";
-                        db.SaveChanges();
                     }
                     using (var verify = new DecompositionDbContext(decompositionOptions))
                     {
@@ -630,9 +606,6 @@ public sealed class WorkspaceCodegenWave5Tests {
                         var unwired = loaded.Complete("r42", null);
                         if (unwired.IsSuccess || unwired.Error?.Kind != DomainFailureKind.MissingHandler)
                             return $"unwired Complete did not fail MissingHandler: {unwired.Error?.Kind}";
-                        if (loaded.Completed)
-                            return "unwired Complete did not roll back";
-                        db.SaveChanges();
                     }
                     using (var verify = new ParityDbContext(parityOptions))
                     {
@@ -688,8 +661,8 @@ public sealed class WorkspaceCodegenWave5Tests {
         var compiled = Compile(("mcp.poly", source));
         var principal = FileOf(compiled, "Mcp", "Principal.cs");
         await Assert.That(principal).Contains("public Mcp.Tenant Tenant { get; private set; } = null!;");
-        await Assert.That(principal).Contains("ActionScope.RequireVersion(this.Tenant);");
-        await Assert.That(principal).Contains("return this.Tenant.Id == \"t1\";");
+        await Assert.That(principal).DoesNotContain("ActionScope");
+        await Assert.That(principal).Contains("public bool SameTenant() => this.Tenant.Id == \"t1\";");
         await Assert.That(principal).DoesNotContain("this.Tenant != null");
         var role = FileOf(compiled, "Mcp", "RoleEntry.cs");
         await Assert.That(role).Contains("public Mcp.Principal Principal { get; private set; } = null!;");
@@ -721,7 +694,7 @@ public sealed class WorkspaceCodegenWave5Tests {
         await Assert.That(log).Contains("private readonly List<Entry> _entries;");
         await Assert.That(log.Split("this._entries = new List<Entry>();").Length - 1).IsEqualTo(2);
         await Assert.That(log).DoesNotContain("this._entries.Clear();");
-        await Assert.That(log).Contains("this._entries.RemoveRange(__state.Slot1");
+        await Assert.That(log).DoesNotContain("__state");
         await Assert.That(log).DoesNotContain("foreach (var __item");
     }
 
@@ -748,11 +721,11 @@ public sealed class WorkspaceCodegenWave5Tests {
         var compiled = Compile(("watch.poly", source));
         var child = FileOf(compiled, "Watch", "Child.cs");
         await Assert.That(child).Contains("public DomainResult Break()");
-        await Assert.That(child).Contains("ActionScope.RequireVersion(this.Parent);");
+        await Assert.That(child).DoesNotContain("ActionScope");
         await Assert.That(child).Contains("this.Bad = true;");
         var parent = FileOf(compiled, "Watch", "Parent.cs");
         await Assert.That(parent).Contains("internal DomainResult AttachChildren(Child child)");
-        await Assert.That(parent).Contains("ActionScope.RequireVersion(this);");
+        await Assert.That(parent).DoesNotContain("ActionScope");
     }
 
     [Test]
@@ -795,7 +768,7 @@ public sealed class WorkspaceCodegenWave5Tests {
         await Assert.That(runtime).Contains("decimal.Divide(left, right);");
         await Assert.That(runtime).DoesNotContain("__product");
         await Assert.That(runtime).DoesNotContain("__quotient");
-        await Assert.That(runtime).Contains("internal enum FrameState");
+        await Assert.That(runtime).DoesNotContain("internal enum FrameState");
         await Assert.That(runtime).DoesNotContain("sealed public bool IsSuccess");
     }
 }

@@ -6,7 +6,7 @@ using Poly.Runtime;
 
 namespace Crm;
 
-internal class Line : IActionScoped
+internal class Line
 {
     private Line() { }
     private Line(long qty, decimal unitPrice, Crm.Product product, Crm.Opportunity opportunity)
@@ -22,38 +22,13 @@ internal class Line : IActionScoped
     public Crm.Opportunity Opportunity { get; private set; } = null!;
     internal void AttachProduct(Crm.Product child)
     {
-        ActionScope.Touch(this);
         this.Product = child;
     }
     internal void AttachOpportunity(Crm.Opportunity child)
     {
-        ActionScope.Touch(this);
         this.Opportunity = child;
     }
     internal static DomainResult<Line> Create(long qty, decimal unitPrice, Crm.Product product, Crm.Opportunity opportunity)
-    {
-        var __scope = ActionScope.Begin();
-        var __done = false;
-        try
-        {
-            var __result = Line.__BodyOfCreate(qty, unitPrice, product, opportunity);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            ActionScope.Commit(__scope);
-            __done = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__done)
-            {
-                ActionScope.Rollback(__scope);
-            }
-        }
-    }
-    internal static DomainResult<Line> __BodyOfCreate(long qty, decimal unitPrice, Crm.Product product, Crm.Opportunity opportunity)
     {
         var __qty = qty;
         if (__qty < 1L)
@@ -84,19 +59,7 @@ internal class Line : IActionScoped
         }
         var __opportunity = opportunity;
         var __created = new Line(__qty, __unitPrice, __product, __opportunity);
-        ActionScope.Create(__created, "Line");
         opportunity.AttachLines(__created);
         return DomainResult<Line>.Success(__created);
     }
-    object IActionScoped.__Snapshot() => new __LineSnapshotState(this.Qty, this.UnitPrice, this.Product, this.Opportunity);
-    void IActionScoped.__Restore(object state)
-    {
-        __LineSnapshotState __state = (__LineSnapshotState)state;
-        this.Qty = __state.Slot0;
-        this.UnitPrice = __state.Slot1;
-        this.Product = __state.Slot2;
-        this.Opportunity = __state.Slot3;
-    }
-    private sealed record __LineSnapshotState(long Slot0, decimal Slot1, Crm.Product Slot2, Crm.Opportunity Slot3);
-
 }

@@ -1170,7 +1170,7 @@ public sealed class CSharpWriter {
             foreach (var nestedType in typeDef.NestedTypes ?? [])
                 bodyMembers.Add((nestedType, null));
         }
-        var bodyText = TypeBodyText(bodyMembers, indent);
+        var bodyText = TypeBodyText(bodyMembers, indent, typeDef.BlankLineBetweenMembers);
 
         sb.Append(Pad(indent));
         sb.AppendLine(isRecord
@@ -1193,11 +1193,13 @@ public sealed class CSharpWriter {
 
     /// <summary>A class, record or interface body: every member through its member row, in the braces of
     /// <c>type-body/body</c>. The constructor name is the type's own name.</summary>
-    private string TypeBodyText(IReadOnlyList<(Node Member, string? CtorName)> members, int indent) {
+    private string TypeBodyText(IReadOnlyList<(Node Member, string? CtorName)> members, int indent, bool blankLineBetween = false) {
         var block = new StringBuilder();
-        foreach (var (member, ctorName) in members) {
+        for (var index = 0; index < members.Count; index++) {
+            if (blankLineBetween && index > 0)
+                block.Append('\n');
             block.Append('\n');
-            block.Append(MemberText(member, indent + 1, ctorName));
+            block.Append(MemberText(members[index].Member, indent + 1, members[index].CtorName));
         }
         return "\n" + Pad(indent) + Render("type-body", "body", Braces(), block + "\n" + Pad(indent));
     }

@@ -198,7 +198,6 @@ public sealed partial class DomainModuleLowering {
                 var existing = new Variable("__existing");
                 var subscriber = new Parameter(paramName, srcType);
                 var registerBody = new Block([
-                    TouchThis(),
                     new IfStatement(
                         new Equal(fieldAcc, new Constant(null)),
                         new Block([

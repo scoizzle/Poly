@@ -20,7 +20,7 @@ public partial class MinimalApiGeneratorTests {
     public async Task CreateRoute_RequiredLinkToANaturalKeyTarget_CarriesTheKeyLooksItUpAndPassesTheTarget() {
         var host = RenderHost(SectionPoly);
 
-        await Assert.That(host).Contains("""app.MapPost("/api/sections", async (SectionDto dto, Ctx db) => {""");
+        await Assert.That(host).Contains("""app.MapPost("/api/sections", async (SectionDto dto, Ctx db, SectionActions actions) => {""");
         await Assert.That(host).Contains("public string? CourseId { get; init; }");
         await Assert.That(host).Contains("var course = (dto.CourseId == null ? null : await db.Courses.FirstOrDefaultAsync(e => e.Code == dto.CourseId));");
         // A given key that names nothing is a 404 naming the target; an absent key is no host check at all: the null
@@ -28,9 +28,13 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(host).Contains("if (dto.CourseId != null && course == null)");
         await Assert.That(host).Contains("return StatusProblem(404, \"Not Found\", \"Course not found\");");
         await Assert.That(host).Contains("if (dto.Cap == null)");
-        await Assert.That(host).Contains("Uni.Section.Create(dto.Cap.Value, dto.Code!, course!, db)");
-        // Not seeded: the seed passes no link, so the section's create would only fail.
-        await Assert.That(Regex.Matches(host, @"Section\.Create\(").Count).IsEqualTo(1);
+        await Assert.That(host).Contains("await actions.CreateAsync(dto.Cap.Value, dto.Code!, course!)");
+        var handlers = HostGenerator(CompileForHost(SectionPoly)).RenderHandlers("Ctx");
+        await Assert.That(handlers).Contains("Section.Create(cap, code!, course!, _db)");
+        // Not seeded: the seed passes no link, so the section's create would only fail. Program calls the
+        // handler and the handler owns the single Create call.
+        await Assert.That(Regex.Matches(host, @"Section\.Create\(").Count).IsEqualTo(0);
+        await Assert.That(Regex.Matches(handlers, @"Section\.Create\(").Count).IsEqualTo(1);
     }
 
     [Test]
@@ -49,7 +53,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(host).Contains("public string? DestinationId { get; init; }");
         await Assert.That(host).Contains("var airport = (dto.OriginId == null ? null : await db.Airports.FirstOrDefaultAsync(e => e.Code == dto.OriginId));");
         await Assert.That(host).Contains("var airport2 = (dto.DestinationId == null ? null : await db.Airports.FirstOrDefaultAsync(e => e.Code == dto.DestinationId));");
-        await Assert.That(host).Contains("Flights.Route.Create(dto.Code!, airport!, airport2!, db)");
+        await Assert.That(host).Contains("await actions.CreateAsync(dto.Code!, airport!, airport2!)");
     }
 
     [Test]
@@ -115,7 +119,7 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(create.IndexOf("StatusProblem(404, \"Not Found\", \"Course not found\")", StringComparison.Ordinal))
             .IsLessThan(create.IndexOf("await db.Entry(course).Reference(e => e.Region)", StringComparison.Ordinal));
         await Assert.That(create.IndexOf("await db.Entry(course).Reference(e => e.Region)", StringComparison.Ordinal))
-            .IsLessThan(create.IndexOf("Chain.Section.Create(", StringComparison.Ordinal));
+            .IsLessThan(create.IndexOf("await actions.CreateAsync(", StringComparison.Ordinal));
     }
 
     /// <summary>#592: the '/' guard reads a create DTO member, and an optional unique key is not one. Emitting

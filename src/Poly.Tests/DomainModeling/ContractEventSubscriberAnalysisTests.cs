@@ -48,15 +48,22 @@ public sealed class ContractEventSubscriberAnalysisTests {
 
     private static (Domain Consumer, ContractBinding Binding, Entity Entity, Action Action) Subscriber(
         string consumerSource, string actionName, string bindingName = "Observe") {
+        var (domain, binding, entity, actions) = SubscriberVariants(consumerSource, actionName, bindingName);
+        return (domain, binding, entity, actions.Single());
+    }
+
+    private static (Domain Consumer, ContractBinding Binding, Entity Entity, IReadOnlyList<Action> Actions)
+        SubscriberVariants(string consumerSource, string actionName, string bindingName = "Observe") {
         var compiled = Compile(("authoring.poly", Producer), ("consumer.poly", consumerSource));
         var domain = DomainOf(compiled, "Consumer");
         var entity = domain.Types.OfType<Entity>().Single(candidate =>
             candidate.Actions.Any(action => action.Name == actionName)
             || candidate.Stages.Any(stage => stage.Actions.Any(action => action.Name == actionName)));
-        var action = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
-            .Single(candidate => candidate.Name == actionName);
+        var actions = entity.Actions.Concat(entity.Stages.SelectMany(stage => stage.Actions))
+            .Where(candidate => candidate.Name == actionName)
+            .ToList();
         var binding = domain.ContractBindings.Single(candidate => candidate.Name == bindingName);
-        return (domain, binding, entity, action);
+        return (domain, binding, entity, actions);
     }
 
     [Test]
@@ -273,6 +280,246 @@ public sealed class ContractEventSubscriberAnalysisTests {
         await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Filtered);
         await Assert.That(plan.ReceiverFilters.Single().EntityPropertyName).IsEqualTo("Id");
         await Assert.That(plan.ReceiverFilters.Single().PayloadMemberName).IsEqualTo("localDocumentId");
+    }
+
+    [Test]
+    public async Task Analyze_TopLevelRequireConjunction_EqualityIsReceiverFilter() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              slot: Text
+              revision: Number default(0)
+              Handle: action (request: ProposalAcceptedPayload)
+                require (request.documentId == slot and request.revision > 0)
+              {
+                assign revision to request.revision
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
+
+        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Filtered);
+        await Assert.That(plan.ReceiverFilters.Count).IsEqualTo(1);
+        await Assert.That(plan.ReceiverFilters[0].EntityPropertyName).IsEqualTo("slot");
+        await Assert.That(plan.ReceiverFilters[0].PayloadMemberName).IsEqualTo("documentId");
+    }
+
+    [Test]
+    public async Task Analyze_IfEffectEquality_DoesNotFilterReceivers() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              slot: Text
+              revision: Number default(0)
+              Handle: action (request: ProposalAcceptedPayload) {
+                if (request.documentId == slot) {
+                  assign revision to request.revision
+                }
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
+
+        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.AllInstances);
+        await Assert.That(plan.ReceiverFilters).IsEmpty();
+        await Assert.That(plan.UsedFields.Select(field => field.SourceMemberName).ToList())
+            .IsEquivalentTo(["documentId", "revision"]);
+    }
+
+    [Test]
+    public async Task Analyze_OrGuardEquality_DoesNotFilterReceivers() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              slot: Text
+              revision: Number default(0)
+              Handle: action (request: ProposalAcceptedPayload)
+                require request.documentId == slot or request.revision > 0
+              {
+                assign revision to request.revision
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
+
+        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.AllInstances);
+        await Assert.That(plan.ReceiverFilters).IsEmpty();
+    }
+
+    [Test]
+    public async Task Analyze_NotGuardEquality_DoesNotFilterReceivers() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              slot: Text
+              revision: Number default(0)
+              Handle: action (request: ProposalAcceptedPayload)
+                require not (request.documentId == slot)
+              {
+                assign revision to request.revision
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
+
+        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.AllInstances);
+        await Assert.That(plan.ReceiverFilters).IsEmpty();
+    }
+
+    [Test]
+    public async Task Analyze_QuantifierBodyEquality_DoesNotFilterReceivers() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity key(Id) {
+              Id: Text
+              slot: Text
+              items: many Item
+              Handle: action (request: ProposalAcceptedPayload)
+                require any items where slot == request.documentId
+              {
+                assign slot to request.documentId
+              }
+            }
+
+            Item: entity key(Id) {
+              Id: Text
+              slot: Text
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
+
+        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.AllInstances);
+        await Assert.That(plan.ReceiverFilters).IsEmpty();
+    }
+
+    [Test]
+    public async Task Analyze_MatchArmEqualityInAssignment_DoesNotFilterReceivers() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity {
+              Id: Text
+              slot: Text
+              revision: Number default(0)
+              Handle: action (request: ProposalAcceptedPayload) {
+                assign revision to match { request.documentId == slot -> request.revision, else -> 0 }
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var (domain, binding, entity, action) = Subscriber(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, action);
+
+        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.AllInstances);
+        await Assert.That(plan.ReceiverFilters).IsEmpty();
+    }
+
+    [Test]
+    public async Task Analyze_StageVariants_KeepOnlyFiltersPresentInEveryVariant() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity key(Id) {
+              Id: Text
+              slot: Text
+              revision: Number default(0)
+              priority: Priority
+              Open: stage {
+                Handle: action (request: ProposalAcceptedPayload)
+                  require request.documentId == slot
+                {
+                  assign revision to request.revision
+                }
+              }
+              Closed: stage {
+                Handle: action (request: ProposalAcceptedPayload)
+                  require request.documentId == slot
+                  require request.priority == priority
+                {
+                  assign revision to request.revision
+                }
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var (domain, binding, entity, actions) = SubscriberVariants(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, actions);
+
+        await Assert.That(actions.Count).IsEqualTo(2);
+        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.Filtered);
+        await Assert.That(plan.ReceiverFilters.Count).IsEqualTo(1);
+        await Assert.That(plan.ReceiverFilters[0].EntityPropertyName).IsEqualTo("slot");
+        await Assert.That(plan.ReceiverFilters[0].PayloadMemberName).IsEqualTo("documentId");
+    }
+
+    [Test]
+    public async Task Analyze_StageVariants_WithNoSharedFilter_IsAllInstances() {
+        const string consumer = """
+            domain Consumer
+            uses authoring
+
+            Feed: entity key(Id) {
+              Id: Text
+              slot: Text
+              revision: Number default(0)
+              priority: Priority
+              Open: stage {
+                Handle: action (request: ProposalAcceptedPayload)
+                  require request.documentId == slot
+                {
+                  assign revision to request.revision
+                }
+              }
+              Closed: stage {
+                Handle: action (request: ProposalAcceptedPayload)
+                  require request.priority == priority
+                {
+                  assign revision to request.revision
+                }
+              }
+            }
+
+            Observe: bind Authoring ProposalAccepted to Handle request
+            """;
+        var (domain, binding, entity, actions) = SubscriberVariants(consumer, "Handle");
+        var plan = ContractEventSubscriberAnalysis.Analyze(domain, binding, entity, actions);
+
+        await Assert.That(actions.Count).IsEqualTo(2);
+        await Assert.That(plan.ReceiverScope).IsEqualTo(ContractEventReceiverScope.AllInstances);
+        await Assert.That(plan.ReceiverFilters).IsEmpty();
     }
 
     [Test]

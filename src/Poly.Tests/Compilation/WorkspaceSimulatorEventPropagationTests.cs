@@ -194,6 +194,27 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
         Observe: bind Producer Fired to OnFire request
         """;
 
+    private const string ConditionalFilterConsumer = """
+        domain Consumer
+        uses sqlite
+        uses producer
+
+        Row: entity key(Id) {
+          Id: Text unique prefixed("row_")
+          slot: Text
+          seen: Number default(0)
+          hits: Number default(0)
+          OnFire: action (request: FilterPayload) {
+            assign seen to seen + 1
+            if (request.targetSlot == slot) {
+              assign hits to hits + 1
+            }
+          }
+        }
+
+        Observe: bind Producer Fired to OnFire request
+        """;
+
     private static WorkspaceCompileResult Compile(params (string File, string Source)[] documents) {
         var compiled = HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
             .Compile([.. documents.Select(document => new WorkspaceDocument(document.File, document.Source))]);
@@ -397,5 +418,54 @@ public sealed class WorkspaceSimulatorEventPropagationTests {
             .IsEqualTo("changed");
         await Assert.That(Convert.ToString(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["note"]))
             .IsEqualTo("");
+    }
+
+    [Test]
+    public async Task Simulator_IfComparison_DoesNotFilterReceivers_SeenEveryRowHitsMatchingRows() {
+        var compiled = Compile(
+            ("producer.poly", FilterProducer),
+            ("consumer.poly", ConditionalFilterConsumer));
+        var simulator = new WorkspaceSimulator(compiled);
+        var run = simulator.Create("producer", "Run");
+        var rowA1 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
+        var rowB = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "b" });
+        var rowA2 = simulator.Create("consumer", "Row", new Dictionary<string, object?> { ["slot"] = "a" });
+        await Assert.That(run.Succeeded && rowA1.Succeeded && rowB.Succeeded && rowA2.Succeeded).IsTrue();
+
+        var first = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> {
+                ["targetSlot"] = "a",
+                ["note"] = "changed",
+                ["extra"] = "ignored",
+            },
+        });
+
+        await Assert.That(first.Succeeded).IsTrue().Because(first.Message ?? "");
+        await Assert.That(first.Deliveries.Count).IsEqualTo(3);
+        await Assert.That(first.Deliveries.All(delivery => delivery.Succeeded)).IsTrue();
+        foreach (var row in new[] { rowA1, rowB, rowA2 }) {
+            var snapshot = simulator.FindInstance("consumer", row.InstanceId!)!;
+            await Assert.That(Convert.ToInt64(snapshot.Properties["seen"])).IsEqualTo(1L);
+        }
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowB.InstanceId!)!.Properties["hits"])).IsEqualTo(0L);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
+
+        var second = simulator.Invoke("producer", run.InstanceId!, "Fire", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> {
+                ["targetSlot"] = "b",
+                ["note"] = "second",
+                ["extra"] = "ignored",
+            },
+        });
+
+        await Assert.That(second.Succeeded).IsTrue().Because(second.Message ?? "");
+        foreach (var row in new[] { rowA1, rowB, rowA2 }) {
+            var snapshot = simulator.FindInstance("consumer", row.InstanceId!)!;
+            await Assert.That(Convert.ToInt64(snapshot.Properties["seen"])).IsEqualTo(2L);
+        }
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA1.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowB.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
+        await Assert.That(Convert.ToInt64(simulator.FindInstance("consumer", rowA2.InstanceId!)!.Properties["hits"])).IsEqualTo(1L);
     }
 }

@@ -54,10 +54,13 @@ public sealed record ContractEventSubscriberPlan(
 
 /// <summary>
 /// Derives the subscriber's minimal payload-field set and receiver scope from the declared contract
-/// surface and the subscriber action body. Receiver filters come only from explicit equality
-/// comparisons between a payload member and an entity scalar property; nothing is inferred from a
-/// name match or from the producer aggregate id. Invoked same-domain actions are followed best-effort
-/// when the payload (or a top-level payload member) is forwarded to them.
+/// surface and the subscriber action body. Receiver filters come only from top-level AND-parts of
+/// the handler action's own inline require guards, where one side is a payload member access rooted
+/// at the binding payload parameter and the other is a simple scalar entity property; nothing is
+/// inferred from if/else effects, or/not subexpressions, quantifier bodies, match arms, assignment
+/// values, invoked actions, a name match, or the producer aggregate id. Stage variants keep only
+/// the filters present in every variant. Invoked same-domain actions are followed best-effort when
+/// the payload (or a top-level payload member) is forwarded to them for payload use only.
 /// </summary>
 public static class ContractEventSubscriberAnalysis {
     /// <summary>Analyzes one subscriber action variant.</summary>
@@ -125,23 +128,32 @@ public static class ContractEventSubscriberAnalysis {
                 property.Name));
         }
 
-        var collector = new PayloadUseCollector(consumerDomain, targetEntity, fields);
-        foreach (var variant in actionVariants)
-            collector.WalkAction(variant, new Dictionary<string, string?>(StringComparer.Ordinal) {
+        var usedSourceMembers = new HashSet<string>(StringComparer.Ordinal);
+        var variantFilters = new List<IReadOnlyList<ContractEventReceiverFilter>>();
+        foreach (var variant in actionVariants) {
+            var payloadParameters = new Dictionary<string, string?>(StringComparer.Ordinal) {
                 [parameterName] = null,
-            });
+            };
+            var collector = new PayloadUseCollector(consumerDomain, targetEntity, fields);
+            collector.WalkAction(variant, payloadParameters);
+            usedSourceMembers.UnionWith(collector.UsedSourceMembers);
+            variantFilters.Add(collector.CollectReceiverFilters(variant, payloadParameters, parameterName));
+        }
+        var receiverFilters = IntersectReceiverFilters(variantFilters);
 
         var usedFields = new List<ContractEventPayloadField>();
         foreach (var field in fields) {
-            if (collector.UsedSourceMembers.Contains(field.SourceMemberName))
+            if (usedSourceMembers.Contains(field.SourceMemberName))
                 usedFields.Add(field);
         }
         // The field lookup already normalized each filter payload member to the local domain name;
         // collect the matching fields so a filter-only field is still carried by the DTO.
-        var filterMembers = collector.FilterPayloadMembers;
+        var filterMembers = receiverFilters
+            .Select(filter => filter.PayloadMemberName)
+            .ToHashSet(StringComparer.Ordinal);
         var dtoFields = new List<ContractEventPayloadField>();
         foreach (var field in fields) {
-            if (collector.UsedSourceMembers.Contains(field.SourceMemberName)
+            if (usedSourceMembers.Contains(field.SourceMemberName)
                 || filterMembers.Contains(field.DomainName))
                 dtoFields.Add(field);
         }
@@ -150,7 +162,7 @@ public static class ContractEventSubscriberAnalysis {
             StatelessActionFacts.IsStateless(consumerDomain, targetEntity, action));
         var scope = isStateless
             ? ContractEventReceiverScope.Stateless
-            : collector.ReceiverFilters.Count > 0
+            : receiverFilters.Count > 0
                 ? ContractEventReceiverScope.Filtered
                 : ContractEventReceiverScope.AllInstances;
         var producerDomainName = string.IsNullOrWhiteSpace(contract.SourceIdentifier)
@@ -167,8 +179,25 @@ public static class ContractEventSubscriberAnalysis {
             scope,
             dtoFields,
             usedFields,
-            collector.ReceiverFilters);
+            receiverFilters);
     }
+
+    private static IReadOnlyList<ContractEventReceiverFilter> IntersectReceiverFilters(
+        IReadOnlyList<IReadOnlyList<ContractEventReceiverFilter>> variantFilters) {
+        if (variantFilters.Count == 0)
+            return [];
+        var intersection = variantFilters[0].ToList();
+        for (var index = 1; index < variantFilters.Count && intersection.Count > 0; index++) {
+            var keys = variantFilters[index]
+                .Select(FilterKey)
+                .ToHashSet(StringComparer.Ordinal);
+            intersection.RemoveAll(filter => !keys.Contains(FilterKey(filter)));
+        }
+        return intersection;
+    }
+
+    private static string FilterKey(ContractEventReceiverFilter filter) =>
+        $"{filter.EntityPropertyName}\u001f{filter.PayloadMemberName}";
 
     private static ContractEndpoint? ResolveEndpoint(ImportedContract contract, string endpointName) =>
         contract.Endpoints.FirstOrDefault(endpoint =>
@@ -188,11 +217,8 @@ public static class ContractEventSubscriberAnalysis {
         private readonly Dictionary<string, ContractEventPayloadField> _byMemberName = new(StringComparer.Ordinal);
         private readonly Dictionary<string, ContractEventPayloadField> _bySourceName = new(StringComparer.Ordinal);
         private readonly HashSet<string> _visitedForwarding = new(StringComparer.Ordinal);
-        private readonly HashSet<string> _filterKeys = new(StringComparer.Ordinal);
 
         public HashSet<string> UsedSourceMembers { get; } = new(StringComparer.Ordinal);
-        public List<ContractEventReceiverFilter> ReceiverFilters { get; } = [];
-        public HashSet<string> FilterPayloadMembers { get; } = new(StringComparer.Ordinal);
 
         public PayloadUseCollector(Domain domain, Entity targetEntity, IReadOnlyList<ContractEventPayloadField> fields) {
             _domain = domain;
@@ -310,12 +336,39 @@ public static class ContractEventSubscriberAnalysis {
             return true;
         }
 
+        public IReadOnlyList<ContractEventReceiverFilter> CollectReceiverFilters(
+            Action action,
+            IReadOnlyDictionary<string, string?> payloadParameters,
+            string payloadParameterName) {
+            var filters = new List<ContractEventReceiverFilter>();
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var policy in action.Policies) {
+                if (!policy.IsInlineGuard)
+                    continue;
+                CollectFilterParts(policy.Expression, payloadParameters, payloadParameterName, filters, keys);
+            }
+            return filters;
+        }
+
+        private void CollectFilterParts(
+            DomainExpression expression,
+            IReadOnlyDictionary<string, string?> payloadParameters,
+            string payloadParameterName,
+            List<ContractEventReceiverFilter> filters,
+            HashSet<string> keys) {
+            if (expression is And and) {
+                CollectFilterParts(and.Left, payloadParameters, payloadParameterName, filters, keys);
+                CollectFilterParts(and.Right, payloadParameters, payloadParameterName, filters, keys);
+                return;
+            }
+            if (expression is Comparison { Kind: ComparisonKind.Equal } comparison)
+                TryAddReceiverFilter(comparison, payloadParameters, payloadParameterName, filters, keys);
+        }
+
         private void WalkExpression(DomainExpression expression, IReadOnlyDictionary<string, string?> payloadParameters) {
             if (expression is MemberAccess
                 && TryResolvePayloadField(expression, payloadParameters, out var usedField))
                 UsedSourceMembers.Add(usedField.SourceMemberName);
-            if (expression is Comparison { Kind: ComparisonKind.Equal } comparison)
-                TryAddReceiverFilter(comparison, payloadParameters);
             foreach (var child in expression.Children.OfType<DomainExpression>())
                 WalkExpression(child, payloadParameters);
         }
@@ -335,39 +388,48 @@ public static class ContractEventSubscriberAnalysis {
 
         private void TryAddReceiverFilter(
             Comparison comparison,
-            IReadOnlyDictionary<string, string?> payloadParameters) {
-            if (TryDirectPayloadField(comparison.Left, payloadParameters, out var leftField)
+            IReadOnlyDictionary<string, string?> payloadParameters,
+            string payloadParameterName,
+            List<ContractEventReceiverFilter> filters,
+            HashSet<string> keys) {
+            if (TryDirectPayloadField(comparison.Left, payloadParameters, payloadParameterName, out var leftField)
                 && comparison.Right is PropertyAccess leftProperty
                 && IsScalarEntityProperty(leftProperty.Name)) {
-                AddFilter(leftProperty.Name, leftField);
+                AddFilter(leftProperty.Name, leftField, filters, keys);
                 return;
             }
-            if (TryDirectPayloadField(comparison.Right, payloadParameters, out var rightField)
+            if (TryDirectPayloadField(comparison.Right, payloadParameters, payloadParameterName, out var rightField)
                 && comparison.Left is PropertyAccess rightProperty
                 && IsScalarEntityProperty(rightProperty.Name)) {
-                AddFilter(rightProperty.Name, rightField);
+                AddFilter(rightProperty.Name, rightField, filters, keys);
             }
         }
 
         private bool TryDirectPayloadField(
             DomainExpression expression,
             IReadOnlyDictionary<string, string?> payloadParameters,
+            string payloadParameterName,
             out ContractEventPayloadField field) {
             field = null!;
-            if (expression is not MemberAccess { } member
-                || !TryParameterName(member.Target, out var parameterName))
+            if (expression is not MemberAccess)
+                return false;
+            if (!TryPayloadChain(expression, out var parameterName, out var topMember)
+                || !string.Equals(parameterName, payloadParameterName, StringComparison.Ordinal))
                 return false;
             if (!payloadParameters.TryGetValue(parameterName, out var forwarded) || forwarded is not null)
                 return false;
-            return TryFindField(member.MemberName, out field);
+            return TryFindField(topMember, out field);
         }
 
-        private void AddFilter(string entityPropertyName, ContractEventPayloadField field) {
-            var key = $"{entityPropertyName}:{field.DomainName}";
-            if (!_filterKeys.Add(key))
+        private static void AddFilter(
+            string entityPropertyName,
+            ContractEventPayloadField field,
+            List<ContractEventReceiverFilter> filters,
+            HashSet<string> keys) {
+            var key = $"{entityPropertyName}\u001f{field.DomainName}";
+            if (!keys.Add(key))
                 return;
-            ReceiverFilters.Add(new ContractEventReceiverFilter(entityPropertyName, field.DomainName));
-            FilterPayloadMembers.Add(field.DomainName);
+            filters.Add(new ContractEventReceiverFilter(entityPropertyName, field.DomainName));
         }
 
         private bool IsScalarEntityProperty(string name) {
@@ -377,6 +439,9 @@ public static class ContractEventSubscriberAnalysis {
                 return false;
             if (_targetEntity.Navigations.Any(navigation =>
                     string.Equals(navigation.Name, name, StringComparison.Ordinal)))
+                return false;
+            if (_domain.Types.OfType<ValueType>().Any(valueType =>
+                    string.Equals(valueType.Name, property.Type.TypeName, StringComparison.Ordinal)))
                 return false;
             return !_domain.Types.OfType<Entity>().Any(entity =>
                 string.Equals(entity.Name, property.Type.TypeName, StringComparison.Ordinal));

@@ -94,8 +94,8 @@ LimitDecision: entity key(Id) {
     or largestNavigationCount > limits maxNavigationsPerEntity
     or largestActionCount > limits maxActionsPerEntity
   }
-  AllowedHasNoViolations: policy { not (allowed and count violations > 0) }
-  BlockedHasViolation: policy { not (not allowed and count violations == 0) }
+  AllowedHasNoViolations: policy { not allowed or count violations == 0 }
+  BlockedHasViolation: policy { allowed or count violations > 0 }
 
   AddViolation: action (codeValue: LimitViolationCode, subjectText: Text, detailText: Text) -> LimitViolation
     require not allowed

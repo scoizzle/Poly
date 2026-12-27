@@ -31,15 +31,20 @@ internal sealed record ConstructionInvariantClassification(
 /// <item>an implication guarded by a state flag (<c>not hasRun or run is not null</c>);</item>
 /// <item>a conjunction of own-field predicates (<c>confidence is Inferred and coverage is Partial</c>).</item>
 /// </list>
+/// Boolean logic is normalized (negation pushed inward by De Morgan, double negation removed,
+/// comparisons complemented) so logically equivalent spellings classify the same.
 /// A to-one reference supplied through <c>Create</c> may be read through a single hop: a scalar or
 /// policy on a constructor-supplied target is evaluated on the constructed instance after the
-/// constructor stored its fields and before peers are attached. Any other construction-invariant
-/// shape that reads a collection/quantifier, a cross-entity path beyond the supplied reference, a
-/// parameter, an owned value or another policy on the same entity is refused at analysis with a
-/// positioned diagnostic instead of being silently skipped. Classification predicates
-/// (<c>Available: policy { implemented }</c>, <c>CanWrite: policy { role is Owner or role is Editor }</c>)
-/// and collection-aggregate predicates stay predicates, enforced only by an action's <c>require</c>.
-/// A policy that reads action-initialized state is a construction invariant only in implication shape.
+/// constructor stored its fields and before peers are attached. A construction-invariant shape that
+/// reads a navigation and cannot be soundly enforced in <c>Create</c> (a cross-entity path beyond the
+/// supplied reference, or a collection/quantifier, owned access or parameter read through a
+/// navigation) is refused at analysis with a positioned diagnostic instead of being silently skipped.
+/// Everything master classified as a plain action predicate stays a predicate with no diagnostic:
+/// classification predicates (<c>Available: policy { implemented }</c>,
+/// <c>CanWrite: policy { role is Owner or role is Editor }</c>), collection/quantifier reads on the
+/// entity's own collections, owned or parameter reads, and references to another same-entity policy,
+/// enforced only by an action's <c>require</c>. A policy that reads action-initialized state is a
+/// construction invariant only in implication shape.
 /// </summary>
 internal static class ConstructionInvariantFacts {
     internal static ConstructionInvariantClassification Classify(
@@ -73,22 +78,23 @@ internal static class ConstructionInvariantFacts {
         var members = new HashSet<string>(StringComparer.Ordinal);
         var readsActionState = false;
         var hasLengthCall = false;
-        string? unsupported = null;
-        void Unsupported(string reason) => unsupported ??= reason;
+        var excludedPredicate = false;
+        string? unsupportedNavigation = null;
+        void UnsupportedNavigation(string reason) => unsupportedNavigation ??= reason;
 
         void WalkTarget(DomainExpression expression) {
             switch (expression) {
                 case RelationshipNavigation:
-                    Unsupported("reads a cross-entity path beyond the supplied to-one reference");
+                    UnsupportedNavigation("reads a cross-entity path beyond the supplied to-one reference");
                     return;
                 case AnyExpr or AllExpr or NoneExpr or CountExpr or SumExpr or Exists or NotExists:
-                    Unsupported("reads a collection/quantifier through a navigation");
+                    UnsupportedNavigation("reads a collection/quantifier through a navigation");
                     return;
                 case OwnedAccess:
-                    Unsupported("reads an owned value access through a navigation");
+                    UnsupportedNavigation("reads an owned value access through a navigation");
                     return;
                 case ParameterAccess:
-                    Unsupported("reads an action parameter through a navigation");
+                    UnsupportedNavigation("reads an action parameter through a navigation");
                     return;
                 default:
                     foreach (var child in expression.Children.OfType<DomainExpression>())
@@ -100,26 +106,26 @@ internal static class ConstructionInvariantFacts {
         void Walk(DomainExpression expression) {
             switch (expression) {
                 case AnyExpr or AllExpr or NoneExpr or CountExpr or SumExpr or Exists or NotExists:
-                    Unsupported("reads a collection/quantifier");
+                    excludedPredicate = true;
                     return;
                 case RelationshipNavigation navigation:
                     if (!navigationNames.Contains(navigation.RelationshipName)
                         || !suppliedNavigations.Contains(navigation.RelationshipName)) {
-                        Unsupported($"reads navigation '{navigation.RelationshipName}' that is not a constructor-supplied to-one reference");
+                        UnsupportedNavigation($"reads navigation '{navigation.RelationshipName}' that is not a constructor-supplied to-one reference");
                         return;
                     }
                     members.Add(navigation.RelationshipName);
                     WalkTarget(navigation.TargetProperty);
                     return;
                 case OwnedAccess:
-                    Unsupported("reads an owned value access");
+                    excludedPredicate = true;
                     return;
                 case ParameterAccess:
-                    Unsupported("reads an action parameter");
+                    excludedPredicate = true;
                     return;
                 case PropertyAccess property:
                     if (policyNames.Contains(property.Name)) {
-                        Unsupported($"references policy '{property.Name}'");
+                        excludedPredicate = true;
                         return;
                     }
                     if (propertyNames.Contains(property.Name)) {
@@ -130,7 +136,7 @@ internal static class ConstructionInvariantFacts {
                     }
                     if (navigationNames.Contains(property.Name)) {
                         if (!suppliedNavigations.Contains(property.Name))
-                            Unsupported($"reads navigation '{property.Name}' that is not a constructor-supplied to-one reference");
+                            UnsupportedNavigation($"reads navigation '{property.Name}' that is not a constructor-supplied to-one reference");
                         else
                             members.Add(property.Name);
                     }
@@ -149,11 +155,13 @@ internal static class ConstructionInvariantFacts {
         }
 
         Walk(policy.Expression);
-        var shape = ClassifyShape(policy.Expression, memberNames, boolProperties);
+        var shape = ClassifyShape(Normalize(policy.Expression), memberNames, boolProperties);
         if (shape == InvariantShape.None)
             return ConstructionInvariantClassification.Predicate;
-        if (unsupported is not null)
-            return new ConstructionInvariantClassification(false, shape, unsupported);
+        if (excludedPredicate)
+            return ConstructionInvariantClassification.Predicate;
+        if (unsupportedNavigation is not null)
+            return new ConstructionInvariantClassification(false, shape, unsupportedNavigation);
         if (members.Count == 0)
             return ConstructionInvariantClassification.Predicate;
         if (readsActionState && shape != InvariantShape.Implication)
@@ -163,6 +171,37 @@ internal static class ConstructionInvariantFacts {
         if (shape == InvariantShape.LengthConstraint && !hasLengthCall)
             return ConstructionInvariantClassification.Predicate;
         return new ConstructionInvariantClassification(true, shape, null);
+
+        static DomainExpression Normalize(DomainExpression expression) => Rewrite(expression, false);
+
+        static DomainExpression Rewrite(DomainExpression expression, bool negated) {
+            switch (expression) {
+                case Poly.DomainModeling.Ontology.Not not:
+                    return Rewrite(not.Operand, !negated);
+                case Poly.DomainModeling.Ontology.And and:
+                    return negated
+                        ? new Or(Rewrite(and.Left, true), Rewrite(and.Right, true))
+                        : new And(Rewrite(and.Left, false), Rewrite(and.Right, false));
+                case Poly.DomainModeling.Ontology.Or or:
+                    return negated
+                        ? new And(Rewrite(or.Left, true), Rewrite(or.Right, true))
+                        : new Or(Rewrite(or.Left, false), Rewrite(or.Right, false));
+                case Comparison comparison:
+                    return new Comparison(comparison.Left, comparison.Right, negated ? Negate(comparison.Kind) : comparison.Kind);
+                default:
+                    return negated ? new Not(expression) : expression;
+            }
+        }
+
+        static ComparisonKind Negate(ComparisonKind kind) => kind switch {
+            ComparisonKind.Equal => ComparisonKind.NotEqual,
+            ComparisonKind.NotEqual => ComparisonKind.Equal,
+            ComparisonKind.LessThan => ComparisonKind.GreaterThanOrEqual,
+            ComparisonKind.LessThanOrEqual => ComparisonKind.GreaterThan,
+            ComparisonKind.GreaterThan => ComparisonKind.LessThanOrEqual,
+            ComparisonKind.GreaterThanOrEqual => ComparisonKind.LessThan,
+            _ => kind,
+        };
 
         static InvariantShape ClassifyShape(
             DomainExpression expression, IReadOnlySet<string> members, IReadOnlySet<string> bools) {

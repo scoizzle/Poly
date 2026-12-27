@@ -345,7 +345,7 @@ ReconciliationReport: entity key(Id) {
       missingCount == 0 and extraCount == 0 and mismatchCount == 0 and unkeyedCount == 0
     )
   }
-  CleanHasNoMismatches: policy { not (isClean and count mismatches > 0) }
+  CleanHasNoMismatches: policy { not isClean or count mismatches == 0 }
   MismatchCountMatches: policy { mismatchCount == count mismatches }
 
   AddMismatch: action (

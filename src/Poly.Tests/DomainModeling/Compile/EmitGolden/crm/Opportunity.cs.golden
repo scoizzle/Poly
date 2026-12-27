@@ -25,17 +25,14 @@ internal class Opportunity
     private List<string>? __pendingStageNotifications;
     private bool __deferringStageNotifications;
     private int _notifyDepth;
-    private readonly IReadOnlyList<Activity> _activitiesView;
-    private readonly IReadOnlyList<Line> _linesView;
-    private readonly IReadOnlyList<Quote> _quotesView;
+    private IReadOnlyList<Activity>? _activitiesView;
+    private IReadOnlyList<Line>? _linesView;
+    private IReadOnlyList<Quote>? _quotesView;
     private Opportunity()
     {
         this._activities = new List<Activity>();
         this._lines = new List<Line>();
         this._quotes = new List<Quote>();
-        this._activitiesView = this._activities.AsReadOnly();
-        this._linesView = this._lines.AsReadOnly();
-        this._quotesView = this._quotes.AsReadOnly();
     }
     private Opportunity(string title, decimal amount, DateOnly closeBy, Crm.Account account, Crm.Contact? contact)
     {
@@ -48,9 +45,6 @@ internal class Opportunity
         this.Account = account;
         this.Contact = contact;
         this.CurrentStage = OpportunityStage.Qualify;
-        this._activitiesView = this._activities.AsReadOnly();
-        this._linesView = this._lines.AsReadOnly();
-        this._quotesView = this._quotes.AsReadOnly();
     }
     public string Title { get; private set; } = default!;
     public decimal Amount { get; private set; }
@@ -60,15 +54,15 @@ internal class Opportunity
     public Crm.Contact? Contact { get; private set; }
     public IReadOnlyList<Activity> Activities
     {
-        get => this._activitiesView;
+        get => this._activitiesView ?? (this._activitiesView = this._activities.AsReadOnly());
     }
     public IReadOnlyList<Line> Lines
     {
-        get => this._linesView;
+        get => this._linesView ?? (this._linesView = this._lines.AsReadOnly());
     }
     public IReadOnlyList<Quote> Quotes
     {
-        get => this._quotesView;
+        get => this._quotesView ?? (this._quotesView = this._quotes.AsReadOnly());
     }
     public OpportunityStage CurrentStage { get; private set; }
     internal void AttachAccount(Crm.Account child)

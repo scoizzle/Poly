@@ -18,14 +18,12 @@ internal class Section
 {
     private readonly List<Enrollment> _enrollments;
     private readonly List<WaitOffer> _waitlist;
-    private readonly IReadOnlyList<Enrollment> _enrollmentsView;
-    private readonly IReadOnlyList<WaitOffer> _waitlistView;
+    private IReadOnlyList<Enrollment>? _enrollmentsView;
+    private IReadOnlyList<WaitOffer>? _waitlistView;
     private Section()
     {
         this._enrollments = new List<Enrollment>();
         this._waitlist = new List<WaitOffer>();
-        this._enrollmentsView = this._enrollments.AsReadOnly();
-        this._waitlistView = this._waitlist.AsReadOnly();
     }
     private Section(long cap, long seatsTaken, Term offeringTerm, University.Course course, University.Instructor? instructor, long offeredSeats, long waitCleared)
     {
@@ -39,8 +37,6 @@ internal class Section
         this.OfferedSeats = offeredSeats;
         this.WaitCleared = waitCleared;
         this.CurrentStage = SectionStage.Open;
-        this._enrollmentsView = this._enrollments.AsReadOnly();
-        this._waitlistView = this._waitlist.AsReadOnly();
     }
     public long Cap { get; private set; }
     public long SeatsTaken { get; private set; }
@@ -51,11 +47,11 @@ internal class Section
     public University.Instructor? Instructor { get; private set; }
     public IReadOnlyList<Enrollment> Enrollments
     {
-        get => this._enrollmentsView;
+        get => this._enrollmentsView ?? (this._enrollmentsView = this._enrollments.AsReadOnly());
     }
     public IReadOnlyList<WaitOffer> Waitlist
     {
-        get => this._waitlistView;
+        get => this._waitlistView ?? (this._waitlistView = this._waitlist.AsReadOnly());
     }
     public SectionStage CurrentStage { get; private set; }
     internal void AttachCourse(University.Course child)

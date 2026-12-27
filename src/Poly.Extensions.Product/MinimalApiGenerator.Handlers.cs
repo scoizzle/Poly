@@ -930,6 +930,7 @@ public sealed partial class MinimalApiGenerator {
         };
         if (columns.Count > 0) {
             methods.Add(BuildSharedUniqueFailureMethod(stringType, failureType, uniqueColumnName));
+            methods.Add(BuildUniqueIdentifyingClauseMethod(stringType));
             methods.Add(BuildMatchesUniqueColumnMethod(stringType, uniqueColumnName));
             methods.Add(BuildContainsIdentifierMethod(stringType));
             methods.Add(BuildNormalizeIdentifierTextMethod(stringType));
@@ -1017,7 +1018,8 @@ public sealed partial class MinimalApiGenerator {
                 new Block([new Return(new Constant(null!))])),
             new Assignment(innerVar, new Member(exVar, "InnerException")),
             new Assignment(messageVar, new Member(new NullForgiving(innerVar), "Message")),
-            new Assignment(normalizedVar, new Invoke(new Variable("NormalizeIdentifierText"), messageVar)),
+            new Assignment(normalizedVar, new Invoke(new Variable("UniqueIdentifyingClause"),
+                new Invoke(new Variable("NormalizeIdentifierText"), messageVar))),
             new ForEachLoop(columnVar, new Variable("UniqueColumns"), new Block([
                 new IfStatement(
                     new Invoke(new Variable("MatchesUniqueColumn"), normalizedVar, columnVar),
@@ -1030,6 +1032,42 @@ public sealed partial class MinimalApiGenerator {
             failureType,
             [new Parameter("ex", new NamedTypeReference("DbUpdateException"))],
             new Block(nodes, [innerVar, messageVar, normalizedVar]),
+            IsStatic: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
+    }
+
+    private MethodDefinitionNode BuildUniqueIdentifyingClauseMethod(Node stringType) {
+        var message = new Parameter("message", stringType);
+        var clause = new Variable("clause") { DeclaredType = stringType };
+        var cut = new Variable("cut") { DeclaredType = TypeReference.To(typeof(int)) };
+        Node IndexOf(string marker) => new Invoke(new Member(new Variable("clause"), "IndexOf"),
+            new Constant(marker),
+            new Member(new NamedTypeReference("StringComparison", "System"), "OrdinalIgnoreCase"));
+        Node After(int offset) => new Invoke(new Member(new Variable("clause"), "Substring"),
+            new Poly.AbstractSyntax.Nodes.Add(cut, new Constant(offset)));
+        List<Node> CutBefore(string marker) => [
+            new Assignment(cut, IndexOf(marker)),
+            new IfStatement(
+                new GreaterThanOrEqual(cut, new Constant(0)),
+                new Block([new Assignment(clause, new Invoke(new Member(new Variable("clause"), "Substring"),
+                    new Constant(0), cut))])),
+        ];
+        var nodes = new List<Node> {
+            new Assignment(clause, message),
+        };
+        nodes.AddRange(CutBefore("duplicate key value is"));
+        nodes.AddRange(CutBefore("DETAIL:"));
+        nodes.AddRange([
+            new Assignment(cut, IndexOf(" for key ")),
+            new IfStatement(
+                new GreaterThanOrEqual(cut, new Constant(0)),
+                new Block([new Assignment(clause, After(9))])),
+        ]);
+        return new MethodDefinitionNode(
+            "UniqueIdentifyingClause",
+            stringType,
+            [message],
+            new Block([.. nodes, new Return(clause)], [clause, cut]),
             IsStatic: true,
             AccessModifier: Poly.Introspection.AccessModifier.Private);
     }
@@ -1056,6 +1094,8 @@ public sealed partial class MinimalApiGenerator {
                 Concat(Prop("Table"), new Constant("_"), Prop("Column"), new Constant("_key")),
                 Concat(new Constant("UQ_"), Prop("Table"), new Constant("_"), Prop("DbColumn")),
                 Concat(new Constant("UX_"), Prop("Table"), new Constant("_"), Prop("DbColumn")),
+                Concat(new Constant("AK_"), Prop("Table"), new Constant("_"), Prop("DbColumn")),
+                Concat(new Constant("AK_"), Prop("Table"), new Constant("_"), Prop("Column")),
                 Concat(Prop("Table"), new Constant("("), Prop("DbColumn"), new Constant(")")),
                 Concat(Prop("Table"), new Constant("("), Prop("Column"), new Constant(")")),
             };

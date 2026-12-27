@@ -18,11 +18,10 @@ internal enum TruckStage
 internal class Truck
 {
     private readonly List<Delivery> _deliveries;
-    private readonly IReadOnlyList<Delivery> _deliveriesView;
+    private IReadOnlyList<Delivery>? _deliveriesView;
     private Truck()
     {
         this._deliveries = new List<Delivery>();
-        this._deliveriesView = this._deliveries.AsReadOnly();
     }
     private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse warehouse)
     {
@@ -33,7 +32,6 @@ internal class Truck
         this.Status = status;
         this.Warehouse = warehouse;
         this.CurrentStage = TruckStage.Idle;
-        this._deliveriesView = this._deliveries.AsReadOnly();
     }
     public string Vin { get; private set; } = default!;
     public long MaxLoad { get; private set; }
@@ -42,7 +40,7 @@ internal class Truck
     public Fleet.Warehouse Warehouse { get; private set; } = null!;
     public IReadOnlyList<Delivery> Deliveries
     {
-        get => this._deliveriesView;
+        get => this._deliveriesView ?? (this._deliveriesView = this._deliveries.AsReadOnly());
     }
     public TruckStage CurrentStage { get; private set; }
     internal void AttachWarehouse(Fleet.Warehouse child)

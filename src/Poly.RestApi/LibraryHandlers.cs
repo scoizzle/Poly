@@ -386,7 +386,7 @@ internal static class LibraryHandlerSupport
         }
         System.Exception? inner = ex.InnerException;
         string message = inner!.Message;
-        string normalized = NormalizeIdentifierText(message);
+        string normalized = UniqueIdentifyingClause(NormalizeIdentifierText(message));
         foreach (var column in UniqueColumns)
         {
             if (MatchesUniqueColumn(normalized, column))
@@ -397,7 +397,28 @@ internal static class LibraryHandlerSupport
         return null;
     }
 
-    private static bool MatchesUniqueColumn(string normalized, UniqueColumn column) => ContainsIdentifier(normalized, column.Table + "." + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "." + column.Column) || ContainsIdentifier(normalized, "IX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.Column) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn + "_key") || ContainsIdentifier(normalized, column.Table + "_" + column.Column + "_key") || ContainsIdentifier(normalized, "UQ_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, "UX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "(" + column.DbColumn + ")") || ContainsIdentifier(normalized, column.Table + "(" + column.Column + ")");
+    private static string UniqueIdentifyingClause(string message)
+    {
+        string clause = message;
+        int cut = clause.IndexOf("duplicate key value is", System.StringComparison.OrdinalIgnoreCase);
+        if (cut >= 0)
+        {
+            clause = clause.Substring(0, cut);
+        }
+        cut = clause.IndexOf("DETAIL:", System.StringComparison.OrdinalIgnoreCase);
+        if (cut >= 0)
+        {
+            clause = clause.Substring(0, cut);
+        }
+        cut = clause.IndexOf(" for key ", System.StringComparison.OrdinalIgnoreCase);
+        if (cut >= 0)
+        {
+            clause = clause.Substring(cut + 9);
+        }
+        return clause;
+    }
+
+    private static bool MatchesUniqueColumn(string normalized, UniqueColumn column) => ContainsIdentifier(normalized, column.Table + "." + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "." + column.Column) || ContainsIdentifier(normalized, "IX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, column.Table + "_" + column.Column) || ContainsIdentifier(normalized, column.Table + "_" + column.DbColumn + "_key") || ContainsIdentifier(normalized, column.Table + "_" + column.Column + "_key") || ContainsIdentifier(normalized, "UQ_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, "UX_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, "AK_" + column.Table + "_" + column.DbColumn) || ContainsIdentifier(normalized, "AK_" + column.Table + "_" + column.Column) || ContainsIdentifier(normalized, column.Table + "(" + column.DbColumn + ")") || ContainsIdentifier(normalized, column.Table + "(" + column.Column + ")");
 
     private static bool ContainsIdentifier(string message, string pattern)
     {

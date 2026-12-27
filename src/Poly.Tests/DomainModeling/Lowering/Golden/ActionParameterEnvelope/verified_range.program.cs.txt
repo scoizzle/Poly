@@ -42,6 +42,14 @@ app.MapGet("/api/gauges", async (TDbCtx db) => await db.Gauges.ToListAsync());
 app.MapGet("/api/gauges/{id}", async (int id, TDbCtx db) => (await db.Gauges.FindAsync(id) is T.Gauge gauge ? Results.Ok(gauge) : StatusProblem(404, "Not Found")));
 
 app.MapPost("/api/gauges", async (GaugeDto dto, TDbCtx db) => {
+    if (dto.Level == null)
+    {
+        return Problem(Poly.Runtime.DomainFailure.Required("'Level' is required.", "Gauge.Level"));
+    }
+    if (dto.Peak == null)
+    {
+        return Problem(Poly.Runtime.DomainFailure.Required("'Peak' is required.", "Gauge.Peak"));
+    }
     var gaugeResult = T.Gauge.Create(dto.Level, dto.Peak);
     if (!gaugeResult.IsSuccess)
     {

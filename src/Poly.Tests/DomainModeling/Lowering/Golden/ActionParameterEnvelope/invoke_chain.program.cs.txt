@@ -42,6 +42,10 @@ app.MapGet("/api/meters", async (TDbCtx db) => await db.Meters.ToListAsync());
 app.MapGet("/api/meters/{id}", async (int id, TDbCtx db) => (await db.Meters.FindAsync(id) is T.Meter meter ? Results.Ok(meter) : StatusProblem(404, "Not Found")));
 
 app.MapPost("/api/meters", async (MeterDto dto, TDbCtx db) => {
+    if (dto.Qty == null)
+    {
+        return Problem(Poly.Runtime.DomainFailure.Required("'Qty' is required.", "Meter.Qty"));
+    }
     var meterResult = T.Meter.Create(dto.Qty);
     if (!meterResult.IsSuccess)
     {

@@ -83,7 +83,7 @@ internal class Doctor : IActionScoped
             }
         }
     }
-    private static DomainResult<Doctor> __BodyOfCreate(string name, string licenseNo, Clinic.Schedule schedule, IStoragePort db)
+    internal static DomainResult<Doctor> __BodyOfCreate(string name, string licenseNo, Clinic.Schedule schedule, IStoragePort db)
     {
         if (name == null)
         {

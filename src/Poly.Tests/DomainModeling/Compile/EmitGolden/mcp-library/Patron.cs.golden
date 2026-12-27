@@ -9,12 +9,14 @@ namespace Library;
 
 internal class Patron : IActionScoped
 {
-    private readonly List<Loan> _loans = new List<Loan>();
-    private readonly List<Fine> _fines = new List<Fine>();
+    private readonly List<Loan> _loans;
+    private readonly List<Fine> _fines;
     private readonly IReadOnlyList<Loan> _loansView;
     private readonly IReadOnlyList<Fine> _finesView;
     private Patron()
     {
+        this._loans = new List<Loan>();
+        this._fines = new List<Fine>();
         this._loansView = this._loans.AsReadOnly();
         this._finesView = this._fines.AsReadOnly();
     }
@@ -63,7 +65,7 @@ internal class Patron : IActionScoped
     }
     private DomainResult<Loan> __BodyOfCreateLoans(Book book, long? amount)
     {
-        var __loanResult = Loan.Create(book, this, amount);
+        var __loanResult = Loan.__BodyOfCreate(book, this, amount);
         if (!__loanResult.IsSuccess)
         {
             return DomainResult<Loan>.Failure(__loanResult.Error!);
@@ -76,7 +78,6 @@ internal class Patron : IActionScoped
         ActionScope.Touch(this);
         this._loans.Add(child);
         child.AttachPatron(this);
-        child.RegisterPatronLoansOverdueSubscriber(this);
         return DomainResult.Success();
     }
     internal DomainResult<Fine> CreateFines(string reason, long? amount = default)
@@ -105,7 +106,7 @@ internal class Patron : IActionScoped
     }
     private DomainResult<Fine> __BodyOfCreateFines(string reason, long? amount)
     {
-        var __fineResult = Fine.Create(reason, amount);
+        var __fineResult = Fine.__BodyOfCreate(reason, amount);
         if (!__fineResult.IsSuccess)
         {
             return DomainResult<Fine>.Failure(__fineResult.Error!);
@@ -194,7 +195,7 @@ internal class Patron : IActionScoped
             }
         }
     }
-    private static DomainResult<Patron> __BodyOfCreate(string name, string? status)
+    internal static DomainResult<Patron> __BodyOfCreate(string name, string? status)
     {
         if (name == null)
         {
@@ -204,15 +205,7 @@ internal class Patron : IActionScoped
         var __status = status ?? "Active";
         var __created = new Patron(__name, __status);
         ActionScope.Create(__created, "Patron");
-        __created.InitializeSubscriptions();
         return DomainResult<Patron>.Success(__created);
-    }
-    internal void InitializeSubscriptions()
-    {
-        foreach (var target in this.Loans)
-        {
-            target.RegisterPatronLoansOverdueSubscriber(this);
-        }
     }
     object IActionScoped.__Snapshot() => new __PatronSnapshotState(this.Name, this.Status, this._loans.Count, this._fines.Count);
     void IActionScoped.__Restore(object state)

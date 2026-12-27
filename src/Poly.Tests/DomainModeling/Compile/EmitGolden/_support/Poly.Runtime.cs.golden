@@ -195,11 +195,11 @@ public static class ActionScope
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingTouched = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, object> PendingVersion = new System.Runtime.CompilerServices.ConditionalWeakTable<object, object>();
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<object>> PendingRequired = new System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Generic.List<object>>();
-    static public IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstances
+    public static IReadOnlyList<Poly.Runtime.CreatedInstance> CreatedInstances
     {
         get => Poly.Runtime.ActionScope.CreatedInstancesCore();
     }
-    static public bool HasOpenScope
+    public static bool HasOpenScope
     {
         get => Poly.Runtime.ActionScope.HasOpenScopeCore();
     }
@@ -532,7 +532,7 @@ public static class ActionScope
                 parent.Touched.Add(child.Touched[i]);
                 parent.Snapshots.Add(child.Snapshots[i]);
             }
-            i = i + 1;
+            i++;
         }
         foreach (var version in child.VersionSet)
         {
@@ -552,7 +552,7 @@ public static class ActionScope
             parent.RequiredInstances.Add(child.RequiredInstances[i]);
             parent.RequiredCollections.Add(child.RequiredCollections[i]);
             parent.RequiredCounts.Add(child.RequiredCounts[i]);
-            i = i + 1;
+            i++;
         }
     }
     private static void Restore(object instance, object snapshot)
@@ -601,7 +601,7 @@ public static class ActionScope
         {
             Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCollections[requiredIndex]);
             Poly.Runtime.ActionScope.PendingRequired.GetOrCreateValue(frame.RequiredInstances[requiredIndex]).Add(frame.RequiredCounts[requiredIndex]);
-            requiredIndex = requiredIndex + 1;
+            requiredIndex++;
         }
     }
     public static void RequireVersion(object instance)

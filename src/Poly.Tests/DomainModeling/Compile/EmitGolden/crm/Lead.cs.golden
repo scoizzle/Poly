@@ -132,7 +132,7 @@ internal class Lead : IActionScoped
             }
         }
     }
-    private static DomainResult<Lead> __BodyOfCreate(string name, string email, string company, Crm.Account? account, IStoragePort db)
+    internal static DomainResult<Lead> __BodyOfCreate(string name, string email, string company, Crm.Account? account, IStoragePort db)
     {
         if (name == null)
         {

@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Library;
@@ -17,7 +16,6 @@ internal enum LoanStage
 
 internal class Loan : IActionScoped
 {
-    private List<Library.Patron>? _patronLoansOverdueSubscribers;
     private int _notifyDepth;
     private Loan() { }
     private Loan(Library.Book book, Library.Patron patron, long amount)
@@ -115,22 +113,6 @@ internal class Loan : IActionScoped
         this.CurrentStage = LoanStage.Returned;
         return DomainResult.Success();
     }
-    internal void RegisterPatronLoansOverdueSubscriber(Library.Patron subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._patronLoansOverdueSubscribers == null)
-        {
-            this._patronLoansOverdueSubscribers = new List<Library.Patron>();
-        }
-        foreach (var __existing in this._patronLoansOverdueSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._patronLoansOverdueSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyOverdueSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Overdue");
@@ -174,7 +156,7 @@ internal class Loan : IActionScoped
             }
         }
     }
-    private static DomainResult<Loan> __BodyOfCreate(Library.Book book, Library.Patron patron, long? amount)
+    internal static DomainResult<Loan> __BodyOfCreate(Library.Book book, Library.Patron patron, long? amount)
     {
         if (book == null)
         {
@@ -206,14 +188,14 @@ internal class Loan : IActionScoped
         {
             throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying '", stageName, "'."));
         }
-        this._notifyDepth = this._notifyDepth + 1;
+        this._notifyDepth++;
         return this._notifyDepth - 1;
     }
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Amount, this.Book, this.Patron, this.CurrentStage, (this._patronLoansOverdueSubscribers == null ? -1 : this._patronLoansOverdueSubscribers.Count), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Amount, this.Book, this.Patron, this.CurrentStage, this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __LoanSnapshotState __state = (__LoanSnapshotState)state;
@@ -221,23 +203,8 @@ internal class Loan : IActionScoped
         this.Book = __state.Slot1;
         this.Patron = __state.Slot2;
         this.CurrentStage = __state.Slot3;
-        if (__state.Slot4 == -1)
-        {
-            this._patronLoansOverdueSubscribers = null;
-        }
-        else
-        {
-            if (this._patronLoansOverdueSubscribers == null)
-            {
-                this._patronLoansOverdueSubscribers = new List<Library.Patron>();
-            }
-            if (this._patronLoansOverdueSubscribers.Count > __state.Slot4)
-            {
-                this._patronLoansOverdueSubscribers.RemoveRange(__state.Slot4, this._patronLoansOverdueSubscribers.Count - __state.Slot4);
-            }
-        }
-        this._notifyDepth = __state.Slot5;
+        this._notifyDepth = __state.Slot4;
     }
-    private sealed record __LoanSnapshotState(long Slot0, Library.Book Slot1, Library.Patron Slot2, LoanStage Slot3, int Slot4, int Slot5);
+    private sealed record __LoanSnapshotState(long Slot0, Library.Book Slot1, Library.Patron Slot2, LoanStage Slot3, int Slot4);
 
 }

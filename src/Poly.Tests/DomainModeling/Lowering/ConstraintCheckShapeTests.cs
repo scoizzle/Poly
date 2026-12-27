@@ -172,10 +172,10 @@ public class ConstraintCheckShapeTests {
         await Assert.That(escapedCreate).Contains("\"^[A-Z]+\\\\$\"");
     }
 
-    // #545: `(object)kind == null` boxed a non-nullable enum and was always false. The guard tests the
-    // `Kind?` create argument instead, which a caller can omit.
+    // M7: a required enum slot is a non-nullable enum parameter with no runtime null test; the
+    // enum membership guard still refuses a value that is not a declared member.
     [Test]
-    public async Task Create_RequiredEnum_NullTestIsOnTheNullableArgument_NotBoxed() {
+    public async Task Create_RequiredEnum_IsNonNullable_WithNoNullGuard() {
         var (domain, analysis) = EvolvedDomain.FromDsl("""
             domain Lab
             Kind: enum { A, B }
@@ -185,14 +185,14 @@ public class ConstraintCheckShapeTests {
             """);
         var create = PrintCreate(domain, analysis, "Tag");
 
-        await Assert.That(create).Contains("Create(Kind? choice)");
-        await Assert.That(create).Contains("if (choice == null)");
+        await Assert.That(create).Contains("Create(Kind choice)");
+        await Assert.That(create).DoesNotContain("if (choice == null)");
         await Assert.That(create).DoesNotContain("(object)");
-        await Assert.That(create).Contains("(Kind)choice");
+        await Assert.That(create).DoesNotContain("(Kind)choice");
+        await Assert.That(create).Contains("Enum.IsDefined<Kind>((Kind)__choice)");
 
-        var sim = ModuleExec.For(domain).Create("Tag", new Dictionary<string, object?>());
-        await Assert.That(sim.Succeeded).IsFalse();
-        await Assert.That(sim.Error).IsEqualTo("'Choice' is required.");
+        var sim = ModuleExec.For(domain).Create("Tag", new Dictionary<string, object?> { ["Choice"] = "B" });
+        await Assert.That(sim.Succeeded).IsTrue();
     }
 
     private static string PrintCreate(Domain domain, AnalysisResult analysis, string entityName) {

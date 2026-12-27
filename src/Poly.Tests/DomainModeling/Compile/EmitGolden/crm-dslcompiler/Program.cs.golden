@@ -70,7 +70,11 @@ app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db) => {
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Sku' contains '/', which no route can read back; use a key without '/'");
     }
-    var productResult = Crm.Product.Create(dto.Sku!, dto.Name!, dto.ListPrice, db);
+    if (dto.ListPrice == null)
+    {
+        return Problem(DomainFailure.Required("'ListPrice' is required.", "Product.ListPrice"));
+    }
+    var productResult = Crm.Product.Create(dto.Sku!, dto.Name!, dto.ListPrice.Value, db);
     if (!productResult.IsSuccess)
     {
         return Problem(productResult.Error!);
@@ -164,7 +168,11 @@ app.MapGet("/api/accounts/{id}", async (int id, CrmDbContext db) => {
 });
 
 app.MapPost("/api/accounts", async (AccountDto dto, CrmDbContext db) => {
-    var accountResult = Crm.Account.Create(dto.Name!, dto.Industry, null, dto.WonCount, dto.OpenPipeline, null, dto.ClosedTickets);
+    if (dto.Industry == null)
+    {
+        return Problem(DomainFailure.Required("'Industry' is required.", "Account.Industry"));
+    }
+    var accountResult = Crm.Account.Create(dto.Name!, dto.Industry.Value, null, dto.WonCount, dto.OpenPipeline, null, dto.ClosedTickets);
     if (!accountResult.IsSuccess)
     {
         return Problem(accountResult.Error!);

@@ -9,10 +9,11 @@ namespace Logistics;
 
 internal class Customer : IActionScoped
 {
-    private readonly List<Order> _orders = new List<Order>();
+    private readonly List<Order> _orders;
     private readonly IReadOnlyList<Order> _ordersView;
     private Customer()
     {
+        this._orders = new List<Order>();
         this._ordersView = this._orders.AsReadOnly();
     }
     private Customer(string email, string name, string tier)
@@ -143,7 +144,7 @@ internal class Customer : IActionScoped
             }
         }
     }
-    private static DomainResult<Customer> __BodyOfCreate(string email, string name, string? tier, IStoragePort db)
+    internal static DomainResult<Customer> __BodyOfCreate(string email, string name, string? tier, IStoragePort db)
     {
         if (email == null)
         {

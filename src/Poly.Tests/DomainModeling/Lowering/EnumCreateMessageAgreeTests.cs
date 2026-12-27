@@ -62,20 +62,22 @@ public class EnumCreateMessageAgreeTests {
     }
 
     [Test]
-    public async Task Create_EnumOmitted_ReadsRequired_AgreesOnSimulateAndPrintedCsharp() {
+    public async Task Create_RequiredEnum_IsNonNullable_AndNonMemberValueIsRefused() {
         var (domain, _, exec) = EvolvedDomain.Executable(Dsl);
         var entity = domain.Types.OfType<Entity>().First(e => e.Name == "Member");
 
-        var thrown = exec.Create(entity.Name, new Dictionary<string, object?> { ["Name"] = "Ada" });
+        var thrown = exec.Create(entity.Name, new Dictionary<string, object?> {
+            ["Name"] = "Ada",
+            ["Level"] = "Gold"
+        });
         await Assert.That(thrown.Succeeded).IsFalse();
-        await Assert.That(thrown.Error).IsEqualTo("'Level' is required.");
+        await Assert.That(thrown.Error)
+            .IsEqualTo("'Gold' is not a valid member of Tier for property 'Level'.");
 
-        // The printed factory carries the same required guard and message the VM emits
-        // for an omitted slot (and the value-naming message for a supplied non-member).
         var create = ExportedCSharp.ExtractMethod(
             PrintMember(), "internal static DomainResult<Member> Create(");
-        await Assert.That(create).Contains("if (level == null)");
-        await Assert.That(create).Contains("\"'Level' is required.\"");
+        await Assert.That(create).Contains("Create(string name, Tier level)");
+        await Assert.That(create).DoesNotContain("if (level == null)");
         await Assert.That(create).Contains("' is not a valid member of Tier for property 'Level'.");
     }
 }

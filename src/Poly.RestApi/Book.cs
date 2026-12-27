@@ -23,7 +23,7 @@ internal class Book : IActionScoped
     public string ISBN { get; private set; } = default!;
     public long Pages { get; private set; }
     public Library.Genre Genre { get; private set; }
-    internal static DomainResult<Book> Create(string title, string author, string isbn, long? pages, Library.Genre? genre, IStoragePort db)
+    internal static DomainResult<Book> Create(string title, string author, string isbn, long pages, Library.Genre genre, IStoragePort db)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -46,7 +46,7 @@ internal class Book : IActionScoped
             }
         }
     }
-    private static DomainResult<Book> __BodyOfCreate(string title, string author, string isbn, long? pages, Library.Genre? genre, IStoragePort db)
+    internal static DomainResult<Book> __BodyOfCreate(string title, string author, string isbn, long pages, Library.Genre genre, IStoragePort db)
     {
         if (title == null)
         {
@@ -71,11 +71,7 @@ internal class Book : IActionScoped
         {
             return DomainResult<Book>.Failure(DomainFailure.Length("'ISBN' must be at most 17 characters.", "Book.ISBN"));
         }
-        if (pages == null)
-        {
-            return DomainResult<Book>.Failure(DomainFailure.Required("'Pages' is required.", "Book.Pages"));
-        }
-        var __pages = (long)pages;
+        var __pages = pages;
         if (__pages < 1L)
         {
             return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be >= 1.", "Book.Pages"));
@@ -84,12 +80,8 @@ internal class Book : IActionScoped
         {
             return DomainResult<Book>.Failure(DomainFailure.Range("'Pages' must be <= 10000.", "Book.Pages"));
         }
-        if (genre == null)
-        {
-            return DomainResult<Book>.Failure(DomainFailure.Required("'Genre' is required.", "Book.Genre"));
-        }
-        var __genre = (Library.Genre)genre;
-        if (!Enum.IsDefined(typeof(Library.Genre), __genre))
+        var __genre = genre;
+        if (!Enum.IsDefined<Library.Genre>(__genre))
         {
             return DomainResult<Book>.Failure(DomainFailure.Enum(string.Concat("'", __genre, "' is not a valid member of Genre for property 'Genre'."), "Book.Genre"));
         }

@@ -24,6 +24,7 @@ namespace Poly.Extensions.CSharp;
 /// </summary>
 public sealed class CSharpWriter {
     private readonly AnalysisResult? _analysisResult;
+    private readonly Stack<Dictionary<string, bool>> _parameterOptionality = new();
     private readonly Func<string, string>? _memberNameMap;
     private readonly bool _applyReplacements;
     private readonly bool _simplifyGenerated;
@@ -1321,16 +1322,26 @@ public sealed class CSharpWriter {
 
     private string WithParameters(IReadOnlyList<Parameter>? parameters, Func<string> write) {
         _declScopes.Push(new LocalScope());
+        var optional = new Dictionary<string, bool>(StringComparer.Ordinal);
+        if (parameters is not null)
+            foreach (var parameter in parameters) {
+                MarkShadowedValue(parameter.Name);
+                optional[parameter.Name] = parameter.TypeReference is OptionalTypeReference;
+            }
+        _parameterOptionality.Push(optional);
         try {
-            if (parameters is not null)
-                foreach (var parameter in parameters)
-                    MarkShadowedValue(parameter.Name);
             return write();
         }
         finally {
+            _parameterOptionality.Pop();
             _declScopes.Pop();
         }
     }
+
+    private bool IsOptionalParameter(string name) =>
+        _parameterOptionality.TryPeek(out var optional)
+        && optional.TryGetValue(name, out var isOptional)
+        && isOptional;
 
     private void WriteLocalFunction(StringBuilder sb, MethodDefinitionNode method, int indent) {
         var attrs = AttributesText(method.Attributes, indent);
@@ -1370,7 +1381,9 @@ public sealed class CSharpWriter {
 
     private string PropertyText(PropertyDefinitionNode prop, int indent) {
         var attrs = AttributesText(prop.Attributes, indent);
-        var mods = (prop.IsSealed ? "sealed " : "") + (prop.IsStatic ? "static " : "") + AccessModifierText(prop.AccessModifier);
+        var mods = AccessModifierText(prop.AccessModifier)
+            + (prop.IsStatic ? "static " : "")
+            + (prop.IsSealed ? "sealed " : "");
         var init = prop.Initializer?.Value is { } initializerValue ? " = " + Expr(initializerValue) + ";" : null;
         var isAuto = IsAutoProperty(prop);
 
@@ -1570,6 +1583,24 @@ public sealed class CSharpWriter {
             case Await awaitNode:
                 return Render("expr-unary", "await", Expr(awaitNode.Operand));
             case Invoke invoke:
+                if (invoke.Delegate is Member {
+                        MemberName: "IsDefined",
+                        Value: var enumOwner
+                    }
+                    && invoke.Arguments is [TypeOf { Type: var enumType }, var enumValue]
+                    && Expr(enumOwner) is "Enum" or "System.Enum" or "global::System.Enum") {
+                    var valueText = Expr(enumValue);
+                    var resolved = _analysisResult?.GetResolvedType(enumValue)?.GetRuntimeType();
+                    // A contract value member is printed nullable on its record even when the
+                    // domain model requires it, and an optional enum parameter/local is nullable
+                    // in C#; an explicit cast unifies both with the generic IsDefined<T>(T).
+                    if (resolved is null
+                        || Nullable.GetUnderlyingType(resolved) is not null
+                        || enumValue is Member
+                        || (enumValue is Parameter parameter && IsOptionalParameter(parameter.Name)))
+                        valueText = $"({TypeText(enumType)}){valueText}";
+                    return $"Enum.IsDefined<{TypeText(enumType)}>({valueText})";
+                }
                 var typeArgs = invoke.TypeArguments is { Count: > 0 }
                     ? Render("type-args", "list", Fills.Of(("open", "<"), ("close", ">")),
                         string.Join(", ", invoke.TypeArguments.Select(TypeText)))
@@ -1681,8 +1712,26 @@ public sealed class CSharpWriter {
             MarkDeclared(dest.Name);
             return FusedDeclarationText(dest, dest.Name, assign.Value);
         }
+        if (!assign.IsCompound && IsIncrementOf(assign.Destination, assign.Value))
+            return Expr(assign.Destination) + "++;";
         return Render("statement", "expr-stmt", Expr(assign));
     }
+
+    private static bool IsIncrementOf(Node destination, Node value) =>
+        value is Add add
+        && add.RightHandValue is Constant { Value: 1 or 1L }
+        && IsSameValue(add.LeftHandValue, destination);
+
+    private static bool IsSameValue(Node left, Node right) =>
+        ReferenceEquals(left, right)
+        || (left, right) switch {
+            (Variable a, Variable b) => string.Equals(a.Name, b.Name, StringComparison.Ordinal),
+            (Parameter a, Parameter b) => string.Equals(a.Name, b.Name, StringComparison.Ordinal),
+            (Member a, Member b) => string.Equals(a.MemberName, b.MemberName, StringComparison.Ordinal)
+                && IsSameValue(a.Value, b.Value),
+            (ThisReference, ThisReference) => true,
+            _ => false,
+        };
 
     private string AssignmentText(Assignment assign) {
         if (!assign.IsCompound)

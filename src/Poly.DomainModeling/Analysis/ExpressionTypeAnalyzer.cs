@@ -510,6 +510,17 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
                 StampPolicyReference(context, pa, props);
                 _meaning.Checks.TryCheck(context, expr, CheckScope(context, expr, props, parameters, enumTypes));
                 return;
+            case MemberAccess ma: {
+                var targetType = InferType(context, ma.Target, props, parameters, enumTypes);
+                if (FindValueType(context, targetType.DomainName) is { } valueType
+                    && !valueType.Properties.Any(candidate =>
+                        string.Equals(candidate.Name, ma.MemberName, StringComparison.Ordinal)))
+                    context.ReportError(ma,
+                        $"'{ma.MemberName}' is not a member of value type '{valueType.Name}'.",
+                        DomainModelDiagnosticCodes.SemanticReferenceResolution);
+                WalkExpression(context, ma.Target, props, parameters, enumTypes, walked);
+                return;
+            }
             case Comparison cmp:
                 CheckComparison(context, cmp, props, parameters, enumTypes);
                 return; // operands already checked

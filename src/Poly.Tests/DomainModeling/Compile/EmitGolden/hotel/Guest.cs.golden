@@ -16,12 +16,14 @@ internal enum GuestStage
 
 internal class Guest : IActionScoped
 {
-    private readonly List<EventHold> _events = new List<EventHold>();
-    private readonly List<Reservation> _reservations = new List<Reservation>();
+    private readonly List<EventHold> _events;
+    private readonly List<Reservation> _reservations;
     private readonly IReadOnlyList<EventHold> _eventsView;
     private readonly IReadOnlyList<Reservation> _reservationsView;
     private Guest()
     {
+        this._events = new List<EventHold>();
+        this._reservations = new List<Reservation>();
         this._eventsView = this._events.AsReadOnly();
         this._reservationsView = this._reservations.AsReadOnly();
     }
@@ -54,7 +56,7 @@ internal class Guest : IActionScoped
         get => this._reservationsView;
     }
     public GuestStage CurrentStage { get; private set; }
-    internal DomainResult<EventHold> CreateEvents(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Hall hall, Section? section = default)
+    internal DomainResult<EventHold> CreateEvents(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hall hall, Section? section = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -78,10 +80,10 @@ internal class Guest : IActionScoped
             }
         }
     }
-    private DomainResult<EventHold> __BodyOfCreateEvents(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Hall hall, Section? section)
+    private DomainResult<EventHold> __BodyOfCreateEvents(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hall hall, Section? section)
     {
         ActionScope.RequireVersion(this);
-        var __eventHoldResult = EventHold.Create(headcount, capacity, dayRate, startDate, endDate, this, hall, section);
+        var __eventHoldResult = EventHold.__BodyOfCreate(headcount, capacity, dayRate, startDate, endDate, this, hall, section);
         if (!__eventHoldResult.IsSuccess)
         {
             return DomainResult<EventHold>.Failure(__eventHoldResult.Error!);
@@ -95,10 +97,9 @@ internal class Guest : IActionScoped
         ActionScope.RequireVersion(this);
         this._events.Add(child);
         child.AttachGuest(this);
-        child.RegisterGuestEventsReleasedSubscriber(this);
         return DomainResult.Success();
     }
-    internal DomainResult<Reservation> CreateReservations(long? partySize, long? nights, decimal? nightlyRate, long? maxOccupancy, DateOnly? checkInDate, DateOnly? checkOutDate, Room room, Folio? folio = default)
+    internal DomainResult<Reservation> CreateReservations(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Room room, Folio? folio = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -122,10 +123,10 @@ internal class Guest : IActionScoped
             }
         }
     }
-    private DomainResult<Reservation> __BodyOfCreateReservations(long? partySize, long? nights, decimal? nightlyRate, long? maxOccupancy, DateOnly? checkInDate, DateOnly? checkOutDate, Room room, Folio? folio)
+    private DomainResult<Reservation> __BodyOfCreateReservations(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Room room, Folio? folio)
     {
         ActionScope.RequireVersion(this);
-        var __reservationResult = Reservation.Create(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, this, room, folio);
+        var __reservationResult = Reservation.__BodyOfCreate(partySize, nights, nightlyRate, maxOccupancy, checkInDate, checkOutDate, this, room, folio);
         if (!__reservationResult.IsSuccess)
         {
             return DomainResult<Reservation>.Failure(__reservationResult.Error!);
@@ -139,7 +140,6 @@ internal class Guest : IActionScoped
         ActionScope.RequireVersion(this);
         this._reservations.Add(child);
         child.AttachGuest(this);
-        child.RegisterGuestReservationsDepartedSubscriber(this);
         return DomainResult.Success();
     }
     internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
@@ -339,8 +339,16 @@ internal class Guest : IActionScoped
         this.CurrentStage = GuestStage.Active;
         return DomainResult.Success();
     }
-    public bool HasStays() => this.__CountReservations0() > 0L;
-    public bool HasEvents() => this.__CountEvents1() > 0L;
+    public bool HasStays()
+    {
+        var __count0 = this.__CountReservations0();
+        return __count0 > 0L;
+    }
+    public bool HasEvents()
+    {
+        var __count0 = this.__CountEvents1();
+        return __count0 > 0L;
+    }
     private int __CountReservations0()
     {
         ActionScope.RequireCollection(this, "Reservations", this.Reservations.Count);
@@ -405,7 +413,7 @@ internal class Guest : IActionScoped
             }
         }
     }
-    private static DomainResult<Guest> __BodyOfCreate(string name, string email, string phone, long? stayCount, long? nightCount, long? eventCount, IStoragePort db)
+    internal static DomainResult<Guest> __BodyOfCreate(string name, string email, string phone, long? stayCount, long? nightCount, long? eventCount, IStoragePort db)
     {
         if (name == null)
         {
@@ -443,20 +451,8 @@ internal class Guest : IActionScoped
         }
         var __created = new Guest(__name, __email, __phone, __stayCount, __nightCount, __eventCount);
         ActionScope.Create(__created, "Guest");
-        __created.InitializeSubscriptions();
         ActionScope.Record(db, "Hotel.Guest", "Email", __email);
         return DomainResult<Guest>.Success(__created);
-    }
-    internal void InitializeSubscriptions()
-    {
-        foreach (var target in this.Reservations)
-        {
-            target.RegisterGuestReservationsDepartedSubscriber(this);
-        }
-        foreach (var target in this.Events)
-        {
-            target.RegisterGuestEventsReleasedSubscriber(this);
-        }
     }
     object IActionScoped.__Snapshot() => new __GuestSnapshotState(this.Name, this.Email, this.Phone, this.StayCount, this.NightCount, this.EventCount, this.CurrentStage, this._events.Count, this._reservations.Count);
     void IActionScoped.__Restore(object state)

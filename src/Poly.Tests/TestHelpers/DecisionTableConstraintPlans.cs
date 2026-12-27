@@ -12,6 +12,7 @@ internal sealed record ConstraintInput(
     bool IsEnvelope,
     bool IsCreateRequired,
     bool IsEntryAssigned,
+    bool IsNonNullableCreateValueType,
     Property? Property);
 
 internal enum ConstraintRowOperation {
@@ -109,17 +110,25 @@ internal static class DecisionTableConstraintPlans {
         };
     }
 
-    public static ConstraintInput ForProperty(Entity entity, Property property) {
+    public static ConstraintInput ForProperty(Entity entity, Property property, DecisionTableFacts facts) {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(property);
+        ArgumentNullException.ThrowIfNull(facts);
+        var typeName = property.Type.TypeName;
+        var nonNullableValueType = typeName is "Number" or "Int" or "Int64" or "Int32"
+            or "Decimal" or "Boolean" or "Bool"
+            or "Date" or "DateOnly" or "Time" or "TimeOnly" or "DateTime" or "Timestamp"
+            or "Duration" or "TimeSpan" or "Uuid" or "Guid"
+            || facts.Enums.ContainsKey(typeName);
         return new(
             entity.Name,
             property.Name,
-            property.Type.TypeName,
+            typeName,
             property.Constraints,
             IsEnvelope: false,
             IsCreateRequired: DecisionTableFacts.IsCreateRequired(entity, property),
             IsEntryAssigned: DecisionTableFacts.IsEntryAssigned(entity, property),
+            IsNonNullableCreateValueType: nonNullableValueType,
             Property: property);
     }
 
@@ -135,6 +144,7 @@ internal static class DecisionTableConstraintPlans {
             IsEnvelope: true,
             IsCreateRequired: true,
             IsEntryAssigned: false,
+            IsNonNullableCreateValueType: false,
             Property: null);
     }
 
@@ -189,6 +199,10 @@ internal static class DecisionTableConstraintPlans {
             return ConstraintPlanOutcome.Exclude(
                 $"Property '{input.Name}' on '{input.EntityName}' is optional or defaulted, so null is a legal "
                 + "Create input and no required-null row can violate requiredness.");
+        if (input.IsNonNullableCreateValueType)
+            return ConstraintPlanOutcome.Exclude(
+                $"Property '{input.Name}' on '{input.EntityName}' is a required non-nullable value-type Create "
+                + "parameter, so null cannot be passed to the generated factory and no required-null row exists.");
         return ConstraintPlanOutcome.Generate(new ConstraintRowSpec(
             "required-null",
             ConstraintRowOperation.CreateWithValue,

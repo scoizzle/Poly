@@ -9,10 +9,11 @@ namespace Clinic;
 
 internal class Patient : IActionScoped
 {
-    private readonly List<Visit> _visits = new List<Visit>();
+    private readonly List<Visit> _visits;
     private readonly IReadOnlyList<Visit> _visitsView;
     private Patient()
     {
+        this._visits = new List<Visit>();
         this._visitsView = this._visits.AsReadOnly();
     }
     private Patient(string name)
@@ -98,7 +99,7 @@ internal class Patient : IActionScoped
             }
         }
     }
-    private static DomainResult<Patient> __BodyOfCreate(string name)
+    internal static DomainResult<Patient> __BodyOfCreate(string name)
     {
         if (name == null)
         {

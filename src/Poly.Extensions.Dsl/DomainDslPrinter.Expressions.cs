@@ -49,6 +49,7 @@ public sealed partial class DomainDslPrinter {
 
         protected override string PropertyAccess(PropertyAccess p) => p.Name;
         protected override string ParameterAccess(ParameterAccess p) => p.Name;
+        protected override string MemberAccess(MemberAccess m) => $"{Run(_printer, m.Target)}.{m.MemberName}";
         protected override string Literal(Literal l) => DomainDslPrinter.PrintLiteral(l);
 
         protected override string OwnedAccess(OwnedAccess o) =>

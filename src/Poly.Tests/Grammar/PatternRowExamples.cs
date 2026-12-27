@@ -273,6 +273,7 @@ internal static class PatternRowExamples {
         new(CSharp, "postfix-tail", "conditional-member", "?.b"),
         new(CSharp, "postfix-tail", "conditional-index", "?[0]"),
         new(CSharp, "postfix-tail", "generic-invoke", "<int>()"),
+        new(CSharp, "postfix-tail", "increment", "++"),
         new(CSharp, "statement", "block", "{ }"),
         new(CSharp, "statement", "local-function", "long F() { return 1; }"),
         new(CSharp, "statement", "const-decl", "const long x = 1;"),

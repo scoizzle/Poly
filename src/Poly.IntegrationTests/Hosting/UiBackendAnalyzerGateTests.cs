@@ -90,7 +90,7 @@ public class UiBackendAnalyzerGateTests {
             .Select(file => file.Text);
         await Assert.That(string.Join("\n", aliasChecked)).DoesNotContain("Poly.Generated.");
         await Assert.That(text).DoesNotContain("System.InvalidOperationException");
-        await Assert.That(text).Contains("Enum.IsDefined(");
+        await Assert.That(text).Contains("Enum.IsDefined<");
         await Assert.That(text).Contains(" ?? ");
         await Assert.That(text).DoesNotContain("? false :");
         await Assert.That(text).DoesNotContain("? true :");

@@ -703,7 +703,7 @@ public sealed class ModuleInstanceExecutorTests {
 
         await Assert.That(executor.Invoke(other, "Activate").Succeeded).IsTrue();
         await Assert.That(watcher.Bag["Hits"]).IsEqualTo(1L);
-        await Assert.That(other.Bag["_watcherItemsActiveSubscribers"]).IsNull();
+        await Assert.That(other.Bag.ContainsKey("_watcherItemsActiveSubscribers")).IsFalse();
     }
 
     // ── behaviours ported off the retired DEI suites (S13.4b) ──────────────

@@ -184,7 +184,7 @@ public static class DecisionTable {
 
             foreach (var property in entity.Properties) {
                 var name = property.Name;
-                var input = DecisionTableConstraintPlans.ForProperty(entity, property);
+                var input = DecisionTableConstraintPlans.ForProperty(entity, property, facts);
                 var constraints = property.Constraints;
                 if (input.IsCreateRequired && !constraints.Any(c => c is RequiredConstraint))
                     constraints = [.. constraints, new RequiredConstraint()];

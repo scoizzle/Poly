@@ -696,23 +696,27 @@ public class AbsenceParityTests {
         await Assert.That((member.DefaultValue as SN.Constant)?.Value).IsEqualTo("Active");
     }
 
-    // ── L-08b (#683 row L-08): the lowered Create owns Required and defaults; no host invents a value ──
+    // ── M7: a required value-type Create input is a non-nullable parameter with no runtime null guard;
+    //    a caller supplies the value, and an explicit zero value is a value, not absence. ──
 
     [Test]
-    public async Task Create_WhenRequiredNumberOmitted_FailsRequiredEverywhere() {
-        var outcomes = await ParityScenario.FromDsl("""
+    public async Task Create_RequiredNumberSignature_IsNonNullableWithNoNullGuard() {
+        const string dsl = """
             domain Shop
             Item: entity {
               Name: Text
               Qty: Number
             }
-            """, "ParityRequiredNumberOmitted")
-            .AssertAgree(side => side.Create("Item", ("Name", "a")));
+            """;
+        var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
+        var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
+        await Assert.That(source).Contains("Create(string name, long qty)");
+        await Assert.That(source).DoesNotContain("if (qty == null)");
 
-        await Assert.That(outcomes[0].Success).IsFalse()
-            .Because("an omitted required Number is a Required failure, not 0");
-        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Required");
-        await Assert.That(outcomes[0].FailurePath).IsEqualTo("Item.Qty");
+        var outcomes = await ParityScenario.FromDsl(dsl, "ParityRequiredNumberExplicit")
+            .AssertAgree(side => side.Create("Item", ("Name", "a"), ("Qty", 0L)));
+        await Assert.That(outcomes[0].Success).IsTrue();
+        await Assert.That(outcomes[0].State["Qty"]).IsEqualTo("0");
     }
 
     [Test]
@@ -721,39 +725,49 @@ public class AbsenceParityTests {
     [Arguments("Duration")]
     [Arguments("Decimal")]
     [Arguments("Boolean")]
-    public async Task Create_WhenRequiredDateDurationDecimalBooleanOmitted_FailsRequired(string type) {
-        var outcomes = await ParityScenario.FromDsl($$"""
+    public async Task Create_RequiredValueTypeSignature_IsNonNullableWithNoNullGuard(string type) {
+        var dsl = $$"""
             domain Shop
             uses temporal
             Item: entity {
               Name: Text
               V: {{type}}
             }
-            """, "ParityRequiredOmitted" + type)
-            .AssertAgree(side => side.Create("Item", ("Name", "a")));
-
-        await Assert.That(outcomes[0].Success).IsFalse()
-            .Because($"an omitted required {type} is a Required failure, not its zero value");
-        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Required");
-        await Assert.That(outcomes[0].FailurePath).IsEqualTo("Item.V");
+            """;
+        var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
+        var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
+        await Assert.That(source).DoesNotContain("if (v == null)");
+        await Assert.That(source).DoesNotContain("V? v");
+        object value = type switch {
+            "Date" => new DateOnly(2024, 1, 2),
+            "DateTime" => new DateTime(2024, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+            "Duration" => TimeSpan.FromMinutes(5),
+            "Decimal" => 1.5m,
+            _ => true,
+        };
+        var outcomes = await ParityScenario.FromDsl(dsl, "ParityRequiredExplicit" + type)
+            .AssertAgree(side => side.Create("Item", ("Name", "a"), ("V", value)));
+        await Assert.That(outcomes[0].Success).IsTrue();
     }
 
     [Test]
-    public async Task Create_WhenActionAssignedRequiredNumberOmitted_HasNoInventedZero() {
-        var outcomes = await ParityScenario.FromDsl("""
+    public async Task Create_ActionAssignedRequiredNumberSignature_IsNonNullableWithNoNullGuard() {
+        const string dsl = """
             domain Shop
             Fine: entity {
               Reason: Text
               Amount: Number
               Set: action (value: Number) { assign Amount to value }
             }
-            """, "ParityActionAssignedRequiredOmitted")
-            .AssertAgree(side => side.Create("Fine", ("Reason", "late")));
+            """;
+        var (domain, analysis) = EvolvedDomain.FromDsl(dsl);
+        var source = new CSharpGenerator().Generate(DomainProgramProjection.ToSyntax(domain, analysis.RequireClean()));
+        await Assert.That(source).Contains("Create(string reason, long amount)");
+        await Assert.That(source).DoesNotContain("if (amount == null)");
 
-        await Assert.That(outcomes[0].Success).IsFalse()
-            .Because("a required property an action writes is still required at create");
-        await Assert.That(outcomes[0].FailureKind).IsEqualTo("Required");
-        await Assert.That(outcomes[0].FailurePath).IsEqualTo("Fine.Amount");
+        var outcomes = await ParityScenario.FromDsl(dsl, "ParityActionAssignedRequiredExplicit")
+            .AssertAgree(side => side.Create("Fine", ("Reason", "late"), ("Amount", 0L)));
+        await Assert.That(outcomes[0].Success).IsTrue();
     }
 
     [Test]

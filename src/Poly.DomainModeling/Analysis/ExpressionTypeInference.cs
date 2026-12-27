@@ -12,6 +12,7 @@ using Or = Poly.DomainModeling.Ontology.Or;
 using Subtract = Poly.DomainModeling.Ontology.Subtract;
 using Poly.AbstractSyntax.Analysis;
 using Poly.DomainModeling.Meaning;
+using ValueType = Poly.DomainModeling.Ontology.ValueType;
 
 namespace Poly.DomainModeling.Analysis;
 
@@ -102,6 +103,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             ParameterAccess pa => parameters?.TryGetValue(pa.Name, out var pt) == true
                 ? ResolveName(context, pt, enumTypes)
                 : ExprType.Unresolved,
+            MemberAccess ma => InferMemberAccess(context, ma, props, parameters, enumTypes),
             Literal { Value: null } => ExprType.NullLiteral,
             Literal { Value: string } => TextFamily,
             Literal { Value: bool } => BooleanFamily,
@@ -121,6 +123,37 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             FunctionCall call => InferCall(context, call, props, parameters, enumTypes),
             _ => ExprType.Unresolved,
         };
+    }
+
+    /// <summary>
+    /// A dotted read on a value type (<c>request.completed</c>): the target's value type
+    /// must declare the member; the member's declared type is the result (value-type
+    /// members are required, so only an optional target can make the read optional).
+    /// </summary>
+    private ExprType InferMemberAccess(
+        AnalysisContext context, MemberAccess member,
+        Dictionary<string, string>? props, Dictionary<string, string>? parameters, Dictionary<string, EnumType> enumTypes) {
+        var targetType = InferType(context, member.Target, props, parameters, enumTypes);
+        if (FindValueType(context, targetType.DomainName) is not { } valueType)
+            return ExprType.Unresolved;
+        var property = valueType.Properties.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, member.MemberName, StringComparison.Ordinal));
+        return property is null
+            ? ExprType.Unresolved
+            : ResolveName(context, property.Type.TypeName, enumTypes).AsOptional(targetType.Optional);
+    }
+
+    internal static ValueType? FindValueType(AnalysisContext context, string? typeName) {
+        if (string.IsNullOrEmpty(typeName))
+            return null;
+        var domain = context.GetTypeLookup()?.Domain;
+        if (domain is null)
+            return null;
+        return domain.Types.OfType<ValueType>().FirstOrDefault(type =>
+                   string.Equals(type.Name, typeName, StringComparison.Ordinal))
+            ?? domain.ImportedContracts
+                .SelectMany(contract => contract.Types)
+                .FirstOrDefault(type => string.Equals(type.Name, typeName, StringComparison.Ordinal));
     }
 
     // ── the forms T-05a types ───────────────────────────────────

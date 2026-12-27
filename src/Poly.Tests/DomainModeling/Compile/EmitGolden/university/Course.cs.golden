@@ -39,7 +39,7 @@ internal class Course : IActionScoped
             }
         }
     }
-    private static DomainResult<Course> __BodyOfCreate(string code, string title, IStoragePort db)
+    internal static DomainResult<Course> __BodyOfCreate(string code, string title, IStoragePort db)
     {
         if (code == null)
         {

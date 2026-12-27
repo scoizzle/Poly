@@ -561,7 +561,7 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(transition).Contains("ActorKind.Human");
         await Assert.That(transition).Contains("ActorKind.Agent");
         var document = await File.ReadAllTextAsync(Path.Combine(output, "Authoring", "Document.cs"));
-        await Assert.That(document).Contains("Authoring.Revision.Create(");
+        await Assert.That(document).Contains("Authoring.Revision.__BodyOfCreate(");
 
         await EmittedProjectTests.SdkBuild(output);
     }

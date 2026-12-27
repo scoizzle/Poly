@@ -15,10 +15,11 @@ internal enum CampaignStage
 
 internal class Campaign : IActionScoped
 {
-    private readonly List<CampaignMember> _members = new List<CampaignMember>();
+    private readonly List<CampaignMember> _members;
     private readonly IReadOnlyList<CampaignMember> _membersView;
     private Campaign()
     {
+        this._members = new List<CampaignMember>();
         this._membersView = this._members.AsReadOnly();
     }
     private Campaign(string name)
@@ -60,7 +61,7 @@ internal class Campaign : IActionScoped
     }
     private DomainResult<CampaignMember> __BodyOfCreateMembers(Contact contact)
     {
-        var __campaignMemberResult = CampaignMember.Create(contact, this);
+        var __campaignMemberResult = CampaignMember.__BodyOfCreate(contact, this);
         if (!__campaignMemberResult.IsSuccess)
         {
             return DomainResult<CampaignMember>.Failure(__campaignMemberResult.Error!);
@@ -171,7 +172,7 @@ internal class Campaign : IActionScoped
             }
         }
     }
-    private static DomainResult<Campaign> __BodyOfCreate(string name)
+    internal static DomainResult<Campaign> __BodyOfCreate(string name)
     {
         if (name == null)
         {

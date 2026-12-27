@@ -385,7 +385,7 @@ public class CSharpGeneratorTests {
         var result = new CSharpGenerator().Generate(node);
         var expected = "while (i < 10)" + Environment.NewLine +
                        "{" + Environment.NewLine +
-                       "    i = i + 1;" + Environment.NewLine +
+                       "    i++;" + Environment.NewLine +
                        "}";
         await Assert.That(result).IsEqualTo(expected);
     }
@@ -432,7 +432,7 @@ public class CSharpGeneratorTests {
         var result = new CSharpGenerator().Generate(node);
         var expected = "do" + Environment.NewLine +
                        "{" + Environment.NewLine +
-                       "    x = x + 1;" + Environment.NewLine +
+                       "    x++;" + Environment.NewLine +
                        "}" + Environment.NewLine +
                        "while (x < 5);";
         await Assert.That(result).IsEqualTo(expected);

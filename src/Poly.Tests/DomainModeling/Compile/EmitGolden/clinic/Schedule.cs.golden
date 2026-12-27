@@ -68,7 +68,7 @@ internal class Schedule : IActionScoped
             }
         }
     }
-    private static DomainResult<Schedule> __BodyOfCreate(string day, string state)
+    internal static DomainResult<Schedule> __BodyOfCreate(string day, string state)
     {
         if (day == null)
         {

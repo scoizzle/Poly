@@ -74,11 +74,10 @@ public class WhenAnySimulatePrintAgreeTests {
         await Assert.That((string)patron.Bag["Flag"]!).IsEqualTo("FIRED");
 
         var bag = loan1.Bag;
-        await Assert.That(bag.ContainsKey("_patronLoansOverdueSubscribers")).IsTrue();
-        var registry = bag["_patronLoansOverdueSubscribers"] as System.Collections.IList;
-        await Assert.That(registry).IsNotNull();
-        await Assert.That(registry!.Count).IsEqualTo(1);
-        await Assert.That(ReferenceEquals(registry[0], patron.Bag)).IsTrue();
+        // The relationship has a paired inverse navigation (Loan.patron <-> Patron.loans), so
+        // NotifyOverdueSubscribers resolves the subscriber through Loan.patron; no registry field.
+        await Assert.That(bag.ContainsKey("_patronLoansOverdueSubscribers")).IsFalse();
+        await Assert.That(ReferenceEquals(bag["Patron"], patron.Bag)).IsTrue();
 
         patron.Bag["Flag"] = "NONE";
         await Assert.That(exec.Invoke(loan2, "Overdue").Succeeded).IsTrue();

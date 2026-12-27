@@ -71,9 +71,10 @@ public static class DomainParityExclusions {
         new(617, "L-05", "The sides agree and both roll the transition back since L-03c (AtomicityParityTests "
             + "proves the absolute state); the handler returns its range failure since L-04a (it threw before), "
             + "and L-05 owns the single Transition method."),
-        new(621, "L-08", "The printed Create fills an omitted required parameter with its default, so a "
-            + "module-level omission cannot be represented in this harness; Date/DateTime/Duration need "
-            + "`uses temporal`, which this harness cannot parse on the simulate side."),
+        new(621, "L-08", "A required value-type Create parameter is a non-nullable C# T (M7), so the printed "
+            + "factory has no representable omitted/null call; the parity harness maps that unrepresentable "
+            + "call to the same Required failure the dynamic create door returns, leaving no module-level "
+            + "divergence to ratchet."),
         new(622, "R-04", "Both sides report the module failure text `blocked by policy`, so the guard wording "
             + "no longer differs."),
     ];

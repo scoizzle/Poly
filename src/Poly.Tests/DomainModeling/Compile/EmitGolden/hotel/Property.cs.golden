@@ -15,12 +15,14 @@ internal enum PropertyStage
 
 internal class Property : IActionScoped
 {
-    private readonly List<Hall> _halls = new List<Hall>();
-    private readonly List<Room> _rooms = new List<Room>();
+    private readonly List<Hall> _halls;
+    private readonly List<Room> _rooms;
     private readonly IReadOnlyList<Hall> _hallsView;
     private readonly IReadOnlyList<Room> _roomsView;
     private Property()
     {
+        this._halls = new List<Hall>();
+        this._rooms = new List<Room>();
         this._hallsView = this._halls.AsReadOnly();
         this._roomsView = this._rooms.AsReadOnly();
     }
@@ -45,7 +47,7 @@ internal class Property : IActionScoped
         get => this._roomsView;
     }
     public PropertyStage CurrentStage { get; private set; }
-    internal DomainResult<Hall> CreateHalls(string name, long? capacity, decimal? dayRate, bool? occupied = default, bool? offline = default, long? busySections = default)
+    internal DomainResult<Hall> CreateHalls(string name, long capacity, decimal dayRate, bool? occupied = default, bool? offline = default, long? busySections = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -69,10 +71,10 @@ internal class Property : IActionScoped
             }
         }
     }
-    private DomainResult<Hall> __BodyOfCreateHalls(string name, long? capacity, decimal? dayRate, bool? occupied, bool? offline, long? busySections)
+    private DomainResult<Hall> __BodyOfCreateHalls(string name, long capacity, decimal dayRate, bool? occupied, bool? offline, long? busySections)
     {
         ActionScope.RequireVersion(this);
-        var __hallResult = Hall.Create(name, capacity, dayRate, this, occupied, offline, busySections);
+        var __hallResult = Hall.__BodyOfCreate(name, capacity, dayRate, this, occupied, offline, busySections);
         if (!__hallResult.IsSuccess)
         {
             return DomainResult<Hall>.Failure(__hallResult.Error!);
@@ -202,7 +204,11 @@ internal class Property : IActionScoped
         this.CurrentStage = PropertyStage.Open;
         return DomainResult.Success();
     }
-    public bool HasHalls() => this.__CountHalls0() > 0L;
+    public bool HasHalls()
+    {
+        var __count0 = this.__CountHalls0();
+        return __count0 > 0L;
+    }
     private int __CountHalls0()
     {
         ActionScope.RequireCollection(this, "Halls", this.Halls.Count);
@@ -231,7 +237,7 @@ internal class Property : IActionScoped
             }
         }
     }
-    private static DomainResult<Property> __BodyOfCreate(string name, string city)
+    internal static DomainResult<Property> __BodyOfCreate(string name, string city)
     {
         if (name == null)
         {

@@ -122,7 +122,7 @@ internal class Contact : IActionScoped
             }
         }
     }
-    private static DomainResult<Contact> __BodyOfCreate(string name, string email, Crm.Account account, IStoragePort db)
+    internal static DomainResult<Contact> __BodyOfCreate(string name, string email, Crm.Account account, IStoragePort db)
     {
         if (name == null)
         {

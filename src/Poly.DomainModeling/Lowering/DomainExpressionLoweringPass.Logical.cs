@@ -267,6 +267,7 @@ public sealed partial class DomainExpressionLoweringPass {
     /// </summary>
     internal LoweredExpression LowerCondition(DomainExpression condition, Node subject) {
         _currentSubject = subject;
+        _quantifierLocals = new Dictionary<string, Variable>(StringComparer.Ordinal);
         return RouteCondition(condition);
     }
 

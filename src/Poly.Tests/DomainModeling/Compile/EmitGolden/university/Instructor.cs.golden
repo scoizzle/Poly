@@ -115,7 +115,7 @@ internal class Instructor : IActionScoped
             }
         }
     }
-    private static DomainResult<Instructor> __BodyOfCreate(string name, string email, IStoragePort db)
+    internal static DomainResult<Instructor> __BodyOfCreate(string name, string email, IStoragePort db)
     {
         if (name == null)
         {

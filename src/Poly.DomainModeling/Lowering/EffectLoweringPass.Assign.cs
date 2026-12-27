@@ -390,10 +390,17 @@ public sealed partial class EffectLoweringPass {
             lengthGroup = null;
         }
 
+        var knownEnumMember = DomainModuleLowering.TryResolveEnumType(
+                _domain, _analysis, prop.Type.TypeName, out var enumType)
+            && enumType is not null
+            && valueRef is Member { MemberName: var memberName, Value: NamedTypeReference typeRef }
+            && string.Equals(typeRef.TypeName, enumType.Name, StringComparison.Ordinal)
+            && enumType.MemberNames.Contains(memberName, StringComparer.Ordinal);
         foreach (var check in BuiltinConstraintCompiler.Checks(
                      _entity, prop, _domain, _analysis,
                      ConstraintCheckWriter.ConstraintCheckStyle.Assign,
-                     valueRef, nullableValue: valueMayBeAbsent && !EntityStructureAnalyzer.IsRequired(prop), includeRequired: true)) {
+                     valueRef, nullableValue: valueMayBeAbsent && !EntityStructureAnalyzer.IsRequired(prop), includeRequired: true,
+                     skipEnumMemberCheck: knownEnumMember)) {
             if (guardFacts is not null && IsDischarged(check, guardFacts))
                 continue;
             if (check.Kind is ConstraintCheckWriter.Kind.LengthMinimum

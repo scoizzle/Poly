@@ -15,10 +15,11 @@ internal enum HallStage
 
 internal class Hall : IActionScoped
 {
-    private readonly List<Section> _sections = new List<Section>();
+    private readonly List<Section> _sections;
     private readonly IReadOnlyList<Section> _sectionsView;
     private Hall()
     {
+        this._sections = new List<Section>();
         this._sectionsView = this._sections.AsReadOnly();
     }
     private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property property)
@@ -304,7 +305,7 @@ internal class Hall : IActionScoped
     public bool ChildrenFree() => this.BusySections == 0L;
     public bool CanBook() => !this.Occupied && !this.Offline && this.BusySections == 0L;
     public bool IsOccupied() => this.Occupied;
-    internal static DomainResult<Hall> Create(string name, long? capacity, decimal? dayRate, Hotel.Property property, bool? occupied = default, bool? offline = default, long? busySections = default)
+    internal static DomainResult<Hall> Create(string name, long capacity, decimal dayRate, Hotel.Property property, bool? occupied = default, bool? offline = default, long? busySections = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -327,7 +328,7 @@ internal class Hall : IActionScoped
             }
         }
     }
-    private static DomainResult<Hall> __BodyOfCreate(string name, long? capacity, decimal? dayRate, Hotel.Property property, bool? occupied, bool? offline, long? busySections)
+    internal static DomainResult<Hall> __BodyOfCreate(string name, long capacity, decimal dayRate, Hotel.Property property, bool? occupied, bool? offline, long? busySections)
     {
         if (name == null)
         {
@@ -342,11 +343,7 @@ internal class Hall : IActionScoped
         {
             return DomainResult<Hall>.Failure(DomainFailure.Length("'Name' must be at most 80 characters.", "Hall.Name"));
         }
-        if (capacity == null)
-        {
-            return DomainResult<Hall>.Failure(DomainFailure.Required("'Capacity' is required.", "Hall.Capacity"));
-        }
-        var __capacity = (long)capacity;
+        var __capacity = capacity;
         if (__capacity < 1L)
         {
             return DomainResult<Hall>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "Hall.Capacity"));
@@ -355,11 +352,7 @@ internal class Hall : IActionScoped
         {
             return DomainResult<Hall>.Failure(DomainFailure.Range("'Capacity' must be <= 5000.", "Hall.Capacity"));
         }
-        if (dayRate == null)
-        {
-            return DomainResult<Hall>.Failure(DomainFailure.Required("'DayRate' is required.", "Hall.DayRate"));
-        }
-        var __dayRate = (decimal)dayRate;
+        var __dayRate = dayRate;
         if (__dayRate < 0m)
         {
             return DomainResult<Hall>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "Hall.DayRate"));

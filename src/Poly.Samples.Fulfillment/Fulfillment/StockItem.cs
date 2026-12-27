@@ -246,7 +246,7 @@ public class StockItem : IActionScoped
     public bool NeedsReorder() => this.Available <= this.ReorderPoint;
     public bool AvailableInRange() => this.Available >= 0L && this.Available <= 1000000L;
     public bool ReservedInRange() => this.Reserved >= 0L && this.Reserved <= 1000000L;
-    public static DomainResult<StockItem> Create(string sku, decimal? unitPrice, long? available, long? reserved = default, long? reorderPoint = default)
+    public static DomainResult<StockItem> Create(string sku, decimal unitPrice, long available, long? reserved = default, long? reorderPoint = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -269,7 +269,7 @@ public class StockItem : IActionScoped
             }
         }
     }
-    private static DomainResult<StockItem> __BodyOfCreate(string sku, decimal? unitPrice, long? available, long? reserved, long? reorderPoint)
+    internal static DomainResult<StockItem> __BodyOfCreate(string sku, decimal unitPrice, long available, long? reserved, long? reorderPoint)
     {
         if (sku == null)
         {
@@ -288,11 +288,7 @@ public class StockItem : IActionScoped
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Pattern("'Sku' does not match the required pattern.", "StockItem.Sku"));
         }
-        if (unitPrice == null)
-        {
-            return DomainResult<StockItem>.Failure(DomainFailure.Required("'UnitPrice' is required.", "StockItem.UnitPrice"));
-        }
-        var __unitPrice = (decimal)unitPrice;
+        var __unitPrice = unitPrice;
         if (__unitPrice < 0m)
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "StockItem.UnitPrice"));
@@ -301,11 +297,7 @@ public class StockItem : IActionScoped
         {
             return DomainResult<StockItem>.Failure(DomainFailure.Range("'UnitPrice' must be <= 100000.", "StockItem.UnitPrice"));
         }
-        if (available == null)
-        {
-            return DomainResult<StockItem>.Failure(DomainFailure.Required("'Available' is required.", "StockItem.Available"));
-        }
-        var __available = (long)available;
+        var __available = available;
         var __reserved = reserved ?? 0L;
         var __reorderPoint = reorderPoint ?? 0L;
         if (__reorderPoint < 0L)

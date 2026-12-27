@@ -34,6 +34,7 @@ public abstract class DomainExpressionDispatch<TResult> {
 
     protected virtual TResult PropertyAccess(PropertyAccess e) => Default();
     protected virtual TResult ParameterAccess(ParameterAccess e) => Default();
+    protected virtual TResult MemberAccess(MemberAccess e) => Default();
     protected virtual TResult Literal(Literal e) => Default();
     protected virtual TResult OwnedAccess(OwnedAccess e) => Default();
     protected virtual TResult Exists(Exists e) => Default();
@@ -79,6 +80,7 @@ public abstract class DomainExpressionDispatch<TResult> {
     private TResult RouteCore(DomainExpression expr) => expr switch {
         PropertyAccess e => PropertyAccess(e),
         ParameterAccess e => ParameterAccess(e),
+        MemberAccess e => MemberAccess(e),
         Literal e => Literal(e),
         OwnedAccess e => OwnedAccess(e),
         Exists e => Exists(e),

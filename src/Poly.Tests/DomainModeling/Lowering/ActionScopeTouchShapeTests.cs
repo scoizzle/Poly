@@ -31,6 +31,11 @@ public class ActionScopeTouchShapeTests {
           Out: stage { entry { transition to Back } }
           Back: stage { }
         }
+        Watcher: entity {
+          Label: Text
+          books: many Book
+          when books Out { assign Label to "watcher" }
+        }
         Owner: entity {
           Label: Text
           Count: Number default(0)

@@ -151,4 +151,7 @@ public enum CSharpTokenKind {
 
     // Collection expression spread `..`.
     DotDot,
+
+    // Postfix increment/decrement operator.
+    PlusPlus,
 }

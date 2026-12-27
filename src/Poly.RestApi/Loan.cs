@@ -17,8 +17,6 @@ internal enum LoanStage
 
 internal class Loan : IActionScoped
 {
-    private List<Patron>? _patronLoansOverdueSubscribers;
-    private List<Patron>? _patronLoansReturnedSubscribers;
     private List<string>? __pendingStageNotifications;
     private bool __deferringStageNotifications;
     private int _notifyDepth;
@@ -173,38 +171,6 @@ internal class Loan : IActionScoped
         }
         return DomainResult.Failure(DomainFailure.Stage("'Return' is not valid for the current stage on entity 'Loan'.", "Loan.Return"));
     }
-    internal void RegisterPatronLoansOverdueSubscriber(Patron subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._patronLoansOverdueSubscribers == null)
-        {
-            this._patronLoansOverdueSubscribers = new List<Patron>();
-        }
-        foreach (var __existing in this._patronLoansOverdueSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._patronLoansOverdueSubscribers.Add(subscriber);
-    }
-    internal void RegisterPatronLoansReturnedSubscriber(Patron subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._patronLoansReturnedSubscribers == null)
-        {
-            this._patronLoansReturnedSubscribers = new List<Patron>();
-        }
-        foreach (var __existing in this._patronLoansReturnedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._patronLoansReturnedSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyOverdueSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Overdue");
@@ -335,7 +301,7 @@ internal class Loan : IActionScoped
             }
         }
     }
-    private static DomainResult<Loan> __BodyOfCreate(Library.Book book, Patron borrower, DateTime? dueDate, long? timesRenewed)
+    internal static DomainResult<Loan> __BodyOfCreate(Library.Book book, Patron borrower, DateTime? dueDate, long? timesRenewed)
     {
         var __dueDate = dueDate ?? DateTime.UtcNow;
         var __timesRenewed = timesRenewed ?? 0L;
@@ -365,14 +331,14 @@ internal class Loan : IActionScoped
         {
             throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Loan' exceeded max depth (16) while notifying '", stageName, "'."));
         }
-        this._notifyDepth = this._notifyDepth + 1;
+        this._notifyDepth++;
         return this._notifyDepth - 1;
     }
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Status, this.CheckedOutAt, this.DueDate, this.ReturnedAt, this.TimesRenewed, this.Book, this.Borrower, this.CurrentStage, (this._patronLoansOverdueSubscribers == null ? -1 : this._patronLoansOverdueSubscribers.Count), (this._patronLoansReturnedSubscribers == null ? -1 : this._patronLoansReturnedSubscribers.Count), (this.__pendingStageNotifications == null ? -1 : this.__pendingStageNotifications.Count), this.__deferringStageNotifications, this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __LoanSnapshotState(this.Status, this.CheckedOutAt, this.DueDate, this.ReturnedAt, this.TimesRenewed, this.Book, this.Borrower, this.CurrentStage, (this.__pendingStageNotifications == null ? -1 : this.__pendingStageNotifications.Count), this.__deferringStageNotifications, this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __LoanSnapshotState __state = (__LoanSnapshotState)state;
@@ -386,36 +352,6 @@ internal class Loan : IActionScoped
         this.CurrentStage = __state.Slot7;
         if (__state.Slot8 == -1)
         {
-            this._patronLoansOverdueSubscribers = null;
-        }
-        else
-        {
-            if (this._patronLoansOverdueSubscribers == null)
-            {
-                this._patronLoansOverdueSubscribers = new List<Patron>();
-            }
-            if (this._patronLoansOverdueSubscribers.Count > __state.Slot8)
-            {
-                this._patronLoansOverdueSubscribers.RemoveRange(__state.Slot8, this._patronLoansOverdueSubscribers.Count - __state.Slot8);
-            }
-        }
-        if (__state.Slot9 == -1)
-        {
-            this._patronLoansReturnedSubscribers = null;
-        }
-        else
-        {
-            if (this._patronLoansReturnedSubscribers == null)
-            {
-                this._patronLoansReturnedSubscribers = new List<Patron>();
-            }
-            if (this._patronLoansReturnedSubscribers.Count > __state.Slot9)
-            {
-                this._patronLoansReturnedSubscribers.RemoveRange(__state.Slot9, this._patronLoansReturnedSubscribers.Count - __state.Slot9);
-            }
-        }
-        if (__state.Slot10 == -1)
-        {
             this.__pendingStageNotifications = null;
         }
         else
@@ -424,14 +360,14 @@ internal class Loan : IActionScoped
             {
                 this.__pendingStageNotifications = new List<string>();
             }
-            if (this.__pendingStageNotifications.Count > __state.Slot10)
+            if (this.__pendingStageNotifications.Count > __state.Slot8)
             {
-                this.__pendingStageNotifications.RemoveRange(__state.Slot10, this.__pendingStageNotifications.Count - __state.Slot10);
+                this.__pendingStageNotifications.RemoveRange(__state.Slot8, this.__pendingStageNotifications.Count - __state.Slot8);
             }
         }
-        this.__deferringStageNotifications = __state.Slot11;
-        this._notifyDepth = __state.Slot12;
+        this.__deferringStageNotifications = __state.Slot9;
+        this._notifyDepth = __state.Slot10;
     }
-    private sealed record __LoanSnapshotState(string? Slot0, DateTime Slot1, DateTime Slot2, DateTime? Slot3, long Slot4, Library.Book Slot5, Patron Slot6, LoanStage Slot7, int Slot8, int Slot9, int Slot10, bool Slot11, int Slot12);
+    private sealed record __LoanSnapshotState(string? Slot0, DateTime Slot1, DateTime Slot2, DateTime? Slot3, long Slot4, Library.Book Slot5, Patron Slot6, LoanStage Slot7, int Slot8, bool Slot9, int Slot10);
 
 }

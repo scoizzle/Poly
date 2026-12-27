@@ -145,8 +145,9 @@ public sealed class TypeShadowingEmitTests {
         await Assert.That(diagnostics.Select(d => d.ToString())).IsEmpty();
 
         var document = files.Single(file => file.FileName == "Document.cs").Source;
-        await Assert.That(document).Contains("Authoring.Revision.Create(");
+        await Assert.That(document).Contains("Authoring.Revision.__BodyOfCreate(");
         await Assert.That(document).DoesNotContain(" Revision.Create(");
+        await Assert.That(document).DoesNotContain(" Revision.__BodyOfCreate(");
         await Assert.That(document).Contains("IReadOnlyList<Authoring.Revision>");
         // Non-colliding sibling references stay short and idiomatic.
         var revision = files.Single(file => file.FileName == "Revision.cs").Source;

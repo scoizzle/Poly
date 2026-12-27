@@ -5305,3 +5305,4 @@ static Poly.DomainModeling.Ontology.Contract.ContractValueShape.IsWorkspaceContr
 static Poly.DomainModeling.Ontology.Contract.ContractValueShape.Members(Poly.DomainModeling.Ontology.Contract.ImportedContract! surface, Poly.DomainModeling.Ontology.ValueType! valueType) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractValueMember!>!
 static Poly.DomainModeling.Ontology.Contract.ContractValueShape.Members(Poly.DomainModeling.Ontology.ValueType! valueType, System.Func<string!, bool>! isEnum) -> System.Collections.Generic.IReadOnlyList<Poly.DomainModeling.Ontology.Contract.ContractValueMember!>!
 static Poly.DomainModeling.Ontology.Contract.ContractValueShape.PropertyName(string! domainName) -> string!
+static Poly.DomainModeling.Ontology.StructuralExpressionPrinter.PrintExpression(Poly.DomainModeling.Ontology.DomainExpression! expression) -> string!

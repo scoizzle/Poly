@@ -29,7 +29,7 @@ namespace Poly.DomainModeling.Ontology;
 /// </summary>
 public static class StructuralExpressionPrinter {
     /// <summary>Prints one expression including the temporal vocabulary's spellings.</summary>
-    internal static string PrintExpression(DomainExpression expression) =>
+    public static string PrintExpression(DomainExpression expression) =>
         PrintExpression(expression, allowTemporal: true);
 
     /// <summary>

@@ -39,24 +39,9 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
-app.MapGet("/api/orders", async (TDbCtx db) => {
-    var orders = await db.Orders.ToListAsync();
-    foreach (var order in orders)
-    {
-        await db.Entry(order).Collection(e => e.Lines).LoadAsync();
-    }
-    return orders;
-});
+app.MapGet("/api/orders", async (TDbCtx db) => await db.Orders.AsNoTracking().Select(__row => new OrderReadDto(__row.Lines.Select(__e0 => new OrderLineReadDto(__e0.Qty, null!)).ToList())).ToListAsync().ConfigureAwait(false));
 
-app.MapGet("/api/orders/{id}", async (int id, TDbCtx db) => {
-    var order = await db.Orders.FindAsync(id);
-    if (order == null)
-    {
-        return StatusProblem(404, "Not Found");
-    }
-    await db.Entry(order).Collection(e => e.Lines).LoadAsync();
-    return Results.Ok(order);
-});
+app.MapGet("/api/orders/{id}", async (int id, TDbCtx db) => (await db.Orders.AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == id).Select(__row => new OrderReadDto(__row.Lines.Select(__e1 => new OrderLineReadDto(__e1.Qty, null!)).ToList())).FirstOrDefaultAsync().ConfigureAwait(false) is OrderReadDto order ? Results.Ok(order) : StatusProblem(404, "Not Found")));
 
 app.MapPost("/api/orders", async (TDbCtx db, OrderActions actions) => {
     var orderResult = await actions.CreateAsync();
@@ -69,33 +54,21 @@ app.MapPost("/api/orders", async (TDbCtx db, OrderActions actions) => {
 });
 
 app.MapGet("/api/orders/{id}/lines", async (int id, TDbCtx db) => {
-    var parent = await db.Orders.FindAsync(id);
-    if (parent == null)
+    if (!await db.Orders.AnyAsync(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).ConfigureAwait(false))
     {
         return StatusProblem(404, "Not Found");
     }
-    await db.Entry(parent).Collection(e => e.Lines).LoadAsync();
-    foreach (var orderLine in parent.Lines.ToList())
-    {
-        await db.Entry(orderLine).Reference(e => e.Order).LoadAsync();
-    }
-    return Results.Ok(parent.Lines.ToList());
+    var __children = await db.Orders.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Lines).AsNoTracking().Select(__row => new OrderLineReadDto(__row.Qty, new OrderReadDto(__row.Order.Lines.Take(1).Select(__e2 => (OrderLineReadDto)null!).ToList()))).ToListAsync().ConfigureAwait(false);
+    return Results.Ok(__children);
 });
 
 app.MapGet("/api/orders/{id}/lines/{orderLineId}", async (int id, int orderLineId, TDbCtx db) => {
-    var parent = await db.Orders.FindAsync(id);
-    if (parent == null)
+    var __read = await db.Orders.Where(__parent => Microsoft.EntityFrameworkCore.EF.Property<int>(__parent, "Id") == id).SelectMany(__parent => __parent.Lines).AsNoTracking().Where(__row => Microsoft.EntityFrameworkCore.EF.Property<int>(__row, "Id") == orderLineId).Select(__row => new OrderLineReadDto(__row.Qty, new OrderReadDto(__row.Order.Lines.Take(1).Select(__e3 => (OrderLineReadDto)null!).ToList()))).FirstOrDefaultAsync().ConfigureAwait(false);
+    if (__read == null)
     {
         return StatusProblem(404, "Not Found");
     }
-    await db.Entry(parent).Collection(e => e.Lines).LoadAsync();
-    var child = await db.OrderLines.FindAsync(orderLineId);
-    if (child == null || !parent.Lines.Any(e => e == child))
-    {
-        return StatusProblem(404, "Not Found");
-    }
-    await db.Entry(child).Reference(e => e.Order).LoadAsync();
-    return Results.Ok(child);
+    return Results.Ok(__read);
 });
 
 app.MapPost("/api/orders/{id}/addline", async (int id, AddLineDto dto, TDbCtx db, OrderActions actions) => {
@@ -165,6 +138,26 @@ static async System.Threading.Tasks.Task SeedAsync(TDbCtx db)
 
 app.Run();
 
+
+internal class OrderReadDto
+{
+    public OrderReadDto(IReadOnlyList<OrderLineReadDto> v0)
+    {
+        this.Lines = v0;
+    }
+    public IReadOnlyList<OrderLineReadDto> Lines { get; }
+}
+
+internal class OrderLineReadDto
+{
+    public OrderLineReadDto(long v0, OrderReadDto v1)
+    {
+        this.Qty = v0;
+        this.Order = v1;
+    }
+    public long Qty { get; }
+    public OrderReadDto Order { get; }
+}
 
 internal record AddLineDto
 {

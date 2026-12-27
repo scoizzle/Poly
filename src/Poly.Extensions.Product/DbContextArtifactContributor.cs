@@ -46,8 +46,9 @@ public sealed class DbContextArtifactContributor : IArtifactContributor {
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)?.Aggregate;
         if (aggregate is not null) {
+            var vendor = storageModel.Dialect.Name is "sqlite" or "sqlserver" ? storageModel.Dialect.Name : null;
             var apiGenerator = new MinimalApiGenerator(domain, analysis, storageModel, behavior, aggregate,
-                catalog: catalogIndex);
+                vendor, catalogIndex);
             var handlerUnit = apiGenerator.GenerateHandlersCompilationUnit(dbContextName);
             if (apiGenerator.Refusal is { } refusal)
                 return ArtifactContribution.Refused(refusal);

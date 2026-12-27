@@ -277,11 +277,20 @@ public sealed partial class MinimalApiGenerator {
         var entityVar = new Variable("entity");
         locals.Add(entityVar);
 
-        var reads = ReadsOf(entity, action);
+        var safeGuards = FindSafeActionGuards(entity, action);
+        if (safeGuards is not null)
+            _handlersNeedLinq = true;
+        var reads = safeGuards is null ? ReadsOf(entity, action) : ReadsOf(entity, action, safeGuards.IgnoredNodes);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads);
+        if (IsReadOnlyBehaviorAction(entity, action))
+            query = new Invoke(new Member(query, "AsNoTracking"));
         var keyParam = new Variable(keyParamName);
-        var predicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
+        var routePredicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
+        var predicate = routePredicate;
+        if (safeGuards is not null)
+            foreach (var guardTerm in safeGuards.Terms)
+                predicate = new Poly.AbstractSyntax.Nodes.And(predicate, guardTerm.Predicate);
         var load = new Await(new Invoke(
             new Member(new Invoke(
                 new Member(query, "SingleOrDefaultAsync"),
@@ -289,11 +298,44 @@ public sealed partial class MinimalApiGenerator {
                 new Variable("ct")), "ConfigureAwait"),
             new Constant(false)));
         nodes.Add(new Assignment(entityVar, load));
-        nodes.Add(new IfStatement(
-            new Equal(entityVar, new Constant(null!)),
-            new Block([FailureReturn(returnType, "MissingTarget",
-                new Constant($"{entity.Name} not found."),
-                new Constant($"{entity.Name}.{key.Name}"))])));
+        if (safeGuards is null) {
+            nodes.Add(new IfStatement(
+                new Equal(entityVar, new Constant(null!)),
+                new Block([FailureReturn(returnType, "MissingTarget",
+                    new Constant($"{entity.Name} not found."),
+                    new Constant($"{entity.Name}.{key.Name}"))])));
+        }
+        else {
+            var guardedBody = new List<Node> {
+                new IfStatement(
+                    new Poly.AbstractSyntax.Nodes.Not(ConfiguredAwait(new Invoke(
+                        new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "AnyAsync"),
+                        new Lambda([new Parameter("x")], routePredicate),
+                        new Variable("ct")))),
+                    new Block([FailureReturn(returnType, "MissingTarget",
+                        new Constant($"{entity.Name} not found."),
+                        new Constant($"{entity.Name}.{key.Name}"))])),
+            };
+            if (safeGuards.Terms.Count == 1) {
+                guardedBody.Add(GuardFailureReturn(returnType, safeGuards.Terms[0]));
+            }
+            else {
+                foreach (var guardTerm in safeGuards.Terms) {
+                    guardedBody.Add(new IfStatement(
+                        ConfiguredAwait(new Invoke(
+                            new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "AnyAsync"),
+                            new Lambda([new Parameter("x")],
+                                new Poly.AbstractSyntax.Nodes.And(routePredicate,
+                                    new Poly.AbstractSyntax.Nodes.Not(guardTerm.Predicate))),
+                            new Variable("ct"))),
+                        new Block([GuardFailureReturn(returnType, guardTerm)])));
+                }
+                guardedBody.Add(GuardFailureReturn(returnType, safeGuards.Terms[0]));
+            }
+            nodes.Add(new IfStatement(
+                new Equal(entityVar, new Constant(null!)),
+                new Block(guardedBody)));
+        }
         nodes.AddRange(RestoreSubscribersCall(MovesOfAction(entity, action.Name)));
 
         if (TryBuildActionInvokeArguments(entity, action, actionParamNodes, dependencies) is not { } invokeArgs)
@@ -562,60 +604,53 @@ public sealed partial class MinimalApiGenerator {
             CancellationTokenParameter(),
         };
         var ct = new Variable("ct");
-        var reads = ReadsOfPolicy(entity, policyName);
-        var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
         var keyParam = new Variable(key.Name);
         var resultType = new NamedTypeReference("DomainResult", "Poly.Runtime",
             TypeArguments: [TypeReference.To(typeof(bool))]);
-        var predicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
-        var policy = entity.Policies
-            .Concat(entity.Stages.SelectMany(stage => stage.Policies))
-            .FirstOrDefault(candidate => string.Equals(candidate.Name, policyName, StringComparison.Ordinal));
-        DomainExpression? quantifier = policy?.Expression is AnyExpr or NoneExpr ? policy.Expression : null;
-        var useQuantifier = false;
-        Node? relatedQuery = null;
-        Node? quantifierPredicate = null;
-        if (quantifier is not null)
-            useQuantifier = TryBuildQuantifierQuery(entity, store, key, keyParam, quantifier,
-                out relatedQuery, out quantifierPredicate);
         var missing = new Invoke(new Member(resultType, "Failure"),
             FailureReturnExpression("MissingTarget",
                 new Constant($"{entity.Name} not found."),
                 new Constant($"{entity.Name}.{key.Name}")));
+        var policy = entity.Policies
+            .Concat(entity.Stages.SelectMany(stage => stage.Policies))
+            .FirstOrDefault(candidate => string.Equals(candidate.Name, policyName, StringComparison.Ordinal));
+
         var nodes = new List<Node>();
         var locals = new List<Node>();
-        if (useQuantifier) {
+        var x = new Variable("x");
+        var predicate = policy is null ? null : TryTranslatePolicyPredicate(entity, x, policy.Expression);
+        if (predicate is not null) {
             _handlersNeedLinq = true;
-            // Existence is an AnyAsync probe; loading the whole entity only to test null wastes hydration.
-            var found = new Variable("found");
-            locals.Add(found);
-            var exists = ConfiguredAwait(new Invoke(
-                new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "AnyAsync"),
-                new Lambda([new Parameter("x")], predicate),
-                ct));
-            nodes.Add(new Assignment(found, exists));
+            // One no-tracking scalar query answers both existence and the policy value: null means no
+            // aggregate (MissingTarget), true/false its SQL-evaluated value. No tracked graph is loaded.
+            Node query = new Invoke(new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "AsNoTracking"));
+            query = new Invoke(new Member(query, "Where"),
+                new Lambda([new Parameter("x")], RouteKeyPredicate(entity, store, key, x, keyParam)));
+            query = new Invoke(new Member(query, "Select"),
+                new Lambda([new Parameter("x")],
+                    new TypeCast(predicate, new OptionalTypeReference(TypeReference.To(typeof(bool))))));
+            var value = new Variable("value");
+            locals.Add(value);
+            nodes.Add(new Assignment(value, ConfiguredAwait(new Invoke(
+                new Member(query, "SingleOrDefaultAsync"),
+                ct))));
             nodes.Add(new IfStatement(
-                new Poly.AbstractSyntax.Nodes.Not(found),
+                new Equal(value, new Constant(null!)),
                 new Block([new Return(missing)])));
-            var match = new Variable("match");
-            locals.Add(match);
-            var matchLoad = ConfiguredAwait(new Invoke(
-                new Member(relatedQuery!, "AnyAsync"),
-                new Lambda([new Parameter("y")], quantifierPredicate!),
-                ct));
-            nodes.Add(new Assignment(match, matchLoad));
-            var successValue = quantifier is NoneExpr
-                ? (Node)new Poly.AbstractSyntax.Nodes.Not(match)
-                : match;
-            nodes.Add(new Return(new Invoke(new Member(resultType, "Success"), successValue)));
+            nodes.Add(new Return(new Invoke(new Member(resultType, "Success"),
+                new Member(value, "Value"))));
         }
         else {
+            var reads = ReadsOfPolicy(entity, policyName);
+            var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
             var entityVar = new Variable("entity");
             var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads);
+            query = new Invoke(new Member(query, "AsNoTracking"));
             var load = new Await(new Invoke(
                 new Member(new Invoke(
                     new Member(query, "SingleOrDefaultAsync"),
-                    new Lambda([new Parameter("x")], predicate),
+                    new Lambda([new Parameter("x")],
+                        RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam)),
                     ct), "ConfigureAwait"),
                 new Constant(false)));
             nodes.Add(new Assignment(entityVar, load));
@@ -633,103 +668,6 @@ public sealed partial class MinimalApiGenerator {
             parameters,
             new Block(nodes, locals),
             IsAsync: true);
-    }
-
-    /// <summary>
-    /// Lowers a top-level <c>any</c>/<c>none</c> policy over one collection navigation to a
-    /// database-side <c>AnyAsync</c> over the related set, filtered by the entity's route key.
-    /// Returns false when the body cannot lower to a single predicate expression, so the caller
-    /// keeps the explicit load-and-evaluate path.
-    /// </summary>
-    private bool TryBuildQuantifierQuery(
-        Entity entity, StorageEntity store, RouteKey key, Node keyParam,
-        DomainExpression quantifier, out Node? relatedQuery, out Node? predicate) {
-        relatedQuery = null;
-        predicate = null;
-        var relationshipName = quantifier switch {
-            AnyExpr any => any.RelationshipName,
-            NoneExpr none => none.RelationshipName,
-            _ => "",
-        };
-        var body = quantifier switch {
-            AnyExpr any => any.Body,
-            NoneExpr none => none.Body,
-            _ => null,
-        };
-        if (body is null)
-            return false;
-        var relationship = _analysis.TryGetRelationship(_domain, entity.Name, relationshipName, out var resolved)
-            ? resolved
-            : entity.Navigations.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, relationshipName, StringComparison.Ordinal));
-        if (relationship is null)
-            return false;
-        var targetEntity = _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
-            string.Equals(candidate.Name, relationship.Target.TypeName, StringComparison.Ordinal));
-        if (targetEntity is null)
-            return false;
-        var enumNames = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var property in targetEntity.Properties) {
-            if (_enumLookup.ContainsKey(property.Type.TypeName))
-                enumNames[property.Name] = property.Type.TypeName;
-        }
-        var navResolver = new Func<string, string>(name =>
-            targetEntity.Navigations.Any(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal))
-                ? DomainTypeMapping.ToPascalCase(name)
-                : name);
-        var collectionNav = new Func<string, bool>(name =>
-            targetEntity.Navigations.Any(candidate =>
-                string.Equals(candidate.Name, name, StringComparison.Ordinal)
-                && candidate.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany));
-        var propertyTypes = targetEntity.Properties.ToDictionary(
-            property => property.Name, property => property.Type.TypeName, StringComparer.Ordinal);
-        var context = new LoweringContext(
-            new Variable("y"),
-            Analysis: _analysis,
-            Domain: _domain,
-            EnumPropertyNames: enumNames,
-            NavigationNameResolver: navResolver,
-            IsCollectionNavigation: collectionNav,
-            PropertyTypeResolver: name => propertyTypes.TryGetValue(name, out var typeName) ? typeName : null,
-            SourceEntityName: targetEntity.Name);
-        LoweredExpression lowered;
-        try {
-            lowered = new DomainExpressionLoweringPass(context).LowerExpression(body, new Variable("y"));
-        }
-        catch (Exception ex) when (ex is InvalidOperationException or NotSupportedException) {
-            return false;
-        }
-        if (lowered.Statements.Count > 0 || lowered.Variables.Count > 0)
-            return false;
-        // A referenced named policy lowers to an instance method call (y.Late()) that EF Core
-        // cannot translate to SQL; keep the load-and-evaluate path for that shape.
-        var policyNames = targetEntity.Policies
-            .Concat(targetEntity.Stages.SelectMany(stage => stage.Policies))
-            .Select(candidate => candidate.Name)
-            .ToHashSet(StringComparer.Ordinal);
-        if (policyNames.Count > 0 && ContainsPolicyCall(lowered.Value, policyNames))
-            return false;
-        var parent = new Variable("x");
-        var parentPredicate = RouteKeyPredicate(entity, store, key, parent, keyParam);
-        var rows = new Invoke(
-            new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "Where"),
-            new Lambda([new Parameter("x")], parentPredicate));
-        relatedQuery = new Invoke(
-            new Member(rows, "SelectMany"),
-            new Lambda([new Parameter("x")],
-                new Member(parent, DomainTypeMapping.ToPascalCase(relationshipName))));
-        predicate = lowered.Value;
-        return true;
-    }
-
-    private static bool ContainsPolicyCall(Node node, IReadOnlySet<string> policyNames) {
-        if (node is Invoke { Delegate: Member { MemberName: var name } } && policyNames.Contains(name))
-            return true;
-        foreach (var child in node.Children) {
-            if (child is not null && ContainsPolicyCall(child, policyNames))
-                return true;
-        }
-        return false;
     }
 
     private Node HandlerParameterType(string domainTypeName) {

@@ -740,7 +740,7 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).Contains("""b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);""");
         await Assert.That(rendered).Contains("private void BumpVersions()");
         await Assert.That(rendered).Contains("private IProperty? VersionProperty(IEntityType entityType)");
-        await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue""");
+        await Assert.That(rendered).Contains("""entry.Property(versionProperty).CurrentValue""");
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
     }
 
@@ -763,7 +763,7 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).Contains("this.BumpVersions();");
         await Assert.That(rendered).Contains("private readonly Dictionary<IEntityType, IProperty?> _versionProperties");
         await Assert.That(rendered).Contains("this._versionProperties.ContainsKey(entityType)");
-        await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;""");
+        await Assert.That(rendered).Contains("""entry.Property(versionProperty).CurrentValue = (long)entry.Property(versionProperty).OriginalValue! + 1L;""");
         await Assert.That(rendered.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
         await Assert.That(rendered).DoesNotContain("ActionScope");
@@ -840,7 +840,7 @@ public class DbContextGeneratorTests {
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
 
         await Assert.That(rendered).Contains("""b.Property<long>("PolyVersion").IsConcurrencyToken().HasDefaultValue(0L);""");
-        await Assert.That(rendered).Contains("""entry.Property("PolyVersion").CurrentValue""");
+        await Assert.That(rendered).Contains("""entry.Property(versionProperty).CurrentValue""");
         await Assert.That(rendered).Contains("b.Property(x => x.Version)");
         await Assert.That(rendered).DoesNotContain("""b.Property<long>("Version")""");
     }

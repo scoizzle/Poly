@@ -397,6 +397,7 @@ public sealed partial class MinimalApiGenerator {
 
         // ── DTOs ──
         _emittedDtoNames.Clear();
+        BuildReadDtoTypes(dtoTypes);
         foreach (var entity in _entities)
             BuildDtoTypes(dtoTypes, entity);
         // Action DTOs

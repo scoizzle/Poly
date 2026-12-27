@@ -42,10 +42,14 @@ internal static class ValuePayloadGuardWriter {
                 continue;
             }
             // An optional payload is checked only when it is present; an absent one is fine.
-            if (memberGuards.Count > 0)
-                guards.Add(new IfStatement(
-                    new NotEqual(value, new Constant(null)),
-                    new Block(memberGuards)));
+            if (memberGuards.Count > 0) {
+                if (isValueStruct)
+                    guards.AddRange(memberGuards);
+                else
+                    guards.Add(new IfStatement(
+                        new NotEqual(value, new Constant(null)),
+                        new Block(memberGuards)));
+            }
         }
         return guards;
     }

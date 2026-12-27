@@ -187,6 +187,47 @@ public partial class MinimalApiGeneratorTests {
     }
 
     [Test]
+    public async Task ReadDto_IncludesCurrentStageOnParentsAndChildren_AndProjectsDetailAndList() {
+        var domain = ParseDomain("""
+            domain Workflow
+            public entity Note {
+              Body: Text
+              Draft: stage { }
+              Published: stage { }
+            }
+            public entity Ticket key(Id) {
+              Id: Text unique
+              Title: Text
+              notes: many Note
+              Open: stage { Close: action { transition to Done } }
+              Done: stage { }
+            }
+            """);
+        var unit = IrUnit(domain);
+        var ticketDto = unit.FindType("TicketReadDto");
+        var noteDto = unit.FindType("NoteReadDto");
+        await Assert.That(ticketDto).IsNotNull();
+        await Assert.That(noteDto).IsNotNull();
+        await Assert.That(string.Join(",", ticketDto!.Properties!.Select(p => p.Name)))
+            .IsEqualTo("Id,Title,Notes,CurrentStage");
+        await Assert.That(string.Join(",", noteDto!.Properties!.Select(p => p.Name)))
+            .IsEqualTo("Body,CurrentStage");
+        var stageType = ticketDto.FindProperty("CurrentStage")!.MemberType;
+        await Assert.That(stageType is TypeReference).IsTrue();
+        await Assert.That(((TypeReference)stageType).TypeName).IsEqualTo("TicketStage");
+
+        var program = unit.Render();
+        var detail = MethodSource(program, "app.MapGet(\"/api/tickets/{id}\"", "\n\n");
+        var list = MethodSource(program, "app.MapGet(\"/api/tickets\"", "\n\n");
+        foreach (var handler in new[] { detail, list }) {
+            await Assert.That(handler).Contains("new TicketReadDto(");
+            await Assert.That(handler).Contains("__row.CurrentStage");
+            await Assert.That(handler).Contains("new NoteReadDto(__e");
+            await Assert.That(handler).Contains(".CurrentStage");
+        }
+    }
+
+    [Test]
     public async Task DbContext_BumpVersionsUsesCachedVersionProperty() {
         var compiled = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .Compile("domain Bump\nItem: entity { Name: Text unique }", CompileMode.Db, DbmsPack.Sqlite);

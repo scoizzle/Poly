@@ -188,7 +188,7 @@ public class StockItem
                 return DomainResult.Failure(DomainFailure.Policy("'Withdraw' blocked by policy 'ReservedInRange'.", "StockItem.Withdraw", "ReservedInRange"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -204,7 +204,7 @@ public class StockItem
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -294,14 +294,15 @@ public class StockItem
         }
         return DomainResult<StockItem>.Success(__created);
     }
-    internal __StockItemActionState CaptureActionState() => new __StockItemActionState(this.Sku, this.UnitPrice, this.Available, this.Reserved, this.ReorderPoint, this.CurrentStage);
+    internal __StockItemActionState CaptureActionState() => new __StockItemActionState(this.Available, this.Reserved);
     internal void RestoreActionState(__StockItemActionState state)
     {
-        this.Sku = state.F0;
-        this.UnitPrice = state.F1;
-        this.Available = state.F2;
-        this.Reserved = state.F3;
-        this.ReorderPoint = state.F4;
-        this.CurrentStage = state.F5;
+        this.Available = state.F0;
+        this.Reserved = state.F1;
+    }
+    internal __StockItemActionState_1 CaptureActionState_1() => new __StockItemActionState_1(this.Reserved);
+    internal void RestoreActionState_1(__StockItemActionState_1 state)
+    {
+        this.Reserved = state.F0;
     }
 }

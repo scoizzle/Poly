@@ -124,14 +124,19 @@ internal class Opportunity
     internal DomainResult CompleteOpenWork()
     {
         int __restoreIndex0 = default(int);
-        var __savedThisState = this.CaptureActionState();
-        List<Activity> __savedTargets0 = new List<Activity>(this.Activities);
-        var __savedTargetStates0 = new __ActivityActionState[__savedTargets0.Count];
-        int __savedIndex0 = 0;
-        while (__savedIndex0 < __savedTargets0.Count)
+        var __savedCollection0 = this.Activities;
+        int __savedCount0 = 0;
+        Activity[] __savedTargets0 = new Activity[__savedCollection0.Count];
+        __ActivityActionState[] __savedTargetStates0 = new __ActivityActionState[__savedCollection0.Count];
+        foreach (var __savedTarget0 in __savedCollection0)
         {
-            __savedTargetStates0[__savedIndex0] = __savedTargets0[__savedIndex0].CaptureActionState();
-            __savedIndex0++;
+            if (__savedTarget0.CurrentStage != ActivityStage.Open)
+            {
+                continue;
+            }
+            __savedTargets0[__savedCount0] = __savedTarget0;
+            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState();
+            __savedCount0++;
         }
         var __succeeded = false;
         try
@@ -149,12 +154,11 @@ internal class Opportunity
             if (!__succeeded)
             {
                 __restoreIndex0 = 0;
-                while (__restoreIndex0 < __savedTargets0.Count)
+                while (__restoreIndex0 < __savedCount0)
                 {
                     __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]);
                     __restoreIndex0++;
                 }
-                this.RestoreActionState(__savedThisState);
             }
         }
     }
@@ -180,12 +184,12 @@ internal class Opportunity
         {
             return DomainResult.Failure(DomainFailure.Stage("'Propose' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.Propose", "Qualify"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_2();
         var __savedTarget0 = this.Account;
-        __AccountActionState __savedTargetState0 = default(__AccountActionState)!;
+        __AccountActionState_3 __savedTargetState0 = default(__AccountActionState_3)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
         }
         var __succeeded = false;
         try
@@ -204,9 +208,9 @@ internal class Opportunity
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_3(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_2(__savedThisState);
             }
         }
     }
@@ -232,12 +236,12 @@ internal class Opportunity
         {
             return DomainResult.Failure(DomainFailure.Stage("'Lose' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Lose"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_2();
         var __savedTarget0 = this.Account;
-        __AccountActionState __savedTargetState0 = default(__AccountActionState)!;
+        __AccountActionState_3 __savedTargetState0 = default(__AccountActionState_3)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
         }
         var __succeeded = false;
         try
@@ -256,9 +260,9 @@ internal class Opportunity
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_3(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_2(__savedThisState);
             }
         }
     }
@@ -293,7 +297,7 @@ internal class Opportunity
         {
             return DomainResult<Activity>.Failure(DomainFailure.Stage("'Log' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Log"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_3();
         var __succeeded = false;
         try
         {
@@ -309,7 +313,7 @@ internal class Opportunity
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_3(__savedThisState);
             }
         }
     }
@@ -405,7 +409,7 @@ internal class Opportunity
         {
             return DomainResult<Quote>.Failure(DomainFailure.Stage("'QuoteDeal' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.QuoteDeal", "Qualify"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_4();
         var __succeeded = false;
         try
         {
@@ -421,7 +425,7 @@ internal class Opportunity
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_4(__savedThisState);
             }
         }
     }
@@ -447,7 +451,7 @@ internal class Opportunity
                 return DomainResult.Failure(DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -463,7 +467,7 @@ internal class Opportunity
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -479,12 +483,12 @@ internal class Opportunity
         {
             return DomainResult.Failure(DomainFailure.Stage("'Win' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Win", "Commit"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_2();
         var __savedTarget0 = this.Account;
-        __AccountActionState __savedTargetState0 = default(__AccountActionState)!;
+        __AccountActionState_4 __savedTargetState0 = default(__AccountActionState_4)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_4();
         }
         var __succeeded = false;
         try
@@ -503,9 +507,9 @@ internal class Opportunity
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_4(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_2(__savedThisState);
             }
         }
     }
@@ -734,48 +738,34 @@ internal class Opportunity
     {
         this._notifyDepth = depth;
     }
-    internal __OpportunityActionState CaptureActionState() => new __OpportunityActionState(this.Title, this.Amount, this.CloseBy, this.Probability, this.Account, this.Contact, this.CurrentStage, this._activities.ToArray(), this._lines.ToArray(), this._quotes.ToArray(), (this.__pendingStageNotifications == null ? null : this.__pendingStageNotifications!.ToArray()), this.__deferringStageNotifications, this._notifyDepth);
+    internal __OpportunityActionState CaptureActionState() => new __OpportunityActionState(this.Amount, this._lines.Count);
     internal void RestoreActionState(__OpportunityActionState state)
     {
-        int __restoreIndex10 = default(int);
-        this.Title = state.F0;
-        this.Amount = state.F1;
-        this.CloseBy = state.F2;
-        this.Probability = state.F3;
-        this.Account = state.F4;
-        this.Contact = state.F5;
-        this.CurrentStage = state.F6;
-        while (this._activities.Count > 0)
+        this.Amount = state.F0;
+        if (state.F1 == 0)
         {
-            this._activities.RemoveAt(this._activities.Count - 1);
+            this._lines.Clear();
         }
-        int __restoreIndex7 = 0;
-        while (__restoreIndex7 < state.F7.Length)
+        else
         {
-            this._activities.Add(state.F7[__restoreIndex7]);
-            __restoreIndex7++;
+            while (this._lines.Count > state.F1)
+            {
+                this._lines.RemoveAt(this._lines.Count - 1);
+            }
         }
-        while (this._lines.Count > 0)
-        {
-            this._lines.RemoveAt(this._lines.Count - 1);
-        }
-        int __restoreIndex8 = 0;
-        while (__restoreIndex8 < state.F8.Length)
-        {
-            this._lines.Add(state.F8[__restoreIndex8]);
-            __restoreIndex8++;
-        }
-        while (this._quotes.Count > 0)
-        {
-            this._quotes.RemoveAt(this._quotes.Count - 1);
-        }
-        int __restoreIndex9 = 0;
-        while (__restoreIndex9 < state.F9.Length)
-        {
-            this._quotes.Add(state.F9[__restoreIndex9]);
-            __restoreIndex9++;
-        }
-        if (state.F10 == null)
+    }
+    internal __OpportunityActionState_1 CaptureActionState_1() => new __OpportunityActionState_1(this.Probability, this.CurrentStage);
+    internal void RestoreActionState_1(__OpportunityActionState_1 state)
+    {
+        this.Probability = state.F0;
+        this.CurrentStage = state.F1;
+    }
+    internal __OpportunityActionState_2 CaptureActionState_2() => new __OpportunityActionState_2(this.Probability, this.CurrentStage, (this.__pendingStageNotifications == null ? (int?)null : this.__pendingStageNotifications!.Count), this.__deferringStageNotifications, this._notifyDepth);
+    internal void RestoreActionState_2(__OpportunityActionState_2 state)
+    {
+        this.Probability = state.F0;
+        this.CurrentStage = state.F1;
+        if (state.F2 == null)
         {
             this.__pendingStageNotifications = null;
         }
@@ -785,18 +775,49 @@ internal class Opportunity
             {
                 this.__pendingStageNotifications = new List<string>();
             }
-            while (this.__pendingStageNotifications.Count > 0)
+            if (state.F2.Value == 0)
             {
-                this.__pendingStageNotifications.RemoveAt(this.__pendingStageNotifications.Count - 1);
+                this.__pendingStageNotifications.Clear();
             }
-            __restoreIndex10 = 0;
-            while (__restoreIndex10 < state.F10!.Length)
+            else
             {
-                this.__pendingStageNotifications.Add(state.F10![__restoreIndex10]);
-                __restoreIndex10++;
+                while (this.__pendingStageNotifications.Count > state.F2.Value)
+                {
+                    this.__pendingStageNotifications.RemoveAt(this.__pendingStageNotifications.Count - 1);
+                }
             }
         }
-        this.__deferringStageNotifications = state.F11;
-        this._notifyDepth = state.F12;
+        this.__deferringStageNotifications = state.F3;
+        this._notifyDepth = state.F4;
+    }
+    internal __OpportunityActionState_3 CaptureActionState_3() => new __OpportunityActionState_3(this._activities.Count);
+    internal void RestoreActionState_3(__OpportunityActionState_3 state)
+    {
+        if (state.F0 == 0)
+        {
+            this._activities.Clear();
+        }
+        else
+        {
+            while (this._activities.Count > state.F0)
+            {
+                this._activities.RemoveAt(this._activities.Count - 1);
+            }
+        }
+    }
+    internal __OpportunityActionState_4 CaptureActionState_4() => new __OpportunityActionState_4(this._quotes.Count);
+    internal void RestoreActionState_4(__OpportunityActionState_4 state)
+    {
+        if (state.F0 == 0)
+        {
+            this._quotes.Clear();
+        }
+        else
+        {
+            while (this._quotes.Count > state.F0)
+            {
+                this._quotes.RemoveAt(this._quotes.Count - 1);
+            }
+        }
     }
 }

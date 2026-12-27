@@ -75,7 +75,7 @@ internal class Property
         {
             return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -91,7 +91,7 @@ internal class Property
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -204,31 +204,24 @@ internal class Property
         var __created = new Property(__name, __city);
         return DomainResult<Property>.Success(__created);
     }
-    internal __PropertyActionState CaptureActionState() => new __PropertyActionState(this.Name, this.City, this.CurrentStage, this._halls.ToArray(), this._rooms.ToArray());
+    internal __PropertyActionState CaptureActionState() => new __PropertyActionState(this.CurrentStage);
     internal void RestoreActionState(__PropertyActionState state)
     {
-        this.Name = state.F0;
-        this.City = state.F1;
-        this.CurrentStage = state.F2;
-        while (this._halls.Count > 0)
+        this.CurrentStage = state.F0;
+    }
+    internal __PropertyActionState_1 CaptureActionState_1() => new __PropertyActionState_1(this._halls.Count);
+    internal void RestoreActionState_1(__PropertyActionState_1 state)
+    {
+        if (state.F0 == 0)
         {
-            this._halls.RemoveAt(this._halls.Count - 1);
+            this._halls.Clear();
         }
-        int __restoreIndex3 = 0;
-        while (__restoreIndex3 < state.F3.Length)
+        else
         {
-            this._halls.Add(state.F3[__restoreIndex3]);
-            __restoreIndex3++;
-        }
-        while (this._rooms.Count > 0)
-        {
-            this._rooms.RemoveAt(this._rooms.Count - 1);
-        }
-        int __restoreIndex4 = 0;
-        while (__restoreIndex4 < state.F4.Length)
-        {
-            this._rooms.Add(state.F4[__restoreIndex4]);
-            __restoreIndex4++;
+            while (this._halls.Count > state.F0)
+            {
+                this._halls.RemoveAt(this._halls.Count - 1);
+            }
         }
     }
 }

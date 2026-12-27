@@ -88,7 +88,7 @@ internal class Folio
                 return DomainResult.Failure(DomainFailure.Policy("'Settle' blocked by policy 'HasBalance'.", "Folio.Settle", "HasBalance"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -104,7 +104,7 @@ internal class Folio
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -126,7 +126,7 @@ internal class Folio
                 return DomainResult.Failure(DomainFailure.Policy("'CloseEmpty' blocked by policy 'IsSettled'.", "Folio.CloseEmpty", "IsSettled"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_2();
         var __succeeded = false;
         try
         {
@@ -142,7 +142,7 @@ internal class Folio
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_2(__savedThisState);
             }
         }
     }
@@ -173,11 +173,20 @@ internal class Folio
         reservation.AttachFolio(__created);
         return DomainResult<Folio>.Success(__created);
     }
-    internal __FolioActionState CaptureActionState() => new __FolioActionState(this.Balance, this.Reservation, this.CurrentStage);
+    internal __FolioActionState CaptureActionState() => new __FolioActionState(this.Balance);
     internal void RestoreActionState(__FolioActionState state)
     {
         this.Balance = state.F0;
-        this.Reservation = state.F1;
-        this.CurrentStage = state.F2;
+    }
+    internal __FolioActionState_1 CaptureActionState_1() => new __FolioActionState_1(this.Balance, this.CurrentStage);
+    internal void RestoreActionState_1(__FolioActionState_1 state)
+    {
+        this.Balance = state.F0;
+        this.CurrentStage = state.F1;
+    }
+    internal __FolioActionState_2 CaptureActionState_2() => new __FolioActionState_2(this.CurrentStage);
+    internal void RestoreActionState_2(__FolioActionState_2 state)
+    {
+        this.CurrentStage = state.F0;
     }
 }

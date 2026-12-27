@@ -121,13 +121,10 @@ internal class Contact
         account.AttachContacts(__created);
         return DomainResult<Contact>.Success(__created);
     }
-    internal __ContactActionState CaptureActionState() => new __ContactActionState(this.Name, this.Email, this.Account, this.CurrentStage);
+    internal __ContactActionState CaptureActionState() => new __ContactActionState(this.CurrentStage);
     internal void RestoreActionState(__ContactActionState state)
     {
-        this.Name = state.F0;
-        this.Email = state.F1;
-        this.Account = state.F2;
-        this.CurrentStage = state.F3;
+        this.CurrentStage = state.F0;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Contact", "Email", email);
 }

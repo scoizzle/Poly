@@ -13,80 +13,81 @@ public enum ServiceLevel
 
 internal sealed class __CustomerActionState
 {
-    internal __CustomerActionState(string p0, decimal p1, decimal p2, CustomerStage p3)
+    internal __CustomerActionState(decimal p0)
     {
         this.F0 = p0;
-        this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
     }
-    public string F0 { get; private set; }
-    public decimal F1 { get; private set; }
-    public decimal F2 { get; private set; }
-    public CustomerStage F3 { get; private set; }
+    public decimal F0 { get; private set; }
 }
 
 internal sealed class __StockItemActionState
 {
-    internal __StockItemActionState(string p0, decimal p1, long p2, long p3, long p4, StockItemStage p5)
+    internal __StockItemActionState(long p0, long p1)
     {
         this.F0 = p0;
         this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
-        this.F5 = p5;
     }
-    public string F0 { get; private set; }
-    public decimal F1 { get; private set; }
-    public long F2 { get; private set; }
-    public long F3 { get; private set; }
-    public long F4 { get; private set; }
-    public StockItemStage F5 { get; private set; }
+    public long F0 { get; private set; }
+    public long F1 { get; private set; }
+}
+
+internal sealed class __StockItemActionState_1
+{
+    internal __StockItemActionState_1(long p0)
+    {
+        this.F0 = p0;
+    }
+    public long F0 { get; private set; }
 }
 
 internal sealed class __OrderActionState
 {
-    internal __OrderActionState(string p0, ServiceLevel p1, decimal p2, decimal p3, decimal p4, decimal p5, string? p6, Customer p7, OrderStage p8, OrderLine[] p9)
+    internal __OrderActionState(OrderStage p0)
     {
         this.F0 = p0;
-        this.F1 = p1;
-        this.F2 = p2;
-        this.F3 = p3;
-        this.F4 = p4;
-        this.F5 = p5;
-        this.F6 = p6;
-        this.F7 = p7;
-        this.F8 = p8;
-        this.F9 = p9;
     }
-    public string F0 { get; private set; }
-    public ServiceLevel F1 { get; private set; }
-    public decimal F2 { get; private set; }
-    public decimal F3 { get; private set; }
-    public decimal F4 { get; private set; }
-    public decimal F5 { get; private set; }
-    public string? F6 { get; private set; }
-    public Customer F7 { get; private set; }
-    public OrderStage F8 { get; private set; }
-    public OrderLine[] F9 { get; private set; }
+    public OrderStage F0 { get; private set; }
 }
 
-internal sealed class __OrderLineActionState
+internal sealed class __OrderActionState_1
 {
-    internal __OrderLineActionState(long p0, decimal p1, decimal p2, StockItem p3, Order p4, OrderLineStage p5)
+    internal __OrderActionState_1(string? p0, OrderStage p1)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+    }
+    public string? F0 { get; private set; }
+    public OrderStage F1 { get; private set; }
+}
+
+internal sealed class __OrderActionState_2
+{
+    internal __OrderActionState_2(decimal p0, decimal p1, decimal p2, decimal p3)
+    {
+        this.F0 = p0;
+        this.F1 = p1;
+        this.F2 = p2;
+        this.F3 = p3;
+    }
+    public decimal F0 { get; private set; }
+    public decimal F1 { get; private set; }
+    public decimal F2 { get; private set; }
+    public decimal F3 { get; private set; }
+}
+
+internal sealed class __OrderActionState_3
+{
+    internal __OrderActionState_3(decimal p0, decimal p1, decimal p2, decimal p3, int p4)
     {
         this.F0 = p0;
         this.F1 = p1;
         this.F2 = p2;
         this.F3 = p3;
         this.F4 = p4;
-        this.F5 = p5;
     }
-    public long F0 { get; private set; }
+    public decimal F0 { get; private set; }
     public decimal F1 { get; private set; }
     public decimal F2 { get; private set; }
-    public StockItem F3 { get; private set; }
-    public Order F4 { get; private set; }
-    public OrderLineStage F5 { get; private set; }
+    public decimal F3 { get; private set; }
+    public int F4 { get; private set; }
 }

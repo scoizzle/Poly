@@ -36,10 +36,9 @@ internal class Schedule
         var __created = new Schedule(__day, __state);
         return DomainResult<Schedule>.Success(__created);
     }
-    internal __ScheduleActionState CaptureActionState() => new __ScheduleActionState(this.Day, this.State);
+    internal __ScheduleActionState CaptureActionState() => new __ScheduleActionState(this.State);
     internal void RestoreActionState(__ScheduleActionState state)
     {
-        this.Day = state.F0;
-        this.State = state.F1;
+        this.State = state.F0;
     }
 }

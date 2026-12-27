@@ -150,10 +150,10 @@ internal class EventHold
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Hall;
-        __HallActionState __savedTargetState0 = default(__HallActionState)!;
+        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
         }
         var __succeeded = false;
         try
@@ -172,7 +172,7 @@ internal class EventHold
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
                 }
                 this.RestoreActionState(__savedThisState);
             }
@@ -260,18 +260,18 @@ internal class EventHold
                 return DomainResult.Failure(DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = this.Guest;
-        __GuestActionState __savedTargetState0 = default(__GuestActionState)!;
+        var __savedThisState = this.CaptureActionState_1();
+        var __savedTarget0 = this.Hall;
+        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
         }
-        var __savedTarget1 = this.Hall;
-        __HallActionState __savedTargetState1 = default(__HallActionState)!;
+        var __savedTarget1 = this.Guest;
+        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1)!;
         if (__savedTarget1 != null)
         {
-            __savedTargetState1 = __savedTarget1.CaptureActionState();
+            __savedTargetState1 = __savedTarget1.CaptureActionState_1();
         }
         var __succeeded = false;
         try
@@ -290,13 +290,13 @@ internal class EventHold
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
                 }
                 if (__savedTarget1 != null)
                 {
-                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                    __savedTarget1.RestoreActionState_1(__savedTargetState1);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -331,18 +331,18 @@ internal class EventHold
                 return DomainResult.Failure(DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = this.Guest;
-        __GuestActionState __savedTargetState0 = default(__GuestActionState)!;
+        var __savedThisState = this.CaptureActionState_1();
+        var __savedTarget0 = this.Section;
+        __SectionActionState __savedTargetState0 = default(__SectionActionState)!;
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
         }
-        var __savedTarget1 = this.Section;
-        __SectionActionState __savedTargetState1 = default(__SectionActionState)!;
+        var __savedTarget1 = this.Guest;
+        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1)!;
         if (__savedTarget1 != null)
         {
-            __savedTargetState1 = __savedTarget1.CaptureActionState();
+            __savedTargetState1 = __savedTarget1.CaptureActionState_1();
         }
         var __succeeded = false;
         try
@@ -365,9 +365,9 @@ internal class EventHold
                 }
                 if (__savedTarget1 != null)
                 {
-                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                    __savedTarget1.RestoreActionState_1(__savedTargetState1);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -471,18 +471,15 @@ internal class EventHold
     {
         this._notifyDepth = depth;
     }
-    internal __EventHoldActionState CaptureActionState() => new __EventHoldActionState(this.Headcount, this.Capacity, this.DayRate, this.StartDate, this.EndDate, this.Guest, this.Hall, this.Section, this.CurrentStage, this._notifyDepth);
+    internal __EventHoldActionState CaptureActionState() => new __EventHoldActionState(this.CurrentStage);
     internal void RestoreActionState(__EventHoldActionState state)
     {
-        this.Headcount = state.F0;
-        this.Capacity = state.F1;
-        this.DayRate = state.F2;
-        this.StartDate = state.F3;
-        this.EndDate = state.F4;
-        this.Guest = state.F5;
-        this.Hall = state.F6;
-        this.Section = state.F7;
-        this.CurrentStage = state.F8;
-        this._notifyDepth = state.F9;
+        this.CurrentStage = state.F0;
+    }
+    internal __EventHoldActionState_1 CaptureActionState_1() => new __EventHoldActionState_1(this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState_1(__EventHoldActionState_1 state)
+    {
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
     }
 }

@@ -79,7 +79,7 @@ internal class Patron
                 return DomainResult<Loan>.Failure(DomainFailure.Policy("'CheckOut' blocked by policy 'GoodStanding'.", "Patron.CheckOut", "GoodStanding"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -95,7 +95,7 @@ internal class Patron
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -130,30 +130,34 @@ internal class Patron
         var __created = new Patron(__name, __status);
         return DomainResult<Patron>.Success(__created);
     }
-    internal __PatronActionState CaptureActionState() => new __PatronActionState(this.Name, this.Status, this._loans.ToArray(), this._fines.ToArray());
+    internal __PatronActionState CaptureActionState() => new __PatronActionState(this._fines.Count);
     internal void RestoreActionState(__PatronActionState state)
     {
-        this.Name = state.F0;
-        this.Status = state.F1;
-        while (this._loans.Count > 0)
+        if (state.F0 == 0)
         {
-            this._loans.RemoveAt(this._loans.Count - 1);
+            this._fines.Clear();
         }
-        int __restoreIndex2 = 0;
-        while (__restoreIndex2 < state.F2.Length)
+        else
         {
-            this._loans.Add(state.F2[__restoreIndex2]);
-            __restoreIndex2++;
+            while (this._fines.Count > state.F0)
+            {
+                this._fines.RemoveAt(this._fines.Count - 1);
+            }
         }
-        while (this._fines.Count > 0)
+    }
+    internal __PatronActionState_1 CaptureActionState_1() => new __PatronActionState_1(this._loans.Count);
+    internal void RestoreActionState_1(__PatronActionState_1 state)
+    {
+        if (state.F0 == 0)
         {
-            this._fines.RemoveAt(this._fines.Count - 1);
+            this._loans.Clear();
         }
-        int __restoreIndex3 = 0;
-        while (__restoreIndex3 < state.F3.Length)
+        else
         {
-            this._fines.Add(state.F3[__restoreIndex3]);
-            __restoreIndex3++;
+            while (this._loans.Count > state.F0)
+            {
+                this._loans.RemoveAt(this._loans.Count - 1);
+            }
         }
     }
 }

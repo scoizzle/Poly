@@ -127,7 +127,7 @@ internal class Quote
         {
             return DomainResult.Failure(DomainFailure.Stage("'Present' requires stage 'Draft' on entity 'Quote'.", "Quote.Present", "Draft"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -143,7 +143,7 @@ internal class Quote
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -158,7 +158,7 @@ internal class Quote
         {
             return DomainResult.Failure(DomainFailure.Stage("'Accept' requires stage 'Presented' on entity 'Quote'.", "Quote.Accept", "Presented"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -174,7 +174,7 @@ internal class Quote
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -189,7 +189,7 @@ internal class Quote
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reject' requires stage 'Presented' on entity 'Quote'.", "Quote.Reject", "Presented"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __succeeded = false;
         try
         {
@@ -205,7 +205,7 @@ internal class Quote
         {
             if (!__succeeded)
             {
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -239,22 +239,25 @@ internal class Quote
         opportunity.AttachQuotes(__created);
         return DomainResult<Quote>.Success(__created);
     }
-    internal __QuoteActionState CaptureActionState() => new __QuoteActionState(this.Title, this.Amount, this.Opportunity, this.CurrentStage, this._lines.ToArray());
+    internal __QuoteActionState CaptureActionState() => new __QuoteActionState(this.Amount, this._lines.Count);
     internal void RestoreActionState(__QuoteActionState state)
     {
-        this.Title = state.F0;
-        this.Amount = state.F1;
-        this.Opportunity = state.F2;
-        this.CurrentStage = state.F3;
-        while (this._lines.Count > 0)
+        this.Amount = state.F0;
+        if (state.F1 == 0)
         {
-            this._lines.RemoveAt(this._lines.Count - 1);
+            this._lines.Clear();
         }
-        int __restoreIndex4 = 0;
-        while (__restoreIndex4 < state.F4.Length)
+        else
         {
-            this._lines.Add(state.F4[__restoreIndex4]);
-            __restoreIndex4++;
+            while (this._lines.Count > state.F1)
+            {
+                this._lines.RemoveAt(this._lines.Count - 1);
+            }
         }
+    }
+    internal __QuoteActionState_1 CaptureActionState_1() => new __QuoteActionState_1(this.CurrentStage);
+    internal void RestoreActionState_1(__QuoteActionState_1 state)
+    {
+        this.CurrentStage = state.F0;
     }
 }

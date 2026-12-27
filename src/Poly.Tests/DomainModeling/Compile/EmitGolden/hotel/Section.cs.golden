@@ -183,13 +183,9 @@ internal class Section
         hall.AttachSections(__created);
         return DomainResult<Section>.Success(__created);
     }
-    internal __SectionActionState CaptureActionState() => new __SectionActionState(this.Name, this.Capacity, this.DayRate, this.Occupied, this.Hall);
+    internal __SectionActionState CaptureActionState() => new __SectionActionState(this.Occupied);
     internal void RestoreActionState(__SectionActionState state)
     {
-        this.Name = state.F0;
-        this.Capacity = state.F1;
-        this.DayRate = state.F2;
-        this.Occupied = state.F3;
-        this.Hall = state.F4;
+        this.Occupied = state.F0;
     }
 }

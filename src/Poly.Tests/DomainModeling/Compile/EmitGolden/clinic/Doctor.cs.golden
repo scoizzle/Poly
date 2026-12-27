@@ -24,7 +24,6 @@ internal class Doctor
     }
     internal DomainResult StartShift()
     {
-        var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Schedule;
         __ScheduleActionState __savedTargetState0 = default(__ScheduleActionState)!;
         if (__savedTarget0 != null)
@@ -50,7 +49,6 @@ internal class Doctor
                 {
                     __savedTarget0.RestoreActionState(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
             }
         }
     }
@@ -102,13 +100,6 @@ internal class Doctor
         }
         var __created = new Doctor(__name, __licenseNo, __schedule);
         return DomainResult<Doctor>.Success(__created);
-    }
-    internal __DoctorActionState CaptureActionState() => new __DoctorActionState(this.Name, this.LicenseNo, this.Schedule);
-    internal void RestoreActionState(__DoctorActionState state)
-    {
-        this.Name = state.F0;
-        this.LicenseNo = state.F1;
-        this.Schedule = state.F2;
     }
     public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => db.Exists("Clinic.Doctor", "LicenseNo", licenseNo);
 }

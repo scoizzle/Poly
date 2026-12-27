@@ -41,12 +41,12 @@ internal class Fine
         {
             return DomainResult.Failure(DomainFailure.Stage("'Pay' requires stage 'Unpaid' on entity 'Fine'.", "Fine.Pay", "Unpaid"));
         }
-        var __savedThisState = this.CaptureActionState();
+        var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Patron;
-        __PatronActionState __savedTargetState0 = default(__PatronActionState)!;
+        __PatronActionState_4 __savedTargetState0 = default(__PatronActionState_4)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_4();
         }
         var __succeeded = false;
         try
@@ -65,9 +65,9 @@ internal class Fine
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_4(__savedTargetState0);
                 }
-                this.RestoreActionState(__savedThisState);
+                this.RestoreActionState_1(__savedThisState);
             }
         }
     }
@@ -98,10 +98,10 @@ internal class Fine
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Patron;
-        __PatronActionState __savedTargetState0 = default(__PatronActionState)!;
+        __PatronActionState_4 __savedTargetState0 = default(__PatronActionState_4)!;
         if (__savedTarget0 != null)
         {
-            __savedTargetState0 = __savedTarget0.CaptureActionState();
+            __savedTargetState0 = __savedTarget0.CaptureActionState_4();
         }
         var __succeeded = false;
         try
@@ -120,7 +120,7 @@ internal class Fine
             {
                 if (__savedTarget0 != null)
                 {
-                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                    __savedTarget0.RestoreActionState_4(__savedTargetState0);
                 }
                 this.RestoreActionState(__savedThisState);
             }
@@ -190,15 +190,19 @@ internal class Fine
     {
         this._notifyDepth = depth;
     }
-    internal __FineActionState CaptureActionState() => new __FineActionState(this.Amount, this.Reason, this.DateIssued, this.Paid, this.Patron, this.CurrentStage, this._notifyDepth);
+    internal __FineActionState CaptureActionState() => new __FineActionState(this.Amount, this.Paid, this.CurrentStage, this._notifyDepth);
     internal void RestoreActionState(__FineActionState state)
     {
         this.Amount = state.F0;
-        this.Reason = state.F1;
-        this.DateIssued = state.F2;
-        this.Paid = state.F3;
-        this.Patron = state.F4;
-        this.CurrentStage = state.F5;
-        this._notifyDepth = state.F6;
+        this.Paid = state.F1;
+        this.CurrentStage = state.F2;
+        this._notifyDepth = state.F3;
+    }
+    internal __FineActionState_1 CaptureActionState_1() => new __FineActionState_1(this.Paid, this.CurrentStage, this._notifyDepth);
+    internal void RestoreActionState_1(__FineActionState_1 state)
+    {
+        this.Paid = state.F0;
+        this.CurrentStage = state.F1;
+        this._notifyDepth = state.F2;
     }
 }

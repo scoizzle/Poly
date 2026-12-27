@@ -18,14 +18,12 @@ internal class Guest
 {
     private readonly List<EventHold> _events;
     private readonly List<Reservation> _reservations;
-    private readonly IReadOnlyList<EventHold> _eventsView;
-    private readonly IReadOnlyList<Reservation> _reservationsView;
+    private IReadOnlyList<EventHold>? _eventsView;
+    private IReadOnlyList<Reservation>? _reservationsView;
     private Guest()
     {
         this._events = new List<EventHold>();
         this._reservations = new List<Reservation>();
-        this._eventsView = this._events.AsReadOnly();
-        this._reservationsView = this._reservations.AsReadOnly();
     }
     private Guest(string name, string email, string phone, long stayCount, long nightCount, long eventCount)
     {
@@ -38,8 +36,6 @@ internal class Guest
         this.NightCount = nightCount;
         this.EventCount = eventCount;
         this.CurrentStage = GuestStage.Active;
-        this._eventsView = this._events.AsReadOnly();
-        this._reservationsView = this._reservations.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
@@ -49,11 +45,11 @@ internal class Guest
     public long EventCount { get; private set; }
     public IReadOnlyList<EventHold> Events
     {
-        get => this._eventsView;
+        get => this._eventsView ?? (this._eventsView = this._events.AsReadOnly());
     }
     public IReadOnlyList<Reservation> Reservations
     {
-        get => this._reservationsView;
+        get => this._reservationsView ?? (this._reservationsView = this._reservations.AsReadOnly());
     }
     public GuestStage CurrentStage { get; private set; }
     internal DomainResult<EventHold> CreateEvents(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hall hall, Section? section = default)

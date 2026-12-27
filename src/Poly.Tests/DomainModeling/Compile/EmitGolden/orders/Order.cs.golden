@@ -20,11 +20,10 @@ internal enum OrderStage
 internal class Order
 {
     private readonly List<OrderItem> _items;
-    private readonly IReadOnlyList<OrderItem> _itemsView;
+    private IReadOnlyList<OrderItem>? _itemsView;
     private Order()
     {
         this._items = new List<OrderItem>();
-        this._itemsView = this._items.AsReadOnly();
     }
     private Order(decimal total, decimal discount, OrderState state, Logistics.Customer customer, string cancelReason)
     {
@@ -35,7 +34,6 @@ internal class Order
         this.Customer = customer;
         this.CancelReason = cancelReason;
         this.CurrentStage = OrderStage.Pending;
-        this._itemsView = this._items.AsReadOnly();
     }
     public decimal Total { get; private set; }
     public decimal Discount { get; private set; }
@@ -44,7 +42,7 @@ internal class Order
     public Logistics.Customer Customer { get; private set; } = null!;
     public IReadOnlyList<OrderItem> Items
     {
-        get => this._itemsView;
+        get => this._itemsView ?? (this._itemsView = this._items.AsReadOnly());
     }
     public OrderStage CurrentStage { get; private set; }
     internal void AttachCustomer(Logistics.Customer child)

@@ -19,17 +19,14 @@ internal class Account
     private readonly List<Contact> _contacts;
     private readonly List<Opportunity> _opportunities;
     private readonly List<Ticket> _tickets;
-    private readonly IReadOnlyList<Contact> _contactsView;
-    private readonly IReadOnlyList<Opportunity> _opportunitiesView;
-    private readonly IReadOnlyList<Ticket> _ticketsView;
+    private IReadOnlyList<Contact>? _contactsView;
+    private IReadOnlyList<Opportunity>? _opportunitiesView;
+    private IReadOnlyList<Ticket>? _ticketsView;
     private Account()
     {
         this._contacts = new List<Contact>();
         this._opportunities = new List<Opportunity>();
         this._tickets = new List<Ticket>();
-        this._contactsView = this._contacts.AsReadOnly();
-        this._opportunitiesView = this._opportunities.AsReadOnly();
-        this._ticketsView = this._tickets.AsReadOnly();
     }
     private Account(string name, Crm.Industry industry, Account? parent, long wonCount, decimal openPipeline, Site? hq, long closedTickets)
     {
@@ -44,9 +41,6 @@ internal class Account
         this.Hq = hq;
         this.ClosedTickets = closedTickets;
         this.CurrentStage = AccountStage.Open;
-        this._contactsView = this._contacts.AsReadOnly();
-        this._opportunitiesView = this._opportunities.AsReadOnly();
-        this._ticketsView = this._tickets.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public Crm.Industry Industry { get; private set; }
@@ -57,15 +51,15 @@ internal class Account
     public Site? Hq { get; private set; }
     public IReadOnlyList<Contact> Contacts
     {
-        get => this._contactsView;
+        get => this._contactsView ?? (this._contactsView = this._contacts.AsReadOnly());
     }
     public IReadOnlyList<Opportunity> Opportunities
     {
-        get => this._opportunitiesView;
+        get => this._opportunitiesView ?? (this._opportunitiesView = this._opportunities.AsReadOnly());
     }
     public IReadOnlyList<Ticket> Tickets
     {
-        get => this._ticketsView;
+        get => this._ticketsView ?? (this._ticketsView = this._tickets.AsReadOnly());
     }
     public AccountStage CurrentStage { get; private set; }
     internal void AttachParent(Account child)

@@ -145,6 +145,25 @@ public sealed class ModuleInstanceExecutorTests {
         await Assert.That(executor.Port.Exists("Lab.Widget", "Code", "A")).IsTrue();
     }
 
+    [Test]
+    public async Task SetProperty_ThenModuleAssign_DoesNotLeaveStaleReservation() {
+        var executor = ExecutorFor(Unique);
+        var w1 = executor.Create("Widget", Values(("Code", "A"))).Instance!;
+        var w2 = executor.Create("Widget", Values(("Code", "B"))).Instance!;
+
+        executor.SetProperty(w1, "Code", "C");
+        var relabeled = executor.Invoke(w1, "Relabel", Values(("code", "D")));
+        var reused = executor.Invoke(w2, "Relabel", Values(("code", "C")));
+
+        await Assert.That(relabeled.Succeeded).IsTrue().Because(relabeled.Error ?? "");
+        await Assert.That(reused.Succeeded).IsTrue().Because(reused.Error ?? "");
+        await Assert.That(w1.Bag["Code"]).IsEqualTo("D");
+        await Assert.That(w2.Bag["Code"]).IsEqualTo("C");
+        await Assert.That(executor.Port.Exists("Lab.Widget", "Code", "A")).IsFalse();
+        await Assert.That(executor.Port.Exists("Lab.Widget", "Code", "C")).IsTrue();
+        await Assert.That(executor.Port.Exists("Lab.Widget", "Code", "D")).IsTrue();
+    }
+
     // ── actions: unknown / missing / coercion ────────────────────────────────
 
     [Test]

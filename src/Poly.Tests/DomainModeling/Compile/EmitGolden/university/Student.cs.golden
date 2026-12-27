@@ -17,11 +17,10 @@ internal enum StudentStage
 internal class Student
 {
     private readonly List<Enrollment> _enrollments;
-    private readonly IReadOnlyList<Enrollment> _enrollmentsView;
+    private IReadOnlyList<Enrollment>? _enrollmentsView;
     private Student()
     {
         this._enrollments = new List<Enrollment>();
-        this._enrollmentsView = this._enrollments.AsReadOnly();
     }
     private Student(string name, string email, long maxCredits, long openCredits, long holds, long completions, long lastGrade)
     {
@@ -34,7 +33,6 @@ internal class Student
         this.Completions = completions;
         this.LastGrade = lastGrade;
         this.CurrentStage = StudentStage.Active;
-        this._enrollmentsView = this._enrollments.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
@@ -45,7 +43,7 @@ internal class Student
     public long LastGrade { get; private set; }
     public IReadOnlyList<Enrollment> Enrollments
     {
-        get => this._enrollmentsView;
+        get => this._enrollmentsView ?? (this._enrollmentsView = this._enrollments.AsReadOnly());
     }
     public StudentStage CurrentStage { get; private set; }
     internal DomainResult<Enrollment> CreateEnrollments(Section section, DateOnly? enrolledOn = default, DateOnly? dueDate = default, long? grade = default)

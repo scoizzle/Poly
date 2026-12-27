@@ -10,17 +10,16 @@ namespace SimulateCreateCreateIn;
 internal class Patron
 {
     private readonly List<Fine> _fines;
-    private readonly IReadOnlyList<Fine> _finesView;
+    private IReadOnlyList<Fine>? _finesView;
     private Patron(string name)
     {
         this._fines = new List<Fine>();
         this.Name = name;
-        this._finesView = this._fines.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public IReadOnlyList<Fine> Fines
     {
-        get => this._finesView;
+        get => this._finesView ?? (this._finesView = this._fines.AsReadOnly());
     }
     internal DomainResult<Fine> CreateFines(long amount, string reason)
     {

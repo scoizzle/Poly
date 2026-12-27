@@ -10,11 +10,10 @@ namespace Logistics;
 internal class Customer
 {
     private readonly List<Order> _orders;
-    private readonly IReadOnlyList<Order> _ordersView;
+    private IReadOnlyList<Order>? _ordersView;
     private Customer()
     {
         this._orders = new List<Order>();
-        this._ordersView = this._orders.AsReadOnly();
     }
     private Customer(string email, string name, string tier)
     {
@@ -22,14 +21,13 @@ internal class Customer
         this.Email = email;
         this.Name = name;
         this.Tier = tier;
-        this._ordersView = this._orders.AsReadOnly();
     }
     public string Email { get; private set; } = default!;
     public string Name { get; private set; } = default!;
     public string Tier { get; private set; } = default!;
     public IReadOnlyList<Order> Orders
     {
-        get => this._ordersView;
+        get => this._ordersView ?? (this._ordersView = this._orders.AsReadOnly());
     }
     internal DomainResult AttachOrders(Order child)
     {

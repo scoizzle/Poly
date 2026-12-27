@@ -740,6 +740,66 @@ public sealed class HandlerRuntimeIntegrationTests {
         await Assert.That(PathFor("duplicate key value violates unique constraint (Tags.codeMore)")).IsNull();
     }
 
+    private const string UniqueMessageFixture = """
+        domain Threads
+        uses sqlite
+
+        Note: entity key(Id) {
+          Id: Text unique prefixed("note_")
+          label: Text unique
+        }
+
+        Tag: entity key(Id) {
+          Id: Text unique prefixed("tag_")
+          code: Text unique
+          codeName: Text unique
+        }
+        """;
+
+    [Test]
+    public async Task SharedUniqueFailure_IgnoresDuplicateKeyValueTextAndMatchesAlternateKeyNames() {
+        using var model = EfModel.Create(UniqueMessageFixture, "UniqueMessage").EnsureSchema();
+        var support = model.Assembly.GetTypes().Single(type => type.Name == "ThreadsHandlerSupport");
+        var uniqueFailure = support.GetMethod("UniqueFailure",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        string? PathFor(string message) {
+            var ex = new DbUpdateException("save failed", new SqliteException(message));
+            var result = uniqueFailure.Invoke(null, [ex]);
+            return result?.GetType().GetProperty("ElementPath")!.GetValue(result) as string;
+        }
+
+        // A duplicate key value containing another table's or column's token must not
+        // steal the match from the identifying index/constraint clause.
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'IX_Tags_codeName'. The duplicate key value is (Notes.label)."))
+            .IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'IX_Tags_codeName'. The duplicate key value is (Tags.code)."))
+            .IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor(
+                "Violation of UNIQUE KEY constraint 'UQ_Tags_code'. Cannot insert duplicate key in object 'dbo.Tags'. The duplicate key value is (Notes.label)."))
+            .IsEqualTo("Tag.code");
+
+        // Alternate-key index names (AK_) identify their column with identifier boundaries.
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'AK_Tags_code'."))
+            .IsEqualTo("Tag.code");
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'AK_Tags_codeName'."))
+            .IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'AK_Tags_codeMore'."))
+            .IsNull();
+
+        // Realistic SQLite and PostgreSQL messages with an identifying column/constraint.
+        await Assert.That(PathFor(
+                "Microsoft.Data.Sqlite.SqliteException (0x80004005): SQLite Error 19: 'UNIQUE constraint failed: Tags.codeName'."))
+            .IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor(
+                "duplicate key value violates unique constraint \"IX_Tags_codeName\"\nDETAIL: Key (code)=(Notes.label) already exists."))
+            .IsEqualTo("Tag.codeName");
+    }
+
     private interface IOptionalContractProbe;
 
     private sealed class OptionalContractConsumer(IOptionalContractProbe? dependency = null) {

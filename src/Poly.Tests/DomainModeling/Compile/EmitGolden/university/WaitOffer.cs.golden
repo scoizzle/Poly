@@ -43,7 +43,7 @@ internal class WaitOffer
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1)!;
+        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_1();
@@ -94,7 +94,7 @@ internal class WaitOffer
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        __SectionActionState_3 __savedTargetState0 = default(__SectionActionState_3)!;
+        __SectionActionState_3 __savedTargetState0 = default(__SectionActionState_3);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_3();

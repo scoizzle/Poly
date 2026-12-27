@@ -75,28 +75,6 @@ internal class Property
         {
             return DomainResult<Hall>.Failure(DomainFailure.Stage("'AddHall' requires stage 'Open' on entity 'Property'.", "Property.AddHall", "Open"));
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfAddHall(name, seats, rate);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<Hall> __BodyOfAddHall(string name, long seats, long rate)
-    {
         var __create0 = this.CreateHalls(name, seats, rate);
         if (!__create0.IsSuccess)
         {
@@ -208,20 +186,5 @@ internal class Property
     internal void RestoreActionState(__PropertyActionState state)
     {
         this.CurrentStage = state.F0;
-    }
-    internal __PropertyActionState_1 CaptureActionState_1() => new __PropertyActionState_1(this._halls.Count);
-    internal void RestoreActionState_1(__PropertyActionState_1 state)
-    {
-        if (state.F0 == 0)
-        {
-            this._halls.Clear();
-        }
-        else
-        {
-            while (this._halls.Count > state.F0)
-            {
-                this._halls.RemoveAt(this._halls.Count - 1);
-            }
-        }
     }
 }

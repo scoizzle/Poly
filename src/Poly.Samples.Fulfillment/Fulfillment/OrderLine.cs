@@ -70,7 +70,7 @@ public class OrderLine
             }
         }
         var __savedTarget0 = this.Item;
-        __StockItemActionState __savedTargetState0 = default(__StockItemActionState)!;
+        __StockItemActionState __savedTargetState0 = default(__StockItemActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -162,7 +162,7 @@ public class OrderLine
             }
         }
         var __savedTarget0 = this.Item;
-        __StockItemActionState __savedTargetState0 = default(__StockItemActionState)!;
+        __StockItemActionState __savedTargetState0 = default(__StockItemActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -254,7 +254,7 @@ public class OrderLine
             }
         }
         var __savedTarget0 = this.Item;
-        __StockItemActionState_1 __savedTargetState0 = default(__StockItemActionState_1)!;
+        __StockItemActionState_1 __savedTargetState0 = default(__StockItemActionState_1);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_1();
@@ -384,7 +384,7 @@ public class OrderLine
     internal __OrderLineActionState CaptureActionState()
     {
         var __savedTarget0 = this.Item;
-        __StockItemActionState __savedTargetState0 = default(__StockItemActionState)!;
+        __StockItemActionState __savedTargetState0 = default(__StockItemActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -401,7 +401,7 @@ public class OrderLine
     internal __OrderLineActionState_1 CaptureActionState_1()
     {
         var __savedTarget0 = this.Item;
-        __StockItemActionState_1 __savedTargetState0 = default(__StockItemActionState_1)!;
+        __StockItemActionState_1 __savedTargetState0 = default(__StockItemActionState_1);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_1();

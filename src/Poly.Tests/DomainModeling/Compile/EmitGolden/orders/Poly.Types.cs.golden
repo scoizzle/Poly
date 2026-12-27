@@ -13,7 +13,7 @@ public enum OrderState
     Cancelled = 4
 }
 
-internal sealed class __OrderActionState
+internal readonly struct __OrderActionState
 {
     internal __OrderActionState(OrderState p0, string p1, OrderStage p2)
     {
@@ -21,18 +21,18 @@ internal sealed class __OrderActionState
         this.F1 = p1;
         this.F2 = p2;
     }
-    public OrderState F0 { get; private set; }
-    public string F1 { get; private set; }
-    public OrderStage F2 { get; private set; }
+    public OrderState F0 { get; }
+    public string F1 { get; }
+    public OrderStage F2 { get; }
 }
 
-internal sealed class __OrderActionState_1
+internal readonly struct __OrderActionState_1
 {
     internal __OrderActionState_1(OrderState p0, OrderStage p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public OrderState F0 { get; private set; }
-    public OrderStage F1 { get; private set; }
+    public OrderState F0 { get; }
+    public OrderStage F1 { get; }
 }

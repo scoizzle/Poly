@@ -131,28 +131,6 @@ internal class Section
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open"));
         }
-        var __savedThisState = this.CaptureActionState_5();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfQueue(who);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_5(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<WaitOffer> __BodyOfQueue(Student who)
-    {
         var __create0 = this.CreateWaitlist(who);
         if (!__create0.IsSuccess)
         {
@@ -174,7 +152,7 @@ internal class Section
             }
         }
         var __savedTarget0 = this.Instructor;
-        __InstructorActionState __savedTargetState0 = default(__InstructorActionState)!;
+        __InstructorActionState __savedTargetState0 = default(__InstructorActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -379,21 +357,6 @@ internal class Section
             while (this._enrollments.Count > state.F0)
             {
                 this._enrollments.RemoveAt(this._enrollments.Count - 1);
-            }
-        }
-    }
-    internal __SectionActionState_5 CaptureActionState_5() => new __SectionActionState_5(this._waitlist.Count);
-    internal void RestoreActionState_5(__SectionActionState_5 state)
-    {
-        if (state.F0 == 0)
-        {
-            this._waitlist.Clear();
-        }
-        else
-        {
-            while (this._waitlist.Count > state.F0)
-            {
-                this._waitlist.RemoveAt(this._waitlist.Count - 1);
             }
         }
     }

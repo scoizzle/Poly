@@ -60,7 +60,7 @@ internal class Enrollment
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Section;
-        __SectionActionState_2 __savedTargetState0 = default(__SectionActionState_2)!;
+        __SectionActionState_2 __savedTargetState0 = default(__SectionActionState_2);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_2();
@@ -107,13 +107,13 @@ internal class Enrollment
         }
         var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Student;
-        __StudentActionState_3 __savedTargetState0 = default(__StudentActionState_3)!;
+        __StudentActionState_3 __savedTargetState0 = default(__StudentActionState_3);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_3();
         }
         var __savedTarget1 = this.Section;
-        __SectionActionState_2 __savedTargetState1 = default(__SectionActionState_2)!;
+        __SectionActionState_2 __savedTargetState1 = default(__SectionActionState_2);
         if (__savedTarget1 != null)
         {
             __savedTargetState1 = __savedTarget1.CaptureActionState_2();
@@ -210,7 +210,7 @@ internal class Enrollment
         }
         var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Student;
-        __StudentActionState __savedTargetState0 = default(__StudentActionState)!;
+        __StudentActionState __savedTargetState0 = default(__StudentActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -256,13 +256,13 @@ internal class Enrollment
         }
         var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Student;
-        __StudentActionState_3 __savedTargetState0 = default(__StudentActionState_3)!;
+        __StudentActionState_3 __savedTargetState0 = default(__StudentActionState_3);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_3();
         }
         var __savedTarget1 = this.Section;
-        __SectionActionState_2 __savedTargetState1 = default(__SectionActionState_2)!;
+        __SectionActionState_2 __savedTargetState1 = default(__SectionActionState_2);
         if (__savedTarget1 != null)
         {
             __savedTargetState1 = __savedTarget1.CaptureActionState_2();
@@ -436,7 +436,7 @@ internal class Enrollment
     internal __EnrollmentActionState_2 CaptureActionState_2()
     {
         var __savedTarget0 = this.Student;
-        __StudentActionState __savedTargetState0 = default(__StudentActionState)!;
+        __StudentActionState __savedTargetState0 = default(__StudentActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -455,13 +455,13 @@ internal class Enrollment
     internal __EnrollmentActionState_3 CaptureActionState_3()
     {
         var __savedTarget0 = this.Student;
-        __StudentActionState_3 __savedTargetState0 = default(__StudentActionState_3)!;
+        __StudentActionState_3 __savedTargetState0 = default(__StudentActionState_3);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_3();
         }
         var __savedTarget1 = this.Section;
-        __SectionActionState_2 __savedTargetState1 = default(__SectionActionState_2)!;
+        __SectionActionState_2 __savedTargetState1 = default(__SectionActionState_2);
         if (__savedTarget1 != null)
         {
             __savedTargetState1 = __savedTarget1.CaptureActionState_2();

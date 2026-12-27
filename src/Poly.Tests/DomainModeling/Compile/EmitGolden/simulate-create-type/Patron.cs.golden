@@ -29,25 +29,6 @@ internal class Patron
     }
     internal DomainResult<Fine> AssessByType()
     {
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfAssessByType();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            { }
-        }
-    }
-    private DomainResult<Fine> __BodyOfAssessByType()
-    {
         var __create0 = Fine.Create(5L, "TypeCreate");
         if (!__create0.IsSuccess)
         {

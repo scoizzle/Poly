@@ -13,16 +13,16 @@ public enum Term
     Summer = 2
 }
 
-internal sealed class __InstructorActionState
+internal readonly struct __InstructorActionState
 {
     internal __InstructorActionState(InstructorStage p0)
     {
         this.F0 = p0;
     }
-    public InstructorStage F0 { get; private set; }
+    public InstructorStage F0 { get; }
 }
 
-internal sealed class __StudentActionState
+internal readonly struct __StudentActionState
 {
     internal __StudentActionState(long p0, long p1, long p2)
     {
@@ -30,117 +30,108 @@ internal sealed class __StudentActionState
         this.F1 = p1;
         this.F2 = p2;
     }
-    public long F0 { get; private set; }
-    public long F1 { get; private set; }
-    public long F2 { get; private set; }
+    public long F0 { get; }
+    public long F1 { get; }
+    public long F2 { get; }
 }
 
-internal sealed class __StudentActionState_1
+internal readonly struct __StudentActionState_1
 {
     internal __StudentActionState_1(StudentStage p0)
     {
         this.F0 = p0;
     }
-    public StudentStage F0 { get; private set; }
+    public StudentStage F0 { get; }
 }
 
-internal sealed class __StudentActionState_2
+internal readonly struct __StudentActionState_2
 {
     internal __StudentActionState_2(long p0, StudentStage p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public long F0 { get; private set; }
-    public StudentStage F1 { get; private set; }
+    public long F0 { get; }
+    public StudentStage F1 { get; }
 }
 
-internal sealed class __StudentActionState_3
+internal readonly struct __StudentActionState_3
 {
     internal __StudentActionState_3(long p0)
     {
         this.F0 = p0;
     }
-    public long F0 { get; private set; }
+    public long F0 { get; }
 }
 
-internal sealed class __StudentActionState_4
+internal readonly struct __StudentActionState_4
 {
     internal __StudentActionState_4(long p0, int p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public long F0 { get; private set; }
-    public int F1 { get; private set; }
+    public long F0 { get; }
+    public int F1 { get; }
 }
 
-internal sealed class __SectionActionState
+internal readonly struct __SectionActionState
 {
     internal __SectionActionState(SectionStage p0)
     {
         this.F0 = p0;
     }
-    public SectionStage F0 { get; private set; }
+    public SectionStage F0 { get; }
 }
 
-internal sealed class __SectionActionState_1
+internal readonly struct __SectionActionState_1
 {
     internal __SectionActionState_1(long p0)
     {
         this.F0 = p0;
     }
-    public long F0 { get; private set; }
+    public long F0 { get; }
 }
 
-internal sealed class __SectionActionState_2
+internal readonly struct __SectionActionState_2
 {
     internal __SectionActionState_2(long p0)
     {
         this.F0 = p0;
     }
-    public long F0 { get; private set; }
+    public long F0 { get; }
 }
 
-internal sealed class __SectionActionState_3
+internal readonly struct __SectionActionState_3
 {
     internal __SectionActionState_3(long p0)
     {
         this.F0 = p0;
     }
-    public long F0 { get; private set; }
+    public long F0 { get; }
 }
 
-internal sealed class __SectionActionState_4
+internal readonly struct __SectionActionState_4
 {
     internal __SectionActionState_4(int p0)
     {
         this.F0 = p0;
     }
-    public int F0 { get; private set; }
+    public int F0 { get; }
 }
 
-internal sealed class __SectionActionState_5
-{
-    internal __SectionActionState_5(int p0)
-    {
-        this.F0 = p0;
-    }
-    public int F0 { get; private set; }
-}
-
-internal sealed class __WaitOfferActionState
+internal readonly struct __WaitOfferActionState
 {
     internal __WaitOfferActionState(WaitOfferStage p0, int p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public WaitOfferStage F0 { get; private set; }
-    public int F1 { get; private set; }
+    public WaitOfferStage F0 { get; }
+    public int F1 { get; }
 }
 
-internal sealed class __EnrollmentActionState
+internal readonly struct __EnrollmentActionState
 {
     internal __EnrollmentActionState(DateOnly p0, EnrollmentStage p1, int p2)
     {
@@ -148,23 +139,23 @@ internal sealed class __EnrollmentActionState
         this.F1 = p1;
         this.F2 = p2;
     }
-    public DateOnly F0 { get; private set; }
-    public EnrollmentStage F1 { get; private set; }
-    public int F2 { get; private set; }
+    public DateOnly F0 { get; }
+    public EnrollmentStage F1 { get; }
+    public int F2 { get; }
 }
 
-internal sealed class __EnrollmentActionState_1
+internal readonly struct __EnrollmentActionState_1
 {
     internal __EnrollmentActionState_1(EnrollmentStage p0, int p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public EnrollmentStage F0 { get; private set; }
-    public int F1 { get; private set; }
+    public EnrollmentStage F0 { get; }
+    public int F1 { get; }
 }
 
-internal sealed class __EnrollmentActionState_2
+internal readonly struct __EnrollmentActionState_2
 {
     internal __EnrollmentActionState_2(EnrollmentStage p0, int p1, Student? p2, __StudentActionState p3)
     {
@@ -173,13 +164,13 @@ internal sealed class __EnrollmentActionState_2
         this.T0 = p2;
         this.S0 = p3;
     }
-    public EnrollmentStage F0 { get; private set; }
-    public int F1 { get; private set; }
-    public Student? T0 { get; private set; }
-    public __StudentActionState S0 { get; private set; }
+    public EnrollmentStage F0 { get; }
+    public int F1 { get; }
+    public Student? T0 { get; }
+    public __StudentActionState S0 { get; }
 }
 
-internal sealed class __EnrollmentActionState_3
+internal readonly struct __EnrollmentActionState_3
 {
     internal __EnrollmentActionState_3(EnrollmentStage p0, int p1, Student? p2, __StudentActionState_3 p3, Section? p4, __SectionActionState_2 p5)
     {
@@ -190,19 +181,19 @@ internal sealed class __EnrollmentActionState_3
         this.T1 = p4;
         this.S1 = p5;
     }
-    public EnrollmentStage F0 { get; private set; }
-    public int F1 { get; private set; }
-    public Student? T0 { get; private set; }
-    public __StudentActionState_3 S0 { get; private set; }
-    public Section? T1 { get; private set; }
-    public __SectionActionState_2 S1 { get; private set; }
+    public EnrollmentStage F0 { get; }
+    public int F1 { get; }
+    public Student? T0 { get; }
+    public __StudentActionState_3 S0 { get; }
+    public Section? T1 { get; }
+    public __SectionActionState_2 S1 { get; }
 }
 
-internal sealed class __EnrollmentActionState_4
+internal readonly struct __EnrollmentActionState_4
 {
     internal __EnrollmentActionState_4(long p0)
     {
         this.F0 = p0;
     }
-    public long F0 { get; private set; }
+    public long F0 { get; }
 }

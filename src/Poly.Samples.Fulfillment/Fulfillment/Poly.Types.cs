@@ -11,56 +11,56 @@ public enum ServiceLevel
     Overnight = 2
 }
 
-internal sealed class __CustomerActionState
+internal readonly struct __CustomerActionState
 {
     internal __CustomerActionState(decimal p0)
     {
         this.F0 = p0;
     }
-    public decimal F0 { get; private set; }
+    public decimal F0 { get; }
 }
 
-internal sealed class __StockItemActionState
+internal readonly struct __StockItemActionState
 {
     internal __StockItemActionState(long p0, long p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public long F0 { get; private set; }
-    public long F1 { get; private set; }
+    public long F0 { get; }
+    public long F1 { get; }
 }
 
-internal sealed class __StockItemActionState_1
+internal readonly struct __StockItemActionState_1
 {
     internal __StockItemActionState_1(long p0)
     {
         this.F0 = p0;
     }
-    public long F0 { get; private set; }
+    public long F0 { get; }
 }
 
-internal sealed class __OrderActionState
+internal readonly struct __OrderActionState
 {
     internal __OrderActionState(OrderStage p0)
     {
         this.F0 = p0;
     }
-    public OrderStage F0 { get; private set; }
+    public OrderStage F0 { get; }
 }
 
-internal sealed class __OrderActionState_1
+internal readonly struct __OrderActionState_1
 {
     internal __OrderActionState_1(string? p0, OrderStage p1)
     {
         this.F0 = p0;
         this.F1 = p1;
     }
-    public string? F0 { get; private set; }
-    public OrderStage F1 { get; private set; }
+    public string? F0 { get; }
+    public OrderStage F1 { get; }
 }
 
-internal sealed class __OrderActionState_2
+internal readonly struct __OrderActionState_2
 {
     internal __OrderActionState_2(decimal p0, decimal p1, decimal p2, decimal p3)
     {
@@ -69,13 +69,13 @@ internal sealed class __OrderActionState_2
         this.F2 = p2;
         this.F3 = p3;
     }
-    public decimal F0 { get; private set; }
-    public decimal F1 { get; private set; }
-    public decimal F2 { get; private set; }
-    public decimal F3 { get; private set; }
+    public decimal F0 { get; }
+    public decimal F1 { get; }
+    public decimal F2 { get; }
+    public decimal F3 { get; }
 }
 
-internal sealed class __OrderActionState_3
+internal readonly struct __OrderActionState_3
 {
     internal __OrderActionState_3(decimal p0, decimal p1, decimal p2, decimal p3, int p4)
     {
@@ -85,31 +85,31 @@ internal sealed class __OrderActionState_3
         this.F3 = p3;
         this.F4 = p4;
     }
-    public decimal F0 { get; private set; }
-    public decimal F1 { get; private set; }
-    public decimal F2 { get; private set; }
-    public decimal F3 { get; private set; }
-    public int F4 { get; private set; }
+    public decimal F0 { get; }
+    public decimal F1 { get; }
+    public decimal F2 { get; }
+    public decimal F3 { get; }
+    public int F4 { get; }
 }
 
-internal sealed class __OrderLineActionState
+internal readonly struct __OrderLineActionState
 {
     internal __OrderLineActionState(StockItem? p0, __StockItemActionState p1)
     {
         this.T0 = p0;
         this.S0 = p1;
     }
-    public StockItem? T0 { get; private set; }
-    public __StockItemActionState S0 { get; private set; }
+    public StockItem? T0 { get; }
+    public __StockItemActionState S0 { get; }
 }
 
-internal sealed class __OrderLineActionState_1
+internal readonly struct __OrderLineActionState_1
 {
     internal __OrderLineActionState_1(StockItem? p0, __StockItemActionState_1 p1)
     {
         this.T0 = p0;
         this.S0 = p1;
     }
-    public StockItem? T0 { get; private set; }
-    public __StockItemActionState_1 S0 { get; private set; }
+    public StockItem? T0 { get; }
+    public __StockItemActionState_1 S0 { get; }
 }

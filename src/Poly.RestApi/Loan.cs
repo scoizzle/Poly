@@ -91,7 +91,7 @@ internal class Loan
         }
         var __savedThisState = this.CaptureActionState_1();
         var __savedTarget0 = this.Borrower;
-        __PatronActionState_5 __savedTargetState0 = default(__PatronActionState_5)!;
+        __PatronActionState_5 __savedTargetState0 = default(__PatronActionState_5);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState_5();
@@ -143,7 +143,7 @@ internal class Loan
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Borrower;
-        __PatronActionState __savedTargetState0 = default(__PatronActionState)!;
+        __PatronActionState __savedTargetState0 = default(__PatronActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();

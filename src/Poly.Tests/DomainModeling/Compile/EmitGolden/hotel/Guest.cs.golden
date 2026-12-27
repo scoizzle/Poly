@@ -94,38 +94,6 @@ internal class Guest
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Stage("'BookStay' requires stage 'Active' on entity 'Guest'.", "Guest.BookStay", "Active"));
         }
-        var __savedThisState = this.CaptureActionState_4();
-        var __savedTarget0 = room;
-        __RoomActionState_3 __savedTargetState0 = default(__RoomActionState_3)!;
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfBookStay(room, party, nights, arrive, depart);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_3(__savedTargetState0);
-                }
-                this.RestoreActionState_4(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<Reservation> __BodyOfBookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
-    {
         var __create0 = this.CreateReservations(party, nights, room.NightlyRate, room.MaxOccupancy, arrive, depart, room);
         if (!__create0.IsSuccess)
         {
@@ -144,28 +112,6 @@ internal class Guest
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookHall' requires stage 'Active' on entity 'Guest'.", "Guest.BookHall", "Active"));
         }
-        var __savedThisState = this.CaptureActionState_3();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfBookHall(hall, party, arrive, depart);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_3(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<EventHold> __BodyOfBookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
-    {
         var __create0 = this.CreateEvents(party, hall.Capacity, hall.DayRate, arrive, depart, hall);
         if (!__create0.IsSuccess)
         {
@@ -188,28 +134,6 @@ internal class Guest
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Stage("'BookSection' requires stage 'Active' on entity 'Guest'.", "Guest.BookSection", "Active"));
         }
-        var __savedThisState = this.CaptureActionState_3();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfBookSection(section, hall, party, arrive, depart);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_3(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<EventHold> __BodyOfBookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
-    {
         var __create0 = this.CreateEvents(party, section.Capacity, section.DayRate, arrive, depart, hall, section);
         if (!__create0.IsSuccess)
         {
@@ -375,36 +299,6 @@ internal class Guest
     {
         this.StayCount = state.F0;
         this.NightCount = state.F1;
-    }
-    internal __GuestActionState_3 CaptureActionState_3() => new __GuestActionState_3(this._events.Count);
-    internal void RestoreActionState_3(__GuestActionState_3 state)
-    {
-        if (state.F0 == 0)
-        {
-            this._events.Clear();
-        }
-        else
-        {
-            while (this._events.Count > state.F0)
-            {
-                this._events.RemoveAt(this._events.Count - 1);
-            }
-        }
-    }
-    internal __GuestActionState_4 CaptureActionState_4() => new __GuestActionState_4(this._reservations.Count);
-    internal void RestoreActionState_4(__GuestActionState_4 state)
-    {
-        if (state.F0 == 0)
-        {
-            this._reservations.Clear();
-        }
-        else
-        {
-            while (this._reservations.Count > state.F0)
-            {
-                this._reservations.RemoveAt(this._reservations.Count - 1);
-            }
-        }
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Hotel.Guest", "Email", email);
 }

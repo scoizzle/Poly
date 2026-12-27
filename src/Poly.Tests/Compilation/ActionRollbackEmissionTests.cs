@@ -202,6 +202,112 @@ public sealed class ActionRollbackEmissionTests {
         Checked: event CheckedPayload on Report.Complete
         """;
 
+    private const string RollbackSelection = """
+        domain RollbackSelection
+
+        Phase: enum {
+          Open,
+          Closed
+        }
+
+        Child: entity key(Id) {
+          Id: Text unique prefixed("child_")
+          parent: Parent
+          Value: Number default(0)
+        }
+
+        Parent: entity key(Id) {
+          Id: Text unique prefixed("parent_")
+          phase: Phase default(Open)
+          flag: Boolean default(false)
+          count: Number default(0)
+          bounded: Number range(0, 100) default(0)
+          label: Text length(0, 16) default("")
+          updatedAt: DateTime optional
+          children: many Child
+
+          AddChild: action () -> Child { create in children { } }
+          FailChild: action {
+            create in children { }
+            invoke Fail
+          }
+          Close: action {
+            assign flag to true
+            assign phase to Closed
+          }
+          Renew: action (next: DateTime) {
+            assign flag to true
+            assign updatedAt to next
+          }
+          SetLabel: action (textValue: Text)
+            require Length(textValue) <= 16
+          {
+            assign flag to true
+            assign label to textValue
+          }
+          RiskyArithmetic: action {
+            assign flag to true
+            assign count to count + 1
+          }
+          RiskyUnproven: action (amount: Number) {
+            assign flag to true
+            assign bounded to amount
+          }
+          RiskyEnumParam: action (value: Phase) {
+            assign flag to true
+            assign phase to value
+          }
+          Fail: action require flag { }
+        }
+        """;
+
+    private const string DetachedCreate = """
+        domain Detached
+
+        Tool: entity key(Id) {
+          Id: Text unique prefixed("tool_")
+          name: Text
+        }
+
+        Catalog: entity key(Id) {
+          Id: Text unique prefixed("cat_")
+          Define: action (name: Text) -> Tool {
+            create Tool { name: name }
+          }
+        }
+        """;
+
+    private const string WideSnapshot = """
+        domain Wide
+
+        Thing: entity key(Id) {
+          Id: Text unique prefixed("thing_")
+          a: Number default(0)
+          b: Number default(0)
+          c: Number default(0)
+          d: Number default(0)
+          e: Number default(0)
+          f: Number default(0)
+          g: Number default(0)
+          h: Number default(0)
+          i: Number default(0)
+
+          Risky: action {
+            assign a to 1
+            assign b to 2
+            assign c to 3
+            assign d to 4
+            assign e to 5
+            assign f to 6
+            assign g to 7
+            assign h to 8
+            assign i to i + 1
+            invoke Fail
+          }
+          Fail: action require i > 100 { }
+        }
+        """;
+
     private static WorkspaceCompiler Workspace() =>
         HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
 
@@ -439,6 +545,9 @@ public sealed class ActionRollbackEmissionTests {
         var (_, files) = CompileWorkspaceAssembly(compiled, probe);
         var holder = files["Params/Holder.cs"];
         await Assert.That(holder).Contains("CaptureActionState_");
+        await Assert.That(files["Params/Poly.Types.cs"]).Contains("internal readonly struct __HolderActionState");
+        await Assert.That(holder).Contains("__PeerActionState __savedTargetState0 = default(__PeerActionState);");
+        await Assert.That(holder).DoesNotContain("default(__PeerActionState)!;");
         // ReadOnlyParam never mutates peer: only this entity's state is captured (no related target locals).
         var readOnly = MethodSlice(holder, "public DomainResult ReadOnlyParam(");
         await Assert.That(readOnly).Contains("this.CaptureActionState_");
@@ -694,5 +803,122 @@ public sealed class ActionRollbackEmissionTests {
         await Assert.That(Convert.ToInt64(Property(topAfter.Properties, "N"))).IsEqualTo(0L);
         await Assert.That(Convert.ToInt64(Property(midAfter.Properties, "M"))).IsEqualTo(0L);
         await Assert.That(Convert.ToInt64(Property(leafAfter.Properties, "Qty"))).IsEqualTo(10L);
+    }
+
+    [Test]
+    public async Task NoWrapperForSingleCreateInAndInfallibleAssigns_AndSnapshotsAreStructs() {
+        var compiled = Compile(("selection.poly", RollbackSelection));
+        const string probe = """
+            using System;
+            using System.Linq;
+            using RollbackSelection;
+            using Poly.Runtime;
+
+            namespace RollbackProbe;
+            public static class Probe {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var parent = Must(Parent.Create());
+                    if (!parent.AddChild().IsSuccess)
+                        return "add child failed";
+                    if (parent.Children.Count != 1)
+                        return "child not attached";
+                    var failed = parent.FailChild();
+                    if (failed.IsSuccess)
+                        return "fail child succeeded";
+                    if (parent.Children.Count != 1)
+                        return "failed create-in was not rolled back";
+                    var closed = parent.Close();
+                    if (!closed.IsSuccess || parent.Phase != Phase.Closed || !parent.Flag)
+                        return "close did not apply";
+                    var renewed = parent.Renew(new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc));
+                    if (!renewed.IsSuccess || parent.UpdatedAt != new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc))
+                        return "renew did not normalize the instant";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+
+        var parent = files["RollbackSelection/Parent.cs"];
+        foreach (var method in new[] {
+            "public DomainResult<Child> AddChild(",
+            "public DomainResult Close(",
+            "public DomainResult Renew(",
+            "public DomainResult SetLabel(",
+        }) {
+            var slice = MethodSlice(parent, method);
+            await Assert.That(slice).DoesNotContain("CaptureActionState");
+            await Assert.That(slice).DoesNotContain("__BodyOf");
+            await Assert.That(slice).DoesNotContain("__succeeded");
+        }
+        foreach (var method in new[] {
+            "public DomainResult FailChild(",
+            "public DomainResult RiskyArithmetic(",
+            "public DomainResult RiskyUnproven(",
+            "public DomainResult RiskyEnumParam(",
+        }) {
+            var slice = MethodSlice(parent, method);
+            await Assert.That(slice).Contains("CaptureActionState");
+            await Assert.That(slice).Contains("__succeeded");
+        }
+        var types = files["RollbackSelection/Poly.Types.cs"];
+        await Assert.That(types).Contains("internal readonly struct __ParentActionState");
+        await Assert.That(types).DoesNotContain("internal sealed class __ParentActionState");
+        await Assert.That(parent).DoesNotContain("if (!__succeeded)\n        {\n        }");
+
+        var detachedCompiled = Compile(("detached.poly", DetachedCreate));
+        const string detachedProbe = """
+            namespace RollbackProbe;
+            public static class Probe { public static string Run() => "ok"; }
+            """;
+        var (_, detachedFiles) = CompileWorkspaceAssembly(detachedCompiled, detachedProbe);
+        var catalog = detachedFiles["Detached/Catalog.cs"];
+        var define = MethodSlice(catalog, "public DomainResult<Tool> Define(");
+        await Assert.That(define).DoesNotContain("CaptureActionState");
+        await Assert.That(define).DoesNotContain("__succeeded");
+        await Assert.That(define).DoesNotContain("finally");
+        await Assert.That(catalog).DoesNotContain("if (!__succeeded)\n        {\n        }");
+        await Assert.That(detachedFiles["Detached/Poly.Types.cs"]).DoesNotContain("__CatalogActionState");
+    }
+
+    [Test]
+    public async Task OversizedSnapshot_StaysClass_AndStillCompiles() {
+        var compiled = Compile(("wide.poly", WideSnapshot));
+        const string probe = """
+            using System;
+            using Wide;
+            using Poly.Runtime;
+
+            namespace RollbackProbe;
+            public static class Probe {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, System.Collections.Generic.IReadOnlyList<string> properties, System.Collections.Generic.IReadOnlyList<string> values) => false;
+                }
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+                public static string Run() {
+                    var thing = Must(Thing.Create());
+                    var failed = thing.Risky();
+                    if (failed.IsSuccess)
+                        return "risky succeeded";
+                    if (thing.A != 0 || thing.H != 0)
+                        return "snapshot rollback failed";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        var types = files["Wide/Poly.Types.cs"];
+        await Assert.That(types).Contains("internal sealed class __ThingActionState");
+        await Assert.That(types).DoesNotContain("internal readonly struct __ThingActionState");
     }
 }

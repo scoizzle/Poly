@@ -347,7 +347,7 @@ public class Order
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Customer;
-        __CustomerActionState __savedTargetState0 = default(__CustomerActionState)!;
+        __CustomerActionState __savedTargetState0 = default(__CustomerActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();
@@ -539,7 +539,7 @@ public class Order
         }
         var __savedThisState = this.CaptureActionState();
         var __savedTarget0 = this.Customer;
-        __CustomerActionState __savedTargetState0 = default(__CustomerActionState)!;
+        __CustomerActionState __savedTargetState0 = default(__CustomerActionState);
         if (__savedTarget0 != null)
         {
             __savedTargetState0 = __savedTarget0.CaptureActionState();

@@ -161,7 +161,7 @@ internal class Enrollment
         {
             return DomainResult.Failure(DomainFailure.Stage("'RecordGrade' requires stage 'Registered' on entity 'Enrollment'.", "Enrollment.RecordGrade", "Registered"));
         }
-        var __savedThisState = this.CaptureActionState_2();
+        var __savedThisState = this.CaptureActionState_4();
         var __succeeded = false;
         try
         {
@@ -177,7 +177,7 @@ internal class Enrollment
         {
             if (!__succeeded)
             {
-                this.RestoreActionState_2(__savedThisState);
+                this.RestoreActionState_4(__savedThisState);
             }
         }
     }
@@ -433,8 +433,56 @@ internal class Enrollment
         this.CurrentStage = state.F0;
         this._notifyDepth = state.F1;
     }
-    internal __EnrollmentActionState_2 CaptureActionState_2() => new __EnrollmentActionState_2(this.Grade);
+    internal __EnrollmentActionState_2 CaptureActionState_2()
+    {
+        var __savedTarget0 = this.Student;
+        __StudentActionState __savedTargetState0 = default(__StudentActionState)!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        return new __EnrollmentActionState_2(this.CurrentStage, this._notifyDepth, __savedTarget0, __savedTargetState0);
+    }
     internal void RestoreActionState_2(__EnrollmentActionState_2 state)
+    {
+        if (state.T0 != null)
+        {
+            state.T0.RestoreActionState(state.S0);
+        }
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
+    }
+    internal __EnrollmentActionState_3 CaptureActionState_3()
+    {
+        var __savedTarget0 = this.Student;
+        __StudentActionState_3 __savedTargetState0 = default(__StudentActionState_3)!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
+        }
+        var __savedTarget1 = this.Section;
+        __SectionActionState_2 __savedTargetState1 = default(__SectionActionState_2)!;
+        if (__savedTarget1 != null)
+        {
+            __savedTargetState1 = __savedTarget1.CaptureActionState_2();
+        }
+        return new __EnrollmentActionState_3(this.CurrentStage, this._notifyDepth, __savedTarget0, __savedTargetState0, __savedTarget1, __savedTargetState1);
+    }
+    internal void RestoreActionState_3(__EnrollmentActionState_3 state)
+    {
+        if (state.T0 != null)
+        {
+            state.T0.RestoreActionState_3(state.S0);
+        }
+        if (state.T1 != null)
+        {
+            state.T1.RestoreActionState_2(state.S1);
+        }
+        this.CurrentStage = state.F0;
+        this._notifyDepth = state.F1;
+    }
+    internal __EnrollmentActionState_4 CaptureActionState_4() => new __EnrollmentActionState_4(this.Grade);
+    internal void RestoreActionState_4(__EnrollmentActionState_4 state)
     {
         this.Grade = state.F0;
     }

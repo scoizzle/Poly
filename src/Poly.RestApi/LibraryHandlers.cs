@@ -399,10 +399,12 @@ internal static class LibraryHandlerSupport
         }
         catch (DbUpdateConcurrencyException)
         {
+            db.ChangeTracker.Clear();
             return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
         }
         catch (DbUpdateException ex)
         {
+            db.ChangeTracker.Clear();
             var failure = UniqueFailure(ex);
             if (failure != null)
             {

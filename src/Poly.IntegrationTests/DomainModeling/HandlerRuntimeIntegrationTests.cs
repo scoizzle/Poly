@@ -630,6 +630,10 @@ public sealed class HandlerRuntimeIntegrationTests {
             await Assert.That(FailureKindOf(raced)).IsEqualTo("Unique");
             var error = raced.GetType().GetProperty("Error")!.GetValue(raced)!;
             await Assert.That(error.GetType().GetProperty("ElementPath")!.GetValue(error)).IsEqualTo("Tag.Code");
+            // #1627: the failed insert must not remain an Added pending entry in this context.
+            await Assert.That(context.ChangeTracker.HasChanges()).IsFalse();
+            await Assert.That(context.ChangeTracker.Entries().Any()).IsFalse();
+            await Assert.That(await context.SaveChangesAsync()).IsEqualTo(0);
         }
         await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Tags WHERE code = 'dup'")).IsEqualTo("1");
 

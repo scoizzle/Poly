@@ -15,7 +15,7 @@ namespace Poly.DomainModeling.Lowering;
 
 // Contract events in a generated workspace domain project: each exported event gets a typed
 // handler interface and a handler parameter threaded into the producing action, which dispatches
-// the payload through that parameter inside its action scope before it commits.
+// the payload through that parameter inside its action before the caller saves.
 public sealed partial class DomainModuleLowering {
     private sealed record ContractEventHook(
         ContractEventDeclaration Declaration,
@@ -142,7 +142,7 @@ public sealed partial class DomainModuleLowering {
         return hooks;
     }
 
-    internal const string ContractEventVersionFieldName = "__eventVersion";
+    internal const string ContractEventVersionFieldName = "_eventVersion";
 
     private static IReadOnlyList<ContractEventHook> HooksForAction(
         IReadOnlyList<ContractEventHook> hooks, Action action) =>
@@ -204,8 +204,9 @@ public sealed partial class DomainModuleLowering {
         var locals = new List<Node>();
         if (hooks.Count == 0 && !trackVersion)
             return (prologue, success, locals);
+        var versionFieldName = ContractEventVersionNames.FieldName(entity);
         if (trackVersion) {
-            var version = new Member(new ThisReference(), ContractEventVersionFieldName);
+            var version = new Member(new ThisReference(), versionFieldName);
             success.Add(new Assignment(version,
                 new Poly.AbstractSyntax.Nodes.Add(version, new Constant(1L))));
         }
@@ -252,7 +253,7 @@ public sealed partial class DomainModuleLowering {
             var eventResult = new Variable($"__eventResult{index}");
             var arguments = new List<Node> {
                 BuildAggregateIdNode(entity, subject),
-                new Member(new ThisReference(), ContractEventVersionFieldName),
+                new Member(new ThisReference(), versionFieldName),
             };
             arguments.AddRange(BuildEventArgumentExpressions(domain, entity, action, hook, parameters, subject));
             var handlerName = HandlerParameterName(hook, action);

@@ -301,7 +301,7 @@ public class FailureTypingTests {
 
     // The `__` prefix is reserved for the generated surface, for binders as for members and parameters.
     [Test]
-    public async Task PeerBinderWithTheActionScopePrefix_IsAReservedNameError() {
+    public async Task PeerBinderWithTheGeneratedMemberPrefix_IsAReservedNameError() {
         var errors = Errors(PeerBoundDsl("__peer"));
 
         var reserved = errors.Where(d => d.Code == DomainModelDiagnosticCodes.ReservedMemberName).ToList();

@@ -91,18 +91,23 @@ public sealed partial class DbContextGenerator {
         bodyNodes.Add(new Invoke(new Member(concurrencyToken, "HasDefaultValue"), new Constant(0L)));
 
         // A workspace entity that produces contract events keeps its per-transition event version
-        // in the private field the lowered action wrapper increments. Map that field to a real
-        // column so the version survives DbContext reloads (and matches WorkspaceSimulator's
-        // per-invocation version); otherwise every reload restarts at 0 and reuses idempotency keys.
+        // in the private field the lowered action increments. Map that field to a real column so
+        // the version survives DbContext reloads (and matches WorkspaceSimulator's per-invocation
+        // version); otherwise every reload restarts at 0 and reuses idempotency keys.
         if (EntityProducesContractEvents(entity)) {
+            var eventVersionField = ContractEventVersionNames.FieldName(entity);
+            var eventVersionColumn = ContractEventVersionNames.ColumnName(TakenColumnNames(entity, store));
             var eventVersion = new Invoke(
                 new Member(bParam, "Property"),
-                new Constant("__eventVersion")) {
+                new Constant(eventVersionField)) {
                 TypeArguments = [TypeReference.To(typeof(long))]
             };
+            var mappedEventVersion = new Invoke(
+                new Member(eventVersion, "HasColumnName"),
+                new Constant(eventVersionColumn));
             bodyNodes.Add(new Invoke(
-                new Member(eventVersion, "HasField"),
-                new Constant("__eventVersion")));
+                new Member(mappedEventVersion, "HasField"),
+                new Constant(eventVersionField)));
         }
 
         // Column configurations
@@ -247,6 +252,28 @@ public sealed partial class DbContextGenerator {
             ),
             new Member(new TypeReference("PropertyAccessMode"), "Field")
         );
+    }
+
+    /// <summary>
+    /// Every column name EF will map on <paramref name="entity"/>: the entity's own columns,
+    /// the shadow key and concurrency token, generated foreign-key shadow columns, and the
+    /// relationship navigation keys. Compared case-insensitively by the caller.
+    /// </summary>
+    private IEnumerable<string> TakenColumnNames(Entity entity, StorageEntity store) {
+        foreach (var column in store.Columns)
+            yield return column.ColumnName;
+        yield return ShadowKeyName(entity, store);
+        yield return VersionPropertyName();
+        foreach (var foreignKey in store.ForeignKeys)
+            yield return foreignKey.ChildPropertyName;
+        foreach (var navigation in store.ReferenceNavigations) {
+            var target = _entities.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, navigation.TargetEntityName, StringComparison.Ordinal));
+            var keyName = target?.KeyProperties.FirstOrDefault()
+                ?? target?.Properties.FirstOrDefault(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))?.Name
+                ?? "Id";
+            yield return navigation.PropertyName + keyName;
+        }
     }
 
     private bool EntityProducesContractEvents(Entity entity) =>

@@ -1,0 +1,389 @@
+using System.Reflection;
+
+using Poly.Compilation;
+using Poly.Extensions.Product;
+using Poly.Tests.Hosting;
+using Poly.Tests.TestHelpers;
+
+namespace Poly.IntegrationTests.DomainModeling;
+
+/// <summary>
+/// Contract-event producer event-version mapping at the SQLite boundary: the idiomatic defaults
+/// (<c>_eventVersion</c> / <c>EventVersion</c>) survive reload and match the simulator, and
+/// user members/columns that collide with either name are preserved while the internal field
+/// and column take deterministic suffixed names.
+/// </summary>
+public sealed class ContractEventVersionMappingIntegrationTests {
+    private static WorkspaceCompiler Workspace() =>
+        HostCompilation.CreateWorkspaceCompiler(ProductCatalog.Catalog, ProductCatalog.ImplicitIds);
+
+    private static (Assembly Assembly, Dictionary<string, string> Files) CompileWorkspaceAssembly(
+        WorkspaceCompileResult compiled, string probeSource) {
+        var directory = HostingTestSupport.TempDir();
+        var aliasesByDomain = WorkspaceCSharpGenerator.ContractAliasesByDomain(compiled.Documents);
+        var mergedAliases = new Dictionary<string, string>(StringComparer.Ordinal);
+        var files = new List<(string FileName, string Source)>();
+        foreach (var unit in compiled.Documents) {
+            var domainName = unit.DomainName!;
+            var aliases = aliasesByDomain[domainName];
+            foreach (var (name, target) in aliases)
+                mergedAliases.TryAdd(name, target);
+            var plan = ProjectOutput.Plan(
+                unit,
+                directory,
+                projectReferences: null,
+                workspace: new WorkspaceDomainProjection(
+                    ["../Poly.Runtime/Poly.Runtime.csproj", "../Contracts/Contracts.csproj"],
+                    aliases.Keys.ToHashSet(StringComparer.Ordinal),
+                    aliases));
+            var output = plan switch {
+                ProjectOutput planned => planned,
+                ProjectOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
+                _ => throw new InvalidOperationException("Unexpected output plan."),
+            };
+            output.Write();
+            foreach (var path in output.WrittenFiles.Where(path =>
+                path.EndsWith(".cs", StringComparison.Ordinal)
+                && !string.Equals(Path.GetFileName(path), "GlobalUsings.cs", StringComparison.Ordinal)))
+                files.Add(($"{domainName}/{Path.GetFileName(path)}", File.ReadAllText(path)));
+        }
+        if (mergedAliases.Count > 0)
+            files.Add(("GlobalUsings.cs", WorkspaceCSharpGenerator.ContractAliasSource(mergedAliases)));
+        var workspace = WorkspaceOutput.Plan(compiled.Documents, directory) switch {
+            WorkspaceOutput planned => planned,
+            WorkspaceOutputRefusal refusal => throw new InvalidOperationException(refusal.Message),
+            _ => throw new InvalidOperationException("Unexpected workspace plan."),
+        };
+        workspace.Write();
+        foreach (var path in workspace.WrittenFiles.Where(path => path.EndsWith(".cs", StringComparison.Ordinal)))
+            files.Add((Path.GetRelativePath(directory, path), File.ReadAllText(path)));
+        files.Add(("Probe.cs", probeSource));
+        var assembly = ExportedCSharp.CompileAndLoad(files);
+        var texts = files
+            .GroupBy(file => file.FileName, StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.Last().Source, StringComparer.Ordinal);
+        return (assembly, texts);
+    }
+
+    private static string RealtimeConsumer(string authoring) => """
+        domain Realtime
+        uses authoring
+        Feed: entity {
+          Id: Text
+          Accepted: action (request: Note) { }
+          Revised: action (request: Note) { }
+        }
+        ObserveAccepted: bind Authoring ProposalAccepted to Accepted request
+        ObserveRevised: bind Authoring ProposalRevised to Revised request
+        """;
+
+    private static async Task<(Assembly Assembly, Dictionary<string, string> Files)> Compile(
+        string authoring, string? probe = null) {
+        var compiled = Workspace().Compile([
+            new WorkspaceDocument("authoring.poly", authoring),
+            new WorkspaceDocument("realtime.poly", RealtimeConsumer(authoring)),
+        ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        if (probe is null)
+            return (typeof(ContractEventVersionMappingIntegrationTests).Assembly, []);
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        return (assembly, files);
+    }
+
+    private static string RunProbe(Assembly assembly) =>
+        assembly.GetType("VersionProbe.Probe")!.GetMethod("Run")!.Invoke(null, null) as string ?? "";
+
+    private const string EntityActions = """
+          Open: stage {
+            public action Accept (request: Note) { transition to Accepted }
+          }
+          Accepted: stage {
+            public action Revise (request: Note) { }
+          }
+        """;
+
+    private static string Authoring(string member, string extra = "") => $$"""
+        domain Authoring
+        public value Note {
+          documentId: Text
+          revision: Number
+        }
+        public entity Proposal key(Id) {
+          Id: Text
+          {{member}}
+        {{EntityActions}}
+        }
+        ProposalAccepted: event Note on Proposal.Accepted
+        ProposalRevised: event Note on Proposal.Revise
+        {{extra}}
+        """;
+
+    private static string UserPropertyProbe(string propertyExpression, string column) => $$"""
+        using System.Collections.Generic;
+        using System.Linq;
+        using Authoring;
+        using Microsoft.Data.Sqlite;
+        using Microsoft.EntityFrameworkCore;
+        using Poly.Generated.Authoring;
+        using Poly.Generated.Contracts;
+        using Poly.Generated.Host;
+
+        namespace VersionProbe;
+        public static class Probe {
+            public static string Run() {
+                var keys = new List<string>();
+                var accepted = new AuthoringProposalAcceptedEventDispatcher {
+                    RealtimeObserveAcceptedHandler = envelope => {
+                        keys.Add(envelope.IdempotencyKey);
+                        return ContractCallResult.Success();
+                    },
+                };
+                var revised = new AuthoringProposalRevisedEventDispatcher {
+                    RealtimeObserveRevisedHandler = envelope => {
+                        keys.Add(envelope.IdempotencyKey);
+                        return ContractCallResult.Success();
+                    },
+                };
+                using var connection = new SqliteConnection("Data Source=:memory:");
+                connection.Open();
+                var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
+                using (var seed = new AuthoringDbContext(options)) {
+                    seed.Database.EnsureCreated();
+                    var columns = new List<string>();
+                    using (var command = connection.CreateCommand()) {
+                        command.CommandText = "PRAGMA table_info('Proposals')";
+                        using var reader = command.ExecuteReader();
+                        while (reader.Read()) columns.Add(reader.GetString(1));
+                    }
+                    if (!columns.Contains("{{column}}"))
+                        return "missing internal column {{column}}: " + string.Join(",", columns);
+                    if (columns.Any(c => c.StartsWith("Proposal_", System.StringComparison.Ordinal)))
+                        return "EF renamed a user column: " + string.Join(",", columns);
+                    var created = Proposal.Create("p1");
+                    if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
+                    seed.Set<Proposal>().Add(created.Value!);
+                    seed.SaveChanges();
+                }
+                using (var context = new AuthoringDbContext(options)) {
+                    var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                    if ({{propertyExpression}} != 7)
+                        return "user property lost: " + {{propertyExpression}};
+                    var result = proposal.Accept(new Note { DocumentId = "doc_1", Revision = 1 }, accepted);
+                    if (!result.IsSuccess) return "accept failed: " + result.ErrorMessage;
+                    context.SaveChanges();
+                }
+                using (var context = new AuthoringDbContext(options)) {
+                    var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                    if ({{propertyExpression}} != 7)
+                        return "user property changed after reload: " + {{propertyExpression}};
+                    var result = proposal.Revise(new Note { DocumentId = "doc_2", Revision = 2 }, revised);
+                    if (!result.IsSuccess) return "revise failed: " + result.ErrorMessage;
+                    context.SaveChanges();
+                }
+                using (var context = new AuthoringDbContext(options)) {
+                    var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                    if ({{propertyExpression}} != 7)
+                        return "user property changed after second reload: " + {{propertyExpression}};
+                }
+                if (keys.Count != 2) return "wrong key count";
+                if (!keys[0].EndsWith(":1", System.StringComparison.Ordinal)) return "first version wrong: " + keys[0];
+                if (!keys[1].EndsWith(":2", System.StringComparison.Ordinal)) return "second version wrong: " + keys[1];
+                return "ok";
+            }
+        }
+        """;
+
+    [Test]
+    public async Task UserEventVersionProperty_KeepsItsColumnAndInternalColumnUsesSuffix() {
+        var authoring = Authoring("EventVersion: Number default(7)");
+        var (assembly, files) = await Compile(authoring, UserPropertyProbe("proposal.EventVersion", "EventVersion2"));
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["Authoring/Proposal.cs"]).Contains("this._eventVersion");
+        await Assert.That(files["Authoring/AuthoringDbContext.cs"]).Contains("HasColumnName(\"EventVersion2\")");
+    }
+
+    [Test]
+    public async Task UserLowercaseEventVersionProperty_KeepsItsColumnAndInternalColumnUsesCaseInsensitiveSuffix() {
+        var authoring = Authoring("eventVersion: Number default(7)");
+        var (assembly, files) = await Compile(authoring, UserPropertyProbe("proposal.EventVersion", "EventVersion2"));
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["Authoring/AuthoringDbContext.cs"]).Contains("HasColumnName(\"EventVersion2\")");
+    }
+
+    [Test]
+    public async Task UserUnderscoreEventVersionProperty_IsNotReservedAndInternalFieldUsesSuffix() {
+        var authoring = Authoring("_eventVersion: Number default(7)");
+        var (assembly, files) = await Compile(authoring, UserPropertyProbe("proposal._eventVersion", "EventVersion"));
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["Authoring/Proposal.cs"]).Contains("private long _eventVersion2;");
+        await Assert.That(files["Authoring/AuthoringDbContext.cs"]).Contains("HasColumnName(\"EventVersion\")");
+        await Assert.That(files["Authoring/AuthoringDbContext.cs"]).Contains("HasField(\"_eventVersion2\")");
+    }
+
+    [Test]
+    public async Task UserEventVersionCollectionBackingField_CollidesWithGeneratedFieldAndTakesSuffix() {
+        var authoring = Authoring("eventVersion: many Note2\n          AddNote: action { create in eventVersion { } }", """
+        Note2: entity { text: Text default("") }
+        """);
+        var (assembly, files) = await Compile(authoring, """
+            using System.Collections.Generic;
+            using System.Linq;
+            using Authoring;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Authoring;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+
+            namespace VersionProbe;
+            public static class Probe {
+                public static string Run() {
+                    var keys = new List<string>();
+                    var accepted = new AuthoringProposalAcceptedEventDispatcher {
+                        RealtimeObserveAcceptedHandler = envelope => {
+                            keys.Add(envelope.IdempotencyKey);
+                            return ContractCallResult.Success();
+                        },
+                    };
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
+                    using (var seed = new AuthoringDbContext(options)) {
+                        seed.Database.EnsureCreated();
+                        var created = Proposal.Create("p1");
+                        if (!created.IsSuccess) return "create failed: " + created.ErrorMessage;
+                        if (!created.Value!.AddNote().IsSuccess) return "add note failed";
+                        seed.Set<Proposal>().Add(created.Value);
+                        seed.SaveChanges();
+                    }
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Include(p => p.EventVersion).Single(p => p.Id == "p1");
+                        if (proposal.EventVersion.Count != 1) return "collection lost: " + proposal.EventVersion.Count;
+                        var result = proposal.Accept(new Note { DocumentId = "doc_1", Revision = 1 }, accepted);
+                        if (!result.IsSuccess) return "accept failed: " + result.ErrorMessage;
+                        context.SaveChanges();
+                    }
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Include(p => p.EventVersion).Single(p => p.Id == "p1");
+                        if (proposal.EventVersion.Count != 1) return "collection lost after reload: " + proposal.EventVersion.Count;
+                    }
+                    if (keys.Count != 1 || !keys[0].EndsWith(":2", System.StringComparison.Ordinal))
+                        return "event version wrong: " + string.Join(",", keys);
+                    return "ok";
+                }
+            }
+            """);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+        await Assert.That(files["Authoring/Proposal.cs"]).Contains("private long _eventVersion2;");
+        await Assert.That(files["Authoring/Proposal.cs"]).Contains("private readonly List<Note2> _eventVersion;");
+    }
+
+    [Test]
+    public async Task DefaultNames_RemainUnderscoreEventVersionAndEventVersion_AndMatchSimulator() {
+        var compiled = Workspace().Compile([
+            new WorkspaceDocument("authoring.poly", Authoring("Revision: Number default(0)")),
+            new WorkspaceDocument("realtime.poly", RealtimeConsumer(Authoring("Revision: Number default(0)"))),
+        ]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        const string probe = """
+            using System.Collections.Generic;
+            using System.Linq;
+            using Authoring;
+            using Microsoft.Data.Sqlite;
+            using Microsoft.EntityFrameworkCore;
+            using Poly.Generated.Authoring;
+            using Poly.Generated.Contracts;
+            using Poly.Generated.Host;
+
+            namespace VersionProbe;
+            public static class Probe {
+                public static string Run() {
+                    var keys = new List<string>();
+                    var accepted = new AuthoringProposalAcceptedEventDispatcher {
+                        RealtimeObserveAcceptedHandler = envelope => {
+                            keys.Add(envelope.IdempotencyKey);
+                            return ContractCallResult.Success();
+                        },
+                    };
+                    var revised = new AuthoringProposalRevisedEventDispatcher {
+                        RealtimeObserveRevisedHandler = envelope => {
+                            keys.Add(envelope.IdempotencyKey);
+                            return ContractCallResult.Success();
+                        },
+                    };
+                    using var connection = new SqliteConnection("Data Source=:memory:");
+                    connection.Open();
+                    var options = new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite(connection).Options;
+                    using (var seed = new AuthoringDbContext(options)) {
+                        seed.Database.EnsureCreated();
+                        using var command = connection.CreateCommand();
+                        command.CommandText = "PRAGMA table_info('Proposals')";
+                        var columns = new List<string>();
+                        using (var reader = command.ExecuteReader())
+                            while (reader.Read()) columns.Add(reader.GetString(1));
+                        if (!columns.Contains("EventVersion"))
+                            return "missing EventVersion: " + string.Join(",", columns);
+                        var created = Proposal.Create("p1");
+                        if (!created.IsSuccess) return "create failed";
+                        seed.Set<Proposal>().Add(created.Value!);
+                        seed.SaveChanges();
+                    }
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                        var result = proposal.Accept(new Note { DocumentId = "doc_1", Revision = 1 }, accepted);
+                        if (!result.IsSuccess) return "accept failed: " + result.ErrorMessage;
+                        context.SaveChanges();
+                    }
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                        var result = proposal.Revise(new Note { DocumentId = "doc_2", Revision = 2 }, revised);
+                        if (!result.IsSuccess) return "revise failed: " + result.ErrorMessage;
+                        context.SaveChanges();
+                    }
+                    using (var context = new AuthoringDbContext(options)) {
+                        var proposal = context.Set<Proposal>().Single(p => p.Id == "p1");
+                        var result = proposal.Revise(new Note { DocumentId = "doc_3", Revision = 3 }, revised);
+                        if (!result.IsSuccess) return "revise 2 failed: " + result.ErrorMessage;
+                        context.SaveChanges();
+                    }
+                    return string.Join("\n", keys);
+                }
+            }
+            """;
+        var (assembly, files) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(files["Authoring/Proposal.cs"]).Contains("private long _eventVersion;");
+        await Assert.That(files["Authoring/AuthoringDbContext.cs"]).Contains("HasColumnName(\"EventVersion\")");
+        await Assert.That(files["Authoring/AuthoringDbContext.cs"]).Contains("HasField(\"_eventVersion\")");
+        var keyText = RunProbe(assembly);
+        var reloadKeys = keyText.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        await Assert.That(reloadKeys.Length).IsEqualTo(3);
+        await Assert.That(reloadKeys.Distinct(StringComparer.Ordinal).Count()).IsEqualTo(3);
+        await Assert.That(reloadKeys[0]).IsEqualTo("9:authoring16:ProposalAccepted8:Proposal2:p11:1");
+        await Assert.That(reloadKeys[1]).IsEqualTo("9:authoring15:ProposalRevised8:Proposal2:p11:2");
+        await Assert.That(reloadKeys[2]).IsEqualTo("9:authoring15:ProposalRevised8:Proposal2:p11:3");
+
+        var simulator = new WorkspaceSimulator(compiled);
+        var proposalStep = simulator.Create("authoring", "Proposal", new Dictionary<string, object?> { ["Id"] = "p1" });
+        var feedStep = simulator.Create("realtime", "Feed", new Dictionary<string, object?> { ["Id"] = "f1" });
+        await Assert.That(proposalStep.Succeeded && feedStep.Succeeded).IsTrue();
+        var acceptStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Accept", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_1", ["revision"] = 1L },
+        });
+        var reviseFirstStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Revise", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_2", ["revision"] = 2L },
+        });
+        var reviseSecondStep = simulator.Invoke("authoring", proposalStep.InstanceId!, "Revise", new Dictionary<string, object?> {
+            ["request"] = new Dictionary<string, object?> { ["documentId"] = "doc_3", ["revision"] = 3L },
+        });
+        await Assert.That(acceptStep.Succeeded && reviseFirstStep.Succeeded && reviseSecondStep.Succeeded).IsTrue()
+            .Because($"{acceptStep.Message} {reviseFirstStep.Message} {reviseSecondStep.Message}");
+        var simulatorKeys = new[] {
+            acceptStep.Events.Single().IdempotencyKey,
+            reviseFirstStep.Events.Single().IdempotencyKey,
+            reviseSecondStep.Events.Single().IdempotencyKey,
+        };
+        await Assert.That(simulatorKeys.SequenceEqual(reloadKeys, StringComparer.Ordinal)).IsTrue();
+    }
+}

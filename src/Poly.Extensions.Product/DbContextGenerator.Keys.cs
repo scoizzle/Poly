@@ -8,8 +8,8 @@ using Poly.Interpretation;
 namespace Poly.Extensions.Product;
 
 // DbContextGenerator (Keys) — the IStoragePort host half: Exists queries the mapped DbSet
-// directly; the database unique index is the authority for races. Record/Release are no-ops
-// because no in-memory reservation set exists.
+// directly; the database unique index is the authority for races. The context implements no
+// key-reservation methods; the in-memory key hooks are interface defaults it does not override.
 public sealed partial class DbContextGenerator {
     private string QualifiedEntityName(StorageEntity store) => $"{_domain.Name}.{store.Name}";
 
@@ -112,41 +112,5 @@ public sealed partial class DbContextGenerator {
                 new Member(new TypeReference("System.Convert"), "FromBase64String"), valueParam),
             _ => new Invoke(new Member(valueParam, "ToString")),
         };
-    }
-
-    private MethodDefinitionNode TryReserveMethod() {
-        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
-        var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
-        var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
-        return new MethodDefinitionNode(
-            "TryReserve",
-            TypeReference.To(typeof(bool)),
-            Parameters: [entityParam, propertyParam, valueParam],
-            Body: new Block([
-                new Return(new Poly.AbstractSyntax.Nodes.Not(
-                    new Invoke(new Member(new ThisReference(), "Exists"), entityParam, propertyParam, valueParam))),
-            ]));
-    }
-
-    private MethodDefinitionNode RecordMethod() {
-        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
-        var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
-        var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
-        return new MethodDefinitionNode(
-            "Record",
-            new TypeReference("void"),
-            Parameters: [entityParam, propertyParam, valueParam],
-            Body: new Block([]));
-    }
-
-    private MethodDefinitionNode ReleaseMethod() {
-        var entityParam = new Parameter("entity", TypeReference.To(typeof(string)));
-        var propertyParam = new Parameter("property", TypeReference.To(typeof(string)));
-        var valueParam = new Parameter("value", TypeReference.To(typeof(string)));
-        return new MethodDefinitionNode(
-            "Release",
-            new TypeReference("void"),
-            Parameters: [entityParam, propertyParam, valueParam],
-            Body: new Block([]));
     }
 }

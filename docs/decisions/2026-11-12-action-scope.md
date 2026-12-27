@@ -2,6 +2,11 @@
 
 ## Status
 
+**Superseded by [#1609](https://github.com/scoizzle/Poly/issues/1609)** — the simpler EF Core
+generated C# runtime removes `ActionScope`, `IActionScoped`, the snapshot surface and the
+emitted storage-port reservation hooks from the generated runtime contract; the interpreter
+keeps its own in-memory transaction rollback internally.
+
 **Accepted** — slice R-08 of epic [#677](https://github.com/scoizzle/Poly/issues/677), theme R
 ([#682](https://github.com/scoizzle/Poly/issues/682)), plan lock 2026-11-12
 ([comment 6823125842](https://github.com/scoizzle/Poly/issues/682#issuecomment-6823125842)).

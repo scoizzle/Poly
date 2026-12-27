@@ -388,9 +388,8 @@ public abstract class ParitySide(
 
 /// <summary>
 /// One analyzed, lowered and printed module per DSL text and session seed, with one Roslyn compilation per printed
-/// text. A printed module keeps only <c>static const</c> enum fields, every run creates fresh instances, the storage
-/// port is passed per side, and <c>ActionScope</c> state is async-local, so the loaded assembly can be shared;
-/// nothing here unloads it.
+/// text. A printed module keeps only <c>static const</c> enum fields, every run creates fresh instances, and the
+/// storage port is passed per side, so the loaded assembly can be shared; nothing here unloads it.
 /// </summary>
 static class PrintedModule {
     sealed class CompiledText {

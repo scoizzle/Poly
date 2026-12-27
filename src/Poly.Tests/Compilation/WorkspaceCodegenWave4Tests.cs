@@ -417,11 +417,11 @@ public sealed class WorkspaceCodegenWave4Tests {
         var item = files["Mint/Item.cs"];
         await Assert.That(item).DoesNotContain("ExistsWithId");
         await Assert.That(item).DoesNotContain("db.Exists(");
-        await Assert.That(item).Contains("db.Record(");
+        await Assert.That(item).Contains("db.TrackKey(");
         var token = files["Mint/Token.cs"];
         await Assert.That(token).DoesNotContain("ExistsWithId");
         await Assert.That(token).DoesNotContain("db.Exists(");
-        await Assert.That(token).Contains("db.Record(");
+        await Assert.That(token).Contains("db.TrackKey(");
     }
 
     [Test]

@@ -93,7 +93,7 @@ public sealed class NameScopeTests {
     [Arguments("__Go: action { assign Z to \"a\" }\n  Z: Text", "__Go")]
     [Arguments("__p: policy { Z is \"a\" }\n  Z: Text", "__p")]
     [Arguments("__owner: Other", "__owner")]
-    public async Task MemberWithActionScopePrefix_IsReserved(string member, string name) {
+    public async Task MemberWithGeneratedMemberPrefix_IsReserved(string member, string name) {
         var analysis = Analyze($$"""
             domain Scope
             Other: entity {
@@ -110,7 +110,7 @@ public sealed class NameScopeTests {
     }
 
     [Test]
-    public async Task ActionParameterWithActionScopePrefix_IsReserved() {
+    public async Task ActionParameterWithGeneratedMemberPrefix_IsReserved() {
         var analysis = Analyze("""
             domain Scope
             A: entity {
@@ -156,7 +156,7 @@ public sealed class NameScopeTests {
             emitted.AddRange(typeDef.Properties?.Select(p => p.Name) ?? []);
             emitted.AddRange(typeDef.Methods?.Select(m => m.Name) ?? []);
             emitted.AddRange(typeDef.Fields?.Select(f => f.Name) ?? []);
-            var scopeNames = emitted.Where(ReservedNames.IsActionScopeName).Order(StringComparer.Ordinal);
+            var scopeNames = emitted.Where(ReservedNames.IsGeneratedMemberName).Order(StringComparer.Ordinal);
             var entity = domain.Types.OfType<Entity>().First(e => e.Name == typeDef.Name);
             // Plain POCO entities emit no generated `__` members: actions, Create and Create{Nav} are direct methods.
             await Assert.That(string.Join(",", scopeNames)).IsEqualTo("");

@@ -208,9 +208,4 @@ internal class LibraryDbContext : DbContext, IStoragePort
         }
         throw new ArgumentException("Unknown entity '" + entity + "'.", "entity");
     }
-    public bool TryReserve(string entity, string property, string value) => !this.Exists(entity, property, value);
-    public void Record(string entity, string property, string value)
-    { }
-    public void Release(string entity, string property, string value)
-    { }
 }

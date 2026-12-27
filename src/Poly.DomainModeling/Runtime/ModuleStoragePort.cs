@@ -73,6 +73,15 @@ internal sealed class ModuleStoragePort : IPort {
             return _keys.HoldsKey(entity, property, value);
     }
 
+    /// <summary>Host-dispatch entry for the generated module's <c>IStoragePort.TrackKey</c>.</summary>
+    public bool TrackKey(string entity, string property, string value) {
+        Record(entity, property, value);
+        return true;
+    }
+
+    /// <summary>Host-dispatch entry for the generated module's <c>IStoragePort.UntrackKey</c>.</summary>
+    public void UntrackKey(string entity, string property, string value) => Release(entity, property, value);
+
     public bool TryReserve(string entity, string property, string value) {
         ThrowIfNull(entity, property, value);
         lock (_gate) {
@@ -165,10 +174,10 @@ internal sealed class VmInMemoryStoragePort : IPort {
         RunBool(ref _exists, "Exists", entity, property, value);
 
     public bool TryReserve(string entity, string property, string value) =>
-        RunBool(ref _tryReserve, "TryReserve", entity, property, value);
+        RunBool(ref _tryReserve, "TrackKey", entity, property, value);
 
     public void Release(string entity, string property, string value) =>
-        RunVoid(ref _release, "Release", entity, property, value);
+        RunVoid(ref _release, "UntrackKey", entity, property, value);
 
     private bool RunBool(ref VmProgram? program, string method, string entity, string property, string value) {
         var compiled = ProgramFor(ref program, method, returnsBool: true);

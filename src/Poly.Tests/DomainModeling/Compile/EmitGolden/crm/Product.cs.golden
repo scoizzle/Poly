@@ -52,7 +52,7 @@ internal class Product
             return DomainResult<Product>.Failure(DomainFailure.Unique("Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Product.Sku"));
         }
         var __created = new Product(__sku, __name, __listPrice);
-        db.Record("Crm.Product", "Sku", __sku);
+        db.TrackKey("Crm.Product", "Sku", __sku);
         return DomainResult<Product>.Success(__created);
     }
     public static bool ExistsWithSku(IStoragePort db, string sku) => db.Exists("Crm.Product", "Sku", sku);

@@ -87,12 +87,6 @@ public sealed partial class EffectLoweringPass {
             assignment = new IfStatement(presence.Guard, new Block([assignment]), new Block([absent]));
         }
 
-        if (assignProp is not null) {
-            var ownerVersions = ConcurrencyDependencyFacts.For(_domain)
-                .ChildMutationVersionStatements(_entity, assignProp.Name);
-            if (ownerVersions.Count > 0)
-                assignment = new Block([.. ownerVersions, assignment]);
-        }
         return LoweredExpression.Before([target, value], assignment);
     }
     /// <summary>

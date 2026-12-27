@@ -75,7 +75,7 @@ internal class Contact
         }
         var __created = new Contact(__name, __email, __account);
         account.AttachContacts(__created);
-        db.Record("Crm.Contact", "Email", __email);
+        db.TrackKey("Crm.Contact", "Email", __email);
         return DomainResult<Contact>.Success(__created);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Contact", "Email", email);

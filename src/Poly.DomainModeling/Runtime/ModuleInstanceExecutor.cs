@@ -168,7 +168,7 @@ public sealed partial class ModuleInstanceExecutor {
     private static (IReadOnlyList<ITypeSource> Sources, AstTypeRegistry Declarations) BuildTypes(
         IReadOnlyList<TypeDefinitionNode> module, ITypeSystem typeSystem) {
         // The module and the single-source support scaffold are one compilation unit with the
-        // Poly.Runtime using, so a module's short DomainResult/DomainFailure/IActionScoped names
+        // Poly.Runtime using, so a module's short DomainResult/DomainFailure/IStoragePort names
         // bind the support nodes.
         var unit = new CompilationUnitNode(
             ["Poly.Runtime"], null, [.. module, .. RuntimeSupport.Types], null);
@@ -206,6 +206,18 @@ public sealed partial class ModuleInstanceExecutor {
             }
         }
         return type with { Methods = methods };
+    }
+
+    /// <summary>The executor's journaled session storage port.</summary>
+    internal ModuleStoragePort Port => _port;
+
+    /// <summary>A supplied storage-port argument is honoured only when this host can dispatch
+    /// it: the executor's own <see cref="IPort"/>, or a Syntax bag tagged as implementing
+    /// <c>Poly.Runtime.IStoragePort</c>. Anything else falls back to the session port.</summary>
+    private bool IsRecognizedStoragePort(object? value) {
+        if (value is IPort)
+            return true;
+        return value is IDictionary<string, object?> bag && SyntaxBagTypes.IsStoragePort(bag);
     }
 
     /// <summary>

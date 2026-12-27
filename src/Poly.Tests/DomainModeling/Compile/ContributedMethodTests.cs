@@ -450,8 +450,9 @@ public class ContributedMethodTests {
         await Assert.That(exists.Body).IsNotNull();
         await Assert.That(Invokes(exists.Body!).Any(i =>
             i.Delegate is Member { MemberName: "Any" })).IsTrue();
-        var record = context.FindMethod("Record")!;
-        await Assert.That(Invokes(record.Body!)).IsEmpty();
+        await Assert.That(context.FindMethod("Record")).IsNull();
+        await Assert.That(context.FindMethod("Release")).IsNull();
+        await Assert.That(context.FindMethod("TryReserve")).IsNull();
 
         var source = new Poly.Extensions.CSharp.CSharpWriter().Write(unit);
         CompileGenerated(source + "\npublic class Widget { public int Id { get; set; } public string Code { get; set; } = \"\"; }\n");
@@ -486,7 +487,7 @@ public class ContributedMethodTests {
 
         var body = Method(module, "Widget", "Create");
         var newAt = TopIndex(body, n => n is New);
-        var recordAt = TopIndex(body, n => n is Invoke i && i.Delegate is Member { MemberName: "Record" });
+        var recordAt = TopIndex(body, n => n is Invoke i && i.Delegate is Member { MemberName: "TrackKey" });
         await Assert.That(recordAt).IsGreaterThan(newAt);
 
         var createWidgets = Method(module, "Lot", "CreateWidgets");

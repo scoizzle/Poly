@@ -174,9 +174,9 @@ public sealed record DomainResult<T> : IDomainResult
 public interface IStoragePort
 {
     public bool Exists(string entity, string property, string value);
-    public bool TryReserve(string entity, string property, string value);
-    public void Release(string entity, string property, string value);
-    public void Record(string entity, string property, string value);
+    public bool TrackKey(string entity, string property, string value) => true;
+    public void UntrackKey(string entity, string property, string value)
+    { }
 }
 
 public static class KeyCodec
@@ -242,25 +242,18 @@ public sealed class InMemoryStoragePort : IStoragePort
             return this._keys.Contains(InMemoryStoragePort.Key(entity, property, value));
         }
     }
-    public bool TryReserve(string entity, string property, string value)
+    public bool TrackKey(string entity, string property, string value)
     {
         lock (this._gate)
         {
             return this._keys.Add(InMemoryStoragePort.Key(entity, property, value));
         }
     }
-    public void Release(string entity, string property, string value)
+    public void UntrackKey(string entity, string property, string value)
     {
         lock (this._gate)
         {
             this._keys.Remove(InMemoryStoragePort.Key(entity, property, value));
-        }
-    }
-    public void Record(string entity, string property, string value)
-    {
-        lock (this._gate)
-        {
-            this._keys.Add(InMemoryStoragePort.Key(entity, property, value));
         }
     }
     private static string Key(string entity, string property, string value)

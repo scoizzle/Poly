@@ -5276,3 +5276,6 @@ override sealed Poly.DomainModeling.Ontology.MemberAccess.MapChildren(System.Fun
 static Poly.DomainModeling.Ontology.MemberAccess.operator !=(Poly.DomainModeling.Ontology.MemberAccess? left, Poly.DomainModeling.Ontology.MemberAccess? right) -> bool
 static Poly.DomainModeling.Ontology.MemberAccess.operator ==(Poly.DomainModeling.Ontology.MemberAccess? left, Poly.DomainModeling.Ontology.MemberAccess? right) -> bool
 virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.MemberAccess(Poly.DomainModeling.Ontology.MemberAccess! e) -> TResult
+Poly.DomainModeling.Lowering.ContractEventVersionNames
+static Poly.DomainModeling.Lowering.ContractEventVersionNames.ColumnName(System.Collections.Generic.IEnumerable<string!>! takenColumns) -> string!
+static Poly.DomainModeling.Lowering.ContractEventVersionNames.FieldName(Poly.DomainModeling.Ontology.Entity! entity) -> string!

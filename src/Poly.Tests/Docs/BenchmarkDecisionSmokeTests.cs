@@ -75,6 +75,17 @@ public sealed class BenchmarkDecisionSmokeTests {
         }
     }
 
+    [Test]
+    public async Task HandlerReadPlanBenchmark_RunsOneIteration() {
+        var benchmark = new HandlerReadPlanBenchmark();
+        benchmark.Setup();
+        await Assert.That(benchmark.HandlersAndQueries_Produce()).IsGreaterThan(0)
+            .Because("the produce path emits the handler/query files and DbContext");
+        var host = benchmark.ReadPlan_GenerateHost();
+        await Assert.That(host).Contains("OrderActions");
+        await Assert.That(host).Contains("OrderQueries");
+    }
+
     /// <summary>
     /// C5: a case whose action or entity the module does not declare throws at factory time, naming
     /// both, instead of measuring a <see cref="InvokeShape.ReturnedFailure"/>.

@@ -1,5 +1,8 @@
 using System.Reflection;
 
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+
 using Poly.Compilation;
 using Poly.Tests.TestHelpers;
 
@@ -297,7 +300,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         await Assert.That((bool)exists.Invoke(model.Db, ["Simpler.Profile", "Id", "prof_missing"])!).IsFalse();
 
         var context = Sources.Value["SimplerDbContext.cs"];
-        var method = MethodSource(context, "public bool Exists(", "public bool TryReserve(");
+        var method = MethodSource(context, "public bool Exists(", "\n    }\n}");
         await Assert.That(method).Contains("this.Profiles.Any(e => e.Id == value)");
         await Assert.That(method).DoesNotContain("ChangeTracker");
         await Assert.That(method).DoesNotContain(".Entries(");
@@ -450,6 +453,178 @@ public sealed class HandlerRuntimeIntegrationTests {
         await Assert.That(hasOverdue).Contains("SelectMany");
         await Assert.That(hasOverdue).DoesNotContain("SingleOrDefaultAsync");
         await Assert.That(hasOverdue).DoesNotContain(".Include(x => x.Loans)");
+    }
+
+
+    private const string ReadPlanFixture = """
+        domain ReadPlan
+        uses sqlite
+
+        Entitlement: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          Active: Boolean default(true)
+        }
+        Precondition: entity {
+          blocked: Boolean default(false)
+          profile: Profile
+        }
+        Note: entity {
+          flagged: Boolean default(false)
+          profile: Profile
+        }
+        Profile: entity key(Id) {
+          Id: Text unique prefixed("prof_")
+          status: Text default("new")
+          touched: Number default(0)
+          entitlement: Entitlement
+          preconditions: many Precondition
+          notes: many Note
+          CheckPreconditions: policy { none preconditions where blocked == true }
+          CheckNotes: policy { none notes where flagged == true }
+          AddPrecondition: action (flag: Boolean) {
+            create in preconditions { blocked: flag }
+          }
+          AddNote: action (flag: Boolean) {
+            create in notes { flagged: flag }
+          }
+          Touch: action require entitlement Active {
+            assign touched to touched + 1
+          }
+          Evaluate: action require CheckPreconditions {
+            if (CheckNotes) {
+              invoke Touch
+              assign status to "ok"
+            } else {
+              assign status to "flagged"
+            }
+          }
+        }
+        """;
+
+    [Test]
+    public async Task PerActionReadPlan_LoadsConditionalPoliciesSplitQueriesAndInvokedActionReference() {
+        using var model = EfModel.Create(ReadPlanFixture, "ReadPlanScope").EnsureSchema();
+        var entitlement = GeneratedEntity.Create(model, "Entitlement");
+        var profile = GeneratedEntity.Create(model, "Profile", ("entitlement", entitlement));
+        var cleanId = Text(profile, "Id")!;
+        var flaggedEntitlement = GeneratedEntity.Create(model, "Entitlement");
+        var flaggedProfile = GeneratedEntity.Create(model, "Profile", ("entitlement", flaggedEntitlement));
+        var flaggedId = Text(flaggedProfile, "Id")!;
+        var blockedEntitlement = GeneratedEntity.Create(model, "Entitlement");
+        var blockedProfile = GeneratedEntity.Create(model, "Profile", ("entitlement", blockedEntitlement));
+        var blockedId = Text(blockedProfile, "Id")!;
+        model.Db.AddRange(entitlement, profile, flaggedEntitlement, flaggedProfile, blockedEntitlement, blockedProfile);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "ProfileActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddPreconditionAsync", cleanId, false))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddNoteAsync", cleanId, false))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddPreconditionAsync", flaggedId, false))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddNoteAsync", flaggedId, true))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddPreconditionAsync", blockedId, true))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddNoteAsync", blockedId, true))).IsTrue();
+        }
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "ProfileActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "EvaluateAsync", cleanId))).IsTrue();
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "ProfileActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "EvaluateAsync", flaggedId))).IsTrue();
+        }
+        object? blockedResult;
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "ProfileActions");
+            blockedResult = await InvokeHandler(actions, "EvaluateAsync", blockedId);
+        }
+
+        // Each load is proven by behavior after the reload: a missing Preconditions include would
+        // let Evaluate pass its require and mark the blocked profile ok, and a missing Notes
+        // include would take the un-flagged branch instead of the recorded flagged branch.
+        using (var verify = model.NewContext()) {
+            var reloadedClean = GeneratedEntity.Find(model, verify, "Profile", 1);
+            var reloadedFlagged = GeneratedEntity.Find(model, verify, "Profile", 2);
+            var reloadedBlocked = GeneratedEntity.Find(model, verify, "Profile", 3);
+            await Assert.That(Text(reloadedClean, "status")).IsEqualTo("ok");
+            await Assert.That(Convert.ToInt64(GeneratedEntity.Property(reloadedClean, "touched"))).IsEqualTo(1L);
+            await Assert.That(Text(reloadedFlagged, "status")).IsEqualTo("flagged");
+            await Assert.That(Convert.ToInt64(GeneratedEntity.Property(reloadedFlagged, "touched"))).IsEqualTo(0L);
+            await Assert.That(Text(reloadedBlocked, "status")).IsEqualTo("new");
+        }
+        await Assert.That(Succeeded(blockedResult)).IsFalse();
+        await Assert.That(FailureKindOf(blockedResult!)).IsEqualTo("Policy");
+
+        var handlers = SourcesFor(ReadPlanFixture, "ReadPlanHandlers.cs");
+        var evaluate = MethodSource(handlers, "EvaluateAsync(string id", "\n    }\n");
+        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions)");
+        await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
+        await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
+        await Assert.That(evaluate).Contains(".AsSplitQuery()");
+        await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
+    }
+
+    private const string UniqueRaceFixture = """
+        domain Race
+        uses sqlite
+
+        Tag: entity key(Id) {
+          Id: Text unique prefixed("tag_")
+          Code: Text unique length(1, 20)
+        }
+        """;
+
+    private sealed class InsertCompetingRowOnSave(string sql) : SaveChangesInterceptor {
+        private bool _inserted;
+
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData,
+            InterceptionResult<int> result,
+            CancellationToken cancellationToken = default) {
+            if (!_inserted) {
+                _inserted = true;
+                var connection = eventData.Context!.Database.GetDbConnection();
+                await using var command = connection.CreateCommand();
+                command.CommandText = sql;
+                await command.ExecuteNonQueryAsync(cancellationToken);
+            }
+            return result;
+        }
+    }
+
+    private static DbContext NewContextWithInterceptor(EfModel model, IInterceptor interceptor) {
+        var contextType = model.Db.GetType();
+        var builderType = typeof(DbContextOptionsBuilder<>).MakeGenericType(contextType);
+        var builder = (DbContextOptionsBuilder)Activator.CreateInstance(builderType)!;
+        builder.UseSqlite(model.Connection);
+        builder.AddInterceptors(interceptor);
+        return (DbContext)Activator.CreateInstance(contextType, builder.Options)!;
+    }
+
+    [Test]
+    public async Task UniqueConstraintRace_DbIndexFailureAfterPreCheck_MapsToDomainFailureUnique() {
+        using var model = EfModel.Create(UniqueRaceFixture, "UniqueRace").EnsureSchema();
+        var interceptor = new InsertCompetingRowOnSave(
+            "INSERT INTO Tags (Id, code, Version) VALUES ('tag_other', 'dup', 0)");
+        using (var context = NewContextWithInterceptor(model, interceptor)) {
+            var actions = NewHandler(model, context, "TagActions");
+            var raced = await InvokeHandler(actions, "CreateAsync", "dup");
+            await Assert.That(Succeeded(raced)).IsFalse();
+            await Assert.That(FailureKindOf(raced)).IsEqualTo("Unique");
+            var error = raced.GetType().GetProperty("Error")!.GetValue(raced)!;
+            await Assert.That(error.GetType().GetProperty("ElementPath")!.GetValue(error)).IsEqualTo("Tag.Code");
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Tags WHERE code = 'dup'")).IsEqualTo("1");
+
+        using (var retry = model.NewContext()) {
+            var actions = NewHandler(model, retry, "TagActions");
+            var created = await InvokeHandler(actions, "CreateAsync", "fresh");
+            await Assert.That(Succeeded(created)).IsTrue();
+        }
+        await Assert.That(Scalar(model, "SELECT COUNT(*) FROM Tags")).IsEqualTo("2");
     }
 
     private static string SourcesFor(string poly, string fileName) {

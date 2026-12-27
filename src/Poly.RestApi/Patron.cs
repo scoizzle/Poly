@@ -268,7 +268,7 @@ internal class Patron
             return DomainResult<Patron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
         }
         var __created = new Patron(__name, __email, __memberSince, __status, __maxItems, __currentBorrowCount, __outstandingFines);
-        db.Record("Library.Patron", "Email", __email);
+        db.TrackKey("Library.Patron", "Email", __email);
         return DomainResult<Patron>.Success(__created);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Library.Patron", "Email", email);

@@ -628,7 +628,8 @@ public sealed partial class DomainModuleLowering {
     }
 
     /// <summary>A single create-in is post-mutation infallible only when the child factory validates before it
-    /// attaches into the owner's append-only collection, has no other fallible attach, and the owner has no
+    /// attaches into the owner's append-only collection, has no other fallible attach, has no initial-stage entry
+    /// effects (which run in the factory and can mutate the owner or peers before failing), and the owner has no
     /// subscription handler that runs after that attach.</summary>
     private static bool SingleCreateInIsPostMutationInfallible(
         Entity owner, CreateEntityInRelationshipEffect createIn, Domain domain, INodeMetadataProvider analysis) {
@@ -679,12 +680,13 @@ public sealed partial class DomainModuleLowering {
                 return false;
         }
         if (structure.HasStages && target.InitialStage is { } initialStage) {
-            // CreateNav notifies subscribers watching the initial stage and replays recorded entry
-            // transitions to any subscriber on this relationship; both can fail after the attach.
-            if (OwnerSubscribesToStage(owner, relationship.Name, initialStage.Name))
+            // Entry effects run in the child factory after construction and before the child is attached: they can
+            // invoke or create in the owner or peers and then fail, leaving mutations the enclosing action must undo.
+            if (initialStage.OnEntryEffects.Count > 0)
                 return false;
-            if (initialStage.OnEntryEffects.Count > 0
-                && OwnerSubscribesToRelationship(owner, relationship.Name))
+            // CreateNav notifies subscribers watching the initial stage after attaching the child; a handler
+            // failure is a post-mutation failure. Recorded entry transitions cannot exist without entry effects.
+            if (OwnerSubscribesToStage(owner, relationship.Name, initialStage.Name))
                 return false;
         }
         return true;
@@ -692,10 +694,6 @@ public sealed partial class DomainModuleLowering {
 
     private static IEnumerable<StageSubscription> OwnerSubscriptions(Entity owner) =>
         owner.Subscriptions.Concat(owner.Stages.SelectMany(stage => stage.Subscriptions));
-
-    private static bool OwnerSubscribesToRelationship(Entity owner, string relationshipName) =>
-        OwnerSubscriptions(owner).Any(subscription =>
-            string.Equals(subscription.RelationshipName, relationshipName, StringComparison.Ordinal));
 
     private static bool OwnerSubscribesToStage(Entity owner, string relationshipName, string stageName) =>
         OwnerSubscriptions(owner).Any(subscription =>

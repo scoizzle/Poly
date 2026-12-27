@@ -705,8 +705,15 @@ public sealed class WorkspaceCodegenWave5Tests {
         await Assert.That(log).DoesNotContain("Length(documentRef) >= 0");
         await Assert.That(log).Contains("private readonly List<Entry> _entries;");
         await Assert.That(log.Split("this._entries = new List<Entry>();").Length - 1).IsEqualTo(2);
-        await Assert.That(log).Contains("if (state.F0 == 0)");
-        await Assert.That(log).Contains("this._entries.Clear();");
+        await Assert.That(log).Contains("public DomainResult Record(string documentRef)");
+        var generated = log.ReplaceLineEndings("\n");
+        await Assert.That(generated).DoesNotContain("__BodyOf");
+        await Assert.That(generated).DoesNotContain("try\n");
+        await Assert.That(generated).DoesNotContain("finally");
+        await Assert.That(log).DoesNotContain("CaptureActionState");
+        await Assert.That(log).DoesNotContain("RestoreActionState");
+        await Assert.That(log).DoesNotContain("__succeeded");
+        await Assert.That(log).DoesNotContain("this._entries.Clear();");
         await Assert.That(log).DoesNotContain("while (this._entries.Count > 0)");
         await Assert.That(log).DoesNotContain("__state");
         await Assert.That(log).DoesNotContain("foreach (var __item");

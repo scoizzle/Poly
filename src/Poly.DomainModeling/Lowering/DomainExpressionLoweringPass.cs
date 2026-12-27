@@ -284,8 +284,13 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
         return targetEntity is not null;
     }
 
+    /// <summary>
+    /// The right operand of a path-prefix comparison resolves in the caller's scope when the caller
+    /// declares the name (caller preference), and in the related entity's scope only when it does not.
+    /// </summary>
     private bool RightResolvesInTargetScope(DomainExpression expr, Entity? targetEntity) {
         if (targetEntity is null) return false;
+        if (CallerScopeDeclares(expr)) return false;
         switch (expr) {
             case PropertyAccess pa:
                 if (_analysis.GetMetadata<PolicyReferenceMetadata>(pa) is not null)
@@ -306,6 +311,28 @@ public sealed partial class DomainExpressionLoweringPass : DomainExpressionDispa
                     string.Equals(n.Name, rn.RelationshipName, StringComparison.Ordinal));
             default:
                 return expr.Children.OfType<DomainExpression>().Any(child => RightResolvesInTargetScope(child, targetEntity));
+        }
+    }
+
+    /// <summary>True when the enclosing entity's scope (its members, policies, binders or action parameters) declares the name.</summary>
+    private bool CallerScopeDeclares(DomainExpression expr) {
+        var caller = EntityOf(_context.SourceEntityName);
+        switch (expr) {
+            case PropertyAccess pa:
+                if (_parameters.ContainsKey(pa.Name) || _actionParameterNames?.Contains(pa.Name) == true)
+                    return true;
+                return caller is not null
+                    && (caller.Properties.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal))
+                        || caller.Policies.Any(p => string.Equals(p.Name, pa.Name, StringComparison.Ordinal)));
+            case RelationshipNavigation rn:
+                if (PathMetadata(rn)?.ParameterName is not null)
+                    return true;
+                return _parameters.ContainsKey(rn.RelationshipName)
+                    || _actionParameterNames?.Contains(rn.RelationshipName) == true;
+            case Poly.DomainModeling.Ontology.Literal:
+                return false;
+            default:
+                return expr.Children.OfType<DomainExpression>().Any(CallerScopeDeclares);
         }
     }
 

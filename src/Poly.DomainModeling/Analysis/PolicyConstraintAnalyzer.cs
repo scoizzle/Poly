@@ -551,24 +551,51 @@ internal sealed class PolicyConstraintAnalyzer : INodeAnalyzer {
         Dictionary<string, Property>? parameterMap = null,
         bool inlineGuard = false) {
         if (lookup is null) return;
-        // The related entity's scope is searched first (`advisor where Age < mentor Age`);
-        // when it does not declare the referenced name, the enclosing scope resolves it
-        // (`document revision == baseRevision`).
+        var outerMap = BuildPropertyMap(outerScope);
+        // Caller preference: the enclosing scope resolves an unqualified name it declares
+        // (`document revision == baseRevision`, `entitlementRef tenant Id == Id`); a name only the
+        // related entity declares resolves in its scope (`document revision == Title`).
+        if (CallerDeclaresScope(
+                context, lookup, side, outerScope, outerMap, parameterMap)) {
+            ValidatePolicyPropertyReferences(
+                context, lookup, side, outerScope, outerMap, visited, parameterMap, inlineGuard);
+            return;
+        }
         if (ReferencesTargetScope(context, lookup, side, targetEntity, targetPropMap)) {
             ValidateRelatedPropertyAccess(
                 context, side, targetEntity, targetPropMap, targetEntity, visited, parameterMap, inlineGuard);
             return;
         }
-        var outerMap = BuildPropertyMap(outerScope);
         // `Status is Open`: a bare name that is not a property on the target entity and is
-        // a member of the target property's enum is a value, not a property read (it keeps
-        // precedence over an enclosing-scope property of the same name).
+        // a member of the target property's enum is a value, not a property read.
         if (side is PropertyAccess pa
             && !targetPropMap.ContainsKey(pa.Name)
             && IsEnumMemberReference(lookup, other, targetPropMap, parameterMap, pa.Name))
             return;
         ValidatePolicyPropertyReferences(
             context, lookup, side, outerScope, outerMap, visited, parameterMap, inlineGuard);
+    }
+
+    private static bool CallerDeclaresScope(
+        AnalysisContext context,
+        DomainTypeLookupMetadata lookup,
+        DomainExpression expr,
+        Entity outerScope,
+        Dictionary<string, Property> outerMap,
+        Dictionary<string, Property>? parameterMap) {
+        switch (expr) {
+            case PropertyAccess pa:
+                return parameterMap?.ContainsKey(pa.Name) == true
+                    || outerMap.ContainsKey(pa.Name)
+                    || HasEntityPolicy(outerScope, pa.Name);
+            case RelationshipNavigation rn:
+                return parameterMap?.ContainsKey(rn.RelationshipName) == true;
+            case Literal:
+                return false;
+            default:
+                return expr.Children.OfType<DomainExpression>()
+                    .Any(child => CallerDeclaresScope(context, lookup, child, outerScope, outerMap, parameterMap));
+        }
     }
 
     private static bool ReferencesTargetScope(

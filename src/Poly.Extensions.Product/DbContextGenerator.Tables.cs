@@ -183,14 +183,22 @@ public sealed partial class DbContextGenerator {
         // in StorageAnalyzer (every create site writes the scalar from the same navigation and no effect
         // changes either independently); an unproven navigation keeps EF's shadow FK.
         if (!nav.IsCollection && nav.ForeignKeyPropertyName is { } foreignKey && nav.PrincipalKeyPropertyName is { } principalKey) {
+            // A one-to-one pair is a ReferenceReferenceBuilder, whose HasForeignKey/HasPrincipalKey
+            // expression overloads take the dependent/principal type argument; the one-to-many and
+            // unidirectional ReferenceCollectionBuilder overloads infer it.
             var fkParam = new Parameter("e");
-            chain = new Invoke(
+            var fk = new Invoke(
                 new Member(chain, "HasForeignKey"),
                 new Lambda([fkParam], new Member(fkParam, foreignKey)));
+            if (!withMany)
+                fk = fk with { TypeArguments = [new TypeReference(entity.Name)] };
             var keyParam = new Parameter("e");
-            chain = new Invoke(
-                new Member(chain, "HasPrincipalKey"),
+            var key = new Invoke(
+                new Member(fk, "HasPrincipalKey"),
                 new Lambda([keyParam], new Member(keyParam, principalKey)));
+            if (!withMany)
+                key = key with { TypeArguments = [new TypeReference(nav.TargetEntityName)] };
+            chain = key;
         }
         // A one-to-one pair names its dependent end; EF cannot pick one (the model does not build without it).
         else if (!nav.IsCollection && nav.InversePropertyName is not null && !nav.InverseIsCollection) {

@@ -3,16 +3,19 @@
 #nullable enable
 
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Poly.Runtime;
 
 namespace Library;
 
 internal class LibraryDbContext : DbContext, IStoragePort
 {
+    private readonly Dictionary<IEntityType, IProperty?> _versionProperties = new Dictionary<IEntityType, IProperty?>();
     public LibraryDbContext(DbContextOptions<LibraryDbContext> options) : base(options) { }
     public DbSet<Book> Books
     {
@@ -106,19 +109,37 @@ internal class LibraryDbContext : DbContext, IStoragePort
         modelBuilder.Entity<Loan>().HasOne(e => e.Borrower).WithMany(i => i.Loans).IsRequired().OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Fine>().HasOne(e => e.Patron).WithMany(i => i.Fines).IsRequired().OnDelete(DeleteBehavior.Restrict);
     }
-    public void BumpVersions(object? entity = null)
+    private bool BeforeSave()
     {
-        if (this.ChangeTracker.AutoDetectChangesEnabled)
+        var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
+        this.ChangeTracker.AutoDetectChangesEnabled = false;
+        if (autoDetect)
         {
             this.ChangeTracker.DetectChanges();
         }
+        this.BumpVersions();
+        return autoDetect;
+    }
+    private IProperty? VersionProperty(IEntityType entityType)
+    {
+        if (this._versionProperties.ContainsKey(entityType))
+        {
+            return this._versionProperties[entityType];
+        }
+        var versionProperty = entityType.FindProperty("Version");
+        this._versionProperties[entityType] = versionProperty;
+        return versionProperty;
+    }
+    private void BumpVersions()
+    {
         foreach (var entry in this.ChangeTracker.Entries())
         {
-            if (entry.Metadata.FindProperty("Version") == null)
+            if (entry.State != EntityState.Modified)
             {
                 continue;
             }
-            if (entry.State == EntityState.Modified || (entry.Entity == entity && entry.State == EntityState.Unchanged))
+            var versionProperty = this.VersionProperty(entry.Metadata);
+            if (versionProperty != null)
             {
                 entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
             }
@@ -126,19 +147,10 @@ internal class LibraryDbContext : DbContext, IStoragePort
     }
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
-        var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
-        this.ChangeTracker.AutoDetectChangesEnabled = false;
+        var autoDetect = this.BeforeSave();
         try
         {
-            if (autoDetect)
-            {
-                this.ChangeTracker.DetectChanges();
-            }
-            this.BumpVersions();
-            {
-                var saved = base.SaveChanges(acceptAllChangesOnSuccess);
-                return saved;
-            }
+            return base.SaveChanges(acceptAllChangesOnSuccess);
         }
         finally
         {
@@ -147,19 +159,10 @@ internal class LibraryDbContext : DbContext, IStoragePort
     }
     public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
-        var autoDetect = this.ChangeTracker.AutoDetectChangesEnabled;
-        this.ChangeTracker.AutoDetectChangesEnabled = false;
+        var autoDetect = this.BeforeSave();
         try
         {
-            if (autoDetect)
-            {
-                this.ChangeTracker.DetectChanges();
-            }
-            this.BumpVersions();
-            {
-                var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
-                return saved;
-            }
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
         }
         finally
         {

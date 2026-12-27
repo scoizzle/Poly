@@ -8,7 +8,8 @@ namespace Poly.IntegrationTests.DomainModeling;
 /// <summary>
 /// #1609 Slice 1: generated handlers own one standard EF Core unit of work. A failed action returns a
 /// failure before SaveChanges; the request discards its scoped DbContext and a fresh context sees no
-/// half-written state. Successful actions save once; cross-domain handlers share that transaction.
+/// half-written state, even when the pure entity action mutated state before failing. Successful
+/// actions save once and leave the context clean.
 /// </summary>
 public sealed class HandlerUnitOfWorkIntegrationTests {
     private const string Fixture = """
@@ -23,6 +24,15 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
           Apply: action (text: Text) require Gate {
             assign Title to text
             assign Rev to Rev + 1
+          }
+        }
+        Half: entity key(Id) {
+          Id: Text unique prefixed("half_")
+          Title: Text default("original")
+          Count: Number range(0, 1) default(0)
+          MutateThenFail: action (text: Text, next: Number) {
+            assign Title to text
+            assign Count to next
           }
         }
         """;
@@ -100,4 +110,28 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
         await Assert.That(Text(persisted, "Title")).IsEqualTo("v2");
         await Assert.That(Convert.ToInt64(GeneratedEntity.Property(persisted, "Rev"))).IsEqualTo(1L);
     }
+    [Test]
+    public async Task Handler_MidActionFailureAfterMutation_DiscardsPendingChangeWithScopedContext() {
+        using var model = EfModel.Create(Fixture, "AtomicHandlerMidAction").EnsureSchema();
+        var half = GeneratedEntity.Create(model, "Half");
+        var id = Text(half, "Id")!;
+        model.Db.Add(half);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "HalfActions");
+            var failed = await InvokeHandler(actions, "MutateThenFailAsync", id, "changed", 5L);
+            await Assert.That(Succeeded(failed)).IsFalse();
+            var tracked = context.ChangeTracker.Entries().Single(entry => entry.Entity.GetType().Name == "Half");
+            await Assert.That(Text(tracked.Entity, "Title")).IsEqualTo("changed");
+            await Assert.That(tracked.State.ToString()).IsNotEqualTo("Unchanged");
+        }
+
+        using var verify = model.NewContext();
+        var persisted = GeneratedEntity.Find(model, verify, "Half", 1);
+        await Assert.That(Text(persisted, "Title")).IsEqualTo("original");
+        await Assert.That(Convert.ToInt64(GeneratedEntity.Property(persisted, "Count"))).IsEqualTo(0L);
+    }
+
 }

@@ -736,13 +736,14 @@ public class DbContextGeneratorTests {
         var rendered = new CSharpWriter().Write(unit);
 
         await Assert.That(rendered).Contains("""b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);""");
-        await Assert.That(rendered).Contains("public void BumpVersions(object? entity = null)");
+        await Assert.That(rendered).Contains("private void BumpVersions()");
+        await Assert.That(rendered).Contains("private IProperty? VersionProperty(IEntityType entityType)");
         await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue""");
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
     }
 
     /// <summary>#1542: the save overrides bump every modified row from <c>OriginalValue + 1</c> through one shared
-    /// helper, so a repeated bump/save in one context is idempotent; <c>BumpVersions</c> stays the route-entity door.</summary>
+    /// helper and one cached <c>IProperty</c> per <c>IEntityType</c>; the handler marks the route entity Modified.</summary>
     [Test]
     public async Task ConcurrencyToken_SaveOverridesBumpModifiedRowsThroughOneSharedHelper() {
         var domain = ParseDomain("""
@@ -753,11 +754,13 @@ public class DbContextGeneratorTests {
 
         await Assert.That(rendered).Contains("public override int SaveChanges(bool acceptAllChangesOnSuccess)");
         await Assert.That(rendered).Contains("public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)");
-        await Assert.That(rendered).Contains("var saved = base.SaveChanges(acceptAllChangesOnSuccess);");
-        await Assert.That(rendered).Contains("var saved = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);");
-        await Assert.That(rendered).Contains("public void BumpVersions(object? entity = null)");
+        await Assert.That(rendered).Contains("return base.SaveChanges(acceptAllChangesOnSuccess);");
+        await Assert.That(rendered).Contains("return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);");
+        await Assert.That(rendered).Contains("private void BumpVersions()");
         await Assert.That(rendered).DoesNotContain("BumpVersionsCore");
         await Assert.That(rendered).Contains("this.BumpVersions();");
+        await Assert.That(rendered).Contains("private readonly Dictionary<IEntityType, IProperty?> _versionProperties");
+        await Assert.That(rendered).Contains("this._versionProperties.ContainsKey(entityType)");
         await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;""");
         await Assert.That(rendered.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");

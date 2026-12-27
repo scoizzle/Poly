@@ -2,21 +2,135 @@
 
 #nullable enable
 
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Poly.Runtime;
 
 namespace Library;
 
+internal sealed class BookActions
+{
+    private readonly LibraryDbContext _db;
+
+    public BookActions(LibraryDbContext db)
+    {
+        _db = db;
+    }
+
+    public async Task<DomainResult<Book>> CreateAsync(string title, string author, string isbn, long pages, Genre genre, CancellationToken ct = default)
+    {
+        var result = Book.Create(title!, author!, isbn!, pages, genre, _db);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Books.Add(result.Value);
+        var failure = await SaveAsync("Book", result.Value.ISBN, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<Book>.Failure(failure));
+    }
+
+    private static DomainFailure? UniqueFailure(DbUpdateException ex)
+    {
+        if (!IsUniqueViolation(ex))
+        {
+            return null;
+        }
+        var inner = ex.InnerException;
+        var message = inner!.Message;
+        if (message.Contains("Books.isbn", System.StringComparison.OrdinalIgnoreCase) || (message.Contains("IX_Books_isbn", System.StringComparison.OrdinalIgnoreCase) || message.Contains("Books.ISBN", System.StringComparison.OrdinalIgnoreCase)))
+        {
+            return DomainFailure.Unique("Unique constraint violated: 'ISBN' value is already used on another 'Book'.", "Book.ISBN");
+        }
+        return null;
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException ex)
+    {
+        var inner = ex.InnerException;
+        if (inner == null)
+        {
+            return false;
+        }
+        var type = inner.GetType();
+        var name = type.Name;
+        if (name == "SqliteException")
+        {
+            var property = type.GetProperty("SqliteExtendedErrorCode");
+            if (property != null)
+            {
+                var code = property.GetValue(inner);
+                if (code != null && (System.Convert.ToInt32(code) == 2067 || System.Convert.ToInt32(code) == 1555))
+                {
+                    return true;
+                }
+            }
+        }
+        if (name == "SqlException")
+        {
+            var property = type.GetProperty("Number");
+            if (property != null)
+            {
+                var number = property.GetValue(inner);
+                if (number != null && (System.Convert.ToInt32(number) == 2601 || System.Convert.ToInt32(number) == 2627))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+        }
+        catch (DbUpdateException ex)
+        {
+            var failure = UniqueFailure(ex);
+            if (failure != null)
+            {
+                return failure;
+            }
+            throw;
+        }
+    }
+}
+
 internal sealed class PatronActions
 {
     private readonly LibraryDbContext _db;
+
     public PatronActions(LibraryDbContext db)
     {
-        this._db = db;
+        _db = db;
     }
-    public async System.Threading.Tasks.Task<DomainResult<Loan>> CheckOutAsync(string email, Book book, System.Threading.CancellationToken ct = default)
+
+    public async Task<DomainResult<Patron>> CreateAsync(string name, string email, long maxItems, DateOnly? memberSince, PatronStatus? status, long? currentBorrowCount, long? outstandingFines, CancellationToken ct = default)
     {
-        var entity = await this._db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var result = Patron.Create(name!, email!, maxItems, _db, memberSince, status, currentBorrowCount, outstandingFines);
+        if (!result.IsSuccess)
+        {
+            return result;
+        }
+        _db.Patrons.Add(result.Value);
+        var failure = await SaveAsync("Patron", result.Value.Email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<Patron>.Failure(failure));
+    }
+
+    public async Task<DomainResult<Loan>> CheckOutAsync(string email, Book book, CancellationToken ct = default)
+    {
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult<Loan>.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
@@ -26,28 +140,14 @@ internal sealed class PatronActions
         {
             return result;
         }
-        this._db.BumpVersions(entity);
-        try
-        {
-            await this._db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainResult<Loan>.Failure(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
-        }
-        catch (DbUpdateException)
-        {
-            if (await this._db.Patrons.AnyAsync(row => row.Email == entity.Email, ct).ConfigureAwait(false))
-            {
-                return DomainResult<Loan>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
-            }
-            throw;
-        }
-        return result;
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await SaveAsync("Patron", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<Loan>.Failure(failure));
     }
-    public async System.Threading.Tasks.Task<DomainResult> SuspendAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<DomainResult> SuspendAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
@@ -57,28 +157,14 @@ internal sealed class PatronActions
         {
             return result;
         }
-        this._db.BumpVersions(entity);
-        try
-        {
-            await this._db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainResult.Failure(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
-        }
-        catch (DbUpdateException)
-        {
-            if (await this._db.Patrons.AnyAsync(row => row.Email == entity.Email, ct).ConfigureAwait(false))
-            {
-                return DomainResult.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
-            }
-            throw;
-        }
-        return result;
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await SaveAsync("Patron", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
     }
-    public async System.Threading.Tasks.Task<DomainResult> CloseAccountAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<DomainResult> CloseAccountAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
@@ -88,28 +174,14 @@ internal sealed class PatronActions
         {
             return result;
         }
-        this._db.BumpVersions(entity);
-        try
-        {
-            await this._db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainResult.Failure(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
-        }
-        catch (DbUpdateException)
-        {
-            if (await this._db.Patrons.AnyAsync(row => row.Email == entity.Email, ct).ConfigureAwait(false))
-            {
-                return DomainResult.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
-            }
-            throw;
-        }
-        return result;
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await SaveAsync("Patron", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
     }
-    public async System.Threading.Tasks.Task<DomainResult> ReinstateAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<DomainResult> ReinstateAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.Patrons.Include(x => x.Loans).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.Include(x => x.Loans).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Patron not found.", "Patron.email"));
@@ -119,73 +191,137 @@ internal sealed class PatronActions
         {
             return result;
         }
-        this._db.BumpVersions(entity);
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await SaveAsync("Patron", email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    private static DomainFailure? UniqueFailure(DbUpdateException ex)
+    {
+        if (!IsUniqueViolation(ex))
+        {
+            return null;
+        }
+        var inner = ex.InnerException;
+        var message = inner!.Message;
+        if (message.Contains("Patrons.email", System.StringComparison.OrdinalIgnoreCase) || (message.Contains("IX_Patrons_email", System.StringComparison.OrdinalIgnoreCase) || message.Contains("Patrons.Email", System.StringComparison.OrdinalIgnoreCase)))
+        {
+            return DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email");
+        }
+        return null;
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException ex)
+    {
+        var inner = ex.InnerException;
+        if (inner == null)
+        {
+            return false;
+        }
+        var type = inner.GetType();
+        var name = type.Name;
+        if (name == "SqliteException")
+        {
+            var property = type.GetProperty("SqliteExtendedErrorCode");
+            if (property != null)
+            {
+                var code = property.GetValue(inner);
+                if (code != null && (System.Convert.ToInt32(code) == 2067 || System.Convert.ToInt32(code) == 1555))
+                {
+                    return true;
+                }
+            }
+        }
+        if (name == "SqlException")
+        {
+            var property = type.GetProperty("Number");
+            if (property != null)
+            {
+                var number = property.GetValue(inner);
+                if (number != null && (System.Convert.ToInt32(number) == 2601 || System.Convert.ToInt32(number) == 2627))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
+    {
         try
         {
-            await this._db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return null;
         }
         catch (DbUpdateConcurrencyException)
         {
-            return DomainResult.Failure(DomainFailure.Conflict($"Concurrency conflict on 'Patron' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
+            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex)
         {
-            if (await this._db.Patrons.AnyAsync(row => row.Email == entity.Email, ct).ConfigureAwait(false))
+            var failure = UniqueFailure(ex);
+            if (failure != null)
             {
-                return DomainResult.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
+                return failure;
             }
             throw;
         }
-        return result;
     }
 }
 
 internal sealed class PatronQueries
 {
     private readonly LibraryDbContext _db;
+
     public PatronQueries(LibraryDbContext db)
     {
-        this._db = db;
+        _db = db;
     }
-    public async System.Threading.Tasks.Task<bool> AccountInGoodStandingAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<bool> AccountInGoodStandingAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return false;
         }
         return entity.AccountInGoodStanding();
     }
-    public async System.Threading.Tasks.Task<bool> AtLimitAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<bool> AtLimitAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return false;
         }
         return entity.AtLimit();
     }
-    public async System.Threading.Tasks.Task<bool> GoodStandingAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<bool> GoodStandingAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return false;
         }
         return entity.GoodStanding();
     }
-    public async System.Threading.Tasks.Task<bool> HasFinesAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<bool> HasFinesAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return false;
         }
         return entity.HasFines();
     }
-    public async System.Threading.Tasks.Task<bool> HasOverdueLoansAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<bool> HasOverdueLoansAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.Patrons.Include(x => x.Loans).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.Patrons.Include(x => x.Loans).SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return false;
@@ -197,13 +333,15 @@ internal sealed class PatronQueries
 internal sealed class LoanActions
 {
     private readonly LibraryDbContext _db;
+
     public LoanActions(LibraryDbContext db)
     {
-        this._db = db;
+        _db = db;
     }
-    public async System.Threading.Tasks.Task<DomainResult> RenewAsync(int id, System.Threading.CancellationToken ct = default)
+
+    public async Task<DomainResult> RenewAsync(int id, CancellationToken ct = default)
     {
-        var entity = await this._db.Loans.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Loans.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
@@ -213,172 +351,292 @@ internal sealed class LoanActions
         {
             return result;
         }
-        this._db.BumpVersions(entity);
-        try
-        {
-            await this._db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainResult.Failure(DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
-        }
-        catch (DbUpdateException)
-        {
-            throw;
-        }
-        return result;
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await SaveAsync("Loan", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
     }
-    public async System.Threading.Tasks.Task<DomainResult> MarkOverdueAsync(int id, System.Threading.CancellationToken ct = default)
+
+    public async Task<DomainResult> MarkOverdueAsync(int id, CancellationToken ct = default)
     {
-        var entity = await this._db.Loans.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
         }
+        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Loans", "Patron.Loans").ConfigureAwait(false);
         var result = entity.MarkOverdue();
         if (!result.IsSuccess)
         {
             return result;
         }
-        this._db.BumpVersions(entity);
-        try
-        {
-            await this._db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainResult.Failure(DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
-        }
-        catch (DbUpdateException)
-        {
-            throw;
-        }
-        return result;
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await SaveAsync("Loan", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
     }
-    public async System.Threading.Tasks.Task<DomainResult> ReturnAsync(int id, System.Threading.CancellationToken ct = default)
+
+    public async Task<DomainResult> ReturnAsync(int id, CancellationToken ct = default)
     {
-        var entity = await this._db.Loans.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Loans.Include(x => x.Borrower).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Loan not found.", "Loan.id"));
         }
+        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Loans", "").ConfigureAwait(false);
         var result = entity.Return();
         if (!result.IsSuccess)
         {
             return result;
         }
-        this._db.BumpVersions(entity);
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await SaveAsync("Loan", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
+    {
         try
         {
-            await this._db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return null;
         }
         catch (DbUpdateConcurrencyException)
         {
-            return DomainResult.Failure(DomainFailure.Conflict($"Concurrency conflict on 'Loan' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
         }
-        catch (DbUpdateException)
-        {
-            throw;
-        }
-        return result;
     }
 }
 
 internal sealed class FineActions
 {
     private readonly LibraryDbContext _db;
+
     public FineActions(LibraryDbContext db)
     {
-        this._db = db;
+        _db = db;
     }
-    public async System.Threading.Tasks.Task<DomainResult> PayAsync(int id, System.Threading.CancellationToken ct = default)
+
+    public async Task<DomainResult> PayAsync(int id, CancellationToken ct = default)
     {
-        var entity = await this._db.Fines.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
         }
+        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Fines", "").ConfigureAwait(false);
         var result = entity.Pay();
         if (!result.IsSuccess)
         {
             return result;
         }
-        this._db.BumpVersions(entity);
-        try
-        {
-            await this._db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateConcurrencyException)
-        {
-            return DomainResult.Failure(DomainFailure.Conflict($"Concurrency conflict on 'Fine' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
-        }
-        catch (DbUpdateException)
-        {
-            throw;
-        }
-        return result;
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await SaveAsync("Fine", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
     }
-    public async System.Threading.Tasks.Task<DomainResult> WaiveAsync(int id, System.Threading.CancellationToken ct = default)
+
+    public async Task<DomainResult> WaiveAsync(int id, CancellationToken ct = default)
     {
-        var entity = await this._db.Fines.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
+        var entity = await _db.Fines.Include(x => x.Patron).SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return DomainResult.Failure(DomainFailure.MissingTarget("Fine not found.", "Fine.id"));
         }
+        await LibrarySubscriberLoader.LoadAsync(_db, "Patron.Fines", "").ConfigureAwait(false);
         var result = entity.Waive();
         if (!result.IsSuccess)
         {
             return result;
         }
-        this._db.BumpVersions(entity);
+        _db.Entry(entity).State = EntityState.Modified;
+        var failure = await SaveAsync("Fine", id, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult.Failure(failure));
+    }
+
+    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
+    {
         try
         {
-            await this._db.SaveChangesAsync(ct).ConfigureAwait(false);
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return null;
         }
         catch (DbUpdateConcurrencyException)
         {
-            return DomainResult.Failure(DomainFailure.Conflict($"Concurrency conflict on 'Fine' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
+            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
         }
-        catch (DbUpdateException)
+    }
+}
+
+internal sealed class PremiumPatronActions
+{
+    private readonly LibraryDbContext _db;
+
+    public PremiumPatronActions(LibraryDbContext db)
+    {
+        _db = db;
+    }
+
+    public async Task<DomainResult<PremiumPatron>> CreateAsync(string name, string email, long rewardPoints, bool priorityAccess, PremiumTier? tier, CancellationToken ct = default)
+    {
+        var result = PremiumPatron.Create(name!, email!, rewardPoints, priorityAccess, _db, tier);
+        if (!result.IsSuccess)
         {
+            return result;
+        }
+        _db.PremiumPatrons.Add(result.Value);
+        var failure = await SaveAsync("PremiumPatron", result.Value.Email, ct).ConfigureAwait(false);
+        return (failure == null ? result : DomainResult<PremiumPatron>.Failure(failure));
+    }
+
+    private static DomainFailure? UniqueFailure(DbUpdateException ex)
+    {
+        if (!IsUniqueViolation(ex))
+        {
+            return null;
+        }
+        var inner = ex.InnerException;
+        var message = inner!.Message;
+        if (message.Contains("PremiumPatrons.email", System.StringComparison.OrdinalIgnoreCase) || (message.Contains("IX_PremiumPatrons_email", System.StringComparison.OrdinalIgnoreCase) || message.Contains("PremiumPatrons.Email", System.StringComparison.OrdinalIgnoreCase)))
+        {
+            return DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email");
+        }
+        return null;
+    }
+
+    private static bool IsUniqueViolation(DbUpdateException ex)
+    {
+        var inner = ex.InnerException;
+        if (inner == null)
+        {
+            return false;
+        }
+        var type = inner.GetType();
+        var name = type.Name;
+        if (name == "SqliteException")
+        {
+            var property = type.GetProperty("SqliteExtendedErrorCode");
+            if (property != null)
+            {
+                var code = property.GetValue(inner);
+                if (code != null && (System.Convert.ToInt32(code) == 2067 || System.Convert.ToInt32(code) == 1555))
+                {
+                    return true;
+                }
+            }
+        }
+        if (name == "SqlException")
+        {
+            var property = type.GetProperty("Number");
+            if (property != null)
+            {
+                var number = property.GetValue(inner);
+                if (number != null && (System.Convert.ToInt32(number) == 2601 || System.Convert.ToInt32(number) == 2627))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private async Task<DomainFailure?> SaveAsync(string entity, object? key, CancellationToken ct)
+    {
+        try
+        {
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return null;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return DomainFailure.Conflict($"Concurrency conflict on '{entity}' '{key}': the row changed after this request read it, so the request was not applied; retry it.");
+        }
+        catch (DbUpdateException ex)
+        {
+            var failure = UniqueFailure(ex);
+            if (failure != null)
+            {
+                return failure;
+            }
             throw;
         }
-        return result;
     }
 }
 
 internal sealed class PremiumPatronQueries
 {
     private readonly LibraryDbContext _db;
+
     public PremiumPatronQueries(LibraryDbContext db)
     {
-        this._db = db;
+        _db = db;
     }
-    public async System.Threading.Tasks.Task<bool> HasPriorityAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<bool> HasPriorityAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.PremiumPatrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.PremiumPatrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return false;
         }
         return entity.HasPriority();
     }
-    public async System.Threading.Tasks.Task<bool> IsLoyalAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<bool> IsLoyalAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.PremiumPatrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.PremiumPatrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return false;
         }
         return entity.IsLoyal();
     }
-    public async System.Threading.Tasks.Task<bool> UnlimitedItemsAsync(string email, System.Threading.CancellationToken ct = default)
+
+    public async Task<bool> UnlimitedItemsAsync(string email, CancellationToken ct = default)
     {
-        var entity = await this._db.PremiumPatrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
+        var entity = await _db.PremiumPatrons.SingleOrDefaultAsync(x => x.Email == email, ct).ConfigureAwait(false);
         if (entity == null)
         {
             return false;
         }
         return entity.UnlimitedItems();
+    }
+}
+
+internal static class LibrarySubscriberLoader
+{
+    internal static async Task LoadAsync(LibraryDbContext db, string moved, string cascaded)
+    {
+        var seen = new HashSet<string>();
+        var rounds = new Queue<string>();
+        rounds.Enqueue(moved);
+        rounds.Enqueue(cascaded);
+        while (rounds.Count > 0)
+        {
+            var watching = rounds.Dequeue().Split(',');
+            var before = seen.Count;
+            var patronLoansKeys = db.ChangeTracker.Entries<Library.Loan>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Loans") && seen.Add($"Patron.Loans {key}")).ToList();
+            var patronFinesKeys = db.ChangeTracker.Entries<Library.Fine>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Patron.Fines") && seen.Add($"Patron.Fines {key}")).ToList();
+            var patrons = db.ChangeTracker.Entries<Library.Patron>().Where(e => watching.Contains("Patron")).Select(e => e.Entity).ToList();
+            if (patronLoansKeys.Count > 0)
+            {
+                patrons.AddRange(await db.Patrons.Where(e => e.Loans.Any(t => patronLoansKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync().ConfigureAwait(false));
+            }
+            if (patronFinesKeys.Count > 0)
+            {
+                patrons.AddRange(await db.Patrons.Where(e => e.Fines.Any(t => patronFinesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync().ConfigureAwait(false));
+            }
+            foreach (var patron in patrons)
+            {
+                var patronKey = db.Entry(patron).Property<int>("Id").CurrentValue;
+                if (!seen.Add($"Patron {patronKey}"))
+                {
+                    continue;
+                }
+                await db.Entry(patron).Collection(e => e.Loans).LoadAsync().ConfigureAwait(false);
+                await db.Entry(patron).Collection(e => e.Fines).LoadAsync().ConfigureAwait(false);
+            }
+            if (seen.Count > before)
+            {
+                rounds.Enqueue(cascaded);
+            }
+        }
     }
 }

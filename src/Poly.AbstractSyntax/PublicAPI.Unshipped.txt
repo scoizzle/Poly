@@ -2236,3 +2236,5 @@ Poly.AbstractSyntax.Nodes.TypeDefinitionNode.NestedTypes.get -> System.Collectio
 Poly.AbstractSyntax.Nodes.TypeDefinitionNode.NestedTypes.init -> void
 Poly.AbstractSyntax.Nodes.MethodDefinitionNode.ExplicitInterface.get -> string?
 Poly.AbstractSyntax.Nodes.MethodDefinitionNode.ExplicitInterface.init -> void
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.BlankLineBetweenMembers.get -> bool
+Poly.AbstractSyntax.Nodes.TypeDefinitionNode.BlankLineBetweenMembers.init -> void

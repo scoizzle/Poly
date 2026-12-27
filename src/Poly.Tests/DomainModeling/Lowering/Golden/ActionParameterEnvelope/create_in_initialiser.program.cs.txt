@@ -25,6 +25,8 @@ builder.Services.ConfigureHttpJsonOptions(options => {
 
 builder.Services.AddDbContext<TDbCtx>(options => options.UseInMemoryDatabase("T"));
 
+builder.Services.AddScoped<OrderActions>();
+
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
@@ -56,14 +58,12 @@ app.MapGet("/api/orders/{id}", async (int id, TDbCtx db) => {
     return Results.Ok(order);
 });
 
-app.MapPost("/api/orders", async (TDbCtx db) => {
-    var orderResult = T.Order.Create();
+app.MapPost("/api/orders", async (TDbCtx db, OrderActions actions) => {
+    var orderResult = await actions.CreateAsync();
     if (!orderResult.IsSuccess)
     {
         return Problem(orderResult.Error!);
     }
-    db.Orders.Add(orderResult.Value);
-    await db.SaveChangesAsync();
     var createdId = db.Entry(orderResult.Value).Property<int>("Id").CurrentValue;
     return Results.Created(string.Concat("/api/orders/", System.Uri.EscapeDataString(System.Convert.ToString(createdId, System.Globalization.CultureInfo.InvariantCulture))), orderResult.Value);
 });
@@ -98,7 +98,7 @@ app.MapGet("/api/orders/{id}/lines/{orderLineId}", async (int id, int orderLineI
     return Results.Ok(child);
 });
 
-app.MapPost("/api/orders/{id}/addline", async (int id, AddLineDto dto, TDbCtx db) => {
+app.MapPost("/api/orders/{id}/addline", async (int id, AddLineDto dto, TDbCtx db, OrderActions actions) => {
     var entity = await db.Orders.FindAsync(id);
     if (entity == null)
     {
@@ -106,21 +106,15 @@ app.MapPost("/api/orders/{id}/addline", async (int id, AddLineDto dto, TDbCtx db
     }
     try
     {
-        var result = entity.AddLine(dto.Q);
+        var result = await actions.AddLineAsync(id, dto.Q).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         else
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(Poly.Runtime.DomainFailure.Conflict($"Concurrency conflict on 'Order' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {

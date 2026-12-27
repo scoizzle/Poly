@@ -55,6 +55,9 @@ public sealed record TypeDefinitionNode(
     /// <summary>The members in source declaration order, when the reader recorded it (interleaves fields and properties).</summary>
     public IReadOnlyList<Node>? DeclarationOrder { get; init; }
 
+    /// <summary>True when the writer separates body members with a blank line (readable hand-written style).</summary>
+    public bool BlankLineBetweenMembers { get; init; }
+
     public TypeDefinitionSemantics EffectiveSemantics => Semantics ?? TypeDefinitionSemantics.MutableReference;
 
     /// <summary>

@@ -188,6 +188,9 @@ public sealed partial class MinimalApiGenerator {
     private readonly string BuilderVar = "builder";
     private readonly string AppVar = "app";
 
+    private static Node ConfiguredAwait(Node awaitable) =>
+        new Await(new Invoke(new Member(awaitable, "ConfigureAwait"), new Constant(false)));
+
     private static Assignment Init(string name, Node value) =>
         new(new Variable(name), value);
 
@@ -296,6 +299,16 @@ public sealed partial class MinimalApiGenerator {
             });
         }
 
+        // Generated per-aggregate action/query services are the host's entry points.
+        foreach (var handlerType in HandlerTypeNames()) {
+            topLevelStatements.Add(new Invoke(
+                new Member(
+                    new Member(new TypeReference(BuilderVar), "Services"),
+                    "AddScoped")) {
+                TypeArguments = [new TypeReference(handlerType)]
+            });
+        }
+
         // ── Build + seed ──
         topLevelStatements.Add(Init(AppVar,
             new Invoke(new Member(new TypeReference(BuilderVar), "Build"))));
@@ -369,7 +382,6 @@ public sealed partial class MinimalApiGenerator {
 
         // ── SeedAsync local function followed by DTOs ──
         AppendProblemMethodStatements(topLevelStatements);
-        AppendRestoreSubscribersMethod(topLevelStatements, dbContextName);
         AppendSeedMethodStatements(topLevelStatements, dbContextName);
 
         // ── DTOs ──

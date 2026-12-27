@@ -28,6 +28,30 @@ builder.Services.AddDbContext<CrmDbContext>(options => options.UseSqlite("Data S
 
 builder.Services.AddScoped<IStoragePort, CrmDbContext>();
 
+builder.Services.AddScoped<ProductActions>();
+
+builder.Services.AddScoped<LeadActions>();
+
+builder.Services.AddScoped<LeadQueries>();
+
+builder.Services.AddScoped<AccountActions>();
+
+builder.Services.AddScoped<AccountQueries>();
+
+builder.Services.AddScoped<ContactActions>();
+
+builder.Services.AddScoped<OpportunityActions>();
+
+builder.Services.AddScoped<OpportunityQueries>();
+
+builder.Services.AddScoped<ActivityActions>();
+
+builder.Services.AddScoped<QuoteActions>();
+
+builder.Services.AddScoped<CampaignActions>();
+
+builder.Services.AddScoped<TicketActions>();
+
 var app = builder.Build();
 
 var schemaId = 2042355458;
@@ -65,7 +89,7 @@ app.MapGet("/api/products", async (CrmDbContext db) => await db.Products.ToListA
 
 app.MapGet("/api/products/{sku}", async (string sku, CrmDbContext db) => (await db.Products.FirstOrDefaultAsync(e => e.Sku == sku) is Crm.Product product ? Results.Ok(product) : StatusProblem(404, "Not Found")));
 
-app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db) => {
+app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db, ProductActions actions) => {
     if (dto.Sku != null && dto.Sku.Contains("/"))
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Sku' contains '/', which no route can read back; use a key without '/'");
@@ -74,23 +98,10 @@ app.MapPost("/api/products", async (ProductDto dto, CrmDbContext db) => {
     {
         return Problem(DomainFailure.Required("'ListPrice' is required.", "Product.ListPrice"));
     }
-    var productResult = Crm.Product.Create(dto.Sku!, dto.Name!, dto.ListPrice.Value, db);
+    var productResult = await actions.CreateAsync(dto.Sku!, dto.Name!, dto.ListPrice.Value);
     if (!productResult.IsSuccess)
     {
         return Problem(productResult.Error!);
-    }
-    db.Products.Add(productResult.Value);
-    try
-    {
-        await db.SaveChangesAsync();
-    }
-    catch (DbUpdateException)
-    {
-        if (await db.Products.AnyAsync(row => row.Sku == productResult.Value.Sku))
-        {
-            return Problem(DomainFailure.Unique("Unique constraint violated: 'Sku' value is already used on another 'Product'.", "Product.Sku"));
-        }
-        return StatusProblem(500, "Internal Server Error");
     }
     return Results.Created(string.Concat("/api/products/", System.Uri.EscapeDataString(productResult.Value.Sku)), productResult.Value);
 });
@@ -114,28 +125,15 @@ app.MapGet("/api/leads/{email}", async (string email, CrmDbContext db) => {
     return Results.Ok(lead);
 });
 
-app.MapPost("/api/leads", async (LeadDto dto, CrmDbContext db) => {
+app.MapPost("/api/leads", async (LeadDto dto, CrmDbContext db, LeadActions actions) => {
     if (dto.Email != null && dto.Email.Contains("/"))
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Email' contains '/', which no route can read back; use a key without '/'");
     }
-    var leadResult = Crm.Lead.Create(dto.Name!, dto.Email!, dto.Company!, db, null);
+    var leadResult = await actions.CreateAsync(dto.Name!, dto.Email!, dto.Company!, null);
     if (!leadResult.IsSuccess)
     {
         return Problem(leadResult.Error!);
-    }
-    db.Leads.Add(leadResult.Value);
-    try
-    {
-        await db.SaveChangesAsync();
-    }
-    catch (DbUpdateException)
-    {
-        if (await db.Leads.AnyAsync(row => row.Email == leadResult.Value.Email))
-        {
-            return Problem(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Lead.Email"));
-        }
-        return StatusProblem(500, "Internal Server Error");
     }
     return Results.Created(string.Concat("/api/leads/", System.Uri.EscapeDataString(leadResult.Value.Email)), leadResult.Value);
 });
@@ -167,18 +165,16 @@ app.MapGet("/api/accounts/{id}", async (int id, CrmDbContext db) => {
     return Results.Ok(account);
 });
 
-app.MapPost("/api/accounts", async (AccountDto dto, CrmDbContext db) => {
+app.MapPost("/api/accounts", async (AccountDto dto, CrmDbContext db, AccountActions actions) => {
     if (dto.Industry == null)
     {
         return Problem(DomainFailure.Required("'Industry' is required.", "Account.Industry"));
     }
-    var accountResult = Crm.Account.Create(dto.Name!, dto.Industry.Value, null, dto.WonCount, dto.OpenPipeline, null, dto.ClosedTickets);
+    var accountResult = await actions.CreateAsync(dto.Name!, dto.Industry.Value, null, dto.WonCount, dto.OpenPipeline, null, dto.ClosedTickets);
     if (!accountResult.IsSuccess)
     {
         return Problem(accountResult.Error!);
     }
-    db.Accounts.Add(accountResult.Value);
-    await db.SaveChangesAsync();
     var createdId = db.Entry(accountResult.Value).Property<int>("Id").CurrentValue;
     return Results.Created(string.Concat("/api/accounts/", System.Uri.EscapeDataString(System.Convert.ToString(createdId, System.Globalization.CultureInfo.InvariantCulture))), accountResult.Value);
 });
@@ -202,14 +198,12 @@ app.MapGet("/api/campaigns/{id}", async (int id, CrmDbContext db) => {
     return Results.Ok(campaign);
 });
 
-app.MapPost("/api/campaigns", async (CampaignDto dto, CrmDbContext db) => {
-    var campaignResult = Crm.Campaign.Create(dto.Name!);
+app.MapPost("/api/campaigns", async (CampaignDto dto, CrmDbContext db, CampaignActions actions) => {
+    var campaignResult = await actions.CreateAsync(dto.Name!);
     if (!campaignResult.IsSuccess)
     {
         return Problem(campaignResult.Error!);
     }
-    db.Campaigns.Add(campaignResult.Value);
-    await db.SaveChangesAsync();
     var createdId = db.Entry(campaignResult.Value).Property<int>("Id").CurrentValue;
     return Results.Created(string.Concat("/api/campaigns/", System.Uri.EscapeDataString(System.Convert.ToString(createdId, System.Globalization.CultureInfo.InvariantCulture))), campaignResult.Value);
 });
@@ -480,29 +474,22 @@ app.MapGet("/api/quotes/{id}/lines/{quoteLineId}", async (int id, int quoteLineI
     return Results.Ok(child);
 });
 
-app.MapPost("/api/leads/{email}/convert", async (string email, CrmDbContext db) => {
+app.MapPost("/api/leads/{email}/convert", async (string email, CrmDbContext db, LeadActions actions) => {
     var entity = await db.Leads.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Lead not found");
     }
-    await db.Entry(entity).Reference(e => e.Account).LoadAsync();
     try
     {
-        var result = entity.Convert();
+        var result = await actions.ConvertAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Lead' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -511,7 +498,7 @@ app.MapPost("/api/leads/{email}/convert", async (string email, CrmDbContext db) 
     }
 });
 
-app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext db) => {
+app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext db, LeadActions actions) => {
     var entity = await db.Leads.FirstOrDefaultAsync(e => e.Email == email);
     if (entity == null)
     {
@@ -519,20 +506,14 @@ app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext d
     }
     try
     {
-        var result = entity.Disqualify();
+        var result = await actions.DisqualifyAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Lead' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -541,29 +522,22 @@ app.MapPost("/api/leads/{email}/disqualify", async (string email, CrmDbContext d
     }
 });
 
-app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbContext db, AccountActions actions) => {
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
         return StatusProblem(404, "Not Found", "Account not found");
     }
-    await db.Entry(entity).Reference(e => e.Hq).LoadAsync();
     try
     {
-        var result = entity.PlaceHq(dto.City, dto.Region);
+        var result = await actions.PlaceHqAsync(id, dto.City, dto.Region).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -572,7 +546,7 @@ app.MapPost("/api/accounts/{id}/placehq", async (int id, PlaceHqDto dto, CrmDbCo
     }
 });
 
-app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, CrmDbContext db, AccountActions actions) => {
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
@@ -580,20 +554,14 @@ app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, C
     }
     try
     {
-        var result = entity.AddContact(dto.Name, dto.Email, db);
+        var result = await actions.AddContactAsync(id, dto.Name, dto.Email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -602,7 +570,7 @@ app.MapPost("/api/accounts/{id}/addcontact", async (int id, AddContactDto dto, C
     }
 });
 
-app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto, CrmDbContext db, AccountActions actions) => {
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
@@ -615,20 +583,14 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
         {
             return StatusProblem(404, "Not Found", "Lead not found");
         }
-        var result = entity.ConvertLead(lead, db);
+        var result = await actions.ConvertLeadAsync(id, lead).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -637,7 +599,7 @@ app.MapPost("/api/accounts/{id}/convertlead", async (int id, ConvertLeadDto dto,
     }
 });
 
-app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDbContext db, AccountActions actions) => {
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
@@ -645,20 +607,14 @@ app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDb
     }
     try
     {
-        var result = entity.OpenDeal(dto.Title, dto.Amount);
+        var result = await actions.OpenDealAsync(id, dto.Title, dto.Amount).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -667,7 +623,7 @@ app.MapPost("/api/accounts/{id}/opendeal", async (int id, OpenDealDto dto, CrmDb
     }
 });
 
-app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db, AccountActions actions) => {
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
@@ -675,20 +631,14 @@ app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db) => {
     }
     try
     {
-        var result = entity.Archive();
+        var result = await actions.ArchiveAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -697,7 +647,7 @@ app.MapPost("/api/accounts/{id}/archive", async (int id, CrmDbContext db) => {
     }
 });
 
-app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, CrmDbContext db, AccountActions actions) => {
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
@@ -705,20 +655,14 @@ app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, C
     }
     try
     {
-        var result = entity.OpenTicket(dto.Subject);
+        var result = await actions.OpenTicketAsync(id, dto.Subject).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -727,7 +671,7 @@ app.MapPost("/api/accounts/{id}/openticket", async (int id, OpenTicketDto dto, C
     }
 });
 
-app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db, AccountActions actions) => {
     var entity = await db.Accounts.FindAsync(id);
     if (entity == null)
     {
@@ -735,20 +679,14 @@ app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db) => {
     }
     try
     {
-        var result = entity.Restore();
+        var result = await actions.RestoreAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Account' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -757,7 +695,7 @@ app.MapPost("/api/accounts/{id}/restore", async (int id, CrmDbContext db) => {
     }
 });
 
-app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string email, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string email, CrmDbContext db, ContactActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -777,20 +715,14 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string 
     }
     try
     {
-        var result = entity.Retire();
+        var result = await actions.RetireAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Contact' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -799,7 +731,7 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/retire", async (int id, string 
     }
 });
 
-app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, string email, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, string email, CrmDbContext db, ContactActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -819,20 +751,14 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, str
     }
     try
     {
-        var result = entity.Reactivate();
+        var result = await actions.ReactivateAsync(email).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Contact' '{email}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -841,7 +767,7 @@ app.MapPost("/api/accounts/{id}/contacts/{email}/reactivate", async (int id, str
     }
 });
 
-app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork", async (int id, int opportunityId, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork", async (int id, int opportunityId, CrmDbContext db, OpportunityActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -859,23 +785,16 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
-    await db.Entry(entity).Collection(e => e.Activities).LoadAsync();
     try
     {
-        var result = entity.CompleteOpenWork();
+        var result = await actions.CompleteOpenWorkAsync(opportunityId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -884,7 +803,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/completeopenwork",
     }
 });
 
-app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (int id, int opportunityId, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (int id, int opportunityId, CrmDbContext db, OpportunityActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -904,21 +823,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
     }
     try
     {
-        await RestoreSubscribersAsync(db, "Account.Opportunities", "");
-        var result = entity.Propose();
+        var result = await actions.ProposeAsync(opportunityId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -927,7 +839,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/propose", async (i
     }
 });
 
-app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int id, int opportunityId, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int id, int opportunityId, CrmDbContext db, OpportunityActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -947,21 +859,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
     }
     try
     {
-        await RestoreSubscribersAsync(db, "Account.Opportunities", "");
-        var result = entity.Lose();
+        var result = await actions.LoseAsync(opportunityId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -970,7 +875,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/lose", async (int 
     }
 });
 
-app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int id, int opportunityId, OpportunityLogDto dto, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int id, int opportunityId, OpportunityLogDto dto, CrmDbContext db, OpportunityActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -990,20 +895,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
     }
     try
     {
-        var result = entity.Log(dto.Subject);
+        var result = await actions.LogAsync(opportunityId, dto.Subject).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1012,7 +911,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/log", async (int i
     }
 });
 
-app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (int id, int opportunityId, OpportunityAddLineDto dto, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (int id, int opportunityId, OpportunityAddLineDto dto, CrmDbContext db, OpportunityActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1037,20 +936,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
         {
             return StatusProblem(404, "Not Found", "Product not found");
         }
-        var result = entity.AddLine(product, dto.Qty);
+        var result = await actions.AddLineAsync(opportunityId, product, dto.Qty).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1059,7 +952,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/addline", async (i
     }
 });
 
-app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async (int id, int opportunityId, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async (int id, int opportunityId, CrmDbContext db, OpportunityActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1079,20 +972,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
     }
     try
     {
-        var result = entity.QuoteDeal();
+        var result = await actions.QuoteDealAsync(opportunityId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1101,7 +988,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/quotedeal", async 
     }
 });
 
-app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (int id, int opportunityId, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (int id, int opportunityId, CrmDbContext db, OpportunityActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1119,23 +1006,16 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
     {
         return StatusProblem(404, "Not Found", "Opportunity not found for this Account");
     }
-    await db.Entry(entity).Collection(e => e.Lines).LoadAsync();
     try
     {
-        var result = entity.Commit();
+        var result = await actions.CommitAsync(opportunityId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1144,7 +1024,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/commit", async (in
     }
 });
 
-app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int id, int opportunityId, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int id, int opportunityId, CrmDbContext db, OpportunityActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1164,21 +1044,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
     }
     try
     {
-        await RestoreSubscribersAsync(db, "Account.Opportunities", "");
-        var result = entity.Win();
+        var result = await actions.WinAsync(opportunityId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1187,7 +1060,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/win", async (int i
     }
 });
 
-app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (int id, int opportunityId, CaptureDto dto, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (int id, int opportunityId, CaptureDto dto, CrmDbContext db, OpportunityActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1207,20 +1080,14 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
     }
     try
     {
-        var result = entity.Capture(dto.Request);
+        var result = await actions.CaptureAsync(opportunityId, dto.Request).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Opportunity' '{opportunityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1229,7 +1096,7 @@ app.MapPost("/api/accounts/{id}/opportunities/{opportunityId}/capture", async (i
     }
 });
 
-app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int id, int activityId, CrmDbContext db) => {
+app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int id, int activityId, CrmDbContext db, ActivityActions actions) => {
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1249,20 +1116,14 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
     }
     try
     {
-        var result = entity.Snooze();
+        var result = await actions.SnoozeAsync(activityId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Activity' '{activityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1271,7 +1132,7 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/snooze", async (int
     }
 });
 
-app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (int id, int activityId, CrmDbContext db) => {
+app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (int id, int activityId, CrmDbContext db, ActivityActions actions) => {
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1291,20 +1152,14 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
     }
     try
     {
-        var result = entity.Complete();
+        var result = await actions.CompleteAsync(activityId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Activity' '{activityId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1313,7 +1168,7 @@ app.MapPost("/api/opportunities/{id}/activities/{activityId}/complete", async (i
     }
 });
 
-app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, int quoteId, QuoteAddLineDto dto, CrmDbContext db) => {
+app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, int quoteId, QuoteAddLineDto dto, CrmDbContext db, QuoteActions actions) => {
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1338,20 +1193,14 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
         {
             return StatusProblem(404, "Not Found", "Product not found");
         }
-        var result = entity.AddLine(product, dto.Qty);
+        var result = await actions.AddLineAsync(quoteId, product, dto.Qty).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1360,7 +1209,7 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/addline", async (int id, i
     }
 });
 
-app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, int quoteId, CrmDbContext db) => {
+app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, int quoteId, CrmDbContext db, QuoteActions actions) => {
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1380,20 +1229,14 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, i
     }
     try
     {
-        var result = entity.Present();
+        var result = await actions.PresentAsync(quoteId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1402,7 +1245,7 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/present", async (int id, i
     }
 });
 
-app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, int quoteId, CrmDbContext db) => {
+app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, int quoteId, CrmDbContext db, QuoteActions actions) => {
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1422,20 +1265,14 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, in
     }
     try
     {
-        var result = entity.Accept();
+        var result = await actions.AcceptAsync(quoteId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1444,7 +1281,7 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/accept", async (int id, in
     }
 });
 
-app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, int quoteId, CrmDbContext db) => {
+app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, int quoteId, CrmDbContext db, QuoteActions actions) => {
     var parentEntity = await db.Opportunities.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1464,20 +1301,14 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
     }
     try
     {
-        var result = entity.Reject();
+        var result = await actions.RejectAsync(quoteId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Quote' '{quoteId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1486,7 +1317,7 @@ app.MapPost("/api/opportunities/{id}/quotes/{quoteId}/reject", async (int id, in
     }
 });
 
-app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbContext db) => {
+app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbContext db, CampaignActions actions) => {
     var entity = await db.Campaigns.FindAsync(id);
     if (entity == null)
     {
@@ -1499,20 +1330,14 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
         {
             return StatusProblem(404, "Not Found", "Contact not found");
         }
-        var result = entity.Enroll(contact);
+        var result = await actions.EnrollAsync(id, contact).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok(result.Value);
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Campaign' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1521,7 +1346,7 @@ app.MapPost("/api/campaigns/{id}/enroll", async (int id, EnrollDto dto, CrmDbCon
     }
 });
 
-app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db) => {
+app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db, CampaignActions actions) => {
     var entity = await db.Campaigns.FindAsync(id);
     if (entity == null)
     {
@@ -1529,20 +1354,14 @@ app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db) => {
     }
     try
     {
-        var result = entity.End();
+        var result = await actions.EndAsync(id).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Campaign' '{id}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1551,7 +1370,7 @@ app.MapPost("/api/campaigns/{id}/end", async (int id, CrmDbContext db) => {
     }
 });
 
-app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int ticketId, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int ticketId, CrmDbContext db, TicketActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1571,20 +1390,14 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int tic
     }
     try
     {
-        var result = entity.Work();
+        var result = await actions.WorkAsync(ticketId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Ticket' '{ticketId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1593,7 +1406,7 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/work", async (int id, int tic
     }
 });
 
-app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ticketId, CrmDbContext db) => {
+app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ticketId, CrmDbContext db, TicketActions actions) => {
     var parentEntity = await db.Accounts.FindAsync(id);
     if (parentEntity == null)
     {
@@ -1613,21 +1426,14 @@ app.MapPost("/api/accounts/{id}/tickets/{ticketId}/close", async (int id, int ti
     }
     try
     {
-        await RestoreSubscribersAsync(db, "Account.Tickets", "");
-        var result = entity.Close();
+        var result = await actions.CloseAsync(ticketId).ConfigureAwait(false);
         if (result.IsSuccess)
         {
-            db.BumpVersions(entity);
-            await db.SaveChangesAsync();
             return Results.Ok("ok");
         }
         {
             return Problem(result.Error!);
         }
-    }
-    catch (DbUpdateConcurrencyException)
-    {
-        return Problem(DomainFailure.Conflict($"Concurrency conflict on 'Ticket' '{ticketId}': the row changed after this request read it, so the request was not applied; retry it."));
     }
     catch (Exception ex)
     {
@@ -1654,53 +1460,6 @@ static IResult Problem(DomainFailure failure)
 static IResult StatusProblem(int status, string title, string? detail = null)
 {
     return Results.Problem(detail, null, status, title);
-}
-
-
-static async System.Threading.Tasks.Task RestoreSubscribersAsync(CrmDbContext db, string moved, string cascaded)
-{
-    var seen = new HashSet<string>();
-    var rounds = new Queue<string>();
-    rounds.Enqueue(moved);
-    rounds.Enqueue(cascaded);
-    while (rounds.Count > 0)
-    {
-        var watching = rounds.Dequeue().Split(',');
-        var before = seen.Count;
-        var accountOpportunitiesKeys = db.ChangeTracker.Entries<Crm.Opportunity>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Account.Opportunities") && seen.Add($"Account.Opportunities {key}")).ToList();
-        var accountTicketsKeys = db.ChangeTracker.Entries<Crm.Ticket>().Select(e => e.Property<int>("Id").CurrentValue).Where(key => watching.Contains("Account.Tickets") && seen.Add($"Account.Tickets {key}")).ToList();
-        var accounts = db.ChangeTracker.Entries<Crm.Account>().Where(e => watching.Contains("Account")).Select(e => e.Entity).ToList();
-        if (accountOpportunitiesKeys.Count > 0)
-        {
-            accounts.AddRange(await db.Accounts.Where(e => e.Opportunities.Any(t => accountOpportunitiesKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
-        }
-        if (accountTicketsKeys.Count > 0)
-        {
-            accounts.AddRange(await db.Accounts.Where(e => e.Tickets.Any(t => accountTicketsKeys.Contains(Microsoft.EntityFrameworkCore.EF.Property<int>(t, "Id")))).ToListAsync());
-        }
-        foreach (var account in accounts)
-        {
-            var accountKey = db.Entry(account).Property<int>("Id").CurrentValue;
-            if (!seen.Add($"Account {accountKey}"))
-            {
-                continue;
-            }
-            await db.Entry(account).Collection(e => e.Contacts).LoadAsync();
-            await db.Entry(account).Collection(e => e.Opportunities).LoadAsync();
-            foreach (var accountOpportunitiesItem in account.Opportunities.ToList())
-            {
-                await db.Entry(accountOpportunitiesItem).Collection(e => e.Activities).LoadAsync();
-                await db.Entry(accountOpportunitiesItem).Collection(e => e.Lines).LoadAsync();
-                await db.Entry(accountOpportunitiesItem).Collection(e => e.Quotes).LoadAsync();
-            }
-            await db.Entry(account).Collection(e => e.Tickets).LoadAsync();
-            await db.Entry(account).Reference(e => e.Hq).LoadAsync();
-        }
-        if (seen.Count > before)
-        {
-            rounds.Enqueue(cascaded);
-        }
-    }
 }
 
 

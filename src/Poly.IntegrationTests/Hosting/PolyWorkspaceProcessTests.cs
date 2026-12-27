@@ -484,10 +484,11 @@ public class PolyWorkspaceProcessTests {
                         Revision = 1,
                     }, failingDispatcher);
                     if (failedAccept.IsSuccess) return 16;
-                    // Plain POCO: the failed request returns before save and its context is discarded;
-                    // a fresh producer starts in Open (no ambient ActionScope rollback).
-                    var freshProposal = Proposal.Create("p3");
-                    if (!freshProposal.IsSuccess || freshProposal.Value!.CurrentStage.ToString() != "Open") return 17;
+                    // Interim behavior (Slice 2, scoizzle/Poly#1609): the plain POCO producer has already
+                    // transitioned in memory when the synchronous handler fails. The failed request returns
+                    // before save and its scoped DbContext is discarded; rolling back the in-memory
+                    // workspace-host aggregate is Slice 2 work.
+                    if (failedProposal.Value!.CurrentStage.ToString() != "Accepted") return 17;
 
                     // #1576: the provider adapter targets the producer entity, and a bound consumer
                     // action calls it through the injected IBillingOperations port.

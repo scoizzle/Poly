@@ -309,13 +309,15 @@ public class ContributedMethodTests {
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
         session.Lower(domain, analysis.RequireClean());
-        var source = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
-                catalog: new CatalogIndex(session.ArtifactCatalog))
-            .Generate("LabDbContext");
+        var generator = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
+            catalog: new CatalogIndex(session.ArtifactCatalog));
+        var source = generator.Generate("LabDbContext");
+        var handlers = generator.RenderHandlers("LabDbContext");
 
-        await Assert.That(source.Contains("entity.Issue(dto.Code, db)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(source.Contains("actions.IssueAsync(id, dto.Code)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(handlers.Contains("Issue(code, _db)", StringComparison.Ordinal)).IsTrue();
         await Assert.That(source.Contains("entity.Touch(dto.Label, db)", StringComparison.Ordinal)).IsFalse();
-        // The action lambda now takes the port, so the host must register it.
+        // The action route takes the port, so the host must register it.
         await Assert.That(source.Contains(
             "AddScoped<IStoragePort", StringComparison.Ordinal)).IsTrue();
     }
@@ -327,11 +329,13 @@ public class ContributedMethodTests {
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
         session.Lower(domain, analysis.RequireClean());
-        var source = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
-                catalog: new CatalogIndex(session.ArtifactCatalog))
-            .Generate("LabDbContext");
+        var generator = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
+            catalog: new CatalogIndex(session.ArtifactCatalog));
+        var source = generator.Generate("LabDbContext");
+        var handlers = generator.RenderHandlers("LabDbContext");
 
-        await Assert.That(source.Contains("Widget.Create(dto.Code!, db)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(source.Contains("await actions.CreateAsync(dto.Code!)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(handlers.Contains("Widget.Create(code!, _db)", StringComparison.Ordinal)).IsTrue();
         await Assert.That(source.Contains("Widget.Create(\"Sample\", db)", StringComparison.Ordinal)).IsTrue();
     }
 
@@ -390,14 +394,17 @@ public class ContributedMethodTests {
         var behavior = BehaviorMetadata.From(domain, analysis);
         var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
         session.Lower(domain, analysis.RequireClean());
-        var source = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
-                catalog: new CatalogIndex(session.ArtifactCatalog))
-            .Generate("LabDbContext");
+        var generator = new MinimalApiGenerator(domain, analysis, storage, behavior, aggregate,
+            catalog: new CatalogIndex(session.ArtifactCatalog));
+        var source = generator.Generate("LabDbContext");
+        var handlers = generator.RenderHandlers("LabDbContext");
 
         // The port sits after the required slots and before the first `= default`; collection slots are not
         // public create parameters (#526), so no trailing null collection argument is emitted.
         await Assert.That(source.Contains(
-            "Lab.Widget.Create(dto.Code!, db)", StringComparison.Ordinal)).IsTrue();
+            "await actions.CreateAsync(dto.Code!)", StringComparison.Ordinal)).IsTrue();
+        await Assert.That(handlers.Contains(
+            "Widget.Create(code!, _db)", StringComparison.Ordinal)).IsTrue();
         await Assert.That(source.Contains(
             "Lab.Widget.Create(\"Sample\", db)", StringComparison.Ordinal)).IsTrue();
     }

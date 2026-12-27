@@ -80,6 +80,7 @@ public sealed partial class MinimalApiGenerator {
         private readonly Dictionary<string, ScanContext> _binders = new(StringComparer.Ordinal);
         private readonly HashSet<(string Entity, string Action, string Path)> _actions = [];
         private readonly HashSet<(string Entity, string Policy, string Path)> _policies = [];
+        private readonly HashSet<(string Target, string Stage, string Subscriber, string Relationship)> _subscriptions = [];
 
         public ActionReadPlanBuilder(MinimalApiGenerator gen, Entity entity) {
             _gen = gen;
@@ -362,20 +363,87 @@ public sealed partial class MinimalApiGenerator {
                         string.Equals(candidate.Name, subscription.RelationshipName, StringComparison.Ordinal));
                     if (nav is null || !string.Equals(nav.Target.TypeName, target.Name, StringComparison.Ordinal))
                         continue;
-                    foreach (var effect in subscription.Effects) {
-                        switch (effect) {
-                            case InvokeActionEffect invoke when invoke.TargetRelationship is not null:
-                                ScanInvokedAction(subscriber, target.Name, invoke.ActionName, targetCtx);
-                                break;
-                            case CompositeEffect composite:
-                                foreach (var nested in composite.Effects)
-                                    if (nested is InvokeActionEffect nestedInvoke && nestedInvoke.TargetRelationship is not null)
-                                        ScanInvokedAction(subscriber, target.Name, nestedInvoke.ActionName, targetCtx);
-                                break;
+                    if (!_subscriptions.Add((target.Name, stageName, subscriber.Name, nav.Name)))
+                        continue;
+                    var existingSubscriber = FindAncestor(targetCtx, subscriber.Name);
+                    ScanContext subscriberCtx;
+                    if (existingSubscriber is not null) {
+                        subscriberCtx = existingSubscriber with { Entity = subscriber.Name };
+                    }
+                    else {
+                        var backReference = BackReferenceName(target, subscriber, nav);
+                        if (backReference is null || !TryAddNavigation(targetCtx, backReference, out var addedSubscriber)) {
+                            ScanOneWaySubscriptionEffects(subscriber, target, subscription, targetCtx);
+                            continue;
                         }
+                        subscriberCtx = addedSubscriber with { Entity = subscriber.Name };
+                    }
+                    if (subscription.PeerBinding is { Length: > 0 } peerBinding) {
+                        var previousPeer = _binders.TryGetValue(peerBinding, out var oldPeer) ? oldPeer : (ScanContext?)null;
+                        _binders[peerBinding] = targetCtx with { Entity = target.Name };
+                        try {
+                            ScanEffects(subscriber, subscription.Effects, subscriberCtx);
+                        }
+                        finally {
+                            if (previousPeer is { } p) _binders[peerBinding] = p;
+                            else _binders.Remove(peerBinding);
+                        }
+                    }
+                    else {
+                        ScanEffects(subscriber, subscription.Effects, subscriberCtx);
                     }
                 }
             }
+        }
+
+        private static ScanContext? FindAncestor(ScanContext ctx, string entityName) {
+            for (var current = ctx.Ancestor; current is not null; current = current.Ancestor) {
+                if (string.Equals(current.Entity, entityName, StringComparison.Ordinal))
+                    return current;
+            }
+            return null;
+        }
+
+        private string? BackReferenceName(Entity target, Entity subscriber, Relationship subscriberNavigation) {
+            if (_gen._storageLookup.TryGetValue(subscriber.Name, out var subscriberStore)) {
+                var navigation = subscriberStore.CollectionNavigations
+                    .Concat(subscriberStore.ReferenceNavigations)
+                    .FirstOrDefault(nav => string.Equals(nav.Source.Name, subscriberNavigation.Name, StringComparison.Ordinal)
+                        || string.Equals(nav.PropertyName, DomainTypeMapping.ToPascalCase(subscriberNavigation.Name), StringComparison.Ordinal));
+                if (navigation?.InversePropertyName is { Length: > 0 } inverse)
+                    return inverse;
+            }
+            if (subscriberNavigation.Inverse is { Length: > 0 } declaredInverse)
+                return declaredInverse;
+            return target.Navigations.FirstOrDefault(n =>
+                string.Equals(n.Target.TypeName, subscriber.Name, StringComparison.Ordinal))?.Name;
+        }
+
+        private void ScanOneWaySubscriptionEffects(
+            Entity subscriber, Entity target, StageSubscription subscription, ScanContext targetCtx) {
+            void Walk(IEnumerable<Effect> effects) {
+                foreach (var effect in effects) {
+                    switch (effect) {
+                        case InvokeActionEffect invoke
+                            when invoke.TargetRelationship is not null
+                                && string.Equals(invoke.TargetRelationship, subscription.RelationshipName, StringComparison.Ordinal):
+                            ScanInvokedAction(subscriber, target.Name, invoke.ActionName, targetCtx);
+                            break;
+                        case CompositeEffect composite:
+                            Walk(composite.Effects);
+                            break;
+                        case ConditionalEffect conditional:
+                            Walk(conditional.ThenEffects);
+                            if (conditional.ElseEffects is { Count: > 0 } otherwise)
+                                Walk(otherwise);
+                            break;
+                        case ForEachEffect forEach:
+                            Walk(forEach.Body);
+                            break;
+                    }
+                }
+            }
+            Walk(subscription.Effects);
         }
 
         private void ScanSingleEffect(Entity entity, Effect effect, ScanContext ctx) =>
@@ -456,7 +524,7 @@ public sealed partial class MinimalApiGenerator {
             }
             var branch = FindOrAdd(ctx, pascal, isCollection, target);
             var path = ctx.Path + "/" + pascal;
-            child = new ScanContext(ctx.Root, branch, target, path);
+            child = new ScanContext(ctx.Root, branch, target, path) { Ancestor = ctx };
             return true;
         }
 
@@ -510,7 +578,9 @@ public sealed partial class MinimalApiGenerator {
             public List<MutableBranch> Children { get; } = [];
         }
 
-        private sealed record ScanContext(MutableRoot Root, MutableBranch? Parent, string Entity, string Path);
+        private sealed record ScanContext(MutableRoot Root, MutableBranch? Parent, string Entity, string Path) {
+            public ScanContext? Ancestor { get; init; }
+        }
     }
 
     private int? _maxNavigationDepth;

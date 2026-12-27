@@ -25,12 +25,10 @@ public sealed partial class MinimalApiGenerator {
             // against cycles, is loaded before the action. Shape-only generation has no catalog metadata, so
             // only the one-hop floor below loads.
             var reads = _catalog is null ? null : ReadsOf(entity, ia);
-            var thisReads = reads?.Roots.FirstOrDefault(r => r.Name == "this")?.Children ?? [];
-            string? backReference = null;
-            IReadOnlySet<string> parentLoaded = new HashSet<string>();
 
             var actionRoute = RouteFor(ApiRouteKind.Action, entity, ia.Name).Template;
             string routeKeyName;
+            Node? handlerKeyExpression = null;
             List<Parameter> actionParams = [];
             List<Node> preActionNodes = [];
 
@@ -50,9 +48,6 @@ public sealed partial class MinimalApiGenerator {
                 if (ia.Parameters.Count > 0)
                     actionParams.Add(new Parameter("dto", new TypeReference(GetActionDtoName(entity, ia.Name))));
                 actionParams.Add(new Parameter("db", new TypeReference(dbContextName)));
-                backReference = ctx.BackRefName is null ? null : DomainTypeMapping.ToPascalCase(ctx.BackRefName);
-                parentLoaded = pStore.ReferenceNavigations.Select(n => n.PropertyName)
-                    .Concat(isCollection ? [pascalRel] : []).ToHashSet(StringComparer.Ordinal);
 
                 // Parent + entity lookup + membership check
                 preActionNodes.Add(Init("parentEntity",
@@ -83,6 +78,14 @@ public sealed partial class MinimalApiGenerator {
                     preActionNodes.Add(Init("entity", new Member(new Variable("parentEntity"), pascalRel)));
                     preActionNodes.Add(new IfStatement(new Equal(new Variable("entity"), new Constant(null!)),
                         new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found")))));
+                    handlerKeyExpression = key.Property is { } childKeyProperty
+                        ? new Member(new Variable("entity"), childKeyProperty.Name)
+                        : new Invoke(
+                            new Member(new NamedTypeReference("Microsoft.EntityFrameworkCore.EF"), "Property"),
+                            new Variable("entity"),
+                            new Constant(DbContextGenerator.ShadowKeyName(entity, store))) {
+                            TypeArguments = [ClrTypeNode(key.ClrType)],
+                        };
                 }
             }
             else {
@@ -98,17 +101,18 @@ public sealed partial class MinimalApiGenerator {
                     new Block(new Return(ProblemResponse(404, "Not Found", $"{entity.Name} not found")))));
             }
 
+            var handlerParamName = "actions";
+            while (actionParams.Any(p => string.Equals(p.Name, handlerParamName, StringComparison.Ordinal)))
+                handlerParamName += "2";
+            actionParams.Add(new Parameter(handlerParamName, new TypeReference($"{entity.Name}Actions")));
+
             // Every local of the action body is drawn from this one set, so names are unique by construction: the route and body
             // parameters, the fixed locals, the loads' locals and the entity-parameter locals (a clash takes a numeric suffix).
-            var locals = new HashSet<string>(["entity", "parentEntity", "dto", "db", "result", "ex"], StringComparer.Ordinal);
+            var locals = new HashSet<string>(["entity", "parentEntity", "dto", "db", "result", "ex", handlerParamName], StringComparer.Ordinal);
             foreach (var routeParameter in actionParams)
                 locals.Add(routeParameter.Name);
 
-            // Exact per-action read plan: guards, effect conditions, referenced policies and called
-            // actions decide the loaded navigation graph; there is no one-hop floor.
-            AppendReadLoads(preActionNodes, "entity", thisReads, new HashSet<string>(), locals);
-
-            // ── Try body: entity-ref lookups + invoke + result switch ──
+            // ── Try body: entity-ref lookups + handler invoke + result switch ──
             var tryBody = new List<Node>();
             var invokeArgs = new List<Node>();
             var loadedRoots = new HashSet<string>(StringComparer.Ordinal) { "this" };
@@ -138,46 +142,24 @@ public sealed partial class MinimalApiGenerator {
             }
             if (reads is not null)
                 RequireEveryRootLoaded(reads, loadedRoots);
-            tryBody.AddRange(RestoreSubscribersCall(MovesOfAction(entity, ia.Name)));
-            AppendContributedArguments(entity, ia, actionParams, invokeArgs);
-            tryBody.Add(Init("result",
-                invokeArgs.Count > 0
-                    ? new Invoke(new Member(new Variable("entity"), ia.Name), [.. invokeArgs])
-                    : new Invoke(new Member(new Variable("entity"), ia.Name))));
+            var handlerCall = new Invoke(
+                new Member(new Variable(handlerParamName), $"{DomainTypeMapping.ToPascalCase(ia.Name)}Async"),
+                [handlerKeyExpression ?? new Variable(routeKeyName), .. invokeArgs]);
+            tryBody.Add(Init("result", ConfiguredAwait(handlerCall)));
 
-            // Success commits. BumpVersions is the optimistic-concurrency step (#626, #653): every row this request
-            // modified, and the aggregate's own row, gains a token, so the save is a compare-and-set and two requests
-            // cannot both transition the stage or both add one. A save that lost that race updates no row and raises
-            // DbUpdateConcurrencyException, answered below as 409 Conflict. A failure returns before any save, so the
-            // context discards its pending changes.
-            var commit = new Await(new Invoke(new Member(new TypeReference("db"), "SaveChangesAsync")));
             var failure = new Block(DomainFailureReturn(new Variable("result")));
             if (ia.IsVoid) {
                 tryBody.Add(new IfStatement(
                     new Member(new Variable("result"), "IsSuccess"),
-                    new Block(BumpVersionsCall(), commit, new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Constant("ok")))),
+                    new Block(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Constant("ok")))),
                     failure));
             }
             else {
                 tryBody.Add(new IfStatement(
                     new Member(new Variable("result"), "IsSuccess"),
-                    new Block(BumpVersionsCall(), commit, new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Member(new Variable("result"), "Value")))),
+                    new Block(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Member(new Variable("result"), "Value")))),
                     failure));
             }
-
-            // Catch: a save that lost the race is the module's 409 Conflict, naming the entity and the route's key, and
-            // the client retries. It precedes the catch-all (a DbUpdateConcurrencyException is an Exception); the host
-            // never retries itself, because a retry would re-run the action's guards against the state it just changed.
-            var conflictCatch = new CatchClause(
-                new NamedTypeReference("DbUpdateConcurrencyException"),
-                null,
-                new Block(new Return(new Invoke(
-                    new Variable("Problem"),
-                    new Invoke(
-                        new Member(new NamedTypeReference("Poly.Runtime.DomainFailure"), "Conflict"),
-                        new InterpolatedString(
-                            [$"Concurrency conflict on '{entity.Name}' '", "': the row changed after this request read it, so the request was not applied; retry it."],
-                            [new Variable(routeKeyName)]))))));
 
             // Catch: logs the exception, then a ProblemDetails 500 with no exception text.
             var catchBody = new Block(
@@ -188,7 +170,7 @@ public sealed partial class MinimalApiGenerator {
             var bodyNodes = new List<Node>(preActionNodes);
             bodyNodes.Add(new TryCatchFinally(
                 Stmts(tryBody),
-                CatchClauses: [conflictCatch, new CatchClause(new NamedTypeReference("Exception"), "ex", catchBody)]));
+                CatchClauses: [new CatchClause(new NamedTypeReference("Exception"), "ex", catchBody)]));
 
             statements.Add(new Invoke(
                 new Member(new TypeReference(AppVar), "MapPost"),
@@ -205,22 +187,25 @@ public sealed partial class MinimalApiGenerator {
     /// other collections by fixup, never this one). Every statement is explicit: no reflection and no string path.
     /// </summary>
     private static void AppendReadLoads(
-        List<Node> sink, string variable, IReadOnlyList<ReadNode> children, IReadOnlySet<string> loaded, ISet<string> locals) {
+        List<Node> sink, string variable, IReadOnlyList<ReadNode> children, IReadOnlySet<string> loaded, ISet<string> locals,
+        bool configureAwait = false) {
         foreach (var child in children) {
             if (!loaded.Contains(child.Navigation))
-                sink.Add(child.IsCollection ? LoadCollection(variable, child.Navigation) : LoadReference(variable, child.Navigation));
+                sink.Add(child.IsCollection
+                    ? LoadCollection(variable, child.Navigation, configureAwait)
+                    : LoadReference(variable, child.Navigation, configureAwait));
             if (child.Children.Count == 0)
                 continue;
             var target = FreshLocal(locals, variable + child.Navigation);
             var below = new List<Node>();
             if (child.IsCollection) {
                 var item = FreshLocal(locals, target + "Item");
-                AppendReadLoads(below, item, child.Children, new HashSet<string>(), locals);
+                AppendReadLoads(below, item, child.Children, new HashSet<string>(), locals, configureAwait);
                 sink.Add(new ForEachLoop(new Variable(item),
                     new Invoke(new Member(new Member(new Variable(variable), child.Navigation), "ToList")), Stmts(below)));
             }
             else {
-                AppendReadLoads(below, target, child.Children, new HashSet<string>(), locals);
+                AppendReadLoads(below, target, child.Children, new HashSet<string>(), locals, configureAwait);
                 sink.Add(Init(target, new Member(new Variable(variable), child.Navigation)));
                 sink.Add(new IfStatement(new NotEqual(new Variable(target), new Constant(null!)), Stmts(below)));
             }
@@ -253,17 +238,19 @@ public sealed partial class MinimalApiGenerator {
         new Invoke(new Member(new TypeReference("db"), "BumpVersions"), new Variable("entity"));
 
     /// <summary><c>await db.Entry(x).Collection(e =&gt; e.Nav).LoadAsync();</c></summary>
-    private static Node LoadCollection(string entityVariable, string navigation) {
+    private static Node LoadCollection(string entityVariable, string navigation, bool configureAwait = false) {
         var entry = new Invoke(new Member(new TypeReference("db"), "Entry"), new Variable(entityVariable));
         var collection = new Invoke(new Member(entry, "Collection"), new Lambda([new Parameter("e")], new Member(new Variable("e"), navigation)));
-        return new Await(new Invoke(new Member(collection, "LoadAsync")));
+        var load = new Invoke(new Member(collection, "LoadAsync"));
+        return configureAwait ? ConfiguredAwait(load) : new Await(load);
     }
 
     /// <summary><c>await db.Entry(x).Reference(e =&gt; e.Nav).LoadAsync();</c></summary>
-    private static Node LoadReference(string entityVariable, string navigation) {
+    private static Node LoadReference(string entityVariable, string navigation, bool configureAwait = false) {
         var entry = new Invoke(new Member(new TypeReference("db"), "Entry"), new Variable(entityVariable));
         var reference = new Invoke(new Member(entry, "Reference"), new Lambda([new Parameter("e")], new Member(new Variable("e"), navigation)));
-        return new Await(new Invoke(new Member(reference, "LoadAsync")));
+        var load = new Invoke(new Member(reference, "LoadAsync"));
+        return configureAwait ? ConfiguredAwait(load) : new Await(load);
     }
 
     /// <summary>

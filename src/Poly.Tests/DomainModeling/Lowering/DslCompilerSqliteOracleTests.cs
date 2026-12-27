@@ -255,7 +255,9 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(result.Success).IsTrue();
 
         var prog = result.Files!.Single(f => f.FileName == "Program.cs").Source;
-        await Assert.That(prog).Contains("Box.Create(dto.Name!)");
+        var handlers = result.Files!.Single(f => f.FileName == "DemoHandlers.cs").Source;
+        await Assert.That(prog).Contains("await actions.CreateAsync(dto.Name!)");
+        await Assert.That(handlers).Contains("Box.Create(name");
         await Assert.That(prog).Contains("Box.Create(\"Sample\")");
     }
 
@@ -289,8 +291,8 @@ public class DslCompilerSqliteOracleTests {
         await Assert.That(genreAt).IsGreaterThanOrEqualTo(0);
         await Assert.That(titleAt).IsLessThan(genreAt)
             .Because("DTO members follow declaration order (Title before Genre)");
-        // POST endpoint passes the DTO members into Book.Create in the same order.
-        await Assert.That(prog).Contains("Book.Create(dto.Title!, dto.Genre.Value)");
+        // POST endpoint passes the DTO members into the handler in the same order.
+        await Assert.That(prog).Contains("await actions.CreateAsync(dto.Title!, dto.Genre.Value)");
     }
 
     [Test]

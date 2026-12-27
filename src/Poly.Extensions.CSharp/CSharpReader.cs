@@ -319,8 +319,16 @@ public static class CSharpReader {
             var methods = new List<MethodDefinitionNode>();
             var nestedTypes = new List<TypeDefinitionNode>();
             var order = new List<Node>();
+            var memberMatches = body is null ? [] : Children(body, "member").ToList();
+            var blankLineBetween = memberMatches.Count > 1;
+            for (var i = 1; i < memberMatches.Count && blankLineBetween; i++) {
+                var previousLine = memberMatches[i - 1].Tokens.LastOrDefault().Line;
+                var currentLine = memberMatches[i].Tokens.FirstOrDefault().Line;
+                if (previousLine == 0 || currentLine == 0 || currentLine <= previousLine + 1)
+                    blankLineBetween = false;
+            }
             if (body is not null) {
-                foreach (var member in Children(body, "member")) {
+                foreach (var member in memberMatches) {
                     switch (member.PatternName) {
                         case "field": {
                                 var folded = FoldField(member);
@@ -400,6 +408,7 @@ public static class CSharpReader {
                 IsStatic = modifiers.Static,
                 NestedTypes = nestedTypes.Count > 0 ? nestedTypes : null,
                 DeclarationOrder = order.Count > 0 ? order : null,
+                BlankLineBetweenMembers = blankLineBetween,
             };
         }
 

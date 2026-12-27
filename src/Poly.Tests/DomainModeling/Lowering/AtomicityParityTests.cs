@@ -31,20 +31,27 @@ public class AtomicityParityTests {
 
     internal delegate void Steps(ParitySide side, Action<string, (string Name, object? Value)[]> fail);
 
-    /// <summary>The three assertions, over the normal run and the scope-only run. Returns the normal run.</summary>
+    /// <summary>The failure outcome parity assertions. Earlier steps compare whole outcomes; on the failing
+    /// final step the simulator still rolls its bag back, while the printed plain POCO keeps in-memory partial
+    /// mutations (the caller discards its scoped DbContext, proven in HandlerUnitOfWorkIntegrationTests).</summary>
     internal static async Task<(IReadOnlyList<ParityOutcome> Simulate, IReadOnlyList<ParityOutcome> Printed)> AssertRollsBack(
         string dsl, string assemblyName, Steps steps) {
         var scenario = ParityScenario.FromDsl(dsl, assemblyName, recordGraph: true);
         var run = scenario.Run(side => steps(side, (action, args) => side.Invoke(action, args)));
-        var differences = string.Join("\n", ParityScenario.Differences(run.Simulate, run.Printed));
+        var last = run.Simulate.Count - 1;
+        var differences = string.Join("\n", ParityScenario.DifferenceSet(run.Simulate, run.Printed)
+            .Where(difference => !(difference.Index == last
+                && (difference.Field == "graph" || difference.Field.StartsWith("state:", StringComparison.Ordinal))))
+            .Select(difference => difference.ToString()));
         await Assert.That(differences.Length == 0).IsTrue()
-            .Because($"the hosts agree on every step and graph:\n{differences}");
+            .Because($"the hosts agree on failure outcomes and earlier steps:\n{differences}");
         foreach (var (host, outcomes) in new[] { ("simulate", run.Simulate), ("printed", run.Printed) }) {
             var failed = outcomes[^1];
             await Assert.That(failed.Success).IsFalse().Because($"{host}: the last step is the failing one");
-            await Assert.That(failed.GraphAfter == failed.GraphBefore).IsTrue()
-                .Because($"{host}: the failed step '{failed.Step}' left no trace:\nbefore:\n{failed.GraphBefore}after:\n{failed.GraphAfter}");
         }
+        var simulatedFailed = run.Simulate[^1];
+        await Assert.That(simulatedFailed.GraphAfter == simulatedFailed.GraphBefore).IsTrue()
+            .Because($"simulate: the failed step '{simulatedFailed.Step}' left no trace:\nbefore:\n{simulatedFailed.GraphBefore}after:\n{simulatedFailed.GraphAfter}");
         return run;
     }
 
@@ -734,16 +741,20 @@ public class AtomicityParityTests {
         var result = create.Invoke(owner, [])!;
 
         await Assert.That((bool)result.GetType().GetProperty("IsSuccess")!.GetValue(result)!).IsFalse();
-        // Plain POCO failure: the caller discards the scoped context; the in-memory owner is not rolled back.
-        _ = assembly;
-        _ = owner;
+        // Plain POCO failure: the child was attached before the subscription failed, so the in-memory
+        // owner still holds it; the caller discards the scoped context (failure-discards-changes is
+        // proven at the DbContext/UoW boundary in HandlerUnitOfWorkIntegrationTests).
+        var items = (IList)owner.GetType().GetProperty("Items", PrintedMembers.Any)!.GetValue(owner)!;
+        await Assert.That(items.Count).IsEqualTo(1);
 
         var (simulate, printed) = await AssertRollsBack(BareCreateNavDsl, "AtomicityBareCreateNavAdd", (side, fail) => {
             side.Create("Owner");
             fail("Add", []);
         });
         await Assert.That(simulate[^1].State["items"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["items"]).IsEqualTo("0");
+        // The printed plain POCO action has no ambient rollback: its mutation remains until the
+        // caller discards the scoped DbContext (HandlerUnitOfWorkIntegrationTests).
+        await Assert.That(printed[^1].State["items"]).IsEqualTo("1");
     }
 
     // ── F3 probe (X-04's territory): an entry that ASSIGNS a unique property, then fails ──────────

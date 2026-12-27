@@ -11,7 +11,7 @@ namespace Poly.Extensions.Product;
 // transition a watched entity loads the stored watchers and registers them before the module runs. The host decides only
 // what to load; registration (InitializeSubscriptions) and the handlers are the module's.
 public sealed partial class MinimalApiGenerator {
-    private const string RestoreSubscribersMethod = "RestoreSubscribersAsync";
+    private const string SubscriberLoaderMethod = "LoadAsync";
 
     private bool _restoresSubscribers;
 
@@ -64,8 +64,9 @@ public sealed partial class MinimalApiGenerator {
         if (cascade.Created.Count > 0)
             cascaded.AddRange(fired);
         _restoresSubscribers = true;
-        return [new Await(new Invoke(new Variable(RestoreSubscribersMethod),
-            new Variable("db"), new Constant(Tokens(fired, created)), new Constant(Tokens(cascaded, created))))];
+        return [ConfiguredAwait(new Invoke(
+            new Member(new NamedTypeReference($"{_domain.Name}SubscriberLoader"), SubscriberLoaderMethod),
+            Db, new Constant(Tokens(fired, created)), new Constant(Tokens(cascaded, created))))];
     }
 
     /// <summary>
@@ -173,9 +174,9 @@ public sealed partial class MinimalApiGenerator {
     /// route's own; the rest follow the handlers until a round finds nothing new. Registration is the DbContext's tracked hook
     /// (<see cref="DbContextGenerator"/>), which restores subscribers when EF tracks them; the host owns only what to load.
     /// </summary>
-    private void AppendRestoreSubscribersMethod(List<Node> statements, string dbContextName) {
+    private TypeDefinitionNode? BuildSubscriberLoaderType(string dbContextName) {
         if (!_restoresSubscribers)
-            return;
+            return null;
         var locals = new HashSet<string>(["db", "moved", "cascaded", "seen", "rounds", "watching", "before", "e", "t", "key"], StringComparer.Ordinal);
         var watching = new Variable("watching");
         Node Round(string method, params Node[] arguments) => new Invoke(new Member(new Variable("rounds"), method), arguments);
@@ -225,7 +226,7 @@ public sealed partial class MinimalApiGenerator {
                 round.Add(new IfStatement(
                     new GreaterThan(new Member(new Variable(keys[watched]), "Count"), new Constant(0)),
                     new Block(new Invoke(new Member(new Variable(rows), "AddRange"),
-                        new Await(new Invoke(new Member(stored, "ToListAsync")))))));
+                        ConfiguredAwait(new Invoke(new Member(stored, "ToListAsync")))))));
             }
             var rowKey = FreshLocal(locals, row + "Key");
             var loads = new List<Node> {
@@ -234,7 +235,7 @@ public sealed partial class MinimalApiGenerator {
                     new Poly.AbstractSyntax.Nodes.Not(FirstSeen(watcher.Name, new Variable(rowKey))),
                     new Block(new ContinueStatement())),
             };
-            AppendReadLoads(loads, row, StructuralChildren(watcher.Name, MaxNavigationDepth(), referencedOnly: true), new HashSet<string>(), locals);
+            AppendReadLoads(loads, row, StructuralChildren(watcher.Name, MaxNavigationDepth(), referencedOnly: true), new HashSet<string>(), locals, configureAwait: true);
             round.Add(new ForEachLoop(new Variable(row), new Variable(rows), Stmts(loads)));
         }
         round.Add(new IfStatement(new GreaterThan(SeenCount(), new Variable("before")),
@@ -248,9 +249,9 @@ public sealed partial class MinimalApiGenerator {
             Round("Enqueue", new Variable("cascaded")),
             new WhileLoop(new GreaterThan(new Member(new Variable("rounds"), "Count"), new Constant(0)), Stmts(round)),
         };
-        statements.Add(new MethodDefinitionNode(
-            RestoreSubscribersMethod,
-            new TypeReference("System.Threading.Tasks.Task"),
+        var method = new MethodDefinitionNode(
+            SubscriberLoaderMethod,
+            new NamedTypeReference("Task"),
             Parameters: [
                 new Parameter("db", new TypeReference(dbContextName)),
                 new Parameter("moved", TypeReference.To(typeof(string))),
@@ -258,7 +259,15 @@ public sealed partial class MinimalApiGenerator {
             ],
             Body: Stmts(nodes),
             IsStatic: true,
-            IsAsync: true));
+            IsAsync: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Internal);
+        return new TypeDefinitionNode(
+            $"{_domain.Name}SubscriberLoader",
+            Methods: [method],
+            AccessModifier: Poly.Introspection.AccessModifier.Internal) {
+            IsStatic = true,
+            BlankLineBetweenMembers = true,
+        };
     }
 
     private string ShadowKeyOf(Entity entity) => DbContextGenerator.ShadowKeyName(entity, GetStorageEntity(entity));

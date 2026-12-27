@@ -367,8 +367,10 @@ public class DbContextConcurrencyTests {
     private static void Apply(EfModel model, DbContext db, object document, string title) =>
         GeneratedEntity.Invoke(model, document, "ApplyDirect", ("nextTitle", title));
 
+    // The generated handler marks the route aggregate root Modified before its single SaveChanges;
+    // the context's save override bumps every modified row's concurrency token once.
     private static void Bump(DbContext db, object entity) =>
-        db.GetType().GetMethod("BumpVersions")!.Invoke(db, [entity]);
+        db.Entry(entity).State = EntityState.Modified;
 
     private static EfModel Seeded() {
         var model = EfModel.Create(Fixture, "Ledger").EnsureSchema();

@@ -14,7 +14,7 @@ namespace Poly.Extensions.Product;
 // constructor-injected DbContext, explicit per-action loading, and one standard EF unit of work.
 public sealed partial class MinimalApiGenerator {
     /// <summary>The single generated handler file for a persistent domain, or null when the
-    /// domain exposes neither actions nor policies.</summary>
+    /// domain exposes neither actions, creates, nor policies.</summary>
     internal CompilationUnitNode? GenerateHandlersCompilationUnit(string dbContextName) {
         var types = new List<TypeDefinitionNode>();
         foreach (var entity in _entities) {
@@ -22,7 +22,8 @@ public sealed partial class MinimalApiGenerator {
                 .GroupBy(action => action.Name, StringComparer.Ordinal)
                 .Select(group => group.First())
                 .ToList();
-            if (actions.Count > 0 && BuildActionsType(entity, actions, dbContextName) is { } actionsType)
+            var createsDirectly = CreatesDirectHandy(entity);
+            if ((actions.Count > 0 || createsDirectly) && BuildActionsType(entity, actions, dbContextName, createsDirectly) is { } actionsType)
                 types.Add(actionsType);
             var policies = PolicyNamesOf(entity);
             if (policies.Count > 0)
@@ -30,13 +31,51 @@ public sealed partial class MinimalApiGenerator {
         }
         if (types.Count == 0)
             return null;
+        if (BuildSubscriberLoaderType(dbContextName) is { } loader)
+            types.Add(loader);
+        var usings = new List<string> {
+            "System.Threading",
+            "System.Threading.Tasks",
+            "Microsoft.EntityFrameworkCore",
+            "Poly.Runtime",
+        };
+        if (_restoresSubscribers)
+            usings.Insert(0, "System.Linq");
         return new CompilationUnitNode(
-            Usings: [
-                "Microsoft.EntityFrameworkCore",
-            ],
+            Usings: usings,
             Namespace: CSharpEmit.CSharpNamespace(_domain),
             Types: types,
             TopLevelStatements: null);
+    }
+
+    internal string RenderHandlers(string dbContextName) {
+        var unit = GenerateHandlersCompilationUnit(dbContextName);
+        return unit is null
+            ? ""
+            : new CSharpWriter(
+                    DomainSessionEmitExtensions.MemberNameMap(_domain),
+                    CSharpEmit.CSharpNamespace(_domain),
+                    CSharpEmit.DomainTypeNames(_domain))
+                .Write(unit);
+    }
+
+    private bool CreatesDirectHandy(Entity entity) =>
+        GetStorageEntity(entity).IsRoot
+        && CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup, _domain, _analysis);
+
+    internal IReadOnlyList<string> HandlerTypeNames() {
+        var names = new List<string>();
+        foreach (var entity in _entities) {
+            var actions = GetBehaviorActions(entity)
+                .GroupBy(action => action.Name, StringComparer.Ordinal)
+                .Select(group => group.First())
+                .ToList();
+            if (actions.Count > 0 || CreatesDirectHandy(entity))
+                names.Add($"{entity.Name}Actions");
+            if (PolicyNamesOf(entity).Count > 0)
+                names.Add($"{entity.Name}Queries");
+        }
+        return names;
     }
 
     private static IReadOnlyList<string> PolicyNamesOf(Entity entity) =>
@@ -47,13 +86,26 @@ public sealed partial class MinimalApiGenerator {
             .Distinct(StringComparer.Ordinal)
             .OrderBy(name => name, StringComparer.Ordinal)];
 
-    private TypeDefinitionNode? BuildActionsType(Entity entity, IReadOnlyList<BehaviorAction> actions, string dbContextName) {
+    private TypeDefinitionNode? BuildActionsType(Entity entity, IReadOnlyList<BehaviorAction> actions, string dbContextName, bool createsDirectly) {
         var methods = new List<MethodDefinitionNode>();
+        if (createsDirectly && BuildCreateHandlerMethod(entity, dbContextName) is { } createMethod)
+            methods.Add(createMethod);
         foreach (var action in actions) {
             if (BuildActionHandlerMethod(entity, action, dbContextName) is { } method)
                 methods.Add(method);
         }
-        return methods.Count == 0 ? null : HandlerType($"{entity.Name}Actions", dbContextName, methods);
+        if (methods.Count == 0)
+            return null;
+        var uniqueColumns = UniqueColumnsOf(entity, actions);
+        if (uniqueColumns.Count > 0) {
+            methods.Add(BuildUniqueFailureMethod(uniqueColumns));
+            methods.Add(BuildIsUniqueViolationMethod());
+            methods.Add(BuildSaveMethod(withUnique: true));
+        }
+        else {
+            methods.Add(BuildSaveMethod(withUnique: false));
+        }
+        return HandlerType($"{entity.Name}Actions", dbContextName, methods);
     }
 
     private TypeDefinitionNode BuildQueriesType(Entity entity, IReadOnlyList<string> policies, string dbContextName) {
@@ -66,7 +118,7 @@ public sealed partial class MinimalApiGenerator {
     private static TypeDefinitionNode HandlerType(string name, string dbContextName, List<MethodDefinitionNode> methods) {
         var dbType = new NamedTypeReference(dbContextName);
         var dbParam = new Parameter("db", dbType);
-        var dbField = new Member(new ThisReference(), "_db");
+        var dbField = new Variable("_db");
         return new TypeDefinitionNode(
             name,
             Constructors: [
@@ -80,7 +132,102 @@ public sealed partial class MinimalApiGenerator {
             Methods: methods,
             AccessModifier: Poly.Introspection.AccessModifier.Internal) {
             IsSealed = true,
+            BlankLineBetweenMembers = true,
         };
+    }
+
+    private static Variable Db => new("_db");
+    private static Member DbMember(string name) => new(Db, name);
+
+    private string TaskTypeName => _entities.Any(e => string.Equals(e.Name, "Task", StringComparison.Ordinal))
+        ? "System.Threading.Tasks.Task"
+        : "Task";
+
+    private string CancellationTokenTypeName => _entities.Any(e => string.Equals(e.Name, "CancellationToken", StringComparison.Ordinal))
+        ? "System.Threading.CancellationToken"
+        : "CancellationToken";
+
+    private Parameter CancellationTokenParameter() =>
+        new("ct", new NamedTypeReference(CancellationTokenTypeName), new Default());
+
+    private MethodDefinitionNode? BuildCreateHandlerMethod(Entity entity, string dbContextName) {
+        var store = GetStorageEntity(entity);
+        var key = RouteKeyFor(store);
+        var handlerParams = CreateHandlerParameters(entity);
+        var parameters = new List<Parameter>(handlerParams) { CancellationTokenParameter() };
+        var byName = handlerParams.ToDictionary(p => p.Name, StringComparer.Ordinal);
+        string ParamName(string slotName) {
+            var camel = DomainTypeMapping.ToCamelCase(slotName);
+            if (byName.ContainsKey(camel))
+                return camel;
+            return byName.Keys.FirstOrDefault(name => string.Equals(name, camel, StringComparison.OrdinalIgnoreCase)) ?? camel;
+        }
+        Node Scalar(Property prop) => new Variable(ParamName(prop.Name));
+        Node Link(CreateSlot slot) => new Variable(ParamName(slot.Name));
+        var callArgs = BuildCreateCallArgs(entity, Scalar, Link, passAllScalars: true)
+            .Select(arg => arg is Variable { Name: "db" } ? (Node)Db : arg)
+            .ToList();
+        var resultVar = new Variable("result");
+        var failureVar = new Variable("failure");
+        var resultType = new NamedTypeReference("DomainResult", "Poly.Runtime",
+            TypeArguments: [new NamedTypeReference(entity.Name)]);
+        var nodes = new List<Node>();
+        nodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity)));
+        nodes.AddRange([
+            new Assignment(resultVar, new Invoke(
+                new Member(new NamedTypeReference(entity.Name), "Create"), [.. callArgs])),
+            new IfStatement(
+                new Poly.AbstractSyntax.Nodes.Not(new Member(resultVar, "IsSuccess")),
+                new Block([new Return(resultVar)])),
+            new Invoke(
+                new Member(DbMember(Pluralizer.Pluralize(entity.Name)), "Add"),
+                new Member(resultVar, "Value")),
+        ]);
+        Node keyExpr = key.Property is { } keyProp
+            ? new Member(new Member(resultVar, "Value"), keyProp.Name)
+            : new Member(resultVar, "Value");
+        nodes.Add(new Assignment(failureVar, ConfiguredAwait(new Invoke(
+            new Variable("SaveAsync"),
+            new Constant(entity.Name), keyExpr, new Variable("ct")))));
+        nodes.Add(new Return(new Conditional(
+            new Equal(failureVar, new Constant(null!)),
+            resultVar,
+            new Invoke(new Member(resultType, "Failure"), failureVar))));
+        return new MethodDefinitionNode(
+            CreateHandlerMethodName(entity),
+            new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
+            parameters,
+            new Block(nodes, [resultVar, failureVar]),
+            IsAsync: true);
+    }
+
+    private string CreateHandlerMethodName(Entity entity) =>
+        GetBehaviorActions(entity).Any(a => string.Equals(a.Name, "Create", StringComparison.Ordinal))
+            ? $"Create{entity.Name}Async"
+            : "CreateAsync";
+
+    private IReadOnlyList<Parameter> CreateHandlerParameters(Entity entity) {
+        var method = ModuleMethod(entity, "Create");
+        if (method?.Parameters is { Count: > 0 } parameters) {
+            return [.. parameters
+                .Where(p => !string.Equals(p.Name, "db", StringComparison.Ordinal) && !IsStoragePortType(p.TypeReference))
+                .Select(p => new Parameter(p.Name, p.TypeReference))];
+        }
+        var result = new List<Parameter>();
+        foreach (var slot in GetCreateSlots(entity)) {
+            if (slot.Kind is CreateSlotKind.Generated or CreateSlotKind.ActionInitialized)
+                continue;
+            var name = DomainTypeMapping.ToCamelCase(slot.Name);
+            if (slot.Shape == CreateSlotShape.Scalar) {
+                var clr = GetClrTypeName(slot.Type.TypeName);
+                var requiredValue = slot.Kind == CreateSlotKind.Required && clr is not ("string" or "byte[]");
+                result.Add(new Parameter(name, requiredValue ? ClrTypeNode(clr) : NullableClrTypeNode(clr)));
+            }
+            else if (slot.Shape == CreateSlotShape.Reference) {
+                result.Add(new Parameter(name, new OptionalTypeReference(new NamedTypeReference(slot.Type.TypeName))));
+            }
+        }
+        return result;
     }
 
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName) {
@@ -101,16 +248,14 @@ public sealed partial class MinimalApiGenerator {
             parameters.Add(parameterNode);
             actionParamNodes.Add(parameterNode);
         }
-        var ct = new Parameter("ct",
-            new NamedTypeReference("CancellationToken", "System.Threading"), new Default());
+        var ct = CancellationTokenParameter();
         parameters.Add(ct);
 
         var returnType = action.IsVoid || action.ResultTypeName is null
             ? new NamedTypeReference("DomainResult", "Poly.Runtime")
             : new NamedTypeReference("DomainResult", "Poly.Runtime",
                 TypeArguments: [HandlerParameterType(action.ResultTypeName)]);
-        var taskType = new NamedTypeReference("Task", "System.Threading.Tasks",
-            TypeArguments: [returnType]);
+        var taskType = new NamedTypeReference(TaskTypeName, TypeArguments: [returnType]);
 
         var locals = new List<Node>();
         var nodes = new List<Node>();
@@ -119,16 +264,14 @@ public sealed partial class MinimalApiGenerator {
 
         var reads = ReadsOf(entity, action);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
-        var query = BuildLoadedQuery(
-            new Member(new Member(new ThisReference(), "_db"), Pluralizer.Pluralize(entity.Name)),
-            thisReads);
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads);
         var keyParam = new Variable(keyParamName);
         var predicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
         var load = new Await(new Invoke(
             new Member(new Invoke(
                 new Member(query, "SingleOrDefaultAsync"),
                 new Lambda([new Parameter("x")], predicate),
-                ct), "ConfigureAwait"),
+                new Variable("ct")), "ConfigureAwait"),
             new Constant(false)));
         nodes.Add(new Assignment(entityVar, load));
         nodes.Add(new IfStatement(
@@ -136,6 +279,7 @@ public sealed partial class MinimalApiGenerator {
             new Block([FailureReturn(returnType, "MissingTarget",
                 new Constant($"{entity.Name} not found."),
                 new Constant($"{entity.Name}.{key.Name}"))])));
+        nodes.AddRange(RestoreSubscribersCall(MovesOfAction(entity, action.Name)));
 
         if (TryBuildActionInvokeArguments(entity, action, actionParamNodes) is not { } invokeArgs)
             return null;
@@ -148,32 +292,24 @@ public sealed partial class MinimalApiGenerator {
             new Block([new Return(resultVar)])));
 
         if (!DomainAccess.WorkspaceDomainApi(_domain) && ActionNeedsRootBump(entity, action)) {
-            nodes.Add(new Invoke(
-                new Member(new Member(new ThisReference(), "_db"), "BumpVersions"),
-                entityVar));
+            nodes.Add(new Assignment(
+                new Member(new Invoke(DbMember("Entry"), entityVar), "State"),
+                new Member(new NamedTypeReference("EntityState"), "Modified")));
         }
 
-        var saveCalls = new List<Node> {
-            new Await(new Invoke(
-                new Member(new Invoke(new Member(new Member(new ThisReference(), "_db"), "SaveChangesAsync"), ct), "ConfigureAwait"),
-                new Constant(false))),
-        };
-        var conflictMessage = new InterpolatedString(
-            [$"Concurrency conflict on '{entity.Name}' '", "': the row changed after this request read it, so the request was not applied; retry it."],
-            [keyParam]);
-        var conflictReturn = FailureReturn(returnType, "Conflict", conflictMessage);
-        var concurrencyCatch = new CatchClause(
-            new NamedTypeReference("DbUpdateConcurrencyException"),
-            null,
-            new Block([conflictReturn]));
-        var uniqueCatch = new CatchClause(
-            new NamedTypeReference("DbUpdateException"),
-            null,
-            BuildUniqueConflictCatch(entity, action, returnType, entityVar, resultVar, ct));
-        nodes.Add(new TryCatchFinally(
-            new Block(saveCalls),
-            CatchClauses: [concurrencyCatch, uniqueCatch]));
-        nodes.Add(new Return(resultVar));
+        var failureVar = new Variable("failure");
+        locals.Add(failureVar);
+        nodes.Add(new Assignment(failureVar, ConfiguredAwait(new Invoke(
+            new Variable("SaveAsync"),
+            new Constant(entity.Name), keyParam, new Variable("ct")))));
+        var successReturn = resultVar;
+        var failureReturn = action.IsVoid || action.ResultTypeName is null
+            ? new Invoke(new Member(returnType, "Failure"), failureVar)
+            : new Invoke(new Member(returnType, "Failure"), failureVar);
+        nodes.Add(new Return(new Conditional(
+            new Equal(failureVar, new Constant(null!)),
+            successReturn,
+            failureReturn)));
 
         return new MethodDefinitionNode(
             $"{DomainTypeMapping.ToPascalCase(action.Name)}Async",
@@ -401,15 +537,13 @@ public sealed partial class MinimalApiGenerator {
         var key = RouteKeyFor(store);
         var parameters = new List<Parameter> {
             new(key.Name, ClrTypeNode(key.ClrType)),
-            new("ct", new NamedTypeReference("CancellationToken", "System.Threading"), new Default()),
+            CancellationTokenParameter(),
         };
         var ct = new Variable("ct");
         var entityVar = new Variable("entity");
         var reads = ReadsOfPolicy(entity, policyName);
         var thisReads = reads.Roots.FirstOrDefault(root => root.Name == "this")?.Children ?? [];
-        var query = BuildLoadedQuery(
-            new Member(new Member(new ThisReference(), "_db"), Pluralizer.Pluralize(entity.Name)),
-            thisReads);
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entity.Name)), thisReads);
         var keyParam = new Variable(key.Name);
         var predicate = RouteKeyPredicate(entity, store, key, new Variable("x"), keyParam);
         var load = new Await(new Invoke(
@@ -427,8 +561,7 @@ public sealed partial class MinimalApiGenerator {
         };
         return new MethodDefinitionNode(
             $"{DomainTypeMapping.ToPascalCase(policyName)}Async",
-            new NamedTypeReference("Task", "System.Threading.Tasks",
-                TypeArguments: [TypeReference.To(typeof(bool))]),
+            new NamedTypeReference(TaskTypeName, TypeArguments: [TypeReference.To(typeof(bool))]),
             parameters,
             new Block(nodes, [entityVar]),
             IsAsync: true);
@@ -471,7 +604,7 @@ public sealed partial class MinimalApiGenerator {
             }
             if (string.Equals(parameter.Name, "db", StringComparison.Ordinal)
                 || IsStoragePortType(parameter.TypeReference)) {
-                arguments.Add(new Member(new ThisReference(), "_db"));
+                arguments.Add(Db);
                 continue;
             }
             return null;
@@ -533,62 +666,163 @@ public sealed partial class MinimalApiGenerator {
         return new Return(new Invoke(new Member(returnType, "Failure"), failure));
     }
 
-    private Node BuildUniqueConflictCatch(
-        Entity entity, BehaviorAction action, Node returnType,
-        Variable entityVar, Variable resultVar, Parameter ct) {
-        var nodes = new List<Node>();
-        var store = GetStorageEntity(entity);
-        var checkedColumns = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var column in store.Columns.Where(column => column.IsUnique)) {
-            checkedColumns.Add(column.Name);
-            var value = new Member(entityVar, column.Name);
-            Node condition = new Await(new Invoke(
-                new Member(new Invoke(
-                    new Member(new Member(new Member(new ThisReference(), "_db"), Pluralizer.Pluralize(entity.Name)), "AnyAsync"),
-                    new Lambda([new Parameter("row")], new Equal(new Member(new Variable("row"), column.Name), value)),
-                    new Variable("ct")), "ConfigureAwait"),
-                new Constant(false)));
-            if (!column.IsRequired && column.ClrTypeName == "string")
-                condition = new Poly.AbstractSyntax.Nodes.And(
-                    new NotEqual(value, new Constant(null!)),
-                    condition);
-            nodes.Add(new IfStatement(
-                condition,
-                new Block([FailureReturn(returnType, "Unique",
-                    new Constant(UniqueConstraintCompiler.Violation(entity.Name, column.Name)),
-                    new Constant($"{entity.Name}.{column.Name}"))])));
-        }
-        foreach (var created in CreatedEntitiesOf(entity, action)) {
-            if (!_storageLookup.TryGetValue(created, out var createdStore))
-                continue;
-            var resultValue = action.IsVoid || action.ResultTypeName != created
-                ? null
-                : (Node)new Member(resultVar, "Value");
-            if (resultValue is null)
-                continue;
-            foreach (var column in createdStore.Columns.Where(column => column.IsUnique)) {
-                if (!checkedColumns.Add(created + "." + column.Name))
+    private sealed record UniqueColumnCandidate(
+        string Entity, string Column, string Table, string DbColumn, string Violation);
+
+    private IReadOnlyList<UniqueColumnCandidate> UniqueColumnsOf(Entity entity, IReadOnlyList<BehaviorAction> actions) {
+        var result = new List<UniqueColumnCandidate>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        void Add(Entity target) {
+            if (!_storageLookup.TryGetValue(target.Name, out var store))
+                return;
+            foreach (var column in store.Columns.Where(column => column.IsUnique)) {
+                if (!seen.Add(target.Name + "." + column.Name))
                     continue;
-                var value = new Member(resultValue, column.Name);
-                Node condition = new Await(new Invoke(
-                    new Member(new Invoke(
-                        new Member(new Member(new Member(new ThisReference(), "_db"), Pluralizer.Pluralize(created)), "AnyAsync"),
-                        new Lambda([new Parameter("row")], new Equal(new Member(new Variable("row"), column.Name), value)),
-                        new Variable("ct")), "ConfigureAwait"),
-                    new Constant(false)));
-                if (!column.IsRequired && column.ClrTypeName == "string")
-                    condition = new Poly.AbstractSyntax.Nodes.And(
-                        new NotEqual(value, new Constant(null!)),
-                        condition);
-                nodes.Add(new IfStatement(
-                    condition,
-                    new Block([FailureReturn(returnType, "Unique",
-                        new Constant(UniqueConstraintCompiler.Violation(created, column.Name)),
-                        new Constant($"{created}.{column.Name}"))])));
+                result.Add(new UniqueColumnCandidate(
+                    target.Name, column.Name, store.TableName, column.ColumnName,
+                    UniqueConstraintCompiler.Violation(target.Name, column.Name)));
             }
         }
-        nodes.Add(new ThrowStatement(new Constant(null!)) { IsRethrow = true });
-        return new Block(nodes);
+        Add(entity);
+        foreach (var action in actions)
+            foreach (var created in CreatedEntitiesOf(entity, action))
+                if (FindEntity(created) is { } createdEntity)
+                    Add(createdEntity);
+        return result;
+    }
+
+    private static MethodDefinitionNode BuildSaveMethod(bool withUnique) {
+        var entityVar = new Variable("entity");
+        var keyVar = new Variable("key");
+        var exVar = new Variable("ex");
+        var failureVar = new Variable("failure");
+        var concurrencyReturn = new Return(new Invoke(
+            new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Conflict"),
+            new InterpolatedString(
+                ["Concurrency conflict on '", "' '", "': the row changed after this request read it, so the request was not applied; retry it."],
+                [entityVar, keyVar])));
+        var catches = new List<CatchClause> {
+            new(new NamedTypeReference("DbUpdateConcurrencyException"), null, new Block([concurrencyReturn])),
+        };
+        if (withUnique) {
+            catches.Add(new CatchClause(
+                new NamedTypeReference("DbUpdateException"),
+                "ex",
+                Stmts([
+                    new Assignment(failureVar, new Invoke(
+                        new Variable("UniqueFailure"), exVar)),
+                    new IfStatement(
+                        new NotEqual(failureVar, new Constant(null!)),
+                        new Block([new Return(failureVar)])),
+                    new ThrowStatement(new Constant(null!)) { IsRethrow = true },
+                ])));
+        }
+        var bodyNodes = new List<Node> {
+            new TryCatchFinally(
+                new Block([
+                    new Await(new Invoke(
+                        new Member(new Invoke(DbMember("SaveChangesAsync"), new Variable("ct")), "ConfigureAwait"),
+                        new Constant(false))),
+                    new Return(new Constant(null!)),
+                ]),
+                CatchClauses: catches),
+        };
+        return new MethodDefinitionNode(
+            "SaveAsync",
+            new NamedTypeReference("Task", TypeArguments: [new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime"))]),
+            [new Parameter("entity", TypeReference.To(typeof(string))),
+             new Parameter("key", new OptionalTypeReference(TypeReference.To(typeof(object)))),
+             new Parameter("ct", new NamedTypeReference("CancellationToken"))],
+            new Block(bodyNodes),
+            IsAsync: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
+    }
+
+    private static MethodDefinitionNode BuildUniqueFailureMethod(IReadOnlyList<UniqueColumnCandidate> columns) {
+        var exVar = new Variable("ex");
+        var innerVar = new Variable("inner");
+        var messageVar = new Variable("message");
+        var nodes = new List<Node> {
+            new IfStatement(
+                new Poly.AbstractSyntax.Nodes.Not(new Invoke(new Variable("IsUniqueViolation"), exVar)),
+                new Block([new Return(new Constant(null!))])),
+            new Assignment(innerVar, new Member(exVar, "InnerException")),
+            new Assignment(messageVar, new Member(new NullForgiving(innerVar), "Message")),
+        };
+        Node Contains(string text) => new Invoke(
+            new Member(messageVar, "Contains"),
+            new Constant(text),
+            new Member(new NamedTypeReference("StringComparison", "System"), "OrdinalIgnoreCase"));
+        Node Pattern(string text) => Contains(text);
+        foreach (var column in columns) {
+            var tableColumn = $"{column.Table}.{column.DbColumn}";
+            var indexName = $"IX_{column.Table}_{column.DbColumn}";
+            var entityColumn = $"{column.Table}.{column.Column}";
+            var condition = new Poly.AbstractSyntax.Nodes.Or(Pattern(tableColumn), new Poly.AbstractSyntax.Nodes.Or(Pattern(indexName), Pattern(entityColumn)));
+            nodes.Add(new IfStatement(
+                condition,
+                new Block([new Return(new Invoke(
+                    new Member(new NamedTypeReference("DomainFailure", "Poly.Runtime"), "Unique"),
+                    new Constant(column.Violation),
+                    new Constant($"{column.Entity}.{column.Column}"))) ])));
+        }
+        nodes.Add(new Return(new Constant(null!)));
+        return new MethodDefinitionNode(
+            "UniqueFailure",
+            new OptionalTypeReference(new NamedTypeReference("DomainFailure", "Poly.Runtime")),
+            [new Parameter("ex", new NamedTypeReference("DbUpdateException"))],
+            Stmts(nodes),
+            IsStatic: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
+    }
+
+    private static MethodDefinitionNode BuildIsUniqueViolationMethod() {
+        var exVar = new Variable("ex");
+        var innerVar = new Variable("inner");
+        var typeVar = new Variable("type");
+        var nameVar = new Variable("name");
+        var propertyVar = new Variable("property");
+        var codeVar = new Variable("code");
+        var numberVar = new Variable("number");
+        Node ConvertToInt32(Node value) => new Invoke(
+            new Member(new NamedTypeReference("Convert", "System"), "ToInt32"), value);
+        Node CodeCheck(Variable value, int first, int second) => new Poly.AbstractSyntax.Nodes.Or(
+            new Equal(ConvertToInt32(value), new Constant(first)),
+            new Equal(ConvertToInt32(value), new Constant(second)));
+        Node Probe(string exceptionName, string propertyName, Variable value, int first, int second) =>
+            new IfStatement(
+                new Equal(nameVar, new Constant(exceptionName)),
+                Stmts([
+                    new Assignment(propertyVar, new Invoke(
+                        new Member(typeVar, "GetProperty"), new Constant(propertyName))),
+                    new IfStatement(
+                        new NotEqual(propertyVar, new Constant(null!)),
+                        Stmts([
+                            new Assignment(value, new Invoke(new Member(propertyVar, "GetValue"), innerVar)),
+                            new IfStatement(
+                                new Poly.AbstractSyntax.Nodes.And(
+                                    new NotEqual(value, new Constant(null!)),
+                                    CodeCheck(value, first, second)),
+                                new Block([new Return(new Constant(true))])),
+                        ])),
+                ]));
+        var nodes = new List<Node> {
+            new Assignment(innerVar, new Member(exVar, "InnerException")),
+            new IfStatement(new Equal(innerVar, new Constant(null!)),
+                new Block([new Return(new Constant(false))])),
+            new Assignment(typeVar, new Invoke(new Member(innerVar, "GetType"))),
+            new Assignment(nameVar, new Member(typeVar, "Name")),
+            Probe("SqliteException", "SqliteExtendedErrorCode", codeVar, 2067, 1555),
+            Probe("SqlException", "Number", numberVar, 2601, 2627),
+            new Return(new Constant(false)),
+        };
+        return new MethodDefinitionNode(
+            "IsUniqueViolation",
+            TypeReference.To(typeof(bool)),
+            [new Parameter("ex", new NamedTypeReference("DbUpdateException"))],
+            Stmts(nodes),
+            IsStatic: true,
+            AccessModifier: Poly.Introspection.AccessModifier.Private);
     }
 
     private IReadOnlyList<string> CreatedEntitiesOf(Entity entity, BehaviorAction action) {

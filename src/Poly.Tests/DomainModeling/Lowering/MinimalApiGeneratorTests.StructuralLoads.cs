@@ -40,12 +40,12 @@ public partial class MinimalApiGeneratorTests {
             .AddHostId("http")
             .Compile(TestHelpers.PackOracleDomains.ReadDepth912.Poly, CompileMode.All, DbmsPack.Sqlite);
         await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
-        var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
-        var lines = program.Split('\n');
-        var start = Array.FindIndex(lines, l => l.Contains("MapPost(\"/api/orders/{code}/threehop\""));
-        var end = Array.FindIndex(lines, start, l => l.TrimStart().StartsWith("var result", StringComparison.Ordinal));
-        var preload = string.Join("\n", lines[(start + 1)..end]);
-        await Assert.That(preload).Contains("db.Entry(entityCustomerRegion).Reference(e => e.Zone).LoadAsync()");
+        var handlers = result.Files!.Single(f => f.FileName == "DepthHandlers.cs").Source;
+        var action = handlers.IndexOf("ThreeHopAsync(", StringComparison.Ordinal);
+        await Assert.That(action).IsGreaterThanOrEqualTo(0);
+        var method = handlers[action..handlers.IndexOf("\n    }", action, StringComparison.Ordinal)];
+        await Assert.That(method).Contains(".Include(");
+        await Assert.That(method).Contains("Zone");
     }
 
     [Test]

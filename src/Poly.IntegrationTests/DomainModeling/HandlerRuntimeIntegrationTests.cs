@@ -287,4 +287,87 @@ public sealed class HandlerRuntimeIntegrationTests {
         await Assert.That(method).DoesNotContain("_reservedKeys");
         await Assert.That(Sources.Value["AuditEntry.cs"]).DoesNotContain("ActionScope");
     }
+    private const string SubscriptionFixture = """
+        domain Scratch
+        uses sqlite
+
+        Owner: entity key(Id) {
+          Id: Text unique prefixed("own_")
+          Done: Number default(0)
+          items: many Item via owner
+          Add: action { create in items { } }
+          when items Finished { assign Done to Done + 1 }
+        }
+        Item: entity key(Id) {
+          Id: Text unique prefixed("itm_")
+          owner: Owner
+          Open: stage { Finish: action { transition to Finished } }
+          Finished: stage { }
+        }
+        """;
+
+    [Test]
+    public async Task ChildStageTransition_LoadsSubscriberBackReferenceAndPersistsParentMutation() {
+        using var model = EfModel.Create(SubscriptionFixture, "ScratchSubscription").EnsureSchema();
+        var owner = GeneratedEntity.Create(model, "Owner");
+        var ownerId = (string)GeneratedEntity.Property(owner, "Id")!;
+        model.Db.Add(owner);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var added = await InvokeHandler(NewHandler(model, context, "OwnerActions"), "AddAsync", ownerId);
+            await Assert.That(Succeeded(added)).IsTrue();
+        }
+        var itemId = Scalar(model, "SELECT Id FROM Items");
+
+        using (var context = model.NewContext()) {
+            var finished = await InvokeHandler(NewHandler(model, context, "ItemActions"), "FinishAsync", itemId);
+            await Assert.That(Succeeded(finished)).IsTrue();
+        }
+
+        await Assert.That(Scalar(model, "SELECT Done FROM Owners")).IsEqualTo("1");
+        var sources = SourcesFor(SubscriptionFixture, "ScratchHandlers.cs");
+        var finish = MethodSource(sources, "FinishAsync(string id", "\n    }\n");
+        await Assert.That(finish).Contains(".Include(x => x.Owner)");
+    }
+
+    [Test]
+    public async Task NonUniqueDbUpdateException_IsNotMisclassifiedAsUnique() {
+        using var model = EfModel.Create(SubscriptionFixture, "ScratchNonUnique").EnsureSchema();
+        var owner = GeneratedEntity.Create(model, "Owner");
+        var ownerId = (string)GeneratedEntity.Property(owner, "Id")!;
+        model.Db.Add(owner);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+        using (var command = model.Connection.CreateCommand()) {
+            command.CommandText = "CREATE TRIGGER boom BEFORE INSERT ON Items BEGIN SELECT RAISE(ABORT, 'not a unique violation'); END;";
+            command.ExecuteNonQuery();
+        }
+
+        Exception? thrown = null;
+        object? result = null;
+        using (var context = model.NewContext()) {
+            try {
+                result = await InvokeHandler(NewHandler(model, context, "OwnerActions"), "AddAsync", ownerId);
+            }
+            catch (Exception ex) {
+                thrown = ex;
+            }
+        }
+
+        await Assert.That(result).IsNull();
+        await Assert.That(thrown).IsNotNull();
+        await Assert.That(thrown!.GetType().Name).Contains("DbUpdateException");
+    }
+
+    private static string SourcesFor(string poly, string fileName) {
+        var result = new PolyCompiler(ProductCatalog.Catalog,
+                new SessionOptions(ProductCatalog.Catalog, ProductCatalog.ImplicitIds))
+            .Compile(poly, "Fixture.poly");
+        if (!result.Succeeded)
+            throw new InvalidOperationException(string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
+        return result.Files.Single(file => file.FileName == fileName).Source;
+    }
+
 }

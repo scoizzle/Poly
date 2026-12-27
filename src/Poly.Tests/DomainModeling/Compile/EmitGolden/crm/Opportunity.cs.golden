@@ -123,47 +123,6 @@ internal class Opportunity
     }
     internal DomainResult CompleteOpenWork()
     {
-        int __restoreIndex0 = default(int);
-        var __savedCollection0 = this.Activities;
-        int __savedCount0 = 0;
-        Activity[] __savedTargets0 = new Activity[__savedCollection0.Count];
-        __ActivityActionState[] __savedTargetStates0 = new __ActivityActionState[__savedCollection0.Count];
-        foreach (var __savedTarget0 in __savedCollection0)
-        {
-            if (__savedTarget0.CurrentStage != ActivityStage.Open)
-            {
-                continue;
-            }
-            __savedTargets0[__savedCount0] = __savedTarget0;
-            __savedTargetStates0[__savedCount0] = __savedTarget0.CaptureActionState();
-            __savedCount0++;
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCompleteOpenWork();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                __restoreIndex0 = 0;
-                while (__restoreIndex0 < __savedCount0)
-                {
-                    __savedTargets0[__restoreIndex0].RestoreActionState(__savedTargetStates0[__restoreIndex0]);
-                    __restoreIndex0++;
-                }
-            }
-        }
-    }
-    private DomainResult __BodyOfCompleteOpenWork()
-    {
         foreach (var __target0 in new List<Activity>(this.Activities))
         {
             if (__target0.CurrentStage != ActivityStage.Open)
@@ -184,38 +143,6 @@ internal class Opportunity
         {
             return DomainResult.Failure(DomainFailure.Stage("'Propose' requires stage 'Qualify' on entity 'Opportunity'.", "Opportunity.Propose", "Qualify"));
         }
-        var __savedThisState = this.CaptureActionState_2();
-        var __savedTarget0 = this.Account;
-        __AccountActionState_3 __savedTargetState0 = default(__AccountActionState_3);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfPropose();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_3(__savedTargetState0);
-                }
-                this.RestoreActionState_2(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfPropose()
-    {
         this.CurrentStage = OpportunityStage.Propose;
         this.Probability = 40L;
         var __notify0 = this.NotifyProposeSubscribers();
@@ -226,47 +153,6 @@ internal class Opportunity
         return DomainResult.Success();
     }
     internal DomainResult Lose()
-    {
-        if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
-        {
-            if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
-            { }
-        }
-        else
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Lose' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.Lose"));
-        }
-        var __savedThisState = this.CaptureActionState_2();
-        var __savedTarget0 = this.Account;
-        __AccountActionState_3 __savedTargetState0 = default(__AccountActionState_3);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_3();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfLose();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_3(__savedTargetState0);
-                }
-                this.RestoreActionState_2(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfLose()
     {
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
@@ -303,42 +189,10 @@ internal class Opportunity
     {
         if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
         {
-            if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
+            if (sku == null)
             {
-                if (sku == null)
-                {
-                    return DomainResult<Line>.Failure(DomainFailure.Required("'sku' is required.", "Opportunity.AddLine"));
-                }
+                return DomainResult<Line>.Failure(DomainFailure.Required("'sku' is required.", "Opportunity.AddLine"));
             }
-        }
-        else
-        {
-            return DomainResult<Line>.Failure(DomainFailure.Stage("'AddLine' is not valid for the current stage on entity 'Opportunity'.", "Opportunity.AddLine"));
-        }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfAddLine(sku, qty);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult<Line> __BodyOfAddLine(Product sku, long qty)
-    {
-        if (this.CurrentStage == OpportunityStage.Qualify || this.CurrentStage == OpportunityStage.Propose || this.CurrentStage == OpportunityStage.Commit)
-        {
             var __arithLeft2 = this.Amount;
             var __arithLeft0 = qty;
             var __arithRight1 = sku.ListPrice;
@@ -397,28 +251,6 @@ internal class Opportunity
                 return DomainResult.Failure(DomainFailure.Policy("'Commit' blocked by policy 'HasLines'.", "Opportunity.Commit", "HasLines"));
             }
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCommit();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCommit()
-    {
         this.CurrentStage = OpportunityStage.Commit;
         this.Probability = 80L;
         return DomainResult.Success();
@@ -429,38 +261,6 @@ internal class Opportunity
         {
             return DomainResult.Failure(DomainFailure.Stage("'Win' requires stage 'Commit' on entity 'Opportunity'.", "Opportunity.Win", "Commit"));
         }
-        var __savedThisState = this.CaptureActionState_2();
-        var __savedTarget0 = this.Account;
-        __AccountActionState_4 __savedTargetState0 = default(__AccountActionState_4);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_4();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfWin();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_4(__savedTargetState0);
-                }
-                this.RestoreActionState_2(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfWin()
-    {
         this.CurrentStage = OpportunityStage.Won;
         this.Probability = 100L;
         var __notify0 = this.NotifyWonSubscribers();
@@ -683,57 +483,5 @@ internal class Opportunity
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
-    }
-    internal __OpportunityActionState CaptureActionState() => new __OpportunityActionState(this.Amount, this._lines.Count);
-    internal void RestoreActionState(__OpportunityActionState state)
-    {
-        this.Amount = state.F0;
-        if (state.F1 == 0)
-        {
-            this._lines.Clear();
-        }
-        else
-        {
-            while (this._lines.Count > state.F1)
-            {
-                this._lines.RemoveAt(this._lines.Count - 1);
-            }
-        }
-    }
-    internal __OpportunityActionState_1 CaptureActionState_1() => new __OpportunityActionState_1(this.Probability, this.CurrentStage);
-    internal void RestoreActionState_1(__OpportunityActionState_1 state)
-    {
-        this.Probability = state.F0;
-        this.CurrentStage = state.F1;
-    }
-    internal __OpportunityActionState_2 CaptureActionState_2() => new __OpportunityActionState_2(this.Probability, this.CurrentStage, (this.__pendingStageNotifications == null ? (int?)null : this.__pendingStageNotifications!.Count), this.__deferringStageNotifications, this._notifyDepth);
-    internal void RestoreActionState_2(__OpportunityActionState_2 state)
-    {
-        this.Probability = state.F0;
-        this.CurrentStage = state.F1;
-        if (state.F2 == null)
-        {
-            this.__pendingStageNotifications = null;
-        }
-        else
-        {
-            if (this.__pendingStageNotifications == null)
-            {
-                this.__pendingStageNotifications = new List<string>();
-            }
-            if (state.F2.Value == 0)
-            {
-                this.__pendingStageNotifications.Clear();
-            }
-            else
-            {
-                while (this.__pendingStageNotifications.Count > state.F2.Value)
-                {
-                    this.__pendingStageNotifications.RemoveAt(this.__pendingStageNotifications.Count - 1);
-                }
-            }
-        }
-        this.__deferringStageNotifications = state.F3;
-        this._notifyDepth = state.F4;
     }
 }

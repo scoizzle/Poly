@@ -19,14 +19,3 @@ public enum CargoKind
     Hazardous = 2,
     Oversize = 3
 }
-
-internal readonly struct __TruckActionState
-{
-    internal __TruckActionState(TruckStatus p0, TruckStage p1)
-    {
-        this.F0 = p0;
-        this.F1 = p1;
-    }
-    public TruckStatus F0 { get; }
-    public TruckStage F1 { get; }
-}

@@ -36,28 +36,6 @@ public class Customer
                 return DomainResult.Failure(DomainFailure.Policy("'Charge' blocked by policy 'OwedInRange'.", "Customer.Charge", "OwedInRange"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCharge(amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCharge(decimal amount)
-    {
         var __arithLeft0 = this.Owed;
         var __arithRight1 = amount;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -88,28 +66,6 @@ public class Customer
                 return DomainResult.Failure(DomainFailure.Policy("'Refund' blocked by policy 'OwedInRange'.", "Customer.Refund", "OwedInRange"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfRefund(amount);
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfRefund(decimal amount)
-    {
         var __arithLeft0 = this.Owed;
         var __arithRight1 = amount;
         if (ArithmeticOverflow.SubtractOverflows(__arithLeft0, __arithRight1))
@@ -165,10 +121,5 @@ public class Customer
             }
         }
         return DomainResult<Customer>.Success(__created);
-    }
-    internal __CustomerActionState CaptureActionState() => new __CustomerActionState(this.Owed);
-    internal void RestoreActionState(__CustomerActionState state)
-    {
-        this.Owed = state.F0;
     }
 }

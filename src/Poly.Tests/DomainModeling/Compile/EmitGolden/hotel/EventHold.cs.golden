@@ -71,63 +71,10 @@ internal class EventHold
                 return DomainResult.Failure(DomainFailure.Policy("'Confirm' blocked by policy 'PartyFits'.", "EventHold.Confirm", "PartyFits"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfConfirm();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfConfirm()
-    {
         this.CurrentStage = EventHoldStage.Confirmed;
         return DomainResult.Success();
     }
     internal DomainResult Cancel()
-    {
-        if (this.CurrentStage == EventHoldStage.Requested || this.CurrentStage == EventHoldStage.Confirmed)
-        {
-            if (this.CurrentStage == EventHoldStage.Requested || this.CurrentStage == EventHoldStage.Confirmed)
-            { }
-        }
-        else
-        {
-            return DomainResult.Failure(DomainFailure.Stage("'Cancel' is not valid for the current stage on entity 'EventHold'.", "EventHold.Cancel"));
-        }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfCancel();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfCancel()
     {
         if (this.CurrentStage == EventHoldStage.Requested || this.CurrentStage == EventHoldStage.Confirmed)
         {
@@ -148,38 +95,6 @@ internal class EventHold
                 return DomainResult.Failure(DomainFailure.Policy("'StartHall' blocked by policy 'HasSection'.", "EventHold.StartHall", "HasSection"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = this.Hall;
-        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfStartHall();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
-                }
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfStartHall()
-    {
         if (this.Hall == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'StartHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
@@ -204,38 +119,6 @@ internal class EventHold
                 return DomainResult.Failure(DomainFailure.Policy("'StartSection' blocked by policy 'HasSection'.", "EventHold.StartSection", "HasSection"));
             }
         }
-        var __savedThisState = this.CaptureActionState();
-        var __savedTarget0 = this.Section;
-        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfStartSection();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_1(__savedTargetState0);
-                }
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfStartSection()
-    {
         if (this.Section == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'StartSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
@@ -260,48 +143,6 @@ internal class EventHold
                 return DomainResult.Failure(DomainFailure.Policy("'ReleaseHall' blocked by policy 'HasSection'.", "EventHold.ReleaseHall", "HasSection"));
             }
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __savedTarget0 = this.Hall;
-        __HallActionState_2 __savedTargetState0 = default(__HallActionState_2);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_2();
-        }
-        var __savedTarget1 = this.Guest;
-        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1);
-        if (__savedTarget1 != null)
-        {
-            __savedTargetState1 = __savedTarget1.CaptureActionState_1();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReleaseHall();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_2(__savedTargetState0);
-                }
-                if (__savedTarget1 != null)
-                {
-                    __savedTarget1.RestoreActionState_1(__savedTargetState1);
-                }
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReleaseHall()
-    {
         if (this.Hall == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'ReleaseHall' requires a linked 'hall' on entity 'EventHold'.", "EventHold.hall"));
@@ -331,48 +172,6 @@ internal class EventHold
                 return DomainResult.Failure(DomainFailure.Policy("'ReleaseSection' blocked by policy 'HasSection'.", "EventHold.ReleaseSection", "HasSection"));
             }
         }
-        var __savedThisState = this.CaptureActionState_1();
-        var __savedTarget0 = this.Section;
-        __SectionActionState_1 __savedTargetState0 = default(__SectionActionState_1);
-        if (__savedTarget0 != null)
-        {
-            __savedTargetState0 = __savedTarget0.CaptureActionState_1();
-        }
-        var __savedTarget1 = this.Guest;
-        __GuestActionState_1 __savedTargetState1 = default(__GuestActionState_1);
-        if (__savedTarget1 != null)
-        {
-            __savedTargetState1 = __savedTarget1.CaptureActionState_1();
-        }
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReleaseSection();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                if (__savedTarget0 != null)
-                {
-                    __savedTarget0.RestoreActionState_1(__savedTargetState0);
-                }
-                if (__savedTarget1 != null)
-                {
-                    __savedTarget1.RestoreActionState_1(__savedTargetState1);
-                }
-                this.RestoreActionState_1(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReleaseSection()
-    {
         if (this.Section == null)
         {
             return DomainResult.Failure(DomainFailure.Required("'ReleaseSection' requires a linked 'section' on entity 'EventHold'.", "EventHold.section"));
@@ -470,16 +269,5 @@ internal class EventHold
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
-    }
-    internal __EventHoldActionState CaptureActionState() => new __EventHoldActionState(this.CurrentStage);
-    internal void RestoreActionState(__EventHoldActionState state)
-    {
-        this.CurrentStage = state.F0;
-    }
-    internal __EventHoldActionState_1 CaptureActionState_1() => new __EventHoldActionState_1(this.CurrentStage, this._notifyDepth);
-    internal void RestoreActionState_1(__EventHoldActionState_1 state)
-    {
-        this.CurrentStage = state.F0;
-        this._notifyDepth = state.F1;
     }
 }

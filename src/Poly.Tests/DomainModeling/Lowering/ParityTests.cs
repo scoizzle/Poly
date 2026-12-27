@@ -1230,9 +1230,10 @@ public class ParityTests {
         // L-04a: the handler's failed create is returned, not thrown, so the step fails with a typed Range failure.
         await Assert.That(simulate[3].ExceptionType).IsNull();
         await Assert.That(simulate[3].FailureKind).IsEqualTo("Range");
-        // Both hosts roll the failed transition back: the action wrapper restores the generated POCO too.
+        // Simulator rollback leaves the loan Active; the plain generated action keeps the transition in memory for
+        // the caller to discard with its scoped DbContext/transaction.
         await Assert.That(simulate[3].State["Stage"]).IsEqualTo("Active");
-        await Assert.That(printed[3].State["Stage"]).IsEqualTo("Active");
+        await Assert.That(printed[3].State["Stage"]).IsEqualTo("Overdue");
         await Assert.That(simulate[4].State["fines"]).IsEqualTo("0");
 
         var scopeOnly = await scenario.AssertAgree(side => {
@@ -1286,7 +1287,7 @@ public class ParityTests {
         await Assert.That(simulate[3].ExceptionType).IsNull();
         await Assert.That(simulate[3].FailureKind).IsEqualTo("Range");
         await Assert.That(simulate[3].State["Stage"]).IsEqualTo("Active");
-        await Assert.That(printed[3].State["Stage"]).IsEqualTo("Active");
+        await Assert.That(printed[3].State["Stage"]).IsEqualTo("Overdue");
         await Assert.That(simulate[4].State["fines"]).IsEqualTo("0");
 
         var scopeOnly = await scenario.AssertAgree(side => {

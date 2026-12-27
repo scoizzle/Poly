@@ -100,9 +100,6 @@ internal static class ReservedNames {
         // Stages.cs:41 — the chain field the guard nulls.
         new("_automaticStageChain", ReservedKind.GeneratedMember, "the automatic-transition chain field",
             static (entity, _) => EffectHelpers.HasAutomaticTransitions(entity)),
-        // ActionState.cs — generated entity action-state rollback capture/restore members.
-        new("CaptureActionState", ReservedKind.GeneratedMember, "the action-state rollback capture member"),
-        new("RestoreActionState", ReservedKind.GeneratedMember, "the action-state rollback restore member"),
         // The Poly.Runtime result type the generated C# imports. A member of that name is
         // fine on its own; the member-scope row below covers the shapes whose generated
         // bodies call the non-generic form unqualified (probes b and b2).

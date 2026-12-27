@@ -148,28 +148,6 @@ internal class Guest
         {
             return DomainResult.Failure(DomainFailure.Stage("'Block' requires stage 'Active' on entity 'Guest'.", "Guest.Block", "Active"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfBlock();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfBlock()
-    {
         this.CurrentStage = GuestStage.Blocked;
         return DomainResult.Success();
     }
@@ -179,28 +157,6 @@ internal class Guest
         {
             return DomainResult.Failure(DomainFailure.Stage("'Reinstate' requires stage 'Blocked' on entity 'Guest'.", "Guest.Reinstate", "Blocked"));
         }
-        var __savedThisState = this.CaptureActionState();
-        var __succeeded = false;
-        try
-        {
-            var __result = this.__BodyOfReinstate();
-            if (!__result.IsSuccess)
-            {
-                return __result;
-            }
-            __succeeded = true;
-            return __result;
-        }
-        finally
-        {
-            if (!__succeeded)
-            {
-                this.RestoreActionState(__savedThisState);
-            }
-        }
-    }
-    private DomainResult __BodyOfReinstate()
-    {
         this.CurrentStage = GuestStage.Active;
         return DomainResult.Success();
     }
@@ -283,22 +239,6 @@ internal class Guest
         }
         var __created = new Guest(__name, __email, __phone, __stayCount, __nightCount, __eventCount);
         return DomainResult<Guest>.Success(__created);
-    }
-    internal __GuestActionState CaptureActionState() => new __GuestActionState(this.CurrentStage);
-    internal void RestoreActionState(__GuestActionState state)
-    {
-        this.CurrentStage = state.F0;
-    }
-    internal __GuestActionState_1 CaptureActionState_1() => new __GuestActionState_1(this.EventCount);
-    internal void RestoreActionState_1(__GuestActionState_1 state)
-    {
-        this.EventCount = state.F0;
-    }
-    internal __GuestActionState_2 CaptureActionState_2() => new __GuestActionState_2(this.StayCount, this.NightCount);
-    internal void RestoreActionState_2(__GuestActionState_2 state)
-    {
-        this.StayCount = state.F0;
-        this.NightCount = state.F1;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Hotel.Guest", "Email", email);
 }

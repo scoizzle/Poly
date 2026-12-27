@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Library;
@@ -16,7 +15,6 @@ internal enum FineStage
 
 internal class Fine : IActionScoped
 {
-    private List<Library.Patron>? _patronFinesResolvedSubscribers;
     private int _notifyDepth;
     private Fine() { }
     private Fine(long amount, string reason, DateTime dateIssued, Library.Patron patron)
@@ -128,22 +126,6 @@ internal class Fine : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal void RegisterPatronFinesResolvedSubscriber(Library.Patron subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._patronFinesResolvedSubscribers == null)
-        {
-            this._patronFinesResolvedSubscribers = new List<Library.Patron>();
-        }
-        foreach (var __existing in this._patronFinesResolvedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._patronFinesResolvedSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyResolvedSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Resolved");
@@ -164,7 +146,7 @@ internal class Fine : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Fine> Create(long? amount, string reason, Library.Patron patron, DateTime? dateIssued = default)
+    internal static DomainResult<Fine> Create(long amount, string reason, Library.Patron patron, DateTime? dateIssued = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -187,13 +169,9 @@ internal class Fine : IActionScoped
             }
         }
     }
-    private static DomainResult<Fine> __BodyOfCreate(long? amount, string reason, Library.Patron patron, DateTime? dateIssued)
+    internal static DomainResult<Fine> __BodyOfCreate(long amount, string reason, Library.Patron patron, DateTime? dateIssued)
     {
-        if (amount == null)
-        {
-            return DomainResult<Fine>.Failure(DomainFailure.Required("'Amount' is required.", "Fine.Amount"));
-        }
-        var __amount = (long)amount;
+        var __amount = amount;
         if (reason == null)
         {
             return DomainResult<Fine>.Failure(DomainFailure.Required("'Reason' is required.", "Fine.Reason"));
@@ -216,14 +194,14 @@ internal class Fine : IActionScoped
         {
             throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Fine' exceeded max depth (16) while notifying '", stageName, "'."));
         }
-        this._notifyDepth = this._notifyDepth + 1;
+        this._notifyDepth++;
         return this._notifyDepth - 1;
     }
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __FineSnapshotState(this.Amount, this.Reason, this.DateIssued, this.Paid, this.Patron, this.CurrentStage, (this._patronFinesResolvedSubscribers == null ? -1 : this._patronFinesResolvedSubscribers.Count), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __FineSnapshotState(this.Amount, this.Reason, this.DateIssued, this.Paid, this.Patron, this.CurrentStage, this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __FineSnapshotState __state = (__FineSnapshotState)state;
@@ -233,23 +211,8 @@ internal class Fine : IActionScoped
         this.Paid = __state.Slot3;
         this.Patron = __state.Slot4;
         this.CurrentStage = __state.Slot5;
-        if (__state.Slot6 == -1)
-        {
-            this._patronFinesResolvedSubscribers = null;
-        }
-        else
-        {
-            if (this._patronFinesResolvedSubscribers == null)
-            {
-                this._patronFinesResolvedSubscribers = new List<Library.Patron>();
-            }
-            if (this._patronFinesResolvedSubscribers.Count > __state.Slot6)
-            {
-                this._patronFinesResolvedSubscribers.RemoveRange(__state.Slot6, this._patronFinesResolvedSubscribers.Count - __state.Slot6);
-            }
-        }
-        this._notifyDepth = __state.Slot7;
+        this._notifyDepth = __state.Slot6;
     }
-    private sealed record __FineSnapshotState(long Slot0, string Slot1, DateTime Slot2, bool? Slot3, Library.Patron Slot4, FineStage Slot5, int Slot6, int Slot7);
+    private sealed record __FineSnapshotState(long Slot0, string Slot1, DateTime Slot2, bool? Slot3, Library.Patron Slot4, FineStage Slot5, int Slot6);
 
 }

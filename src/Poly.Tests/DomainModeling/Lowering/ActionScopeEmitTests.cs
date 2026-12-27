@@ -49,6 +49,13 @@ public class ActionScopeEmitTests {
             assign Label to "watched"
           }
         }
+        Watcher: entity {
+          Label: Text
+          groups: many Group
+          when groups Live {
+            assign Label to "watched"
+          }
+        }
         """;
 
     private static readonly BindingFlags AnyInstance =
@@ -198,7 +205,7 @@ public class ActionScopeEmitTests {
         // #585 adds `__attach`, the result of an owned part's peer `Attach{Nav}` call.
         // #564 adds the element local of each `many` create slot's null check (`__` + the slot + `Element`).
         var allowed = new Regex(@"^__(Snapshot|Restore|state|saved|scope|done|result|depth|BodyOf\w+|code|label|score"
-            + @"|created|entry|item|itemResult|existing|sub|subscriber\d+|create\d+|assignValue\d+|invoke\d+|target\d+"
+            + @"|created|entry|item|itemResult|existing|sub\d*|subscriber\d+|create\d+|assignValue\d+|invoke\d+|target\d+"
             + @"|handlerResult\d+|notify\d*|previousStage\d+|item\d+|match\d+|uniqueCheck\d+|sawItem\d+"
             + @"|t\d+|adapterResult\d*"
             + @"|pending\w*|stage|notified\d+|deferringStageNotifications|DeferStageNotification|ReplayStageNotifications|\w+Element|child|attach|\w+SnapshotState|saved\d+Count)$");
@@ -286,10 +293,13 @@ public class ActionScopeEmitTests {
     public async Task Snapshot_RestoresRegistryListAndDepthGuard() {
         var (_, assembly) = Print(Dsl, "ActionScopeRegistry");
         var group = Create(assembly, "Group", ("label", "g"));
-        var registry = group.GetType().GetFields(AnyInstance).Single(f => f.Name == "_ownerGroupsLiveSubscribers");
+        // Owner->Group pairs through Group.owner, so its notify path is the inverse navigation and has
+        // no registry. Watcher->Group has no inverse, so it carries the registry snapshot coverage.
+        await Assert.That(group.GetType().GetFields(AnyInstance).Any(f => f.Name == "_ownerGroupsLiveSubscribers")).IsFalse();
+        var registry = group.GetType().GetFields(AnyInstance).Single(f => f.Name == "_watcherGroupsLiveSubscribers");
         var register = group.GetType().GetMethods(AnyInstance).Single(m => m.Name.StartsWith("Register") && m.Name.EndsWith("Subscriber"));
 
-        object NewOwner() => Create(assembly, "Owner", ("label", "o"));
+        object NewOwner() => Create(assembly, "Watcher", ("label", "o"));
         register.Invoke(group, [NewOwner()]);
         register.Invoke(group, [NewOwner()]);
         await Assert.That(((IList)registry.GetValue(group)!).Count).IsEqualTo(2);
@@ -321,7 +331,7 @@ public class ActionScopeEmitTests {
         var names = fields.Select(f => f.Name).ToList();
 
         // The tripwire is not vacuous: every state-bearing field shape the exporter emits is here.
-        foreach (var expected in new[] { "_items", "_notifyDepth", "_automaticStageChain", "_ownerGroupsLiveSubscribers" })
+        foreach (var expected in new[] { "_items", "_notifyDepth", "_automaticStageChain", "_watcherGroupsLiveSubscribers" })
             await Assert.That(names).Contains(expected);
         await Assert.That(names.Any(n => n.Contains("<Score>"))).IsTrue();
         await Assert.That(names.Any(n => n.Contains("<Tag>"))).IsTrue();

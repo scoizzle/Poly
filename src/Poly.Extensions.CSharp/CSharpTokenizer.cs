@@ -89,6 +89,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
         if (ch == '|' && PeekChar(1) == '|') return Two(CSharpTokenKind.PipePipe);
         if (ch == '?' && PeekChar(1) == '?') return Two(CSharpTokenKind.QuestionQuestion);
         if (ch == '?' && PeekChar(1) == '.') return Two(CSharpTokenKind.QuestionDot);
+        if (ch == '+' && PeekChar(1) == '+') return Two(CSharpTokenKind.PlusPlus);
         if (ch == '+' && PeekChar(1) == '=') return Two(CSharpTokenKind.PlusAssign);
         if (ch == '-' && PeekChar(1) == '=') return Two(CSharpTokenKind.MinusAssign);
         if (ch == '*' && PeekChar(1) == '=') return Two(CSharpTokenKind.StarAssign);

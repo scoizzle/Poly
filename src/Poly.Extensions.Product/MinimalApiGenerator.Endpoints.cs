@@ -212,6 +212,20 @@ public sealed partial class MinimalApiGenerator {
         if (reads is not null)
             RequireEveryRootLoaded(reads, loadedRoots);
 
+        if (dtoParam is not null) {
+            // M7: a required value-type Create parameter is non-nullable T; a missing DTO member
+            // answers the same Required failure the module supplied before the parameter tightened.
+            foreach (var slot in GetScalarSlots(entity).Where(slot =>
+                         slot.Kind == CreateSlotKind.Required && IsRequiredValueTypeCreateSlot(slot))) {
+                var member = new Member(new Variable("dto"), slot.Name);
+                bodyNodes.Add(new IfStatement(
+                    new Equal(member, new Constant(null!)),
+                    new Block([DomainFailureProblem(
+                        "Required",
+                        $"'{slot.Name}' is required.",
+                        $"{entity.Name}.{slot.Name}")])));
+            }
+        }
         var createArgs = BuildCreateCallArgs(entity,
             prop => new Member(new Variable("dto"), prop.Name),
             slot => new Variable(linkLocals[slot.Name]),

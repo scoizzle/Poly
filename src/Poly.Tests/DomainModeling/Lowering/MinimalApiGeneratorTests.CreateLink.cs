@@ -27,7 +27,8 @@ public partial class MinimalApiGeneratorTests {
         // reaches Create, which answers Required.
         await Assert.That(host).Contains("if (dto.CourseId != null && course == null)");
         await Assert.That(host).Contains("return StatusProblem(404, \"Not Found\", \"Course not found\");");
-        await Assert.That(host).Contains("Uni.Section.Create(dto.Cap, dto.Code!, course!, db)");
+        await Assert.That(host).Contains("if (dto.Cap == null)");
+        await Assert.That(host).Contains("Uni.Section.Create(dto.Cap.Value, dto.Code!, course!, db)");
         // Not seeded: the seed passes no link, so the section's create would only fail.
         await Assert.That(Regex.Matches(host, @"Section\.Create\(").Count).IsEqualTo(1);
     }

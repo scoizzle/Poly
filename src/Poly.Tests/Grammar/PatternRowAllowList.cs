@@ -198,7 +198,7 @@ internal static class PatternRowAllowList {
             "No Render site names the switch label; the writer fills the case row's label slot by hand.", ComposedByHand),
         .. Rows(CSharp, PatternRowEntryKind.ReaderOnly, "expr-unary", ["postfix"],
             "No Render site names this row; the writer prints the form by hand.", ComposedByHand),
-        .. Rows(CSharp, PatternRowEntryKind.ReaderOnly, "postfix-tail", ["conditional-member", "conditional-index", "generic-invoke"],
+        .. Rows(CSharp, PatternRowEntryKind.ReaderOnly, "postfix-tail", ["conditional-member", "conditional-index", "generic-invoke", "increment"],
             "No Render site names this row; the writer prints the form by hand.", ComposedByHand),
         .. Rows(CSharp, PatternRowEntryKind.ReaderOnly, "statement",
             ["block", "local-function", "typed-decl-bare", "empty"],

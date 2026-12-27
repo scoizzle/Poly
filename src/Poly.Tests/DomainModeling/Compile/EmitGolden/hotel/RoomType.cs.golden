@@ -18,7 +18,7 @@ internal class RoomType : IActionScoped
     public string Name { get; private set; } = default!;
     public decimal NightlyRate { get; private set; }
     public long MaxOccupancy { get; private set; }
-    internal static DomainResult<RoomType> Create(string name, decimal? nightlyRate, long? maxOccupancy)
+    internal static DomainResult<RoomType> Create(string name, decimal nightlyRate, long maxOccupancy)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -41,7 +41,7 @@ internal class RoomType : IActionScoped
             }
         }
     }
-    private static DomainResult<RoomType> __BodyOfCreate(string name, decimal? nightlyRate, long? maxOccupancy)
+    internal static DomainResult<RoomType> __BodyOfCreate(string name, decimal nightlyRate, long maxOccupancy)
     {
         if (name == null)
         {
@@ -56,11 +56,7 @@ internal class RoomType : IActionScoped
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Length("'Name' must be at most 40 characters.", "RoomType.Name"));
         }
-        if (nightlyRate == null)
-        {
-            return DomainResult<RoomType>.Failure(DomainFailure.Required("'NightlyRate' is required.", "RoomType.NightlyRate"));
-        }
-        var __nightlyRate = (decimal)nightlyRate;
+        var __nightlyRate = nightlyRate;
         if (__nightlyRate < 0m)
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "RoomType.NightlyRate"));
@@ -69,11 +65,7 @@ internal class RoomType : IActionScoped
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "RoomType.NightlyRate"));
         }
-        if (maxOccupancy == null)
-        {
-            return DomainResult<RoomType>.Failure(DomainFailure.Required("'MaxOccupancy' is required.", "RoomType.MaxOccupancy"));
-        }
-        var __maxOccupancy = (long)maxOccupancy;
+        var __maxOccupancy = maxOccupancy;
         if (__maxOccupancy < 1L)
         {
             return DomainResult<RoomType>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "RoomType.MaxOccupancy"));

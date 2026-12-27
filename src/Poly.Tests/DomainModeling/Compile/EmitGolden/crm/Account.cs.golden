@@ -16,14 +16,17 @@ internal enum AccountStage
 
 internal class Account : IActionScoped
 {
-    private readonly List<Contact> _contacts = new List<Contact>();
-    private readonly List<Opportunity> _opportunities = new List<Opportunity>();
-    private readonly List<Ticket> _tickets = new List<Ticket>();
+    private readonly List<Contact> _contacts;
+    private readonly List<Opportunity> _opportunities;
+    private readonly List<Ticket> _tickets;
     private readonly IReadOnlyList<Contact> _contactsView;
     private readonly IReadOnlyList<Opportunity> _opportunitiesView;
     private readonly IReadOnlyList<Ticket> _ticketsView;
     private Account()
     {
+        this._contacts = new List<Contact>();
+        this._opportunities = new List<Opportunity>();
+        this._tickets = new List<Ticket>();
         this._contactsView = this._contacts.AsReadOnly();
         this._opportunitiesView = this._opportunities.AsReadOnly();
         this._ticketsView = this._tickets.AsReadOnly();
@@ -96,7 +99,7 @@ internal class Account : IActionScoped
     }
     private DomainResult<Site> __BodyOfCreateHq(string city, string region)
     {
-        var __siteResult = Site.Create(city, region);
+        var __siteResult = Site.__BodyOfCreate(city, region);
         if (!__siteResult.IsSuccess)
         {
             return DomainResult<Site>.Failure(__siteResult.Error!);
@@ -136,7 +139,7 @@ internal class Account : IActionScoped
     }
     private DomainResult<Contact> __BodyOfCreateContacts(string name, string email, IStoragePort db)
     {
-        var __contactResult = Contact.Create(name, email, this, db);
+        var __contactResult = Contact.__BodyOfCreate(name, email, this, db);
         if (!__contactResult.IsSuccess)
         {
             return DomainResult<Contact>.Failure(__contactResult.Error!);
@@ -151,7 +154,7 @@ internal class Account : IActionScoped
         child.AttachAccount(this);
         return DomainResult.Success();
     }
-    internal DomainResult<Opportunity> CreateOpportunities(string title, decimal? amount, DateOnly? closeBy = default, Contact? contact = default)
+    internal DomainResult<Opportunity> CreateOpportunities(string title, decimal amount, DateOnly? closeBy = default, Contact? contact = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -175,9 +178,9 @@ internal class Account : IActionScoped
             }
         }
     }
-    private DomainResult<Opportunity> __BodyOfCreateOpportunities(string title, decimal? amount, DateOnly? closeBy, Contact? contact)
+    private DomainResult<Opportunity> __BodyOfCreateOpportunities(string title, decimal amount, DateOnly? closeBy, Contact? contact)
     {
-        var __opportunityResult = Opportunity.Create(title, amount, this, closeBy, contact);
+        var __opportunityResult = Opportunity.__BodyOfCreate(title, amount, this, closeBy, contact);
         if (!__opportunityResult.IsSuccess)
         {
             return DomainResult<Opportunity>.Failure(__opportunityResult.Error!);
@@ -195,9 +198,6 @@ internal class Account : IActionScoped
         ActionScope.Touch(this);
         this._opportunities.Add(child);
         child.AttachAccount(this);
-        child.RegisterAccountOpportunitiesWonSubscriber(this);
-        child.RegisterAccountOpportunitiesProposeSubscriber(this);
-        child.RegisterAccountOpportunitiesLostSubscriber(this);
         return DomainResult.Success();
     }
     internal DomainResult<Ticket> CreateTickets(string subject)
@@ -226,7 +226,7 @@ internal class Account : IActionScoped
     }
     private DomainResult<Ticket> __BodyOfCreateTickets(string subject)
     {
-        var __ticketResult = Ticket.Create(subject, this);
+        var __ticketResult = Ticket.__BodyOfCreate(subject, this);
         if (!__ticketResult.IsSuccess)
         {
             return DomainResult<Ticket>.Failure(__ticketResult.Error!);
@@ -239,7 +239,6 @@ internal class Account : IActionScoped
         ActionScope.Touch(this);
         this._tickets.Add(child);
         child.AttachAccount(this);
-        child.RegisterAccountTicketsClosedSubscriber(this);
         return DomainResult.Success();
     }
     internal DomainResult<Site> PlaceHq(string city, string region)
@@ -582,7 +581,7 @@ internal class Account : IActionScoped
         this.ClosedTickets = __arithLeft0 + __arithRight1;
         return DomainResult.Success();
     }
-    internal static DomainResult<Account> Create(string name, Crm.Industry? industry, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, long? closedTickets = default)
+    internal static DomainResult<Account> Create(string name, Crm.Industry industry, Account? parent = default, long? wonCount = default, decimal? openPipeline = default, Site? hq = default, long? closedTickets = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -605,19 +604,15 @@ internal class Account : IActionScoped
             }
         }
     }
-    private static DomainResult<Account> __BodyOfCreate(string name, Crm.Industry? industry, Account? parent, long? wonCount, decimal? openPipeline, Site? hq, long? closedTickets)
+    internal static DomainResult<Account> __BodyOfCreate(string name, Crm.Industry industry, Account? parent, long? wonCount, decimal? openPipeline, Site? hq, long? closedTickets)
     {
         if (name == null)
         {
             return DomainResult<Account>.Failure(DomainFailure.Required("'Name' is required.", "Account.Name"));
         }
         var __name = name;
-        if (industry == null)
-        {
-            return DomainResult<Account>.Failure(DomainFailure.Required("'Industry' is required.", "Account.Industry"));
-        }
-        var __industry = (Crm.Industry)industry;
-        if (!Enum.IsDefined(typeof(Crm.Industry), __industry))
+        var __industry = industry;
+        if (!Enum.IsDefined<Crm.Industry>(__industry))
         {
             return DomainResult<Account>.Failure(DomainFailure.Enum(string.Concat("'", __industry, "' is not a valid member of Industry for property 'Industry'."), "Account.Industry"));
         }
@@ -626,27 +621,7 @@ internal class Account : IActionScoped
         var __closedTickets = closedTickets ?? 0L;
         var __created = new Account(__name, __industry, parent, __wonCount, __openPipeline, hq, __closedTickets);
         ActionScope.Create(__created, "Account");
-        __created.InitializeSubscriptions();
         return DomainResult<Account>.Success(__created);
-    }
-    internal void InitializeSubscriptions()
-    {
-        foreach (var target in this.Opportunities)
-        {
-            target.RegisterAccountOpportunitiesWonSubscriber(this);
-        }
-        foreach (var target in this.Opportunities)
-        {
-            target.RegisterAccountOpportunitiesProposeSubscriber(this);
-        }
-        foreach (var target in this.Opportunities)
-        {
-            target.RegisterAccountOpportunitiesLostSubscriber(this);
-        }
-        foreach (var target in this.Tickets)
-        {
-            target.RegisterAccountTicketsClosedSubscriber(this);
-        }
     }
     object IActionScoped.__Snapshot() => new __AccountSnapshotState(this.Name, this.Industry, this.WonCount, this.OpenPipeline, this.ClosedTickets, this.Parent, this.Hq, this.CurrentStage, this._contacts.Count, this._opportunities.Count, this._tickets.Count);
     void IActionScoped.__Restore(object state)

@@ -18,7 +18,7 @@ public enum OrderStage
 
 public class Order : IActionScoped
 {
-    private readonly List<OrderLine> _lines = new List<OrderLine>();
+    private readonly List<OrderLine> _lines;
     private readonly IReadOnlyList<OrderLine> _linesView;
     private Order(string reference, ServiceLevel level, Fulfillment.Customer customer)
     {
@@ -47,7 +47,7 @@ public class Order : IActionScoped
         ActionScope.Touch(this);
         this.Customer = child;
     }
-    internal DomainResult<OrderLine> CreateLines(long? quantity, decimal? unitPrice, StockItem item)
+    internal DomainResult<OrderLine> CreateLines(long quantity, decimal unitPrice, StockItem item)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -71,10 +71,10 @@ public class Order : IActionScoped
             }
         }
     }
-    private DomainResult<OrderLine> __BodyOfCreateLines(long? quantity, decimal? unitPrice, StockItem item)
+    private DomainResult<OrderLine> __BodyOfCreateLines(long quantity, decimal unitPrice, StockItem item)
     {
         ActionScope.RequireVersion(this);
-        var __orderLineResult = OrderLine.Create(quantity, unitPrice, item, this);
+        var __orderLineResult = OrderLine.__BodyOfCreate(quantity, unitPrice, item, this);
         if (!__orderLineResult.IsSuccess)
         {
             return DomainResult<OrderLine>.Failure(__orderLineResult.Error!);
@@ -608,7 +608,11 @@ public class Order : IActionScoped
         }
         return DomainResult.Success();
     }
-    public bool HasLines() => this.__CountLines0() > 0L;
+    public bool HasLines()
+    {
+        var __count0 = this.__CountLines0();
+        return __count0 > 0L;
+    }
     internal DomainResult<bool> __ResultOfWithinCredit()
     {
         ActionScope.RequireVersion(this.Customer);
@@ -668,7 +672,7 @@ public class Order : IActionScoped
             }
         }
     }
-    private static DomainResult<Order> __BodyOfCreate(string reference, Fulfillment.Customer customer, ServiceLevel? level)
+    internal static DomainResult<Order> __BodyOfCreate(string reference, Fulfillment.Customer customer, ServiceLevel? level)
     {
         if (reference == null)
         {
@@ -684,7 +688,7 @@ public class Order : IActionScoped
             return DomainResult<Order>.Failure(DomainFailure.Length("'Reference' must be at most 20 characters.", "Order.Reference"));
         }
         var __level = level ?? ServiceLevel.Standard;
-        if (!Enum.IsDefined(typeof(ServiceLevel), __level))
+        if (!Enum.IsDefined<ServiceLevel>(__level))
         {
             return DomainResult<Order>.Failure(DomainFailure.Enum(string.Concat("'", __level, "' is not a valid member of ServiceLevel for property 'Level'."), "Order.Level"));
         }

@@ -18,7 +18,7 @@ internal class Product : IActionScoped
     public string Sku { get; private set; } = default!;
     public string Name { get; private set; } = default!;
     public decimal ListPrice { get; private set; }
-    internal static DomainResult<Product> Create(string sku, string name, decimal? listPrice, IStoragePort db)
+    internal static DomainResult<Product> Create(string sku, string name, decimal listPrice, IStoragePort db)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -41,7 +41,7 @@ internal class Product : IActionScoped
             }
         }
     }
-    private static DomainResult<Product> __BodyOfCreate(string sku, string name, decimal? listPrice, IStoragePort db)
+    internal static DomainResult<Product> __BodyOfCreate(string sku, string name, decimal listPrice, IStoragePort db)
     {
         if (sku == null)
         {
@@ -61,11 +61,7 @@ internal class Product : IActionScoped
             return DomainResult<Product>.Failure(DomainFailure.Required("'Name' is required.", "Product.Name"));
         }
         var __name = name;
-        if (listPrice == null)
-        {
-            return DomainResult<Product>.Failure(DomainFailure.Required("'ListPrice' is required.", "Product.ListPrice"));
-        }
-        var __listPrice = (decimal)listPrice;
+        var __listPrice = listPrice;
         if (__listPrice < 0m)
         {
             return DomainResult<Product>.Failure(DomainFailure.Range("'ListPrice' must be >= 0.", "Product.ListPrice"));

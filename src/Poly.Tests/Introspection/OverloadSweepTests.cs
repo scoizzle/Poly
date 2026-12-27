@@ -140,6 +140,9 @@ public class OverloadSweepTests {
     /// else still fails. Pinned below.
     /// </summary>
     private static readonly (string Identity, string Why)[] ExplainedSites = [
+        ("System.Object.ReferenceEquals(System.Object,System.Object)",
+         "Wave 7B L10: the dead subscriber-registry dedupe site left inverse-subscription entities; the support "
+         + "scaffold still sites ReferenceEquals, so its first-occurrence line moved."),
         ("System.Type.get_FullName()",
          "16d: the generated RuntimeSupport ActionScope.Touch failure path reads the runtime type's full name; "
          + "support-scaffold-only (no module-level site emits get_FullName)"),

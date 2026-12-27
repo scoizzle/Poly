@@ -40,6 +40,16 @@ public sealed partial class DomainExpressionLoweringPass {
                                 new Member(new ThisReference(), ResolveNavName(relationshipName)), "Count")),
                         ]),
                         AccessModifier: Poly.Introspection.AccessModifier.Private));
+                if (_quantifierLocals is { } cache) {
+                    if (cache.TryGetValue(name, out var cached))
+                        return LoweredExpression.Of(cached);
+                    var countValue = _names.Next("count");
+                    cache[name] = countValue;
+                    return new LoweredExpression(
+                        [new Assignment(countValue, new Invoke(new Member(new ThisReference(), name)))],
+                        [countValue],
+                        countValue);
+                }
                 return LoweredExpression.Of(new Invoke(new Member(new ThisReference(), name)));
             }
             return new LoweredExpression(

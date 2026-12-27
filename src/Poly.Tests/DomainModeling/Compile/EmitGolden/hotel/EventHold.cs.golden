@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Hotel;
@@ -19,7 +18,6 @@ internal enum EventHoldStage
 
 internal class EventHold : IActionScoped
 {
-    private List<Hotel.Guest>? _guestEventsReleasedSubscribers;
     private int _notifyDepth;
     private EventHold() { }
     private EventHold(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section)
@@ -347,22 +345,6 @@ internal class EventHold : IActionScoped
     public bool DatesValid() => this.EndDate > this.StartDate;
     public bool PartyFits() => this.Headcount <= this.Capacity;
     public bool HasSection() => this.Section != null;
-    internal void RegisterGuestEventsReleasedSubscriber(Hotel.Guest subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._guestEventsReleasedSubscribers == null)
-        {
-            this._guestEventsReleasedSubscribers = new List<Hotel.Guest>();
-        }
-        foreach (var __existing in this._guestEventsReleasedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._guestEventsReleasedSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyReleasedSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Released");
@@ -383,7 +365,7 @@ internal class EventHold : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<EventHold> Create(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section = default)
+    internal static DomainResult<EventHold> Create(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -406,13 +388,9 @@ internal class EventHold : IActionScoped
             }
         }
     }
-    private static DomainResult<EventHold> __BodyOfCreate(long? headcount, long? capacity, decimal? dayRate, DateOnly? startDate, DateOnly? endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section)
+    internal static DomainResult<EventHold> __BodyOfCreate(long headcount, long capacity, decimal dayRate, DateOnly startDate, DateOnly endDate, Hotel.Guest guest, Hotel.Hall hall, Hotel.Section? section)
     {
-        if (headcount == null)
-        {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'Headcount' is required.", "EventHold.Headcount"));
-        }
-        var __headcount = (long)headcount;
+        var __headcount = headcount;
         if (__headcount < 1L)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be >= 1.", "EventHold.Headcount"));
@@ -421,11 +399,7 @@ internal class EventHold : IActionScoped
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'Headcount' must be <= 5000.", "EventHold.Headcount"));
         }
-        if (capacity == null)
-        {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'Capacity' is required.", "EventHold.Capacity"));
-        }
-        var __capacity = (long)capacity;
+        var __capacity = capacity;
         if (__capacity < 1L)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be >= 1.", "EventHold.Capacity"));
@@ -434,11 +408,7 @@ internal class EventHold : IActionScoped
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'Capacity' must be <= 5000.", "EventHold.Capacity"));
         }
-        if (dayRate == null)
-        {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'DayRate' is required.", "EventHold.DayRate"));
-        }
-        var __dayRate = (decimal)dayRate;
+        var __dayRate = dayRate;
         if (__dayRate < 0m)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be >= 0.", "EventHold.DayRate"));
@@ -447,16 +417,8 @@ internal class EventHold : IActionScoped
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Range("'DayRate' must be <= 100000.", "EventHold.DayRate"));
         }
-        if (startDate == null)
-        {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'StartDate' is required.", "EventHold.StartDate"));
-        }
-        var __startDate = (DateOnly)startDate;
-        if (endDate == null)
-        {
-            return DomainResult<EventHold>.Failure(DomainFailure.Required("'EndDate' is required.", "EventHold.EndDate"));
-        }
-        var __endDate = (DateOnly)endDate;
+        var __startDate = startDate;
+        var __endDate = endDate;
         if (guest == null)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Required("'guest' is required.", "EventHold.guest"));
@@ -478,14 +440,14 @@ internal class EventHold : IActionScoped
         {
             throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'EventHold' exceeded max depth (16) while notifying '", stageName, "'."));
         }
-        this._notifyDepth = this._notifyDepth + 1;
+        this._notifyDepth++;
         return this._notifyDepth - 1;
     }
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __EventHoldSnapshotState(this.Headcount, this.Capacity, this.DayRate, this.StartDate, this.EndDate, this.Guest, this.Hall, this.Section, this.CurrentStage, (this._guestEventsReleasedSubscribers == null ? -1 : this._guestEventsReleasedSubscribers.Count), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __EventHoldSnapshotState(this.Headcount, this.Capacity, this.DayRate, this.StartDate, this.EndDate, this.Guest, this.Hall, this.Section, this.CurrentStage, this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __EventHoldSnapshotState __state = (__EventHoldSnapshotState)state;
@@ -498,23 +460,8 @@ internal class EventHold : IActionScoped
         this.Hall = __state.Slot6;
         this.Section = __state.Slot7;
         this.CurrentStage = __state.Slot8;
-        if (__state.Slot9 == -1)
-        {
-            this._guestEventsReleasedSubscribers = null;
-        }
-        else
-        {
-            if (this._guestEventsReleasedSubscribers == null)
-            {
-                this._guestEventsReleasedSubscribers = new List<Hotel.Guest>();
-            }
-            if (this._guestEventsReleasedSubscribers.Count > __state.Slot9)
-            {
-                this._guestEventsReleasedSubscribers.RemoveRange(__state.Slot9, this._guestEventsReleasedSubscribers.Count - __state.Slot9);
-            }
-        }
-        this._notifyDepth = __state.Slot10;
+        this._notifyDepth = __state.Slot9;
     }
-    private sealed record __EventHoldSnapshotState(long Slot0, long Slot1, decimal Slot2, DateOnly Slot3, DateOnly Slot4, Hotel.Guest Slot5, Hotel.Hall Slot6, Hotel.Section? Slot7, EventHoldStage Slot8, int Slot9, int Slot10);
+    private sealed record __EventHoldSnapshotState(long Slot0, long Slot1, decimal Slot2, DateOnly Slot3, DateOnly Slot4, Hotel.Guest Slot5, Hotel.Hall Slot6, Hotel.Section? Slot7, EventHoldStage Slot8, int Slot9);
 
 }

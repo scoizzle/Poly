@@ -158,6 +158,7 @@ public class DecisionTableAgreementTests {
             var property = new ConstraintInput(
                 "Entity", "Value", "Text", [constraint],
                 IsEnvelope: false, IsCreateRequired: true, IsEntryAssigned: false,
+                IsNonNullableCreateValueType: false,
                 Property: new Property("Value", new DomainTypeReference("Text"), [constraint]));
             var samples = new[] {
                 property,
@@ -180,6 +181,7 @@ public class DecisionTableAgreementTests {
             new ConstraintInput(
                 "Entity", "Value", "Text", [unboundedLength],
                 IsEnvelope: false, IsCreateRequired: true, IsEntryAssigned: false,
+                IsNonNullableCreateValueType: false,
                 Property: new Property("Value", new DomainTypeReference("Text"), [unboundedLength])));
         await Assert.That(lengthOutcome.Rows).IsNull();
         await Assert.That(lengthOutcome.ExclusionReason).IsNotNull();

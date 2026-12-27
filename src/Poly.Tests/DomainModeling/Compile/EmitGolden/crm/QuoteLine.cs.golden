@@ -30,7 +30,7 @@ internal class QuoteLine : IActionScoped
         ActionScope.Touch(this);
         this.Quote = child;
     }
-    internal static DomainResult<QuoteLine> Create(long? qty, decimal? unitPrice, Crm.Product product, Crm.Quote quote)
+    internal static DomainResult<QuoteLine> Create(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -53,13 +53,9 @@ internal class QuoteLine : IActionScoped
             }
         }
     }
-    private static DomainResult<QuoteLine> __BodyOfCreate(long? qty, decimal? unitPrice, Crm.Product product, Crm.Quote quote)
+    internal static DomainResult<QuoteLine> __BodyOfCreate(long qty, decimal unitPrice, Crm.Product product, Crm.Quote quote)
     {
-        if (qty == null)
-        {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'Qty' is required.", "QuoteLine.Qty"));
-        }
-        var __qty = (long)qty;
+        var __qty = qty;
         if (__qty < 1L)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be >= 1.", "QuoteLine.Qty"));
@@ -68,11 +64,7 @@ internal class QuoteLine : IActionScoped
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'Qty' must be <= 10000.", "QuoteLine.Qty"));
         }
-        if (unitPrice == null)
-        {
-            return DomainResult<QuoteLine>.Failure(DomainFailure.Required("'UnitPrice' is required.", "QuoteLine.UnitPrice"));
-        }
-        var __unitPrice = (decimal)unitPrice;
+        var __unitPrice = unitPrice;
         if (__unitPrice < 0m)
         {
             return DomainResult<QuoteLine>.Failure(DomainFailure.Range("'UnitPrice' must be >= 0.", "QuoteLine.UnitPrice"));

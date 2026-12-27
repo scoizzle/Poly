@@ -8,7 +8,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Poly.Runtime;
 
 namespace Crm;
@@ -16,10 +15,7 @@ namespace Crm;
 internal class CrmDbContext : DbContext, IStoragePort
 {
     private readonly HashSet<string> _pendingKeys = new HashSet<string>();
-    public CrmDbContext(DbContextOptions<CrmDbContext> options) : base(options)
-    {
-        ChangeTracker.Tracked += OnEntityTracked;
-    }
+    public CrmDbContext(DbContextOptions<CrmDbContext> options) : base(options) { }
     public DbSet<Site> Sites
     {
         get => Set<Site>();
@@ -248,7 +244,7 @@ internal class CrmDbContext : DbContext, IStoragePort
                         {
                             if (this.Entry(item).State != EntityState.Added)
                             {
-                                persisted = persisted + 1;
+                                persisted++;
                             }
                         }
                     }
@@ -334,35 +330,6 @@ internal class CrmDbContext : DbContext, IStoragePort
         {
             this.UnbumpVersions();
             throw;
-        }
-    }
-    private void OnEntityTracked(object? sender, EntityTrackedEventArgs e)
-    {
-        switch (e.Entry.Entity)
-        {
-            case Account account:
-            {
-                account.InitializeSubscriptions();
-            }
-            break;
-            case Opportunity opportunity:
-            {
-                if (opportunity.Account != null)
-                {
-                    opportunity.RegisterAccountOpportunitiesWonSubscriber(opportunity.Account);
-                    opportunity.RegisterAccountOpportunitiesProposeSubscriber(opportunity.Account);
-                    opportunity.RegisterAccountOpportunitiesLostSubscriber(opportunity.Account);
-                }
-            }
-            break;
-            case Ticket ticket:
-            {
-                if (ticket.Account != null)
-                {
-                    ticket.RegisterAccountTicketsClosedSubscriber(ticket.Account);
-                }
-            }
-            break;
         }
     }
     private void ValidateKey(string entity, string property)

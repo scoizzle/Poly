@@ -67,7 +67,7 @@ public class FailureTypingTests {
 
         await Assert.That(System.Text.RegularExpressions.Regex.IsMatch(
             cs, "Poly\\.Runtime\\.DomainFailure\\.Enum\\([^;]*, \"Widget\\.Status\"\\)\\)")).IsTrue();
-        await Assert.That(cs).Contains("Poly.Runtime.DomainFailure.Required(\"'Status' is required.\", \"Widget.Status\")");
+        await Assert.That(cs).DoesNotContain("if (status == null)");
     }
 
     [Test]

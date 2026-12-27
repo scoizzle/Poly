@@ -37,9 +37,15 @@ internal static class Fulfiller {
     public static Result Run(Request request) {
         var rejections = new List<SetupRejection>();
         var customers = CreateAll(request.Customers, "customers", rejections,
-            customer => Customer.Create(customer.Code!, customer.CreditLimit, customer.Owed));
-        var stock = CreateAll(request.Stock, "stock", rejections,
-            item => StockItem.Create(item.Sku!, item.UnitPrice, item.Available, reorderPoint: item.ReorderPoint));
+            customer => customer.CreditLimit is { } creditLimit
+                ? Customer.Create(customer.Code!, creditLimit, customer.Owed)
+                : Missing<Customer>("Customer", "CreditLimit"));
+        var stock = CreateAll(request.Stock, "stock", rejections, item =>
+            item.UnitPrice is not { } unitPrice
+                ? Missing<StockItem>("StockItem", "UnitPrice")
+                : item.Available is not { } available
+                    ? Missing<StockItem>("StockItem", "Available")
+                    : StockItem.Create(item.Sku!, unitPrice, available, reorderPoint: item.ReorderPoint));
 
         var orders = new List<object>();
         if (rejections.Count == 0) {
@@ -54,6 +60,10 @@ internal static class Fulfiller {
             [.. stock.Select(item => new StockResult(item.Sku, item.Available, item.Reserved, item.NeedsReorder()))],
             rejections);
     }
+
+    private static DomainResult<T> Missing<T>(string entity, string property) =>
+        DomainResult<T>.Failure(DomainFailure.Required(
+            $"'{property}' is required.", $"{entity}.{property}"));
 
     private static List<TEntity> CreateAll<TRequest, TEntity>(
         IReadOnlyList<TRequest> requests, string name, List<SetupRejection> rejections, Func<TRequest, DomainResult<TEntity>> create) {

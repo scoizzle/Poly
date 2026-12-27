@@ -59,7 +59,7 @@ internal class Delivery : IActionScoped
         this.Notes = __assignValue0;
         return DomainResult.Success();
     }
-    internal static DomainResult<Delivery> Create(string reference, long? weight, Fleet.Truck truck, string notes)
+    internal static DomainResult<Delivery> Create(string reference, long weight, Fleet.Truck truck, string notes)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -82,7 +82,7 @@ internal class Delivery : IActionScoped
             }
         }
     }
-    private static DomainResult<Delivery> __BodyOfCreate(string reference, long? weight, Fleet.Truck truck, string notes)
+    internal static DomainResult<Delivery> __BodyOfCreate(string reference, long weight, Fleet.Truck truck, string notes)
     {
         if (reference == null)
         {
@@ -97,11 +97,7 @@ internal class Delivery : IActionScoped
         {
             return DomainResult<Delivery>.Failure(DomainFailure.Length("'Reference' must be at most 20 characters.", "Delivery.Reference"));
         }
-        if (weight == null)
-        {
-            return DomainResult<Delivery>.Failure(DomainFailure.Required("'Weight' is required.", "Delivery.Weight"));
-        }
-        var __weight = (long)weight;
+        var __weight = weight;
         if (__weight < 1L)
         {
             return DomainResult<Delivery>.Failure(DomainFailure.Range("'Weight' must be >= 1.", "Delivery.Weight"));

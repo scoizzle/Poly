@@ -5257,3 +5257,22 @@ static Poly.DomainModeling.Lowering.WorkspaceOperationPorts.PortNames(Poly.Domai
 static Poly.DomainModeling.Lowering.WorkspaceOperationPorts.ForEntity(Poly.DomainModeling.Ontology.Domain! domain, string! entityName) -> System.Collections.Generic.IReadOnlyList<string!>!
 Poly.DomainModeling.Analysis.CreateSlotKind.ActionInitialized = 4 -> Poly.DomainModeling.Analysis.CreateSlotKind
 static Poly.DomainModeling.Analysis.EntityStructureFacts.CreatesIntoParentCollection(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! metadata) -> bool
+Poly.DomainModeling.Ontology.MemberAccess
+Poly.DomainModeling.Ontology.MemberAccess.Deconstruct(out Poly.DomainModeling.Ontology.DomainExpression! Target, out string! MemberName) -> void
+Poly.DomainModeling.Ontology.MemberAccess.Equals(Poly.DomainModeling.Ontology.MemberAccess? other) -> bool
+Poly.DomainModeling.Ontology.MemberAccess.MemberAccess(Poly.DomainModeling.Ontology.DomainExpression! Target, string! MemberName) -> void
+Poly.DomainModeling.Ontology.MemberAccess.MemberName.get -> string!
+Poly.DomainModeling.Ontology.MemberAccess.MemberName.init -> void
+Poly.DomainModeling.Ontology.MemberAccess.Target.get -> Poly.DomainModeling.Ontology.DomainExpression!
+Poly.DomainModeling.Ontology.MemberAccess.Target.init -> void
+override Poly.DomainModeling.Lowering.DomainExpressionRewriteBase.MemberAccess(Poly.DomainModeling.Ontology.MemberAccess! e) -> Poly.DomainModeling.Ontology.DomainExpression!
+override Poly.DomainModeling.Ontology.MemberAccess.<Clone>$() -> Poly.DomainModeling.Ontology.MemberAccess!
+override Poly.DomainModeling.Ontology.MemberAccess.Equals(object? obj) -> bool
+override Poly.DomainModeling.Ontology.MemberAccess.GetHashCode() -> int
+override Poly.DomainModeling.Ontology.MemberAccess.ToString() -> string!
+override sealed Poly.DomainModeling.Ontology.MemberAccess.Children.get -> System.Collections.Generic.IEnumerable<Poly.AbstractSyntax.Node!>!
+override sealed Poly.DomainModeling.Ontology.MemberAccess.Equals(Poly.DomainModeling.Ontology.DomainExpression? other) -> bool
+override sealed Poly.DomainModeling.Ontology.MemberAccess.MapChildren(System.Func<Poly.DomainModeling.Ontology.DomainExpression!, Poly.DomainModeling.Ontology.DomainExpression!>! map) -> Poly.DomainModeling.Ontology.DomainExpression!
+static Poly.DomainModeling.Ontology.MemberAccess.operator !=(Poly.DomainModeling.Ontology.MemberAccess? left, Poly.DomainModeling.Ontology.MemberAccess? right) -> bool
+static Poly.DomainModeling.Ontology.MemberAccess.operator ==(Poly.DomainModeling.Ontology.MemberAccess? left, Poly.DomainModeling.Ontology.MemberAccess? right) -> bool
+virtual Poly.DomainModeling.Dispatch.DomainExpressionDispatch<TResult>.MemberAccess(Poly.DomainModeling.Ontology.MemberAccess! e) -> TResult

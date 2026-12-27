@@ -17,10 +17,11 @@ internal enum TruckStage
 
 internal class Truck : IActionScoped
 {
-    private readonly List<Delivery> _deliveries = new List<Delivery>();
+    private readonly List<Delivery> _deliveries;
     private readonly IReadOnlyList<Delivery> _deliveriesView;
     private Truck()
     {
+        this._deliveries = new List<Delivery>();
         this._deliveriesView = this._deliveries.AsReadOnly();
     }
     private Truck(string vin, long maxLoad, long currentLoad, TruckStatus status, Fleet.Warehouse warehouse)
@@ -132,7 +133,7 @@ internal class Truck : IActionScoped
         return DomainResult.Success();
     }
     public bool IsOverloaded() => this.CurrentLoad > this.MaxLoad;
-    internal static DomainResult<Truck> Create(string vin, long? maxLoad, Fleet.Warehouse warehouse, IStoragePort db, long? currentLoad = default, TruckStatus? status = default)
+    internal static DomainResult<Truck> Create(string vin, long maxLoad, Fleet.Warehouse warehouse, IStoragePort db, long? currentLoad = default, TruckStatus? status = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -155,7 +156,7 @@ internal class Truck : IActionScoped
             }
         }
     }
-    private static DomainResult<Truck> __BodyOfCreate(string vin, long? maxLoad, Fleet.Warehouse warehouse, long? currentLoad, TruckStatus? status, IStoragePort db)
+    internal static DomainResult<Truck> __BodyOfCreate(string vin, long maxLoad, Fleet.Warehouse warehouse, long? currentLoad, TruckStatus? status, IStoragePort db)
     {
         if (vin == null)
         {
@@ -174,11 +175,7 @@ internal class Truck : IActionScoped
         {
             return DomainResult<Truck>.Failure(DomainFailure.Pattern("'Vin' does not match the required pattern.", "Truck.Vin"));
         }
-        if (maxLoad == null)
-        {
-            return DomainResult<Truck>.Failure(DomainFailure.Required("'MaxLoad' is required.", "Truck.MaxLoad"));
-        }
-        var __maxLoad = (long)maxLoad;
+        var __maxLoad = maxLoad;
         if (__maxLoad < 1L)
         {
             return DomainResult<Truck>.Failure(DomainFailure.Range("'MaxLoad' must be >= 1.", "Truck.MaxLoad"));
@@ -197,7 +194,7 @@ internal class Truck : IActionScoped
             return DomainResult<Truck>.Failure(DomainFailure.Range("'CurrentLoad' must be <= 40000.", "Truck.CurrentLoad"));
         }
         var __status = status ?? TruckStatus.Idle;
-        if (!Enum.IsDefined(typeof(TruckStatus), __status))
+        if (!Enum.IsDefined<TruckStatus>(__status))
         {
             return DomainResult<Truck>.Failure(DomainFailure.Enum(string.Concat("'", __status, "' is not a valid member of TruckStatus for property 'Status'."), "Truck.Status"));
         }

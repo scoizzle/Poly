@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace Hotel;
@@ -20,11 +19,6 @@ internal enum ReservationStage
 
 internal class Reservation : IActionScoped
 {
-    private List<Hotel.Room>? _roomStaysInHouseSubscribers;
-    private List<Hotel.Room>? _roomStaysDepartedSubscribers;
-    private List<Hotel.Room>? _roomStaysCancelledSubscribers;
-    private List<Hotel.Room>? _roomStaysNoShowSubscribers;
-    private List<Hotel.Guest>? _guestReservationsDepartedSubscribers;
     private int _notifyDepth;
     private Reservation() { }
     private Reservation(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Folio? folio, Hotel.Guest guest, Hotel.Room room)
@@ -76,7 +70,7 @@ internal class Reservation : IActionScoped
     }
     private DomainResult<Hotel.Folio> __BodyOfCreateFolio(decimal? balance)
     {
-        var __folioResult = Hotel.Folio.Create(this, balance);
+        var __folioResult = Hotel.Folio.__BodyOfCreate(this, balance);
         if (!__folioResult.IsSuccess)
         {
             return DomainResult<Hotel.Folio>.Failure(__folioResult.Error!);
@@ -393,86 +387,6 @@ internal class Reservation : IActionScoped
         return this.Folio != null && this.Folio.Balance == 0L;
     }
     public bool HasFolio() => this.Folio != null;
-    internal void RegisterRoomStaysInHouseSubscriber(Hotel.Room subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._roomStaysInHouseSubscribers == null)
-        {
-            this._roomStaysInHouseSubscribers = new List<Hotel.Room>();
-        }
-        foreach (var __existing in this._roomStaysInHouseSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._roomStaysInHouseSubscribers.Add(subscriber);
-    }
-    internal void RegisterRoomStaysDepartedSubscriber(Hotel.Room subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._roomStaysDepartedSubscribers == null)
-        {
-            this._roomStaysDepartedSubscribers = new List<Hotel.Room>();
-        }
-        foreach (var __existing in this._roomStaysDepartedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._roomStaysDepartedSubscribers.Add(subscriber);
-    }
-    internal void RegisterRoomStaysCancelledSubscriber(Hotel.Room subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._roomStaysCancelledSubscribers == null)
-        {
-            this._roomStaysCancelledSubscribers = new List<Hotel.Room>();
-        }
-        foreach (var __existing in this._roomStaysCancelledSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._roomStaysCancelledSubscribers.Add(subscriber);
-    }
-    internal void RegisterRoomStaysNoShowSubscriber(Hotel.Room subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._roomStaysNoShowSubscribers == null)
-        {
-            this._roomStaysNoShowSubscribers = new List<Hotel.Room>();
-        }
-        foreach (var __existing in this._roomStaysNoShowSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._roomStaysNoShowSubscribers.Add(subscriber);
-    }
-    internal void RegisterGuestReservationsDepartedSubscriber(Hotel.Guest subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._guestReservationsDepartedSubscribers == null)
-        {
-            this._guestReservationsDepartedSubscribers = new List<Hotel.Guest>();
-        }
-        foreach (var __existing in this._guestReservationsDepartedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._guestReservationsDepartedSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyInHouseSubscribers()
     {
         var __depth = this.EnterNotifyCascade("InHouse");
@@ -566,7 +480,7 @@ internal class Reservation : IActionScoped
         }
         return DomainResult.Success();
     }
-    internal static DomainResult<Reservation> Create(long? partySize, long? nights, decimal? nightlyRate, long? maxOccupancy, DateOnly? checkInDate, DateOnly? checkOutDate, Hotel.Guest guest, Hotel.Room room, Hotel.Folio? folio = default)
+    internal static DomainResult<Reservation> Create(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Guest guest, Hotel.Room room, Hotel.Folio? folio = default)
     {
         var __scope = ActionScope.Begin();
         var __done = false;
@@ -589,13 +503,9 @@ internal class Reservation : IActionScoped
             }
         }
     }
-    private static DomainResult<Reservation> __BodyOfCreate(long? partySize, long? nights, decimal? nightlyRate, long? maxOccupancy, DateOnly? checkInDate, DateOnly? checkOutDate, Hotel.Guest guest, Hotel.Room room, Hotel.Folio? folio)
+    internal static DomainResult<Reservation> __BodyOfCreate(long partySize, long nights, decimal nightlyRate, long maxOccupancy, DateOnly checkInDate, DateOnly checkOutDate, Hotel.Guest guest, Hotel.Room room, Hotel.Folio? folio)
     {
-        if (partySize == null)
-        {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'PartySize' is required.", "Reservation.PartySize"));
-        }
-        var __partySize = (long)partySize;
+        var __partySize = partySize;
         if (__partySize < 1L)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be >= 1.", "Reservation.PartySize"));
@@ -604,11 +514,7 @@ internal class Reservation : IActionScoped
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'PartySize' must be <= 8.", "Reservation.PartySize"));
         }
-        if (nights == null)
-        {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'Nights' is required.", "Reservation.Nights"));
-        }
-        var __nights = (long)nights;
+        var __nights = nights;
         if (__nights < 1L)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be >= 1.", "Reservation.Nights"));
@@ -617,11 +523,7 @@ internal class Reservation : IActionScoped
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'Nights' must be <= 60.", "Reservation.Nights"));
         }
-        if (nightlyRate == null)
-        {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'NightlyRate' is required.", "Reservation.NightlyRate"));
-        }
-        var __nightlyRate = (decimal)nightlyRate;
+        var __nightlyRate = nightlyRate;
         if (__nightlyRate < 0m)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be >= 0.", "Reservation.NightlyRate"));
@@ -630,11 +532,7 @@ internal class Reservation : IActionScoped
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'NightlyRate' must be <= 10000.", "Reservation.NightlyRate"));
         }
-        if (maxOccupancy == null)
-        {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'MaxOccupancy' is required.", "Reservation.MaxOccupancy"));
-        }
-        var __maxOccupancy = (long)maxOccupancy;
+        var __maxOccupancy = maxOccupancy;
         if (__maxOccupancy < 1L)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be >= 1.", "Reservation.MaxOccupancy"));
@@ -643,16 +541,8 @@ internal class Reservation : IActionScoped
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Range("'MaxOccupancy' must be <= 8.", "Reservation.MaxOccupancy"));
         }
-        if (checkInDate == null)
-        {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'CheckInDate' is required.", "Reservation.CheckInDate"));
-        }
-        var __checkInDate = (DateOnly)checkInDate;
-        if (checkOutDate == null)
-        {
-            return DomainResult<Reservation>.Failure(DomainFailure.Required("'CheckOutDate' is required.", "Reservation.CheckOutDate"));
-        }
-        var __checkOutDate = (DateOnly)checkOutDate;
+        var __checkInDate = checkInDate;
+        var __checkOutDate = checkOutDate;
         if (guest == null)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Required("'guest' is required.", "Reservation.guest"));
@@ -679,14 +569,14 @@ internal class Reservation : IActionScoped
         {
             throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Reservation' exceeded max depth (16) while notifying '", stageName, "'."));
         }
-        this._notifyDepth = this._notifyDepth + 1;
+        this._notifyDepth++;
         return this._notifyDepth - 1;
     }
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __ReservationSnapshotState(this.PartySize, this.Nights, this.NightlyRate, this.MaxOccupancy, this.CheckInDate, this.CheckOutDate, this.Folio, this.Guest, this.Room, this.CurrentStage, (this._roomStaysInHouseSubscribers == null ? -1 : this._roomStaysInHouseSubscribers.Count), (this._roomStaysDepartedSubscribers == null ? -1 : this._roomStaysDepartedSubscribers.Count), (this._roomStaysCancelledSubscribers == null ? -1 : this._roomStaysCancelledSubscribers.Count), (this._roomStaysNoShowSubscribers == null ? -1 : this._roomStaysNoShowSubscribers.Count), (this._guestReservationsDepartedSubscribers == null ? -1 : this._guestReservationsDepartedSubscribers.Count), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __ReservationSnapshotState(this.PartySize, this.Nights, this.NightlyRate, this.MaxOccupancy, this.CheckInDate, this.CheckOutDate, this.Folio, this.Guest, this.Room, this.CurrentStage, this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __ReservationSnapshotState __state = (__ReservationSnapshotState)state;
@@ -700,83 +590,8 @@ internal class Reservation : IActionScoped
         this.Guest = __state.Slot7;
         this.Room = __state.Slot8;
         this.CurrentStage = __state.Slot9;
-        if (__state.Slot10 == -1)
-        {
-            this._roomStaysInHouseSubscribers = null;
-        }
-        else
-        {
-            if (this._roomStaysInHouseSubscribers == null)
-            {
-                this._roomStaysInHouseSubscribers = new List<Hotel.Room>();
-            }
-            if (this._roomStaysInHouseSubscribers.Count > __state.Slot10)
-            {
-                this._roomStaysInHouseSubscribers.RemoveRange(__state.Slot10, this._roomStaysInHouseSubscribers.Count - __state.Slot10);
-            }
-        }
-        if (__state.Slot11 == -1)
-        {
-            this._roomStaysDepartedSubscribers = null;
-        }
-        else
-        {
-            if (this._roomStaysDepartedSubscribers == null)
-            {
-                this._roomStaysDepartedSubscribers = new List<Hotel.Room>();
-            }
-            if (this._roomStaysDepartedSubscribers.Count > __state.Slot11)
-            {
-                this._roomStaysDepartedSubscribers.RemoveRange(__state.Slot11, this._roomStaysDepartedSubscribers.Count - __state.Slot11);
-            }
-        }
-        if (__state.Slot12 == -1)
-        {
-            this._roomStaysCancelledSubscribers = null;
-        }
-        else
-        {
-            if (this._roomStaysCancelledSubscribers == null)
-            {
-                this._roomStaysCancelledSubscribers = new List<Hotel.Room>();
-            }
-            if (this._roomStaysCancelledSubscribers.Count > __state.Slot12)
-            {
-                this._roomStaysCancelledSubscribers.RemoveRange(__state.Slot12, this._roomStaysCancelledSubscribers.Count - __state.Slot12);
-            }
-        }
-        if (__state.Slot13 == -1)
-        {
-            this._roomStaysNoShowSubscribers = null;
-        }
-        else
-        {
-            if (this._roomStaysNoShowSubscribers == null)
-            {
-                this._roomStaysNoShowSubscribers = new List<Hotel.Room>();
-            }
-            if (this._roomStaysNoShowSubscribers.Count > __state.Slot13)
-            {
-                this._roomStaysNoShowSubscribers.RemoveRange(__state.Slot13, this._roomStaysNoShowSubscribers.Count - __state.Slot13);
-            }
-        }
-        if (__state.Slot14 == -1)
-        {
-            this._guestReservationsDepartedSubscribers = null;
-        }
-        else
-        {
-            if (this._guestReservationsDepartedSubscribers == null)
-            {
-                this._guestReservationsDepartedSubscribers = new List<Hotel.Guest>();
-            }
-            if (this._guestReservationsDepartedSubscribers.Count > __state.Slot14)
-            {
-                this._guestReservationsDepartedSubscribers.RemoveRange(__state.Slot14, this._guestReservationsDepartedSubscribers.Count - __state.Slot14);
-            }
-        }
-        this._notifyDepth = __state.Slot15;
+        this._notifyDepth = __state.Slot10;
     }
-    private sealed record __ReservationSnapshotState(long Slot0, long Slot1, decimal Slot2, long Slot3, DateOnly Slot4, DateOnly Slot5, Hotel.Folio? Slot6, Hotel.Guest Slot7, Hotel.Room Slot8, ReservationStage Slot9, int Slot10, int Slot11, int Slot12, int Slot13, int Slot14, int Slot15);
+    private sealed record __ReservationSnapshotState(long Slot0, long Slot1, decimal Slot2, long Slot3, DateOnly Slot4, DateOnly Slot5, Hotel.Folio? Slot6, Hotel.Guest Slot7, Hotel.Room Slot8, ReservationStage Slot9, int Slot10);
 
 }

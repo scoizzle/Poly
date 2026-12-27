@@ -190,8 +190,6 @@ public class DbContextSubscriptionRestoreTests {
         using var model = SeedAuthoring(proposals: 2, "AuthoringTwice");
         using (var context = model.NewContext()) {
             var document = GeneratedEntity.LoadWithInclude(model, context, "Document", "Proposals");
-            GeneratedEntity.InitializeSubscriptions(document);
-            GeneratedEntity.InitializeSubscriptions(document);
             var proposals = ((IEnumerable)GeneratedEntity.Property(document, "Proposals")!).Cast<object>().ToList();
             GeneratedEntity.Invoke(model, proposals[0], "Accept");
             await Assert.That(LongProperty(document, "revision")).IsEqualTo(2L);
@@ -200,8 +198,6 @@ public class DbContextSubscriptionRestoreTests {
 
         using (var context = model.NewContext()) {
             var document = GeneratedEntity.LoadWithInclude(model, context, "Document", "Proposals");
-            GeneratedEntity.InitializeSubscriptions(document);
-            GeneratedEntity.InitializeSubscriptions(document);
             var proposals = ((IEnumerable)GeneratedEntity.Property(document, "Proposals")!).Cast<object>().ToList();
             var open = proposals.Single(p => GeneratedEntity.Property(p, "CurrentStage")!.ToString() == "Open");
             GeneratedEntity.Invoke(model, open, "Accept");

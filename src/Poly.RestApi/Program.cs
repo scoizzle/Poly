@@ -70,7 +70,15 @@ app.MapPost("/api/books", async (BookDto dto, LibraryDbContext db) => {
     {
         return StatusProblem(400, "Bad Request", "the natural key 'ISBN' contains '/', which no route can read back; use a key without '/'");
     }
-    var bookResult = Library.Book.Create(dto.Title!, dto.Author!, dto.ISBN!, dto.Pages, dto.Genre, db);
+    if (dto.Pages == null)
+    {
+        return Problem(DomainFailure.Required("'Pages' is required.", "Book.Pages"));
+    }
+    if (dto.Genre == null)
+    {
+        return Problem(DomainFailure.Required("'Genre' is required.", "Book.Genre"));
+    }
+    var bookResult = Library.Book.Create(dto.Title!, dto.Author!, dto.ISBN!, dto.Pages.Value, dto.Genre.Value, db);
     if (!bookResult.IsSuccess)
     {
         return Problem(bookResult.Error!);
@@ -117,7 +125,11 @@ app.MapPost("/api/patrons", async (PatronDto dto, LibraryDbContext db) => {
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Email' contains '/', which no route can read back; use a key without '/'");
     }
-    var patronResult = Library.Patron.Create(dto.Name!, dto.Email!, dto.MaxItems, db, dto.MemberSince, dto.Status, dto.CurrentBorrowCount, dto.OutstandingFines);
+    if (dto.MaxItems == null)
+    {
+        return Problem(DomainFailure.Required("'MaxItems' is required.", "Patron.MaxItems"));
+    }
+    var patronResult = Library.Patron.Create(dto.Name!, dto.Email!, dto.MaxItems.Value, db, dto.MemberSince, dto.Status, dto.CurrentBorrowCount, dto.OutstandingFines);
     if (!patronResult.IsSuccess)
     {
         return Problem(patronResult.Error!);
@@ -147,7 +159,15 @@ app.MapPost("/api/premiumpatrons", async (PremiumPatronDto dto, LibraryDbContext
     {
         return StatusProblem(400, "Bad Request", "the natural key 'Email' contains '/', which no route can read back; use a key without '/'");
     }
-    var premiumPatronResult = Library.PremiumPatron.Create(dto.Name!, dto.Email!, dto.RewardPoints, dto.PriorityAccess, db, dto.Tier);
+    if (dto.RewardPoints == null)
+    {
+        return Problem(DomainFailure.Required("'RewardPoints' is required.", "PremiumPatron.RewardPoints"));
+    }
+    if (dto.PriorityAccess == null)
+    {
+        return Problem(DomainFailure.Required("'PriorityAccess' is required.", "PremiumPatron.PriorityAccess"));
+    }
+    var premiumPatronResult = Library.PremiumPatron.Create(dto.Name!, dto.Email!, dto.RewardPoints.Value, dto.PriorityAccess.Value, db, dto.Tier);
     if (!premiumPatronResult.IsSuccess)
     {
         return Problem(premiumPatronResult.Error!);

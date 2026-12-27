@@ -1,6 +1,7 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Effects;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -68,6 +69,10 @@ public sealed partial class DomainModuleLowering {
         var targetHasActionState = CreateSlotsOf(targetEntity, metadata)
             .Any(slot => slot.Kind == CreateSlotKind.ActionInitialized);
         var targetFactory = targetHasActionState ? ActionStateCreateMethodName : "Create";
+        // Create{Nav} owns the one action scope for the whole create-in: call the target's
+        // unscoped factory body rather than its wrapper, so a create-in does not open a
+        // nested savepoint just to delegate to the child factory.
+        var targetBody = ActionBodyPrefix + targetFactory;
 
         // One argument per target Create slot, in the target's slot order (the
         // published CreateSlots). Every slot the caller supplies is a `T? x = default`
@@ -129,7 +134,7 @@ public sealed partial class DomainModuleLowering {
 
         bodyNodes.Add(new Assignment(localResult,
             new Invoke(
-                new Member(targetType, targetFactory),
+                new Member(targetType, targetBody),
                 [.. createArgs])));
 
         var createResultType = new NamedTypeReference("DomainResult", TypeArguments: [targetType]);
@@ -214,7 +219,8 @@ public sealed partial class DomainModuleLowering {
             // Subscription registration when Create did not Attach this relation.
             if (subscriberSubs is { Count: > 0 }) {
                 foreach (var info in subscriberSubs
-                    .Where(i => string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
+                    .Where(i => SubscriptionUsesRegistry(i)
+                        && string.Equals(i.Relationship.Name, rel.Name, StringComparison.Ordinal))
                     .GroupBy(s => s.StageName)
                     .Select(g => g.First())) {
                     bodyNodes.Add(new Invoke(
@@ -283,7 +289,7 @@ public sealed partial class DomainModuleLowering {
         AddScopedActionMethods(methods, methodName,
             new NamedTypeReference("DomainResult", TypeArguments: [targetType]),
             methodParams,
-            new Block(bodyNodes, locals),
+            new Block(DeduplicateVersionCalls(bodyNodes), locals),
             AccessModifier.Internal);
     }
 
@@ -348,12 +354,8 @@ public sealed partial class DomainModuleLowering {
     /// default (where no default exists); an optional or defaulted slot stays <c>T? x = default</c>.</summary>
     internal static Parameter CreateSlotParameter(CreateSlot slot, Domain domain, INodeMetadataProvider metadata) {
         var type = SlotValueType(slot, domain, metadata);
-        if (slot.Kind == CreateSlotKind.Required) {
-            if (!RuntimeAnalysisCache.IsNonNullableValueType(domain, slot.Type.TypeName)
-                && !TryResolveEnumType(domain, metadata, slot.Type.TypeName, out _))
-                return new(DomainTypeMapping.ToCamelCase(slot.Name), type);
-            return new(DomainTypeMapping.ToCamelCase(slot.Name), new OptionalTypeReference(type));
-        }
+        if (slot.Kind == CreateSlotKind.Required)
+            return new(DomainTypeMapping.ToCamelCase(slot.Name), type);
         return new(DomainTypeMapping.ToCamelCase(slot.Name), new OptionalTypeReference(type),
             DefaultValue: new Syntactic.Default());
     }
@@ -547,7 +549,8 @@ public sealed partial class DomainModuleLowering {
             string.Equals(p.Name, slot.Name, StringComparison.Ordinal));
         var local = new Variable(EffectiveLocalName(slot.Name));
         locals.Add(local);
-        checks.Add(new Assignment(local, LoweredDefault(slot, prop, domain, analysis)));
+        var defaultValue = LoweredDefault(slot, prop, domain, analysis);
+        checks.Add(new Assignment(local, defaultValue));
 
         var resultType = new NamedTypeReference("DomainResult",
             TypeArguments: [new NamedTypeReference(entity.Name)]);
@@ -561,7 +564,8 @@ public sealed partial class DomainModuleLowering {
         foreach (var check in BuiltinConstraintCompiler.Checks(
                      entity, prop, domain, analysis,
                      ConstraintCheckWriter.ConstraintCheckStyle.Create,
-                     local, nullableValue: false, includeRequired: false))
+                     local, nullableValue: false, includeRequired: false,
+                     skipEnumMemberCheck: IsKnownEnumMember(domain, analysis, prop, defaultValue)))
             checks.Add(Guard(check));
         return local;
     }
@@ -663,14 +667,17 @@ public sealed partial class DomainModuleLowering {
         // Collection navigations are not create slots (#526): the constructor still starts each backing
         // list empty so the VM and EF materialization observe the same non-null navigation.
         var bodyNodes = new List<Node>();
+        var collectionInits = new List<Node>();
         foreach (var rel in entity.Navigations.Where(rel =>
                      rel.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany)) {
             var pascalName = ToPascalCase(rel.Name);
             var fieldName = $"_{DomainTypeMapping.ToCamelCase(pascalName)}";
             var listType = new NamedTypeReference("List",
                 TypeArguments: [new NamedTypeReference(rel.Target.TypeName)]);
-            bodyNodes.Add(new Assignment(
-                new Member(new ThisReference(), fieldName), new New(listType)));
+            var init = new Assignment(
+                new Member(new ThisReference(), fieldName), new New(listType));
+            bodyNodes.Add(init);
+            collectionInits.Add(init);
         }
         foreach (var slot in esm.CreateSlots) {
             if (slot.Kind == CreateSlotKind.Generated) {
@@ -775,7 +782,7 @@ public sealed partial class DomainModuleLowering {
         if (ctorParams.Count > 0 && needsParameterlessConstructor) {
             ctors = [new ConstructorDefinitionNode(
                 Parameters: null,
-                Body: null,
+                Body: collectionInits.Count > 0 ? new Block(collectionInits) : null,
                 AccessModifier: AccessModifier.Private
             )];
         }
@@ -853,7 +860,8 @@ public sealed partial class DomainModuleLowering {
         // InitializeSubscriptions registers the new instance in its peers' registries, so it runs after the entry
         // (a failed entry must leave no registry entry in a peer) and after all state, including collections passed
         // from data-store materialization, is set.
-        if (subscriberSubs is { Count: > 0 }) {
+        if (subscriberSubs is { Count: > 0 }
+            && subscriberSubs.Any(info => SubscriptionUsesRegistry(info))) {
             createSuccessNodes.Add(new Invoke(new Member(createdLocal, "InitializeSubscriptions")));
         }
         var lookup = metadata.GetTypeLookup(domain);
@@ -1001,7 +1009,7 @@ public sealed partial class DomainModuleLowering {
         // A bare `Create` (no action running) opens a root scope, so a failure after another entity changed rolls
         // everything back (L-04b); inside an action it joins that action's scope.
         AddScopedActionMethods(methods, factoryName, createResultType, createParams,
-            new Block(createSuccessNodes, createLocals),
+            new Block(DeduplicateVersionCalls(createSuccessNodes), createLocals),
             createAccess,
             staticReceiver: new NamedTypeReference(entity.Name));
         provenance?.AddMethod(entity.Name, factoryName, entityPath, entityLocation);
@@ -1010,7 +1018,8 @@ public sealed partial class DomainModuleLowering {
 
         if (!actionStateFactory
             && DomainAccess.WorkspaceDomainApi(domain)
-            && esm.CreateSlots.Any(slot => slot.Kind == CreateSlotKind.ActionInitialized)) {
+            && esm.CreateSlots.Any(slot => slot.Kind == CreateSlotKind.ActionInitialized)
+            && ActionStateFactoryNeeded(entity, domain)) {
             _ = AddCreateFactory(entity, domain, metadata, esm, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages, subscriberSubs, methods,
                 provenance, actionStateFactory: true);
@@ -1018,6 +1027,59 @@ public sealed partial class DomainModuleLowering {
 
         return ctors;
     }
+    /// <summary>
+    /// True when some effect in the domain creates <paramref name="entity"/> by type or through a
+    /// relationship, so the internal action-state factory (<c>__CreateWithState</c>) has a caller.
+    /// A workspace entity with action-initialized state that no action creates emits only the public
+    /// factory and does not carry the dead internal factory.
+    /// </summary>
+    private static bool ActionStateFactoryNeeded(Entity entity, Domain domain) {
+        static bool Targets(Effect effect, Domain domain, string entityName) {
+            if (effect is CreateEntityInstance create)
+                return string.Equals(create.Type.TypeName, entityName, StringComparison.Ordinal);
+            if (effect is CreateEntityInRelationshipEffect createIn) {
+                if (createIn.ResolvedTargetType is { } resolved
+                    && string.Equals(resolved.TypeName, entityName, StringComparison.Ordinal))
+                    return true;
+                foreach (var source in domain.Types.OfType<Entity>()) {
+                    var nav = source.Navigations.FirstOrDefault(candidate =>
+                        string.Equals(candidate.Name, createIn.RelationshipName, StringComparison.Ordinal));
+                    if (nav is not null && string.Equals(nav.Target.TypeName, entityName, StringComparison.Ordinal))
+                        return true;
+                }
+            }
+            return false;
+        }
+
+        foreach (var source in domain.Types.OfType<Entity>()) {
+            var all = new List<Effect>();
+            foreach (var action in source.Actions)
+                all.AddRange(action.Effects);
+            all.AddRange(source.Subscriptions.SelectMany(subscription => subscription.Effects));
+            foreach (var stage in source.Stages) {
+                all.AddRange(stage.OnEntryEffects);
+                all.AddRange(stage.OnExitEffects);
+                foreach (var action in stage.Actions)
+                    all.AddRange(action.Effects);
+                all.AddRange(stage.Subscriptions.SelectMany(subscription => subscription.Effects));
+            }
+            foreach (var flat in EffectHelpers.FlattenEffects(all)) {
+                if (Targets(flat, domain, entity.Name))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    /// <summary>A lowered expression already fixed to a declared member of the property's enum.</summary>
+    private static bool IsKnownEnumMember(
+        Domain domain, INodeMetadataProvider analysis, Property prop, Node value) =>
+        DomainModuleLowering.TryResolveEnumType(domain, analysis, prop.Type.TypeName, out var enumType)
+        && enumType is not null
+        && value is Member { MemberName: var memberName, Value: NamedTypeReference typeRef }
+        && string.Equals(typeRef.TypeName, enumType.Name, StringComparison.Ordinal)
+        && enumType.MemberNames.Contains(memberName, StringComparer.Ordinal);
+
     internal static bool CreatesIntoParentCollection(Entity entity, Domain domain, INodeMetadataProvider metadata) =>
         EntityStructureFacts.CreatesIntoParentCollection(entity, domain, metadata);
 

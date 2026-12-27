@@ -131,9 +131,10 @@ internal static class ConstraintCheckWriter {
         ConstraintCheckStyle style,
         Node value,
         bool nullableValue,
-        bool includeRequired) =>
+        bool includeRequired,
+        bool skipEnumMemberCheck = false) =>
         ChecksFor(prop, RequiredApplies(entity, prop, domain, analysis), domain, analysis, style, value,
-            nullableValue, includeRequired, entity.Name);
+            nullableValue, includeRequired, entity.Name, skipEnumMemberCheck);
 
     /// <summary>
     /// The checks for one value-type member. A value-type member is required unless it carries
@@ -149,9 +150,10 @@ internal static class ConstraintCheckWriter {
         ConstraintCheckStyle style,
         Node value,
         bool nullableValue,
-        bool includeRequired) =>
+        bool includeRequired,
+        bool skipEnumMemberCheck = false) =>
         ChecksFor(prop, required && (CanBeNull(prop, domain) || IsEnum(prop, domain, analysis)), domain, analysis,
-            style, value, nullableValue, includeRequired, ownerName: null);
+            style, value, nullableValue, includeRequired, ownerName: null, skipEnumMemberCheck);
 
     private static IReadOnlyList<Check> ChecksFor(
         Property prop,
@@ -162,7 +164,8 @@ internal static class ConstraintCheckWriter {
         Node value,
         bool nullableValue,
         bool includeRequired,
-        string? ownerName) {
+        string? ownerName,
+        bool skipEnumMemberCheck = false) {
         var checks = new List<Check>();
         var system = TargetOf(domain);
         // Fail closed: a constraint whose applicability the target cannot decide is never silently left unguarded.
@@ -250,7 +253,9 @@ internal static class ConstraintCheckWriter {
             }
         }
 
-        if (DomainModuleLowering.TryResolveEnumType(domain, analysis, prop.Type.TypeName, out var enumType)
+        if (!skipEnumMemberCheck
+            && !IsPinnedToEnumMember(prop, domain, analysis)
+            && DomainModuleLowering.TryResolveEnumType(domain, analysis, prop.Type.TypeName, out var enumType)
             && enumType is { MemberNames.Count: > 0 }) {
             var notMember = new Syntactic.Not(new Invoke(
                 new Member(TypeReference.To(typeof(Enum)), "IsDefined"),
@@ -269,6 +274,18 @@ internal static class ConstraintCheckWriter {
             checks = [.. checks.OrderBy(c => CategoryRank(c.Kind))];
         return checks;
     }
+
+    /// <summary>
+    /// True when an equality constraint already restricts the value to one declared
+    /// member of its enum type; the generic membership guard cannot fail after it.
+    /// </summary>
+    private static bool IsPinnedToEnumMember(
+        Property prop, Domain domain, INodeMetadataProvider analysis) =>
+        DomainModuleLowering.TryResolveEnumType(domain, analysis, prop.Type.TypeName, out var enumType)
+        && enumType is { MemberNames.Count: > 0 }
+        && prop.Constraints.OfType<EqualityConstraint>().Any(eq =>
+            eq.ExpectedValue is string expected
+            && enumType.MemberNames.Contains(expected, StringComparer.Ordinal));
 
     /// <summary>
     /// The create guard for a Required slot of any shape (scalar, navigation or collection):

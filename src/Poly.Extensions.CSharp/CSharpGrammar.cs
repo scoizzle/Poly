@@ -120,6 +120,7 @@ public static class CSharpGrammar {
         CSharpTokenKind.LtLtAssign => "<<=",
         CSharpTokenKind.Arrow => "=>",
         CSharpTokenKind.Plus => "+",
+        CSharpTokenKind.PlusPlus => "++",
         CSharpTokenKind.Minus => "-",
         CSharpTokenKind.Star => "*",
         CSharpTokenKind.Slash => "/",
@@ -511,6 +512,7 @@ public static class CSharpGrammar {
             .Pattern("generic-invoke").Ref("type-args").Ref("args").Commit()
             .Pattern("index").Value(CSharpTokenKind.LBracket, "open").Optional(R("arg-list")).Value(CSharpTokenKind.RBracket, "close").Commit()
             .Pattern("forgiving").Kind(CSharpTokenKind.Bang).Commit()
+            .Pattern("increment").Kind(CSharpTokenKind.PlusPlus).Commit()
             .Pattern("with").Word(CSharpTokenKind.Identifier, "with",
                     static token => string.Equals(token.Text, "with", StringComparison.Ordinal))
                 .Value(CSharpTokenKind.LBrace, "open")

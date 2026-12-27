@@ -1,5 +1,6 @@
 using System.Reflection;
 
+using Poly.DomainModeling.Lowering;
 using Poly.DomainModeling.Ontology;
 
 using StepResult = (bool Success, string? Message, object? Value);
@@ -162,6 +163,29 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     protected override GraphState.Reader GraphReader => GraphState.PrintedReader.Instance;
 
     protected override StepResult CreateCore(Entity model, (string Name, object? Value)[] values) {
+        // M7: a required value-type Create parameter is non-nullable T. Omitting it (or passing
+        // null, which reflection would coerce to default(T)) is not a representable call on the
+        // printed host; report the same Required failure the dynamic create door returns.
+        var create = PrintedType(model.Name)!.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static)
+            .Where(m => m.Name == "Create")
+            .OrderByDescending(m => m.GetParameters().Length)
+            .First();
+        foreach (var parameter in create.GetParameters()) {
+            if (!parameter.ParameterType.IsValueType
+                || Nullable.GetUnderlyingType(parameter.ParameterType) is not null
+                || parameter.HasDefaultValue
+                || string.Equals(parameter.ParameterType.FullName, "Poly.Runtime.IStoragePort", StringComparison.Ordinal))
+                continue;
+            var supplied = values.FirstOrDefault(v =>
+                string.Equals(v.Name, parameter.Name, StringComparison.OrdinalIgnoreCase));
+            if (supplied.Name is not null && supplied.Value is not null)
+                continue;
+            var propertyName = model.Properties.FirstOrDefault(p =>
+                string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase))?.Name ?? parameter.Name;
+            var message = $"'{propertyName}' is required.";
+            LastFailure = new FailureFact(nameof(FailureKind.Required), message, $"{model.Name}.{propertyName}", null);
+            return (false, message, null);
+        }
         var arguments = values.Select(v => {
             var value = v.Value is IEnumerable<object> list ? ToArray(list) : v.Value;
             var prop = model.Properties.FirstOrDefault(p =>

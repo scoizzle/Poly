@@ -3,7 +3,6 @@
 #nullable enable
 
 using System;
-using System.Collections.Generic;
 using Poly.Runtime;
 
 namespace University;
@@ -18,10 +17,6 @@ internal enum EnrollmentStage
 
 internal class Enrollment : IActionScoped
 {
-    private List<University.Student>? _studentEnrollmentsDroppedSubscribers;
-    private List<University.Student>? _studentEnrollmentsCompletedSubscribers;
-    private List<University.Section>? _sectionEnrollmentsRegisteredSubscribers;
-    private List<University.Section>? _sectionEnrollmentsDroppedSubscribers;
     private int _notifyDepth;
     private Enrollment() { }
     private Enrollment(DateOnly enrolledOn, DateOnly dueDate, long grade, University.Section section, University.Student student)
@@ -272,70 +267,6 @@ internal class Enrollment : IActionScoped
         return this.Section.SeatsTaken >= 1L;
     }
     public bool IsPassing() => this.Grade >= 70L;
-    internal void RegisterStudentEnrollmentsDroppedSubscriber(University.Student subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._studentEnrollmentsDroppedSubscribers == null)
-        {
-            this._studentEnrollmentsDroppedSubscribers = new List<University.Student>();
-        }
-        foreach (var __existing in this._studentEnrollmentsDroppedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._studentEnrollmentsDroppedSubscribers.Add(subscriber);
-    }
-    internal void RegisterStudentEnrollmentsCompletedSubscriber(University.Student subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._studentEnrollmentsCompletedSubscribers == null)
-        {
-            this._studentEnrollmentsCompletedSubscribers = new List<University.Student>();
-        }
-        foreach (var __existing in this._studentEnrollmentsCompletedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._studentEnrollmentsCompletedSubscribers.Add(subscriber);
-    }
-    internal void RegisterSectionEnrollmentsRegisteredSubscriber(University.Section subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._sectionEnrollmentsRegisteredSubscribers == null)
-        {
-            this._sectionEnrollmentsRegisteredSubscribers = new List<University.Section>();
-        }
-        foreach (var __existing in this._sectionEnrollmentsRegisteredSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._sectionEnrollmentsRegisteredSubscribers.Add(subscriber);
-    }
-    internal void RegisterSectionEnrollmentsDroppedSubscriber(University.Section subscriber)
-    {
-        ActionScope.Touch(this);
-        if (this._sectionEnrollmentsDroppedSubscribers == null)
-        {
-            this._sectionEnrollmentsDroppedSubscribers = new List<University.Section>();
-        }
-        foreach (var __existing in this._sectionEnrollmentsDroppedSubscribers)
-        {
-            if (object.ReferenceEquals(__existing, subscriber))
-            {
-                return;
-            }
-        }
-        this._sectionEnrollmentsDroppedSubscribers.Add(subscriber);
-    }
     internal DomainResult NotifyDroppedSubscribers()
     {
         var __depth = this.EnterNotifyCascade("Dropped");
@@ -432,7 +363,7 @@ internal class Enrollment : IActionScoped
             }
         }
     }
-    private static DomainResult<Enrollment> __BodyOfCreate(University.Section section, University.Student student, DateOnly? enrolledOn, DateOnly? dueDate, long? grade)
+    internal static DomainResult<Enrollment> __BodyOfCreate(University.Section section, University.Student student, DateOnly? enrolledOn, DateOnly? dueDate, long? grade)
     {
         var __enrolledOn = enrolledOn ?? DateOnly.FromDateTime(DateTime.UtcNow);
         var __dueDate = dueDate ?? DateOnly.FromDateTime(DateTime.UtcNow);
@@ -467,14 +398,14 @@ internal class Enrollment : IActionScoped
         {
             throw new InvalidOperationException(string.Concat("Subscription cascade on entity 'Enrollment' exceeded max depth (16) while notifying '", stageName, "'."));
         }
-        this._notifyDepth = this._notifyDepth + 1;
+        this._notifyDepth++;
         return this._notifyDepth - 1;
     }
     private void ExitNotifyCascade(int depth)
     {
         this._notifyDepth = depth;
     }
-    object IActionScoped.__Snapshot() => new __EnrollmentSnapshotState(this.EnrolledOn, this.DueDate, this.Grade, this.Section, this.Student, this.CurrentStage, (this._studentEnrollmentsDroppedSubscribers == null ? -1 : this._studentEnrollmentsDroppedSubscribers.Count), (this._studentEnrollmentsCompletedSubscribers == null ? -1 : this._studentEnrollmentsCompletedSubscribers.Count), (this._sectionEnrollmentsRegisteredSubscribers == null ? -1 : this._sectionEnrollmentsRegisteredSubscribers.Count), (this._sectionEnrollmentsDroppedSubscribers == null ? -1 : this._sectionEnrollmentsDroppedSubscribers.Count), this._notifyDepth);
+    object IActionScoped.__Snapshot() => new __EnrollmentSnapshotState(this.EnrolledOn, this.DueDate, this.Grade, this.Section, this.Student, this.CurrentStage, this._notifyDepth);
     void IActionScoped.__Restore(object state)
     {
         __EnrollmentSnapshotState __state = (__EnrollmentSnapshotState)state;
@@ -484,68 +415,8 @@ internal class Enrollment : IActionScoped
         this.Section = __state.Slot3;
         this.Student = __state.Slot4;
         this.CurrentStage = __state.Slot5;
-        if (__state.Slot6 == -1)
-        {
-            this._studentEnrollmentsDroppedSubscribers = null;
-        }
-        else
-        {
-            if (this._studentEnrollmentsDroppedSubscribers == null)
-            {
-                this._studentEnrollmentsDroppedSubscribers = new List<University.Student>();
-            }
-            if (this._studentEnrollmentsDroppedSubscribers.Count > __state.Slot6)
-            {
-                this._studentEnrollmentsDroppedSubscribers.RemoveRange(__state.Slot6, this._studentEnrollmentsDroppedSubscribers.Count - __state.Slot6);
-            }
-        }
-        if (__state.Slot7 == -1)
-        {
-            this._studentEnrollmentsCompletedSubscribers = null;
-        }
-        else
-        {
-            if (this._studentEnrollmentsCompletedSubscribers == null)
-            {
-                this._studentEnrollmentsCompletedSubscribers = new List<University.Student>();
-            }
-            if (this._studentEnrollmentsCompletedSubscribers.Count > __state.Slot7)
-            {
-                this._studentEnrollmentsCompletedSubscribers.RemoveRange(__state.Slot7, this._studentEnrollmentsCompletedSubscribers.Count - __state.Slot7);
-            }
-        }
-        if (__state.Slot8 == -1)
-        {
-            this._sectionEnrollmentsRegisteredSubscribers = null;
-        }
-        else
-        {
-            if (this._sectionEnrollmentsRegisteredSubscribers == null)
-            {
-                this._sectionEnrollmentsRegisteredSubscribers = new List<University.Section>();
-            }
-            if (this._sectionEnrollmentsRegisteredSubscribers.Count > __state.Slot8)
-            {
-                this._sectionEnrollmentsRegisteredSubscribers.RemoveRange(__state.Slot8, this._sectionEnrollmentsRegisteredSubscribers.Count - __state.Slot8);
-            }
-        }
-        if (__state.Slot9 == -1)
-        {
-            this._sectionEnrollmentsDroppedSubscribers = null;
-        }
-        else
-        {
-            if (this._sectionEnrollmentsDroppedSubscribers == null)
-            {
-                this._sectionEnrollmentsDroppedSubscribers = new List<University.Section>();
-            }
-            if (this._sectionEnrollmentsDroppedSubscribers.Count > __state.Slot9)
-            {
-                this._sectionEnrollmentsDroppedSubscribers.RemoveRange(__state.Slot9, this._sectionEnrollmentsDroppedSubscribers.Count - __state.Slot9);
-            }
-        }
-        this._notifyDepth = __state.Slot10;
+        this._notifyDepth = __state.Slot6;
     }
-    private sealed record __EnrollmentSnapshotState(DateOnly Slot0, DateOnly Slot1, long Slot2, University.Section Slot3, University.Student Slot4, EnrollmentStage Slot5, int Slot6, int Slot7, int Slot8, int Slot9, int Slot10);
+    private sealed record __EnrollmentSnapshotState(DateOnly Slot0, DateOnly Slot1, long Slot2, University.Section Slot3, University.Student Slot4, EnrollmentStage Slot5, int Slot6);
 
 }

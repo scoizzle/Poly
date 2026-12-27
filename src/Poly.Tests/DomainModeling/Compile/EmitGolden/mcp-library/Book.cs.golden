@@ -41,7 +41,7 @@ internal class Book : IActionScoped
             }
         }
     }
-    private static DomainResult<Book> __BodyOfCreate(string title, string isbn, long? copies, IStoragePort db)
+    internal static DomainResult<Book> __BodyOfCreate(string title, string isbn, long? copies, IStoragePort db)
     {
         if (title == null)
         {

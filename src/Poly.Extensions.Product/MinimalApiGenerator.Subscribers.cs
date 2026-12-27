@@ -36,7 +36,7 @@ public sealed partial class MinimalApiGenerator {
         from navigation in store.CollectionNavigations.Concat(store.ReferenceNavigations)
         let subscriptions = entity.Subscriptions.Concat(entity.Stages.SelectMany(s => s.Subscriptions))
             .Where(s => string.Equals(s.RelationshipName, navigation.Source.Name, StringComparison.Ordinal)).ToList()
-        where subscriptions.Count > 0 && navigation.InversePropertyName is null
+        where subscriptions.Count > 0
         select new WatchedNavigation(entity, navigation, subscriptions)];
 
     /// <summary>
@@ -244,13 +244,16 @@ public sealed partial class MinimalApiGenerator {
             query = BuildLoadedQuery(query, StructuralChildren(watcher.Name, MaxNavigationDepth(), referencedOnly: true));
             round.Add(Init(rows, ConfiguredAwait(new Invoke(new Member(query, "ToListAsync")))));
             var rowKey = FreshLocal(locals, row + "Key");
-            round.Add(new ForEachLoop(new Variable(row), new Variable(rows), Stmts([
+            var rowStatements = new List<Node> {
                 Init(rowKey, KeyOfEntry(new Invoke(new Member(new Variable("db"), "Entry"), new Variable(row)), watcher)),
                 new IfStatement(
                     new Poly.AbstractSyntax.Nodes.Not(FirstSeen(watcher.Name, new Variable(rowKey))),
                     new Block([new ContinueStatement()])),
-                new Invoke(new Member(new Variable(row), "InitializeSubscriptions")),
-            ])));
+            };
+            // Inverse subscriptions resolve through the inverse navigation and emit no InitializeSubscriptions.
+            if (group.Any(w => w.Navigation.InversePropertyName is null))
+                rowStatements.Add(new Invoke(new Member(new Variable(row), "InitializeSubscriptions")));
+            round.Add(new ForEachLoop(new Variable(row), new Variable(rows), Stmts(rowStatements)));
         }
         round.Add(new IfStatement(new GreaterThan(SeenCount(), new Variable("before")),
             new Block(Round("Enqueue", new Variable("cascaded")))));

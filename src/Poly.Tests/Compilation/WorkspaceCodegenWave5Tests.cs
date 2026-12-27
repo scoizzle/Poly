@@ -909,12 +909,17 @@ public sealed class WorkspaceCodegenWave5Tests {
             namespace Wave5Probe;
             public static class Probe
             {
+                private sealed class ProbePort : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                }
+
                 private static T Must<T>(DomainResult<T> result) =>
                     result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
 
                 public static string Run()
                 {
-                    var port = new InMemoryStoragePort();
+                    IStoragePort port = new ProbePort();
                     var page = Must(Page.Create(id: "pg_1", db: port));
                     var viewField = typeof(Page).GetField("_entriesView", BindingFlags.NonPublic | BindingFlags.Instance)!;
                     if (viewField.GetValue(page) is not null)

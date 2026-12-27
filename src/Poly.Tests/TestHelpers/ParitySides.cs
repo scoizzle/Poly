@@ -148,8 +148,54 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
     // L-22: an unmarked entity prints internal, so the printed members are looked up non-public too.
     const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
 
-    // The printed assembly carries its own Poly.Runtime.IStoragePort implementation.
-    internal object Port { get; } = PrintedSupport.NewPort(assembly);
+    private readonly HashSet<string> _uniqueKeys = new(StringComparer.Ordinal);
+    private readonly Dictionary<object, List<string>> _instanceUniqueKeys = new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
+    private object? _port;
+
+    // The printed assembly carries its own Poly.Runtime.IStoragePort implementation. The port
+    // stands in for the persistence host: rows committed by a successful step are visible to the
+    // generated Exists probe, matching the simulator's live-instance uniqueness.
+    internal object Port => _port ??= PrintedSupport.NewPort(assembly,
+        (entity, property, value) => _uniqueKeys.Contains(UniqueKey(entity, property, value)));
+
+    private static string UniqueKey(string entity, string property, string value) =>
+        entity + "\u001f" + property + "\u001f" + value;
+
+    private string UniqueEntityName(Entity model) =>
+        string.IsNullOrEmpty(Domain.Name) ? model.Name : Domain.Name + "." + model.Name;
+
+    private void ForgetUnique(object instance) {
+        if (!_instanceUniqueKeys.Remove(instance, out var keys))
+            return;
+        foreach (var key in keys)
+            _uniqueKeys.Remove(key);
+    }
+
+    private void RecordUnique(Entity model, object instance) {
+        ForgetUnique(instance);
+        var entityName = UniqueEntityName(model);
+        var keys = new List<string>();
+        foreach (var property in model.Properties.Where(p => p.Constraints.Any(c => c is Poly.DomainModeling.Ontology.Constraints.UniqueConstraint))) {
+            var value = Read(instance, property.Name);
+            if (value is null)
+                continue;
+            var text = value is string stringValue
+                ? stringValue
+                : Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
+            if (text is null)
+                continue;
+            var key = UniqueKey(entityName, property.Name, text);
+            keys.Add(key);
+            _uniqueKeys.Add(key);
+        }
+        _instanceUniqueKeys[instance] = keys;
+    }
+
+    private void RefreshUnique(object instance) {
+        var typeName = instance.GetType().Name;
+        if (Domain.Types.OfType<Entity>().FirstOrDefault(e => string.Equals(e.Name, typeName, StringComparison.Ordinal)) is { } model)
+            RecordUnique(model, instance);
+    }
 
     // E-03: Emit prints a domain's types in the namespace named after it; the legacy printer leaves them global.
     Type? PrintedType(string name) => assembly.GetType(name) ?? assembly.GetType($"{Domain.Name}.{name}");
@@ -191,14 +237,18 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
                 value = Materialize(value, printed);
             return (v.Name, value);
         }).Append(("db", (object?)Port));
+        StepResult outcome;
         try {
-            return Unpack(ExportedCSharp.InvokeCreate(PrintedType(model.Name)!, [.. arguments]));
+            outcome = Unpack(ExportedCSharp.InvokeCreate(PrintedType(model.Name)!, [.. arguments]));
         }
         catch (TargetInvocationException ex) when (
             ex.InnerException is { } inner
             && string.Equals(inner.GetType().Name, nameof(ConstraintFailureException), StringComparison.Ordinal)) {
             return (false, inner.Message, null);
         }
+        if (outcome.Success && outcome.Value is { } created)
+            RecordUnique(model, created);
+        return outcome;
     }
 
     protected override StepResult InvokeCore(string action, (string Name, object? Value)[] args) {
@@ -222,7 +272,10 @@ sealed class PrintedSide(Domain domain, Assembly assembly, IReadOnlySet<string>?
                 throw new ArgumentException($"Missing argument '{parameters[i].Name}' for '{action}'.");
             callArgs[i] = Materialize(match.Value, parameters[i].ParameterType);
         }
-        return Unpack(method.Invoke(Current, callArgs)!);
+        var outcome = Unpack(method.Invoke(Current, callArgs)!);
+        if (outcome.Success)
+            RefreshUnique(Current);
+        return outcome;
     }
 
     protected override object? EvaluateCore(string policy) => Method(policy).Invoke(Current, null);

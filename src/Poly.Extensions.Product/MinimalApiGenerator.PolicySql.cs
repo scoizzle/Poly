@@ -411,12 +411,15 @@ public sealed partial class MinimalApiGenerator {
 
             SqlValue right;
             try {
-                right = TranslateComparisonOperand(comparison.Right, targetEntityName, targetSubject, left.EnumName, targetEntity);
-            }
-            catch (SqlPolicyRefusal) {
+                // Caller preference (mirrors ExpressionTypeInference.ChoosePathComparisonRightScope):
+                // an unqualified right operand binds to the enclosing entity when it declares the
+                // name, falling back to the related target's scope.
                 var rootEntity = EntityNamed(_rootEntityName)
                     ?? throw new SqlPolicyRefusal($"Unknown entity '{_rootEntityName}'.");
                 right = TranslateComparisonOperand(comparison.Right, _rootEntityName, _rootSubject, left.EnumName, rootEntity);
+            }
+            catch (SqlPolicyRefusal) {
+                right = TranslateComparisonOperand(comparison.Right, targetEntityName, targetSubject, left.EnumName, targetEntity);
             }
             return CombineComparison(comparison.Kind, left, right);
         }

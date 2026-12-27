@@ -95,6 +95,42 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(program).DoesNotContain("db.Entry(");
     }
 
+    private const string CallerScopeGuardFixture = """
+        domain CallerScopeSql
+        uses sqlite
+
+        Tenant: entity key(Id) {
+          Id: Text unique prefixed("ten_")
+          entitlements: many Entitlement
+          AnyWrongTenant: policy { any entitlements where tenant Id != Id }
+          Open: action (entitlementRef: Entitlement)
+            require entitlementRef tenant Id == Id
+          {
+          }
+        }
+
+        Entitlement: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          tenant: Tenant
+        }
+        """;
+
+    [Test]
+    public async Task PathPrefixGuard_ResolvesUnqualifiedRightOperandInCallerScope() {
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(CallerScopeGuardFixture, CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var handlers = result.Files!.Single(f => f.FileName == "CallerScopeSqlHandlers.cs").Source;
+        var policy = MethodSource(handlers, "AnyWrongTenantAsync(string id", "\n    }\n");
+        await Assert.That(policy).Contains("item0.Tenant.Id");
+        await Assert.That(policy).Contains("x.Id");
+        await Assert.That(policy).DoesNotContain("item0.Tenant.Id, \"BINARY\") != Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Tenant.Id");
+        var tenant = result.Files!.Single(f => f.FileName == "Tenant.cs").Source;
+        await Assert.That(tenant).Contains("entitlementRef.Tenant.Id != this.Id");
+        await Assert.That(tenant).DoesNotContain("entitlementRef.Tenant.Id != entitlementRef.Tenant.Id");
+    }
+
     [Test]
     public async Task CollectionGuard_SimulatorAndPrintedModuleAgreeOnFailureFields() {
         var scenario = ParityScenario.FromDsl(GuardParityFixture, "GuardParitySql");

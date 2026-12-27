@@ -281,7 +281,8 @@ public sealed partial class MinimalApiGenerator {
     private MethodDefinitionNode? BuildCreateHandlerMethod(Entity entity, string dbContextName) {
         var store = GetStorageEntity(entity);
         var key = RouteKeyFor(store);
-        var handlerParams = CreateHandlerParameters(entity);
+        var plan = CreateHandlerPlanFor(entity);
+        var handlerParams = plan.Parameters;
         var parameters = new List<Parameter>(handlerParams) { CancellationTokenParameter() };
         var byName = handlerParams.ToDictionary(p => p.Name, StringComparer.Ordinal);
         string ParamName(string slotName) {
@@ -290,8 +291,14 @@ public sealed partial class MinimalApiGenerator {
                 return camel;
             return byName.Keys.FirstOrDefault(name => string.Equals(name, camel, StringComparison.OrdinalIgnoreCase)) ?? camel;
         }
+        var entityRefsBySlot = plan.EntityRefs.ToDictionary(r => r.SlotParameterName, StringComparer.Ordinal);
         Node Scalar(Property prop) => new Variable(ParamName(prop.Name));
-        Node Link(CreateSlot slot) => new Variable(ParamName(slot.Name));
+        Node Link(CreateSlot slot) {
+            var slotName = DomainTypeMapping.ToCamelCase(slot.Name);
+            return entityRefsBySlot.TryGetValue(slotName, out var entityRef)
+                ? new Variable(entityRef.LocalName)
+                : new Constant(null!);
+        }
         var callArgs = BuildCreateCallArgs(entity, Scalar, Link, passAllScalars: true)
             .Select(arg => arg is Variable { Name: "db" } ? (Node)Db : arg)
             .ToList();
@@ -299,7 +306,50 @@ public sealed partial class MinimalApiGenerator {
         var failureVar = new Variable("failure");
         var resultType = new NamedTypeReference("DomainResult", "Poly.Runtime",
             TypeArguments: [new NamedTypeReference(entity.Name)]);
+        var locals = new List<Node>();
         var nodes = new List<Node>();
+        var createReads = plan.EntityRefs.Count == 0 ? null : ReadsOfCreate(entity);
+        if (createReads is not null) {
+            var loadedRoots = new HashSet<string>(StringComparer.Ordinal) { "this" };
+            foreach (var entityRef in plan.EntityRefs)
+                if (entityRef.IsRequired)
+                    loadedRoots.Add(entityRef.SlotParameterName);
+            RequireEveryRootLoaded(createReads, loadedRoots);
+        }
+        // Entity-reference create parameters arrive as their target's route key. Resolve each one
+        // inside this DbContext and hand the module's Create the tracked target, never a caller's
+        // detached graph, so DbSet.Add only adds the new root and references the existing row.
+        foreach (var entityRef in plan.EntityRefs) {
+            var keyValue = new Variable(entityRef.KeyParameterName);
+            var localVar = new Variable(entityRef.LocalName);
+            locals.Add(localVar);
+            if (!entityRef.IsRequired) {
+                nodes.Add(new Assignment(localVar, new Conditional(
+                    new Equal(keyValue, new Constant(null!)),
+                    new Constant(null!),
+                    BuildCreateEntityRefLoad(entityRef, createReads!))));
+                nodes.Add(new IfStatement(
+                    new Poly.AbstractSyntax.Nodes.And(
+                        new NotEqual(keyValue, new Constant(null!)),
+                        new Equal(localVar, new Constant(null!))),
+                    new Block([FailureReturn(resultType, "MissingTarget",
+                        new Constant($"{entityRef.Target.Name} not found."),
+                        new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
+            }
+            else {
+                nodes.Add(new IfStatement(
+                    new Equal(keyValue, new Constant(null!)),
+                    new Block([FailureReturn(resultType, "Required",
+                        new Constant($"'{entityRef.Slot.Name}' is required."),
+                        new Constant($"{entity.Name}.{entityRef.Slot.Name}"))])));
+                nodes.Add(new Assignment(localVar, BuildCreateEntityRefLoad(entityRef, createReads!)));
+                nodes.Add(new IfStatement(
+                    new Equal(localVar, new Constant(null!)),
+                    new Block([FailureReturn(resultType, "MissingTarget",
+                        new Constant($"{entityRef.Target.Name} not found."),
+                        new Constant($"{entityRef.Target.Name}.{entityRef.Key.Name}"))])));
+            }
+        }
         nodes.AddRange(RestoreSubscribersCall(MovesOfCreate(entity)));
         nodes.AddRange([
             new Assignment(resultVar, new Invoke(
@@ -323,7 +373,7 @@ public sealed partial class MinimalApiGenerator {
             CreateHandlerMethodName(entity),
             new NamedTypeReference(TaskTypeName, TypeArguments: [resultType]),
             parameters,
-            new Block(nodes, [resultVar, failureVar]),
+            new Block(nodes, [.. locals, resultVar, failureVar]),
             IsAsync: true);
     }
 
@@ -332,28 +382,96 @@ public sealed partial class MinimalApiGenerator {
             ? $"Create{entity.Name}Async"
             : "CreateAsync";
 
-    private IReadOnlyList<Parameter> CreateHandlerParameters(Entity entity) {
+    private sealed record CreateHandlerPlan(
+        IReadOnlyList<Parameter> Parameters,
+        IReadOnlyList<CreateEntityRefParameter> EntityRefs);
+
+    private sealed record CreateEntityRefParameter(
+        CreateSlot Slot,
+        string SlotParameterName,
+        string LocalName,
+        Entity Target,
+        StorageEntity Store,
+        RouteKey Key,
+        string KeyParameterName,
+        bool IsRequired);
+
+    private CreateHandlerPlan CreateHandlerPlanFor(Entity entity) {
+        var refSlots = GetCreateSlots(entity)
+            .Where(static slot => slot.Shape == CreateSlotShape.Reference)
+            .GroupBy(slot => DomainTypeMapping.ToCamelCase(slot.Name), StringComparer.Ordinal)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.Ordinal);
+        var raw = new List<(string Name, Node? Type, CreateSlot? Slot)>();
         var method = ModuleMethod(entity, "Create");
-        if (method?.Parameters is { Count: > 0 } parameters) {
-            return [.. parameters
-                .Where(p => !string.Equals(p.Name, "db", StringComparison.Ordinal) && !IsStoragePortType(p.TypeReference))
-                .Select(p => new Parameter(p.Name, p.TypeReference))];
+        if (method?.Parameters is { Count: > 0 } moduleParameters) {
+            foreach (var parameter in moduleParameters) {
+                if (string.Equals(parameter.Name, "db", StringComparison.Ordinal) || IsStoragePortType(parameter.TypeReference))
+                    continue;
+                refSlots.TryGetValue(parameter.Name, out var slot);
+                raw.Add((parameter.Name, parameter.TypeReference, slot));
+            }
         }
-        var result = new List<Parameter>();
-        foreach (var slot in GetCreateSlots(entity)) {
-            if (slot.Kind is CreateSlotKind.Generated or CreateSlotKind.ActionInitialized)
+        else {
+            foreach (var slot in GetCreateSlots(entity)) {
+                if (slot.Kind is CreateSlotKind.Generated or CreateSlotKind.ActionInitialized)
+                    continue;
+                var name = DomainTypeMapping.ToCamelCase(slot.Name);
+                if (slot.Shape == CreateSlotShape.Scalar) {
+                    var clr = GetClrTypeName(slot.Type.TypeName);
+                    var requiredValue = slot.Kind == CreateSlotKind.Required && clr is not ("string" or "byte[]");
+                    raw.Add((name, requiredValue ? ClrTypeNode(clr) : NullableClrTypeNode(clr), null));
+                }
+                else if (slot.Shape == CreateSlotShape.Reference) {
+                    raw.Add((name, new OptionalTypeReference(new NamedTypeReference(slot.Type.TypeName)), slot));
+                }
+            }
+        }
+        var takenParameterNames = new HashSet<string>(StringComparer.Ordinal) { "ct" };
+        var takenLocalNames = new HashSet<string>(StringComparer.Ordinal) { "ct", "result", "failure", "db" };
+        foreach (var entry in raw) {
+            if (entry.Slot is null) {
+                takenParameterNames.Add(entry.Name);
+                takenLocalNames.Add(entry.Name);
+            }
+        }
+        var parameters = new List<Parameter>();
+        var entityRefs = new List<CreateEntityRefParameter>();
+        foreach (var entry in raw) {
+            if (entry.Slot is null) {
+                parameters.Add(new Parameter(entry.Name, entry.Type));
                 continue;
-            var name = DomainTypeMapping.ToCamelCase(slot.Name);
-            if (slot.Shape == CreateSlotShape.Scalar) {
-                var clr = GetClrTypeName(slot.Type.TypeName);
-                var requiredValue = slot.Kind == CreateSlotKind.Required && clr is not ("string" or "byte[]");
-                result.Add(new Parameter(name, requiredValue ? ClrTypeNode(clr) : NullableClrTypeNode(clr)));
             }
-            else if (slot.Shape == CreateSlotShape.Reference) {
-                result.Add(new Parameter(name, new OptionalTypeReference(new NamedTypeReference(slot.Type.TypeName))));
-            }
+            var slot = entry.Slot;
+            var target = _entities.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Name, slot.Type.TypeName, StringComparison.Ordinal))
+                ?? throw new InvalidOperationException(
+                    $"Entity '{entity.Name}.Create' has entity-reference slot '{slot.Name}' of unknown entity '{slot.Type.TypeName}'.");
+            var targetStore = _storageLookup[target.Name];
+            var targetKey = RouteKeyFor(targetStore);
+            var preferredKeyName = DomainTypeMapping.ToCamelCase(CreateLinkMemberName(slot.Name));
+            var keyParameterName = preferredKeyName;
+            for (var suffix = 2; !takenParameterNames.Add(keyParameterName); suffix++)
+                keyParameterName = preferredKeyName + suffix;
+            takenLocalNames.Add(keyParameterName);
+            var localName = FreshLocal(takenLocalNames, entry.Name);
+            parameters.Add(new Parameter(keyParameterName, NullableClrTypeNode(targetKey.ClrType)));
+            entityRefs.Add(new CreateEntityRefParameter(
+                slot, entry.Name, localName, target, targetStore, targetKey, keyParameterName,
+                slot.Kind == CreateSlotKind.Required));
         }
-        return result;
+        return new CreateHandlerPlan(parameters, entityRefs);
+    }
+
+    private Node BuildCreateEntityRefLoad(CreateEntityRefParameter entityRef, ActionReads reads) {
+        var parameterReads = reads.Roots.FirstOrDefault(root =>
+            string.Equals(root.Name, entityRef.SlotParameterName, StringComparison.Ordinal))?.Children ?? [];
+        var query = BuildLoadedQuery(DbMember(Pluralizer.Pluralize(entityRef.Target.Name)), parameterReads);
+        var predicate = RouteKeyPredicate(
+            entityRef.Target, entityRef.Store, entityRef.Key, new Variable("x"), new Variable(entityRef.KeyParameterName));
+        return ConfiguredAwait(new Invoke(
+            new Member(query, "SingleOrDefaultAsync"),
+            new Lambda([new Parameter("x")], predicate),
+            new Variable("ct")));
     }
 
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,

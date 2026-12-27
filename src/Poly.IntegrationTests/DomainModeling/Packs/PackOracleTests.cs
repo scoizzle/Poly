@@ -1094,7 +1094,7 @@ public class PackOracleTests {
         await Assert.That(unknown.Content.Headers.ContentType?.MediaType).IsEqualTo("application/problem+json");
         using var problem = JsonDocument.Parse(await unknown.Content.ReadAsStringAsync());
         await Assert.That(problem.RootElement.GetProperty("title").GetString()).IsEqualTo("Not Found");
-        await Assert.That(problem.RootElement.GetProperty("detail").GetString()).IsEqualTo("Course not found");
+        await Assert.That(problem.RootElement.GetProperty("detail").GetString()).IsEqualTo("Course not found.");
         using var absent = await oracle.Client.GetAsync("/api/sections/S9");
         await Assert.That((int)absent.StatusCode).IsEqualTo(404);
 
@@ -1109,9 +1109,9 @@ public class PackOracleTests {
         await Assert.That((int)got.StatusCode).IsEqualTo(200);
     }
 
-    /// <summary>P-11b: a link left out of the body, or sent as JSON <c>null</c>, reaches the module as a null link and
-    /// answers what the simulator answers for the same create: Required at <c>Section.course</c>, the same message. The host
-    /// adds no check of its own.</summary>
+    /// <summary>P-11b: a link left out of the body, or sent as JSON <c>null</c>, reaches the generated Create handler as a
+    /// null key and answers what the simulator answers for the same create: Required at <c>Section.course</c>, the same
+    /// message. The host adds no separate check of its own.</summary>
     private async Task PostSection_OmittedOrNullCourse_AnswersWhatTheSimulatorAnswers(CancellationToken cancellationToken) {
         _ = cancellationToken;
         var harness = PolySurfaceHarness.New();

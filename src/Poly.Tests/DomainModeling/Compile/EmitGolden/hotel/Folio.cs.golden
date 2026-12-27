@@ -78,6 +78,28 @@ internal class Folio
     }
     internal DomainResult Settle()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfSettle();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfSettle()
+    {
         if (this.CurrentStage != FolioStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Settle' requires stage 'Open' on entity 'Folio'.", "Folio.Settle", "Open"));
@@ -93,6 +115,28 @@ internal class Folio
         return DomainResult.Success();
     }
     internal DomainResult CloseEmpty()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCloseEmpty();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfCloseEmpty()
     {
         if (this.CurrentStage != FolioStage.Open)
         {
@@ -128,5 +172,20 @@ internal class Folio
         var __created = new Folio(__balance, __reservation);
         reservation.AttachFolio(__created);
         return DomainResult<Folio>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[3];
+        __capturedSlots[0] = this.Balance;
+        __capturedSlots[1] = this.Reservation;
+        __capturedSlots[2] = this.CurrentStage;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Balance = (decimal)__savedSlots[0]!;
+        this.Reservation = (Hotel.Reservation)__savedSlots[1]!;
+        this.CurrentStage = (FolioStage)__savedSlots[2]!;
     }
 }

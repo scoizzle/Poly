@@ -86,6 +86,28 @@ internal class Section
     }
     internal DomainResult Close()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfClose();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfClose()
+    {
         if (this.CurrentStage != SectionStage.Open)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Close' requires stage 'Open' on entity 'Section'.", "Section.Close", "Open"));
@@ -101,6 +123,38 @@ internal class Section
     }
     internal DomainResult<WaitOffer> Queue(Student who)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = who;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfQueue(who);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<WaitOffer> __BodyOfQueue(Student who)
+    {
         if (this.CurrentStage != SectionStage.Open)
         {
             return DomainResult<WaitOffer>.Failure(DomainFailure.Stage("'Queue' requires stage 'Open' on entity 'Section'.", "Section.Queue", "Open"));
@@ -114,6 +168,38 @@ internal class Section
         return DomainResult<WaitOffer>.Success(__created1);
     }
     internal DomainResult StaffLeave()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Instructor;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfStaffLeave();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfStaffLeave()
     {
         if (this.CurrentStage != SectionStage.Open)
         {
@@ -137,6 +223,28 @@ internal class Section
         return DomainResult.Success();
     }
     internal DomainResult Reopen()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReopen();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReopen()
     {
         if (this.CurrentStage != SectionStage.Closed)
         {
@@ -246,5 +354,42 @@ internal class Section
         var __waitCleared = waitCleared ?? 0L;
         var __created = new Section(__cap, __seatsTaken, __offeringTerm, __course, instructor, __offeredSeats, __waitCleared);
         return DomainResult<Section>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[10];
+        __capturedSlots[0] = this.Cap;
+        __capturedSlots[1] = this.SeatsTaken;
+        __capturedSlots[2] = this.OfferingTerm;
+        __capturedSlots[3] = this.OfferedSeats;
+        __capturedSlots[4] = this.WaitCleared;
+        __capturedSlots[5] = this.Course;
+        __capturedSlots[6] = this.Instructor;
+        __capturedSlots[7] = this.CurrentStage;
+        __capturedSlots[8] = this._enrollments.Count;
+        __capturedSlots[9] = this._waitlist.Count;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Cap = (long)__savedSlots[0]!;
+        this.SeatsTaken = (long)__savedSlots[1]!;
+        this.OfferingTerm = (Term)__savedSlots[2]!;
+        this.OfferedSeats = (long)__savedSlots[3]!;
+        this.WaitCleared = (long)__savedSlots[4]!;
+        this.Course = (University.Course)__savedSlots[5]!;
+        this.Instructor = (University.Instructor?)__savedSlots[6];
+        this.CurrentStage = (SectionStage)__savedSlots[7]!;
+        int __savedCount8 = (int)__savedSlots[8]!;
+        while (this._enrollments.Count > __savedCount8)
+        {
+            this._enrollments.RemoveAt(this._enrollments.Count - 1);
+        }
+        int __savedCount9 = (int)__savedSlots[9]!;
+        while (this._waitlist.Count > __savedCount9)
+        {
+            this._waitlist.RemoveAt(this._waitlist.Count - 1);
+        }
     }
 }

@@ -23,7 +23,8 @@ public sealed partial class DomainModuleLowering {
         ContractSplicePlan? splice = null,
         LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
-        QuantifierHelperSink? quantifierHelpers = null) {
+        QuantifierHelperSink? quantifierHelpers = null,
+        IReadOnlyList<SubscriptionInfo>? targetSubs = null) {
         var variants = new List<(Action Action, string? SourceStage)>();
         foreach (var action in entity.Actions)
             variants.Add((action, null));
@@ -38,13 +39,14 @@ public sealed partial class DomainModuleLowering {
                 AddActionMethod(entity, action, methods, stageEnumTypeName,
                     postTransitionNotifyStages, previousStageNotifyStages,
                     source, domain, analysis, splice, provenance: provenance,
-                    contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers);
+                    contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
+                    targetSubs: targetSubs);
                 continue;
             }
 
             AddStageDispatchedActionMethod(entity, items, methods, stageEnumTypeName,
                 postTransitionNotifyStages, previousStageNotifyStages, domain, analysis, splice, provenance,
-                contractEventHooks, quantifierHelpers);
+                contractEventHooks, quantifierHelpers, targetSubs);
         }
     }
 
@@ -62,7 +64,8 @@ public sealed partial class DomainModuleLowering {
         INodeMetadataProvider analysis, ContractSplicePlan? splice = null,
         AccessModifier? access = null, LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
-        QuantifierHelperSink? quantifierHelpers = null) {
+        QuantifierHelperSink? quantifierHelpers = null,
+        IReadOnlyList<SubscriptionInfo>? targetSubs = null) {
         var isVoid = action.Result is not { Members.Count: > 0 };
         var body = BuildFullActionBody(entity, action, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
@@ -96,6 +99,9 @@ public sealed partial class DomainModuleLowering {
             domain, entity, action, hooks, mappedParameters, new ThisReference(), returnType,
             stageEnumTypeName, $"{entity.Name}.{action.Name}", methods,
             trackVersion: contractEventHooks is { Count: > 0 });
+        var rollback = ActionRequiresStateRollback(entity, action, contractEventHooks is { Count: > 0 })
+            ? BuildActionRollbackPlan(entity, [action], targetSubs, domain)
+            : null;
         AddScopedActionMethods(methods, action.Name, returnType,
             mappedParameters,
             body,
@@ -105,7 +111,8 @@ public sealed partial class DomainModuleLowering {
             prologue: dispatch.Prologue,
             success: dispatch.Success,
             extraLocals: dispatch.Locals,
-            requireScope: !IsReadOnlyAction(action) || dispatch.Success.Count > 0);
+            requireScope: !IsReadOnlyAction(action) || dispatch.Success.Count > 0,
+            rollback: rollback);
     }
 
     internal const string ActionBodyPrefix = "__BodyOf";
@@ -135,13 +142,14 @@ public sealed partial class DomainModuleLowering {
         IReadOnlyList<Node>? prologue = null,
         IReadOnlyList<Node>? success = null,
         IReadOnlyList<Node>? extraLocals = null,
-        bool requireScope = true) {
+        bool requireScope = true,
+        ActionRollbackPlan? rollback = null) {
         _ = requireScope;
         var isStatic = staticReceiver is not null;
         var hasPrologue = prologue is { Count: > 0 };
         var hasSuccess = success is { Count: > 0 };
         var hasExtraLocals = extraLocals is { Count: > 0 };
-        var hasWrapper = hasPrologue || hasSuccess || hasExtraLocals;
+        var hasWrapper = hasPrologue || hasSuccess || hasExtraLocals || rollback is not null;
         var bodyParameterNames = new HashSet<string>(StringComparer.Ordinal);
         CollectParameterNames(body, bodyParameterNames);
         var usedParameterNames = new HashSet<string>(bodyParameterNames, StringComparer.Ordinal);
@@ -149,6 +157,12 @@ public sealed partial class DomainModuleLowering {
             CollectParameterNames(extra, usedParameterNames);
         foreach (var extra in success ?? [])
             CollectParameterNames(extra, usedParameterNames);
+        if (rollback is not null) {
+            foreach (var node in rollback.Capture)
+                CollectParameterNames(node, usedParameterNames);
+            foreach (var node in rollback.Restore)
+                CollectParameterNames(node, usedParameterNames);
+        }
         var unusedWrapperParameters = parameters
             .Where(p => !usedParameterNames.Contains(p.Name))
             .Select(p => p.Name)
@@ -186,19 +200,48 @@ public sealed partial class DomainModuleLowering {
             new Block([new Return(result)])));
         if (success is { Count: > 0 })
             tryNodes.AddRange(success);
-        tryNodes.Add(new Return(result));
         var tryLocals = new List<Node> { result };
         if (extraLocals is { Count: > 0 })
             tryLocals.AddRange(extraLocals);
-        methods.Add(new MethodDefinitionNode(
-            name,
-            returnType,
-            Parameters: parameters,
-            Body: new Block(tryNodes, tryLocals),
-            IsStatic: isStatic,
-            AccessModifier: access) {
-            Attributes = wrapperAttributes,
-        });
+        if (rollback is not null) {
+            var succeeded = new Variable("__succeeded");
+            tryNodes.Add(new Assignment(succeeded, new Constant(true)));
+            tryNodes.Add(new Return(result));
+            var wrapperNodes = new List<Node>();
+            wrapperNodes.AddRange(rollback.Capture);
+            wrapperNodes.Add(new Assignment(succeeded, new Constant(false)));
+            wrapperNodes.Add(new TryCatchFinally(
+                new Block(tryNodes, tryLocals),
+                FinallyBlock: new Block([
+                    new IfStatement(
+                        new Poly.AbstractSyntax.Nodes.Not(succeeded),
+                        new Block([.. rollback.Restore]))
+                ])));
+            var wrapperLocals = new List<Node>();
+            wrapperLocals.AddRange(rollback.Locals);
+            wrapperLocals.Add(succeeded);
+            methods.Add(new MethodDefinitionNode(
+                name,
+                returnType,
+                Parameters: parameters,
+                Body: new Block(wrapperNodes, wrapperLocals),
+                IsStatic: isStatic,
+                AccessModifier: access) {
+                Attributes = wrapperAttributes,
+            });
+        }
+        else {
+            tryNodes.Add(new Return(result));
+            methods.Add(new MethodDefinitionNode(
+                name,
+                returnType,
+                Parameters: parameters,
+                Body: new Block(tryNodes, tryLocals),
+                IsStatic: isStatic,
+                AccessModifier: access) {
+                Attributes = wrapperAttributes,
+            });
+        }
         methods.Add(new MethodDefinitionNode(
             bodyName,
             returnType,
@@ -241,7 +284,8 @@ public sealed partial class DomainModuleLowering {
         ContractSplicePlan? splice = null,
         LoweringProvenance? provenance = null,
         IReadOnlyList<ContractEventHook>? contractEventHooks = null,
-        QuantifierHelperSink? quantifierHelpers = null) {
+        QuantifierHelperSink? quantifierHelpers = null,
+        IReadOnlyList<SubscriptionInfo>? targetSubs = null) {
         var representative = variants[0].Action;
         var paramSignature = DomainAnalysis.ParameterSignature(representative);
         foreach (var (action, _) in variants) {
@@ -297,7 +341,8 @@ public sealed partial class DomainModuleLowering {
                 stageEnumTypeName, postTransitionNotifyStages, previousStageNotifyStages,
                 sourceStageName: null, domain, analysis, splice,
                 access: ActionGroupAccess(domain, variants), provenance: provenance,
-                contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers);
+                contractEventHooks: contractEventHooks, quantifierHelpers: quantifierHelpers,
+                targetSubs: targetSubs);
             return;
         }
 
@@ -386,6 +431,11 @@ public sealed partial class DomainModuleLowering {
             domain, entity, representative, hooks, mappedParameters, new ThisReference(), returnType,
             stageEnumTypeName, $"{entity.Name}.{representative.Name}", methods,
             trackVersion: contractEventHooks is { Count: > 0 });
+        var hasContractEvents = contractEventHooks is { Count: > 0 };
+        var rollback = hasContractEvents
+            || variants.Any(variant => ActionRequiresStateRollback(entity, variant.Action, false))
+            ? BuildActionRollbackPlan(entity, [.. variants.Select(variant => variant.Action)], targetSubs, domain)
+            : null;
         AddScopedActionMethods(methods, representative.Name, returnType,
             mappedParameters,
             new Block(nodes, locals),
@@ -396,7 +446,8 @@ public sealed partial class DomainModuleLowering {
             success: dispatch.Success.Count == 0 ? null : dispatch.Success,
             extraLocals: dispatch.Locals.Count == 0 ? null : dispatch.Locals,
             requireScope: !variants.All(variant => IsReadOnlyAction(variant.Action))
-                || dispatch.Success.Count > 0);
+                || dispatch.Success.Count > 0,
+            rollback: rollback);
         var representativePath = LoweringSourceLocations.Path(domain, representative);
         var representativeLocation = LoweringSourceLocations.ForAction(representative);
         provenance?.AddMethod(entity.Name, representative.Name, representativePath, representativeLocation);

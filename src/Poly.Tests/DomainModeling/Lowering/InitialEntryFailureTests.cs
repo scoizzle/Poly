@@ -96,7 +96,7 @@ public class InitialEntryFailureTests {
             await Assert.That(outcome.FailureKind).IsEqualTo("Range");
         }
         await Assert.That(simulate[^1].State["Total"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["Total"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["Total"]).IsEqualTo("0");
     }
 
     // The callee's wrapper commits only its own nested scope; the bare factory's root scope restores the holder.
@@ -134,7 +134,7 @@ public class InitialEntryFailureTests {
         }
         await Assert.That(simulate[^1].State["leaves"]).IsEqualTo("0");
         await Assert.That(simulate[^1].State["kids"]).IsEqualTo("0");
-        await Assert.That(printed[^1].State["leaves"]).IsEqualTo("1");
+        await Assert.That(printed[^1].State["leaves"]).IsEqualTo("0");
         await Assert.That(printed[^1].State["kids"]).IsEqualTo("0");
     }
 

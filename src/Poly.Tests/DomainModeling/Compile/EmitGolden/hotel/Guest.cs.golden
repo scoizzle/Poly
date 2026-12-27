@@ -86,6 +86,38 @@ internal class Guest
     }
     internal DomainResult<Reservation> BookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = room;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfBookStay(room, party, nights, arrive, depart);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<Reservation> __BodyOfBookStay(Room room, long party, long nights, DateOnly arrive, DateOnly depart)
+    {
         if (room == null)
         {
             return DomainResult<Reservation>.Failure(DomainFailure.Required("'room' is required.", "Guest.BookStay"));
@@ -103,6 +135,38 @@ internal class Guest
         return DomainResult<Reservation>.Success(__created1);
     }
     internal DomainResult<EventHold> BookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = hall;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfBookHall(hall, party, arrive, depart);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<EventHold> __BodyOfBookHall(Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
         if (hall == null)
         {
@@ -122,6 +186,48 @@ internal class Guest
     }
     internal DomainResult<EventHold> BookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = section;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __savedTarget1 = hall;
+        object __savedTargetState1 = null!;
+        if (__savedTarget1 != null)
+        {
+            __savedTargetState1 = __savedTarget1.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfBookSection(section, hall, party, arrive, depart);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                if (__savedTarget1 != null)
+                {
+                    __savedTarget1.RestoreActionState(__savedTargetState1);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult<EventHold> __BodyOfBookSection(Section section, Hall hall, long party, DateOnly arrive, DateOnly depart)
+    {
         if (section == null)
         {
             return DomainResult<EventHold>.Failure(DomainFailure.Required("'section' is required.", "Guest.BookSection"));
@@ -140,6 +246,28 @@ internal class Guest
     }
     internal DomainResult Block()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfBlock();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfBlock()
+    {
         if (this.CurrentStage != GuestStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Block' requires stage 'Active' on entity 'Guest'.", "Guest.Block", "Active"));
@@ -148,6 +276,28 @@ internal class Guest
         return DomainResult.Success();
     }
     internal DomainResult Reinstate()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReinstate();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReinstate()
     {
         if (this.CurrentStage != GuestStage.Blocked)
         {
@@ -235,6 +385,41 @@ internal class Guest
         }
         var __created = new Guest(__name, __email, __phone, __stayCount, __nightCount, __eventCount);
         return DomainResult<Guest>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[9];
+        __capturedSlots[0] = this.Name;
+        __capturedSlots[1] = this.Email;
+        __capturedSlots[2] = this.Phone;
+        __capturedSlots[3] = this.StayCount;
+        __capturedSlots[4] = this.NightCount;
+        __capturedSlots[5] = this.EventCount;
+        __capturedSlots[6] = this.CurrentStage;
+        __capturedSlots[7] = this._events.Count;
+        __capturedSlots[8] = this._reservations.Count;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Name = (string)__savedSlots[0]!;
+        this.Email = (string)__savedSlots[1]!;
+        this.Phone = (string)__savedSlots[2]!;
+        this.StayCount = (long)__savedSlots[3]!;
+        this.NightCount = (long)__savedSlots[4]!;
+        this.EventCount = (long)__savedSlots[5]!;
+        this.CurrentStage = (GuestStage)__savedSlots[6]!;
+        int __savedCount7 = (int)__savedSlots[7]!;
+        while (this._events.Count > __savedCount7)
+        {
+            this._events.RemoveAt(this._events.Count - 1);
+        }
+        int __savedCount8 = (int)__savedSlots[8]!;
+        while (this._reservations.Count > __savedCount8)
+        {
+            this._reservations.RemoveAt(this._reservations.Count - 1);
+        }
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Hotel.Guest", "Email", email);
 }

@@ -28,6 +28,38 @@ internal class Section
     }
     internal DomainResult Occupy()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Hall;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfOccupy();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfOccupy()
+    {
         {
             if (!this.CanBook())
             {
@@ -53,6 +85,38 @@ internal class Section
         return DomainResult.Success();
     }
     internal DomainResult Vacate()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __savedTarget0 = this.Hall;
+        object __savedTargetState0 = null!;
+        if (__savedTarget0 != null)
+        {
+            __savedTargetState0 = __savedTarget0.CaptureActionState();
+        }
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfVacate();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                if (__savedTarget0 != null)
+                {
+                    __savedTarget0.RestoreActionState(__savedTargetState0);
+                }
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfVacate()
     {
         {
             if (!this.IsOccupied())
@@ -118,5 +182,24 @@ internal class Section
         var __created = new Section(__name, __capacity, __dayRate, __occupied, __hall);
         hall.AttachSections(__created);
         return DomainResult<Section>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[5];
+        __capturedSlots[0] = this.Name;
+        __capturedSlots[1] = this.Capacity;
+        __capturedSlots[2] = this.DayRate;
+        __capturedSlots[3] = this.Occupied;
+        __capturedSlots[4] = this.Hall;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Name = (string)__savedSlots[0]!;
+        this.Capacity = (long)__savedSlots[1]!;
+        this.DayRate = (decimal)__savedSlots[2]!;
+        this.Occupied = (bool)__savedSlots[3]!;
+        this.Hall = (Hotel.Hall)__savedSlots[4]!;
     }
 }

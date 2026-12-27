@@ -26,6 +26,28 @@ internal class Instructor
     public InstructorStage CurrentStage { get; private set; }
     internal DomainResult GoOnLeave()
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfGoOnLeave();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfGoOnLeave()
+    {
         if (this.CurrentStage != InstructorStage.Ready)
         {
             return DomainResult.Failure(DomainFailure.Stage("'GoOnLeave' requires stage 'Ready' on entity 'Instructor'.", "Instructor.GoOnLeave", "Ready"));
@@ -34,6 +56,28 @@ internal class Instructor
         return DomainResult.Success();
     }
     internal DomainResult Return()
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfReturn();
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfReturn()
     {
         if (this.CurrentStage != InstructorStage.Leave)
         {
@@ -64,6 +108,21 @@ internal class Instructor
         }
         var __created = new Instructor(__name, __email);
         return DomainResult<Instructor>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[3];
+        __capturedSlots[0] = this.Name;
+        __capturedSlots[1] = this.Email;
+        __capturedSlots[2] = this.CurrentStage;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Name = (string)__savedSlots[0]!;
+        this.Email = (string)__savedSlots[1]!;
+        this.CurrentStage = (InstructorStage)__savedSlots[2]!;
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("University.Instructor", "Email", email);
 }

@@ -65,7 +65,12 @@ public class OverloadSweepTests {
     /// from the run AND from the baseline, so every other line of every entry is still compared and a changed winner anywhere
     /// else still fails. Pinned below.
     /// </summary>
-    private static readonly (string Identity, string Why)[] ExplainedSites = [];
+    private static readonly (string Identity, string Why)[] ExplainedSites = [
+        ("System.Collections.IList.RemoveAt(System.Int32)",
+         "#1627 action-state rollback trims a collection field to its captured count"),
+        ("System.Collections.ICollection.get_Count()",
+         "#1627 action-state rollback reads a collection field's captured count"),
+    ];
 
     /// <summary>
     /// Identities of the create-time deferral queue that #1553 stops emitting for entities whose initial stage has no

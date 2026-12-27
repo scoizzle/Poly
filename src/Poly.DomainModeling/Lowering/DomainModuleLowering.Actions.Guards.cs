@@ -42,26 +42,47 @@ public sealed partial class DomainModuleLowering {
         Domain domain, INodeMetadataProvider analysis) {
         var name = action?.Name ?? "Create";
         var checks = new List<Node>();
-        void EmitOne(Policy policy, Stage stage, List<Node> into) {
+        bool Emitted(Policy policy) {
             if (action is not null && PolicyGuardFacts.SuppressesStageGate(action, policy))
-                return;
+                return false;
             // #545: the action's own `require P` already emitted this gate above, so the stage copy is dead
             // (the first guard returned). Same-name `not_P` and `P` are different checks and both stay. Only the
             // gate (no message suffix): the re-check after the body (#518/#577) is the invariant, not a duplicate.
             if (messageSuffix is null && action is not null
                 && action.Policies.Any(p => string.Equals(p.Name, policy.Name, StringComparison.Ordinal)))
+                return false;
+            return true;
+        }
+        void EmitPolicies(IEnumerable<Policy> policies, Stage stage, List<Node> into) {
+            var emitted = policies.Where(Emitted).ToList();
+            if (emitted.Count == 0)
                 return;
-            var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
-            if (!negated)
-                realName = policy.Name;
-            var policyDefinition = entity.Policies.FirstOrDefault(p =>
-                string.Equals(p.Name, realName, StringComparison.Ordinal)) ?? policy;
-            into.Add(PolicyGuardBlock(
-                subject, realName, negated,
-                $"{entity.Name}.{name}",
-                $"'{name}' blocked by policy '{realName}'." + (messageSuffix?.Invoke(stage) ?? ""),
-                resultType, failureReturn,
-                IsInfalliblePolicy(entity, policyDefinition, domain, analysis)));
+            if (action is not null) {
+                // Required navigation reads in a stage policy are guarded only while that stage is
+                // active (or in the stage-scoped body after its stage gate), never at action entry.
+                var guarded = new HashSet<string>(StringComparer.Ordinal);
+                var names = new HashSet<string>(StringComparer.Ordinal);
+                var visitedPolicies = new HashSet<string>(StringComparer.Ordinal);
+                foreach (var policy in emitted) {
+                    CollectRequiredNavigationNamesFromPolicy(
+                        policy, action, entity, analysis, names, visitedPolicies);
+                }
+                EmitRequiredNavigationGuardsForNames(
+                    names, action, entity, into, guarded, failureReturn);
+            }
+            foreach (var policy in emitted) {
+                var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
+                if (!negated)
+                    realName = policy.Name;
+                var policyDefinition = entity.Policies.FirstOrDefault(p =>
+                    string.Equals(p.Name, realName, StringComparison.Ordinal)) ?? policy;
+                into.Add(PolicyGuardBlock(
+                    subject, realName, negated,
+                    $"{entity.Name}.{name}",
+                    $"'{name}' blocked by policy '{realName}'." + (messageSuffix?.Invoke(stage) ?? ""),
+                    resultType, failureReturn,
+                    IsInfalliblePolicy(entity, policyDefinition, domain, analysis)));
+            }
         }
 
         if (policyStageName is not null) {
@@ -69,8 +90,7 @@ public sealed partial class DomainModuleLowering {
                 string.Equals(s.Name, policyStageName, StringComparison.Ordinal));
             if (stage is null)
                 return checks;
-            foreach (var policy in stage.Policies)
-                EmitOne(policy, stage, checks);
+            EmitPolicies(stage.Policies, stage, checks);
             return checks;
         }
 
@@ -80,8 +100,7 @@ public sealed partial class DomainModuleLowering {
             if (stage.Policies.Count == 0)
                 continue;
             var stageChecks = new List<Node>();
-            foreach (var policy in stage.Policies)
-                EmitOne(policy, stage, stageChecks);
+            EmitPolicies(stage.Policies, stage, stageChecks);
             if (stageChecks.Count == 0)
                 continue;
             checks.Add(new IfStatement(
@@ -153,7 +172,7 @@ public sealed partial class DomainModuleLowering {
         Domain domain, string? sourceStageName, string? stageEnumTypeName,
         bool isVoid, INodeMetadataProvider analysis, string? policyStageName = null,
         Node? methodResultType = null, LocalNames? names = null,
-        QuantifierHelperSink? quantifierHelpers = null, bool hasOuterVersion = false) {
+        QuantifierHelperSink? quantifierHelpers = null) {
         var methodNames = names ?? new LocalNames();
 
         // Build the DomainResult type reference for failure/success returns. A stage
@@ -268,19 +287,7 @@ public sealed partial class DomainModuleLowering {
                 IsInfalliblePolicy(entity, policyDefinition, domain, analysis)));
         }
 
-        foreach (var stagePolicy in StagePoliciesEmittedByAction(action, entity, policyStageName, stageEnumTypeName)) {
-            EmitRequiredNavigationGuardsForPolicy(
-                stagePolicy, action, entity, analysis, nodes, guardedRequiredNavigations, FailureReturn);
-        }
         EmitStagePolicyGuards(action, entity, policyStageName, stageEnumTypeName, nodes, actionResultType, FailureReturn, domain, analysis);
-
-        // Required navigations read only by the effects body are guarded before its first read.
-        var effectNavigationNames = new HashSet<string>(StringComparer.Ordinal);
-        CollectRequiredNavigationNamesFromEffects(
-            action.Effects, action, entity, analysis, effectNavigationNames,
-            new HashSet<string>(StringComparer.Ordinal));
-        EmitRequiredNavigationGuardsForNames(
-            effectNavigationNames, action, entity, nodes, guardedRequiredNavigations, FailureReturn);
 
         // Append the effects body
         if (effectsBody is Block block) {
@@ -542,10 +549,20 @@ public sealed partial class DomainModuleLowering {
         && !TryResolveEnumType(domain, analysis, parameter.Type.TypeName, out _)
         && !RuntimeAnalysisCache.IsNonNullableValueType(domain, parameter.Type.TypeName);
 
-    private static Relationship? RequiredToOneNavigation(Entity entity, string relationshipName) =>
+    internal static Relationship? RequiredToOneNavigation(Entity entity, string relationshipName) =>
         entity.Navigations.FirstOrDefault(navigation =>
             string.Equals(navigation.Name, relationshipName, StringComparison.Ordinal)
             && navigation.IsRequiredToOne());
+
+    internal static Node RequiredNavigationGuardNode(
+        string actionName, Entity entity, Relationship navigation,
+        Func<FailureLowering.Spec, Node> failureReturn) =>
+        new IfStatement(
+            new Equal(new Member(new ThisReference(), ToPascalCase(navigation.Name)), new Constant(null!)),
+            new Block([failureReturn(new FailureLowering.Spec(
+                FailureKind.Required,
+                new Constant($"'{actionName}' requires a linked '{navigation.Name}' on entity '{entity.Name}'."),
+                $"{entity.Name}.{navigation.Name}"))]));
 
     private static void EmitRequiredNavigationGuardsForPolicy(
         Policy policy, Action action, Entity entity, INodeMetadataProvider analysis,
@@ -569,21 +586,19 @@ public sealed partial class DomainModuleLowering {
             if (navigation is null)
                 continue;
             guarded.Add(name);
-            nodes.Add(new IfStatement(
-                new Equal(new Member(new ThisReference(), ToPascalCase(navigation.Name)), new Constant(null!)),
-                new Block([failureReturn(new FailureLowering.Spec(
-                    FailureKind.Required,
-                    new Constant($"'{action.Name}' requires a linked '{navigation.Name}' on entity '{entity.Name}'."),
-                    $"{entity.Name}.{navigation.Name}"))])));
+            nodes.Add(RequiredNavigationGuardNode(action.Name, entity, navigation, failureReturn));
         }
     }
 
     private static void CollectRequiredNavigationNamesFromPolicy(
         Policy policy, Action action, Entity entity, INodeMetadataProvider analysis,
         HashSet<string> names, HashSet<string> visitedPolicies) {
+        var parameterNames = action.Parameters.Count > 0
+            ? action.Parameters.Select(parameter => parameter.Name).ToHashSet(StringComparer.Ordinal)
+            : null;
         if (policy.IsInlineGuard) {
             CollectRequiredNavigationNames(
-                policy.Expression, action, entity, analysis, names, visitedPolicies);
+                policy.Expression, parameterNames, entity, analysis, names, visitedPolicies);
             return;
         }
         var negated = PolicyNegation.TryGetNegated(policy.Name, out var realName);
@@ -597,34 +612,11 @@ public sealed partial class DomainModuleLowering {
             definition.Expression, null, entity, analysis, names, visitedPolicies);
     }
 
-    private static IEnumerable<Policy> StagePoliciesEmittedByAction(
-        Action action, Entity entity, string? policyStageName, string? stageEnumTypeName) {
-        IEnumerable<Policy> policies;
-        if (policyStageName is not null) {
-            var stage = entity.Stages.FirstOrDefault(candidate =>
-                string.Equals(candidate.Name, policyStageName, StringComparison.Ordinal));
-            policies = stage?.Policies ?? [];
-        }
-        else if (stageEnumTypeName is not null) {
-            policies = entity.Stages.SelectMany(stage => stage.Policies);
-        }
-        else {
-            return [];
-        }
-        var result = new List<Policy>();
-        foreach (var policy in policies) {
-            if (PolicyGuardFacts.SuppressesStageGate(action, policy))
-                continue;
-            if (action.Policies.Any(candidate =>
-                    string.Equals(candidate.Name, policy.Name, StringComparison.Ordinal)))
-                continue;
-            result.Add(policy);
-        }
-        return result;
-    }
-
+    /// <summary>Required navigations the action's unconditional policy guards check before its effects
+    /// body runs. Stage policies of a stage-scoped action are unconditional after the stage gate; stage
+    /// policies of an entity-level action run only in their own stage, so effects guard those themselves.</summary>
     private static HashSet<string> CollectHoistedRequiredNavigationNames(
-        Action action, Entity entity, string? policyStageName, string? stageEnumTypeName,
+        Action action, Entity entity, string? policyStageName,
         INodeMetadataProvider analysis) {
         var names = new HashSet<string>(StringComparer.Ordinal);
         var visitedPolicies = new HashSet<string>(StringComparer.Ordinal);
@@ -632,92 +624,30 @@ public sealed partial class DomainModuleLowering {
             CollectRequiredNavigationNamesFromPolicy(
                 policy, action, entity, analysis, names, visitedPolicies);
         }
-        foreach (var policy in StagePoliciesEmittedByAction(action, entity, policyStageName, stageEnumTypeName)) {
-            CollectRequiredNavigationNamesFromPolicy(
-                policy, action, entity, analysis, names, visitedPolicies);
+        if (policyStageName is not null) {
+            var stage = entity.Stages.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, policyStageName, StringComparison.Ordinal));
+            foreach (var policy in stage?.Policies ?? []) {
+                if (PolicyGuardFacts.SuppressesStageGate(action, policy))
+                    continue;
+                if (action.Policies.Any(candidate =>
+                        string.Equals(candidate.Name, policy.Name, StringComparison.Ordinal)))
+                    continue;
+                CollectRequiredNavigationNamesFromPolicy(
+                    policy, action, entity, analysis, names, visitedPolicies);
+            }
         }
-        CollectRequiredNavigationNamesFromEffects(
-            action.Effects, action, entity, analysis, names, visitedPolicies);
-        // Only navigations guarded before the effects body may suppress the invoke-site guard.
         return names;
     }
 
-    private static void CollectRequiredNavigationNamesFromEffects(
-        IEnumerable<Effect> effects, Action action, Entity entity,
-        INodeMetadataProvider analysis, HashSet<string> names, HashSet<string> visitedPolicies) {
-        void Walk(IEnumerable<Effect> walkEffects) {
-            foreach (var effect in walkEffects) {
-                switch (effect) {
-                    case AssignEffect assign:
-                        CollectRequiredNavigationNames(
-                            assign.Target, action, entity, analysis, names, visitedPolicies);
-                        CollectRequiredNavigationNames(
-                            assign.Value, action, entity, analysis, names, visitedPolicies);
-                        break;
-                    case ConditionalEffect conditional:
-                        CollectRequiredNavigationNames(
-                            conditional.Condition, action, entity, analysis, names, visitedPolicies);
-                        Walk(conditional.ThenEffects);
-                        if (conditional.ElseEffects is { Count: > 0 } elseEffects)
-                            Walk(elseEffects);
-                        break;
-                    case CompositeEffect composite:
-                        Walk(composite.Effects);
-                        break;
-                    case ForEachEffect loop:
-                        if (loop.Where is not null) {
-                            CollectRequiredNavigationNames(
-                                loop.Where, action, entity, analysis, names, visitedPolicies);
-                        }
-                        Walk(loop.Body);
-                        break;
-                    case CreateEntityInstance create:
-                        foreach (var binding in create.Initializers) {
-                            CollectRequiredNavigationNames(
-                                binding.Expression, action, entity, analysis, names, visitedPolicies);
-                        }
-                        break;
-                    case CreateEntityInRelationshipEffect createIn:
-                        foreach (var binding in createIn.Initializers) {
-                            CollectRequiredNavigationNames(
-                                binding.Expression, action, entity, analysis, names, visitedPolicies);
-                        }
-                        break;
-                    case InvokeActionEffect invoke:
-                        foreach (var binding in invoke.ParameterBindings) {
-                            CollectRequiredNavigationNames(
-                                binding.Expression, action, entity, analysis, names, visitedPolicies);
-                        }
-                        break;
-                    case ForEachInvokeEffect invokeEach:
-                        foreach (var binding in invokeEach.ParameterBindings) {
-                            CollectRequiredNavigationNames(
-                                binding.Expression, action, entity, analysis, names, visitedPolicies);
-                        }
-                        break;
-                    case LinkEffect link:
-                        CollectRequiredNavigationNames(
-                            link.Target, action, entity, analysis, names, visitedPolicies);
-                        break;
-                    case UnlinkEffect unlink:
-                        CollectRequiredNavigationNames(
-                            unlink.Target, action, entity, analysis, names, visitedPolicies);
-                        break;
-                }
-            }
-        }
-        Walk(effects);
-    }
-
-    private static void CollectRequiredNavigationNames(
-        DomainExpression expression, Action? action, Entity entity,
+    internal static void CollectRequiredNavigationNames(
+        DomainExpression expression, IReadOnlySet<string>? parameterNames, Entity entity,
         INodeMetadataProvider analysis, HashSet<string> names, HashSet<string> visitedPolicies) {
         switch (expression) {
             case RelationshipNavigation navigation: {
                 var metadata = analysis.GetMetadata<PathRootMetadata>(navigation);
                 var parameterRoot = metadata?.ParameterName is not null
-                    || (metadata is null && action?.Parameters.Any(parameter =>
-                        string.Equals(parameter.Name, navigation.RelationshipName, StringComparison.Ordinal)) == true);
+                    || (metadata is null && parameterNames?.Contains(navigation.RelationshipName) == true);
                 if (!parameterRoot && RequiredToOneNavigation(entity, navigation.RelationshipName) is not null)
                     names.Add(navigation.RelationshipName);
                 return;
@@ -739,7 +669,7 @@ public sealed partial class DomainModuleLowering {
             default:
                 foreach (var child in expression.Children.OfType<DomainExpression>()) {
                     CollectRequiredNavigationNames(
-                        child, action, entity, analysis, names, visitedPolicies);
+                        child, parameterNames, entity, analysis, names, visitedPolicies);
                 }
                 return;
         }

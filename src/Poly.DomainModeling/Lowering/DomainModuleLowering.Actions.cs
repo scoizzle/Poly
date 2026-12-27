@@ -219,34 +219,48 @@ public sealed partial class DomainModuleLowering {
         if (extraLocals is { Count: > 0 })
             tryLocals.AddRange(extraLocals);
         if (rollback is not null) {
-            var succeeded = new Variable("__succeeded");
-            tryNodes.Add(new Assignment(succeeded, new Constant(true)));
-            tryNodes.Add(new Return(result));
-            var wrapperNodes = new List<Node>();
-            // Validation runs before any snapshot: a guard-rejected call allocates nothing and restores nothing.
-            wrapperNodes.AddRange(rollback.Guards);
-            wrapperNodes.AddRange(rollback.Capture);
-            wrapperNodes.Add(new Assignment(succeeded, new Constant(false)));
-            wrapperNodes.Add(new TryCatchFinally(
-                new Block(tryNodes, tryLocals),
-                FinallyBlock: new Block([
-                    new IfStatement(
-                        new Poly.AbstractSyntax.Nodes.Not(succeeded),
-                        new Block([.. rollback.Restore]))
-                ])));
-            var wrapperLocals = new List<Node>();
-            wrapperLocals.AddRange(rollback.GuardLocals);
-            wrapperLocals.AddRange(rollback.Locals);
-            wrapperLocals.Add(succeeded);
-            methods.Add(new MethodDefinitionNode(
-                name,
-                returnType,
-                Parameters: parameters,
-                Body: new Block(wrapperNodes, wrapperLocals),
-                IsStatic: isStatic,
-                AccessModifier: access) {
-                Attributes = wrapperAttributes,
-            });
+            if (rollback.Guards.Count > 0 && rollback.Guards[^1] is Return) {
+                // An unconditional guard failure closes the wrapper; anything after it would be unreachable.
+                methods.Add(new MethodDefinitionNode(
+                    name,
+                    returnType,
+                    Parameters: parameters,
+                    Body: new Block([.. rollback.Guards], rollback.GuardLocals),
+                    IsStatic: isStatic,
+                    AccessModifier: access) {
+                    Attributes = wrapperAttributes,
+                });
+            }
+            else {
+                var succeeded = new Variable("__succeeded");
+                tryNodes.Add(new Assignment(succeeded, new Constant(true)));
+                tryNodes.Add(new Return(result));
+                var wrapperNodes = new List<Node>();
+                // Validation runs before any snapshot: a guard-rejected call allocates nothing and restores nothing.
+                wrapperNodes.AddRange(rollback.Guards);
+                wrapperNodes.AddRange(rollback.Capture);
+                wrapperNodes.Add(new Assignment(succeeded, new Constant(false)));
+                wrapperNodes.Add(new TryCatchFinally(
+                    new Block(tryNodes, tryLocals),
+                    FinallyBlock: new Block([
+                        new IfStatement(
+                            new Poly.AbstractSyntax.Nodes.Not(succeeded),
+                            new Block([.. rollback.Restore]))
+                    ])));
+                var wrapperLocals = new List<Node>();
+                wrapperLocals.AddRange(rollback.GuardLocals);
+                wrapperLocals.AddRange(rollback.Locals);
+                wrapperLocals.Add(succeeded);
+                methods.Add(new MethodDefinitionNode(
+                    name,
+                    returnType,
+                    Parameters: parameters,
+                    Body: new Block(wrapperNodes, wrapperLocals),
+                    IsStatic: isStatic,
+                    AccessModifier: access) {
+                    Attributes = wrapperAttributes,
+                });
+            }
         }
         else {
             tryNodes.Add(new Return(result));
@@ -278,14 +292,14 @@ public sealed partial class DomainModuleLowering {
         string? loweringSourceStage, string? guardSourceStage, Domain domain,
         INodeMetadataProvider analysis, bool isVoid, LocalNames? names = null,
         ContractSplicePlan? splice = null, Node? methodResultType = null,
-        QuantifierHelperSink? quantifierHelpers = null, bool hasOuterVersion = false) {
+        QuantifierHelperSink? quantifierHelpers = null) {
         var paramNames = new HashSet<string>(
             action.Parameters.Select(p => p.Name), StringComparer.Ordinal);
         // One local-name source for the guards and the effects body when a guard is present: both lower into
         // the same method block. Actions without inline guards keep their existing lowering and splice names.
         var methodNames = names ?? (action.Policies.Any(p => p.IsInlineGuard) ? new LocalNames() : null);
         var hoistedRequiredNavigations = CollectHoistedRequiredNavigationNames(
-            action, entity, loweringSourceStage, stageEnumTypeName, analysis);
+            action, entity, loweringSourceStage, analysis);
         var effectsBody = LowerActionToMethodBody(entity, action, paramNames, stageEnumTypeName,
             postTransitionNotifyStages, previousStageNotifyStages,
             loweringSourceStage, domain, analysis, isVoid, methodNames, methodResultType,
@@ -293,7 +307,7 @@ public sealed partial class DomainModuleLowering {
         effectsBody = SpliceContractBody(domain, entity, action, effectsBody, isVoid, analysis, splice, names);
         return BuildActionBodyWithGuards(action, entity, effectsBody, domain,
             guardSourceStage, stageEnumTypeName, isVoid, analysis, loweringSourceStage, methodResultType,
-            methodNames, quantifierHelpers, hasOuterVersion);
+            methodNames, quantifierHelpers);
     }
 
     private sealed record SplitActionBody(
@@ -329,7 +343,7 @@ public sealed partial class DomainModuleLowering {
         Node FailureReturn(FailureLowering.Spec spec) => FailureLowering.Return(actionResultType, spec);
 
         var hoistedRequiredNavigations = CollectHoistedRequiredNavigationNames(
-            action, entity, loweringSourceStage, stageEnumTypeName, analysis);
+            action, entity, loweringSourceStage, analysis);
         var guardNodes = new List<Node>();
         var guardLocals = new List<Node>();
         var guardedRequiredNavigations = new HashSet<string>(StringComparer.Ordinal);
@@ -362,6 +376,7 @@ public sealed partial class DomainModuleLowering {
         }
 
         var establishedNullGuards = new HashSet<string>(StringComparer.Ordinal);
+        var alwaysFails = false;
         foreach (var policy in action.Policies) {
             EmitRequiredNavigationGuardsForPolicy(
                 policy, action, entity, analysis, guardNodes, guardedRequiredNavigations, FailureReturn);
@@ -379,6 +394,11 @@ public sealed partial class DomainModuleLowering {
                     FailureKind.Policy,
                     new Constant($"'{action.Name}' blocked by guard '{guardText}'."),
                     actionPath, guardText));
+                if (lowered.Value is Constant { Value: false }) {
+                    guardNodes.Add(guardFailure);
+                    alwaysFails = true;
+                    break;
+                }
                 guardNodes.Add(new IfStatement(
                     new Poly.AbstractSyntax.Nodes.Not(lowered.Value),
                     new Block([guardFailure])));
@@ -396,19 +416,10 @@ public sealed partial class DomainModuleLowering {
                 IsInfalliblePolicy(entity, policyDefinition, domain, analysis)));
         }
 
-        foreach (var stagePolicy in StagePoliciesEmittedByAction(action, entity, loweringSourceStage, stageEnumTypeName)) {
-            EmitRequiredNavigationGuardsForPolicy(
-                stagePolicy, action, entity, analysis, guardNodes, guardedRequiredNavigations, FailureReturn);
+        if (!alwaysFails) {
+            EmitStagePolicyGuards(action, entity, loweringSourceStage, stageEnumTypeName, guardNodes,
+                actionResultType, FailureReturn, domain, analysis);
         }
-        EmitStagePolicyGuards(action, entity, loweringSourceStage, stageEnumTypeName, guardNodes,
-            actionResultType, FailureReturn, domain, analysis);
-
-        var effectNavigationNames = new HashSet<string>(StringComparer.Ordinal);
-        CollectRequiredNavigationNamesFromEffects(
-            action.Effects, action, entity, analysis, effectNavigationNames,
-            new HashSet<string>(StringComparer.Ordinal));
-        EmitRequiredNavigationGuardsForNames(
-            effectNavigationNames, action, entity, guardNodes, guardedRequiredNavigations, FailureReturn);
 
         var paramNames = new HashSet<string>(
             action.Parameters.Select(p => p.Name), StringComparer.Ordinal);
@@ -585,7 +596,7 @@ public sealed partial class DomainModuleLowering {
                     postTransitionNotifyStages, previousStageNotifyStages,
                     loweringSourceStage: group.Stages[0], guardSourceStage: null,
                     domain, analysis, IsVoidAction(group.Action), names, splice, ResultOverride(group.Action),
-                    quantifierHelpers, hasOuterVersion: true);
+                    quantifierHelpers);
                 provenance?.AnchorSubtree(
                     branchBody,
                     LoweringSourceLocations.Path(domain, group.Action),
@@ -603,7 +614,7 @@ public sealed partial class DomainModuleLowering {
                     postTransitionNotifyStages, previousStageNotifyStages,
                     loweringSourceStage: null, guardSourceStage: null,
                     domain, analysis, IsVoidAction(entityLevel), names, splice, ResultOverride(entityLevel),
-                    quantifierHelpers, hasOuterVersion: true);
+                    quantifierHelpers);
                 provenance?.AnchorNodes(
                     tail.Nodes,
                     LoweringSourceLocations.Path(domain, entityLevel),

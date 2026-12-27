@@ -346,6 +346,11 @@ public sealed partial class MinimalApiGenerator {
                 new Lambda([new Parameter("x")], predicate),
                 new Variable("ct")));
         var firstStateIndex = leadingClientTerms.Count;
+        // The entity method checks value-type payloads first, then required references, then its
+        // other guards; the handler runs the same preamble before any query so a bad payload never
+        // loses to a client guard or a SQL/guard-state failure.
+        if (actionDefinition is not null)
+            nodes.AddRange(ValuePayloadGuardWriter.Guards(entity, actionDefinition, _domain, _analysis, returnType));
         if (actionDefinition is not null) {
             foreach (var parameter in RequiredEntryGuardParameters(entity, actionDefinition)) {
                 nodes.Add(new IfStatement(
@@ -405,11 +410,14 @@ public sealed partial class MinimalApiGenerator {
                         new Constant($"{entity.Name}.{key.Name}"))])),
             };
             var stateIndex = 0;
+            var returnsImmediately = false;
             for (var i = firstStateIndex; i < terms.Count; i++) {
                 var term = terms[i];
                 if (term.ClientOnly) {
-                    if (EmitClientGuardCheck(guardedBody, locals, returnType, term))
+                    if (EmitClientGuardCheck(guardedBody, locals, returnType, term)) {
+                        returnsImmediately = true;
                         break;
+                    }
                     continue;
                 }
                 Node failed = stateTerms.Count == 1
@@ -420,13 +428,16 @@ public sealed partial class MinimalApiGenerator {
             }
             // Every projected guard passed while the filtered load saw no row: the row changed between
             // the two reads. Retry once and report MissingTarget only if it is still absent, never a
-            // guard failure when no guard failed.
-            guardedBody.Add(new Assignment(entityVar, BuildEntityLoad()));
-            guardedBody.Add(new IfStatement(
-                new Equal(entityVar, new Constant(null!)),
-                new Block([FailureReturn(returnType, "MissingTarget",
-                    new Constant($"{entity.Name} not found."),
-                    new Constant($"{entity.Name}.{key.Name}"))])));
+            // guard failure when no guard failed. A constant-false client guard already returns, so
+            // nothing after it is emitted (CS0162).
+            if (!returnsImmediately) {
+                guardedBody.Add(new Assignment(entityVar, BuildEntityLoad()));
+                guardedBody.Add(new IfStatement(
+                    new Equal(entityVar, new Constant(null!)),
+                    new Block([FailureReturn(returnType, "MissingTarget",
+                        new Constant($"{entity.Name} not found."),
+                        new Constant($"{entity.Name}.{key.Name}"))])));
+            }
             nodes.Add(new IfStatement(
                 new Equal(entityVar, new Constant(null!)),
                 new Block(guardedBody, guardedLocals)));

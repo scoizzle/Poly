@@ -85,4 +85,10 @@ sealed class RecordingStoragePort : Poly.DomainModeling.Runtime.IPort {
 
     public void Record(string entity, string property, string value) =>
         _inner.Record(entity, property, value);
+
+    public bool TrackKey(string entity, string property, string value) =>
+        _inner.TrackKey(entity, property, value);
+
+    public void UntrackKey(string entity, string property, string value) =>
+        _inner.UntrackKey(entity, property, value);
 }

@@ -204,8 +204,9 @@ public sealed partial class DomainModuleLowering {
         var locals = new List<Node>();
         if (hooks.Count == 0 && !trackVersion)
             return (prologue, success, locals);
+        var versionFieldName = ContractEventVersionNames.FieldName(entity);
         if (trackVersion) {
-            var version = new Member(new ThisReference(), ContractEventVersionFieldName);
+            var version = new Member(new ThisReference(), versionFieldName);
             success.Add(new Assignment(version,
                 new Poly.AbstractSyntax.Nodes.Add(version, new Constant(1L))));
         }
@@ -252,7 +253,7 @@ public sealed partial class DomainModuleLowering {
             var eventResult = new Variable($"__eventResult{index}");
             var arguments = new List<Node> {
                 BuildAggregateIdNode(entity, subject),
-                new Member(new ThisReference(), ContractEventVersionFieldName),
+                new Member(new ThisReference(), versionFieldName),
             };
             arguments.AddRange(BuildEventArgumentExpressions(domain, entity, action, hook, parameters, subject));
             var handlerName = HandlerParameterName(hook, action);

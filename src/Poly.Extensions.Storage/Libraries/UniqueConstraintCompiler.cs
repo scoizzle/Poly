@@ -14,11 +14,11 @@ namespace Poly.Extensions.Storage;
 
 /// <summary>
 /// Compiles <c>unique</c> into one storage-port obligation. Create checks and
-/// records through the port before and after construction. Assign checks the
-/// same port, then releases the previous key and records the new one. The
-/// generated context and the simulator both implement the port, so print and
-/// simulate run the same guard. A domain with no storage mapping fails closed.
-/// An assign that is not the EnsureUnique-then-assign shape fails closed.
+/// tracks the key through the port before and after construction. Assign checks
+/// the same port before writing the new value. The generated context and the
+/// simulator both implement the port, so print and simulate run the same guard.
+/// A domain with no storage mapping fails closed. An assign that is not the
+/// EnsureUnique-then-assign shape fails closed.
 /// </summary>
 public sealed class UniqueConstraintCompiler : IConstraintCompiler {
     private readonly Dictionary<string, string> _qualifiedEntities = new(StringComparer.Ordinal);
@@ -88,7 +88,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                 FailureCalls.Return(failureType, FailureKind.Unique, new Constant(Violation(request.Entity.Name, propertyName)), $"{request.Entity.Name}.{propertyName}")
             ]));
         Node record = PortCall(
-            db, "Record", new Constant(entityName), new Constant(propertyName), portValue);
+            db, "TrackKey", new Constant(entityName), new Constant(propertyName), portValue);
         // An absent optional value is not a key: it is neither checked nor recorded, so any number
         // of instances may omit it and no null is ever stored as a key (#611, #634). A Required or
         // Defaulted slot's value cannot be null here; its own check has already refused a missing one.
@@ -375,10 +375,10 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                     new Poly.AbstractSyntax.Nodes.And(
                         new NotEqual(previous, new Constant(null)),
                         new Poly.AbstractSyntax.Nodes.Not(ObjectEquals(previous, value))),
-                    new Block([PortCall("Release", previous)])),
+                    new Block([PortCall("UntrackKey", previous)])),
                 new IfStatement(
                     new NotEqual(value, new Constant(null)),
-                    new Block([PortCall("Record", value)]))
+                    new Block([PortCall("TrackKey", value)]))
             ];
 
             Invoke PortCall(string name, Node argument) =>

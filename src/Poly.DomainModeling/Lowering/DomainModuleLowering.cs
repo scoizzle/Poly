@@ -104,7 +104,7 @@ public sealed partial class DomainModuleLowering {
             props, fields, methods);
         if (ContractEventHooks(domain, entity).Count > 0)
             fields.Add(new FieldDefinitionNode(
-                ContractEventVersionFieldName,
+                ContractEventVersionNames.FieldName(entity),
                 TypeReference.To(typeof(long)),
                 AccessModifier: AccessModifier.Private));
 

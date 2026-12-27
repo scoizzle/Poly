@@ -323,7 +323,7 @@ public class DbContextGeneratorTests {
     }
 
     [Test]
-    public async Task DbContext_StoragePort_EmitsTryReserveAndKeyCodecKeys() {
+    public async Task DbContext_StoragePort_EmitsOnlyExistsAndKeyCodecKeys() {
         var domain = ParseDomain("""
             domain Test
             Patron: entity { Email: Text unique }
@@ -334,19 +334,21 @@ public class DbContextGeneratorTests {
             .GenerateCompilationUnit();
         var context = unit.FindType("TestDbContext")!;
 
-        var tryReserve = context.FindMethod("TryReserve");
-        await Assert.That(tryReserve).IsNotNull();
-        await Assert.That(tryReserve.ReturnType.States(typeof(bool))).IsTrue();
-        await Assert.That(tryReserve.Parameters!.Count).IsEqualTo(3);
-        await Assert.That(tryReserve.Parameters!.All(p =>
-            p.TypeReference.States(typeof(string)))).IsTrue();
+        await Assert.That(context.FindMethod("TryReserve")).IsNull();
+        await Assert.That(context.FindMethod("Record")).IsNull();
+        await Assert.That(context.FindMethod("Release")).IsNull();
+        await Assert.That(context.FindMethod("Exists")).IsNotNull();
 
         var existsBody = context.FindMethod("Exists")!.Body!;
         await Assert.That(Descendants(existsBody).OfType<Invoke>().Any(i =>
             i.Delegate is Member { MemberName: "Any" })).IsTrue();
         await Assert.That(Descendants(existsBody).OfType<Invoke>().Any(i =>
             i.Delegate is Member { MemberName: "Entries" })).IsFalse();
-        await Assert.That(new Poly.Extensions.CSharp.CSharpWriter().Write(unit)).DoesNotContain("_reservedKeys");
+        var rendered = new Poly.Extensions.CSharp.CSharpWriter().Write(unit);
+        await Assert.That(rendered).DoesNotContain("_reservedKeys");
+        await Assert.That(rendered).DoesNotContain("TryReserve");
+        await Assert.That(rendered).DoesNotContain("TrackKey");
+        await Assert.That(rendered).DoesNotContain("UntrackKey");
     }
 
     /// <summary>The CHECK SQL text of every emitted <c>HasCheckConstraint</c>, in order.</summary>

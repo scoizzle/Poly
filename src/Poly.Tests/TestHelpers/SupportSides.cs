@@ -351,13 +351,13 @@ public static class SupportSides {
             }
 
             public SupportOutcome<bool> Exists(string entity, string property, string value) => Call("Exists", entity, property, value);
-            public SupportOutcome<bool> TryReserve(string entity, string property, string value) => Call("TryReserve", entity, property, value);
-            public SupportOutcome<bool> Release(string entity, string property, string value) => Call("Release", entity, property, value);
-            public SupportOutcome<bool> Record(string entity, string property, string value) => Call("Record", entity, property, value);
+            public SupportOutcome<bool> TryReserve(string entity, string property, string value) => Call("TrackKey", entity, property, value);
+            public SupportOutcome<bool> Release(string entity, string property, string value) => Call("UntrackKey", entity, property, value);
+            public SupportOutcome<bool> Record(string entity, string property, string value) => Call("TrackKey", entity, property, value);
 
             public SupportOutcome<int> TryReserveMany(string entity, string property, IReadOnlyList<string> values) =>
                 Capture(() => {
-                    var method = portType.GetMethod("TryReserve", BindingFlags.Public | BindingFlags.Instance)!;
+                    var method = portType.GetMethod("TrackKey", BindingFlags.Public | BindingFlags.Instance)!;
                     var wins = 0;
                     foreach (var value in values)
                         if (method.Invoke(_port, [entity, property, value]) is true)
@@ -828,16 +828,16 @@ public static class SupportSides {
                     new Constant(entity), new Constant(property), new Constant(value)));
 
             public SupportOutcome<bool> Exists(string entity, string property, string value) => Call("Exists", entity, property, value);
-            public SupportOutcome<bool> TryReserve(string entity, string property, string value) => Call("TryReserve", entity, property, value);
-            public SupportOutcome<bool> Release(string entity, string property, string value) => Call("Release", entity, property, value);
-            public SupportOutcome<bool> Record(string entity, string property, string value) => Call("Record", entity, property, value);
+            public SupportOutcome<bool> TryReserve(string entity, string property, string value) => Call("TrackKey", entity, property, value);
+            public SupportOutcome<bool> Release(string entity, string property, string value) => Call("UntrackKey", entity, property, value);
+            public SupportOutcome<bool> Record(string entity, string property, string value) => Call("TrackKey", entity, property, value);
 
             public SupportOutcome<int> TryReserveMany(string entity, string property, IReadOnlyList<string> values) {
                 var wins = new Variable("wins");
                 var nodes = new List<Node> { Set(wins, new Constant(0)) };
                 foreach (var value in values) {
                     nodes.Add(new IfStatement(
-                        new Invoke(new Member(PortField(slot), "TryReserve"),
+                        new Invoke(new Member(PortField(slot), "TrackKey"),
                             new Constant(entity), new Constant(property), new Constant(value)),
                         Set(wins, new Add(wins, new Constant(1)))));
                 }

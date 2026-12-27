@@ -189,9 +189,9 @@ public sealed record DomainResult<T> : Poly.Runtime.IDomainResult
 public interface IStoragePort
 {
     public bool Exists(string entity, string property, string value);
-    public bool TryReserve(string entity, string property, string value);
-    public void Release(string entity, string property, string value);
-    public void Record(string entity, string property, string value);
+    public bool TrackKey(string entity, string property, string value) => true;
+    public void UntrackKey(string entity, string property, string value)
+    { }
 }
 
 public static class KeyCodec
@@ -265,7 +265,7 @@ public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
             System.Threading.Monitor.Exit(this._gate);
         }
     }
-    public bool TryReserve(string entity, string property, string value)
+    public bool TrackKey(string entity, string property, string value)
     {
         System.Threading.Monitor.Enter(this._gate);
         try
@@ -277,24 +277,12 @@ public sealed class InMemoryStoragePort : Poly.Runtime.IStoragePort
             System.Threading.Monitor.Exit(this._gate);
         }
     }
-    public void Release(string entity, string property, string value)
+    public void UntrackKey(string entity, string property, string value)
     {
         System.Threading.Monitor.Enter(this._gate);
         try
         {
             this._keys.Remove(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
-        }
-        finally
-        {
-            System.Threading.Monitor.Exit(this._gate);
-        }
-    }
-    public void Record(string entity, string property, string value)
-    {
-        System.Threading.Monitor.Enter(this._gate);
-        try
-        {
-            this._keys.Add(Poly.Runtime.InMemoryStoragePort.Key(entity, property, value));
         }
         finally
         {

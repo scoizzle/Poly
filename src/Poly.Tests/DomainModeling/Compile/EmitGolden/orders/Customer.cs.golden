@@ -95,7 +95,7 @@ internal class Customer
             return DomainResult<Customer>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Customer'.", "Customer.Email"));
         }
         var __created = new Customer(__email, __name, __tier);
-        db.Record("Logistics.Customer", "Email", __email);
+        db.TrackKey("Logistics.Customer", "Email", __email);
         return DomainResult<Customer>.Success(__created);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Logistics.Customer", "Email", email);

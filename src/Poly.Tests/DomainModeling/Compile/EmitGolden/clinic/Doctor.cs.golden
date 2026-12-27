@@ -69,7 +69,7 @@ internal class Doctor
             return DomainResult<Doctor>.Failure(DomainFailure.Unique("Unique constraint violated: 'LicenseNo' value is already used on another 'Doctor'.", "Doctor.LicenseNo"));
         }
         var __created = new Doctor(__name, __licenseNo, __schedule);
-        db.Record("Clinic.Doctor", "LicenseNo", __licenseNo);
+        db.TrackKey("Clinic.Doctor", "LicenseNo", __licenseNo);
         return DomainResult<Doctor>.Success(__created);
     }
     public static bool ExistsWithLicenseNo(IStoragePort db, string licenseNo) => db.Exists("Clinic.Doctor", "LicenseNo", licenseNo);

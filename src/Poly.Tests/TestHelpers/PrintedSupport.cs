@@ -74,9 +74,8 @@ public static class PrintedSupport {
             }
 
             public bool Exists(string entity, string property, string value) => CallBool(nameof(Exists), entity, property, value);
-            public bool TryReserve(string entity, string property, string value) => CallBool(nameof(TryReserve), entity, property, value);
-            public void Release(string entity, string property, string value) => CallVoid(nameof(Release), entity, property, value);
-            public void Record(string entity, string property, string value) => CallVoid(nameof(Record), entity, property, value);
+            public bool TrackKey(string entity, string property, string value) { CallVoid("Record", entity, property, value); return true; }
+            public void UntrackKey(string entity, string property, string value) => CallVoid("Release", entity, property, value);
         }
         """;
 

@@ -54,7 +54,7 @@ internal class PremiumPatron
             return DomainResult<PremiumPatron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'PremiumPatron'.", "PremiumPatron.Email"));
         }
         var __created = new PremiumPatron(__name, __email, __rewardPoints, __tier, __priorityAccess);
-        db.Record("Library.PremiumPatron", "Email", __email);
+        db.TrackKey("Library.PremiumPatron", "Email", __email);
         return DomainResult<PremiumPatron>.Success(__created);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Library.PremiumPatron", "Email", email);

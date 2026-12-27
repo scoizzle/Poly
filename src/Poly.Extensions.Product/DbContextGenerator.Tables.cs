@@ -95,17 +95,19 @@ public sealed partial class DbContextGenerator {
         // the version survives DbContext reloads (and matches WorkspaceSimulator's per-invocation
         // version); otherwise every reload restarts at 0 and reuses idempotency keys.
         if (EntityProducesContractEvents(entity)) {
+            var eventVersionField = ContractEventVersionNames.FieldName(entity);
+            var eventVersionColumn = ContractEventVersionNames.ColumnName(TakenColumnNames(entity, store));
             var eventVersion = new Invoke(
                 new Member(bParam, "Property"),
-                new Constant("_eventVersion")) {
+                new Constant(eventVersionField)) {
                 TypeArguments = [TypeReference.To(typeof(long))]
             };
             var mappedEventVersion = new Invoke(
                 new Member(eventVersion, "HasColumnName"),
-                new Constant("EventVersion"));
+                new Constant(eventVersionColumn));
             bodyNodes.Add(new Invoke(
                 new Member(mappedEventVersion, "HasField"),
-                new Constant("_eventVersion")));
+                new Constant(eventVersionField)));
         }
 
         // Column configurations
@@ -250,6 +252,28 @@ public sealed partial class DbContextGenerator {
             ),
             new Member(new TypeReference("PropertyAccessMode"), "Field")
         );
+    }
+
+    /// <summary>
+    /// Every column name EF will map on <paramref name="entity"/>: the entity's own columns,
+    /// the shadow key and concurrency token, generated foreign-key shadow columns, and the
+    /// relationship navigation keys. Compared case-insensitively by the caller.
+    /// </summary>
+    private IEnumerable<string> TakenColumnNames(Entity entity, StorageEntity store) {
+        foreach (var column in store.Columns)
+            yield return column.ColumnName;
+        yield return ShadowKeyName(entity, store);
+        yield return VersionPropertyName();
+        foreach (var foreignKey in store.ForeignKeys)
+            yield return foreignKey.ChildPropertyName;
+        foreach (var navigation in store.ReferenceNavigations) {
+            var target = _entities.FirstOrDefault(candidate =>
+                string.Equals(candidate.Name, navigation.TargetEntityName, StringComparison.Ordinal));
+            var keyName = target?.KeyProperties.FirstOrDefault()
+                ?? target?.Properties.FirstOrDefault(property => string.Equals(property.Name, "Id", StringComparison.Ordinal))?.Name
+                ?? "Id";
+            yield return navigation.PropertyName + keyName;
+        }
     }
 
     private bool EntityProducesContractEvents(Entity entity) =>

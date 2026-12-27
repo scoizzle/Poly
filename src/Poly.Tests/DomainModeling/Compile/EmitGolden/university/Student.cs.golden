@@ -264,7 +264,7 @@ internal class Student
             return DomainResult<Student>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Student'.", "Student.Email"));
         }
         var __created = new Student(__name, __email, __maxCredits, __openCredits, __holds, __completions, __lastGrade);
-        db.Record("University.Student", "Email", __email);
+        db.TrackKey("University.Student", "Email", __email);
         return DomainResult<Student>.Success(__created);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("University.Student", "Email", email);

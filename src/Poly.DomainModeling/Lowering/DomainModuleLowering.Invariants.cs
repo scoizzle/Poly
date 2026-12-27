@@ -18,7 +18,7 @@ public sealed partial class DomainModuleLowering {
     /// Assign of a unique property calls <c>this.EnsureUnique</c>. The same value
     /// already on this instance is Success. A different value fails closed: this method holds
     /// no storage port. It is private because no printed module calls it: the storage library
-    /// rewrites every EnsureUnique-then-assign into <c>db.Exists</c>/<c>Release</c>/<c>Record</c>
+    /// rewrites every EnsureUnique-then-assign into <c>db.Exists</c>
     /// on the <c>IStoragePort</c> the action receives, and a document whose <c>uses</c> names no
     /// library that compiles <c>unique</c> is DMLIB001. It stays as the fail-closed body the
     /// lowering shape names, never as API a caller could reach (#524).

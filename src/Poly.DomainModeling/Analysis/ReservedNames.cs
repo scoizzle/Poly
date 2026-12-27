@@ -357,14 +357,6 @@ internal static class ReservedNames {
                     $"the generated stage enum of entity '{other.Name}'");
             }
 
-        if (domain is not null
-            && domain.ContractEvents.Any(contractEvent =>
-                string.Equals(contractEvent.EntityName, entity.Name, StringComparison.Ordinal)))
-            yield return new ReservedName(
-                Poly.DomainModeling.Lowering.DomainModuleLowering.ContractEventVersionFieldName,
-                ReservedKind.GeneratedMember,
-                "the contract-event version field");
-
         foreach (var nav in entity.Navigations) {
             // Relationships.cs:143,164,184.
             var pascalName = DomainTypeMapping.ToPascalCase(nav.Name);

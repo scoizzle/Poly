@@ -13,8 +13,7 @@ namespace Poly.Tests.TestHelpers;
 /// <summary>
 /// L-03c (#683): the absolute state of an instance graph as stable text, so a test can prove a failed action left
 /// no trace on the entities it reached, not only on the one it ran on. It reads the state directly (reflection over
-/// the printed entity's instance fields, the simulator bag's entries), never through <c>__Snapshot</c>, so a slot the
-/// snapshot forgets still shows.
+/// the printed entity's instance fields, the simulator bag's entries).
 /// </summary>
 /// <remarks>
 /// <para>
@@ -46,7 +45,7 @@ public static class GraphState {
         public abstract IEnumerable<KeyValuePair<string, object?>> Members(object entity);
     }
 
-    /// <summary>The printed host: an entity is an <see cref="IActionScoped"/>; members are its instance fields.</summary>
+    /// <summary>The printed host: an entity is a generated entity class; members are its instance fields.</summary>
     public sealed class PrintedReader : Reader {
         public static readonly PrintedReader Instance = new();
 
@@ -173,11 +172,10 @@ public static class GraphState {
 }
 
 /// <summary>
-/// The scope-only simulator oracle (L-03c, fork F4): runs an action through the module's own wrapper on the bag graph
-/// with no executor transaction, so the only thing that can restore state on a failure is the module's
-/// <see cref="ActionScope"/>. The executor's <c>Transact</c> captures and restores every bag, which would keep every
-/// simulator assertion green with a broken <c>Touch</c>. This is the one place that reaches the executor's private
-/// members; X-10 replaces it with a real seam.
+/// The simulator-only oracle (L-03c, fork F4): runs an action through the module's own body on the bag graph
+/// with no executor transaction. The executor's <c>Transact</c> captures and restores every bag, which would keep
+/// every simulator assertion green even if a module failed to return its failure cleanly. This is the one place
+/// that reaches the executor's private members; X-10 replaces it with a real seam.
 /// </summary>
 public static class ModuleScopeOnly {
     const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

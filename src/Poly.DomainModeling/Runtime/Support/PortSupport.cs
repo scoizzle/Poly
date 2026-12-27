@@ -24,9 +24,10 @@ internal static class PortSupport {
         Form: TypeDeclarationForm.Interface,
         Methods: [
             Method("Exists", BoolType, EntityPropertyValueParameters()),
-            Method("TryReserve", BoolType, EntityPropertyValueParameters()),
-            Method("Release", VoidType, EntityPropertyValueParameters()),
-            Method("Record", VoidType, EntityPropertyValueParameters()),
+            // The database host's unique index is the authority; only an in-memory host
+            // overrides these no-op hooks to keep its key set.
+            Method("TrackKey", BoolType, EntityPropertyValueParameters(), B(Ret(True))),
+            Method("UntrackKey", VoidType, EntityPropertyValueParameters(), B()),
         ]);
 
     private static IReadOnlyList<Parameter> EntityPropertyValueParameters() => [
@@ -127,9 +128,8 @@ internal static class PortSupport {
             Interfaces: [N("IStoragePort")],
             Methods: [
                 PortMethod("Exists", returnsBool: true, "Contains"),
-                PortMethod("TryReserve", returnsBool: true, "Add"),
-                PortMethod("Release", returnsBool: false, "Remove"),
-                PortMethod("Record", returnsBool: false, "Add"),
+                PortMethod("TrackKey", returnsBool: true, "Add"),
+                PortMethod("UntrackKey", returnsBool: false, "Remove"),
                 KeyMethod(),
             ]) { IsSealed = true };
     }

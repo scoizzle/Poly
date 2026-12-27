@@ -300,7 +300,7 @@ public sealed class HandlerRuntimeIntegrationTests {
         await Assert.That((bool)exists.Invoke(model.Db, ["Simpler.Profile", "Id", "prof_missing"])!).IsFalse();
 
         var context = Sources.Value["SimplerDbContext.cs"];
-        var method = MethodSource(context, "public bool Exists(", "public bool TryReserve(");
+        var method = MethodSource(context, "public bool Exists(", "\n    }\n}");
         await Assert.That(method).Contains("this.Profiles.Any(e => e.Id == value)");
         await Assert.That(method).DoesNotContain("ChangeTracker");
         await Assert.That(method).DoesNotContain(".Entries(");
@@ -506,30 +506,58 @@ public sealed class HandlerRuntimeIntegrationTests {
         using var model = EfModel.Create(ReadPlanFixture, "ReadPlanScope").EnsureSchema();
         var entitlement = GeneratedEntity.Create(model, "Entitlement");
         var profile = GeneratedEntity.Create(model, "Profile", ("entitlement", entitlement));
-        var id = Text(profile, "Id")!;
-        model.Db.AddRange(entitlement, profile);
+        var cleanId = Text(profile, "Id")!;
+        var flaggedEntitlement = GeneratedEntity.Create(model, "Entitlement");
+        var flaggedProfile = GeneratedEntity.Create(model, "Profile", ("entitlement", flaggedEntitlement));
+        var flaggedId = Text(flaggedProfile, "Id")!;
+        var blockedEntitlement = GeneratedEntity.Create(model, "Entitlement");
+        var blockedProfile = GeneratedEntity.Create(model, "Profile", ("entitlement", blockedEntitlement));
+        var blockedId = Text(blockedProfile, "Id")!;
+        model.Db.AddRange(entitlement, profile, flaggedEntitlement, flaggedProfile, blockedEntitlement, blockedProfile);
         await model.Db.SaveChangesAsync();
         model.Db.ChangeTracker.Clear();
 
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "ProfileActions");
-            await Assert.That(Succeeded(await InvokeHandler(actions, "AddPreconditionAsync", id, false))).IsTrue();
-        }
-        using (var context = model.NewContext()) {
-            var actions = NewHandler(model, context, "ProfileActions");
-            await Assert.That(Succeeded(await InvokeHandler(actions, "AddNoteAsync", id, false))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddPreconditionAsync", cleanId, false))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddNoteAsync", cleanId, false))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddPreconditionAsync", flaggedId, false))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddNoteAsync", flaggedId, true))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddPreconditionAsync", blockedId, true))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "AddNoteAsync", blockedId, true))).IsTrue();
         }
         model.Db.ChangeTracker.Clear();
 
         using (var context = model.NewContext()) {
             var actions = NewHandler(model, context, "ProfileActions");
-            await Assert.That(Succeeded(await InvokeHandler(actions, "EvaluateAsync", id))).IsTrue();
+            await Assert.That(Succeeded(await InvokeHandler(actions, "EvaluateAsync", cleanId))).IsTrue();
+        }
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "ProfileActions");
+            await Assert.That(Succeeded(await InvokeHandler(actions, "EvaluateAsync", flaggedId))).IsTrue();
+        }
+        object? blockedResult;
+        using (var context = model.NewContext()) {
+            var actions = NewHandler(model, context, "ProfileActions");
+            blockedResult = await InvokeHandler(actions, "EvaluateAsync", blockedId);
         }
 
-        using var verify = model.NewContext();
-        var reloaded = GeneratedEntity.Find(model, verify, "Profile", 1);
-        await Assert.That(Text(reloaded, "status")).IsEqualTo("ok");
-        await Assert.That(Convert.ToInt64(GeneratedEntity.Property(reloaded, "touched"))).IsEqualTo(1L);
+        // Each load is proven by behavior after the reload: a missing Preconditions include would
+        // let Evaluate pass its require and mark the blocked profile ok, and a missing Notes
+        // include would take the un-flagged branch instead of the recorded flagged branch.
+        using (var verify = model.NewContext()) {
+            var reloadedClean = GeneratedEntity.Find(model, verify, "Profile", 1);
+            var reloadedFlagged = GeneratedEntity.Find(model, verify, "Profile", 2);
+            var reloadedBlocked = GeneratedEntity.Find(model, verify, "Profile", 3);
+            await Assert.That(Text(reloadedClean, "status")).IsEqualTo("ok");
+            await Assert.That(Convert.ToInt64(GeneratedEntity.Property(reloadedClean, "touched"))).IsEqualTo(1L);
+            await Assert.That(Text(reloadedFlagged, "status")).IsEqualTo("flagged");
+            await Assert.That(Convert.ToInt64(GeneratedEntity.Property(reloadedFlagged, "touched"))).IsEqualTo(0L);
+            await Assert.That(Text(reloadedBlocked, "status")).IsEqualTo("new");
+        }
+        await Assert.That(Succeeded(blockedResult)).IsFalse();
+        await Assert.That(FailureKindOf(blockedResult!)).IsEqualTo("Policy");
+
         var handlers = SourcesFor(ReadPlanFixture, "ReadPlanHandlers.cs");
         var evaluate = MethodSource(handlers, "EvaluateAsync(string id", "\n    }\n");
         await Assert.That(evaluate).Contains(".Include(x => x.Preconditions)");

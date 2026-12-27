@@ -271,8 +271,79 @@ public sealed partial class DbContextGenerator {
             foreach (var child in node.Children)
                 Walk(child);
         }
-        Walk(_domain);
+        foreach (var entity in _entities) {
+            var definitions = entity.Policies
+                .Where(static policy => !policy.IsInlineGuard)
+                .GroupBy(static policy => policy.Name, StringComparer.Ordinal)
+                .ToDictionary(static group => group.Key, static group => group.First(), StringComparer.Ordinal);
+            var activeNames = new HashSet<string>(StringComparer.Ordinal);
+            var pending = new Queue<string>();
+            void Activate(string policyName) {
+                if (PolicyNegation.TryGetNegated(policyName, out var realName))
+                    policyName = realName;
+                if (definitions.ContainsKey(policyName) && activeNames.Add(policyName))
+                    pending.Enqueue(policyName);
+            }
+            void ScanPolicyExpression(DomainExpression expression) {
+                Walk(expression);
+                foreach (var descendant in Descendants(expression)) {
+                    if (descendant is PropertyAccess access
+                        && !entity.Properties.Any(property => string.Equals(property.Name, access.Name, StringComparison.Ordinal))
+                        && !entity.Navigations.Any(navigation => string.Equals(navigation.Name, access.Name, StringComparison.Ordinal)))
+                        Activate(access.Name);
+                }
+            }
+            void ScanAction(Poly.DomainModeling.Ontology.Action action) {
+                foreach (var policy in action.Policies) {
+                    ScanPolicyExpression(policy.Expression);
+                    if (!policy.IsInlineGuard)
+                        Activate(policy.Name);
+                }
+                foreach (var effect in action.Effects)
+                    Walk(effect);
+            }
+            foreach (var action in entity.Actions)
+                ScanAction(action);
+            foreach (var stage in entity.Stages) {
+                foreach (var action in stage.Actions)
+                    ScanAction(action);
+                foreach (var effect in stage.OnEntryEffects.Concat(stage.OnExitEffects))
+                    Walk(effect);
+                foreach (var policy in stage.Policies)
+                    ScanPolicyExpression(policy.Expression);
+                foreach (var subscription in stage.Subscriptions)
+                    Walk(subscription);
+            }
+            foreach (var subscription in entity.Subscriptions)
+                Walk(subscription);
+            foreach (var navigation in entity.Navigations) {
+                foreach (var policy in navigation.Policies)
+                    ScanPolicyExpression(policy.Expression);
+                foreach (var stage in navigation.Stages) {
+                    foreach (var effect in stage.OnEntryEffects.Concat(stage.OnExitEffects))
+                        Walk(effect);
+                    foreach (var policy in stage.Policies)
+                        ScanPolicyExpression(policy.Expression);
+                    foreach (var subscription in stage.Subscriptions)
+                        Walk(subscription);
+                }
+            }
+            while (pending.Count > 0) {
+                var definition = definitions[pending.Dequeue()];
+                ScanPolicyExpression(definition.Expression);
+            }
+        }
         return names;
+    }
+
+    private static IEnumerable<Node> Descendants(Node node) {
+        yield return node;
+        foreach (var child in node.Children) {
+            if (child is null)
+                continue;
+            foreach (var descendant in Descendants(child))
+                yield return descendant;
+        }
     }
 
     /// <summary>

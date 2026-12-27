@@ -110,12 +110,12 @@ public class OverloadSweepTests {
         ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].AddOrUpdate(System.Object,System.Object)",
          "#1579: ActionScope commit and ConsumeTouched record and consume each touched entity in the support scaffold's "
          + "ConditionalWeakTable; support-scaffold-only single-overload member"),
+        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].GetOrCreateValue(System.Object)",
+         "Wave 7A H2/M5: ActionScope guards per-entity required-collection lists with a process-local gate object "
+         + "in a ConditionalWeakTable instead of a global lock; support-scaffold-only single-overload member"),
         ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]], System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor()",
          "#1580: ActionScope records guard-read collection navigations in a ConditionalWeakTable keyed by entity; "
          + "support-scaffold-only single constructor"),
-        ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]], System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].AddOrUpdate(System.Object,System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])",
-         "#1580: ActionScope clears pending required-collection lists after a successful save; "
-         + "support-scaffold-only single-overload member"),
         ("System.Runtime.CompilerServices.ConditionalWeakTable`2[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e],[System.Collections.Generic.List`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]], System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].GetOrCreateValue(System.Object)",
          "#1580: ActionScope commit records guard-read collection navigations per entity in the support scaffold's "
          + "ConditionalWeakTable; support-scaffold-only single-overload member"),
@@ -152,6 +152,9 @@ public class OverloadSweepTests {
         ("System.Collections.ICollection.get_Count()",
          "#1580: quantifier and for-each lowering record the collection navigation's Count at the read site so a "
          + "stale guard cannot commit; IReadOnlyList<T>.Count resolves through ICollection.Count"),
+        ("System.Threading.AsyncLocal`1[[System.Object, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].get_Value()",
+         "Wave 7A H2: ActionScope reads the ambient frame before locking that frame, moving the support-scaffold "
+         + "AsyncLocal.get_Value site relative to Monitor.Enter"),
     ];
 
     /// <summary>

@@ -1076,11 +1076,19 @@ public static class WorkspaceCSharpGenerator {
             foreach (var property in item.PayloadProperties)
                 sb.AppendLine($"            {Escape(PropertyName(property.Name))} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
             sb.AppendLine("        };");
+            var entityName = item.Endpoint.ObservableEntity ?? item.Endpoint.TargetEntity ?? "";
+            var keyParts = string.Join(", ", new[] {
+                $"\"{item.ProducerDomainId}\"",
+                $"\"{item.Endpoint.Name}\"",
+                $"\"{entityName}\"",
+            }.Concat(item.PayloadProperties.Select(property =>
+                $"payload.{Escape(PropertyName(property.Name))}")));
+            sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical({keyParts});");
             sb.AppendLine($"        var envelope = new EventEnvelope<{payload}>(");
-            sb.AppendLine("            Guid.NewGuid().ToString(\"N\"),");
+            sb.AppendLine("            __idempotencyKey,");
             sb.AppendLine($"            \"{item.ProducerDomainId}\",");
             sb.AppendLine($"            \"{item.Endpoint.Name}\",");
-            sb.AppendLine("            Guid.NewGuid().ToString(\"N\"),");
+            sb.AppendLine("            __idempotencyKey,");
             sb.AppendLine("            payload);");
             sb.AppendLine("        return WorkspaceContractResults.ToDomainResult(Handle(envelope));");
             sb.AppendLine("    }");
@@ -1112,11 +1120,19 @@ public static class WorkspaceCSharpGenerator {
         foreach (var property in first.PayloadProperties)
             sb.AppendLine($"            {Escape(PropertyName(property.Name))} = {Escape(DomainTypeMapping.ToCamelCase(property.Name))},");
         sb.AppendLine("        };");
+        var entityName = first.Endpoint.ObservableEntity ?? first.Endpoint.TargetEntity ?? "";
+        var keyParts = string.Join(", ", new[] {
+            $"\"{first.ProducerDomainId}\"",
+            $"\"{first.Endpoint.Name}\"",
+            $"\"{entityName}\"",
+        }.Concat(first.PayloadProperties.Select(property =>
+            $"payload.{Escape(PropertyName(property.Name))}")));
+        sb.AppendLine($"        var __idempotencyKey = KeyCodec.Canonical({keyParts});");
         sb.AppendLine($"        var envelope = new EventEnvelope<{payloadType}>(");
-        sb.AppendLine("            Guid.NewGuid().ToString(\"N\"),");
+        sb.AppendLine("            __idempotencyKey,");
         sb.AppendLine($"            \"{first.ProducerDomainId}\",");
         sb.AppendLine($"            \"{first.Endpoint.Name}\",");
-        sb.AppendLine("            Guid.NewGuid().ToString(\"N\"),");
+        sb.AppendLine("            __idempotencyKey,");
         sb.AppendLine("            payload);");
         sb.AppendLine("        return WorkspaceContractResults.ToDomainResult(Dispatch(envelope));");
         sb.AppendLine("    }");

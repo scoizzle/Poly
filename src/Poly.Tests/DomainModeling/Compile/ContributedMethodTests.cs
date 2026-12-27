@@ -447,7 +447,7 @@ public class ContributedMethodTests {
             i.Delegate is Member { MemberName: "Any" })).IsTrue();
         var record = context.FindMethod("Record")!;
         await Assert.That(Invokes(record.Body!).Any(i =>
-            i.Delegate is Member { MemberName: "Add" })).IsTrue();
+            i.Delegate is Member { MemberName: "Remove" })).IsTrue();
 
         var source = new Poly.Extensions.CSharp.CSharpWriter().Write(unit);
         CompileGenerated(source + "\npublic class Widget { public int Id { get; set; } public string Code { get; set; } = \"\"; }\n");

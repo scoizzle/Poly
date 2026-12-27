@@ -850,6 +850,62 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).DoesNotContain("""b.Property<long>("Version")""");
     }
 
+    /// <summary>Wave 7A H3: two or more active auto-includes configure split queries, and a collection only
+    /// an unreferenced policy reads is not auto-included.</summary>
+    [Test]
+    public async Task MultiCollectionAutoInclude_EmitsSplitQuery_AndSkipsDeadPolicyCollection() {
+        const string poly = """
+            domain Archive
+            uses sqlite
+            Parent: entity key(Id) {
+              Id: Text unique
+              documents: many Doc
+              backups: many Backup
+              notes: many Note
+              AddDoc: action (name: Text) require count documents < 100 { create in documents { Name: name } }
+              AddBackup: action (name: Text) require count backups < 100 { create in backups { Name: name } }
+              AddNote: action (body: Text) { create in notes { Body: body } }
+              NeverInvoked: policy { count notes == 0 }
+            }
+            Doc: entity { Name: Text parent: Parent }
+            Backup: entity { Name: Text parent: Parent }
+            Note: entity { Body: Text parent: Parent }
+            """;
+        var compiled = new Poly.Compilation.PolyCompiler(ProductCatalog.Catalog,
+            new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed)).Compile(poly, "Archive.poly");
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var rendered = compiled.Files.Single(file => file.FileName == "ArchiveDbContext.cs").Source;
+
+        await Assert.That(rendered).Contains("protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)");
+        await Assert.That(rendered).Contains("UseQuerySplittingBehavior(");
+        await Assert.That(rendered).Contains("QuerySplittingBehavior.SplitQuery");
+        await Assert.That(rendered).Contains("b.Navigation(x => x.Documents).AutoInclude();");
+        await Assert.That(rendered).Contains("b.Navigation(x => x.Backups).AutoInclude();");
+        await Assert.That(rendered).DoesNotContain("b.Navigation(x => x.Notes).AutoInclude();");
+    }
+
+    [Test]
+    public async Task SingleAutoInclude_DoesNotEmitSplitQueryConfiguration() {
+        const string poly = """
+            domain One
+            uses sqlite
+            Parent: entity key(Id) {
+              Id: Text unique
+              documents: many Doc
+              Other: action require count documents == 0 { }
+            }
+            Doc: entity { Name: Text parent: Parent }
+            """;
+        var compiled = new Poly.Compilation.PolyCompiler(ProductCatalog.Catalog,
+            new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed)).Compile(poly, "One.poly");
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var rendered = compiled.Files.Single(file => file.FileName == "OneDbContext.cs").Source;
+        await Assert.That(rendered).DoesNotContain("OnConfiguring");
+        await Assert.That(rendered).DoesNotContain("QuerySplittingBehavior");
+    }
+
     private static IEnumerable<Node> Descendants(Node node) {
         yield return node;
         foreach (var child in node.Children) {

@@ -124,8 +124,9 @@ public sealed class HandlerUnitOfWorkIntegrationTests {
             var failed = await InvokeHandler(actions, "MutateThenFailAsync", id, "changed", 5L);
             await Assert.That(Succeeded(failed)).IsFalse();
             var tracked = context.ChangeTracker.Entries().Single(entry => entry.Entity.GetType().Name == "Half");
-            await Assert.That(Text(tracked.Entity, "Title")).IsEqualTo("changed");
-            await Assert.That(tracked.State.ToString()).IsNotEqualTo("Unchanged");
+            // #1627: the failed action restores its in-memory mutation, and the scoped context persists nothing.
+            await Assert.That(Text(tracked.Entity, "Title")).IsEqualTo("original");
+            await Assert.That(tracked.State.ToString()).IsEqualTo("Unchanged");
         }
 
         using var verify = model.NewContext();

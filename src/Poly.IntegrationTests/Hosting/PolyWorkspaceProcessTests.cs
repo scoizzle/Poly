@@ -426,13 +426,19 @@ public class PolyWorkspaceProcessTests {
             using Poly.Generated.Contracts;
             using Poly.Generated.Host;
             using Poly.Runtime;
+            using System.Collections.Generic;
             using Authoring;
             using Billing;
             using Mcp;
             using Realtime;
 
             internal static class Program {
+                private sealed class Port : IStoragePort {
+                    public bool Exists(string entity, string property, string value) => false;
+                    public bool ExistsKey(string entity, IReadOnlyList<string> properties, IReadOnlyList<string> values) => false;
+                }
                 private static int Main() {
+                    var port = new Port();
                     // #1547: a caller seeing only Host resolves one Poly.Runtime type family.
                     if (!DomainResult.Success().IsSuccess) return 1;
 
@@ -443,7 +449,7 @@ public class PolyWorkspaceProcessTests {
                         new DbContextOptionsBuilder<AuthoringDbContext>().UseSqlite("Data Source=:memory:").Options)) {
                         if (context.Model.FindEntityType(typeof(Proposal)) is null) return 13;
                     }
-                    var proposal = Proposal.Create("p1");
+                    var proposal = Proposal.Create("p1", port);
                     if (!proposal.IsSuccess) return 3;
                     var feed = DocumentFeed.Create("f1");
                     if (!feed.IsSuccess) return 4;
@@ -472,7 +478,7 @@ public class PolyWorkspaceProcessTests {
                     try {
                         using (var seed = new AuthoringDbContext(authoringOptions)) {
                             seed.Database.EnsureCreated();
-                            var stored = Proposal.Create("p2");
+                            var stored = Proposal.Create("p2", port);
                             if (!stored.IsSuccess) return 15;
                             seed.Set<Proposal>().Add(stored.Value!);
                             seed.SaveChanges();
@@ -510,7 +516,7 @@ public class PolyWorkspaceProcessTests {
 
                     // #1576: the provider adapter targets the producer entity, and a bound consumer
                     // action calls it through the injected IBillingOperations port.
-                    var entitlement = Entitlement.Create("e1", 10);
+                    var entitlement = Entitlement.Create("e1", 10, port);
                     if (!entitlement.IsSuccess) return 7;
                     var quota = Quota.Create("q1");
                     if (!quota.IsSuccess) return 8;

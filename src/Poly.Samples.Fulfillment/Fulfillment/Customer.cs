@@ -26,6 +26,28 @@ public class Customer
     public CustomerStage CurrentStage { get; private set; }
     internal DomainResult Charge(decimal amount)
     {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfCharge(amount);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfCharge(decimal amount)
+    {
         if (this.CurrentStage != CustomerStage.Active)
         {
             return DomainResult.Failure(DomainFailure.Stage("'Charge' requires stage 'Active' on entity 'Customer'.", "Customer.Charge", "Active"));
@@ -55,6 +77,28 @@ public class Customer
         return DomainResult.Success();
     }
     internal DomainResult Refund(decimal amount)
+    {
+        var __savedThisState = this.CaptureActionState();
+        var __succeeded = false;
+        try
+        {
+            var __result = this.__BodyOfRefund(amount);
+            if (!__result.IsSuccess)
+            {
+                return __result;
+            }
+            __succeeded = true;
+            return __result;
+        }
+        finally
+        {
+            if (!__succeeded)
+            {
+                this.RestoreActionState(__savedThisState);
+            }
+        }
+    }
+    private DomainResult __BodyOfRefund(decimal amount)
     {
         if (this.CurrentStage != CustomerStage.Active)
         {
@@ -121,5 +165,22 @@ public class Customer
             }
         }
         return DomainResult<Customer>.Success(__created);
+    }
+    internal object CaptureActionState()
+    {
+        var __capturedSlots = new object?[4];
+        __capturedSlots[0] = this.Code;
+        __capturedSlots[1] = this.CreditLimit;
+        __capturedSlots[2] = this.Owed;
+        __capturedSlots[3] = this.CurrentStage;
+        return __capturedSlots;
+    }
+    internal void RestoreActionState(object state)
+    {
+        var __savedSlots = (object?[])state;
+        this.Code = (string)__savedSlots[0]!;
+        this.CreditLimit = (decimal)__savedSlots[1]!;
+        this.Owed = (decimal)__savedSlots[2]!;
+        this.CurrentStage = (CustomerStage)__savedSlots[3]!;
     }
 }

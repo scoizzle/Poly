@@ -22,7 +22,17 @@ namespace Poly.DomainModeling.Lowering;
 public static class ValuePayloadGuardWriter {
     /// <summary>The entry checks for every value-type action parameter, in declaration order.</summary>
     public static IReadOnlyList<Node> Guards(
-        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node actionResultType) {
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node actionResultType) =>
+        Guards(entity, action, domain, analysis, actionResultType, includedFields: null);
+
+    /// <summary>
+    /// The entry checks for every value-type action parameter, in declaration order, restricted to
+    /// the top-level payload fields named by <paramref name="includedFields"/> when given. Null
+    /// means every declared field (the ordinary action entry rule).
+    /// </summary>
+    public static IReadOnlyList<Node> Guards(
+        Entity entity, Action action, Domain domain, INodeMetadataProvider analysis, Node actionResultType,
+        IReadOnlySet<string>? includedFields) {
         var guards = new List<Node>();
         foreach (var parameter in action.Parameters) {
             if (ValueTypeOf(domain, parameter.Type.TypeName) is not { } valueType)
@@ -37,7 +47,7 @@ public static class ValuePayloadGuardWriter {
             if (required && !isValueStruct)
                 guards.Add(RequiredGuard(value, parameter.Name, path, actionResultType));
             var memberGuards = MemberGuards(valueType, value, domain, analysis, actionResultType,
-                parameter.Name, new HashSet<string>(StringComparer.Ordinal) { valueType.Name });
+                parameter.Name, new HashSet<string>(StringComparer.Ordinal) { valueType.Name }, includedFields);
             if (required) {
                 guards.AddRange(memberGuards);
                 continue;
@@ -57,9 +67,13 @@ public static class ValuePayloadGuardWriter {
 
     private static List<Node> MemberGuards(
         ValueType valueType, Node value, Domain domain, INodeMetadataProvider analysis, Node actionResultType,
-        string pathPrefix, HashSet<string> nesting) {
+        string pathPrefix, HashSet<string> nesting, IReadOnlySet<string>? includedFields = null) {
         var guards = new List<Node>();
         foreach (var prop in valueType.Properties) {
+            if (includedFields is not null
+                && !includedFields.Contains(prop.Name)
+                && !includedFields.Contains(ContractValueShape.PropertyName(prop.Name)))
+                continue;
             var required = !prop.Constraints.OfType<OptionalConstraint>().Any();
             var access = (Node)new Member(value, prop.Name);
             var path = $"{pathPrefix}.{prop.Name}";
@@ -70,7 +84,7 @@ public static class ValuePayloadGuardWriter {
                 var nestedIsStruct = ContractValueShape.IsWorkspaceContractValueType(domain, nested.Name);
                 if (required && !nestedIsStruct)
                     guards.Add(RequiredGuard(access, prop.Name, path, actionResultType));
-                var nestedGuards = MemberGuards(nested, access, domain, analysis, actionResultType, path, nesting);
+                var nestedGuards = MemberGuards(nested, access, domain, analysis, actionResultType, path, nesting, includedFields: null);
                 nesting.Remove(nested.Name);
                 if (required) {
                     guards.AddRange(nestedGuards);

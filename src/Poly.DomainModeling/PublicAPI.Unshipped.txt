@@ -5310,3 +5310,5 @@ static Poly.DomainModeling.Ontology.StructuralExpressionPrinter.PrintExpression(
 
 Poly.DomainModeling.Lowering.ValuePayloadGuardWriter
 static Poly.DomainModeling.Lowering.ValuePayloadGuardWriter.Guards(Poly.DomainModeling.Ontology.Entity! entity, Poly.DomainModeling.Ontology.Action! action, Poly.DomainModeling.Ontology.Domain! domain, Poly.AbstractSyntax.Analysis.INodeMetadataProvider! analysis, Poly.AbstractSyntax.Node! actionResultType) -> System.Collections.Generic.IReadOnlyList<Poly.AbstractSyntax.Node!>!
+
+static Poly.DomainModeling.Lowering.DomainModuleLowering.ActionDispatchesContractEventHook(Poly.DomainModeling.Ontology.Domain! domain, Poly.DomainModeling.Ontology.Entity! entity, string! actionName) -> bool

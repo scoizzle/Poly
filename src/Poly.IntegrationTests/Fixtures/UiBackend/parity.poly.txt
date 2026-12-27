@@ -76,8 +76,8 @@ public entity ParityReport key(Id) {
   ScriptRequiresClosedGate: policy { not scriptPresent or not gateOpen }
   // When the gate is open every row is a gate row; when closed no gate row is
   // emitted (the projection is either parsed or the report explains why not).
-  OpenGateOnlyBlockedRows: policy { not gateOpen or count rows where checkId is not GateContradiction and checkId is not GateReference == 0 }
-  ClosedGateNoBlockedRows: policy { gateOpen or count rows where verdict is Blocked == 0 }
+  OpenGateOnlyBlockedRows: policy { not (gateOpen and count rows where checkId is not GateContradiction and checkId is not GateReference != 0) }
+  ClosedGateNoBlockedRows: policy { not (not gateOpen and count rows where verdict is Blocked != 0) }
 
   // Contract-surface event seam: Complete completes the report once, validates
   // the passed row count against the actual rows, and publishes actual state.

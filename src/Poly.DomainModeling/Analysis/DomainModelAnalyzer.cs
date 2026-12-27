@@ -33,6 +33,7 @@ public static class DomainModelAnalyzer {
         new EffectInvariantAnalyzer(),
         new NumericDivisionAnalyzer(),
         new EntityStructureAnalyzer(),
+        new ConstructionInvariantAnalyzer(),
         new ActionParameterEnvelopePass(),
         new EffectAnalyzer(),
         new RuntimeContractAnalyzer(),

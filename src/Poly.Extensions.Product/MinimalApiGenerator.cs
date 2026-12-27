@@ -251,6 +251,17 @@ public sealed partial class MinimalApiGenerator {
     internal CompilationUnitNode TryGenerateCompilationUnit(string dbContextName) {
         var dtoTypes = new List<TypeDefinitionNode>();
         var topLevelStatements = new List<Node>();
+        if (_catalog is not null) {
+            foreach (var entity in _entities) {
+                var actions = GetBehaviorActions(entity)
+                    .GroupBy(action => action.Name, StringComparer.Ordinal)
+                    .Select(group => group.First())
+                    .ToList();
+                _ = ContractDependenciesOf(entity, actions);
+                if (Refusal is not null)
+                    return new CompilationUnitNode([], CSharpEmit.CSharpNamespace(_domain), [], null);
+            }
+        }
 
         // ── Builder setup (Issue 9: CreateBuilder(args) not args.Clone) ──
         topLevelStatements.Add(Init(BuilderVar,
@@ -386,6 +397,7 @@ public sealed partial class MinimalApiGenerator {
 
         // ── DTOs ──
         _emittedDtoNames.Clear();
+        BuildReadDtoTypes(dtoTypes);
         foreach (var entity in _entities)
             BuildDtoTypes(dtoTypes, entity);
         // Action DTOs

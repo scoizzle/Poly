@@ -4,6 +4,7 @@ using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Meaning;
 using Poly.DomainModeling.Ontology;
 using Poly.DomainModeling.Ontology.Constraints;
+using Poly.DomainModeling.Ontology.Effects;
 
 namespace Poly.Extensions.Storage;
 
@@ -89,12 +90,173 @@ public sealed class StorageAnalyzer {
     public StorageModel Analyze(AggregateModel? aggregate = null, EffectTopology? topology = null) {
         var aggLookup = aggregate?.Entities.ToDictionary(e => e.Name, StringComparer.Ordinal);
         var storageEntities = new List<StorageEntity>();
+        var foreignKeyProofs = BuildProvenForeignKeys();
 
         foreach (var entity in _entities)
-            storageEntities.Add(BuildStorageEntity(entity, aggLookup, topology));
+            storageEntities.Add(BuildStorageEntity(entity, aggLookup, topology, foreignKeyProofs));
 
         var rels = _relationships.Select(r => new StorageRelationship(r)).ToList();
         return new StorageModel(_domain.Name, storageEntities, rels) { Dialect = _dialect };
+    }
+
+    private sealed record ForeignKeyProof(string ForeignKeyPropertyName, string PrincipalKeyPropertyName);
+
+    /// <summary>
+    /// Proves a scalar property already holds a reference navigation's target key, so the EF mapping
+    /// can reuse the existing column instead of adding a duplicate shadow FK. A proof requires:
+    /// a single-column principal key; every create site of the dependent that binds the navigation also
+    /// binds exactly one same-typed scalar to <c>nav &lt;key&gt;</c> (same root parameter); no effect
+    /// assigns the scalar or links/unlinks the navigation independently; and the scalar's requiredness
+    /// matches the relationship's. Anything else leaves the mapping on EF's shadow FK.
+    /// </summary>
+    private Dictionary<(string Entity, string Relationship), ForeignKeyProof> BuildProvenForeignKeys() {
+        var result = new Dictionary<(string Entity, string Relationship), ForeignKeyProof>();
+        var creates = new Dictionary<string, List<IReadOnlyList<PropertyBinding>>>(StringComparer.Ordinal);
+        var mutations = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var owner in _entities) {
+            var mutated = mutations.TryGetValue(owner.Name, out var existing) ? existing : mutations[owner.Name] = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var effect in EffectsOf(owner)) {
+                switch (effect) {
+                    case CreateEntityInstance create:
+                        AddCreate(create.Type.TypeName, create.Initializers);
+                        break;
+                    case CreateEntityInRelationshipEffect createIn: {
+                            var target = createIn.ResolvedTargetType?.TypeName
+                                ?? _relationships.FirstOrDefault(r =>
+                                    string.Equals(r.Source.TypeName, owner.Name, StringComparison.Ordinal)
+                                    && string.Equals(r.Name, createIn.RelationshipName, StringComparison.Ordinal))?.Target.TypeName;
+                            if (target is not null)
+                                AddCreate(target, createIn.Initializers);
+                            break;
+                        }
+                    case AssignEffect assign when assign.Target is PropertyAccess property:
+                        mutated.Add(property.Name);
+                        break;
+                    case LinkEffect link:
+                        mutated.Add(link.RelationshipName);
+                        break;
+                    case UnlinkEffect unlink:
+                        mutated.Add(unlink.RelationshipName);
+                        break;
+                }
+            }
+        }
+        void AddCreate(string entityName, IReadOnlyList<PropertyBinding> initializers) {
+            if (!creates.TryGetValue(entityName, out var list))
+                creates[entityName] = list = [];
+            list.Add(initializers);
+        }
+
+        foreach (var entity in _entities) {
+            if (!creates.TryGetValue(entity.Name, out var sites) || sites.Count == 0)
+                continue;
+            foreach (var rel in _relationships.Where(r =>
+                         string.Equals(r.Source.TypeName, entity.Name, StringComparison.Ordinal)
+                         && r.Cardinality is RelationshipCardinality.OneToOne or RelationshipCardinality.ManyToOne)) {
+                if (!_entityLookup.TryGetValue(rel.Target.TypeName, out var target))
+                    continue;
+                if (PrincipalKeyProperty(target) is not { } principalKey)
+                    continue;
+                var candidates = entity.Properties
+                    .Where(property => string.Equals(property.Type.TypeName, principalKey.Type.TypeName, StringComparison.Ordinal))
+                    .Select(property => property.Name)
+                    .ToHashSet(StringComparer.Ordinal);
+                if (candidates.Count == 0)
+                    continue;
+                foreach (var initializers in sites) {
+                    var navBinding = FindBinding(initializers, rel.Name);
+                    if (navBinding is null || BareRoot(navBinding.Expression) is not { } root) {
+                        candidates.Clear();
+                        break;
+                    }
+                    foreach (var candidate in candidates.ToList()) {
+                        var scalarBinding = FindBinding(initializers, candidate);
+                        if (scalarBinding is null
+                            || !MatchesNavigationKey(scalarBinding.Expression, root, principalKey.Name))
+                            candidates.Remove(candidate);
+                    }
+                    if (candidates.Count == 0)
+                        break;
+                }
+                if (candidates.Count != 1)
+                    continue;
+                var scalar = candidates.Single();
+                var entityMutations = mutations.GetValueOrDefault(entity.Name);
+                if (entityMutations is not null
+                    && (entityMutations.Contains(scalar) || entityMutations.Contains(rel.Name)))
+                    continue;
+                result[(entity.Name, rel.Name)] = new ForeignKeyProof(scalar, principalKey.Name);
+            }
+        }
+        return result;
+    }
+
+    private static Property? PrincipalKeyProperty(Entity entity) {
+        if (entity.KeyProperties.Count > 1)
+            return null;
+        var keyName = entity.KeyProperties.Count == 1 ? entity.KeyProperties[0] : "Id";
+        return entity.Properties.FirstOrDefault(property => string.Equals(property.Name, keyName, StringComparison.Ordinal));
+    }
+
+    private static PropertyBinding? FindBinding(IReadOnlyList<PropertyBinding> initializers, string propertyName) =>
+        initializers.FirstOrDefault(binding => string.Equals(binding.PropertyName, propertyName, StringComparison.Ordinal));
+
+    private static string? BareRoot(DomainExpression expression) => expression switch {
+        ParameterAccess parameter => parameter.Name,
+        PropertyAccess property => property.Name,
+        _ => null,
+    };
+
+    private static bool MatchesNavigationKey(DomainExpression expression, string root, string keyName) =>
+        expression is RelationshipNavigation
+        {
+            RelationshipName: var name,
+            TargetProperty: PropertyAccess { Name: var leaf },
+        }
+        && string.Equals(name, root, StringComparison.Ordinal)
+        && string.Equals(leaf, keyName, StringComparison.Ordinal);
+
+    private static IEnumerable<Effect> EffectsOf(Entity entity) {
+        IEnumerable<Effect> Flatten(IEnumerable<Effect> effects) {
+            foreach (var effect in effects) {
+                yield return effect;
+                switch (effect) {
+                    case ConditionalEffect conditional:
+                        foreach (var nested in Flatten(conditional.ThenEffects))
+                            yield return nested;
+                        if (conditional.ElseEffects is { } otherwise)
+                            foreach (var nested in Flatten(otherwise))
+                                yield return nested;
+                        break;
+                    case CompositeEffect composite:
+                        foreach (var nested in Flatten(composite.Effects))
+                            yield return nested;
+                        break;
+                    case ForEachEffect loop:
+                        foreach (var nested in Flatten(loop.Body))
+                            yield return nested;
+                        break;
+                }
+            }
+        }
+        foreach (var action in entity.Actions)
+            foreach (var effect in Flatten(action.Effects))
+                yield return effect;
+        foreach (var stage in entity.Stages) {
+            foreach (var action in stage.Actions)
+                foreach (var effect in Flatten(action.Effects))
+                    yield return effect;
+            foreach (var effect in Flatten(stage.OnEntryEffects))
+                yield return effect;
+            foreach (var effect in Flatten(stage.OnExitEffects))
+                yield return effect;
+            foreach (var subscription in stage.Subscriptions)
+                foreach (var effect in Flatten(subscription.Effects))
+                    yield return effect;
+        }
+        foreach (var subscription in entity.Subscriptions)
+            foreach (var effect in Flatten(subscription.Effects))
+                yield return effect;
     }
 
     /// <summary>Recognised annotation keywords for storage facets.</summary>
@@ -203,7 +365,8 @@ public sealed class StorageAnalyzer {
     private StorageEntity BuildStorageEntity(
         Entity entity,
         Dictionary<string, AggregateEntity>? aggLookup,
-        EffectTopology? topology) {
+        EffectTopology? topology,
+        Dictionary<(string Entity, string Relationship), ForeignKeyProof> foreignKeyProofs) {
         // amu-w2-1: context bag first (full pipeline), priorAnalysis fallback (standalone).
         var meta = _context?.GetStructure(entity)
             ?? _analysis?.GetStructure(entity);
@@ -262,7 +425,7 @@ public sealed class StorageAnalyzer {
 
         var aggregateParentName = agg?.AggregateParentName;
         var verifiedRanges = ComputeVerifiedRanges(entity);
-        var (columns, collectionNavs, referenceNavs) = ClassifyProperties(entity, verifiedRanges);
+        var (columns, collectionNavs, referenceNavs) = ClassifyProperties(entity, verifiedRanges, foreignKeyProofs);
         var foreignKeys = BuildForeignKeys(entity, agg, aggLookup);
         var subscriptionLists = DetectSubscriptionLists(entity.Name, collectionNavs, topology);
 
@@ -333,7 +496,10 @@ public sealed class StorageAnalyzer {
     }
 
     private (List<StorageColumn> Columns, List<StorageNavigation> Collections, List<StorageNavigation> References)
-        ClassifyProperties(Entity entity, IReadOnlyDictionary<string, (ValueRange? Range, bool Verified)>? verifiedRanges = null) {
+        ClassifyProperties(
+            Entity entity,
+            IReadOnlyDictionary<string, (ValueRange? Range, bool Verified)>? verifiedRanges = null,
+            Dictionary<(string Entity, string Relationship), ForeignKeyProof>? foreignKeyProofs = null) {
         // amu-w2-1 / review F4: enum classification comes from the DTLM when
         // analysis is present; the tree scan is analysis-absent residual only.
         var enumTypes = _enumTypeNames ?? _domain.Types.OfType<EnumType>()
@@ -428,6 +594,13 @@ public sealed class StorageAnalyzer {
             var isCollection = rel.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany;
             var inverse = ResolveInverse(rel);
             var (isRequired, onDelete, configures) = DecideForeignKey(rel, inverse);
+            ForeignKeyProof? proof = null;
+            if (!isCollection
+                && foreignKeyProofs is not null
+                && foreignKeyProofs.TryGetValue((entity.Name, rel.Name), out var candidateProof)
+                && columns.FirstOrDefault(column => string.Equals(column.Name, candidateProof.ForeignKeyPropertyName, StringComparison.Ordinal)) is { } scalarColumn
+                && scalarColumn.IsRequired == isRequired)
+                proof = candidateProof;
             var nav = new StorageNavigation(
                 rel,
                 DomainTypeMapping.ToPascalCase(rel.Name),
@@ -436,7 +609,10 @@ public sealed class StorageAnalyzer {
                 inverse?.Cardinality is RelationshipCardinality.OneToMany or RelationshipCardinality.ManyToMany,
                 isRequired,
                 onDelete,
-                configures);
+                configures) {
+                ForeignKeyPropertyName = proof?.ForeignKeyPropertyName,
+                PrincipalKeyPropertyName = proof?.PrincipalKeyPropertyName,
+            };
             if (isCollection) collections.Add(nav);
             else references.Add(nav);
         }

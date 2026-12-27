@@ -53,7 +53,7 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(await File.ReadAllTextAsync(Path.Combine(output, "Mcp", "GlobalUsings.cs")))
             .Contains("ChargeRequest = global::Poly.Generated.Billing.ChargeRequest");
         await Assert.That(await File.ReadAllTextAsync(Path.Combine(output, "Contracts", "Billing.cs")))
-            .Contains("public sealed record ChargeRequest");
+            .Contains("public readonly record struct ChargeRequest");
     }
 
     [Test]
@@ -108,7 +108,7 @@ public class PolyWorkspaceProcessTests {
         await Assert.That(aliases).Contains("EntitlementRef = global::Poly.Generated.Billing.EntitlementRef");
         var contract = await File.ReadAllTextAsync(Path.Combine(output, "Contracts", "Billing.cs"));
         await Assert.That(contract).Contains("public enum Meter");
-        await Assert.That(contract).Contains("public sealed record EntitlementRef");
+        await Assert.That(contract).Contains("public readonly record struct EntitlementRef");
     }
 
     [Test]

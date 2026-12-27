@@ -7,15 +7,13 @@ using static Poly.DomainModeling.Runtime.Support.SupportSyntax;
 namespace Poly.DomainModeling.Runtime.Support;
 
 /// <summary>
-/// Builds the storage port interface, the canonical key codec and the thread-safe in-memory
-/// reference port as Syntax trees, with <c>KeyCodec.Canonical(params object?[])</c> declared
-/// as the CLR does.
+/// Builds the storage port interface and the canonical key codec as Syntax trees, with
+/// <c>KeyCodec.Canonical(params object?[])</c> declared as the CLR does.
 /// </summary>
 internal static class PortSupport {
     internal static IEnumerable<TypeDefinitionNode> Build() {
         yield return IStoragePort();
         yield return KeyCodec();
-        yield return InMemoryStoragePort();
     }
 
     private static TypeDefinitionNode IStoragePort() => new(
@@ -24,10 +22,6 @@ internal static class PortSupport {
         Form: TypeDeclarationForm.Interface,
         Methods: [
             Method("Exists", BoolType, EntityPropertyValueParameters()),
-            // The database host's unique index is the authority; only an in-memory host
-            // overrides these no-op hooks to keep its key set.
-            Method("TrackKey", BoolType, EntityPropertyValueParameters(), B(Ret(True))),
-            Method("UntrackKey", VoidType, EntityPropertyValueParameters(), B()),
         ]);
 
     private static IReadOnlyList<Parameter> EntityPropertyValueParameters() => [
@@ -110,51 +104,4 @@ internal static class PortSupport {
             isStatic: true, access: AccessModifier.Private);
     }
 
-    private static TypeDefinitionNode InMemoryStoragePort() {
-        var hashSet = Clr("System.Collections.Generic.HashSet", StrType);
-        var thisRef = new ThisReference();
-        var ctorBody = B(
-            Set(Prop(thisRef, "_gate"), new New(ObjType)),
-            Set(Prop(thisRef, "_keys"),
-                new New(hashSet, Prop(TypeReference.To(typeof(StringComparer)), "Ordinal"))));
-        return new TypeDefinitionNode(
-            "InMemoryStoragePort",
-            RuntimeNamespace,
-            Constructors: [Ctor(null, ctorBody)],
-            Fields: [
-                Field("_gate", ObjType, isReadOnly: true, access: AccessModifier.Private),
-                Field("_keys", hashSet, isReadOnly: true, access: AccessModifier.Private),
-            ],
-            Interfaces: [N("IStoragePort")],
-            Methods: [
-                PortMethod("Exists", returnsBool: true, "Contains"),
-                PortMethod("TrackKey", returnsBool: true, "Add"),
-                PortMethod("UntrackKey", returnsBool: false, "Remove"),
-                KeyMethod(),
-            ]) { IsSealed = true };
-    }
-
-    private static MethodDefinitionNode PortMethod(string name, bool returnsBool, string setOperation) {
-        var entity = new Parameter("entity", StrType);
-        var property = new Parameter("property", StrType);
-        var value = new Parameter("value", StrType);
-        var thisRef = new ThisReference();
-        var call = Call(Prop(thisRef, "_keys"), setOperation,
-            Call(N("InMemoryStoragePort"), "Key", entity, property, value));
-        Node body = returnsBool ? B(Ret(call)) : B(call);
-        return Method(name, returnsBool ? BoolType : VoidType, [entity, property, value],
-            Locked(Prop(thisRef, "_gate"), body));
-    }
-
-    private static MethodDefinitionNode KeyMethod() {
-        var entity = new Parameter("entity", StrType);
-        var property = new Parameter("property", StrType);
-        var value = new Parameter("value", StrType);
-        return Method("Key", StrType, [entity, property, value], B(
-            RequireNotNull(entity, "entity"),
-            RequireNotNull(property, "property"),
-            RequireNotNull(value, "value"),
-            Ret(Call(N("KeyCodec"), "Canonical", entity, property, value))),
-            isStatic: true, access: AccessModifier.Private);
-    }
 }

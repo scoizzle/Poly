@@ -1,0 +1,250 @@
+using Poly.Compilation;
+using Poly.DomainModeling;
+using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Ontology;
+using Poly.Extensions.Product;
+using Poly.Tests.TestHelpers;
+
+namespace Poly.Tests.DomainModeling.Lowering;
+
+/// <summary>
+/// #1619 read-path lowering: SQL Server collation parity in generated policy predicates, read DTO
+/// projections on GET routes, and simulator/printed agreement on the lowered collection guards.
+/// </summary>
+public partial class MinimalApiGeneratorTests {
+    private const string CollationPolicyFixture = """
+        domain ParitySql
+        uses sqlite
+
+        Record: entity key(Id) {
+          Id: Text unique length(1, 128) prefixed("rec_")
+          status: Text optional
+          code: Text length(40, 64)
+          Admit: policy { status is "OPEN" }
+          StatusNotOpen: policy { status != "OPEN" }
+          NotBlank: policy { Length(code) == 40 }
+        }
+        """;
+
+    private const string GuardParityFixture = """
+        domain GuardParity
+        uses persistence
+
+        Entry: entity {
+          code: Text default("")
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique
+          entries: many Entry
+          AddEntry: action (codeText: Text)
+            require none entries where code == codeText
+          {
+            create in entries { code: codeText }
+          }
+        }
+        """;
+
+    [Test]
+    public async Task SqlServerHandler_PolicyPredicatesUseBinaryCollationAndDataLength() {
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(CollationPolicyFixture.Replace("uses sqlite", "uses sqlserver", StringComparison.Ordinal), CompileMode.All, DbmsPack.SqlServer);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var handlers = result.Files!.Single(f => f.FileName == "ParitySqlHandlers.cs").Source;
+
+        await Assert.That(handlers).Contains("Latin1_General_100_BIN2");
+        await Assert.That(handlers).Contains("EF.Functions.Collate");
+        await Assert.That(handlers).Contains("EF.Functions.DataLength");
+        await Assert.That(handlers).DoesNotContain("COLLATE BINARY");
+        var admit = MethodSource(handlers, "AdmitAsync(string id", "\n    }\n");
+        await Assert.That(admit).Contains("AsNoTracking()");
+        await Assert.That(admit).Contains("Select(x => (bool?)");
+        await Assert.That(admit).Contains("Status != null");
+        await Assert.That(admit).Contains("Latin1_General_100_BIN2");
+        await Assert.That(admit).Contains("MissingTarget");
+        await Assert.That(admit).Contains("EF.Functions.DataLength(x.Status) == Microsoft.EntityFrameworkCore.EF.Functions.DataLength(\"OPEN\")");
+        var notOpen = MethodSource(handlers, "StatusNotOpenAsync(string id", "\n    }\n");
+        await Assert.That(notOpen).Contains("Status == null ||");
+        await Assert.That(notOpen).Contains("Latin1_General_100_BIN2");
+        await Assert.That(notOpen).Contains("EF.Functions.DataLength(x.Status) != Microsoft.EntityFrameworkCore.EF.Functions.DataLength(\"OPEN\")");
+        var notBlank = MethodSource(handlers, "NotBlankAsync(string id", "\n    }\n");
+        await Assert.That(notBlank).Contains("EF.Functions.DataLength");
+        await Assert.That(notBlank).Contains("/ 2");
+    }
+
+    [Test]
+    public async Task SqliteHandler_PolicyPredicatesUseBinaryCollationAndReadDtosProjectNoTracking() {
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(CollationPolicyFixture, CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var handlers = result.Files!.Single(f => f.FileName == "ParitySqlHandlers.cs").Source;
+        await Assert.That(handlers).Contains("EF.Functions.Collate(x.Status, \"BINARY\")");
+        await Assert.That(handlers).DoesNotContain("Latin1_General_100_BIN2");
+        await Assert.That(handlers).DoesNotContain("x.Status.Length");
+        var notBlankSqlite = MethodSource(handlers, "NotBlankAsync(string id", "\n    }\n");
+        await Assert.That(notBlankSqlite).DoesNotContain("Select(x => (bool?)");
+        await Assert.That(notBlankSqlite).Contains("entity.NotBlank()");
+
+        var program = result.Files!.Single(f => f.FileName == "Program.cs").Source;
+        await Assert.That(program).Contains("class RecordReadDto");
+        await Assert.That(program).Contains("db.Records.AsNoTracking().Select(__row => new RecordReadDto(");
+        await Assert.That(program).Contains("db.Records.AsNoTracking().Where(__row => __row.Id == id).Select(__row => new RecordReadDto(");
+        await Assert.That(program).DoesNotContain("db.Records.ToListAsync()");
+        await Assert.That(program).DoesNotContain("db.Entry(");
+    }
+
+    private const string CallerScopeGuardFixture = """
+        domain CallerScopeSql
+        uses sqlite
+
+        Tenant: entity key(Id) {
+          Id: Text unique prefixed("ten_")
+          entitlements: many Entitlement
+          AnyWrongTenant: policy { any entitlements where tenant Id != Id }
+          Open: action (entitlementRef: Entitlement)
+            require entitlementRef tenant Id == Id
+          {
+          }
+        }
+
+        Entitlement: entity key(Id) {
+          Id: Text unique prefixed("ent_")
+          tenant: Tenant
+        }
+        """;
+
+    [Test]
+    public async Task PathPrefixGuard_ResolvesUnqualifiedRightOperandInCallerScope() {
+        var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .AddHostId("http")
+            .Compile(CallerScopeGuardFixture, CompileMode.All, DbmsPack.Sqlite);
+        await Assert.That(result.Success).IsTrue().Because(result.Errors is null ? "" : string.Join("; ", result.Errors));
+        var handlers = result.Files!.Single(f => f.FileName == "CallerScopeSqlHandlers.cs").Source;
+        var policy = MethodSource(handlers, "AnyWrongTenantAsync(string id", "\n    }\n");
+        await Assert.That(policy).Contains("item0.Tenant.Id");
+        await Assert.That(policy).Contains("x.Id");
+        await Assert.That(policy).DoesNotContain("item0.Tenant.Id, \"BINARY\") != Microsoft.EntityFrameworkCore.EF.Functions.Collate(item0.Tenant.Id");
+        var tenant = result.Files!.Single(f => f.FileName == "Tenant.cs").Source;
+        await Assert.That(tenant).Contains("entitlementRef.Tenant.Id != this.Id");
+        await Assert.That(tenant).DoesNotContain("entitlementRef.Tenant.Id != entitlementRef.Tenant.Id");
+    }
+
+    [Test]
+    public async Task CollectionGuard_SimulatorAndPrintedModuleAgreeOnFailureFields() {
+        var scenario = ParityScenario.FromDsl(GuardParityFixture, "GuardParitySql");
+        var outcomes = await scenario.AssertAgree(side => {
+            var ledger = side.Create("Ledger", ("Id", "led_1"))!;
+            side.Use(ledger);
+            side.Invoke("AddEntry", ("codeText", "C1"));
+            side.Invoke("AddEntry", ("codeText", "C1"));
+        });
+        await Assert.That(outcomes[^2].Success).IsTrue();
+        await Assert.That(outcomes[^1].Success).IsFalse();
+        await Assert.That(outcomes[^1].FailureKind).IsEqualTo("Policy");
+        await Assert.That(outcomes[^1].FailurePath).IsEqualTo("Ledger.AddEntry");
+        await Assert.That(outcomes[^1].FailureGuard).IsEqualTo("none entries where code is codeText");
+        await Assert.That(outcomes[^1].Message).IsEqualTo("'AddEntry' blocked by guard 'none entries where code is codeText'.");
+    }
+
+    [Test]
+    public async Task ReadDto_OmitsNonPublicProperty_AndPreservesPublicOrdering() {
+        var domain = ParseDomain("""
+            domain Shop
+            public entity Order key(Id) {
+              Id: Text unique prefixed("ord_")
+              Label: Text default("")
+            }
+            """);
+        var analysis = TestCatalogs.Analyze(domain);
+        var order = domain.Types.OfType<Entity>().Single(entity => entity.Name == "Order");
+        var money = new Poly.DomainModeling.Ontology.ValueType("Money", [
+            new Property("Amount", new DomainTypeReference("Number"), []),
+        ], []);
+        var withPrice = order with {
+            Id = order.Id,
+            Properties = [.. order.Properties, new Property("Price", new DomainTypeReference("Money"), [])],
+        };
+        var modified = domain with {
+            Id = domain.Id,
+            Types = [.. domain.Types.Select(type => ReferenceEquals(type, order) ? withPrice : type), money],
+        };
+        RuntimeAnalysisCache.Bind(modified, RuntimeAnalysisCache.Session(domain), analysis);
+        var storage = analysis.GetMetadata<Poly.Extensions.Storage.StorageMappingMetadata>(domain)!.Storage;
+        var behavior = BehaviorMetadata.From(domain, analysis);
+        var aggregate = analysis.GetMetadata<OwnershipAggregateMetadata>(domain)!.Aggregate;
+        var generator = new MinimalApiGenerator(modified, analysis, storage, behavior, aggregate);
+        var unit = generator.GenerateCompilationUnit("TDbCtx");
+        var dto = unit.FindType("OrderReadDto");
+        await Assert.That(dto).IsNotNull();
+        await Assert.That(dto!.FindProperty("Price")).IsNull();
+        var names = dto.Properties!.Select(property => property.Name).ToList();
+        await Assert.That(string.Join(",", names)).IsEqualTo("Id,Label");
+        var program = unit.Render();
+        await Assert.That(program).Contains("new OrderReadDto(__row.Id, __row.Label)");
+        await Assert.That(program).DoesNotContain("__row.Price");
+    }
+
+    [Test]
+    public async Task ReadDto_IncludesCurrentStageOnParentsAndChildren_AndProjectsDetailAndList() {
+        var domain = ParseDomain("""
+            domain Workflow
+            public entity Note {
+              Body: Text
+              Draft: stage { }
+              Published: stage { }
+            }
+            public entity Ticket key(Id) {
+              Id: Text unique
+              Title: Text
+              notes: many Note
+              Open: stage { Close: action { transition to Done } }
+              Done: stage { }
+            }
+            """);
+        var unit = IrUnit(domain);
+        var ticketDto = unit.FindType("TicketReadDto");
+        var noteDto = unit.FindType("NoteReadDto");
+        await Assert.That(ticketDto).IsNotNull();
+        await Assert.That(noteDto).IsNotNull();
+        await Assert.That(string.Join(",", ticketDto!.Properties!.Select(p => p.Name)))
+            .IsEqualTo("Id,Title,Notes,CurrentStage");
+        await Assert.That(string.Join(",", noteDto!.Properties!.Select(p => p.Name)))
+            .IsEqualTo("Body,CurrentStage");
+        var stageType = ticketDto.FindProperty("CurrentStage")!.MemberType;
+        await Assert.That(stageType is TypeReference).IsTrue();
+        await Assert.That(((TypeReference)stageType).TypeName).IsEqualTo("TicketStage");
+
+        var program = unit.Render();
+        var detail = MethodSource(program, "app.MapGet(\"/api/tickets/{id}\"", "\n\n");
+        var list = MethodSource(program, "app.MapGet(\"/api/tickets\"", "\n\n");
+        foreach (var handler in new[] { detail, list }) {
+            await Assert.That(handler).Contains("new TicketReadDto(");
+            await Assert.That(handler).Contains("__row.CurrentStage");
+            await Assert.That(handler).Contains("new NoteReadDto(__e");
+            await Assert.That(handler).Contains(".CurrentStage");
+        }
+    }
+
+    [Test]
+    public async Task DbContext_BumpVersionsUsesCachedVersionProperty() {
+        var compiled = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
+            .Compile("domain Bump\nItem: entity { Name: Text unique }", CompileMode.Db, DbmsPack.Sqlite);
+        await Assert.That(compiled.Success).IsTrue().Because(compiled.Errors is null ? "" : string.Join("; ", compiled.Errors));
+        var context = compiled.Files!.Single(f => f.FileName == "BumpDbContext.cs").Source;
+        var bump = MethodSource(context, "private void BumpVersions()", "\n    }\n");
+        await Assert.That(bump).Contains("entry.Property(versionProperty).CurrentValue");
+        await Assert.That(bump).DoesNotContain("entry.Property(\"Version\")");
+    }
+
+    private static string MethodSource(string source, string signature, string nextSignature) {
+        var start = source.IndexOf(signature, StringComparison.Ordinal);
+        if (start < 0)
+            throw new InvalidOperationException($"Could not locate {signature}.");
+        var end = source.IndexOf(nextSignature, start, StringComparison.Ordinal);
+        if (end < 0)
+            end = source.Length;
+        return source[start..end];
+    }
+}

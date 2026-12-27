@@ -79,15 +79,6 @@ public sealed record TryGetStringResult(bool Ok, string? Value);
 public sealed record TryGetIntResult(bool Ok, int Value);
 public sealed record TryGetBoolResult(bool Ok, bool Value);
 
-/// <summary>One storage port instance on a side.</summary>
-public interface ISupportPortSide {
-    SupportOutcome<bool> Exists(string entity, string property, string value);
-    SupportOutcome<bool> TryReserve(string entity, string property, string value);
-    SupportOutcome<bool> Release(string entity, string property, string value);
-    SupportOutcome<bool> Record(string entity, string property, string value);
-    SupportOutcome<int> TryReserveMany(string entity, string property, IReadOnlyList<string> values);
-}
-
 /// <summary>An IActionScoped test entity on a side.</summary>
 public interface IScopedHandle {
     SupportOutcome<string> Name { get; }
@@ -110,7 +101,6 @@ public interface ISupportSide {
     string Name { get; }
     SupportOutcome<string> Canonical(object?[] parts);
     SupportOutcome<string> Canonical(string entity, string property, string value);
-    ISupportPortSide NewPort();
     SupportOutcome<string> EnumMemberName(string typeName, string member);
     SupportOutcome<string> EnumMembers(string typeName);
 
@@ -335,35 +325,6 @@ public static class SupportSides {
             var method = Get("KeyCodec").GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Single(static candidate => candidate.Name == "Canonical" && candidate.GetParameters().Length == 3);
             return Capture(() => (string)method.Invoke(null, [entity, property, value])!);
-        }
-
-        public ISupportPortSide NewPort() => new PrintedPort(Get("InMemoryStoragePort"));
-
-        private sealed class PrintedPort(Type portType) : ISupportPortSide {
-            private readonly object _port = Activator.CreateInstance(portType)!;
-
-            private SupportOutcome<bool> Call(string name, string entity, string property, string value) {
-                var method = portType.GetMethod(name, BindingFlags.Public | BindingFlags.Instance)!;
-                return Capture(() => {
-                    var result = method.Invoke(_port, [entity, property, value]);
-                    return result is bool flag ? flag : true;
-                });
-            }
-
-            public SupportOutcome<bool> Exists(string entity, string property, string value) => Call("Exists", entity, property, value);
-            public SupportOutcome<bool> TryReserve(string entity, string property, string value) => Call("TrackKey", entity, property, value);
-            public SupportOutcome<bool> Release(string entity, string property, string value) => Call("UntrackKey", entity, property, value);
-            public SupportOutcome<bool> Record(string entity, string property, string value) => Call("TrackKey", entity, property, value);
-
-            public SupportOutcome<int> TryReserveMany(string entity, string property, IReadOnlyList<string> values) =>
-                Capture(() => {
-                    var method = portType.GetMethod("TrackKey", BindingFlags.Public | BindingFlags.Instance)!;
-                    var wins = 0;
-                    foreach (var value in values)
-                        if (method.Invoke(_port, [entity, property, value]) is true)
-                            wins++;
-                    return wins;
-                });
         }
 
         public SupportOutcome<string> EnumMemberName(string typeName, string member) {
@@ -746,14 +707,11 @@ public static class SupportSides {
         private readonly VmStaticScope _scope = new();
         private int _nextEntity;
         private int _nextToken;
-        private int _nextPort;
         private int _nextFailure;
         private readonly Dictionary<string, int> _nextResult = new(StringComparer.Ordinal);
 
         public VmSide() {
             var fields = new List<FieldDefinitionNode>();
-            for (var i = 0; i < 8; i++)
-                fields.Add(new FieldDefinitionNode("Port" + i, N("InMemoryStoragePort"), IsStatic: true));
             for (var i = 0; i < 128; i++)
                 fields.Add(new FieldDefinitionNode("Failure" + i, N("DomainFailure"), IsStatic: true));
             for (var i = 0; i < 8; i++) {
@@ -788,7 +746,6 @@ public static class SupportSides {
 
         private static Node EntityField(int slot) => StateMember("Entity" + slot);
         private static Node TokenField(int slot) => StateMember("Token" + slot);
-        private static Node PortField(int slot) => StateMember("Port" + slot);
         private static Node FailureField(int slot) => StateMember("Failure" + slot);
         private static string ResultFieldName(string kind, int slot) => "Result" + kind + slot;
         private static Node ResultField(string kind, int slot) => StateMember(ResultFieldName(kind, slot));
@@ -812,38 +769,6 @@ public static class SupportSides {
             }
             nodes.Add(parts);
             return new Block(nodes, [parts]);
-        }
-
-        public ISupportPortSide NewPort() {
-            var slot = _nextPort++;
-            var ok = Exec(Set(PortField(slot), CtorCall("InMemoryStoragePort")));
-            if (ok.Threw)
-                throw new InvalidOperationException($"{ok.ExceptionType}: {ok.Message}");
-            return new VmPort(this, slot);
-        }
-
-        private sealed class VmPort(VmSide side, int slot) : ISupportPortSide {
-            private SupportOutcome<bool> Call(string name, string entity, string property, string value) =>
-                side.Eval<bool>(new Invoke(new Member(PortField(slot), name),
-                    new Constant(entity), new Constant(property), new Constant(value)));
-
-            public SupportOutcome<bool> Exists(string entity, string property, string value) => Call("Exists", entity, property, value);
-            public SupportOutcome<bool> TryReserve(string entity, string property, string value) => Call("TrackKey", entity, property, value);
-            public SupportOutcome<bool> Release(string entity, string property, string value) => Call("UntrackKey", entity, property, value);
-            public SupportOutcome<bool> Record(string entity, string property, string value) => Call("TrackKey", entity, property, value);
-
-            public SupportOutcome<int> TryReserveMany(string entity, string property, IReadOnlyList<string> values) {
-                var wins = new Variable("wins");
-                var nodes = new List<Node> { Set(wins, new Constant(0)) };
-                foreach (var value in values) {
-                    nodes.Add(new IfStatement(
-                        new Invoke(new Member(PortField(slot), "TrackKey"),
-                            new Constant(entity), new Constant(property), new Constant(value)),
-                        Set(wins, new Add(wins, new Constant(1)))));
-                }
-                nodes.Add(wins);
-                return side.Eval<int>(new Block(nodes, [wins]));
-            }
         }
 
         public SupportOutcome<string> EnumMemberName(string typeName, string member) =>

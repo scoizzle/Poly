@@ -84,7 +84,6 @@ internal class Lead
             return DomainResult<Lead>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Lead'.", "Lead.Email"));
         }
         var __created = new Lead(__name, __email, __company, account);
-        db.TrackKey("Crm.Lead", "Email", __email);
         return DomainResult<Lead>.Success(__created);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Crm.Lead", "Email", email);

@@ -49,6 +49,14 @@ public interface IConstraintCompiler {
     /// <summary>True when <see cref="Compile"/> should run for this constraint.</summary>
     bool Applies(Constraint constraint);
 
+    /// <summary>
+    /// True when <see cref="Compile"/> contributes module AST or parameters. False is an
+    /// intentional no-op for a constraint the module enforces outside its bodies (for example
+    /// a minted unique identity whose existence guard is not emitted); core still calls
+    /// <see cref="AssignObligations"/> so assign-time obligations are installed.
+    /// </summary>
+    bool NeedsContribution(ConstraintCompileRequest request) => true;
+
     ConstraintContribution Compile(ConstraintCompileRequest request);
 
     /// <summary>

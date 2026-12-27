@@ -1,5 +1,6 @@
 using Poly.DomainModeling.Analysis;
 using Poly.DomainModeling.Ontology;
+using Poly.DomainModeling.Ontology.Contract;
 
 using AccessModifier = Poly.Introspection.AccessModifier;
 using Syntactic = Poly.AbstractSyntax.Nodes;
@@ -16,22 +17,30 @@ public sealed partial class DomainModuleLowering {
     internal static TypeDefinitionNode BuildValueTypeTypeDef(
         ValueType valueType, Domain domain, INodeMetadataProvider metadata, AccessModifier access) {
         var props = new List<PropertyDefinitionNode>();
-        foreach (var prop in valueType.Properties) {
+        var members = ContractValueShape.Members(valueType, name => TryResolveEnumType(domain, metadata, name, out _));
+        foreach (var member in members) {
+            var prop = valueType.Properties.First(candidate =>
+                string.Equals(candidate.Name, member.DomainName, StringComparison.Ordinal));
             var propRef = MapDomainTypeRef(prop.Type, domain, metadata);
             // A value member is required unless it is marked optional, and the DSL marks none
             // optional. An enum is a CLR value type with no way to carry absence, so the printed
             // record declares it nullable and the action-boundary guard enforces requiredness,
-            // the way Create's nullable slot parameter does.
-            if (TryResolveEnumType(domain, metadata, prop.Type.TypeName, out _))
+            // the way Create's nullable slot parameter does. The shape (member name, enum
+            // nullability) comes from the shared contract shape so workspace Contracts and local
+            // scaffolding cannot drift.
+            if (member.IsEnum)
                 propRef = new OptionalTypeReference(propRef);
             props.Add(new PropertyDefinitionNode(
-                prop.Name, propRef,
+                member.DomainName, propRef,
                 Getter: new PropertyGetterDefinitionNode(),
-                Initializer: new Syntactic.PropertyInitializerDefinitionNode(
-                    IsNonNullableReferenceScalar(propRef, prop, domain, metadata)
-                        ? new Syntactic.NullForgiving(new Syntactic.Default())
-                        : null)
-            ));
+                // An empty initializer node requests the `init` accessor without a `= ...` value.
+                Initializer: new Syntactic.PropertyInitializerDefinitionNode())
+            {
+                // #1563: a value member is required rather than `= default!`, so an omission is a
+                // compile-time error and a reflection/default-constructed record still carries null
+                // for the action-boundary guard to refuse (never a silent 0 / "" value).
+                IsRequired = !prop.Constraints.OfType<OptionalConstraint>().Any(),
+            });
         }
         return new TypeDefinitionNode(
             valueType.Name,

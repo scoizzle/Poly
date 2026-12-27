@@ -334,18 +334,17 @@ public sealed class WorkspaceCodegenWave5Tests {
                     if (quotaParams.Contains("used") || quotaParams.Contains("seeded"))
                         return "QuotaMeter.Create still accepts used/seeded: " + string.Join(",", quotaParams);
 
-                    var port = new InMemoryStoragePort();
                     var tenant = Must(Tenant.Create(id: "ten_a"));
                     var other = Must(Tenant.Create(id: "ten_b"));
                     var principal = Must(Principal.Create(id: "prin_1", kind: PrincipalKind.Human, role: Role.Owner, tenant: tenant));
 
                     // #1596: cross-tenant authorization cannot be forged; the action's denial is the only path.
-                    var denied = Must(principal.Authorize(AuthorizationAction.Apply, other, port));
+                    var denied = Must(principal.Authorize(AuthorizationAction.Apply, other));
                     if (denied.Allowed || denied.Reason != DenyReason.TenantMismatch)
                         return $"cross-tenant decision was allowed={denied.Allowed} reason={denied.Reason}";
                     if (principal.Decisions.Count != 1)
                         return "Anchor decision count mismatch";
-                    var allowed = Must(principal.Authorize(AuthorizationAction.List, tenant, port));
+                    var allowed = Must(principal.Authorize(AuthorizationAction.List, tenant));
                     if (!allowed.Allowed || allowed.Reason != DenyReason.None)
                         return "same-tenant decision was not allowed";
 
@@ -354,19 +353,19 @@ public sealed class WorkspaceCodegenWave5Tests {
                     var end = new DateTime(2026, 1, 11, 0, 0, 0, DateTimeKind.Utc);
                     var unordered = InvokeInternalCreate(typeof(QuotaMeter),
                         ("meter", Meter.Documents), ("limit", 10L), ("periodStart", end), ("periodEnd", start),
-                        ("tenant", tenant), ("db", port));
+                        ("tenant", tenant));
                     if (unordered.Success || unordered.Kind != "Policy" || unordered.Guard != "PeriodOrdered")
                         return $"unordered QuotaMeter was not refused by PeriodOrdered: {unordered.Kind}/{unordered.Guard}";
-                    var opened = Must(tenant.OpenQuotaMeter(Meter.Documents, 10L, start, end, port));
+                    var opened = Must(tenant.OpenQuotaMeter(Meter.Documents, 10L, start, end));
                     if (opened.Used != 0L || opened.Seeded)
                         return $"action-created QuotaMeter had forged state used={opened.Used} seeded={opened.Seeded}";
 
                     // #1596: PolyRun is minted only through RunStore.Mint, which enforces capacity and attests.
                     var store = Must(RunStore.Create(id: "rs1", capacity: 1L));
-                    var first = Must(store.Mint("p1", port));
+                    var first = Must(store.Mint("p1"));
                     if (!first.Attested || store.Runs.Count != 1)
                         return "Mint did not attest the first run";
-                    var second = store.Mint("p2", port);
+                    var second = store.Mint("p2");
                     if (second.IsSuccess || store.Runs.Count != 1)
                         return "Mint bypassed the run capacity guard";
 
@@ -771,4 +770,196 @@ public sealed class WorkspaceCodegenWave5Tests {
         await Assert.That(runtime).DoesNotContain("internal enum FrameState");
         await Assert.That(runtime).DoesNotContain("sealed public bool IsSuccess");
     }
+
+    [Test]
+    public async Task ContractValueRecords_AreReadonlyStructs_JsonAndEqualitySafe_WithCamelCaseEventParameters() {
+        const string authoring = """
+            domain Authoring
+
+            public enum Priority { Low, High }
+
+            public value ProposalAcceptedPayload {
+              DocumentId: Text
+              BaseRevision: Number
+              Priority: Priority
+            }
+
+            public entity Proposal key(Id) {
+              Id: Text
+              Open: stage {
+                public action Accept (request: ProposalAcceptedPayload) { transition to Accepted }
+              }
+              Accepted: stage { }
+            }
+
+            ProposalAccepted: event ProposalAcceptedPayload on Proposal.Accepted
+            """;
+        const string realtime = """
+            domain Realtime
+            uses authoring
+
+            Feed: entity key(Id) {
+              Id: Text
+              OnProposalAccepted: action (request: ProposalAcceptedPayload) { }
+            }
+
+            Observe: bind Authoring ProposalAccepted to OnProposalAccepted request
+            """;
+        var compiled = Compile(("authoring.poly", authoring), ("realtime.poly", realtime));
+        var plan = WorkspaceCSharpGenerator.Plan(compiled.Documents);
+        var contract = plan.Files.Single(file => file.RelativePath == "Contracts/Authoring.cs").Text;
+        await Assert.That(contract).Contains("public readonly record struct ProposalAcceptedPayload");
+        await Assert.That(contract).Contains("public readonly record struct ProposalRef");
+        await Assert.That(contract).Contains("public required string DocumentId { get; init; }");
+        await Assert.That(contract).Contains("public required long BaseRevision { get; init; }");
+        await Assert.That(contract).Contains("public required Priority? Priority { get; init; }");
+        await Assert.That(contract).DoesNotContain("sealed record");
+        await Assert.That(contract).DoesNotContain("default!");
+        var types = FileOf(compiled, "Authoring", "Poly.Types.cs");
+        await Assert.That(types).Contains("Handle(string aggregateId, long version, string documentId, long baseRevision, Priority? priority)");
+
+        const string probe = """
+            using System;
+            using System.Text.Json;
+            using Poly.Generated.Authoring;
+
+            namespace Wave5Probe;
+            public static class Probe
+            {
+                public static string Run()
+                {
+                    if (!typeof(ProposalAcceptedPayload).IsValueType)
+                        return "contract payload is not a value type";
+                    if (!typeof(ProposalRef).IsValueType)
+                        return "entity reference is not a value type";
+                    var payload = new ProposalAcceptedPayload
+                    {
+                        DocumentId = "doc_1",
+                        BaseRevision = 2L,
+                        Priority = Priority.High,
+                    };
+                    var same = new ProposalAcceptedPayload
+                    {
+                        DocumentId = "doc_1",
+                        BaseRevision = 2L,
+                        Priority = Priority.High,
+                    };
+                    if (payload != same || payload.GetHashCode() != same.GetHashCode())
+                        return "value equality/hash did not hold";
+                    var json = JsonSerializer.Serialize(payload);
+                    var back = JsonSerializer.Deserialize<ProposalAcceptedPayload>(json);
+                    if (back != payload || back.DocumentId != "doc_1" || back.BaseRevision != 2L || back.Priority != Priority.High)
+                        return "JSON round trip lost fields: " + json;
+                    ProposalAcceptedPayload? nullable = JsonSerializer.Deserialize<ProposalAcceptedPayload?>("null");
+                    if (nullable is not null)
+                        return "nullable struct did not deserialize null";
+                    var reference = new ProposalRef { Id = "doc_1" };
+                    var referenceBack = JsonSerializer.Deserialize<ProposalRef>(JsonSerializer.Serialize(reference));
+                    if (referenceBack != reference || referenceBack.Id != "doc_1")
+                        return "entity reference JSON round trip failed";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+    }
+
+    [Test]
+    public async Task CollectionViews_AreLazilyCachedReadOnlyViews_NotEagerOrMutable() {
+        const string source = """
+            domain Pages
+            uses persistence
+
+            Page: entity key(Id) {
+              Id: Text unique
+              entries: many Entry
+              Add: action (body: Text) -> Entry {
+                create in entries { Body: body }
+              }
+            }
+
+            Entry: entity key(Id) {
+              Id: Text unique prefixed("en_")
+              Body: Text
+              page: Page
+            }
+            """;
+        var compiled = Compile(("pages.poly", source));
+        var page = FileOf(compiled, "Pages", "Page.cs");
+        await Assert.That(page).Contains("private IReadOnlyList<Entry>? _entriesView;");
+        await Assert.That(page).Contains("get => this._entriesView ?? (this._entriesView = this._entries.AsReadOnly());");
+        await Assert.That(page.Split("AsReadOnly").Length - 1).IsEqualTo(1);
+        await Assert.That(page).DoesNotContain("private readonly IReadOnlyList<Entry> _entriesView;");
+
+        const string probe = """
+            using System;
+            using System.Collections;
+            using System.Collections.Generic;
+            using System.Reflection;
+            using Pages;
+            using Poly.Runtime;
+
+            namespace Wave5Probe;
+            public static class Probe
+            {
+                private sealed class ProbePort : IStoragePort
+                {
+                    public bool Exists(string entity, string property, string value) => false;
+                }
+
+                private static T Must<T>(DomainResult<T> result) =>
+                    result.IsSuccess ? result.Value : throw new Exception(result.ErrorMessage);
+
+                public static string Run()
+                {
+                    IStoragePort port = new ProbePort();
+                    var page = Must(Page.Create(id: "pg_1", db: port));
+                    var viewField = typeof(Page).GetField("_entriesView", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                    if (viewField.GetValue(page) is not null)
+                        return "view wrapper was allocated in the constructor";
+                    var property = typeof(Page).GetProperty("Entries")!;
+                    var first = property.GetValue(page)!;
+                    var second = property.GetValue(page)!;
+                    if (!ReferenceEquals(first, second))
+                        return "view wrapper was not cached";
+                    if (viewField.GetValue(page) is null)
+                        return "view wrapper was not stored";
+                    if (first is List<Entry>)
+                        return "mutable list is exposed as the view";
+                    if (first is IList<Entry> genericList)
+                    {
+                        try
+                        {
+                            genericList.Add(null!);
+                            return "generic list adapter allowed mutation";
+                        }
+                        catch (NotSupportedException)
+                        {
+                        }
+                    }
+                    if (first is IList nonGenericList)
+                    {
+                        try
+                        {
+                            nonGenericList.Add(null!);
+                            return "list adapter allowed mutation";
+                        }
+                        catch (NotSupportedException)
+                        {
+                        }
+                    }
+                    var created = page.Add("y");
+                    if (!created.IsSuccess)
+                        return "Add failed: " + created.ErrorMessage;
+                    if (property.GetValue(page) is not IReadOnlyList<Entry> entries || entries.Count != 1)
+                        return "collection did not track attached entries";
+                    return "ok";
+                }
+            }
+            """;
+        var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
+        await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
+    }
+
 }

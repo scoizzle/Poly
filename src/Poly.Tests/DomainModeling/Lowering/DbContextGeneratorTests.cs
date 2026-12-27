@@ -740,7 +740,7 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).Contains("""b.Property<long>("Version").IsConcurrencyToken().HasDefaultValue(0L);""");
         await Assert.That(rendered).Contains("private void BumpVersions()");
         await Assert.That(rendered).Contains("private IProperty? VersionProperty(IEntityType entityType)");
-        await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue""");
+        await Assert.That(rendered).Contains("""entry.Property(versionProperty).CurrentValue""");
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
     }
 
@@ -763,7 +763,7 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).Contains("this.BumpVersions();");
         await Assert.That(rendered).Contains("private readonly Dictionary<IEntityType, IProperty?> _versionProperties");
         await Assert.That(rendered).Contains("this._versionProperties.ContainsKey(entityType)");
-        await Assert.That(rendered).Contains("""entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;""");
+        await Assert.That(rendered).Contains("""entry.Property(versionProperty).CurrentValue = (long)entry.Property(versionProperty).OriginalValue! + 1L;""");
         await Assert.That(rendered.Split("OriginalValue! + 1L", StringSplitOptions.None).Length - 1).IsEqualTo(1);
         await Assert.That(rendered).Contains("this.ChangeTracker.DetectChanges();");
         await Assert.That(rendered).DoesNotContain("ActionScope");
@@ -840,7 +840,7 @@ public class DbContextGeneratorTests {
         var rendered = new CSharpWriter().Write(GenerationAssertions.DbContextIr(domain));
 
         await Assert.That(rendered).Contains("""b.Property<long>("PolyVersion").IsConcurrencyToken().HasDefaultValue(0L);""");
-        await Assert.That(rendered).Contains("""entry.Property("PolyVersion").CurrentValue""");
+        await Assert.That(rendered).Contains("""entry.Property(versionProperty).CurrentValue""");
         await Assert.That(rendered).Contains("b.Property(x => x.Version)");
         await Assert.That(rendered).DoesNotContain("""b.Property<long>("Version")""");
     }
@@ -898,6 +898,46 @@ public class DbContextGeneratorTests {
         await Assert.That(rendered).DoesNotContain("OnConfiguring");
         await Assert.That(rendered).DoesNotContain("QuerySplittingBehavior");
         await Assert.That(rendered).DoesNotContain("AutoInclude");
+    }
+
+    /// <summary>Adopted EF rules: no lazy loading, no global AutoInclude, no startup Database.Migrate, private EF ctor,
+    /// private setters and IReadOnlyList collection projections with lazily allocated read-only views.</summary>
+    [Test]
+    public async Task AdoptedEfRules_NoLazyLoadingAutoIncludeOrStartupMigrate_AndEncapsulatedCollections() {
+        const string poly = """
+            domain Rules
+            uses sqlite
+            uses http
+            Parent: entity key(Id) {
+              Id: Text unique
+              children: many Child
+              Add: action (name: Text) -> Child { create in children { Name: name } }
+            }
+            Child: entity key(Id) {
+              Id: Text unique prefixed("chi_")
+              Name: Text
+              parent: Parent
+            }
+            """;
+        var compiled = new Poly.Compilation.PolyCompiler(ProductCatalog.Catalog,
+            new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed)).Compile(poly, "Rules.poly");
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var files = compiled.Files.ToDictionary(file => file.FileName, file => file.Source, StringComparer.Ordinal);
+        var dbContext = files["RulesDbContext.cs"];
+        await Assert.That(dbContext).DoesNotContain("AutoInclude");
+        await Assert.That(dbContext).DoesNotContain("OnConfiguring");
+        await Assert.That(dbContext).DoesNotContain("UseLazyLoadingProxies");
+        await Assert.That(dbContext).DoesNotContain("Database.Migrate");
+        await Assert.That(dbContext).DoesNotContain("EnsureCreated");
+        await Assert.That(files["Program.cs"]).DoesNotContain("Database.Migrate");
+        var parent = files["Parent.cs"];
+        await Assert.That(parent).Contains("IReadOnlyList<Child>");
+        await Assert.That(parent).Contains("IReadOnlyList<Child>? _childrenView;");
+        await Assert.That(parent).Contains("this._childrenView ?? (this._childrenView = this._children.AsReadOnly())");
+        await Assert.That(parent).DoesNotContain("this._children.AsReadOnly();\n        this._childrenView");
+        await Assert.That(parent).Contains("private Parent(");
+        await Assert.That(parent).DoesNotContain("public set;");
     }
 
     private static IEnumerable<Node> Descendants(Node node) {

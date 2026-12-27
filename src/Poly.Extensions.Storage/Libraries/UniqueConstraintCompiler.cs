@@ -35,6 +35,12 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
     public bool Applies(Constraint constraint) => constraint is UniqueConstraint;
 
+    bool IConstraintCompiler.NeedsContribution(ConstraintCompileRequest request) {
+        ArgumentNullException.ThrowIfNull(request);
+        _ = request.RequireStorage();
+        return !IsPolyMinted(request.Property);
+    }
+
     public ConstraintContribution Compile(ConstraintCompileRequest request) {
         ArgumentNullException.ThrowIfNull(request);
         var storage = request.RequireStorage();
@@ -87,27 +93,27 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
             new Block([
                 FailureCalls.Return(failureType, FailureKind.Unique, new Constant(Violation(request.Entity.Name, propertyName)), $"{request.Entity.Name}.{propertyName}")
             ]));
-        Node record = PortCall(
-            db, "TrackKey", new Constant(entityName), new Constant(propertyName), portValue);
-        // An absent optional value is not a key: it is neither checked nor recorded, so any number
-        // of instances may omit it and no null is ever stored as a key (#611, #634). A Required or
-        // Defaulted slot's value cannot be null here; its own check has already refused a missing one.
+        // An absent optional value is not a key: it is not checked, so any number of instances may
+        // omit it and no null is ever probed (#611, #634). A Required or Defaulted slot's value
+        // cannot be null here; its own check has already refused a missing one.
         if (guard is not null
             && created is not null
             && slotKind == CreateSlotKind.Optional) {
             var present = new NotEqual(value, new Constant(null));
             guard = new IfStatement(present, new Block([guard]));
-            record = new IfStatement(present, new Block([record]));
         }
 
+        // The port parameter is implied only when the guard actually probes it; a minted
+        // identity emits no guard and no ExistsWith method, so threading db would leave an
+        // unused parameter on Create and every caller.
         return new ConstraintContribution(
             LibraryId,
             request.Entity.Name,
             new ConstraintAnchor.Create(),
             guard is null ? [] : [guard],
-            [record],
-            [new ImpliedParameter("db", portType, ThreadToCallers: true)],
-            minted ? null : [exists]);
+            [],
+            guard is null ? [] : [new ImpliedParameter("db", portType, ThreadToCallers: true)],
+            guard is null ? null : [exists]);
     }
 
     private static string Qualify(string? domainName, string entityName) =>
@@ -354,8 +360,6 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
 
         private List<Node> Obligation(AssignMatch match, List<Node> variables) {
             var value = match.Value;
-            var previous = new Variable($"uniquePrevious{variables.Count}");
-            variables.Add(previous);
             var self = new Member(new ThisReference(), match.Property);
             return [
                 new IfStatement(
@@ -369,16 +373,7 @@ public sealed class UniqueConstraintCompiler : IConstraintCompiler {
                                     new Block([FailureReturn(match.Failure, match.Property)]))
                             ]))
                     ])),
-                new Assignment(previous, self),
-                match.Assignment with { Destination = match.Assignment.Destination, Value = value },
-                new IfStatement(
-                    new Poly.AbstractSyntax.Nodes.And(
-                        new NotEqual(previous, new Constant(null)),
-                        new Poly.AbstractSyntax.Nodes.Not(ObjectEquals(previous, value))),
-                    new Block([PortCall("UntrackKey", previous)])),
-                new IfStatement(
-                    new NotEqual(value, new Constant(null)),
-                    new Block([PortCall("TrackKey", value)]))
+                match.Assignment with { Destination = match.Assignment.Destination, Value = value }
             ];
 
             Invoke PortCall(string name, Node argument) =>

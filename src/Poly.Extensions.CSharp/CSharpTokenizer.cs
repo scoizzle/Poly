@@ -738,6 +738,7 @@ public sealed class CSharpTokenizer : BufferedTokenReader<CSharpToken, CSharpTok
             "sealed" => CSharpTokenKind.KwSealed,
             "out" => CSharpTokenKind.KwOut,
             "struct" => CSharpTokenKind.KwStruct,
+            "required" => CSharpTokenKind.KwRequired,
             "await" => CSharpTokenKind.KwAwait,
             "new" => CSharpTokenKind.KwNew,
             "this" => CSharpTokenKind.KwThis,

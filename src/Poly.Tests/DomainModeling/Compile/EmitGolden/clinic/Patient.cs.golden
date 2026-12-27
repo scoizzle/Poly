@@ -10,22 +10,20 @@ namespace Clinic;
 internal class Patient
 {
     private readonly List<Visit> _visits;
-    private readonly IReadOnlyList<Visit> _visitsView;
+    private IReadOnlyList<Visit>? _visitsView;
     private Patient()
     {
         this._visits = new List<Visit>();
-        this._visitsView = this._visits.AsReadOnly();
     }
     private Patient(string name)
     {
         this._visits = new List<Visit>();
         this.Name = name;
-        this._visitsView = this._visits.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public IReadOnlyList<Visit> Visits
     {
-        get => this._visitsView;
+        get => this._visitsView ?? (this._visitsView = this._visits.AsReadOnly());
     }
     internal DomainResult AttachVisits(Visit child)
     {

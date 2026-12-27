@@ -16,11 +16,10 @@ internal enum HallStage
 internal class Hall
 {
     private readonly List<Section> _sections;
-    private readonly IReadOnlyList<Section> _sectionsView;
+    private IReadOnlyList<Section>? _sectionsView;
     private Hall()
     {
         this._sections = new List<Section>();
-        this._sectionsView = this._sections.AsReadOnly();
     }
     private Hall(string name, long capacity, decimal dayRate, bool occupied, bool offline, long busySections, Hotel.Property property)
     {
@@ -33,7 +32,6 @@ internal class Hall
         this.BusySections = busySections;
         this.Property = property;
         this.CurrentStage = HallStage.InService;
-        this._sectionsView = this._sections.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public long Capacity { get; private set; }
@@ -44,7 +42,7 @@ internal class Hall
     public Hotel.Property Property { get; private set; } = null!;
     public IReadOnlyList<Section> Sections
     {
-        get => this._sectionsView;
+        get => this._sectionsView ?? (this._sectionsView = this._sections.AsReadOnly());
     }
     public HallStage CurrentStage { get; private set; }
     internal void AttachProperty(Hotel.Property child)

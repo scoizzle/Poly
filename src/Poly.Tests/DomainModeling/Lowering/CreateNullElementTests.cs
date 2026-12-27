@@ -53,7 +53,7 @@ public class CreateNullElementTests {
 
         var created = ExportedCSharp.CreateEntity(shipment,
             ("weightKg", 5L), ("reference", "SHIP-6"),
-            ("db", PrintedSupport.New(assembly, "InMemoryStoragePort")));
+            ("db", PrintedSupport.NewPort(assembly)));
         var legs = (System.Collections.IList)shipment.GetProperty("Legs", PrintedMembers.Any)!.GetValue(created)!;
         await Assert.That(legs.Count).IsEqualTo(0);
     }

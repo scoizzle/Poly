@@ -147,11 +147,12 @@ public class UnlinkedComparisonAgreeTests {
         await AssertBothFalse();
 
         // Both linked: value hops compare real values. The folded `> Age` form
-        // resolves its right side on the path, so it compares a value to itself.
+        // resolves its unqualified right side in the caller scope (Customer.Age,
+        // 20), because the caller declares Age.
         WireMentor();
         await AssertPolicy("YoungerThanMentor", expected: true);   // 20 < 30
         await AssertPolicy("MentorPositive", expected: true);      // 30 > 0
-        await AssertPolicy("MentorOlder", expected: false);        // 30 > 30
+        await AssertPolicy("MentorOlder", expected: true);         // 30 > 20
 
         async Task AssertBothFalse() {
             await AssertPolicy("YoungerThanMentor", expected: false);

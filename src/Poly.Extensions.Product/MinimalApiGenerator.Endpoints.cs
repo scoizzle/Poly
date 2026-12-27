@@ -35,68 +35,32 @@ public sealed partial class MinimalApiGenerator {
             return;
         }
         var dbParam = new Parameter("db", new TypeReference(dbContextName));
-        var locals = new HashSet<string>(["db"], StringComparer.Ordinal);
-        var rowName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(entity.Name));
-
-        // app.MapGet("/api/books", async (dbContextName db) => await db.Books.ToListAsync())
-        // Each row's navigations load first (#594): a GET answers as the simulator's `get` does.
-        var rowLoads = NavigationLoads(store, rowName);
-        if (rowLoads.Count == 0) {
-            statements.Add(new Invoke(
-                new Member(new TypeReference(AppVar), "MapGet"),
-                new Constant(route),
-                new Lambda([dbParam],
-                    new Await(
-                        new Invoke(
-                            new Member(
-                                new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)),
-                                "ToListAsync"))))));
-        }
-        else {
-            var rowsName = FreshLocal(locals, DomainTypeMapping.ToCamelCase(Pluralizer.Pluralize(entity.Name)));
-            statements.Add(new Invoke(
-                new Member(new TypeReference(AppVar), "MapGet"),
-                new Constant(route),
-                new Lambda([dbParam], Stmts([
-                    Init(rowsName, new Await(
-                        new Invoke(new Member(new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)), "ToListAsync")))),
-                    new ForEachLoop(new Variable(rowName), new Variable(rowsName), Stmts(rowLoads)),
-                    new Return(new Variable(rowsName)),
-                ]))));
-        }
-
-        // app.MapGet("/api/books/{key}", async (keyType key, dbContextName db) =>
-        //     await db.Books.FindAsync(key) is Book book ? Results.Ok(book) : a 404 ProblemDetails)
-        // A natural key compares the unique property; FindAsync is the shadow key.
-        var keyParam = new Parameter(keyName, ClrTypeNode(keyType));
         var camelName = DomainTypeMapping.ToCamelCase(entity.Name);
-        if (rowLoads.Count == 0) {
-            statements.Add(new Invoke(
-                new Member(new TypeReference(AppVar), "MapGet"),
-                new Constant($"{route}/{{{keyName}}}"),
-                new Lambda([keyParam, dbParam],
-                    new Conditional(
-                        new TypeIs(
-                            LoadByRouteKey(Pluralizer.Pluralize(entity.Name), store, new Variable(keyName)),
-                            new NamedTypeReference(VisibleType(entity.Name))) {
-                            VariableName = camelName
-                        },
-                        new Invoke(new Member(new TypeReference("Results"), "Ok"),
-                            new Variable(camelName)),
-                        ProblemResponse(404, "Not Found")))));
-        }
-        else {
-            statements.Add(new Invoke(
-                new Member(new TypeReference(AppVar), "MapGet"),
-                new Constant($"{route}/{{{keyName}}}"),
-                new Lambda([keyParam, dbParam], Stmts([
-                    Init(rowName, LoadByRouteKey(Pluralizer.Pluralize(entity.Name), store, new Variable(keyName))),
-                    new IfStatement(new Equal(new Variable(rowName), new Constant(null!)),
-                        new Block(new Return(ProblemResponse(404, "Not Found")))),
-                    .. rowLoads,
-                    new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Variable(rowName))),
-                ]))));
-        }
+
+        // List: direct read DTO projection, no tracking and no navigation hydration.
+        statements.Add(new Invoke(
+            new Member(new TypeReference(AppVar), "MapGet"),
+            new Constant(route),
+            new Lambda([dbParam],
+                ReadDtoList(entity, new Member(new Variable("db"), Pluralizer.Pluralize(entity.Name))))));
+
+        // Detail: direct read DTO projection filtered by the route key (natural property or shadow key).
+        var keyParam = new Parameter(keyName, ClrTypeNode(keyType));
+        var detailRow = new Variable("__row");
+        var detailPredicate = RouteKeyPredicate(entity, store, key, detailRow, new Variable(keyName));
+        statements.Add(new Invoke(
+            new Member(new TypeReference(AppVar), "MapGet"),
+            new Constant($"{route}/{{{keyName}}}"),
+            new Lambda([keyParam, dbParam],
+                new Conditional(
+                    new TypeIs(
+                        ReadDtoFirstOrDefault(entity, new Member(new Variable("db"), Pluralizer.Pluralize(entity.Name)), detailPredicate),
+                        new NamedTypeReference(ReadDtoTypeName(entity))) {
+                        VariableName = camelName
+                    },
+                    new Invoke(new Member(new TypeReference("Results"), "Ok"),
+                        new Variable(camelName)),
+                    ProblemResponse(404, "Not Found")))));
 
         // POST endpoint for root entities (S3: proper Entity.Create + result handling)
         if (store.IsRoot && CreatesDirectly(_entities, entity, GetCreateSlots(entity), _storageLookup, _domain, _analysis)) {
@@ -104,21 +68,6 @@ public sealed partial class MinimalApiGenerator {
             var dtoParam = HasCreateDto(entity) ? new Parameter("dto", new TypeReference($"{entity.Name}Dto")) : null;
             AppendCreateCallStatements(statements, entity, dtoParam, dbParam, route, key);
         }
-    }
-
-    /// <summary>
-    /// The loads a GET runs for one row of <paramref name="store"/>: each collection, then each single link, one level.
-    /// That is the navigation state the simulator's <c>get</c> names, and the same one-hop floor an action route loads.
-    /// A navigation back to the row's owner is fixed up by EF and the host's <c>ReferenceHandler.IgnoreCycles</c> breaks
-    /// the cycle in the body, so one level is enough and no navigation loops.
-    /// </summary>
-    private static List<Node> NavigationLoads(StorageEntity store, string rowVariable) {
-        List<Node> loads = [];
-        foreach (var nav in store.CollectionNavigations)
-            loads.Add(LoadCollection(rowVariable, nav.PropertyName));
-        foreach (var nav in store.ReferenceNavigations)
-            loads.Add(LoadReference(rowVariable, nav.PropertyName));
-        return loads;
     }
 
     /// <summary>
@@ -311,6 +260,7 @@ public sealed partial class MinimalApiGenerator {
     /// <summary>Builds Syntax IR for child entity list/detail endpoints (matching string oracle).</summary>
     private void AppendChildEndpointStatements(List<Node> statements, Entity entity,
         Entity parentEntity, string relNameRaw, string? backRefRaw, string dbContextName) {
+        _ = backRefRaw;
         var childStore = GetStorageEntity(entity);
         var parentStore = GetStorageEntity(parentEntity);
         var relName = DomainTypeMapping.ToCamelCase(relNameRaw);
@@ -329,48 +279,43 @@ public sealed partial class MinimalApiGenerator {
         var childKeyP = new Parameter(childKeyParam, ClrTypeNode(childKeyType));
         var dbP = new Parameter("db", new TypeReference(dbContextName));
 
-        // List: Collection for many, Reference for to-one — use lambda param e, not parent
-        var eParam = new Parameter("e");
-        var entryCall = new Invoke(new Member(new TypeReference("db"), "Entry"), new Variable("parent"));
-        var loadMember = isCollection ? "Collection" : "Reference";
-        var collCall = new Invoke(
-            new Member(entryCall, loadMember),
-            new Lambda([eParam], new Member(eParam, pascalRel)));
+        var parentRow = new Variable("__parent");
+        var parentPredicate = RouteKeyPredicate(parentEntity, parentStore, parentRouteKey, parentRow, new Variable(parentKey));
+        Node ParentsWhere() => new Invoke(
+            new Member(new Member(new Variable("db"), pluralParent), "Where"),
+            new Lambda([new Parameter("__parent")], parentPredicate));
 
-        // Each child's own navigations load too (#594), one level, as the simulator's `get` shows them.
-        var childLocals = new HashSet<string>(["parent", "db", parentKey, childKeyParam, "e"], StringComparer.Ordinal);
-        var childRow = FreshLocal(childLocals, DomainTypeMapping.ToCamelCase(entity.Name));
-        var childLoads = NavigationLoads(childStore, childRow);
         var listBody = new List<Node> {
-            Init("parent",
-                LoadByRouteKey(pluralParent, parentStore, new Variable(parentKey))),
-            new IfStatement(new Equal(new Variable("parent"), new Constant(null!)),
-                new Block(new Return(
-                    ProblemResponse(404, "Not Found")))),
-            new Await(new Invoke(new Member(collCall, "LoadAsync"))),
+            new IfStatement(
+                new Poly.AbstractSyntax.Nodes.Not(ConfiguredAwait(new Invoke(
+                    new Member(new Member(new Variable("db"), pluralParent), "AnyAsync"),
+                    new Lambda([new Parameter("__parent")], parentPredicate)))),
+                new Block(new Return(ProblemResponse(404, "Not Found")))),
         };
-        if (childLoads.Count > 0) {
-            if (isCollection) {
-                listBody.Add(new ForEachLoop(new Variable(childRow),
-                    new Invoke(new Member(new Member(new Variable("parent"), pascalRel), "ToList")),
-                    Stmts(childLoads)));
-            }
-            else {
-                // A to-one child is returned as the reference itself, so its loads guard the empty link.
-                listBody.Add(Init(childRow, new Member(new Variable("parent"), pascalRel)));
-                listBody.Add(new IfStatement(new NotEqual(new Variable(childRow), new Constant(null!)),
-                    Stmts(childLoads)));
-            }
+        if (isCollection) {
+            var children = new Invoke(
+                new Member(ParentsWhere(), "SelectMany"),
+                new Lambda([new Parameter("__parent")], new Member(parentRow, pascalRel)));
+            listBody.Add(Init("__children", ReadDtoList(entity, children)));
+            listBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Variable("__children"))));
         }
-        // The entity's navigation getter is a cached read-only view (#1553). A collection route returns a
-        // snapshot list so the root is not the same reference as the navigation property serialized inside
-        // each child's owner; ReferenceHandler.IgnoreCycles then breaks the child cycle inside the array as
-        // before (array [null]) instead of nulling the owner's whole collection property.
-        Node childResult = isCollection
-            ? new Invoke(new Member(new Member(new Variable("parent"), pascalRel), "ToList"))
-            : new Member(new Variable("parent"), pascalRel);
-        listBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), childResult)));
-
+        else {
+            // A to-one child is optional, so project it from the parent query instead of calling
+            // AsNoTracking on an IQueryable<Child?> (the class-constrained extension would warn).
+            var childRow = new Member(parentRow, pascalRel);
+            var childProjection = new Conditional(
+                new Equal(childRow, new Constant(null!)),
+                new Constant(null!),
+                ReadDtoProjection(entity, childRow, 0, []));
+            Node query = new Invoke(new Member(new Member(new Variable("db"), pluralParent), "AsNoTracking"));
+            query = new Invoke(new Member(query, "Where"),
+                new Lambda([new Parameter("__parent")], parentPredicate));
+            query = new Invoke(new Member(query, "Select"),
+                new Lambda([new Parameter("__parent")], childProjection));
+            var load = ConfiguredAwait(new Invoke(new Member(query, "FirstOrDefaultAsync")));
+            listBody.Add(Init("__child", load));
+            listBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Variable("__child"))));
+        }
         statements.Add(new Invoke(
             new Member(new TypeReference(AppVar), "MapGet"),
             new Constant(listRoute),
@@ -380,90 +325,23 @@ public sealed partial class MinimalApiGenerator {
             return;
 
         var detailRoute = RouteFor(ApiRouteKind.ChildDetail, entity).Template;
-
-        // Detail: back-ref filtering matching string oracle
-        var detailBody = new List<Node>();
-        var backRefName = backRefRaw != null ? DomainTypeMapping.ToPascalCase(backRefRaw) : null;
-        var parentKeyPropName = parentRouteKey.Property?.Name;
-        var childKeyPropName = childRouteKey.Property?.Name;
-
-        if (childKeyPropName != null && backRefName != null && parentKeyPropName != null) {
-            var eParam2 = new Parameter("e");
-            detailBody.Add(Init("child",
-                new Await(
-                    new Invoke(
-                        new Member(
-                            new Invoke(
-                                new Member(
-                                    new Member(new TypeReference("db"), Pluralizer.Pluralize(entity.Name)),
-                                    "Where"),
-                                new Lambda([eParam2],
-                                    new Poly.AbstractSyntax.Nodes.And(
-                                        new Poly.AbstractSyntax.Nodes.Not(new Equal(
-                                            new Member(eParam2, backRefName),
-                                            new Constant(null!))),
-                                        new Equal(
-                                            new Member(new Member(eParam2, backRefName), parentKeyPropName),
-                                            new Variable(parentKey))))),
-                            "FirstOrDefaultAsync"),
-                        new Lambda([eParam2],
-                            new Equal(
-                                new Member(eParam2, childKeyPropName),
-                                new Variable(childKeyParam)))))));
-            detailBody.Add(new IfStatement(new Equal(new Variable("child"), new Constant(null!)),
-                new Block(new Return(ProblemResponse(404, "Not Found")))));
-        }
-        else {
-            detailBody.Add(Init("parent",
-                LoadByRouteKey(pluralParent, parentStore, new Variable(parentKey))));
-            detailBody.Add(new IfStatement(new Equal(new Variable("parent"), new Constant(null!)),
-                new Block(new Return(ProblemResponse(404, "Not Found")))));
-            var colParam = new Parameter("e");
-            var detailCollCall = new Invoke(
-                new Member(
-                    new Invoke(new Member(new TypeReference("db"), "Entry"), new Variable("parent")),
-                    "Collection"),
-                new Lambda([colParam], new Member(colParam, pascalRel)));
-            detailBody.Add(new Await(new Invoke(new Member(detailCollCall, "LoadAsync"))));
-            if (childKeyPropName != null) {
-                var match = new Parameter("e");
-                detailBody.Add(Init("child",
-                    new Invoke(
-                        new Member(new Member(new Variable("parent"), pascalRel), "FirstOrDefault"),
-                        new Lambda([match],
-                            new Equal(
-                                new Member(match, childKeyPropName),
-                                new Variable(childKeyParam))))));
-                detailBody.Add(new IfStatement(new Equal(new Variable("child"), new Constant(null!)),
-                    new Block(new Return(ProblemResponse(404, "Not Found")))));
-            }
-            else {
-                // Shadow key: no CLR property to compare. The route id is that key.
-                detailBody.Add(Init("child",
-                    LoadByRouteKey(Pluralizer.Pluralize(entity.Name), childStore, new Variable(childKeyParam))));
-                var match = new Parameter("e");
-                detailBody.Add(new IfStatement(
-                    new Poly.AbstractSyntax.Nodes.Or(
-                        new Equal(new Variable("child"), new Constant(null!)),
-                        new Poly.AbstractSyntax.Nodes.Not(
-                            new Invoke(
-                                new Member(new Member(new Variable("parent"), pascalRel), "Any"),
-                                new Lambda([match],
-                                    new Equal(new Variable("e"), new Variable("child")))))),
-                    new Block(new Return(
-                        ProblemResponse(404, "Not Found")))));
-            }
-        }
-        // The child's own navigations load before it answers (#594), as on the parent's own routes. `child` is non-null
-        // on every path that reaches here.
-        detailBody.AddRange(NavigationLoads(childStore, "child"));
-        detailBody.Add(new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"),
-            new Variable("child"))));
-
+        var detailRow = new Variable("__row");
+        var childPredicate = RouteKeyPredicate(entity, childStore, childRouteKey, detailRow, new Variable(childKeyParam));
+        var parentChildren = new Invoke(
+            new Member(ParentsWhere(), "SelectMany"),
+            new Lambda([new Parameter("__parent")], new Member(parentRow, pascalRel)));
+        var childLoad = ReadDtoFirstOrDefault(entity, parentChildren, childPredicate);
+        var detailBody = new List<Node> {
+            Init("__read", childLoad),
+            new IfStatement(
+                new Equal(new Variable("__read"), new Constant(null!)),
+                new Block(new Return(ProblemResponse(404, "Not Found")))),
+            new Return(new Invoke(new Member(new TypeReference("Results"), "Ok"), new Variable("__read"))),
+        };
         statements.Add(new Invoke(
             new Member(new TypeReference(AppVar), "MapGet"),
             new Constant(detailRoute),
-            new Lambda([parentKeyP, childKeyP, dbP],
-                Stmts(detailBody))));
+            new Lambda([parentKeyP, childKeyP, dbP], Stmts(detailBody))));
     }
+
 }

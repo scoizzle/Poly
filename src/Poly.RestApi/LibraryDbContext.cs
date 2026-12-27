@@ -141,7 +141,7 @@ internal class LibraryDbContext : DbContext, IStoragePort
             var versionProperty = this.VersionProperty(entry.Metadata);
             if (versionProperty != null)
             {
-                entry.Property("Version").CurrentValue = (long)entry.Property("Version").OriginalValue! + 1L;
+                entry.Property(versionProperty).CurrentValue = (long)entry.Property(versionProperty).OriginalValue! + 1L;
             }
         }
     }

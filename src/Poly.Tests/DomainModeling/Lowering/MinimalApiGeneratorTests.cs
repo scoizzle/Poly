@@ -110,19 +110,22 @@ public partial class MinimalApiGeneratorTests {
         var detail = HandlerOf(program, "MapGet", "/api/orders/{id}");
         var list = HandlerOf(program, "MapGet", "/api/orders");
 
-        await Assert.That(detail).Contains("await db.Entry(order).Collection(e => e.Lines).LoadAsync();");
-        await Assert.That(detail).Contains("await db.Entry(order).Reference(e => e.Note).LoadAsync();");
-        await Assert.That(detail).Contains("return Results.Ok(order);");
-        await Assert.That(detail.Contains("LoadAsync")).IsTrue();
+        await Assert.That(detail).Contains("AsNoTracking()");
+        await Assert.That(detail).Contains("new OrderReadDto(");
+        await Assert.That(detail).Contains("__row.Lines.Select(");
+        await Assert.That(detail).Contains("new LineReadDto(");
+        await Assert.That(detail).Contains("new NoteReadDto(");
+        await Assert.That(detail.Contains("LoadAsync")).IsFalse();
 
-        await Assert.That(list).Contains("foreach (var order in orders)");
-        await Assert.That(list).Contains("await db.Entry(order).Collection(e => e.Lines).LoadAsync();");
-        await Assert.That(list).Contains("await db.Entry(order).Reference(e => e.Note).LoadAsync();");
-        await Assert.That(list).Contains("return orders;");
+        await Assert.That(list).Contains("AsNoTracking()");
+        await Assert.That(list).Contains("new OrderReadDto(");
+        await Assert.That(list).Contains("__row.Lines.Select(");
+        await Assert.That(list).Contains("new NoteReadDto(");
+        await Assert.That(list.Contains("LoadAsync")).IsFalse();
 
-        // Nothing to load: the handler stays the single expression it was.
-        await Assert.That(program).Contains(
-            "app.MapGet(\"/api/lines\", async (TDbCtx db) => await db.Lines.ToListAsync());");
+        // No navigation: still a no-tracking read DTO projection, never the tracked entity set.
+        await Assert.That(program).Contains("app.MapGet(\"/api/lines\", async (TDbCtx db) => await db.Lines.AsNoTracking().Select(");
+        await Assert.That(program).Contains("new LineReadDto(");
     }
 
     /// <summary>#594, the to-one child route: a single aggregate child is returned as the reference itself, so its own
@@ -145,9 +148,10 @@ public partial class MinimalApiGeneratorTests {
             """);
         var route = HandlerOf(Render(d), "MapGet", "/api/accounts/{id}/hq");
 
-        await Assert.That(route).Contains("await db.Entry(parent).Reference(e => e.Hq).LoadAsync();");
-        await Assert.That(route).Contains("var address = parent.Hq;");
-        await Assert.That(route).Contains("await db.Entry(address).Reference(e => e.Region).LoadAsync();");
+        await Assert.That(route).Contains("AsNoTracking()");
+        await Assert.That(route).Contains("Select(__parent => (__parent.Hq == null ? null : new AddressReadDto(");
+        await Assert.That(route).Contains("new RegionReadDto(");
+        await Assert.That(route.Contains("LoadAsync")).IsFalse();
         await Assert.That(route.Contains("parent.Hq.ToList()")).IsFalse();
     }
 
@@ -325,12 +329,13 @@ public partial class MinimalApiGeneratorTests {
             .OfType<InvocationExpressionSyntax>()
             .Where(i => i.Expression.ToString().EndsWith("SaveAsync", StringComparison.Ordinal))
             .ToList();
-        await Assert.That(saveCalls.Count).IsEqualTo(3); // Patron.Create + Patron.CheckOut + Loan.Return
+        // Patron.Create + Patron.CheckOut; Loan.Return is a read-only action and omits the save.
+        await Assert.That(saveCalls.Count).IsEqualTo(2);
         var saveChanges = handlerRoot.DescendantNodes()
             .OfType<InvocationExpressionSyntax>()
-            .Where(i => i.Expression.ToString().EndsWith("_db.SaveChangesAsync", StringComparison.Ordinal))
+            .Where(i => i.Expression.ToString().EndsWith("db.SaveChangesAsync", StringComparison.Ordinal))
             .ToList();
-        await Assert.That(saveChanges.Count).IsEqualTo(2); // PatronActions + LoanActions shared helpers
+        await Assert.That(saveChanges.Count).IsEqualTo(1); // one shared per-domain handler support helper
     }
 
     [Test]
@@ -637,8 +642,8 @@ public partial class MinimalApiGeneratorTests {
         await Assert.That(rendered).Contains("FindAsync(id)");
         await Assert.That(rendered.Contains("FindAsync(isbn)")).IsFalse();
         await Assert.That(rendered.Contains("FindAsync(email)")).IsFalse();
-        await Assert.That(rendered).Contains("e.Isbn == isbn");
-        await Assert.That(rendered).Contains("e.Email == email");
+        await Assert.That(rendered).Contains("__row.Isbn == isbn");
+        await Assert.That(rendered).Contains("__row.Email == email");
     }
 
     [Test]
@@ -657,7 +662,7 @@ public partial class MinimalApiGeneratorTests {
             """);
         var rendered = Render(d);
         await Assert.That(rendered).Contains("\"/api/patrons/{email}/fines/{code}\"");
-        await Assert.That(rendered).Contains("e.Code == code");
+        await Assert.That(rendered).Contains("__row.Code == code");
         await Assert.That(rendered.Contains("Fines.FirstOrDefault()")).IsFalse();
     }
 
@@ -1169,9 +1174,8 @@ public partial class MinimalApiGeneratorTests {
         // A generated app imports Poly.Runtime; an entity named after every support type must not
         // collide with the support scaffold the app also compiles.
         var names = new[] {
-            "KeyCodec", "ActionScope", "ActionScopeToken", "DomainFailure", "DomainFailureKind",
-            "DomainFailureStatus", "IDomainResult", "IActionScoped", "IStoragePort",
-            "InMemoryStoragePort", "CreatedInstance", "Frame",
+            "KeyCodec", "DomainFailure", "DomainFailureKind",
+            "DomainFailureStatus", "IDomainResult", "IStoragePort",
         };
         var poly = new System.Text.StringBuilder("domain Collide\nuses http\nuses storage\nuses sqlite\n\n");
         foreach (var name in names) {
@@ -1366,4 +1370,88 @@ public partial class MinimalApiGeneratorTests {
 
         await Assert.That(WithoutWhitespace(emitted)).Contains(WithoutWhitespace(string.Join("\n", body)));
     }
+
+    [Test]
+    public async Task Handlers_ReadOnlyActionsOmitSave_AndTransitiveMutationKeepsIt() {
+        var d = ParseDomain("""
+            domain T
+            Item: entity {
+              Code: Text unique
+              N: Number default(0)
+              Ready: Boolean default(true)
+              IsReady: policy { Ready }
+              children: many Child
+              Check: action require IsReady { }
+              Bump: action { assign N to N + 1 }
+              InvokeBump: action { invoke Bump }
+              FanOut: action { for children as c invoke c.Touch }
+            }
+            Child: entity {
+              M: Number default(0)
+              Touch: action { assign M to M + 1 }
+            }
+            """);
+        var analysis = TestCatalogs.Analyze(d);
+        var handlers = new MinimalApiGenerator(
+            d, analysis,
+            analysis.GetMetadata<Poly.Extensions.Storage.StorageMappingMetadata>(d)!.Storage,
+            Poly.DomainModeling.Analysis.BehaviorMetadata.From(d, analysis),
+            analysis.GetMetadata<Poly.DomainModeling.Analysis.OwnershipAggregateMetadata>(d)!.Aggregate).RenderHandlers("TDbCtx");
+        var root = CSharpSyntaxTree.ParseText(handlers).GetRoot();
+        string MethodText(string name) => root.DescendantNodes().OfType<MethodDeclarationSyntax>()
+            .Single(method => method.Identifier.ValueText == name).ToString();
+
+        await Assert.That(MethodText("CheckAsync")).DoesNotContain("SaveAsync");
+        await Assert.That(MethodText("CheckAsync")).DoesNotContain("EntityState");
+        await Assert.That(MethodText("BumpAsync")).Contains("SaveAsync");
+        await Assert.That(MethodText("InvokeBumpAsync")).Contains("SaveAsync");
+        await Assert.That(MethodText("FanOutAsync")).Contains("SaveAsync");
+
+        // One shared helper per domain, not one per *Actions class.
+        await Assert.That(CountOf(handlers, "private static DomainFailure? UniqueFailure")).IsEqualTo(1);
+        await Assert.That(CountOf(handlers, "await db.SaveChangesAsync(ct)")).IsEqualTo(1);
+        await Assert.That(CountOf(handlers, "internal static class THandlerSupport")).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Handlers_ContractActionResolvesInterfaceFromConstructorDi() {
+        const string poly = """
+            domain Contracts
+
+            public value PingPayload {
+              id: Text
+            }
+
+            public entity Pinged key(Id) {
+              Id: Text unique prefixed("p_")
+              Open: stage {
+                public action Announce (request: PingPayload) { }
+                public action Check { }
+              }
+              Done: stage { }
+            }
+
+            Announced: event PingPayload on Pinged.Announce
+            """;
+        var compiled = HostCompilation.CreateWorkspaceCompiler(
+            ProductCatalog.Catalog, ProductCatalog.ImplicitIds)
+            .Compile([new WorkspaceDocument("contracts.poly", poly)]);
+        await Assert.That(compiled.Succeeded).IsTrue().Because(
+            string.Join("; ", compiled.Diagnostics.Select(diagnostic => $"{diagnostic.Code}: {diagnostic.Message}")));
+        var unit = compiled.Documents.Single();
+        var handlers = unit.Files.Single(file => file.FileName == "ContractsHandlers.cs").Source;
+
+        await Assert.That(handlers).Contains("public PingedActions(ContractsDbContext db, IAnnouncedHandler? announcedHandler = null)");
+        await Assert.That(handlers).Contains("private readonly IAnnouncedHandler? _announcedHandler;");
+        await Assert.That(handlers).Contains("entity.Announce(request, _announcedHandler)");
+        await Assert.That(handlers).Contains("public async Task<DomainResult> AnnounceAsync(");
+        // The action-observable contract event increments the version, so it is a write.
+        var announceStart = handlers.IndexOf("public async Task<DomainResult> AnnounceAsync(", StringComparison.Ordinal);
+        var announceEnd = handlers.IndexOf("\n    }\n", announceStart, StringComparison.Ordinal);
+        await Assert.That(handlers[announceStart..announceEnd]).Contains("SaveAsync");
+        var checkStart = handlers.IndexOf("public async Task<DomainResult> CheckAsync(", StringComparison.Ordinal);
+        var checkEnd = handlers.IndexOf("\n    }\n", checkStart, StringComparison.Ordinal);
+        await Assert.That(handlers[checkStart..checkEnd]).DoesNotContain("SaveAsync");
+    }
+
 }

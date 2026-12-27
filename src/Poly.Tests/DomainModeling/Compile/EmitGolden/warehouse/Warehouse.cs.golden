@@ -11,11 +11,10 @@ namespace Fleet;
 internal class Warehouse
 {
     private readonly List<Truck> _trucks;
-    private readonly IReadOnlyList<Truck> _trucksView;
+    private IReadOnlyList<Truck>? _trucksView;
     private Warehouse()
     {
         this._trucks = new List<Truck>();
-        this._trucksView = this._trucks.AsReadOnly();
     }
     private Warehouse(string code, string name, string zip, long capacity, long safetyStock, TruckStatus status)
     {
@@ -26,7 +25,6 @@ internal class Warehouse
         this.Capacity = capacity;
         this.SafetyStock = safetyStock;
         this.Status = status;
-        this._trucksView = this._trucks.AsReadOnly();
     }
     public string Code { get; private set; } = default!;
     public string Name { get; private set; } = default!;
@@ -36,7 +34,7 @@ internal class Warehouse
     public TruckStatus Status { get; private set; }
     public IReadOnlyList<Truck> Trucks
     {
-        get => this._trucksView;
+        get => this._trucksView ?? (this._trucksView = this._trucks.AsReadOnly());
     }
     internal DomainResult<Truck> CreateTrucks(string vin, long maxLoad, IStoragePort db, long? currentLoad = default, TruckStatus? status = default)
     {
@@ -165,7 +163,6 @@ internal class Warehouse
             return DomainResult<Warehouse>.Failure(DomainFailure.Unique("Unique constraint violated: 'Code' value is already used on another 'Warehouse'.", "Warehouse.Code"));
         }
         var __created = new Warehouse(__code, __name, __zip, __capacity, __safetyStock, __status);
-        db.TrackKey("Fleet.Warehouse", "Code", __code);
         return DomainResult<Warehouse>.Success(__created);
     }
     public static bool ExistsWithCode(IStoragePort db, string code) => db.Exists("Fleet.Warehouse", "Code", code);

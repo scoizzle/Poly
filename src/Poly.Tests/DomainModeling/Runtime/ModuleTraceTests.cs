@@ -287,7 +287,7 @@ public class ModuleTraceTests {
         """;
 
     [Test]
-    public async Task Trace_IncludeValues_HostOptIn_ThreadsIntoStoragePortExecutions() {
+    public async Task Trace_IncludeValues_HostOptIn_TracesUniqueGuardValues() {
         const string secret = "CUSTOMER-SECRET";
         var (domain, _, _) = EvolvedDomain.Executable(PortLab);
         var executor = new ModuleInstanceExecutor(domain, new VmTraceOptions { IncludeValues = true });
@@ -296,17 +296,15 @@ public class ModuleTraceTests {
         var created = executor.Create("Ticket", new Dictionary<string, object?> { ["Code"] = secret });
 
         await Assert.That(created.Succeeded).IsTrue().Because(created.Error ?? "");
-        var portStatements = capture.All
+        var guardStatements = capture.All
             .Where(activity => activity.Name == "vm.run")
             .SelectMany(activity => activity.Events.Where(evt => evt.Name == "statement"))
-            .Where(evt => evt.Tag("local.port") is not null)
+            .Where(evt => evt.Tag("local.__code") is not null)
             .ToList();
-        await Assert.That(portStatements).IsNotEmpty().Because(capture.Dump());
-        await Assert.That(portStatements.Any(evt =>
-            evt.Tag("local.entity") is not null
-            && evt.Tag("local.property") is not null
-            && evt.Tag("local.value") is not null)).IsTrue().Because(capture.Dump());
-        await Assert.That(portStatements.Any(evt => Equals(evt.Tag("element.path"), "Ticket.Create"))).IsTrue()
+        await Assert.That(guardStatements).IsNotEmpty().Because(capture.Dump());
+        await Assert.That(guardStatements.Any(evt => evt.Tag("local.__code") is not null
+            && evt.Tag("local.db") is not null)).IsTrue().Because(capture.Dump());
+        await Assert.That(guardStatements.Any(evt => Equals(evt.Tag("element.path"), "Ticket.Create"))).IsTrue()
             .Because(capture.Dump());
     }
 

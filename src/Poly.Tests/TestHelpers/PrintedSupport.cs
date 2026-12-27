@@ -43,12 +43,12 @@ public static class PrintedSupport {
             private readonly object _inner;
             public __TestStoragePortAdapter(object inner) => _inner = inner;
 
-            private bool CallBool(string name, string entity, string property, string value)
+            public bool Exists(string entity, string property, string value)
             {
                 try
                 {
-                    var method = _inner.GetType().GetMethod(name, new[] { typeof(string), typeof(string), typeof(string) })
-                        ?? throw new System.InvalidOperationException("No method '" + name + "' on the storage port double.");
+                    var method = _inner.GetType().GetMethod("Exists", new[] { typeof(string), typeof(string), typeof(string) })
+                        ?? throw new System.InvalidOperationException("No method 'Exists' on the storage port double.");
                     return (bool)method.Invoke(_inner, new object?[] { entity, property, value })!;
                 }
                 catch (System.Reflection.TargetInvocationException exception) when (exception.InnerException is { } inner)
@@ -57,27 +57,19 @@ public static class PrintedSupport {
                     throw;
                 }
             }
-
-            private void CallVoid(string name, string entity, string property, string value)
-            {
-                try
-                {
-                    var method = _inner.GetType().GetMethod(name, new[] { typeof(string), typeof(string), typeof(string) })
-                        ?? throw new System.InvalidOperationException("No method '" + name + "' on the storage port double.");
-                    method.Invoke(_inner, new object?[] { entity, property, value });
-                }
-                catch (System.Reflection.TargetInvocationException exception) when (exception.InnerException is { } inner)
-                {
-                    System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(inner).Throw();
-                    throw;
-                }
-            }
-
-            public bool Exists(string entity, string property, string value) => CallBool(nameof(Exists), entity, property, value);
-            public bool TrackKey(string entity, string property, string value) { CallVoid("Record", entity, property, value); return true; }
-            public void UntrackKey(string entity, string property, string value) => CallVoid("Release", entity, property, value);
         }
         """;
+
+    /// <summary>A minimal test storage port double used behind the printed IStoragePort adapter.</summary>
+    public sealed class TestStoragePort(Func<string, string, string, bool>? exists = null) {
+        private readonly Func<string, string, string, bool> _exists = exists ?? ((_, _, _) => false);
+
+        public bool Exists(string entity, string property, string value) => _exists(entity, property, value);
+    }
+
+    /// <summary>A printed-assembly <c>IStoragePort</c> backed by a minimal test double.</summary>
+    public static object NewPort(Assembly assembly, Func<string, string, string, bool>? exists = null) =>
+        AdaptPort(assembly, new TestStoragePort(exists));
 
     /// <summary>
     /// Adapts a reflection call argument to the printed parameter type: a CLR test <c>IStoragePort</c>

@@ -80,11 +80,31 @@ public class OverloadSweepTests {
 
     private static readonly (string Key, string Why)[] ExplainedRemovals = [];
 
-    private static string WithoutExplainedRemovals(string key, string body) {
-        if (!ExplainedRemovals.Any(entry => string.Equals(entry.Key, key, StringComparison.Ordinal)))
-            return body;
+    /// <summary>
+    /// #1619 removed the generated <c>InMemoryStoragePort</c>/TrackKey journal from the runtime support
+    /// scaffold; its HashSet/Monitor call sites disappear from every poly module analysis that included
+    /// the scaffold. The unique probe is now the host live-instance check, so no domain loses a winner.
+    /// </summary>
+    private static readonly string[] RemovedStoragePortJournalIdentities = [
+        "System.Object.ctor()",
+        "System.StringComparer.get_Ordinal()",
+        "System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].ctor(System.Collections.Generic.IEqualityComparer`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]])",
+        "System.Threading.Monitor.Enter(System.Object)",
+        "System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Contains(System.String)",
+        "System.Threading.Monitor.Exit(System.Object)",
+        "System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Add(System.String)",
+        "System.Collections.Generic.HashSet`1[[System.String, System.Private.CoreLib, Version=11.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e]].Remove(System.String)",
+    ];
+
+    private static string WithoutExplainedRemovals(string key, string body, string? runBody = null) {
+        var explained = ExplainedRemovals.Any(entry => string.Equals(entry.Key, key, StringComparison.Ordinal));
+        var runLines = runBody?.Split('\n').ToHashSet(StringComparer.Ordinal);
         return string.Concat(body.Split('\n')
-            .Where(line => !DeferralQueueListIdentities.Any(identity => line == "  " + identity))
+            .Where(line => {
+                if (RemovedStoragePortJournalIdentities.Any(identity => line == "  " + identity))
+                    return runLines is not null && runLines.Contains(line);
+                return !(explained && DeferralQueueListIdentities.Any(identity => line == "  " + identity));
+            })
             .Select(line => line + "\n"))[..^1];
     }
 
@@ -185,7 +205,8 @@ public class OverloadSweepTests {
             .IsGreaterThan(0).Because("a run that records no identity proves nothing");
 
         // The explained removals and sites also leave the baseline (after the deltas above, whose text they may sit in).
-        baseline = [.. baseline.Select(static e => (e.Key, WithoutExplainedRemovals(e.Key, WithoutExplainedAdditions(e.Body))))];
+        var runBodies = run.ToDictionary(static e => e.Key, static e => e.Body, StringComparer.Ordinal);
+        baseline = [.. baseline.Select(e => (e.Key, WithoutExplainedRemovals(e.Key, WithoutExplainedAdditions(e.Body), runBodies[e.Key])))];
         var comparison = Compare(baseline, run);
         if (comparison.Added.Count > 0)
             Console.WriteLine($"OverloadSweep: {comparison.Added.Count} entries not in the baseline (reported, not compared):\n  " + string.Join("\n  ", comparison.Added));

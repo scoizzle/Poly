@@ -16,23 +16,21 @@ internal enum CampaignStage
 internal class Campaign
 {
     private readonly List<CampaignMember> _members;
-    private readonly IReadOnlyList<CampaignMember> _membersView;
+    private IReadOnlyList<CampaignMember>? _membersView;
     private Campaign()
     {
         this._members = new List<CampaignMember>();
-        this._membersView = this._members.AsReadOnly();
     }
     private Campaign(string name)
     {
         this._members = new List<CampaignMember>();
         this.Name = name;
         this.CurrentStage = CampaignStage.Active;
-        this._membersView = this._members.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public IReadOnlyList<CampaignMember> Members
     {
-        get => this._membersView;
+        get => this._membersView ?? (this._membersView = this._members.AsReadOnly());
     }
     public CampaignStage CurrentStage { get; private set; }
     internal DomainResult<CampaignMember> CreateMembers(Contact contact)

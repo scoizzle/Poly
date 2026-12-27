@@ -649,6 +649,33 @@ public sealed class CSharpExportCompileTests {
         await Assert.That(text).Contains("public record OrderDto");
     }
 
+    /// <summary>#1563: value records use deterministic defaults instead of <c>= default!</c>, keep enum members nullable,
+    /// and spell members with the shared PascalCase contract shape.</summary>
+    [Test]
+    public async Task ValueRecords_UseDeterministicDefaults_AndSharedPascalCaseShape() {
+        var e = Export("""
+            domain Vals
+
+            Status: enum { Open, Closed }
+
+            Cost: value {
+              amount: Number
+              currency: Text
+              status: Status
+            }
+
+            Holder: entity {
+              Count: Number default(0)
+            }
+            """);
+        await Assert.That(e.Diagnostics).IsEmpty();
+        var text = e.AllText;
+        await Assert.That(text).DoesNotContain("= default!");
+        await Assert.That(text).Contains("public required long Amount { get; init; }");
+        await Assert.That(text).Contains("public required string Currency { get; init; }");
+        await Assert.That(text).Contains("public required Vals.Status? Status { get; init; }");
+    }
+
     /// <summary>L-24b: a generated value type's properties are init-only, so a setter can be removed later without breaking a caller.</summary>
     [Test]
     public async Task ValueType_PropertiesAreInitOnly() {

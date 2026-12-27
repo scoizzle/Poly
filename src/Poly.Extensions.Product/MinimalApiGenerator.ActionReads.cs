@@ -19,10 +19,15 @@ public sealed partial class MinimalApiGenerator {
     /// every entity-typed parameter. What an action reads is meaning owned by the module, not a
     /// second Product walk.
     /// </summary>
-    internal ActionReads ReadsOf(Entity entity, BehaviorAction action) {
+    internal ActionReads ReadsOf(Entity entity, BehaviorAction action) =>
+        ReadsOf(entity, action, ignoredGuardNodes: null);
+
+    /// <summary><see cref="ReadsOf(Entity, BehaviorAction)"/> with guard terms the handler decides in SQL,
+    /// so the collection a term alone reads is not included.</summary>
+    internal ActionReads ReadsOf(Entity entity, BehaviorAction action, IReadOnlySet<DomainExpression>? ignoredGuardNodes) {
         ArgumentNullException.ThrowIfNull(entity);
         ArgumentNullException.ThrowIfNull(action);
-        var builder = new ActionReadPlanBuilder(this, entity);
+        var builder = new ActionReadPlanBuilder(this, entity, ignoredGuardNodes);
         builder.AddAction(entity, action.Name);
         return builder.Build(action.Name);
     }
@@ -81,12 +86,15 @@ public sealed partial class MinimalApiGenerator {
         private readonly HashSet<(string Entity, string Action, string Path)> _actions = [];
         private readonly HashSet<(string Entity, string Policy, string Path)> _policies = [];
         private readonly HashSet<(string Target, string Stage, string Subscriber, string Relationship)> _subscriptions = [];
+        private readonly IReadOnlySet<DomainExpression>? _ignoredGuardNodes;
+        private bool _ignoringGuardTerms;
 
-        public ActionReadPlanBuilder(MinimalApiGenerator gen, Entity entity) {
+        public ActionReadPlanBuilder(MinimalApiGenerator gen, Entity entity, IReadOnlySet<DomainExpression>? ignoredGuardNodes = null) {
             _gen = gen;
             _domain = gen._domain;
             _entity = entity;
             _entities = _domain.Types.OfType<Entity>().ToDictionary(e => e.Name, StringComparer.Ordinal);
+            _ignoredGuardNodes = ignoredGuardNodes;
         }
 
         public void AddAction(Entity entity, string actionName) {
@@ -109,8 +117,14 @@ public sealed partial class MinimalApiGenerator {
                 foreach (var (name, parameterCtx) in parameterRoots)
                     _binders[name] = parameterCtx;
                 try {
-                    foreach (var policy in action.Policies)
-                        ScanPolicyExpression(entity, policy, ctx);
+                    _ignoringGuardTerms = _ignoredGuardNodes is { Count: > 0 };
+                    try {
+                        foreach (var policy in action.Policies)
+                            ScanPolicyExpression(entity, policy, ctx);
+                    }
+                    finally {
+                        _ignoringGuardTerms = false;
+                    }
                     ScanEffects(entity, action.Effects, ctx);
                     foreach (var stage in entity.Stages)
                         foreach (var policy in stage.Policies)
@@ -168,13 +182,15 @@ public sealed partial class MinimalApiGenerator {
 
         private void ScanPolicy(Entity owner, Policy policy, ScanContext ctx) {
             var key = (owner.Name, policy.Name, ctx.Path);
-            if (!_policies.Add(key))
+            if (!_ignoringGuardTerms && !_policies.Add(key))
                 return;
             var policyCtx = ctx with { Entity = owner.Name };
             ScanExpression(owner, policy.Expression, policyCtx);
         }
 
         private void ScanExpression(Entity scope, DomainExpression expression, ScanContext ctx) {
+            if (_ignoringGuardTerms && _ignoredGuardNodes is not null && _ignoredGuardNodes.Contains(expression))
+                return;
             switch (expression) {
                 case PropertyAccess property: {
                         if (scope.Navigations.Any(n => string.Equals(n.Name, property.Name, StringComparison.Ordinal))) {

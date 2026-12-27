@@ -55,6 +55,9 @@ public sealed partial class DbContextGenerator {
             // Decimal values; pin the wide precision/settings EF's relational providers understand.
             chain = new Invoke(new Member(chain, "HasPrecision"), new Constant(38), new Constant(28));
         }
+        // No value-object conversion/ComplexProperty is emitted: structural analysis refuses every stored
+        // domain value-type property as DMSTR006, so no stored value object reaches column mapping. Enums,
+        // DateTime and Duration are the only conversions the generated schema needs.
         if (col.IsEnum) {
             chain = new Invoke(new Member(chain, "HasConversion")) {
                 TypeArguments = [TypeReference.To(typeof(int))]

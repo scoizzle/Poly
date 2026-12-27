@@ -13,7 +13,7 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         Dictionary<string, string> props,
         Dictionary<string, string>? parameters,
         Dictionary<string, EnumType> enumTypes) =>
-        CheckComparisonWithScopes(context, cmp, props, props, parameters, enumTypes);
+        CheckComparisonWithScopes(context, cmp, props, props, parameters, enumTypes, leftScopePath: null);
 
     /// <summary>
     /// Checks a comparison whose operands live in different scopes: a path-prefix comparison
@@ -26,7 +26,8 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
         Dictionary<string, string> leftProps,
         Dictionary<string, string> rightProps,
         Dictionary<string, string>? parameters,
-        Dictionary<string, EnumType> enumTypes) {
+        Dictionary<string, EnumType> enumTypes,
+        string? leftScopePath = null) {
         StampComparisonSites(context, cmp, leftProps, rightProps, parameters, enumTypes);
         StampComparedMatch(context, cmp.Left, cmp.Right, rightProps, parameters, enumTypes);
         StampComparedMatch(context, cmp.Right, cmp.Left, leftProps, parameters, enumTypes);
@@ -74,9 +75,18 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
             && context.TypeSystem.Operator(OperatorTable.KindOf(cmp.Kind), leftDefinition, rightDefinition) is null)
             Report(context, cmp, $"ordering is not defined for '{Describe(left)}'");
 
-        if (TryPrintedText(context, cmp.Left, out var leftText)
-            && TryPrintedText(context, cmp.Right, out var rightText)
-            && string.Equals(leftText, rightText, StringComparison.Ordinal))
+        // Operand identity is scope-aware for both operands: a path-prefix comparison's left operand
+        // is read through its navigation path while the right operand either resolves in the caller's
+        // scope (distinct from the target, even when leaf text matches) or, when the caller lacks the
+        // name, in the target's scope (the same property as the left leaf). A non-path comparison's
+        // two operands share one scope. A path comparison that truly reads the same target property
+        // from both sides still warns.
+        var rightResolvesInTarget = leftScopePath is not null && ReferenceEquals(leftProps, rightProps);
+        if (TryOperandIdentity(context, cmp.Left, leftScopePath, rightResolvesInTarget, isRight: false,
+                out var leftIdentity, out var leftText)
+            && TryOperandIdentity(context, cmp.Right, leftScopePath, rightResolvesInTarget, isRight: true,
+                out var rightIdentity, out _)
+            && string.Equals(leftIdentity, rightIdentity, StringComparison.Ordinal))
             context.ReportWarning(
                 cmp,
                 $"comparison compares '{leftText}' with itself: the result is constant",
@@ -84,6 +94,30 @@ internal sealed partial class ExpressionTypeAnalyzer : INodeAnalyzer {
 
         WalkExpression(context, cmp.Left, leftProps, parameters, enumTypes);
         WalkExpression(context, cmp.Right, rightProps, parameters, enumTypes);
+    }
+
+    /// <summary>
+    /// Scope-aware identity of one comparison operand: its entity/scope path plus its member path.
+    /// A path-prefix left operand and a target-scoped right operand both sit under the hop path; a
+    /// caller-scoped right operand sits under the caller scope and can never equal the hop path. A
+    /// non-path comparison puts both operands in the caller scope. False for unprintable library
+    /// forms so they are never mistaken for source.
+    /// </summary>
+    private static bool TryOperandIdentity(
+        AnalysisContext context, DomainExpression expr, string? leftScopePath,
+        bool rightResolvesInTarget, bool isRight, out string identity, out string text) {
+        if (!TryPrintedText(context, expr, out text)) {
+            identity = "";
+            return false;
+        }
+        if (string.IsNullOrEmpty(leftScopePath)) {
+            identity = "caller:" + text;
+            return true;
+        }
+        identity = !isRight || rightResolvesInTarget
+            ? "target:" + leftScopePath + "." + text
+            : "caller:" + text;
+        return true;
     }
 
     /// <summary>

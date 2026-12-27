@@ -47,6 +47,9 @@ public sealed record PropertyDefinitionNode : MemberDefinitionNode {
     /// </summary>
     public IReadOnlyList<AttributeNode> Attributes { get; init; } = [];
 
+    /// <summary>True when the property carries the C# <c>required</c> member modifier.</summary>
+    public bool IsRequired { get; init; }
+
     public bool IsReadOnly { get; }
 
     public bool IsConst { get; }

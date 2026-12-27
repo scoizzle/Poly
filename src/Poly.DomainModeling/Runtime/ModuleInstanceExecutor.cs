@@ -57,6 +57,7 @@ public sealed partial class ModuleInstanceExecutor {
     private readonly Dictionary<MethodDefinitionNode, MethodDefinitionNode> _bound =
         new(System.Collections.Generic.ReferenceEqualityComparer.Instance);
     private readonly List<IDictionary<string, object?>> _born = [];
+    private Poly.Interpretation.Vm.VmManagedObjectHeap? _activeHeap;
 
     private sealed record CompiledBody(Node Body, VmProgram Program, IReadOnlyList<Parameter> Parameters);
 
@@ -96,7 +97,9 @@ public sealed partial class ModuleInstanceExecutor {
         _analysis = RuntimeAnalysisCache.Analysis(domain);
         _moduleTypeSystem = RuntimeAnalysisCache.Session(domain).ModuleTypeSystem;
         (_types, _declarations) = BuildTypes(_module, _moduleTypeSystem);
-        _port = new ModuleStoragePort(_staticScope, _moduleTypeSystem, _declarations, _traceOptions);
+        _port = new ModuleStoragePort(_staticScope, _moduleTypeSystem, _declarations, _traceOptions) {
+            LiveKeyExists = LiveUniqueKeyExists,
+        };
     }
 
     private static Activity? BeginOperationTrace(string kind, string entity, string method) {
@@ -348,19 +351,16 @@ public sealed partial class ModuleInstanceExecutor {
                 throw new ArgumentException(
                     $"Property '{name}' does not exist on entity '{instance.EntityName}'.");
             if (property.Constraints.Any(c => c is UniqueConstraint)) {
-                var text = Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "";
+                var text = value is null ? "" : CanonicalKeyText(value);
                 var entityKey = $"{_domain.Name}.{instance.EntityName}";
                 if (instance.Bag.TryGetValue(name, out var current)
-                    && string.Equals(Convert.ToString(current, System.Globalization.CultureInfo.InvariantCulture), text, StringComparison.Ordinal)) {
+                    && string.Equals(current is null ? "" : CanonicalKeyText(current), text, StringComparison.Ordinal)) {
                     instance.Bag[name] = value;
                     return;
                 }
-                if (!_port.TryReserve(entityKey, name, text))
+                if (_port.Exists(entityKey, name, text))
                     throw new InvalidOperationException(
                         $"Unique constraint violated: '{name}' value is already used on another '{instance.EntityName}'.");
-                if (current is not null)
-                    _port.Release(entityKey, name,
-                        Convert.ToString(current, System.Globalization.CultureInfo.InvariantCulture) ?? "");
             }
             instance.Bag[name] = value;
         }
@@ -691,14 +691,67 @@ public sealed partial class ModuleInstanceExecutor {
         // A nested VM call recurses on the CLR stack, so an invoke chain's run depth — like its compile depth — is
         // carried by the compiler doors' parse stack: a legal chain of hundreds of actions fits there, and the
         // value stack's depth guard refuses one past the buffer with a typed failure, never an abort (#1115).
-        using var exec = ExecutionStack.RunOnParseStack(
-            () => Interpreter.Execute(compiled.Program, s => {
-                s.TraceOptions = _traceOptions;
-                s.SetArgs(setArgs);
-            }, SimulatorValueStackSlots));
-        CaptureBorn(exec.State.Heap);
-        return new Ran(exec.Result.Value);
+        try {
+            using var exec = ExecutionStack.RunOnParseStack(
+                () => Interpreter.Execute(compiled.Program, s => {
+                    s.TraceOptions = _traceOptions;
+                    s.SetArgs(setArgs);
+                    _activeHeap = s.Heap;
+                }, SimulatorValueStackSlots));
+            CaptureBorn(exec.State.Heap);
+            return new Ran(exec.Result.Value);
+        }
+        finally {
+            _activeHeap = null;
+        }
     }
+
+    /// <summary>
+    /// Simulator-side unique check used by the module's <c>IStoragePort.Exists</c> guard: a unique
+    /// value already present on any registered instance or any entity bag live on the current VM heap
+    /// (including a sibling created earlier in the same action, before the host registers it). The
+    /// printed app relies on its database unique index instead; the emitted module no longer records keys.
+    /// </summary>
+    private bool LiveUniqueKeyExists(string entityName, string propertyName, string value) {
+        var entity = _domain.Types.OfType<Entity>().FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, entityName, StringComparison.Ordinal)
+            || string.Equals($"{_domain.Name}.{candidate.Name}", entityName, StringComparison.Ordinal));
+        if (entity is null)
+            return false;
+        foreach (var instance in _order) {
+            if (string.Equals(instance.EntityName, entity.Name, StringComparison.Ordinal)
+                && UniqueValueMatches(instance.Bag, propertyName, value))
+                return true;
+        }
+        if (_activeHeap is { } heap) {
+            var slots = heap.RawSlots;
+            var count = Math.Min(heap.Count, slots.Length);
+            for (var i = 1; i < count; i++) {
+                if (slots[i] is IDictionary<string, object?> bag
+                    && string.Equals(EntityNameOf(bag), entity.Name, StringComparison.Ordinal)
+                    && UniqueValueMatches(bag, propertyName, value))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool UniqueValueMatches(IDictionary<string, object?> bag, string propertyName, string expected) {
+        if (!bag.TryGetValue(propertyName, out var raw) || raw is null)
+            return false;
+        var text = CanonicalKeyText(raw);
+        return string.Equals(text, expected, StringComparison.Ordinal);
+    }
+
+    private static string CanonicalKeyText(object value) => value switch {
+        string s => s,
+        DateTime dt => dt.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+        DateOnly date => date.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+        TimeOnly time => time.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+        TimeSpan span => span.ToString("c", System.Globalization.CultureInfo.InvariantCulture),
+        byte[] bytes => Convert.ToBase64String(bytes),
+        _ => Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "",
+    };
 
     private CompileOutcome TryCompile(
         string entityName, string name, Node body, IReadOnlyList<Parameter> parameters) {

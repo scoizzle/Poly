@@ -187,9 +187,10 @@ public static class CSharpReader {
             bool Override,
             bool Async,
             bool Sealed,
+            bool Required,
             IReadOnlyList<AppliedModifier> Applied) {
             public static readonly ModifierSet Empty =
-                new(null, false, false, false, false, false, false, false, []);
+                new(null, false, false, false, false, false, false, false, false, []);
         }
 
         private ModifierSet FoldModifiers(MatchResult<CSharpToken, CSharpTokenKind>? match) {
@@ -227,6 +228,7 @@ public static class CSharpReader {
                 seen.Contains("override"),
                 seen.Contains("async"),
                 seen.Contains("sealed"),
+                seen.Contains("required"),
                 applied);
         }
 
@@ -520,7 +522,7 @@ public static class CSharpReader {
         private PropertyDefinitionNode FoldProperty(MatchResult<CSharpToken, CSharpTokenKind> match, bool isInterface = false) {
             var modifiers = FoldModifiers(MaybeChild(match, "modifiers"));
             ValidateModifiers(modifiers, "property",
-                isInterface ? [.. AccessModifierKinds, "static", "sealed"] : [.. AccessModifierKinds, "static"]);
+                isInterface ? [.. AccessModifierKinds, "static", "sealed"] : [.. AccessModifierKinds, "static", "required"]);
             PropertyGetterDefinitionNode? getter = null;
             PropertySetterDefinitionNode? setter = null;
             var sawInit = false;
@@ -568,7 +570,7 @@ public static class CSharpReader {
                 IsVolatile: modifiers.Volatile,
                 IsReadOnly: modifiers.Readonly,
                 IsConst: modifiers.Const,
-                AccessModifier: modifiers.Access ?? (isInterface ? AccessModifier.Public : AccessModifier.Private)) { IsSealed = modifiers.Sealed };
+                AccessModifier: modifiers.Access ?? (isInterface ? AccessModifier.Public : AccessModifier.Private)) { IsSealed = modifiers.Sealed, IsRequired = modifiers.Required };
             return MaybeChild(match, "attributes") is { } attrs
                 ? property with { Attributes = FoldAttributes(attrs) }
                 : property;

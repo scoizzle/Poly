@@ -485,7 +485,9 @@ public class PolyCliTests {
         var aliases = File.ReadAllText(Path.Combine(outDir, "Mcp", "GlobalUsings.cs"));
         await Assert.That(aliases).Contains("ChargeRequest = global::Poly.Generated.Billing.ChargeRequest");
         var contract = File.ReadAllText(Path.Combine(outDir, "Contracts", "Billing.cs"));
-        await Assert.That(contract).Contains("public sealed record ChargeRequest");
+        await Assert.That(contract).Contains("public readonly record struct ChargeRequest");
+        await Assert.That(contract).Contains("public required string Currency { get; init; }");
+        await Assert.That(contract).DoesNotContain("default!");
     }
 
     [Test]
@@ -544,7 +546,9 @@ public class PolyCliTests {
         await Assert.That(aliases).Contains("EntitlementRef = global::Poly.Generated.Billing.EntitlementRef");
         var contract = File.ReadAllText(Path.Combine(outDir, "Contracts", "Billing.cs"));
         await Assert.That(contract).Contains("public enum Meter");
-        await Assert.That(contract).Contains("public sealed record EntitlementRef");
+        await Assert.That(contract).Contains("public readonly record struct EntitlementRef");
+        await Assert.That(contract).Contains("public required long Quantity { get; init; }");
+        await Assert.That(contract).DoesNotContain("default!");
     }
 
     [Test]

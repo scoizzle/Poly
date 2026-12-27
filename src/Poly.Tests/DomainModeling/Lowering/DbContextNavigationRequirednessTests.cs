@@ -2,9 +2,12 @@ using Poly.Extensions.Storage;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
+using Poly.Compilation;
 using Poly.DomainModeling;
 using Poly.DomainModeling.Analysis;
+using Poly.DomainModeling.Compile;
 using Poly.DomainModeling.Evolution;
+using Poly.Extensions.Product;
 
 namespace Poly.Tests.DomainModeling.Lowering;
 
@@ -398,6 +401,208 @@ public class DbContextNavigationRequirednessTests {
         await Assert.That(Exec(m, "INSERT INTO Folios (balance) VALUES (0)")).Contains("NOT NULL constraint failed");
         await Assert.That(Exec(m, "DELETE FROM Reservations")).IsNull();
         await Assert.That(Scalar(m, "SELECT COUNT(*) FROM Folios")).IsEqualTo("0");
+    }
+
+
+    // ── proven scalar FK reuse (decomposition CrossDomainReference shape) ────────────────────────────
+
+    private const string ProvenScalarForeignKey = Head + """
+        DomainDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+        }
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          references: many CrossRef
+          Record: action (callerDocument: DomainDocument) -> CrossRef {
+            create in references {
+              callerDocumentId: callerDocument Id
+              caller: callerDocument
+            }
+          }
+        }
+        CrossRef: entity key(Id) {
+          Id: Text unique prefixed("xref_")
+          callerDocumentId: Text
+          caller: DomainDocument
+        }
+        """;
+
+    private const string UnprovenScalarForeignKey = Head + """
+        DomainDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+        }
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          references: many CrossRef
+          Record: action (callerDocument: DomainDocument, callerIdText: Text) -> CrossRef {
+            create in references {
+              callerDocumentId: callerIdText
+              caller: callerDocument
+            }
+          }
+        }
+        CrossRef: entity key(Id) {
+          Id: Text unique prefixed("xref_")
+          callerDocumentId: Text
+          caller: DomainDocument
+        }
+        """;
+
+    private const string MutatedScalarForeignKey = Head + """
+        DomainDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+        }
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          references: many CrossRef
+          Record: action (callerDocument: DomainDocument) -> CrossRef {
+            create in references {
+              callerDocumentId: callerDocument Id
+              caller: callerDocument
+            }
+          }
+        }
+        CrossRef: entity key(Id) {
+          Id: Text unique prefixed("xref_")
+          callerDocumentId: Text
+          caller: DomainDocument
+          RenameCaller: action (next: Text) {
+            assign callerDocumentId to next
+          }
+        }
+        """;
+
+    [Test]
+    public async Task ProvenScalarForeignKey_ReusesTheExistingColumn_AndNamesThePrincipalKey() {
+        using var m = await Build(ProvenScalarForeignKey, "ScalarFk");
+        var fk = m.Fk("CrossRef", "DomainDocument");
+        await Assert.That(fk.Properties.Select(property => property.Name).ToList())
+            .IsEquivalentTo(new[] { "CallerDocumentId" });
+        await Assert.That(fk.Properties.Single().IsShadowProperty()).IsFalse();
+        await Assert.That(fk.PrincipalKey.Properties.Select(property => property.Name).ToList())
+            .IsEquivalentTo(new[] { "Id" });
+        await Assert.That(fk.IsRequired).IsTrue();
+        await Assert.That(fk.DeleteBehavior).IsEqualTo(DeleteBehavior.Restrict);
+        await Assert.That(m.Entity("CrossRef").GetProperties().Any(property =>
+            property.Name is "CallerPolyId" or "CallerId")).IsFalse();
+    }
+
+    [Test]
+    public async Task ProvenScalarForeignKey_SchemaHasOneForeignKeyColumn_AndCrudReloadsTheNavigation() {
+        using var m = (await Build(ProvenScalarForeignKey, "ScalarFkCrud")).EnsureSchema();
+        await Assert.That(Scalar(m,
+            "SELECT COUNT(*) FROM pragma_table_info('CrossRefs') WHERE name IN ('CallerDocumentId', 'CallerPolyId', 'CallerId')"))
+            .IsEqualTo("1");
+        await Assert.That(Scalar(m, "SELECT \"from\" FROM pragma_foreign_key_list('CrossRefs') WHERE \"table\" = 'DomainDocuments'"))
+            .IsEqualTo("CallerDocumentId");
+        await Assert.That(Scalar(m, "SELECT \"to\" FROM pragma_foreign_key_list('CrossRefs') WHERE \"table\" = 'DomainDocuments'"))
+            .IsEqualTo("id");
+
+        var document = GeneratedEntity.Create(m, "DomainDocument", ("Id", "doc_1"));
+        var ledger = GeneratedEntity.Create(m, "Ledger", ("Id", "led_1"));
+        GeneratedEntity.Invoke(m, ledger, "Record", ("callerDocument", document));
+        m.Db.Add(document);
+        m.Db.Add(ledger);
+        await m.Db.SaveChangesAsync();
+        m.Db.ChangeTracker.Clear();
+
+        using var context = m.NewContext();
+        var loaded = GeneratedEntity.LoadWithInclude(m, context, "CrossRef", "Caller");
+        await Assert.That(GeneratedEntity.Property(loaded, "CallerDocumentId")).IsEqualTo("doc_1");
+        var reloadedDocument = GeneratedEntity.Property(loaded, "Caller")!;
+        await Assert.That(GeneratedEntity.Property(reloadedDocument, "Id")).IsEqualTo("doc_1");
+    }
+
+    [Test]
+    public async Task UnprovenScalarForeignKey_KeepsBothScalarAndShadowForeignKey() {
+        using var m = await Build(UnprovenScalarForeignKey, "ScalarFkUnproven");
+        var fk = m.Fk("CrossRef", "DomainDocument");
+        await Assert.That(fk.Properties.Single().IsShadowProperty()).IsTrue();
+        await Assert.That(fk.Properties.Single().Name).IsNotEqualTo("CallerDocumentId");
+        await Assert.That(m.Entity("CrossRef").GetProperties().Any(property =>
+            property.Name == "CallerDocumentId" && !property.IsShadowProperty())).IsTrue();
+    }
+
+    [Test]
+    public async Task ScalarForeignKey_IndependentAssignment_BreaksTheProof_AndKeepsShadowForeignKey() {
+        using var m = await Build(MutatedScalarForeignKey, "ScalarFkMutated");
+        var fk = m.Fk("CrossRef", "DomainDocument");
+        await Assert.That(fk.Properties.Single().IsShadowProperty()).IsTrue();
+        await Assert.That(m.Entity("CrossRef").GetProperties().Any(property =>
+            property.Name == "CallerDocumentId" && !property.IsShadowProperty())).IsTrue();
+    }
+
+    // ── one-to-one proven scalar FK (generic ReferenceReferenceBuilder API) ─────────────────────────
+
+    private const string OneToOneProvenScalarForeignKey = Head + """
+        DomainDocument: entity key(Id) {
+          Id: Text unique prefixed("doc_")
+          binding: ReferenceLink via doc optional
+        }
+        ReferenceLink: entity key(Id) {
+          Id: Text unique prefixed("link_")
+          docId: Text
+          doc: DomainDocument via binding
+        }
+        Holder: entity key(Id) {
+          Id: Text unique prefixed("hold_")
+          links: many ReferenceLink
+          Make: action (d: DomainDocument) -> ReferenceLink {
+            create in links {
+              docId: d Id
+              doc: d
+            }
+          }
+        }
+        """;
+
+    [Test]
+    public async Task OneToOne_ProvenScalarForeignKey_EmitsGenericHasForeignKey_AndPersists() {
+        var compiled = new PolyCompiler(
+                ProductCatalog.Catalog, new SessionOptions(ProductCatalog.Catalog, ProductCatalog.AuthoringSeed))
+            .Compile(OneToOneProvenScalarForeignKey, "OneToOneScalarFk.poly");
+        await Assert.That(string.Join("; ", compiled.Diagnostics.Where(d => d.IsError).Select(d => d.Message))).IsEmpty();
+        var dbSource = compiled.Files.Single(file => file.FileName.EndsWith("DbContext.cs", StringComparison.Ordinal)).Source;
+        await Assert.That(dbSource).Contains("HasForeignKey<ReferenceLink>(e => e.DocId)");
+        await Assert.That(dbSource).Contains("HasPrincipalKey<DomainDocument>(e => e.Id)");
+
+        using var m = await Build(OneToOneProvenScalarForeignKey, "OneToOneScalarFkModel");
+        var fk = m.Fk("ReferenceLink", "DomainDocument");
+        await Assert.That(fk.Properties.Select(property => property.Name).ToList())
+            .IsEquivalentTo(new[] { "DocId" });
+        await Assert.That(fk.Properties.Single().IsShadowProperty()).IsFalse();
+        await Assert.That(fk.PrincipalKey.Properties.Select(property => property.Name).ToList())
+            .IsEquivalentTo(new[] { "Id" });
+        await Assert.That(fk.IsRequired).IsTrue();
+        await Assert.That(fk.DeleteBehavior).IsEqualTo(DeleteBehavior.Restrict);
+        await Assert.That(m.Entity("ReferenceLink").GetProperties().Any(property =>
+            property.Name is "DocPolyId" or "DocId1")).IsFalse();
+    }
+
+    [Test]
+    public async Task OneToOne_ProvenScalarForeignKey_SchemaAndCrudReload() {
+        using var m = (await Build(OneToOneProvenScalarForeignKey, "OneToOneScalarFkCrud")).EnsureSchema();
+        await Assert.That(Scalar(m,
+            "SELECT COUNT(*) FROM pragma_table_info('ReferenceLinks') WHERE name IN ('DocId', 'DocPolyId', 'DocId1')"))
+            .IsEqualTo("1");
+        await Assert.That(Scalar(m, "SELECT \"from\" FROM pragma_foreign_key_list('ReferenceLinks') WHERE \"table\" = 'DomainDocuments'"))
+            .IsEqualTo("DocId");
+        await Assert.That(Scalar(m, "SELECT \"to\" FROM pragma_foreign_key_list('ReferenceLinks') WHERE \"table\" = 'DomainDocuments'"))
+            .IsEqualTo("id");
+
+        var document = GeneratedEntity.Create(m, "DomainDocument", ("Id", "doc_1"));
+        var holder = GeneratedEntity.Create(m, "Holder", ("Id", "hold_1"));
+        GeneratedEntity.Invoke(m, holder, "Make", ("d", document));
+        m.Db.Add(document);
+        m.Db.Add(holder);
+        await m.Db.SaveChangesAsync();
+        m.Db.ChangeTracker.Clear();
+
+        using var context = m.NewContext();
+        var loaded = GeneratedEntity.LoadWithInclude(m, context, "ReferenceLink", "Doc");
+        await Assert.That(GeneratedEntity.Property(loaded, "DocId")).IsEqualTo("doc_1");
+        var reloadedDocument = GeneratedEntity.Property(loaded, "Doc")!;
+        await Assert.That(GeneratedEntity.Property(reloadedDocument, "Id")).IsEqualTo("doc_1");
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────────────────────────

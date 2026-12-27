@@ -3,6 +3,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 
+using Microsoft.Extensions.DependencyInjection;
 using Poly.Compilation;
 using Poly.Tests.TestHelpers;
 
@@ -67,6 +68,10 @@ public sealed class HandlerRuntimeIntegrationTests {
         }
         AuditEntry: entity {
           Message: Text
+        }
+
+        Account: entity key(Id) {
+          Id: Text unique length(1, 40)
         }
         """;
 
@@ -197,8 +202,9 @@ public sealed class HandlerRuntimeIntegrationTests {
         }
         var handlers = Sources.Value["SimplerHandlers.cs"];
         var query = MethodSource(handlers, "ProduceAllowedAsync(string id", "\n    }\n}");
-        await Assert.That(query).Contains("AnyAsync");
-        await Assert.That(query).Contains("SelectMany");
+        await Assert.That(query).Contains("AsNoTracking()");
+        await Assert.That(query).Contains("Select(x => (bool?)");
+        await Assert.That(query).Contains("!x.Contradictions.Any(item0 => item0.Open == true)");
         await Assert.That(query).DoesNotContain(".Include(x => x.Contradictions)");
         await Assert.That(query).Contains("DomainResult<bool>.Failure(DomainFailure.MissingTarget(");
     }
@@ -246,7 +252,8 @@ public sealed class HandlerRuntimeIntegrationTests {
         var record = MethodSource(handlers, "RecordAsync(string id, string message", "\n    }\n}");
         await Assert.That(record).DoesNotContain("BumpVersions");
         await Assert.That(record).DoesNotContain(".Include(x => x.Entries)");
-        await Assert.That(record.Split("SaveChangesAsync(").Length - 1).IsEqualTo(1);
+        await Assert.That(record).Contains("HandlerSupport.SaveAsync(");
+        await Assert.That(handlers.Split("await db.SaveChangesAsync(").Length - 1).IsEqualTo(1);
     }
 
     [Test]
@@ -442,17 +449,20 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         var handlers = SourcesFor(PolicyQuantifierFixture, "QueryPolicyHandlers.cs");
         var hasLate = MethodSource(handlers, "HasLateAsync(string id", "\n    }\n");
-        await Assert.That(hasLate).Contains(".Include(x => x.Loans)");
-        await Assert.That(hasLate).Contains("entity.HasLate()");
-        await Assert.That(hasLate).DoesNotContain("AnyAsync(y => y.Late())");
+        await Assert.That(hasLate).Contains(".AsNoTracking()");
+        await Assert.That(hasLate).Contains("Select(x => (bool?)");
+        await Assert.That(hasLate).Contains("x.Loans.Any(item0 => item0.Overdue == true)");
+        await Assert.That(hasLate).DoesNotContain(".Include(x => x.Loans)");
         var noLate = MethodSource(handlers, "NoLateAsync(string id", "\n    }\n");
-        await Assert.That(noLate).Contains(".Include(x => x.Loans)");
-        await Assert.That(noLate).Contains("entity.NoLate()");
+        await Assert.That(noLate).Contains(".AsNoTracking()");
+        await Assert.That(noLate).Contains("!x.Loans.Any(item0 => item0.Overdue == true)");
+        await Assert.That(noLate).DoesNotContain(".Include(x => x.Loans)");
         var hasOverdue = MethodSource(handlers, "HasOverdueAsync(string id", "\n    }\n");
-        await Assert.That(hasOverdue).Contains("AnyAsync");
-        await Assert.That(hasOverdue).Contains("SelectMany");
-        await Assert.That(hasOverdue).DoesNotContain("SingleOrDefaultAsync");
+        await Assert.That(hasOverdue).Contains(".AsNoTracking()");
+        await Assert.That(hasOverdue).Contains("x.Loans.Any(item0 => item0.Overdue == true)");
         await Assert.That(hasOverdue).DoesNotContain(".Include(x => x.Loans)");
+        foreach (var query in new[] { hasLate, noLate, hasOverdue })
+            await Assert.That(query).Contains("DomainResult<bool>.Failure(DomainFailure.MissingTarget(");
     }
 
 
@@ -560,10 +570,12 @@ public sealed class HandlerRuntimeIntegrationTests {
 
         var handlers = SourcesFor(ReadPlanFixture, "ReadPlanHandlers.cs");
         var evaluate = MethodSource(handlers, "EvaluateAsync(string id", "\n    }\n");
-        await Assert.That(evaluate).Contains(".Include(x => x.Preconditions)");
+        // A guard-only collection is checked by the SQL entity query, not eager-loaded.
+        await Assert.That(evaluate).Contains("!x.Preconditions.Any(item0 => item0.Blocked == true)");
+        await Assert.That(evaluate).DoesNotContain(".Include(x => x.Preconditions)");
         await Assert.That(evaluate).Contains(".Include(x => x.Notes)");
         await Assert.That(evaluate).Contains(".Include(x => x.Entitlement)");
-        await Assert.That(evaluate).Contains(".AsSplitQuery()");
+        await Assert.That(evaluate).DoesNotContain(".AsSplitQuery()");
         await Assert.That(evaluate).DoesNotContain(".Include(x => x.Profiles)");
     }
 
@@ -634,6 +646,178 @@ public sealed class HandlerRuntimeIntegrationTests {
         if (!result.Succeeded)
             throw new InvalidOperationException(string.Join("; ", result.Diagnostics.Where(d => d.IsError).Select(d => d.Message)));
         return result.Files.Single(file => file.FileName == fileName).Source;
+    }
+
+
+    private const string OneWaySubscriptionFixture = """
+        domain WatchOnce
+        uses sqlite
+
+        Owner: entity key(Id) {
+          Id: Text unique prefixed("own_")
+          Count: Number default(0)
+          tickets: many Ticket
+          Add: action -> Ticket { create in tickets { } }
+          when tickets Done { assign Count to Count + 1 }
+        }
+
+        Ticket: entity key(Id) {
+          Id: Text unique prefixed("tkt_")
+          Open: stage { Close: action { transition to Done } }
+          Done: stage { }
+        }
+        """;
+
+    [Test]
+    public async Task OneWaySubscriptionAction_HandlerRestoresWatcherAndPersistsTransitionReaction() {
+        using var model = EfModel.Create(OneWaySubscriptionFixture, "WatchOnce").EnsureSchema();
+        var owner = GeneratedEntity.Create(model, "Owner");
+        var ownerId = Text(owner, "Id")!;
+        model.Db.Add(owner);
+        await model.Db.SaveChangesAsync();
+        model.Db.ChangeTracker.Clear();
+
+        using (var context = model.NewContext()) {
+            var added = await InvokeHandler(NewHandler(model, context, "OwnerActions"), "AddAsync", ownerId);
+            await Assert.That(Succeeded(added)).IsTrue();
+        }
+        var ticketId = Scalar(model, "SELECT Id FROM Tickets");
+
+        using (var context = model.NewContext()) {
+            var closed = await InvokeHandler(NewHandler(model, context, "TicketActions"), "CloseAsync", ticketId);
+            await Assert.That(Succeeded(closed)).IsTrue();
+        }
+
+        await Assert.That(Scalar(model, "SELECT Count FROM Owners")).IsEqualTo("1");
+        var handlers = SourcesFor(OneWaySubscriptionFixture, "WatchOnceHandlers.cs");
+        var close = MethodSource(handlers, "CloseAsync(string id", "\n    }\n");
+        await Assert.That(close).Contains("WatchOnceSubscriberLoader.LoadAsync(_db,");
+        await Assert.That(handlers).DoesNotContain(".LoadAsync()");
+        await Assert.That(handlers).Contains("InitializeSubscriptions()");
+    }
+
+    private sealed class SqliteException(string message) : Exception(message) {
+        public int SqliteExtendedErrorCode { get; } = 2067;
+    }
+
+    private const string UniqueBoundaryFixture = """
+        domain Threads
+        uses sqlite
+
+        Tag: entity key(Id) {
+          Id: Text unique prefixed("tag_")
+          code: Text unique
+          codeName: Text unique
+        }
+        """;
+
+    [Test]
+    public async Task SharedUniqueFailure_MatchesOnlyIdentifierBoundaries() {
+        using var model = EfModel.Create(UniqueBoundaryFixture, "UniqueBoundary").EnsureSchema();
+        var support = model.Assembly.GetTypes().Single(type => type.Name == "ThreadsHandlerSupport");
+        var uniqueFailure = support.GetMethod("UniqueFailure",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        string? PathFor(string message) {
+            var ex = new DbUpdateException("save failed", new SqliteException(message));
+            var result = uniqueFailure.Invoke(null, [ex]);
+            return result?.GetType().GetProperty("ElementPath")!.GetValue(result) as string;
+        }
+
+        await Assert.That(PathFor("SQLite Error 19: 'UNIQUE constraint failed: Tags.codeName'.")).IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags.code")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'IX_Tags_code'.")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"Tags.code\"")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"Tags\".\"code\"")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint [Tags].[code]")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint (Tags.code)")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint 'UQ_Tags_code'")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"Tags_code_key\"")).IsEqualTo("Tag.code");
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags.Code")).IsEqualTo("Tag.code");
+
+        // Prefix collisions must not match the shorter column.
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"IX_Tags_codeName\"")).IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags.codeName2")).IsNull();
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags.codeMore")).IsNull();
+        await Assert.That(PathFor("duplicate key value violates unique constraint \"IX_Tags_codeNameExtra\"")).IsNull();
+        await Assert.That(PathFor("UNIQUE constraint failed: Tags2.code")).IsNull();
+        await Assert.That(PathFor("duplicate key value violates unique constraint (Tags.codeName)")).IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor("duplicate key value violates unique constraint (Tags.codeMore)")).IsNull();
+    }
+
+    private const string UniqueMessageFixture = """
+        domain Threads
+        uses sqlite
+
+        Note: entity key(Id) {
+          Id: Text unique prefixed("note_")
+          label: Text unique
+        }
+
+        Tag: entity key(Id) {
+          Id: Text unique prefixed("tag_")
+          code: Text unique
+          codeName: Text unique
+        }
+        """;
+
+    [Test]
+    public async Task SharedUniqueFailure_IgnoresDuplicateKeyValueTextAndMatchesAlternateKeyNames() {
+        using var model = EfModel.Create(UniqueMessageFixture, "UniqueMessage").EnsureSchema();
+        var support = model.Assembly.GetTypes().Single(type => type.Name == "ThreadsHandlerSupport");
+        var uniqueFailure = support.GetMethod("UniqueFailure",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        string? PathFor(string message) {
+            var ex = new DbUpdateException("save failed", new SqliteException(message));
+            var result = uniqueFailure.Invoke(null, [ex]);
+            return result?.GetType().GetProperty("ElementPath")!.GetValue(result) as string;
+        }
+
+        // A duplicate key value containing another table's or column's token must not
+        // steal the match from the identifying index/constraint clause.
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'IX_Tags_codeName'. The duplicate key value is (Notes.label)."))
+            .IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'IX_Tags_codeName'. The duplicate key value is (Tags.code)."))
+            .IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor(
+                "Violation of UNIQUE KEY constraint 'UQ_Tags_code'. Cannot insert duplicate key in object 'dbo.Tags'. The duplicate key value is (Notes.label)."))
+            .IsEqualTo("Tag.code");
+
+        // Alternate-key index names (AK_) identify their column with identifier boundaries.
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'AK_Tags_code'."))
+            .IsEqualTo("Tag.code");
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'AK_Tags_codeName'."))
+            .IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor(
+                "Cannot insert duplicate key row in object 'dbo.Tags' with unique index 'AK_Tags_codeMore'."))
+            .IsNull();
+
+        // Realistic SQLite and PostgreSQL messages with an identifying column/constraint.
+        await Assert.That(PathFor(
+                "Microsoft.Data.Sqlite.SqliteException (0x80004005): SQLite Error 19: 'UNIQUE constraint failed: Tags.codeName'."))
+            .IsEqualTo("Tag.codeName");
+        await Assert.That(PathFor(
+                "duplicate key value violates unique constraint \"IX_Tags_codeName\"\nDETAIL: Key (code)=(Notes.label) already exists."))
+            .IsEqualTo("Tag.codeName");
+    }
+
+    private interface IOptionalContractProbe;
+
+    private sealed class OptionalContractConsumer(IOptionalContractProbe? dependency = null) {
+        public IOptionalContractProbe? Dependency => dependency;
+    }
+
+    [Test]
+    public async Task AspNetDi_ResolvesOptionalConstructorDefaultToNull() {
+        var services = new ServiceCollection();
+        services.AddScoped<OptionalContractConsumer>();
+        await using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var resolved = scope.ServiceProvider.GetRequiredService<OptionalContractConsumer>();
+        await Assert.That(resolved.Dependency).IsNull();
     }
 
 }

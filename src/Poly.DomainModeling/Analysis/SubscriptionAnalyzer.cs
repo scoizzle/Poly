@@ -598,8 +598,8 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
     }
 
     /// <summary>
-    /// The right operand of a path-prefix comparison resolves in the related entity's scope first
-    /// (`advisor Age < Score` where Score is on Advisor) and otherwise in the subscriber scope.
+    /// The right operand of a path-prefix comparison resolves in the caller/subscriber scope when it
+    /// declares the name, and otherwise in the related (peer/target) entity's scope.
     /// </summary>
     private static void CollectPathComparisonRight(
         DomainExpression rhs,
@@ -611,7 +611,16 @@ internal sealed class SubscriptionAnalyzer : INodeAnalyzer {
         string? peerEntityTypeName,
         string? targetEntityTypeName,
         string? enumHint) {
-        if (targetEntityTypeName is not null) {
+        static bool SubscriberDeclares(DomainExpression candidate, string subscriber, string? peerBinding, EnumValues? values) =>
+            candidate switch {
+                PropertyAccess pa => values?.DeclaredTypeOf(subscriber, pa.Name) is not null,
+                RelationshipNavigation rn => peerBinding is not null
+                    && string.Equals(rn.RelationshipName, peerBinding, StringComparison.Ordinal),
+                Literal => false,
+                _ => candidate.Children.OfType<DomainExpression>()
+                    .Any(child => SubscriberDeclares(child, subscriber, peerBinding, values)),
+            };
+        if (!SubscriberDeclares(rhs, subscriberEntityTypeName, peerBinding, enumValues) && targetEntityTypeName is not null) {
             if (rhs is PropertyAccess targetProperty
                 && enumValues?.DeclaredTypeOf(targetEntityTypeName, targetProperty.Name) is not null) {
                 if (string.Equals(targetEntityTypeName, peerEntityTypeName, StringComparison.Ordinal))

@@ -19,14 +19,12 @@ internal class Patron
 {
     private readonly List<Loan> _loans;
     private readonly List<Fine> _fines;
-    private readonly IReadOnlyList<Loan> _loansView;
-    private readonly IReadOnlyList<Fine> _finesView;
+    private IReadOnlyList<Loan>? _loansView;
+    private IReadOnlyList<Fine>? _finesView;
     private Patron()
     {
         this._loans = new List<Loan>();
         this._fines = new List<Fine>();
-        this._loansView = this._loans.AsReadOnly();
-        this._finesView = this._fines.AsReadOnly();
     }
     private Patron(string name, string email, DateOnly memberSince, PatronStatus status, long maxItems, long currentBorrowCount, long outstandingFines)
     {
@@ -40,8 +38,6 @@ internal class Patron
         this.CurrentBorrowCount = currentBorrowCount;
         this.OutstandingFines = outstandingFines;
         this.CurrentStage = PatronStage.Active;
-        this._loansView = this._loans.AsReadOnly();
-        this._finesView = this._fines.AsReadOnly();
     }
     public string Name { get; private set; } = default!;
     public string Email { get; private set; } = default!;
@@ -52,11 +48,11 @@ internal class Patron
     public long OutstandingFines { get; private set; }
     public IReadOnlyList<Loan> Loans
     {
-        get => this._loansView;
+        get => this._loansView ?? (this._loansView = this._loans.AsReadOnly());
     }
     public IReadOnlyList<Fine> Fines
     {
-        get => this._finesView;
+        get => this._finesView ?? (this._finesView = this._fines.AsReadOnly());
     }
     public PatronStage CurrentStage { get; private set; }
     internal DomainResult<Loan> CreateLoans(Book book, DateTime? dueDate = default, long? timesRenewed = default)
@@ -268,7 +264,6 @@ internal class Patron
             return DomainResult<Patron>.Failure(DomainFailure.Unique("Unique constraint violated: 'Email' value is already used on another 'Patron'.", "Patron.Email"));
         }
         var __created = new Patron(__name, __email, __memberSince, __status, __maxItems, __currentBorrowCount, __outstandingFines);
-        db.TrackKey("Library.Patron", "Email", __email);
         return DomainResult<Patron>.Success(__created);
     }
     public static bool ExistsWithEmail(IStoragePort db, string email) => db.Exists("Library.Patron", "Email", email);

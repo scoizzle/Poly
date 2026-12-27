@@ -272,30 +272,34 @@ public sealed class GeneratedHostEventBridgeTests {
         var (assembly, _) = CompileWorkspaceAssembly(compiled, probe);
         await Assert.That(RunProbe(assembly)).IsEqualTo("ok");
 
-        // Simulator parity: delivery routes to the consumer aggregate with the producer aggregateId only.
+        // Simulator parity: the handler declares no receiver filter, so it applies to every
+        // ProjectionResult instance rather than the producer aggregate id, and zero instances is a no-op.
         var simulator = new WorkspaceSimulator(compiled);
         var p1 = simulator.Create("producer", "DecompositionRun", new Dictionary<string, object?> { ["Id"] = "p1" });
         var p2 = simulator.Create("producer", "DecompositionRun", new Dictionary<string, object?> { ["Id"] = "p2" });
-        var p3 = simulator.Create("producer", "DecompositionRun", new Dictionary<string, object?> { ["Id"] = "p3" });
         var c1 = simulator.Create("consumer", "ProjectionResult", new Dictionary<string, object?> { ["Id"] = "p1" });
         var c2 = simulator.Create("consumer", "ProjectionResult", new Dictionary<string, object?> { ["Id"] = "p2" });
-        await Assert.That(p1.Succeeded && p2.Succeeded && p3.Succeeded && c1.Succeeded && c2.Succeeded).IsTrue();
+        await Assert.That(p1.Succeeded && p2.Succeeded && c1.Succeeded && c2.Succeeded).IsTrue();
 
         var publishP1 = simulator.Invoke("producer", p1.InstanceId!, "PublishDraft", new Dictionary<string, object?> { ["reason"] = "draft" });
         await Assert.That(publishP1.Succeeded).IsTrue().Because(publishP1.Message ?? "");
+        await Assert.That(publishP1.Deliveries.Count).IsEqualTo(2);
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", c1.InstanceId!)!.Properties["draftRecorded"])).IsTrue();
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", c2.InstanceId!)!.Properties["draftRecorded"])).IsFalse();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", c2.InstanceId!)!.Properties["draftRecorded"])).IsTrue();
 
         var publishP2 = simulator.Invoke("producer", p2.InstanceId!, "PublishDraft", new Dictionary<string, object?> { ["reason"] = "draft" });
         await Assert.That(publishP2.Succeeded).IsTrue().Because(publishP2.Message ?? "");
         await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", c2.InstanceId!)!.Properties["draftRecorded"])).IsTrue();
 
-        var publishP3 = simulator.Invoke("producer", p3.InstanceId!, "PublishDraft", new Dictionary<string, object?> { ["reason"] = "draft" });
-        await Assert.That(publishP3.Succeeded).IsFalse();
-        await Assert.That(publishP3.HasDeliveryFailure).IsTrue();
-        await Assert.That(publishP3.Deliveries.Single().Failure!.Kind)
-            .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", p3.InstanceId!)!.Properties["published"])).IsFalse();
+        simulator.Reset();
+        var empty = simulator.Create("producer", "DecompositionRun", new Dictionary<string, object?> { ["Id"] = "p3" });
+        await Assert.That(empty.Succeeded).IsTrue();
+        var publishP3 = simulator.Invoke("producer", empty.InstanceId!, "PublishDraft", new Dictionary<string, object?> { ["reason"] = "draft" });
+        await Assert.That(publishP3.Succeeded).IsTrue().Because(publishP3.Message ?? "");
+        await Assert.That(publishP3.Deliveries.Count).IsEqualTo(1);
+        await Assert.That(publishP3.Deliveries.Single().Succeeded).IsTrue();
+        await Assert.That(publishP3.Deliveries.Single().InstanceId).IsNull();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", empty.InstanceId!)!.Properties["published"])).IsTrue();
     }
     private const string ChainAlpha = """
         domain Alpha
@@ -753,12 +757,9 @@ public sealed class GeneratedHostEventBridgeTests {
         await Assert.That(run.Succeeded && item.Succeeded).IsTrue();
         var finish = simulator.Invoke("producer", run.InstanceId!, "Finish",
             new Dictionary<string, object?> { ["reason"] = "bad" });
-        await Assert.That(finish.Succeeded).IsFalse();
-        await Assert.That(finish.HasDeliveryFailure).IsTrue();
-        await Assert.That(finish.Deliveries.Single().Failure!.Kind)
-            .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", item.InstanceId!)!.Properties["done"])).IsFalse();
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Done"])).IsFalse();
+        await Assert.That(finish.Succeeded).IsTrue().Because(finish.Message ?? "");
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", item.InstanceId!)!.Properties["done"])).IsTrue();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["Done"])).IsTrue();
 
         var numericSimulator = new WorkspaceSimulator(compiled);
         var numericRun = numericSimulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "1" });

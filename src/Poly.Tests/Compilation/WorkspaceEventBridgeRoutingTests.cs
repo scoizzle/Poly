@@ -455,37 +455,33 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         await Assert.That(runId).StartsWith("prun_");
         await Assert.That(receiptId).StartsWith("rcpt_");
         await Assert.That(runId).IsNotEqualTo(receiptId);
+        // The handler declares no receiver filter, so the event applies to every Receipt.
         var sole = simulator.Invoke("producer", run.InstanceId!, "Fire",
             new Dictionary<string, object?> { ["reason"] = "why" });
-        await Assert.That(sole.Succeeded).IsFalse();
-        await Assert.That(sole.HasDeliveryFailure).IsTrue();
-        await Assert.That(sole.Deliveries.Single().Failure!.Kind)
-            .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", receipt.InstanceId!)!.Properties["changed"])).IsFalse();
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsFalse();
+        await Assert.That(sole.Succeeded).IsTrue().Because(sole.Message ?? "");
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", receipt.InstanceId!)!.Properties["changed"])).IsTrue();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsTrue();
 
         var secondReceipt = simulator.Create("consumer", "Receipt");
         var secondRun = simulator.Create("producer", "Run");
         await Assert.That(secondReceipt.Succeeded && secondRun.Succeeded).IsTrue();
         var multiple = simulator.Invoke("producer", secondRun.InstanceId!, "Fire",
             new Dictionary<string, object?> { ["reason"] = "why" });
-        await Assert.That(multiple.Succeeded).IsFalse();
-        await Assert.That(multiple.HasDeliveryFailure).IsTrue();
-        await Assert.That(multiple.Deliveries.Single().Failure!.Kind)
-            .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", secondReceipt.InstanceId!)!.Properties["changed"])).IsFalse();
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", secondRun.InstanceId!)!.Properties["fired"])).IsFalse();
+        await Assert.That(multiple.Succeeded).IsTrue().Because(multiple.Message ?? "");
+        await Assert.That(multiple.Deliveries.Count).IsEqualTo(2);
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", secondReceipt.InstanceId!)!.Properties["changed"])).IsTrue();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", secondRun.InstanceId!)!.Properties["fired"])).IsTrue();
 
         simulator.Reset();
         var emptyRun = simulator.Create("producer", "Run");
         await Assert.That(emptyRun.Succeeded).IsTrue();
         var empty = simulator.Invoke("producer", emptyRun.InstanceId!, "Fire",
             new Dictionary<string, object?> { ["reason"] = "why" });
-        await Assert.That(empty.Succeeded).IsFalse();
-        await Assert.That(empty.HasDeliveryFailure).IsTrue();
-        await Assert.That(empty.Deliveries.Single().Failure!.Kind)
-            .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", emptyRun.InstanceId!)!.Properties["fired"])).IsFalse();
+        await Assert.That(empty.Succeeded).IsTrue().Because(empty.Message ?? "");
+        await Assert.That(empty.Deliveries.Count).IsEqualTo(1);
+        await Assert.That(empty.Deliveries.Single().Succeeded).IsTrue();
+        await Assert.That(empty.Deliveries.Single().InstanceId).IsNull();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", emptyRun.InstanceId!)!.Properties["fired"])).IsTrue();
     }
 
     [Test]
@@ -604,13 +600,11 @@ public sealed class WorkspaceEventBridgeRoutingTests {
         var run = simulator.Create("producer", "Run", new Dictionary<string, object?> { ["Id"] = "42" });
         var item = simulator.Create("consumer", "Item");
         await Assert.That(run.Succeeded && item.Succeeded).IsTrue().Because($"{run.Message} {item.Message}");
+        // No declared receiver filter: the entity-level handler applies to the existing Item.
         var fire = simulator.Invoke("producer", run.InstanceId!, "Fire",
             new Dictionary<string, object?> { ["reason"] = "unmatched" });
-        await Assert.That(fire.Succeeded).IsFalse();
-        await Assert.That(fire.HasDeliveryFailure).IsTrue();
-        await Assert.That(fire.Deliveries.Single().Failure!.Kind)
-            .IsEqualTo(Poly.DomainModeling.Lowering.FailureKind.MissingTarget);
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", item.InstanceId!)!.Properties["changed"])).IsFalse();
-        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsFalse();
+        await Assert.That(fire.Succeeded).IsTrue().Because(fire.Message ?? "");
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("consumer", item.InstanceId!)!.Properties["changed"])).IsTrue();
+        await Assert.That(Convert.ToBoolean(simulator.FindInstance("producer", run.InstanceId!)!.Properties["fired"])).IsTrue();
     }
 }

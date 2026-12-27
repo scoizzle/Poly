@@ -15,6 +15,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Poly.Extensions.Product" />
     <InternalsVisibleTo Include="Poly.Tests" />
     <InternalsVisibleTo Include="Poly.IntegrationTests" />
   </ItemGroup>

@@ -69,6 +69,28 @@ public sealed class GuardSqlCodegenTests {
         }
         """;
 
+    private const string ConstGuard = """
+        domain ConstGuard
+        uses sqlite
+
+        Entry: entity {
+          code: Text default("")
+          ledger: Ledger
+        }
+
+        Ledger: entity key(Id) {
+          Id: Text unique prefixed("led_")
+          entries: many Entry
+
+          Add: action (label: Text)
+            require none entries where code == label
+            require false
+          {
+            create in entries { code: label }
+          }
+        }
+        """;
+
     private static string HandlerSource(string dsl, string fileName) {
         var result = new HostCompilation(ProductCatalog.Create, ProductCatalog.ImplicitIds)
             .AddHostId("http")
@@ -139,5 +161,20 @@ public sealed class GuardSqlCodegenTests {
         await Assert.That(query).IsGreaterThan(tagAt);
         await Assert.That(method).Contains("bool? guardState = await");
         await Assert.That(method).Contains("if (!guardState.Value)");
+    }
+
+    [Test]
+    public async Task ConstantFalseClientGuard_AfterCollectionGuard_EmitsNoUnreachableCode() {
+        var diagnostics = EfModel.WarningsAsErrors(ConstGuard, "ConstGuard");
+        await Assert.That(diagnostics).IsEmpty();
+
+        var source = HandlerSource(ConstGuard, "ConstGuardHandlers.cs");
+        var method = MethodSource(source, "AddAsync(string id", "\n    }\n");
+        var falseReturn = method.IndexOf("DomainFailure.Policy(\"'Add' blocked by guard 'false'.\"", StringComparison.Ordinal);
+        await Assert.That(falseReturn).IsGreaterThanOrEqualTo(0);
+        // The unconditional guard return closes the fallback block: no retry load or MissingTarget
+        // check follows it as dead code.
+        await Assert.That(method.IndexOf("DomainFailure.MissingTarget", falseReturn, StringComparison.Ordinal))
+            .IsEqualTo(-1);
     }
 }

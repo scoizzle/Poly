@@ -495,6 +495,14 @@ internal sealed class OpportunityActions
 
     public async Task<DomainResult> CaptureAsync(int id, ChargeRequest request, CancellationToken ct = default)
     {
+        if (request == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'request' is required.", "Opportunity.Capture"));
+        }
+        if (request.Currency == null)
+        {
+            return DomainResult.Failure(DomainFailure.Required("'Currency' is required.", "request.Currency"));
+        }
         var entity = await _db.Opportunities.SingleOrDefaultAsync(x => Microsoft.EntityFrameworkCore.EF.Property<int>(x, "Id") == id, ct).ConfigureAwait(false);
         if (entity == null)
         {

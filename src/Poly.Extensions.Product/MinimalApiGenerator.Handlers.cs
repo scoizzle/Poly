@@ -304,37 +304,13 @@ public sealed partial class MinimalApiGenerator {
         return result;
     }
 
-    /// <summary>
-    /// The key a generated workspace action handler routes by, kept in lockstep with
-    /// <c>WorkspaceCSharpGenerator.EventHandlerKeyProperty</c>: the declared single key property,
-    /// else the legacy unique property, else an <c>Id</c> property, else the legacy shadow key.
-    /// </summary>
-    private RouteKey ActionHandlerRouteKey(Entity entity, StorageEntity store) {
-        if (DomainAccess.WorkspaceDomainApi(_domain)) {
-            if (entity.KeyProperties.Count == 1) {
-                var declared = entity.Properties.FirstOrDefault(property =>
-                    string.Equals(property.Name, entity.KeyProperties[0], StringComparison.Ordinal));
-                if (declared is not null)
-                    return new RouteKey(DomainTypeMapping.ToCamelCase(declared.Name),
-                        GetClrTypeName(declared.Type.TypeName), declared);
-            }
-            if (store.KeyProperty is null) {
-                var id = entity.Properties.FirstOrDefault(property =>
-                    string.Equals(property.Name, "Id", StringComparison.Ordinal));
-                if (id is not null)
-                    return new RouteKey("id", GetClrTypeName(id.Type.TypeName), id);
-            }
-        }
-        return RouteKeyFor(store);
-    }
-
     private MethodDefinitionNode? BuildActionHandlerMethod(Entity entity, BehaviorAction action, string dbContextName,
         IReadOnlyDictionary<string, ContractDependency> dependencies, ICollection<TypeDefinitionNode> guardStateTypes) {
         var detachedReturn = PlanDetachedCreateReturn(entity, action);
         if (Refusal is not null)
             return null;
         var store = GetStorageEntity(entity);
-        var key = ActionHandlerRouteKey(entity, store);
+        var key = RouteKeyFor(store);
         var takenNames = new HashSet<string>(StringComparer.Ordinal) { "ct" };
         foreach (var actionParameter in action.Parameters)
             takenNames.Add(actionParameter.Name);

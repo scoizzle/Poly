@@ -23,7 +23,7 @@ internal class Loan
     private Loan() { }
     private Loan(DateTime dueDate, long timesRenewed, Library.Book book, Patron borrower)
     {
-        this.DueDate = dueDate;
+        this.DueDate = DateTimeInstant.ToUtc(dueDate);
         this.TimesRenewed = timesRenewed;
         this.Book = book;
         this.Borrower = borrower;
@@ -73,7 +73,7 @@ internal class Loan
         {
             return DomainResult.Failure(DomainFailure.Stage("'Renew' requires stage 'Active' on entity 'Loan'.", "Loan.Renew", "Active"));
         }
-        this.DueDate = this.DueDate.AddDays(14L);
+        this.DueDate = DateTimeInstant.ToUtc(this.DueDate.AddDays(14L));
         var __arithLeft0 = this.TimesRenewed;
         var __arithRight1 = 1L;
         if (ArithmeticOverflow.AddOverflows(__arithLeft0, __arithRight1))
@@ -166,7 +166,7 @@ internal class Loan
     {
         if (this.CurrentStage == LoanStage.Active || this.CurrentStage == LoanStage.Overdue)
         {
-            this.ReturnedAt = DateTime.UtcNow;
+            this.ReturnedAt = DateTimeInstant.ToUtc(DateTime.UtcNow);
             this.Status = "Returned";
             this.CurrentStage = LoanStage.Returned;
             var __notify0 = this.NotifyReturnedSubscribers();
@@ -271,7 +271,7 @@ internal class Loan
         try
         {
             this.Status = "Active";
-            this.CheckedOutAt = DateTime.UtcNow;
+            this.CheckedOutAt = DateTimeInstant.ToUtc(DateTime.UtcNow);
         }
         finally
         {
